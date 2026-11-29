@@ -26,7 +26,7 @@ import {
 } from '../src/shells';
 import type { AgentDefinition, SessionCommand } from '../src/types';
 import { createDomain, type DomainLog } from './domain';
-import { createSessionStartFeed } from './domain/agent-identity';
+import { createClaudeHookFeed } from './domain/agent-identity';
 import { createCodexRolloutWatch } from './domain/codex-rollout-watch';
 import type { ShellCore } from './lifecycle/shell';
 import { type AppEventSink, createMcp, type McpServerDeps, type ServerMcp } from './mcp';
@@ -44,7 +44,7 @@ const STATUS_RESEND_MS = 150;
 
 export interface ServicesOptions {
   identityAdapters?: (
-    sessionStartFeed: ReturnType<typeof createSessionStartFeed>,
+    claudeHookFeed: ReturnType<typeof createClaudeHookFeed>,
   ) => readonly AgentIdentityAdapter[];
   userData: string;
   names: InstanceNames;
@@ -211,14 +211,14 @@ export function createServices(o: ServicesOptions) {
     }
     machineId = loaded.identity.machineId;
   }
-  const sessionStartFeed = createSessionStartFeed();
+  const claudeHookFeed = createClaudeHookFeed();
   const domain = createDomain({
     userData: o.userData,
     homeDir: o.homeDir,
     platform: o.platform,
     instance: o.names.instance,
     identityMachineId: () => machineId,
-    identityAdapters: o.identityAdapters?.(sessionStartFeed),
+    identityAdapters: o.identityAdapters?.(claudeHookFeed),
     e2e: o.e2e,
     env: o.env,
     runtime,
@@ -471,8 +471,8 @@ export function createServices(o: ServicesOptions) {
     }),
     gitBashPath: () => (hostPlatform === 'win32' ? gitBashPath() : undefined),
     onHook: (sessionId, post, ids) => {
-      if (post.event === 'SessionStart') sessionStartFeed.post(ids, post.payload);
-      else domain.hookPost(sessionId, post);
+      claudeHookFeed.post(ids, post);
+      if (post.event !== 'SessionStart') domain.hookPost(sessionId, post);
     },
     homeDir: o.homeDir,
     platform: hostPlatform,

@@ -31,7 +31,9 @@
 //   {cue:'quit'}
 // The screen never prints a limit notice: the limit rules scan it, and these scenarios are about
 // the structured signal.
+
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   appendFileSync,
   closeSync,
@@ -148,7 +150,36 @@ const matches = (matcher, value) =>
   matcher === '*' ||
   (value !== undefined && new RegExp(`^(?:${matcher})$`).test(value));
 
-const sessionId = '00000000-0000-4000-8000-0000000000a1';
+const identityScenario = process.env.CONDUIT_E2E_CLAUDE_IDENTITY === '1';
+const resumeId = argAfter('--resume');
+let sessionId = identityScenario
+  ? (resumeId ?? argAfter('--session-id'))
+  : '00000000-0000-4000-8000-0000000000a1';
+let awaitingTrust = identityScenario && !!resumeId;
+async function identityHook(event, source) {
+  const project = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'fixture');
+  mkdirSync(project, { recursive: true });
+  const transcript_path = join(project, `${sessionId}.jsonl`);
+  appendFileSync(transcript_path, '{}\n');
+  await fireHook(event, { session_id: sessionId, transcript_path, source }, source);
+  record('IDENTITY', { event, sessionId, source });
+}
+
+async function identityInput(text) {
+  if (awaitingTrust) {
+    if (text === 'exit') process.exit(1);
+    if (text === 'accept trust' || text === 'continue elsewhere') {
+      if (text === 'continue elsewhere') sessionId = randomUUID();
+      awaitingTrust = false;
+      await identityHook('SessionStart', 'resume');
+    }
+  } else if (text === '/clear') {
+    sessionId = randomUUID();
+    await identityHook('SessionStart', 'clear');
+  } else {
+    await identityHook('UserPromptSubmit');
+  }
+}
 const payloadFor = (name, extra = {}) => ({
   ...fixture(name),
   session_id: sessionId,
@@ -234,7 +265,9 @@ function submit() {
   line = '';
   record('SUBMIT', { line: got });
   write('\r\n');
-  if (cfg.onSubmit === 'prompt-hook') {
+  if (identityScenario) {
+    enqueue(() => identityInput(got));
+  } else if (cfg.onSubmit === 'prompt-hook') {
     enqueue(() => fireHook('UserPromptSubmit', payloadFor('user-prompt-submit', { prompt: got })));
   } else if (cfg.onSubmit === 'limit') {
     enqueue(() => limit(cfg.resetsInS));
@@ -367,7 +400,7 @@ setInterval(() => {
 
 // ── start ──────────────────────────────────────────────────────────────────────────────────────
 if (pasteOn) write(`${ESC}[?2004h`);
-write(`FAKE-${as.toUpperCase()} ready`);
+write(awaitingTrust ? `Trust this folder? [${process.pid}]` : `FAKE-${as.toUpperCase()} ready`);
 prompt();
 record('START', {
   argv: process.argv.slice(2),
@@ -376,8 +409,9 @@ record('START', {
   paste: pasteOn,
   hookEvents: Object.keys(hooks),
   statusLine: statusSource,
+  ...(identityScenario ? { pid: process.pid } : {}),
 });
-if (as === 'claude') {
+if (as === 'claude' && !identityScenario) {
   enqueue(async () => {
     await fireHook(
       'SessionStart',

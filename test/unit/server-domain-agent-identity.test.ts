@@ -312,3 +312,81 @@ it('relaunches with a saved reference when the adapter cannot resume', async () 
     startedNewConversation: true,
   });
 });
+
+it.each(['matching', 'different', 'exit'] as const)(
+  'attaches before confirmation and handles a %s resume outcome',
+  async (outcome) => {
+    const fake = fakeIdentity();
+    const observe = fake.adapter.observe;
+    fake.adapter.observe = async (launch, observer) => {
+      if (fake.observers.length === 0) await observe(launch, observer);
+      else fake.observers.push(observer);
+    };
+    const h = harness({ identityAdapters: [fake.adapter] });
+    const id = await h.create({ agentId: 'claude' });
+    await h.call('sessions.start', { sessionId: id });
+    const saved = h.domain.sessions.get(id)?.conversationRef;
+    await h.call('sessions.restart', { sessionId: id });
+    const starting = h.call('sessions.start', { sessionId: id });
+    // Race with a bounded check so the old timeout cannot mask the attachment regression.
+    const attached = await Promise.race([
+      starting,
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 100)),
+    ]);
+    expect(attached).toMatchObject({ ok: true, spawned: true });
+    expect(h.domain.snapshot().sessions.find((s) => s.id === id)?.status).toBe('running');
+    expect(h.domain.sessions.get(id)?.conversationRef).toEqual(saved);
+    if (outcome === 'exit') {
+      const terminal = h.runtime.get(id);
+      if (!terminal) throw new Error('Expected live terminal');
+      await h.runtime.kill(id);
+      h.runtime.fire({
+        type: 'exit',
+        sessionId: id,
+        generation: terminal.generation,
+        reason: 'exited',
+        code: 1,
+      });
+      expect(await h.call('sessions.start', { sessionId: id })).toMatchObject({
+        ok: false,
+        refusal: { reason: 'conversation-resume', problem: 'resume-unconfirmed' },
+      });
+      expect(h.domain.sessions.get(id)?.conversationRef).toEqual(saved);
+    } else {
+      const idReported = outcome === 'matching' ? 'conversation-fixture' : 'another-conversation';
+      fake.observers[1].bind(idReported);
+      expect(h.domain.sessions.get(id)?.conversationRef?.conversationId).toBe(idReported);
+      expect(h.runtime.get(id)?.state).toBe('live');
+    }
+  },
+);
+
+it('adopts Claude after a different generation captured the previous conversation', async () => {
+  const fake = fakeIdentity();
+  let observer: (typeof fake.observers)[number] | undefined;
+  fake.adapter.adopt = async (_launch, _ref, next) => {
+    observer = next;
+  };
+  const h = harness({ identityAdapters: [fake.adapter] });
+  const id = await h.create({ agentId: 'claude' });
+  await h.call('sessions.start', { sessionId: id });
+  await h.call('sessions.restart', { sessionId: id });
+  const t = h.runtime.live(id, 2, 'c'.repeat(32), { rows: 24, cols: 80 });
+  h.domain.adopted([
+    {
+      ...t,
+      labels: {
+        'conduit.session': id,
+        'conduit.instance': 'test',
+        'conduit.generation': String(t.generation),
+        'conduit.launch': t.launchId,
+      },
+    },
+  ]);
+  await expect.poll(() => !!observer, { timeout: 250 }).toBe(true);
+  observer?.bind('changed-while-offline');
+  expect(h.domain.sessions.get(id)?.conversationRef).toMatchObject({
+    conversationId: 'changed-while-offline',
+    capturedAt: { generation: t.generation, launchId: t.launchId },
+  });
+});

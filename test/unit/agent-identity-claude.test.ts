@@ -8,6 +8,7 @@ import type {
   AgentIdentityLaunch,
   ConversationReference,
 } from '../../src/contracts/agent-identity';
+import type { HookPost } from '../../src/contracts/hook-protocol';
 import type { LaunchIds } from '../../src/contracts/terminal-runtime';
 
 const ID = '023ee6d4-6409-45b0-88dc-48ec9819fc77';
@@ -49,7 +50,7 @@ function setup() {
   const file = fileFor(ID);
   let lines = [title('Historical')];
   let inode = 1n;
-  let receiver: (ids: LaunchIds, payload: unknown) => void = () => undefined;
+  let receiver: (ids: LaunchIds, post: HookPost) => void = () => undefined;
   const unsubscribe = vi.fn();
   const fs = {
     checkTranscript: vi.fn(async (_root: string, candidate: string, _id: string) => candidate),
@@ -69,7 +70,7 @@ function setup() {
     }),
   };
   const adapter = createClaudeIdentityAdapter({
-    subscribeSessionStart(_launch, receive) {
+    subscribeHooks(_launch, receive) {
       receiver = receive;
       return unsubscribe;
     },
@@ -84,8 +85,18 @@ function setup() {
     observer,
     fs,
     unsubscribe,
-    hook: (id = ID, launchIds = ids, source = 'resume') =>
-      receiver(launchIds, { session_id: id, transcript_path: fileFor(id), source }),
+    hook: (
+      id = ID,
+      launchIds = ids,
+      source = 'resume',
+      event: HookPost['event'] = 'SessionStart',
+    ) =>
+      receiver(launchIds, {
+        token: 'test',
+        conduitHook: 1,
+        event,
+        payload: { session_id: id, transcript_path: fileFor(id), source },
+      }),
     push: (...newLines: string[]) => lines.push(...newLines),
     replace: (...newLines: string[]) => {
       inode += 1n;
@@ -117,7 +128,6 @@ describe('Claude identity argv and SessionStart', () => {
     hook(ID, ref.capturedAt);
     hook(ID, { ...launch.ids, generation: 8 });
     hook(ID, { ...launch.ids, launchId: 'a'.repeat(32) });
-    hook(OTHER);
     hook(ID, launch.ids, 'startup');
     await vi.advanceTimersByTimeAsync(0);
     expect(observer.bind).not.toHaveBeenCalled();
@@ -288,7 +298,7 @@ describe('Claude transcript I/O', () => {
       const { ref } = setup();
       ref.scope.storageHome = temp;
       const adapter = createClaudeIdentityAdapter({
-        subscribeSessionStart: () => () => undefined,
+        subscribeHooks: () => () => undefined,
       });
       expect(await adapter.exists(ref)).toBe('missing');
       const project = path.join(temp, 'projects', 'encoded-project');
@@ -308,4 +318,24 @@ describe('Claude transcript I/O', () => {
       await rm(temp, { recursive: true, force: true });
     }
   });
+});
+
+it('adopts from the next hook and follows later SessionStart changes', async () => {
+  vi.useFakeTimers();
+  const { adapter, launch, ref, hook, observer, controller } = setup();
+  if (!adapter.adopt) throw new Error('Claude does not support adoption');
+  await adapter.adopt(launch, ref, observer);
+  hook(OTHER, ref.capturedAt, undefined, 'UserPromptSubmit');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(observer.bind).not.toHaveBeenCalled();
+  hook(OTHER, launch.ids, undefined, 'UserPromptSubmit');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(observer.bind).toHaveBeenCalledExactlyOnceWith(OTHER);
+  hook(ID, launch.ids, undefined, 'UserPromptSubmit');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(observer.bind).toHaveBeenCalledTimes(1);
+  hook(ID, launch.ids, 'clear');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(observer.bind.mock.calls).toEqual([[OTHER], [ID]]);
+  controller.abort();
 });
