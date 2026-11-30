@@ -243,7 +243,7 @@ function createServerServices(o: {
   return createServices({
     identityAdapters: (feed) => [
       createClaudeIdentityAdapter({
-        subscribeSessionStart: feed.subscribe,
+        subscribeHooks: feed.subscribe,
         onError: (error) => log.warn('claude-identity', String(error)),
       }),
       createCodexIdentityAdapter({ rendezvousDir }),

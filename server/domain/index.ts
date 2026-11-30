@@ -497,6 +497,8 @@ export function createDomain(deps: DomainDeps): Domain {
     },
     sync: (id, revision, status) => mgr.setNativeSync(id, revision, status),
     changed: () => changed(false),
+    resumeChanged: (id) =>
+      scrollback.show(id, dim('The agent continued in a different conversation.')),
     warn: (message, data) => log.warn('session', message, data),
   });
   const writers: Record<'sessions' | 'timers' | 'projects', () => string | null> = {
@@ -953,7 +955,6 @@ export function createDomain(deps: DomainDeps): Domain {
         return;
       case 'spawned':
         if (current(e.sessionId, e.generation)) identity.activate(e.sessionId);
-        if (identity.awaitingResume(e.sessionId)) return;
         setFacts(e.sessionId, { generation: e.generation, spawn: 'live', lastSize: e.size });
         if (mgr.get(e.sessionId)?.status !== 'running') mgr.setStatus(e.sessionId, 'running');
         return;
@@ -964,7 +965,7 @@ export function createDomain(deps: DomainDeps): Domain {
           launchId: e.launchId,
         });
         return;
-      case 'exit':
+      case 'exit': {
         if (!current(e.sessionId, e.generation)) {
           const persisted = mgr.get(e.sessionId) ?? held.find((s) => s.id === e.sessionId);
           if (
@@ -975,13 +976,15 @@ export function createDomain(deps: DomainDeps): Domain {
             return;
           setFacts(e.sessionId, { generation: e.generation });
         }
+        const resumeFailed = e.reason === 'exited' && identity.awaitingResume(e.sessionId);
         identity.close(e.sessionId);
         log.info('pty', 'exit', { sessionId: e.sessionId, code: e.code, reason: e.reason });
         exitCodes.set(e.sessionId, e.code);
         setFacts(e.sessionId, { spawn: 'none' });
         // A restored session stays stale (F1.4.5) unless its agent quit on its own: a leftover kill
         // from Conduit's own stop, or a vanished PTY, must not read as "the agent exited" (CON-138).
-        if (mgr.get(e.sessionId)?.status === 'running' || e.reason === 'exited') {
+        if (resumeFailed) recordResumeRefusal(e.sessionId, 'resume-unconfirmed');
+        else if (mgr.get(e.sessionId)?.status === 'running' || e.reason === 'exited') {
           mgr.setStatus(e.sessionId, 'exited');
         }
         endEpisode(e.sessionId);
@@ -989,7 +992,7 @@ export function createDomain(deps: DomainDeps): Domain {
         monitor.onPtyExit(e.sessionId, e.reason);
         if (e.reason === 'exited') codexWatch.untrack(e.sessionId);
         // Only a program that quit on its own: a kill from Conduit's own stop must not delete it.
-        if (e.reason === 'exited' && mgr.get(e.sessionId)?.closeWhenDone) {
+        if (!resumeFailed && e.reason === 'exited' && mgr.get(e.sessionId)?.closeWhenDone) {
           deps.closeWhenDone(e.sessionId).catch((err: unknown) =>
             log.warn('session', 'closeWhenDone close failed', {
               sessionId: e.sessionId,
@@ -998,6 +1001,7 @@ export function createDomain(deps: DomainDeps): Domain {
           );
         }
         return;
+      }
       case 'status':
         setFacts(e.sessionId, { reportedStatus: e.status });
         return;
@@ -1059,7 +1063,7 @@ export function createDomain(deps: DomainDeps): Domain {
 
   const attachResult = (id: string): SessionStartResult | undefined => {
     const t = runtime.get(id);
-    if (t?.state !== 'live' || identity.awaitingResume(id)) return undefined;
+    if (t?.state !== 'live') return undefined;
     const prelude = earlierRuns(id);
     return {
       ok: true,
@@ -1115,6 +1119,23 @@ export function createDomain(deps: DomainDeps): Domain {
     // Nothing runs, so never 'exited': the app auto-closes an exited shell.
     mgr.setStatus(id, 'stale');
   };
+
+  function recordResumeRefusal(
+    id: string,
+    problem: ResumeRefusalReason,
+  ): ConversationResumeRefusal {
+    const existing = startRefusals.get(id);
+    if (existing?.reason === 'conversation-resume' && existing.problem === problem) return existing;
+    const refusal: ConversationResumeRefusal = {
+      reason: 'conversation-resume',
+      problem,
+      refusalId: randomBytes(16).toString('hex'),
+    };
+    startRefusals.set(id, refusal);
+    refuseStart(id, "Can't resume this conversation.");
+    changed(false);
+    return refusal;
+  }
 
   const buildSessionLaunch = (
     session: Session,
@@ -1211,17 +1232,8 @@ export function createDomain(deps: DomainDeps): Domain {
       changed(false);
       return refused({ reason: 'native_permissions', problem });
     };
-    const refuseResume = (problem: ResumeRefusalReason, paint = history): SessionStartResult => {
-      const refusal: ConversationResumeRefusal = {
-        reason: 'conversation-resume',
-        problem,
-        refusalId: randomBytes(16).toString('hex'),
-      };
-      startRefusals.set(id, refusal);
-      refuseStart(id, "Can't resume this conversation.");
-      changed(false);
-      return refused(refusal, paint);
-    };
+    const refuseResume = (problem: ResumeRefusalReason, paint = history) =>
+      refused(recordResumeRefusal(id, problem), paint);
     const adapter = identity.adapterFor(s, spec.command);
     const launchPlan = planSessionLaunch({
       live: false,
@@ -1261,7 +1273,6 @@ export function createDomain(deps: DomainDeps): Domain {
     const scopeArgs = spec.args;
     const brief = ref ? undefined : roleBriefs.prepareSpawn(id, def, spec);
     if (brief) spec = brief.spec;
-    let preparedIdentity: Awaited<ReturnType<typeof identity.prepare>> | undefined;
     if (freshNamingIssue) {
       identity.disable(id, freshNamingIssue);
     } else if (adapter) {
@@ -1278,7 +1289,6 @@ export function createDomain(deps: DomainDeps): Domain {
           }
           identity.disable(id, 'Agent name sync could not pass this name to the Windows launcher.');
         } else {
-          preparedIdentity = prepared;
           spec = prepared.spec;
         }
       } catch (error) {
@@ -1405,13 +1415,9 @@ export function createDomain(deps: DomainDeps): Domain {
       await runtime.kill(id);
       throw new RpcFault('not_found', 'Session no longer exists');
     }
-    if (preparedIdentity) identity.activate(id);
-    if (ref && preparedIdentity && !(await identity.confirm(id, preparedIdentity.instance))) {
-      identity.close(id);
-      await runtime.retire(id);
-      setFacts(id, { spawn: 'none' });
-      return refuseResume('resume-unconfirmed', prelude);
-    }
+    identity.activate(id);
+    const earlyExit = startRefusals.get(id);
+    if (earlyExit?.reason === 'conversation-resume') return refused(earlyExit, prelude);
     setFacts(id, { generation: terminal.generation, spawn: 'live', lastSize: terminal.size });
     startRefusals.delete(id);
     mgr.setStatus(id, 'running');

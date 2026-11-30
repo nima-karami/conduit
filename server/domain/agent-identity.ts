@@ -10,6 +10,7 @@ import type {
   NativeNameSync,
   ResumeRefusalReason,
 } from '../../src/contracts/agent-identity';
+import type { HookPost } from '../../src/contracts/hook-protocol';
 import type { LaunchIds } from '../../src/contracts/terminal-runtime';
 import { folderKey } from '../../src/folder-key';
 import { commandLeaf } from '../../src/launch-args';
@@ -20,7 +21,6 @@ interface ActiveIdentity {
   adapter: AgentIdentityAdapter;
   controller: AbortController;
   ids: LaunchIds;
-  bound: Promise<boolean>;
   conversationId?: string;
   expectedResume: boolean;
   adopting: boolean;
@@ -39,6 +39,7 @@ export function createIdentityRegistry(deps: {
   nativeRename: (id: string, name: string) => void;
   sync: (id: string, revision: number, status: NativeNameSync) => void;
   changed: () => void;
+  resumeChanged: (id: string) => void;
   warn: (message: string, data: Record<string, unknown>) => void;
 }) {
   const active = new Map<string, ActiveIdentity>();
@@ -166,21 +167,16 @@ export function createIdentityRegistry(deps: {
       env: spec.env ?? {},
       signal: controller.signal,
     };
-    let settle: (bound: boolean) => void = () => {};
     const instance: ActiveIdentity = {
       adapter,
       controller,
       ids,
       expectedResume: !!ref && !adopting,
       adopting,
-      bound: new Promise((resolveBound) => {
-        settle = resolveBound;
-      }),
       activate: () => {},
       awaitingNativeTitle: false,
       writes: Promise.resolve(),
     };
-    controller.signal.addEventListener('abort', () => settle(false), { once: true });
     active.set(session.id, instance);
     const current = () => active.get(session.id) === instance && !controller.signal.aborted;
     let spawned = adopting;
@@ -197,7 +193,15 @@ export function createIdentityRegistry(deps: {
         });
         const initialBind = !instance.conversationId;
         instance.conversationId = pendingId;
-        settle(true);
+        if (initialBind && ref && !adopting && ref.conversationId !== pendingId) {
+          deps.warn('agent resumed a different conversation', {
+            adapterId: adapter.id,
+            sessionId: session.id,
+            expectedConversationId: ref.conversationId,
+            reportedConversationId: pendingId,
+          });
+          deps.resumeChanged(session.id);
+        }
         if (adopting && initialBind) deps.changed();
         instance.awaitingNativeTitle = !initialBind;
         if (!initialBind) return;
@@ -213,7 +217,6 @@ export function createIdentityRegistry(deps: {
           sessionId: session.id,
           error: String(error),
         });
-        settle(false);
       }
     }
     instance.activate = () => {
@@ -224,7 +227,10 @@ export function createIdentityRegistry(deps: {
       if (
         !current() ||
         !conversationId ||
-        (ref && !instance.conversationId && ref.conversationId !== conversationId) ||
+        (adapter.id !== 'claude' &&
+          ref &&
+          !instance.conversationId &&
+          ref.conversationId !== conversationId) ||
         (adapter.id === 'codex' &&
           instance.conversationId &&
           instance.conversationId !== conversationId)
@@ -270,10 +276,12 @@ export function createIdentityRegistry(deps: {
         'primary-deleted': 'The main Codex thread was deleted. Agent name sync has stopped.',
         'server-exited': 'The agent connection closed. Relaunch to restore name sync.',
       }[reason];
+      // A missing identity connection cannot tell us whether the PTY itself has exited.
+      if (instance.expectedResume && !instance.conversationId) return;
       disable(session.id, message);
     };
     const observer: AgentIdentityObserver = { bind, rename, unbind };
-    return { launch, instance, observer, current };
+    return { launch, observer, current };
   }
 
   async function prepare(
@@ -283,14 +291,7 @@ export function createIdentityRegistry(deps: {
     adapter: AgentIdentityAdapter,
     ref?: ConversationReference,
   ) {
-    const { launch, instance, observer, current } = register(
-      session,
-      spec,
-      ids,
-      adapter,
-      ref,
-      false,
-    );
+    const { launch, observer, current } = register(session, spec, ids, adapter, ref, false);
     try {
       const command = ref
         ? await adapter.resume(launch, ref, session.name)
@@ -299,7 +300,6 @@ export function createIdentityRegistry(deps: {
       if (!current())
         throw new Error('Agent conversation observation ended during launch preparation');
       return {
-        instance,
         spec: {
           ...spec,
           command: command.command ?? spec.command,
@@ -330,8 +330,9 @@ export function createIdentityRegistry(deps: {
       saved &&
       (saved.adapterId !== adapter.id ||
         saved.scope.machineId !== deps.machineId() ||
-        saved.capturedAt.generation !== ids.generation ||
-        saved.capturedAt.launchId !== ids.launchId)
+        (adapter.id === 'codex' &&
+          (saved.capturedAt.generation !== ids.generation ||
+            saved.capturedAt.launchId !== ids.launchId)))
     )
       return;
     const { launch, observer, current } = register(session, spec, ids, adapter, saved, true);
@@ -348,18 +349,6 @@ export function createIdentityRegistry(deps: {
     }
   }
 
-  async function confirm(id: string, instance: ActiveIdentity) {
-    const timeout = setTimeout(() => instance.controller.abort(), 10_000);
-    const bound = await instance.bound.finally(() => clearTimeout(timeout));
-    if (!bound || active.get(id) !== instance) return false;
-    const session = deps.session(id);
-    if (session?.namingState?.naming === 'coupled') {
-      // An edit can arrive while the process is starting with the previous label.
-      sendName(id);
-    }
-    return true;
-  }
-
   return {
     reasonUnavailable: (id: string) => unavailable.get(id),
     adapterFor,
@@ -368,7 +357,6 @@ export function createIdentityRegistry(deps: {
     prepare,
     disable,
     adopt,
-    confirm,
     close,
     sendName,
     activate: (id: string) => active.get(id)?.activate(),
@@ -386,18 +374,18 @@ export function createIdentityRegistry(deps: {
   };
 }
 
-export function createSessionStartFeed() {
-  const listeners = new Map<string, (ids: LaunchIds, payload: unknown) => void>();
+export function createClaudeHookFeed() {
+  const listeners = new Map<string, (ids: LaunchIds, post: HookPost) => void>();
   return {
-    subscribe(launch: AgentIdentityLaunch, callback: (ids: LaunchIds, payload: unknown) => void) {
+    subscribe(launch: AgentIdentityLaunch, callback: (ids: LaunchIds, post: HookPost) => void) {
       const id = launch.ids.launchId;
       listeners.set(id, callback);
       return () => {
         if (listeners.get(id) === callback) listeners.delete(id);
       };
     },
-    post(ids: LaunchIds, payload: unknown) {
-      listeners.get(ids.launchId)?.(ids, payload);
+    post(ids: LaunchIds, post: HookPost) {
+      listeners.get(ids.launchId)?.(ids, post);
     },
   };
 }

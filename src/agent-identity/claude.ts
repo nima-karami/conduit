@@ -5,6 +5,7 @@ import type {
   AgentIdentityLaunch,
   AgentIdentityObserver,
 } from '../contracts/agent-identity';
+import type { HookPost } from '../contracts/hook-protocol';
 import type { LaunchIds } from '../contracts/terminal-runtime';
 import {
   appendTitle,
@@ -17,9 +18,9 @@ import {
 } from './claude-transcript';
 
 interface ClaudeIdentityDeps {
-  subscribeSessionStart(
+  subscribeHooks(
     launch: AgentIdentityLaunch,
-    onPayload: (ids: LaunchIds, payload: unknown) => void,
+    onPost: (ids: LaunchIds, post: HookPost) => void,
   ): () => void;
   fs?: {
     appendTitle: typeof appendTitle;
@@ -74,17 +75,17 @@ export function createClaudeIdentityAdapter(deps: ClaudeIdentityDeps): AgentIden
     };
   }
 
-  async function observe(launch: AgentIdentityLaunch, observer: AgentIdentityObserver) {
-    const planned = plans.get(launch.signal);
-    if (!planned || launch.signal.aborted) return;
-    const config = path.resolve(
-      launch.scope.cwd,
-      launch.env.CLAUDE_CONFIG_DIR || launch.scope.storageHome,
-    );
+  async function observe(
+    launch: AgentIdentityLaunch,
+    observer: AgentIdentityObserver,
+    planned?: PlannedConversation,
+  ) {
+    if (launch.signal.aborted) return;
+    const config = launch.scope.storageHome;
     const projects = path.join(config, 'projects');
-    const initialName = planned.name;
+    const initialName = planned?.name;
     const resumeFile =
-      planned.source === 'resume' ? await fs.findTranscript(config, planned.id) : undefined;
+      planned?.source === 'resume' ? await fs.findTranscript(config, planned.id) : undefined;
     // Capture history before spawn so a rename immediately after SessionStart still counts.
     const resumeCursor = resumeFile
       ? await fs.readTitles(resumeFile, undefined, () => undefined)
@@ -180,9 +181,10 @@ export function createClaudeIdentityAdapter(deps: ClaudeIdentityDeps): AgentIden
       };
     }
 
-    unsubscribe = deps.subscribeSessionStart(launch, (ids, payload) => {
+    unsubscribe = deps.subscribeHooks(launch, (ids, { event, payload }) => {
       if (
         launch.signal.aborted ||
+        (event !== 'SessionStart' && (planned || active)) ||
         ids.generation !== launch.ids.generation ||
         ids.launchId !== launch.ids.launchId ||
         !payload ||
@@ -206,16 +208,19 @@ export function createClaudeIdentityAdapter(deps: ClaudeIdentityDeps): AgentIden
         .then(async () => {
           if (launch.signal.aborted || active?.id === id) return;
           const initial = active === undefined;
-          if (
-            initial
-              ? id !== planned.id || source !== planned.source
-              : source !== 'clear' && source !== 'resume'
-          )
+          if (event !== 'SessionStart') {
+            if (!initial || planned) return;
+          } else if (initial && planned) {
+            if (source !== planned.source || (planned.source === 'startup' && id !== planned.id))
+              return;
+          } else if (!initial && source !== 'clear' && source !== 'resume') {
             return;
+          }
+          const expected = initial && id === planned?.id;
           const file = await fs.checkTranscript(projects, candidate, id);
-          if (launch.signal.aborted || (initial && resumeFile && file !== resumeFile)) return;
+          if (launch.signal.aborted || (expected && resumeFile && file !== resumeFile)) return;
           active?.stop();
-          active = { id, stop: watch(candidate, file, id, initial) };
+          active = { id, stop: watch(candidate, file, id, expected) };
           observer.bind(id);
         })
         .catch((error: unknown) => {
@@ -261,6 +266,12 @@ export function createClaudeIdentityAdapter(deps: ClaudeIdentityDeps): AgentIden
         throw error;
       }
     },
-    observe,
+    async observe(launch, observer) {
+      const planned = plans.get(launch.signal);
+      if (planned) await observe(launch, observer, planned);
+    },
+    async adopt(launch, _ref, observer) {
+      await observe(launch, observer);
+    },
   };
 }
