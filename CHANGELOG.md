@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.74.3] — 2026-11-30
+
 ### Fixed
 
 - Relaunch shows Claude’s startup prompts and resumes the conversation you were using, including
