@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { AgentTreeRow } from '../../src/agent-tree';
 import type { ResolvedSessionIcon } from '../../src/session-icon';
 import { type AgentState, formatStateAge } from '../../src/sidebar-state';
 import { canRelaunch } from '../../src/stale-sessions';
-import type { Session } from '../../src/types';
+import type { AgentStatusText, Session } from '../../src/types';
 import { IconChevron, IconClose, IconPin, SessionGlyph } from '../icons';
 import { SIDEBAR_STR } from '../sidebar-strings';
 import { RefusalChip, type RefusalChipData } from './refusal-chip';
@@ -72,6 +72,7 @@ export function AgentRow({
   icon,
   label,
   tooltip,
+  statusText,
   space,
   now,
   selected,
@@ -100,6 +101,7 @@ export function AgentRow({
   icon: ResolvedSessionIcon;
   label: string;
   tooltip: string;
+  statusText?: AgentStatusText;
   /** Shown dim after the name, only under All. */
   space?: string;
   now: number;
@@ -125,6 +127,8 @@ export function AgentRow({
   refusal?: RefusalChipData;
   onRefusal?: (latest: RefusalChipData['latest']) => void;
 }) {
+  const statusId = useId();
+  const description = statusText && SIDEBAR_STR.agentSays(statusText);
   const endRename = (draft: string | null) => {
     const next = draft?.trim();
     if (next && next !== session.name) onRename(next);
@@ -156,7 +160,8 @@ export function AgentRow({
       aria-selected={selected || multiSelected}
       aria-expanded={hasKids ? !row.folded : undefined}
       aria-label={label}
-      title={tooltip}
+      aria-describedby={description ? statusId : undefined}
+      title={description ? `${tooltip}\n${description}` : tooltip}
       tabIndex={tabbable ? 0 : -1}
       style={{ '--agent-depth': row.depth } as React.CSSProperties}
       onFocus={(e) => {
@@ -215,8 +220,19 @@ export function AgentRow({
               {session.name}
             </span>
             {space !== undefined && <span className="session__space">{` · ${space}`}</span>}
+            {statusText && (
+              <span className="session__status-text" aria-hidden>
+                {' · '}
+                <bdi>{statusText.text}</bdi>
+              </span>
+            )}
           </span>
         </button>
+      )}
+      {description && (
+        <span id={statusId} hidden>
+          {description}
+        </span>
       )}
       {!editing && (
         <RefusalChip data={refusal} sessionName={session.name} compact onClick={onRefusal} />

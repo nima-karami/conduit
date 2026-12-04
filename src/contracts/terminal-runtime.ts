@@ -8,10 +8,25 @@ import type { DisplayFacts } from './frames';
 import type { ConduitLabels } from './session-identity';
 import type { AttachTarget } from './terminal-link';
 
-/** Program-reported status (OSC 7501). `null` = the program never reported. */
+type ReportedText = { msg?: string; title?: string };
+
+export type ReportedRecord = ReportedText &
+  (
+    | { state: 'idle' | 'working' | 'done' | 'error'; app?: string; progress?: number | null }
+    | { state: 'blocked'; kind: 'permission' | 'question' | 'auth' | null; app?: string }
+  );
+
+export type ReportedChild = ReportedRecord & { id: string };
+
+/** Program-reported status (OSC 7501). `null` = no recognized record. */
 export type ReportedStatus =
-  | { state: 'idle' | 'working' | 'done' | 'error'; app?: string; progress?: number | null }
-  | { state: 'blocked'; kind: 'permission' | 'question' | 'auth' | null; app?: string }
+  | (ReportedRecord & { records?: ReportedChild[] })
+  | (ReportedText & {
+      state: 'unreported';
+      app?: never;
+      progress?: never;
+      records: ReportedChild[];
+    })
   | null;
 
 /**

@@ -77,6 +77,10 @@ function apply(open: readonly RequestRecord[], actions: SourceAction[]): Request
       next = next.filter((r) => r.id !== action.id);
       continue;
     }
+    if (action.kind === 'update-body') {
+      next = next.map((r) => (r.id === action.id ? { ...r, body: action.body } : r));
+      continue;
+    }
     seq += 1;
     next.push(
       record({

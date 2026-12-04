@@ -39,6 +39,7 @@ export interface CardView {
   sessionName: string;
   handle: string;
   ask: string;
+  attendText?: string;
   whyNow:
     | { kind: 'waiting'; secondsLeft: number }
     | { kind: 'urgent' }
@@ -249,6 +250,9 @@ export function cardsOf(
       sessionName,
       handle,
       ask: r.title,
+      ...(r.kind === 'attend' && openAs === 'terminal' && r.body !== ''
+        ? { attendText: r.body }
+        : {}),
       whyNow,
       details: {
         space,

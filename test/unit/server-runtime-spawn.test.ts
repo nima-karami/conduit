@@ -428,14 +428,40 @@ describe('TerminalRuntime spawn', () => {
     expect(h.events.some((e) => e.type === 'unconfirmed')).toBe(false);
   });
 
+  it('keeps at most 64 child records and promotes an updated child from a full snapshot', async () => {
+    await started();
+    await spawned();
+    const address = h.runtime.get('s1')?.target.terminal ?? '';
+    const t = h.fake.terminals.find((x) => x.address === address) as HcTerminal;
+    const records = Object.fromEntries(
+      Array.from({ length: 65 }, (_, i) => [
+        `agent-${i}`,
+        { state: 'working', title: `Task ${i}` },
+      ]),
+    );
+    const latest = () => h.events.findLast((e) => e.type === 'status')?.status;
+    h.fake.emit(t, 'status', { status: null, records, reported: true });
+    await expect.poll(() => latest()?.records?.length).toBe(64);
+    expect(latest()?.state).toBe('unreported');
+    expect(latest()?.records?.some((r) => r.id === 'agent-0')).toBe(false);
+    h.fake.emit(t, 'status', {
+      status: null,
+      records: { ...records, 'agent-0': { state: 'working', title: 'Updated task' } },
+      reported: true,
+    });
+    await expect.poll(() => latest()?.records?.at(-1)?.title).toBe('Updated task');
+    expect(latest()?.records?.length).toBe(64);
+    expect(latest()?.records?.some((r) => r.id === 'agent-1')).toBe(false);
+  });
+
   it('forwards hc status (mapped), title, size and foreground for a tracked terminal', async () => {
     await started();
     await spawned();
     const address = h.runtime.get('s1')?.target.terminal ?? '';
     const t = h.fake.terminals.find((x) => x.address === address) as HcTerminal;
     h.fake.emit(t, 'status', {
-      status: { state: 'blocked', kind: 'permission', app: 'claude' },
-      records: {},
+      status: { state: 'blocked', kind: 'permission', app: 'claude', msg: '  Wait\u202e   here ' },
+      records: { a1: { state: 'working', title: 'Test', msg: 'invalid\nline' } },
       reported: true,
     });
     h.fake.emit(t, 'status', { status: { state: 'thinking' }, records: {}, reported: true });
@@ -450,7 +476,13 @@ describe('TerminalRuntime spawn', () => {
         {
           type: 'status',
           sessionId: 's1',
-          status: { state: 'blocked', kind: 'permission', app: 'claude' },
+          status: {
+            state: 'blocked',
+            kind: 'permission',
+            app: 'claude',
+            msg: 'Wait here',
+            records: [{ id: 'a1', state: 'working', title: 'Test' }],
+          },
         },
         { type: 'status', sessionId: 's1', status: null },
         { type: 'title', sessionId: 's1', title: 'hello' },

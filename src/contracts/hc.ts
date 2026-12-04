@@ -44,6 +44,7 @@ export interface HcTerminal {
   rows: number;
   title?: string;
   status?: HcStatus | null;
+  records?: Record<string, HcStatus>;
   reported?: boolean;
   turn?: number;
   parent?: string | null;
@@ -333,6 +334,9 @@ export const HC_USED_METHODS: {
       'reason',
       'screen',
       'foreground',
+      'status',
+      'records',
+      'reported',
     ],
   },
   'terminal.read': {

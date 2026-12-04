@@ -17,6 +17,7 @@ export interface RuntimeServicesDeps {
   userData: string;
   /** ServerSettings.scrollbackPersistence, read per write. */
   recording(): boolean;
+  sessionName?(sessionId: string): string | undefined;
   log(message: string): void;
   files?: ScrollbackFiles;
 }
@@ -40,7 +41,7 @@ export function createRuntimeServices(deps: RuntimeServicesDeps) {
     logPath: deps.logPath,
     log: deps.log,
   });
-  const attention = new ServerAttention({ runtime });
+  const attention = new ServerAttention({ runtime, sessionName: deps.sessionName });
   return {
     runtime,
     typing: createTyping(runtime),

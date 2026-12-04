@@ -70,6 +70,7 @@ export interface RequestQueue {
   answerLate(id: string, grantId: string): QueueAnswerResult;
   answer(id: string, input: unknown, by: AnsweredBy): QueueAnswerResult;
   withdraw(id: string, by: 'requester' | 'conduit', reason: string | null): RequestRecord | null;
+  updateAttendBody(id: string, body: string): void;
   resolve(id: string): RequestRecord | null;
   orphanSession(sessionId: string): RequestRecord[];
   markDelivered(id: string): void;
@@ -474,6 +475,14 @@ export function createRequestQueue(deps: QueueDeps): RequestQueue {
       r.withdrawReason = reason;
       finish(r, 'withdrawn');
       return clone(r);
+    },
+
+    updateAttendBody(id, body) {
+      const r = store.get(id);
+      if (r?.state !== 'open' || r.kind !== 'attend' || r.source !== 'observed' || r.body === body)
+        return;
+      r.body = body;
+      notify(id, 'onChanged', deps.onChanged);
     },
 
     resolve(id) {

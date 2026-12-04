@@ -1,5 +1,5 @@
 import { AGENT_KINDS } from './sidebar-view';
-import type { AttentionReason, Session } from './types';
+import type { AgentStatusText, AttentionReason, Session } from './types';
 
 /**
  * The sidebar's per-agent status, window UI state and renderer runtime
@@ -105,6 +105,18 @@ export function agentOwnState(session: Session, seen: number, hasAsk: boolean): 
   if (session.busy) return 'working';
   if (completionsOf(session) > seen) return 'done';
   return 'idle';
+}
+
+export function agentRowStatusText(
+  session: Session,
+  state: AgentState,
+  hasAsk: boolean,
+): AgentStatusText | undefined {
+  if (state === 'done') return session.finishedMessage;
+  if (state === 'blocked')
+    return !hasAsk && session.attentionReason === 'blocked' ? session.blockedStatusText : undefined;
+  if (state === 'working' || state === 'idle') return session.statusText;
+  return undefined;
 }
 
 function initialSince(s: Session, now: number): number {

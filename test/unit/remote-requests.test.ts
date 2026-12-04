@@ -46,6 +46,22 @@ describe('remote request mirror: apply and seq', () => {
     expect(s.views().map((v) => v.id)).toEqual(['r3@m-aaaa1111']);
   });
 
+  it('cleans attend bodies at mirror ingress', () => {
+    const { s } = store();
+    s.apply(
+      'm-aaaa1111',
+      1,
+      [
+        mirror({ id: 'attend', kind: 'attend', body: '  <b>Prompt</b>\u202e   next  ' }),
+        mirror({ id: 'control', kind: 'attend', body: 'Second\nline' }),
+        mirror({ id: 'other', body: 'Second\nline' }),
+      ],
+      'win-box',
+    );
+    expect(s.views().map((v) => v.body)).toEqual(['<b>Prompt</b> next', '', 'Second\nline']);
+    expect(s.resolve('attend@m-aaaa1111')?.mirror.body).toBe('<b>Prompt</b> next');
+  });
+
   it('ignores an older seq and an equal seq', () => {
     const { s, onChanged } = store();
     s.apply('m-aaaa1111', 5, [mirror({ id: 'new' })], 'win-box');

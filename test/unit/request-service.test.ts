@@ -524,6 +524,30 @@ describe('request service: needs-you sources', () => {
     expect(h.service.ui().ended[0]).toMatchObject({ source: 'observed', state: 'resolved' });
   });
 
+  it('coalesces text changes on the same attend request without another notice', () => {
+    const h = harness();
+    const blocked = aliceFact({ blocked: 'permission', statusText: 'First prompt' });
+    h.service.onAttention([blocked]);
+    const first = h.service.ui().open[0];
+    expect(first.body).toBe('First prompt');
+    h.service.onAttention([{ ...blocked, statusText: 'Skipped prompt' }]);
+    h.c.advance(350);
+    h.service.onAttention([{ ...blocked, statusText: 'Newest prompt' }]);
+    h.c.advance(649);
+    expect(h.service.ui().open[0]).toEqual(first);
+    h.c.advance(1);
+    expect(h.service.ui().open[0]).toEqual({ ...first, body: 'Newest prompt' });
+    h.service.onAttention([{ ...blocked, statusText: 'Unpublished prompt' }]);
+    h.service.onAttention([aliceFact({ blocked: false })]);
+    h.c.advance(1000);
+    expect(h.onNew).toHaveBeenCalledTimes(1);
+    expect(h.service.ui().ended[0]).toMatchObject({
+      id: first.id,
+      body: 'Newest prompt',
+      state: 'resolved',
+    });
+  });
+
   it('a scheduler answer Resume now calls resumeNow and is not raised again while the issue persists', async () => {
     const h = harness();
     const limited = aliceFact({ resumeIssue: 'usage limit, no reset time' });

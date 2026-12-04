@@ -113,12 +113,14 @@ export interface AttentionEntry {
   detail?: string;
   /** A request entry's id (docs/specs/archive/2026-11-14-user-input-requests.md §4.4). */
   requestId?: string;
+  agentStatus?: { name: string; text: string };
 }
 
 /** An open request, as the footer counts it: the caller passes them in soonest-needed order. */
 export interface AttentionRequest {
   id: string;
   session: string | null;
+  observedAttend?: boolean;
 }
 
 /**
@@ -181,6 +183,8 @@ export function needYouEntries<
     id: string;
     attentionReason?: AttentionReason;
     stuckReason?: string;
+    name?: string;
+    blockedStatusText?: { text: string };
   },
 >(
   sessions: readonly T[],
@@ -198,6 +202,13 @@ export function needYouEntries<
   // Asks lead (a call is waiting on each), then requests; a session that already has an open
   // request is counted by it, never twice (the same rule as the tray, src/tray-counts.ts).
   const asking = new Set(requests.flatMap((r) => (r.session === null ? [] : [r.session])));
+  const blockedText = new Map(
+    projected.flatMap((s) =>
+      s.attentionReason === 'blocked' && s.name && s.blockedStatusText
+        ? [[s.id, { name: s.name, text: s.blockedStatusText.text }] as const]
+        : [],
+    ),
+  );
   const fromRequests: AttentionEntry[] = requests.map((r) => ({
     key: `request:${r.id}`,
     kind: 'request',
@@ -206,10 +217,20 @@ export function needYouEntries<
     reason: null,
     handle: null,
     requestId: r.id,
+    ...(r.observedAttend && r.session && blockedText.has(r.session)
+      ? { agentStatus: blockedText.get(r.session) }
+      : {}),
   }));
   const rest = attentionEntries(projected, items, snoozed, now, asks).filter(
     (e) => !(e.kind === 'session' && e.sessionId !== null && asking.has(e.sessionId)),
   );
   const fromAsks = rest.filter((e) => e.kind === 'ask');
-  return [...fromAsks, ...fromRequests, ...rest.filter((e) => e.kind !== 'ask')];
+  const other = rest
+    .filter((e) => e.kind !== 'ask')
+    .map((entry) => {
+      const agentStatus =
+        entry.kind === 'session' && entry.sessionId ? blockedText.get(entry.sessionId) : undefined;
+      return agentStatus ? { ...entry, agentStatus } : entry;
+    });
+  return [...fromAsks, ...fromRequests, ...other];
 }

@@ -6,6 +6,12 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- The sidebar shows what a reporting agent is doing or has finished. Needs you shows the
+  agent’s prompt under Conduit’s heading and updates it in place. A sub-agent that reports a
+  block can also raise Needs you.
+
 ### Security
 
 - Updated DOMPurify, cross-spawn, and tar to address security advisories in the renderer and build tooling.

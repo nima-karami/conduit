@@ -76,7 +76,13 @@ import { coreStartCwd } from '../../src/instance-names';
 import type { PtyWriter } from '../../src/pty-writer';
 import type { ActivitySnapshot, SessionActivity, SweepResult } from '../../src/session-activity';
 import type { AppSettings } from '../../src/settings';
-import type { AttentionReason, Session, SessionAttentionFacts, SpawnSpec } from '../../src/types';
+import type {
+  AgentStatusText,
+  AttentionReason,
+  Session,
+  SessionAttentionFacts,
+  SpawnSpec,
+} from '../../src/types';
 
 type Fields<T> = T extends unknown ? keyof T : never;
 type RequiredKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? never : K }[keyof T];
@@ -275,6 +281,9 @@ describe('server ports', () => {
       attentionReason: AttentionReason;
       stuckReason?: string;
       completions: number;
+      statusText?: AgentStatusText;
+      blockedStatusText?: AgentStatusText;
+      finishedMessage?: AgentStatusText;
     }>();
     expectTypeOf<AttentionReason>().toEqualTypeOf<'blocked' | 'bell' | 'stuck' | null>();
     expectTypeOf<SweepResult['completedIds']>().toEqualTypeOf<string[]>();
@@ -387,10 +396,16 @@ describe('server protocol', () => {
     expectTypeOf<SessionView['attentionReason']>().toEqualTypeOf<AttentionReason>();
     expectTypeOf<SessionView['completions']>().toEqualTypeOf<number>();
     expectTypeOf<Session['completions']>().toEqualTypeOf<number | undefined>();
-    const view = { id: 's1', attentionReason: 'bell', completions: 2 } as unknown as SessionView;
+    const view = {
+      id: 's1',
+      attentionReason: 'bell',
+      completions: 2,
+      runtime: { finishedMessage: { text: 'Ready to review' } },
+    } as unknown as SessionView;
     expect(mergeAppOverlay(view, { repoPinned: true })).toMatchObject({
       attentionReason: 'bell',
       completions: 2,
+      finishedMessage: { text: 'Ready to review' },
     });
   });
 
@@ -398,7 +413,12 @@ describe('server protocol', () => {
   it('merge the app overlay over every server snapshot', () => {
     expectTypeOf<SessionView>().not.toHaveProperty('repos');
     expectTypeOf<SessionView>().not.toHaveProperty('activeRepoRoot');
-    const view = { id: 's1', cwd: '/a/sub', repos: [{ root: '/stale' }] } as unknown as SessionView;
+    const view = {
+      id: 's1',
+      cwd: '/a/sub',
+      repos: [{ root: '/stale' }],
+      runtime: { generation: null, spawn: 'none', reportedStatus: null, lastSize: null },
+    } as unknown as SessionView;
     const merged = mergeAppOverlay(view, { activeRepoRoot: '/a/sub', repoPinned: false });
     expect(merged.activeRepoRoot).toBe('/a/sub');
     expect(merged.repoPinned).toBe(false);

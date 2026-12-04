@@ -1,3 +1,9 @@
+import { createHash } from 'node:crypto';
+import {
+  cleanStatusText,
+  STATUS_MESSAGE_LIMIT,
+  STATUS_TITLE_LIMIT,
+} from '../../src/agent-status-text';
 import type { ScreenSnapshot } from '../../src/conduit-mcp/screen-verdict';
 import type { DisplayFacts, TerminalEndReason } from '../../src/contracts/frames';
 import {
@@ -19,6 +25,8 @@ import {
   type AdoptedTerminal,
   LAUNCH_SETTLE_ON_STOP_MS,
   type LaunchIds,
+  type ReportedChild,
+  type ReportedRecord,
   type ReportedStatus,
   type RuntimeEvent,
   type RuntimeExitReason,
@@ -67,6 +75,7 @@ export interface HcRuntimeDeps {
 const TAIL_CHARS = 4096;
 
 interface Tracked {
+  childOrder?: Map<string, string>;
   sessionId: string;
   generation: number;
   launchId: string;
@@ -143,9 +152,15 @@ export function exitReasonOf(
 }
 
 /** Wire words → C1 (three-process-architecture §hc invariants); any other word is no status. */
-function mapStatus(status: HcStatus | null | undefined): ReportedStatus {
+function mapRecord(status: HcStatus | null | undefined): ReportedRecord | null {
   if (!status) return null;
-  const app = status.app === undefined ? {} : { app: status.app };
+  const msg = cleanStatusText(status.msg, STATUS_MESSAGE_LIMIT);
+  const title = cleanStatusText(status.title, STATUS_TITLE_LIMIT);
+  const fields = {
+    ...(status.app === undefined ? {} : { app: status.app }),
+    ...(msg === undefined ? {} : { msg }),
+    ...(title === undefined ? {} : { title }),
+  };
   switch (status.state) {
     case 'idle':
     case 'working':
@@ -153,7 +168,7 @@ function mapStatus(status: HcStatus | null | undefined): ReportedStatus {
     case 'error':
       return {
         state: status.state,
-        ...app,
+        ...fields,
         ...(status.progress === undefined ? {} : { progress: status.progress }),
       };
     case 'blocked': {
@@ -161,12 +176,46 @@ function mapStatus(status: HcStatus | null | undefined): ReportedStatus {
       return {
         state: 'blocked',
         kind: kind === 'permission' || kind === 'question' || kind === 'auth' ? kind : null,
-        ...app,
+        ...fields,
       };
     }
     default:
       return null;
   }
+}
+
+function mapStatus(
+  terminal: Tracked,
+  report: Pick<HcTerminal, 'status' | 'records' | 'reported'>,
+): ReportedStatus {
+  if (!report.reported) {
+    delete terminal.childOrder;
+    return null;
+  }
+  const wireRecords = report.records ?? {};
+  const order = new Map(
+    [...(terminal.childOrder ?? [])].filter(([id]) => Object.hasOwn(wireRecords, id)),
+  );
+  const children = new Map<string, ReportedChild>();
+  // hc gives full snapshots without timestamps. Keep unchanged records in their observed order.
+  for (const [id, wire] of Object.entries(wireRecords)) {
+    const record = mapRecord(wire);
+    if (!record) {
+      order.delete(id);
+      continue;
+    }
+    children.set(id, { id, ...record });
+    const fingerprint = createHash('sha256').update(JSON.stringify(record)).digest('base64');
+    if (order.get(id) !== fingerprint) {
+      order.delete(id);
+      order.set(id, fingerprint);
+    }
+  }
+  terminal.childOrder = order;
+  const root = mapRecord(report.status);
+  if (!children.size) return root;
+  const records = [...order.keys()].slice(-64).flatMap((id) => children.get(id) ?? []);
+  return root ? { ...root, records } : { state: 'unreported', records };
 }
 
 function asLabels(labels: Record<string, string>): ConduitLabels {
@@ -832,7 +881,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
     this.emit({
       type: 'status',
       sessionId: t.sessionId,
-      status: record.reported ? mapStatus(record.status) : null,
+      status: mapStatus(t, record),
     });
     if (record.title) this.emit({ type: 'title', sessionId: t.sessionId, title: record.title });
     return { ...this.view(t), labels: asLabels(record.labels) };
@@ -969,7 +1018,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
       this.emit({
         type: 'status',
         sessionId: t.sessionId,
-        status: e.data.reported ? mapStatus(e.data.status) : null,
+        status: mapStatus(t, e.data),
       });
     else if (e.type === 'title')
       this.emit({ type: 'title', sessionId: t.sessionId, title: e.data.title });
