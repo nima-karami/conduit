@@ -542,6 +542,55 @@ describe('createServerLifecycle versions (F6, D26)', () => {
     expect(h.c2.calls('server.restart')).toEqual([]);
   });
 
+  it.each(['core stays connected', 'core reconnects'] as const)(
+    'times out after stopAll closes the server while the old supervisor is live (%s)',
+    async (core) => {
+      const h = await harness({ supervisorLive: true });
+      await h.lifecycle.start();
+      const client = h.lifecycle.client();
+      if (!client) throw new Error('server is not connected');
+      const closed = new Promise<void>((resolve) => client.onClose(() => resolve()));
+      h.c2.on('server.stopAll', () => ({ killed: 2 }));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const continued = h.lifecycle.stopAllAndContinue();
+      await until(() => h.c2.calls('server.stopAll').length === 1, 'stopAll');
+      if (core === 'core reconnects') {
+        const reconnected = new Promise<void>((resolve) => {
+          const off = h.real.onConnection((state) => {
+            if (state !== 'reconnected') return;
+            off();
+            resolve();
+          });
+        });
+        const lost = new Promise<void>((resolve) => {
+          const off = h.real.onConnection((state) => {
+            if (state !== 'lost') return;
+            off();
+            resolve();
+          });
+        });
+        h.fake.disconnect();
+        await lost;
+        expect(h.state()).toBe('connecting');
+        expect(h.runs()).toBe(0);
+        await vi.advanceTimersByTimeAsync(10);
+        await reconnected;
+        expect(h.state()).toBe('connecting');
+        expect(h.runs()).toBe(0);
+      }
+      expect(h.supervisor()?.state).toBe('live');
+      h.c2.dropClients();
+      await closed;
+      vi.advanceTimersByTime(SERVER_RESTART_EXIT_WAIT_MS);
+      await continued;
+      expect(h.runs()).toBe(0);
+      expect(h.lifecycle.current()).toMatchObject({
+        state: 'unavailable',
+        reason: 'restart-wait-timeout',
+      });
+    },
+  );
+
   it('continues after stopAll shuts down the core before the supervisor exit can be reported', async () => {
     const h = await harness({ supervisorLive: true });
     await h.lifecycle.start();
