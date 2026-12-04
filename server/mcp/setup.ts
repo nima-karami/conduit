@@ -26,6 +26,7 @@ import {
   fingerprint,
   readHook,
   readSkill,
+  type SetupOrigin,
   type SetupSnapshot,
   setupError,
 } from './setup-items';
