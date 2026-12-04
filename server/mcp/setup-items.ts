@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { atomicWriteFileSync } from '../../src/atomic-write';
 import { sessionStartCommand } from '../../src/claude-hook-settings';
+import { backupOnce, writeConfigAtomic } from '../../src/conduit-mcp/config-file-io';
 import { BACKUP_SUFFIX, ConfigFormatError } from '../../src/conduit-mcp/install-types';
 import {
+  deletePath,
   getPath,
   parseJsonConfig,
   serializeJsonConfig,
@@ -29,33 +30,38 @@ function optional<T>(read: () => T): T | null {
 }
 
 export function fingerprint(file: string) {
-  const stat = optional(() => fs.lstatSync(file, { bigint: true }));
-  if (!stat) return null;
+  if (!optional(() => fs.lstatSync(file))) return null;
+  const realPath = fs.realpathSync(file);
+  const stat = fs.statSync(realPath, { bigint: true });
   if (!stat.isFile()) throw new ConfigFormatError('EUNEDITABLE', 'Not a regular file');
+  const raw = fs.readFileSync(realPath);
   return {
+    realPath,
     mtime: stat.mtimeNs,
     inode: stat.ino,
-    text: fs.readFileSync(file, 'utf8'),
+    mode: Number(stat.mode & 0o7777n),
+    raw,
+    text: raw.toString('utf8'),
   };
 }
 
 export function assertFingerprint(file: string, before: ReturnType<typeof fingerprint>) {
-  const after = fingerprint(file);
+  let after: ReturnType<typeof fingerprint>;
+  try {
+    after = fingerprint(file);
+  } catch (error) {
+    throw Object.assign(new Error('The file changed since review', { cause: error }), {
+      code: 'ECHANGED',
+    });
+  }
   if (
+    before?.realPath !== after?.realPath ||
+    before?.mode !== after?.mode ||
     before?.mtime !== after?.mtime ||
     before?.inode !== after?.inode ||
-    before?.text !== after?.text
+    !(before?.raw.equals(after?.raw ?? Buffer.alloc(0)) ?? !after)
   ) {
     throw Object.assign(new Error('The file changed since review'), { code: 'ECHANGED' });
-  }
-}
-
-function backupFile(file: string, before: ReturnType<typeof fingerprint>) {
-  if (!before) return;
-  try {
-    fs.writeFileSync(file + BACKUP_SUFFIX, before.text, { flag: 'wx', mode: 0o600 });
-  } catch (error) {
-    if (setupError(error) !== 'EEXIST') throw error;
   }
 }
 
@@ -64,7 +70,8 @@ export interface SetupSnapshot {
   before?: ReturnType<typeof fingerprint>;
   backupPath?: string;
   verify?(): void;
-  write?(remove: boolean): string[];
+  write?(remove: boolean, created?: boolean): string[];
+  commandChanges?: boolean;
 }
 
 function snapshot(file: string | undefined, read: (file: string) => SetupSnapshot): SetupSnapshot {
@@ -132,7 +139,9 @@ export function readSkill(file: string | undefined, owner: string): SetupSnapsho
         }
       }
     }
-    const folderBackup = folder + BACKUP_SUFFIX;
+    const backups = path.join(path.dirname(path.dirname(folder)), 'conduit-setup-backups');
+    const folderBackup = path.join(backups, 'conduit');
+    const fileBackup = path.join(backups, 'SKILL.md');
     const replaceFolder = status.state === 'foreign';
     const verify = () => {
       assertFingerprint(file, before);
@@ -144,11 +153,13 @@ export function readSkill(file: string | undefined, owner: string): SetupSnapsho
     return {
       status,
       before,
-      backupPath: replaceFolder ? folderBackup : before ? file + BACKUP_SUFFIX : undefined,
+      backupPath: replaceFolder ? folderBackup : before ? fileBackup : undefined,
       verify,
       write(remove) {
         verify();
         if (remove) {
+          if (before) backupOnce(fs, fileBackup, before.raw);
+          verify();
           fs.unlinkSync(file);
           if (fs.readdirSync(folder).length) return [folder];
           fs.rmdirSync(folder);
@@ -160,13 +171,28 @@ export function readSkill(file: string | undefined, owner: string): SetupSnapsho
           if (fs.existsSync(folderBackup)) {
             throw new ConfigFormatError('EUNEDITABLE', 'Skill backup already exists');
           }
+          fs.mkdirSync(backups, { recursive: true });
+          verify();
           fs.renameSync(folder, folderBackup);
         } else {
-          backupFile(file, before);
+          if (before) backupOnce(fs, fileBackup, before.raw);
+          verify();
         }
-        fs.mkdirSync(folder, { recursive: true });
-        atomicWriteFileSync(file, contents);
-        return [];
+        try {
+          writeConfigAtomic(
+            fs,
+            replaceFolder ? file : (before?.realPath ?? file),
+            contents,
+            before?.mode,
+          );
+        } catch (error) {
+          if (replaceFolder) {
+            if (fs.existsSync(folder)) fs.rmdirSync(folder);
+            fs.renameSync(folderBackup, folder);
+          }
+          throw error;
+        }
+        return replaceFolder ? [folderBackup] : [];
       },
     };
   });
@@ -177,13 +203,18 @@ const ownerSuffix = '/runtime/agent-setup/conduit-hook-launcher.sh';
 
 function hookOwner(entry: unknown, cli: 'claude' | 'codex') {
   if (!record(entry) || entry.type !== 'command' || typeof entry.command !== 'string') return null;
-  const match = /^if \[ -f '(.+)' \]; then /.exec(entry.command);
-  if (!match?.[1]) return null;
-  const launcher = match[1].replaceAll("'\\''", "'");
+  const guarded = /^if \[ -f '(.+)' \]; then /.exec(entry.command);
+  const direct = /^\/bin\/sh '(.+)' session-context (?:claude|codex)(?: global)?$/.exec(
+    entry.command,
+  );
+  const quoted = guarded?.[1] ?? direct?.[1];
+  if (!quoted) return null;
+  const launcher = quoted.replaceAll("'\\''", "'");
   if (!path.isAbsolute(launcher) || !launcher.endsWith(ownerSuffix)) return null;
-  return entry.command === sessionStartCommand(launcher, cli)
-    ? launcher.slice(0, -ownerSuffix.length)
-    : null;
+  if (guarded && entry.command !== sessionStartCommand(launcher, cli)) return null;
+  if (direct && !entry.command.endsWith(` ${cli}`) && !entry.command.endsWith(` ${cli} global`))
+    return null;
+  return launcher.slice(0, -ownerSuffix.length);
 }
 
 export function readHook(
@@ -213,15 +244,20 @@ export function readHook(
       status.state = 'other-conduit';
       status.owner = other.owner;
     } else if (own.length > 0) {
-      const first = own[0];
-      status.state =
-        own.length === 1 &&
-        first &&
-        record(first.entry) &&
-        first.entry.timeout === expected.timeout &&
-        first.group.matcher === undefined
-          ? 'current'
-          : 'outdated';
+      const edited = own.some(
+        ({ entry, group }) =>
+          record(entry) &&
+          (Object.keys(entry).some((key) => !Object.hasOwn(expected, key)) ||
+            (entry.timeout !== undefined && entry.timeout !== expected.timeout) ||
+            group.matcher !== undefined),
+      );
+      const outdated =
+        own.length !== 1 ||
+        own.some(
+          ({ entry }) =>
+            record(entry) && (entry.timeout === undefined || entry.command !== command),
+        );
+      status.state = edited ? 'edited' : outdated ? 'outdated' : 'current';
     }
     // Validate the parent even if SessionStart itself is absent.
     setPath(root, hookKeys, hooks);
@@ -231,7 +267,8 @@ export function readHook(
       before,
       backupPath: before ? file + BACKUP_SUFFIX : undefined,
       verify,
-      write(remove) {
+      commandChanges: own.some(({ entry }) => record(entry) && entry.command !== command),
+      write(remove, created) {
         verify();
         let updated = false;
         const next = hooks.flatMap((group: unknown) => {
@@ -251,15 +288,25 @@ export function readHook(
             return [expected];
           });
           if (!touched) return [group];
-          return kept.length || Object.keys(group).some((key) => key !== 'hooks')
+          return kept.length ||
+            Object.keys(group).some((key) => key !== 'hooks' && key !== 'matcher')
             ? [{ ...group, hooks: kept }]
             : [];
         });
         if (!updated && !remove) next.push({ hooks: [expected] });
-        backupFile(file, before);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
+        let output = next.length ? setPath(root, hookKeys, next) : deletePath(root, hookKeys);
+        const remaining = output.hooks;
+        if (created && record(remaining) && Object.keys(remaining).length === 0)
+          output = deletePath(output, ['hooks']);
+        if (before) backupOnce(fs, file + BACKUP_SUFFIX, before.raw);
         verify();
-        atomicWriteFileSync(file, serializeJsonConfig(setPath(root, hookKeys, next)));
+        const target = before?.realPath ?? file;
+        if (remove && created && Object.keys(output).length === 0 && target === file) {
+          fs.unlinkSync(file);
+        } else {
+          const bom = before?.text.startsWith('\ufeff') ? '\ufeff' : '';
+          writeConfigAtomic(fs, target, bom + serializeJsonConfig(output), before?.mode);
+        }
         return [];
       },
     };

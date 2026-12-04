@@ -550,7 +550,7 @@ export function createServices(o: ServicesOptions) {
               params: { patch: { mcpGateMigrated: result.gateMigrated } },
             });
         }
-        server.setup.refresh();
+        if (!o.e2e) server.setup.refresh();
         installStarted = true;
       }
       if (!adoptedOnce) {

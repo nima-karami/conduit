@@ -52,7 +52,9 @@ describe('setup ownership', () => {
 
     readSkill(skill, owner).write?.(false);
     const current = raw(skill);
-    expect(raw(path.join(`${path.dirname(skill)}.conduit-backup`, 'SKILL.md'))).toBe('Other skill');
+    expect(raw(path.join(home, '.claude', 'conduit-setup-backups', 'conduit', 'SKILL.md'))).toBe(
+      'Other skill',
+    );
     expect(readSkill(skill, owner).status.state).toBe('current');
     expect(readSkill(skill, home).status).toMatchObject({ state: 'other-conduit', owner });
     write(skill, `${current}Personal edits`);
@@ -133,5 +135,142 @@ describe('review and apply', () => {
     expect(setup.apply(setup.plan({ cli: 'claude', action: 'remove' }).id)[0]?.ok).toBe(true);
     expect(JSON.parse(raw(mcp))).toEqual({ mcpServers: { foreign: { command: 'another' } } });
     expect(raw(hook)).toContain('mcp__conduit');
+  });
+});
+
+describe('reviewed file operations', () => {
+  it.each(['claude', 'codex'] as const)('detects an mtime-only change to the %s hook', (cli) => {
+    const file = cli === 'claude' ? hook : path.join(home, '.codex', 'hooks.json');
+    write(file, '{"kept":true}');
+    const setup = install();
+    const plan = setup.plan({ cli, action: 'setup' });
+    const current = fs.statSync(file);
+    fs.utimesSync(file, current.atime, new Date(current.mtimeMs + 2000));
+    expect(setup.apply(plan.id)[0]).toMatchObject({ ok: false, code: 'ECHANGED', path: file });
+    expect(raw(file)).toBe('{"kept":true}');
+  });
+
+  it('edits the target of config links and preserves file mode and the link', () => {
+    if (process.platform === 'win32') return;
+    const target = path.join(home, 'actual-settings.json');
+    const actualMcp = path.join(home, 'actual-mcp.json');
+    write(target, '{"unrelated":true}');
+    write(actualMcp, '{"mcpServers":{"foreign":{"command":"test"}}}');
+    fs.chmodSync(target, 0o600);
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.symlinkSync(target, hook);
+    fs.symlinkSync(actualMcp, mcp);
+    const setup = install();
+    expect(setup.apply(setup.plan({ cli: 'claude', action: 'setup' }).id)[0]).toMatchObject({
+      ok: true,
+    });
+    expect(fs.lstatSync(hook).isSymbolicLink()).toBe(true);
+    expect(fs.lstatSync(mcp).isSymbolicLink()).toBe(true);
+    expect(fs.statSync(target).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(raw(target))).toMatchObject({
+      unrelated: true,
+      hooks: { SessionStart: [{}] },
+    });
+    expect(JSON.parse(raw(actualMcp)).mcpServers).toHaveProperty('foreign');
+  });
+
+  it('keeps planning for peers when a permission file is uneditable', () => {
+    fs.mkdirSync(hook, { recursive: true });
+    const setup = install();
+    const plan = setup.plan({ action: 'setup' });
+    expect(plan.entries).toContainEqual(
+      expect.objectContaining({
+        cli: 'claude',
+        item: 'mcp',
+        action: 'skip',
+        reason: 'unreadable',
+        path: hook,
+      }),
+    );
+    expect(setup.apply(plan.id)).toContainEqual({ cli: 'codex', ok: true, notes: [] });
+  });
+
+  it('backs up a removed edited skill and keeps the user’s other files', () => {
+    const setup = install();
+    setup.apply(setup.plan({ cli: 'claude', action: 'setup' }).id);
+    const edited = `${raw(skill)}\nMy notes\n`;
+    write(skill, edited);
+    const extra = path.join(path.dirname(skill), 'other.txt');
+    write(extra, 'Keep me');
+    const plan = setup.plan({ cli: 'claude', action: 'remove' });
+    const skillEntry = plan.entries.find((entry) => entry.item === 'skill');
+    expect(skillEntry?.action).toBe('remove');
+    expect(setup.apply(plan.id)[0]).toMatchObject({ ok: true, notes: [path.dirname(skill)] });
+    expect(fs.existsSync(skill)).toBe(false);
+    expect(raw(extra)).toBe('Keep me');
+    expect(raw(skillEntry?.backupPath ?? '')).toBe(edited);
+    expect(JSON.parse(raw(hook))).not.toHaveProperty('hooks');
+  });
+
+  it('removes a Conduit-created hook file after the last hook is removed', () => {
+    const file = path.join(home, '.codex', 'hooks.json');
+    const setup = install();
+    setup.apply(setup.plan({ cli: 'codex', action: 'setup' }).id);
+    expect(fs.existsSync(file)).toBe(true);
+    expect(setup.apply(setup.plan({ cli: 'codex', action: 'remove' }).id)[0]).toMatchObject({
+      ok: true,
+    });
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('keeps an edited matcher at startup and removes its owned hook on review', () => {
+    const command = sessionStartCommand(agentRuntimePaths(owner).launcher, 'claude');
+    const text = JSON.stringify({
+      hooks: {
+        SessionStart: [
+          { matcher: 'startup', hooks: [{ type: 'command', command, timeout: 10 }] },
+          { matcher: 'resume', hooks: [{ type: 'command', command: 'user-command' }] },
+        ],
+      },
+    });
+    write(hook, text);
+    const setup = install();
+    setup.refresh();
+    expect(raw(hook)).toBe(text);
+    expect(fs.existsSync(skill)).toBe(false);
+    expect(readHook(hook, 'claude', owner).status.state).toBe('edited');
+    expect(setup.apply(setup.plan({ cli: 'claude', action: 'remove' }).id)[0]).toMatchObject({
+      ok: true,
+    });
+    expect(JSON.parse(raw(hook)).hooks.SessionStart).toEqual([
+      { matcher: 'resume', hooks: [{ type: 'command', command: 'user-command' }] },
+    ]);
+  });
+
+  it('skips a Codex command rewrite at startup and keeps an unrelated owner', () => {
+    const file = path.join(home, '.codex', 'hooks.json');
+    const text = JSON.stringify({
+      hooks: {
+        SessionStart: [
+          {
+            hooks: [
+              {
+                type: 'command',
+                command: `/bin/sh '${agentRuntimePaths(owner).launcher}' session-context codex`,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    write(file, text);
+    const foreign = sessionStartCommand(agentRuntimePaths(home).launcher, 'claude');
+    write(
+      hook,
+      JSON.stringify({
+        hooks: { SessionStart: [{ hooks: [{ type: 'command', command: foreign }] }] },
+      }),
+    );
+    const existing = raw(hook);
+    const setup = install();
+    expect(readHook(file, 'codex', owner).status.state).toBe('outdated');
+    setup.refresh();
+    expect(raw(file)).toBe(text);
+    expect(raw(hook)).toBe(existing);
   });
 });

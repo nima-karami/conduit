@@ -74,16 +74,21 @@ export function createAgentSetup(
   warn: (message: string, data: Record<string, unknown>) => void,
 ) {
   const recordFile = path.join(deps.userDataDir, 'agent-setup-installed.json');
-  const readRecord = (): Set<string> => {
+  const readRecord = (): Map<string, boolean> => {
     try {
       const stored: unknown = JSON.parse(readFileSync(recordFile, 'utf8'));
-      if (Array.isArray(stored) && stored.every((key) => typeof key === 'string'))
-        return new Set(stored);
+      if (
+        Array.isArray(stored) &&
+        stored.every(
+          (row) => Array.isArray(row) && typeof row[0] === 'string' && typeof row[1] === 'boolean',
+        )
+      )
+        return new Map(stored);
       throw new Error('Invalid install record');
     } catch (error) {
       if (setupError(error) !== 'ENOENT')
         warn('Cannot read setup install record', { error: String(error) });
-      return new Set();
+      return new Map();
     }
   };
 
@@ -158,30 +163,37 @@ export function createAgentSetup(
         if (request.item && request.item !== item) continue;
         const snapshot = readings[item];
         const { state, path, owner } = snapshot.status;
-        const action = row.found ? plannedAction(state, request.action) : 'skip';
-        plan.entries.push({
-          cli: row.cli,
-          item,
-          action,
-          path,
-          owner,
-          backupPath: action !== 'skip' ? snapshot.backupPath : undefined,
-          reason: action === 'skip' ? state : undefined,
-        });
+        let action = row.found ? plannedAction(state, request.action) : 'skip';
+        let reason = state;
         const rule =
           item === 'mcp' && action !== 'skip' && action !== 'remove'
             ? permissionTarget(row.cli, deps)
             : null;
         if (rule) {
-          const before = fingerprint(rule.path);
-          rules.set(row.cli, { path: rule.path, before });
-          if (before || rule.createIfAbsent)
-            plan.permissions.push({
-              cli: row.cli,
-              path: rule.path,
-              backupPath: before ? rule.backupPath : undefined,
-            });
+          try {
+            const before = fingerprint(rule.path);
+            rules.set(row.cli, { path: rule.path, before });
+            if (before || rule.createIfAbsent)
+              plan.permissions.push({
+                cli: row.cli,
+                path: rule.path,
+                backupPath: before ? rule.backupPath : undefined,
+              });
+          } catch (error) {
+            warn('Cannot read agent permissions', { path: rule.path, error: String(error) });
+            action = 'skip';
+            reason = 'unreadable';
+          }
         }
+        plan.entries.push({
+          cli: row.cli,
+          item,
+          action,
+          path: reason === 'unreadable' && rule ? rule.path : path,
+          owner,
+          backupPath: action !== 'skip' ? snapshot.backupPath : undefined,
+          reason: action === 'skip' ? reason : undefined,
+        });
       }
     }
     if (reviews.size >= 64) {
@@ -218,6 +230,7 @@ export function createAgentSetup(
         for (const entry of entries) {
           file = entry.path;
           const remove = entry.action === 'remove';
+          const key = itemKey(cli, entry.item, file);
           if (entry.item === 'mcp') {
             readings.mcp.verify?.();
             const result = mcp.act(
@@ -236,11 +249,10 @@ export function createAgentSetup(
               throw Object.assign(new Error(result.errorCode), { code: result.errorCode });
             if (result.permissionErrorCode) notes.push(result.permissionErrorCode);
           } else {
-            notes.push(...(readings[entry.item].write?.(remove) ?? []));
+            notes.push(...(readings[entry.item].write?.(remove, installed.get(key)) ?? []));
           }
-          const key = itemKey(cli, entry.item, file);
           if (remove) installed.delete(key);
-          else installed.add(key);
+          else installed.set(key, installed.get(key) ?? readings[entry.item].before === null);
           mkdirSync(deps.userDataDir, { recursive: true });
           atomicWriteFileSync(recordFile, JSON.stringify([...installed]));
         }
@@ -259,6 +271,7 @@ export function createAgentSetup(
       for (const item of ['skill', 'hook'] as const) {
         const snapshot = reading[item];
         if (snapshot.status.state !== 'outdated') continue;
+        if (row.cli === 'codex' && item === 'hook' && snapshot.commandChanges) continue;
         try {
           snapshot.write?.(false);
         } catch (error) {
