@@ -24,7 +24,8 @@ export type SourceAction =
         'kind' | 'title' | 'body' | 'options' | 'thread' | 'messageId' | 'blocked' | 'priority'
       >;
     }
-  | { kind: 'resolve'; id: string };
+  | { kind: 'resolve'; id: string }
+  | { kind: 'update-body'; id: string; body: string };
 
 export const SCHEDULER_OPTIONS: readonly RequestOption[] = [
   { label: 'Resume now' },
@@ -48,6 +49,9 @@ export function reconcileAttention(
     if (r.source === 'observed') {
       const f = r.session === null ? undefined : factOf.get(r.session);
       if (!f || f.blocked === false) resolves.push({ kind: 'resolve', id: r.id });
+      else if (r.kind === 'attend' && r.body !== (f.statusText ?? '')) {
+        resolves.push({ kind: 'update-body', id: r.id, body: f.statusText ?? '' });
+      }
     } else if (r.source === 'scheduler') {
       const f = r.session === null ? undefined : factOf.get(r.session);
       if (!f || f.resumeIssue === null) resolves.push({ kind: 'resolve', id: r.id });
@@ -68,7 +72,7 @@ export function reconcileAttention(
       fields: {
         kind: 'attend',
         title: `${f.handle ?? 'A session'} is waiting at a prompt in its terminal`,
-        body: '',
+        body: f.statusText ?? '',
         options: [],
         thread: null,
         messageId: null,

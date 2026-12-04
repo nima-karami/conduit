@@ -410,6 +410,16 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     onWaitingChanged: () => deps.onChanged(),
   });
 
+  const attendUpdates = new Map<
+    string,
+    { writtenAt: number; pending?: { handle: unknown; body: string } }
+  >();
+  const forgetAttendUpdate = (id: string) => {
+    const pending = attendUpdates.get(id)?.pending;
+    if (pending) deps.clearTimer(pending.handle);
+    attendUpdates.delete(id);
+  };
+
   const queue: RequestQueue = createRequestQueue({
     warn: deps.warn,
     now: () => deps.now(),
@@ -418,6 +428,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     setTimer: (fn, ms) => deps.setTimer(fn, ms),
     clearTimer: (t) => deps.clearTimer(t),
     onEnded: (r) => {
+      forgetAttendUpdate(r.id);
       const hadWaiter = waits.isWaiting(r.id);
       const settle = remoteWaits.get(r.id);
       remoteWaits.delete(r.id);
@@ -616,10 +627,43 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   // request that is being answered, or the answer below would be refused as already ended.
   const replying = new Set<string>();
 
+  const updateAttendBody = (id: string, body: string): void => {
+    const r = queue.get(id);
+    if (!r) return;
+    const update = attendUpdates.get(id) ?? { writtenAt: Date.parse(r.createdAt) };
+    if (update.pending) {
+      update.pending.body = body;
+      return;
+    }
+    if (r.body === body) return;
+    const write = (text: string) => {
+      delete update.pending;
+      if (queue.get(id)?.body === text) return;
+      update.writtenAt = deps.now();
+      queue.updateAttendBody(id, text);
+    };
+    const wait = 1000 - (deps.now() - update.writtenAt);
+    attendUpdates.set(id, update);
+    if (wait <= 0) write(body);
+    else {
+      update.pending = {
+        body,
+        handle: deps.setTimer(() => {
+          const pending = update.pending;
+          if (pending) write(pending.body);
+        }, wait),
+      };
+    }
+  };
+
   const applyActions = (actions: readonly SourceAction[]): void => {
     for (const a of actions) {
       if (a.kind === 'resolve') {
         queue.resolve(a.id);
+        continue;
+      }
+      if (a.kind === 'update-body') {
+        updateAttendBody(a.id, a.body);
         continue;
       }
       const place =
@@ -742,7 +786,11 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
         const f = facts.find((x) => x.sessionId === sessionId);
         if (f === undefined || f.resumeIssue !== issue) handledIssues.delete(sessionId);
       }
-      applyActions(reconcileAttention(queue.open(), facts, handledIssues));
+      const open = queue.open().map((r) => {
+        const pending = attendUpdates.get(r.id)?.pending;
+        return pending ? { ...r, body: pending.body } : r;
+      });
+      applyActions(reconcileAttention(open, facts, handledIssues));
     },
 
     onQuestions(unread) {
@@ -794,6 +842,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       }
       disarmAway();
       waits.dispose();
+      for (const id of attendUpdates.keys()) forgetAttendUpdate(id);
       queue.dispose();
       // A timer clears dirty before its write settles. Drain it before the final flush.
       await Promise.all(activeWrites);

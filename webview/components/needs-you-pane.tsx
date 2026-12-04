@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { capStatusText } from '../../src/agent-status-text';
 import type { PermissionAnswer } from '../../src/conduit-mcp/policy-types';
 import type {
   OwnerPermissionView,
@@ -390,6 +391,9 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
                   role="option"
                   aria-selected={i === activeIndex}
                   aria-label={c.ariaName}
+                  aria-description={
+                    c.attendText && REQ_STR.agentSays(capStatusText(c.attendText, 300))
+                  }
                   className={`needs-row${i === activeIndex ? ' needs-row--active' : ''}`}
                   onClick={() => {
                     setActiveId(c.id);
@@ -416,6 +420,7 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
                     {c.conduit && <span className="needs-conduit">{REQ_STR.conduit}</span>}
                     <span className="needs-row__ask">{c.ask}</span>
                   </div>
+                  {c.attendText && <AttendQuote text={c.attendText} />}
                   {detailsOf(c, show)}
                 </div>
               );
@@ -436,6 +441,9 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
                   role="option"
                   aria-selected={i === activeIndex}
                   aria-label={c.ariaName}
+                  aria-description={
+                    c.attendText && REQ_STR.agentSays(capStatusText(c.attendText, 300))
+                  }
                   className={`needs-row${i === activeIndex ? ' needs-row--active' : ''}`}
                   onClick={() => {
                     setActiveId(c.id);
@@ -457,6 +465,7 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
                     {c.conduit && <span className="needs-conduit">{REQ_STR.conduit}</span>}
                     <span className="needs-row__ask">{c.ask}</span>
                   </div>
+                  {c.attendText && <AttendQuote text={c.attendText} />}
                 </div>
               );
             })}
@@ -497,6 +506,14 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
       <div className="needs-sr" aria-live="polite">
         {announcement}
       </div>
+    </div>
+  );
+}
+
+function AttendQuote({ text }: { text: string }): JSX.Element {
+  return (
+    <div className="needs-quote needs-row__attend-text">
+      <bdi>{text}</bdi>
     </div>
   );
 }

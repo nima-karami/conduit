@@ -416,13 +416,13 @@ export function createDomain(deps: DomainDeps): Domain {
   const facts = new Map<string, Facts>();
   const factsOf = (id: string): Facts =>
     facts.get(id) ?? { generation: null, spawn: 'none', reportedStatus: null, lastSize: null };
-  const setFacts = (id: string, patch: Partial<Facts>) => {
+  const setFacts = (id: string, patch: Partial<Facts>, broadcast = true) => {
     // A late runtime event for a closed session must not leave facts behind it. A record held for
     // reconcile (restore off) is not closed: its unconfirmed launch decides whether it reopens.
     if (!mgr.get(id) && !held.some((s) => s.id === id)) return;
     facts.set(id, { ...factsOf(id), ...patch });
     // Only the launch state decides what D40 writes; the rest is runtime-only.
-    changed('spawn' in patch || 'generation' in patch);
+    if (broadcast) changed('spawn' in patch || 'generation' in patch);
   };
   const isLive = (id: string) => runtime.get(id)?.state === 'live';
   const restartSeq = new Map<string, number>();
@@ -955,7 +955,12 @@ export function createDomain(deps: DomainDeps): Domain {
         return;
       case 'spawned':
         if (current(e.sessionId, e.generation)) identity.activate(e.sessionId);
-        setFacts(e.sessionId, { generation: e.generation, spawn: 'live', lastSize: e.size });
+        setFacts(e.sessionId, {
+          generation: e.generation,
+          spawn: 'live',
+          lastSize: e.size,
+          reportedStatus: null,
+        });
         if (mgr.get(e.sessionId)?.status !== 'running') mgr.setStatus(e.sessionId, 'running');
         return;
       case 'unconfirmed':
@@ -980,7 +985,7 @@ export function createDomain(deps: DomainDeps): Domain {
         identity.close(e.sessionId);
         log.info('pty', 'exit', { sessionId: e.sessionId, code: e.code, reason: e.reason });
         exitCodes.set(e.sessionId, e.code);
-        setFacts(e.sessionId, { spawn: 'none' });
+        setFacts(e.sessionId, { spawn: 'none', reportedStatus: null });
         // A restored session stays stale (F1.4.5) unless its agent quit on its own: a leftover kill
         // from Conduit's own stop, or a vanished PTY, must not read as "the agent exited" (CON-138).
         if (resumeFailed) recordResumeRefusal(e.sessionId, 'resume-unconfirmed');
@@ -1002,9 +1007,18 @@ export function createDomain(deps: DomainDeps): Domain {
         }
         return;
       }
-      case 'status':
-        setFacts(e.sessionId, { reportedStatus: e.status });
+      case 'status': {
+        const before = factsOf(e.sessionId).reportedStatus;
+        const after = e.status;
+        // Attention publishes text on its own cadence, so a raw report cannot force an extra resend.
+        const stateChanged =
+          before?.state !== after?.state ||
+          before?.app !== after?.app ||
+          (before?.state === 'blocked' ? before.kind : before?.progress) !==
+            (after?.state === 'blocked' ? after.kind : after?.progress);
+        setFacts(e.sessionId, { reportedStatus: after }, stateChanged);
         return;
+      }
       case 'size':
         setFacts(e.sessionId, { lastSize: e.size });
         return;

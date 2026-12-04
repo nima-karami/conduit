@@ -189,6 +189,7 @@ export type ServerAttentionSnapshot = ActivitySnapshot & SessionAttentionFacts;
 export interface NeedsYouFact {
   sessionId: string;
   blocked: BlockedKind | false;
+  statusText?: string;
   visible: boolean;
   resumeIssue: string | null;
 }

@@ -46,6 +46,8 @@ export const CHROME_STR = {
   },
   panelGroup: 'Side panel',
   statusBar: 'Session status',
+  blockedStatus: (name: string, text: string) => `${name}: "\u2068${text}\u2069"`,
+  agentSays: (text: string) => `Agent says: \u2068${text}\u2069`,
   machine: 'This computer',
   worktree: 'worktree',
   agents: (n: number) => noun(n, 'agent', 'agents'),

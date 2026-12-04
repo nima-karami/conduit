@@ -1,6 +1,7 @@
 // A's mirror of the open requests on the machines it controls (CON-42, plan decision 2). B is the
 // only writer; nothing here reaches disk. Node-free: the renderer reads the views through McpUiState.
 
+import { cleanStatusText, STATUS_TEXT_LIMIT } from '../agent-status-text';
 import type { RequestAnswerBody, RequestMirror } from '../contracts/link-protocol';
 import type { RemoteRequestSink } from './remote-routing';
 import type {
@@ -100,7 +101,10 @@ export function createRemoteRequests(deps: { onChanged(): void }): RemoteRequest
     apply(machineId, seq, requests, machineName) {
       const current = machines.get(machineId);
       if (current !== undefined && current.seq !== null && seq <= current.seq) return false;
-      machines.set(machineId, { seq, name: machineName, stale: false, requests });
+      const cleaned = requests.map((r) =>
+        r.kind === 'attend' ? { ...r, body: cleanStatusText(r.body, STATUS_TEXT_LIMIT) ?? '' } : r,
+      );
+      machines.set(machineId, { seq, name: machineName, stale: false, requests: cleaned });
       deps.onChanged();
       return true;
     },

@@ -32,6 +32,7 @@ import type {
 import type { AppSettings } from '../settings';
 import type {
   AgentDefinition,
+  AgentStatusFacts,
   BriefRequest,
   Project,
   Session,
@@ -125,14 +126,14 @@ export type AppSessionField = (typeof APP_SESSION_FIELDS)[number];
 export type AppSessionOverlay = Partial<Pick<Session, AppSessionField>>;
 
 /** What the server sends for a session: its record plus runtime facts, never the app's fields. */
-export type SessionView = Omit<Session, AppSessionField> &
-  SessionAttentionFacts & {
+export type SessionView = Omit<Session, AppSessionField | keyof AgentStatusFacts> &
+  Omit<SessionAttentionFacts, keyof AgentStatusFacts> & {
     runtime: SessionRuntime;
     /** The last run's exit code, set with the transition to `exited` (the pane's exit line reads it). */
     exitCode?: number | null;
   };
 /** What the app renders: a server view with the app's overlay merged on. */
-export type AppSessionView = SessionView & AppSessionOverlay;
+export type AppSessionView = SessionView & AppSessionOverlay & AgentStatusFacts;
 
 /**
  * The app's merge on every `sessions.changed` and snapshot: the overlay always wins, so a server
@@ -142,7 +143,13 @@ export function mergeAppOverlay(
   view: SessionView,
   overlay: AppSessionOverlay | undefined,
 ): AppSessionView {
-  const merged: AppSessionView = { ...view };
+  const { statusText, blockedStatusText, finishedMessage } = view.runtime;
+  const merged: AppSessionView = {
+    ...view,
+    ...(statusText ? { statusText } : {}),
+    ...(blockedStatusText ? { blockedStatusText } : {}),
+    ...(finishedMessage ? { finishedMessage } : {}),
+  };
   for (const k of APP_SESSION_FIELDS) delete merged[k];
   return overlay ? Object.assign(merged, overlay) : merged;
 }

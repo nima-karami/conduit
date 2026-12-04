@@ -6,6 +6,7 @@ import type {
   ServerAttentionSnapshot,
 } from '../../src/contracts/server-ports';
 import type {
+  ReportedRecord,
   ReportedStatus,
   RuntimeEvent,
   TerminalRuntime,
@@ -13,10 +14,11 @@ import type {
 import { type BellScanState, countBareBells } from '../../src/last-line';
 import { SessionActivity } from '../../src/session-activity';
 import { scanInertOutput } from '../../src/terminal-output';
-import type { AttentionReason } from '../../src/types';
+import type { AgentStatusText, AttentionReason } from '../../src/types';
 
 /** Today's sweep cadence: at most half the busy window, so idle detection lags ≤ 750 ms. */
 const ATTENTION_SWEEP_MS = 750;
+const STATUS_TEXT_RESEND_MS = 250;
 
 interface Reported {
   status: Exclude<ReportedStatus, null>;
@@ -30,6 +32,34 @@ export interface ServerAttentionDeps {
   runtime: Pick<TerminalRuntime, 'on'>;
   now?: () => number;
   sweepMs?: number;
+  sessionName?: (sessionId: string) => string | undefined;
+}
+
+const sameText = (a: AgentStatusText | undefined, b: AgentStatusText | undefined) =>
+  a?.text === b?.text && a?.more === b?.more;
+
+function recordText(
+  record: Pick<ReportedRecord, 'title' | 'msg'>,
+  duplicateTitle?: readonly (string | undefined)[],
+) {
+  const title = duplicateTitle?.includes(record.title) ? undefined : record.title;
+  return [title, record.msg].filter(Boolean).join(' · ');
+}
+
+const childOrder = { blocked: 0, error: 1, working: 2, idle: 3, done: 4 } as const;
+
+function statusTextOf(
+  status: NonNullable<ReportedStatus>,
+  duplicateTitle: readonly (string | undefined)[],
+): AgentStatusText | undefined {
+  const root = recordText(status, duplicateTitle);
+  if (root) return { text: root };
+  const children = [...(status.records ?? [])]
+    .filter((child) => recordText(child))
+    .sort((a, b) => childOrder[a.state] - childOrder[b.state] || (a.id < b.id ? -1 : 1));
+  const child = children[0];
+  if (!child || childOrder[child.state] > childOrder.working) return undefined;
+  return { text: recordText(child), ...(children.length > 1 ? { more: children.length - 1 } : {}) };
 }
 
 /**
@@ -46,6 +76,14 @@ export class ServerAttention implements AttentionPort {
    * spawn/exit resets on purpose, so a relaunch never resurrects an unseen run as new.
    */
   private readonly completions = new Map<string, number>();
+  private readonly finished = new Map<string, AgentStatusText>();
+  private readonly terminalTitles = new Map<string, string>();
+  private readonly publishedText = new Map<
+    string,
+    Pick<ServerAttentionSnapshot, 'statusText' | 'blockedStatusText' | 'finishedMessage'>
+  >();
+  private readonly textSentAt = new Map<string, number>();
+  private readonly textTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly reasons = new Map<string, Exclude<AttentionReason, null>>();
   /** Kept apart from `reasons`: visibility acknowledges those, but not a screen still stuck. */
   private readonly stuck = new Map<string, StuckScreen>();
@@ -62,7 +100,7 @@ export class ServerAttention implements AttentionPort {
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly off: () => void;
 
-  constructor(deps: ServerAttentionDeps) {
+  constructor(private readonly deps: ServerAttentionDeps) {
     this.now = deps.now ?? Date.now;
     this.off = deps.runtime.on((e) => this.record(e));
     this.timer = setInterval(() => this.sweep(), deps.sweepMs ?? ATTENTION_SWEEP_MS);
@@ -76,6 +114,7 @@ export class ServerAttention implements AttentionPort {
         stuckReason !== undefined ? ('stuck' as const) : (this.reasons.get(sessionId) ?? null),
       ...(stuckReason !== undefined ? { stuckReason } : {}),
       completions: this.completions.get(sessionId) ?? 0,
+      ...this.publishedText.get(sessionId),
     };
     const base = this.activity.statusOf(sessionId);
     const r = this.reported.get(sessionId);
@@ -92,9 +131,11 @@ export class ServerAttention implements AttentionPort {
     const ids = new Set<string>([...this.reported.keys(), ...this.resumeIssues.keys()]);
     return [...ids].map((sessionId) => {
       const status = this.reported.get(sessionId)?.status;
+      const statusText = this.publishedText.get(sessionId)?.blockedStatusText?.text;
       return {
         sessionId,
         blocked: status?.state === 'blocked' ? status.kind : false,
+        ...(statusText ? { statusText } : {}),
         visible: this.activity.isVisible(sessionId),
         resumeIssue: this.resumeIssues.get(sessionId) ?? null,
       };
@@ -160,6 +201,8 @@ export class ServerAttention implements AttentionPort {
   dispose(): void {
     clearInterval(this.timer);
     this.off();
+    for (const timer of this.textTimers.values()) clearTimeout(timer);
+    this.textTimers.clear();
   }
 
   setResumeIssue(sessionId: string, reason: string | null): void {
@@ -177,6 +220,9 @@ export class ServerAttention implements AttentionPort {
     this.reset(sessionId);
     this.resumeIssues.delete(sessionId);
     this.completions.delete(sessionId);
+    this.finished.delete(sessionId);
+    this.publishedText.delete(sessionId);
+    this.textSentAt.delete(sessionId);
     this.activity.forget(sessionId);
     if (factBefore !== this.factKey()) this.changed();
   }
@@ -190,6 +236,7 @@ export class ServerAttention implements AttentionPort {
     for (const id of swept.completedIds)
       if (!this.reported.has(id)) {
         this.complete(id);
+        this.publishText(id);
         changed = true;
       }
     if (changed) this.changed();
@@ -198,14 +245,20 @@ export class ServerAttention implements AttentionPort {
   private record(e: RuntimeEvent): void {
     if (e.type === 'spawned') {
       this.reset(e.sessionId);
+      this.publishText(e.sessionId);
       this.activity.recordSpawn(e.sessionId, this.now());
       this.changed();
     } else if (e.type === 'exit') {
       this.reset(e.sessionId);
+      this.publishText(e.sessionId);
       this.activity.recordExit(e.sessionId);
       this.changed();
     } else if (e.type === 'data') this.output(e.sessionId, e.data);
     else if (e.type === 'status') this.status(e.sessionId, e.status);
+    else if (e.type === 'title') {
+      this.terminalTitles.set(e.sessionId, e.title);
+      this.queueText(e.sessionId);
+    }
   }
 
   private output(sessionId: string, data: string): void {
@@ -243,8 +296,69 @@ export class ServerAttention implements AttentionPort {
       before.attentionReason !== after.attentionReason ||
       before.completions !== after.completions ||
       factBefore !== this.factKey()
-    )
+    ) {
+      this.publishText(sessionId);
       this.changed();
+    } else this.queueText(sessionId);
+  }
+
+  private textOf(sessionId: string) {
+    const status = this.reported.get(sessionId)?.status;
+    const visible =
+      status &&
+      (status.state === 'blocked' ||
+        status.state === 'working' ||
+        status.state === 'error' ||
+        ((status.state === 'idle' || status.state === 'unreported') &&
+          status.records?.some((child) => child.state === 'working')));
+    const statusText = visible ? this.reportText(sessionId, status) : undefined;
+    return {
+      statusText,
+      blockedStatusText: status?.state === 'blocked' ? statusText : undefined,
+      finishedMessage: this.finished.get(sessionId),
+    };
+  }
+
+  private reportText(sessionId: string, status: NonNullable<ReportedStatus>) {
+    return statusTextOf(status, [
+      this.deps.sessionName?.(sessionId),
+      this.terminalTitles.get(sessionId),
+    ]);
+  }
+
+  private clearTextTimer(sessionId: string): void {
+    clearTimeout(this.textTimers.get(sessionId));
+    this.textTimers.delete(sessionId);
+  }
+
+  private publishText(sessionId: string): boolean {
+    this.clearTextTimer(sessionId);
+    const before = this.publishedText.get(sessionId);
+    const after = this.textOf(sessionId);
+    if (
+      sameText(before?.statusText, after.statusText) &&
+      sameText(before?.blockedStatusText, after.blockedStatusText) &&
+      sameText(before?.finishedMessage, after.finishedMessage)
+    )
+      return false;
+    this.publishedText.set(sessionId, after);
+    this.textSentAt.set(sessionId, this.now());
+    return true;
+  }
+
+  private queueText(sessionId: string): void {
+    if (this.textTimers.has(sessionId)) return;
+    const wait =
+      STATUS_TEXT_RESEND_MS - (this.now() - (this.textSentAt.get(sessionId) ?? -Infinity));
+    if (wait <= 0) {
+      if (this.publishText(sessionId)) this.changed();
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (this.publishText(sessionId)) this.changed();
+    }, wait);
+    timer.unref();
+    this.textTimers.set(sessionId, timer);
   }
 
   /**
@@ -281,8 +395,13 @@ export class ServerAttention implements AttentionPort {
     if (status.state !== 'blocked') this.reasons.delete(sessionId);
     else if (!wasBlocked && !this.activity.isVisible(sessionId))
       this.reasons.set(sessionId, 'blocked');
-    if (wasWorking && (status.state === 'done' || status.state === 'idle'))
-      this.complete(sessionId);
+    const completed = wasWorking && (status.state === 'done' || status.state === 'idle');
+    if (completed) this.complete(sessionId);
+    if (completed || (status.state === 'done' && this.completions.has(sessionId))) {
+      const text = this.reportText(sessionId, status);
+      if (text) this.finished.set(sessionId, text);
+      else this.finished.delete(sessionId);
+    }
     if (status.state === 'working') {
       r.needsAttention = false;
       r.armed = false;
@@ -309,10 +428,13 @@ export class ServerAttention implements AttentionPort {
   }
 
   private complete(sessionId: string): void {
+    this.finished.delete(sessionId);
     this.completions.set(sessionId, (this.completions.get(sessionId) ?? 0) + 1);
   }
 
   private reset(sessionId: string): void {
+    this.clearTextTimer(sessionId);
+    this.terminalTitles.delete(sessionId);
     this.reported.delete(sessionId);
     this.reasons.delete(sessionId);
     this.stuck.delete(sessionId);

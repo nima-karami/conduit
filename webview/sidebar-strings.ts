@@ -1,8 +1,10 @@
 // User-facing strings for the Spaces list, the agent tree and the session menu: one place for the
 // future i18n seam (docs/specs/archive/2026-11-02-sidebar-agent-tree.md §9), in MCP_STR's function style.
 
+import { capStatusText } from '../src/agent-status-text';
 import type { AgentGroup, AgentGroupKey, AgentState } from '../src/sidebar-state';
 import type { AgentKind } from '../src/sidebar-view';
+import type { AgentStatusText } from '../src/types';
 
 const plural = new Intl.PluralRules(undefined);
 const number = new Intl.NumberFormat(undefined);
@@ -52,6 +54,10 @@ const MARK_TIP: Record<AgentState, string> = {
 };
 
 export const SIDEBAR_STR = {
+  agentSays: ({ text, more }: AgentStatusText) => {
+    const extra = more ? ` (+${number.format(more)} more)` : '';
+    return `Agent says: ⁨${capStatusText(text, 300 - extra.length)}⁩${extra}`;
+  },
   spaces: 'Spaces',
   addSpace: 'Add space',
   newSpaceName: 'New space name',

@@ -26,11 +26,12 @@ import {
   openBoardTarget,
   sessionMatchesFilter,
 } from '../../src/session-groups';
-import type {
-  AgentGroupKey,
-  AgentState,
-  SidebarUiState,
-  SpaceSelection,
+import {
+  type AgentGroupKey,
+  type AgentState,
+  agentRowStatusText,
+  type SidebarUiState,
+  type SpaceSelection,
 } from '../../src/sidebar-state';
 import { agentKindOf, hasAgentFilters, viewSpaceRows } from '../../src/sidebar-view';
 import { staleSessionIds } from '../../src/stale-sessions';
@@ -887,12 +888,16 @@ export function Sidebar({
       if (prev.get(id) === undefined || prev.get(id) === st) continue;
       if (st !== 'blocked' && st !== 'done') continue;
       const s = sessionsById.get(id);
-      if (s) said.push(`${s.name}: ${SIDEBAR_STR.state(st)}`);
+      if (s) {
+        const statusText = agentRowStatusText(s, st, askSessionIds.has(id));
+        const state = `${s.name}: ${SIDEBAR_STR.state(st)}`;
+        said.push(statusText ? `${state}. ${SIDEBAR_STR.agentSays(statusText)}` : state);
+      }
     }
     // A live region speaks only on a change, so a repeat differs by a zero-width space.
     const text = said.join('. ');
     if (said.length > 0) setTreeAnnouncement((cur) => (cur === text ? `${text}${ZWSP}` : text));
-  }, [model, sessionsById]);
+  }, [model, sessionsById, askSessionIds]);
 
   // ---- Search ---------------------------------------------------------------------------------
   // Bumped on every reveal, so a reveal of an already open filter still moves focus to it.
@@ -971,6 +976,7 @@ export function Sidebar({
         refusal={refusalsBySession?.[s.id]}
         onRefusal={onRefusalClick ? (latest) => onRefusalClick(s.id, latest) : undefined}
         row={row}
+        statusText={agentRowStatusText(s, row.state, askSessionIds.has(s.id))}
         icon={resolveAgentIcon({
           session: s,
           agents,

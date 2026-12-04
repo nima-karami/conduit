@@ -3,6 +3,7 @@
 import { isChildEnvNoise, isEditorKey } from '../child-env-noise';
 import type { AgentCli } from '../conduit-mcp/install-types';
 import type { TermGeometry } from '../protocol';
+import type { AgentStatusFacts } from '../types';
 import type { ReportedStatus } from './terminal-runtime';
 
 export const SESSION_TOKEN_ENV = 'CONDUIT_SESSION_TOKEN';
@@ -89,7 +90,7 @@ export interface PersistedLaunchCounter {
 }
 
 /** Runtime-only facts the server adds to a session; never persisted to sessions.json. */
-export interface SessionRuntime {
+export interface SessionRuntime extends AgentStatusFacts {
   generation: number | null;
   /** `unconfirmed`: its launch's outcome is unknown; the app offers Retry launch and Discard (D21). */
   spawn: 'live' | 'unconfirmed' | 'none';

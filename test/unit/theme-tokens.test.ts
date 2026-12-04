@@ -221,27 +221,27 @@ describe('change-marker tokens', () => {
   });
 });
 
+/** Resolve `color-mix(in srgb, var(--a) N%, var(--b))` for a wash or foreground. */
+function resolveMixed(tokens: Record<string, string>, name: string): string {
+  const raw = tokens[name];
+  if (!raw) throw new Error(`token ${name} is not declared`);
+  const mix = /^color-mix\(in srgb,\s*var\((--[\w-]+)\)\s*([\d.]+)%,\s*var\((--[\w-]+)\)\)$/.exec(
+    raw,
+  );
+  if (!mix) return resolve(tokens, name);
+  const a = channels(resolve(tokens, mix[1]));
+  const b = channels(resolve(tokens, mix[3]));
+  const p = Number(mix[2]) / 100;
+  const hex = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+  return `#${a.map((v, i) => hex(v * p + b[i] * (1 - p))).join('')}`;
+}
+
 /**
  * Timed-message tones (spec 2026-08-28-timed-messages §10, §11). The bar paints on --raise, so
  * that is the surface. §10 requires 4.5:1 for the schedule text.
  */
 describe('timed-message tokens', () => {
   const TIMER_TOKENS = ['--timer-armed', '--timer-auto', '--timer-late'];
-
-  /** Resolve `color-mix(in srgb, var(--a) N%, var(--b))` — the .attnchip text recipe. */
-  function resolveMixed(tokens: Record<string, string>, name: string): string {
-    const raw = tokens[name];
-    if (!raw) throw new Error(`token ${name} is not declared`);
-    const mix = /^color-mix\(in srgb,\s*var\((--[\w-]+)\)\s*([\d.]+)%,\s*var\((--[\w-]+)\)\)$/.exec(
-      raw,
-    );
-    if (!mix) return resolve(tokens, name);
-    const a = channels(resolve(tokens, mix[1]));
-    const b = channels(resolve(tokens, mix[3]));
-    const p = Number(mix[2]) / 100;
-    const hex = (n: number) => Math.round(n).toString(16).padStart(2, '0');
-    return `#${a.map((v, i) => hex(v * p + b[i] * (1 - p))).join('')}`;
-  }
 
   // The bar lives inside .termwrap, so the tiers it resolves against are that scope's — which
   // on Aero is the ink block, not the page one :root declares.
@@ -367,6 +367,24 @@ describe('the centre state block', () => {
         expect(contrast(resolve(t, token), surface(t))).toBeGreaterThanOrEqual(4.5);
       });
     }
+  }
+});
+
+describe('agent status text on the attention row', () => {
+  const washToken = '--test-agent-attention-wash';
+  for (const { id } of THEMES) {
+    it(`${id}: muted status text has 4.5:1 contrast on the attention wash`, () => {
+      const tokens = theme(id);
+      const foreground = resolveMixed(tokens, '--text-dim-on-attention');
+      for (const selector of ['.session--attention', '.session--attention:hover']) {
+        const rule = CSS.split(`\n${selector} {\n`)[1]?.split('\n}')[0];
+        const wash = rule?.match(/^\s+background:\s*([^;]+);/m)?.[1];
+        expect(wash).toBeDefined();
+        expect(
+          contrast(foreground, resolveMixed({ ...tokens, [washToken]: wash ?? '' }, washToken)),
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    });
   }
 });
 

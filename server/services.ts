@@ -8,7 +8,11 @@ import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
 import type { MonitorSession } from '../src/contracts/link-protocol';
-import type { ServerEventSink, TokenStorePort } from '../src/contracts/server-ports';
+import type {
+  ServerAttentionSnapshot,
+  ServerEventSink,
+  TokenStorePort,
+} from '../src/contracts/server-ports';
 import type { RuntimeHealth, SessionView, WindowPresence } from '../src/contracts/server-protocol';
 import type { InstanceNames } from '../src/contracts/session-identity';
 import type { AdoptedTerminal } from '../src/contracts/terminal-runtime';
@@ -144,9 +148,16 @@ export function createServices(o: ServicesOptions) {
     revoke: (key) => m().tokens.revoke(key),
   };
 
-  let statusOf: (sessionId: string) => Partial<SessionView> = () => ({});
+  let statusOf: (sessionId: string) => Partial<ServerAttentionSnapshot> = () => ({});
   const withStatus = (sessions: SessionView[]): SessionView[] =>
-    sessions.map((s) => ({ ...s, ...statusOf(s.id) }));
+    sessions.map((session) => {
+      const { statusText, blockedStatusText, finishedMessage, ...flags } = statusOf(session.id);
+      return {
+        ...session,
+        ...flags,
+        runtime: { ...session.runtime, statusText, blockedStatusText, finishedMessage },
+      };
+    });
   let resendTimer: ReturnType<typeof setTimeout> | undefined;
   const invalidateSessions = () => {
     if (resendTimer) return;
@@ -183,6 +194,7 @@ export function createServices(o: ServicesOptions) {
     logPath: o.logPath,
     userData: o.userData,
     recording: () => domain.settings().scrollbackPersistence,
+    sessionName: (id): string | undefined => domain.sessions.get(id)?.name,
     log: (message) => log.info('runtime', message),
   });
   const { runtime, attention, scrollback } = rt;

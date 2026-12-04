@@ -74,8 +74,19 @@ export type SessionIconKind =
 /** Why a session needs the human now; see docs/specs/archive/2026-11-02-sidebar-agent-tree.md §4. */
 export type AttentionReason = 'blocked' | 'bell' | 'stuck' | null;
 
+export interface AgentStatusText {
+  text: string;
+  more?: number;
+}
+
+export interface AgentStatusFacts {
+  statusText?: AgentStatusText;
+  blockedStatusText?: AgentStatusText;
+  finishedMessage?: AgentStatusText;
+}
+
 /** The server's runtime attention facts (ServerAttention); never persisted. */
-export interface SessionAttentionFacts {
+export interface SessionAttentionFacts extends AgentStatusFacts {
   attentionReason: AttentionReason;
   /** Why a `stuck` session needs the human, in the words the sidebar shows. Absent otherwise. */
   stuckReason?: string;
@@ -111,7 +122,7 @@ export type SessionOpener =
   | { handle: string; sessionId: string; machineId?: undefined }
   | { handle: string; machineId: string; sessionId?: undefined };
 
-export interface Session {
+export interface Session extends AgentStatusFacts {
   id: string;
   name: string;
   namingState?: SessionNamingState;

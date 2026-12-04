@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerAttention } from '../../server/attention';
 import type { AttentionEdge } from '../../src/contracts/server-ports';
 import type { ReportedStatus, RuntimeEvent } from '../../src/contracts/terminal-runtime';
@@ -37,6 +37,73 @@ const at = (ms: number) => {
 };
 
 describe('ServerAttention', () => {
+  it('picks the root text and falls back to the most urgent child in id order', () => {
+    setup();
+    emit({ type: 'title', sessionId: 'a', title: 'Repeated title' });
+    const records = [
+      { id: 'z', state: 'working' as const, title: 'Work' },
+      { id: 'y', state: 'error' as const, title: 'Later error' },
+      { id: 'a', state: 'error' as const, msg: 'First error' },
+    ];
+    status({ state: 'working', title: 'Repeated title', msg: 'Root', records });
+    expect(attention.statusOf('a').statusText).toEqual({ text: 'Root' });
+    at(250);
+    status({ state: 'working', title: 'Repeated title', records });
+    expect(attention.statusOf('a').statusText).toEqual({ text: 'First error', more: 2 });
+  });
+
+  it('coalesces text updates and publishes a state change immediately', () => {
+    vi.useFakeTimers();
+    try {
+      setup();
+      status({ state: 'working', msg: 'Initial' });
+      const changed = vi.fn();
+      attention.onChange(changed);
+      status({ state: 'working', msg: 'Skipped' });
+      status({ state: 'working', msg: 'Newest' });
+      vi.advanceTimersByTime(249);
+      expect(changed).not.toHaveBeenCalled();
+      at(250);
+      vi.advanceTimersByTime(1);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(attention.statusOf('a').statusText).toEqual({ text: 'Newest' });
+      status({ state: 'working', msg: 'Superseded' });
+      status({ state: 'done', msg: 'Finished' });
+      expect(attention.statusOf('a')).toMatchObject({
+        busy: false,
+        completions: 1,
+        finishedMessage: { text: 'Finished' },
+      });
+      expect(changed).toHaveBeenCalledTimes(2);
+      expect(edges).toHaveLength(1);
+      vi.advanceTimersByTime(250);
+      expect(changed).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a finished report through exit and relaunch until a newer completion replaces it', () => {
+    setup();
+    status({ state: 'working' });
+    status({ state: 'done', msg: 'Old' });
+    at(250);
+    status({ state: 'done', msg: 'Updated' });
+    expect(attention.statusOf('a').completions).toBe(1);
+    expect(attention.statusOf('a').finishedMessage).toEqual({ text: 'Updated' });
+    emit({ type: 'exit', sessionId: 'a', generation: 1, code: 0, reason: 'exited' });
+    emit({ type: 'spawned', sessionId: 'a', generation: 2, size: { cols: 80, rows: 24 } });
+    expect(attention.statusOf('a').finishedMessage).toEqual({ text: 'Updated' });
+    at(10_000);
+    emit({ type: 'data', sessionId: 'a', generation: 2, data: 'x'.repeat(4000) });
+    at(20_000);
+    attention.sweep();
+    expect(attention.statusOf('a').completions).toBe(2);
+    expect(attention.statusOf('a').finishedMessage).toBeUndefined();
+    attention.forgetSession('a');
+    expect(attention.statusOf('a').completions).toBe(0);
+  });
+
   it('heuristics for a non-reporting program: a bell arms an edge on sweep', async () => {
     setup();
     at(10_000);

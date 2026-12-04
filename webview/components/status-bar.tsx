@@ -1,6 +1,7 @@
 import { Monitor } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useState } from 'react';
+import { capStatusText } from '../../src/agent-status-text';
 import type { AttentionEntry } from '../../src/attention';
 import { awayLabel } from '../away-view-model';
 import { CHROME_STR, clampPercent } from '../chrome-strings';
@@ -53,7 +54,12 @@ export function StatusBar(): React.JSX.Element {
         : null;
   const first = status.firstAttention;
   const needYou = CHROME_STR.needYou(status.attentionCount);
-  const reason = attentionReason(first);
+  const agentStatus = first?.agentStatus;
+  const agentText = agentStatus && capStatusText(agentStatus.text, 300);
+  const reason =
+    agentStatus && agentText
+      ? CHROME_STR.blockedStatus(agentStatus.name, agentText)
+      : attentionReason(first);
   return (
     <footer className="statusbar" data-status-bar aria-label={CHROME_STR.statusBar}>
       <span className="statusbar__item" data-status-item="machine">
@@ -84,6 +90,8 @@ export function StatusBar(): React.JSX.Element {
           className="statusbar__item statusbar__attn"
           data-status-item="attention"
           title={reason ?? needYou}
+          aria-label={agentText ? needYou : undefined}
+          aria-description={agentText ? CHROME_STR.agentSays(agentText) : undefined}
           onClick={() => focusAttention(first)}
         >
           <span className="statusbar__dot statusbar__dot--attn" aria-hidden />

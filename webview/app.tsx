@@ -2376,7 +2376,11 @@ export function App() {
         snoozed,
         Date.now(),
         asks,
-        openRequests.map((r) => ({ id: r.id, session: r.session })),
+        openRequests.map((r) => ({
+          id: r.id,
+          session: r.session,
+          observedAttend: r.kind === 'attend' && r.source === 'observed',
+        })),
       ),
     [hostSessions, mcp.state, snoozed, asks, openRequests],
   );

@@ -10,6 +10,7 @@ const mmss = (totalSeconds: number): string => {
 };
 
 export const REQ_STR = {
+  agentSays: (text: string) => `Agent says: \u2068${text}\u2069`,
   typeWord: { approve: 'Approve', answer: 'Answer', review: 'Review' },
   conduit: 'Conduit',
   waiting: (secondsLeft: number) => `${mmss(secondsLeft)} waiting`,

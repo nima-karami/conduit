@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- The sidebar shows what a reporting agent is doing or has finished. Needs you shows the
+  agent’s prompt under Conduit’s heading and updates it in place.
+
 ## [0.74.3] — 2026-11-30
 
 ### Fixed
