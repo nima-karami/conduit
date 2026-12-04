@@ -18,7 +18,13 @@ export interface SetupItemStatus {
   errorCode?: string;
 }
 
+export interface SetupHome {
+  path: string;
+  prefix: '~' | '%USERPROFILE%';
+}
+
 export interface SetupStatus extends McpInstallStatus {
+  home: SetupHome;
   clis: (McpInstallStatus['clis'][number] & { items: Record<SetupItem, SetupItemStatus> })[];
   attention: { cli: AgentCli; item: SetupItem; state: SetupState }[];
 }
@@ -31,6 +37,7 @@ export interface SetupRequest {
 
 export interface SetupPlan {
   id: string;
+  home: SetupHome;
   permissions: { cli: AgentCli; path: string; backupPath?: string }[];
   entries: {
     cli: AgentCli;

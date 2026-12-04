@@ -1105,13 +1105,15 @@ function McpTab({
         spendFocus={onFocusCliSpent}
       />
       {projectPath !== null && (
-        <SetGroup title={S.clisTitle}>
-          <McpProjectEntries
-            status={install.status}
-            projectPath={projectPath}
-            onAct={install.act}
-          />
-        </SetGroup>
+        <section className="setgroup" aria-label={S.projectTitle}>
+          <div className="setgroup__body">
+            <McpProjectEntries
+              status={install.status}
+              projectPath={projectPath}
+              onAct={install.act}
+            />
+          </div>
+        </section>
       )}
 
       <SetGroup title={S.suggestTitle}>

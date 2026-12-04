@@ -1,6 +1,7 @@
 import { type MouseEvent, useId, useLayoutEffect, useRef, useState } from 'react';
-import { type AgentCli, CLI_DISPLAY_NAME } from '../../src/conduit-mcp/install-types';
+import { AGENT_CLIS, type AgentCli, CLI_DISPLAY_NAME } from '../../src/conduit-mcp/install-types';
 import type {
+  SetupHome,
   SetupItem,
   SetupPlan,
   SetupRequest,
@@ -42,6 +43,91 @@ const fixable = (state: SetupState) =>
 const removable = (state: SetupState) =>
   state === 'current' || state === 'outdated' || state === 'edited' || state === 'other-conduit';
 type Cli = SetupStatus['clis'][number];
+
+function shortenedPath(file: string, home: SetupHome): string {
+  const windows = home.prefix === '%USERPROFILE%';
+  const comparable = (value: string) =>
+    windows ? value.replaceAll('\\', '/').toLowerCase() : value;
+  const root = comparable(home.path).replace(/\/+$/, '');
+  const candidate = comparable(file);
+  if (candidate === root) return home.prefix;
+  if (!candidate.startsWith(`${root}/`)) return file;
+  const suffix = file.slice(root.length + 1);
+  return windows ? `${home.prefix}\\${suffix.replaceAll('/', '\\')}` : `~/${suffix}`;
+}
+
+function SetupPath({
+  file,
+  home,
+  label = (path) => path,
+}: {
+  file: string;
+  home: SetupHome;
+  label?(file: string): string;
+}) {
+  return (
+    <div dir="ltr" className="agent-setup-path">
+      <span aria-hidden="true">{label(shortenedPath(file, home))}</span>
+      <span className="sr-only">{label(file)}</span>
+    </div>
+  );
+}
+
+function ReviewFiles({ plan }: { plan: SetupPlan }) {
+  return (
+    <div className="agent-setup-review__files">
+      {AGENT_CLIS.map((cli) => {
+        const entries = plan.entries.filter((entry) => entry.cli === cli);
+        if (!entries.length) return null;
+        const unsupported = items.filter((item) =>
+          entries.some((entry) => entry.item === item && entry.reason === 'unsupported'),
+        );
+        const hook = entries.find((entry) => entry.item === 'hook');
+        return (
+          <section key={cli}>
+            <h4>{CLI_DISPLAY_NAME[cli]}</h4>
+            <ul className="agent-setup-review__list">
+              {items.map((item) => {
+                const entry = entries.find((entry) => entry.item === item);
+                if (!entry || entry.reason === 'unsupported') return null;
+                return (
+                  <li key={item}>
+                    <strong>{S.labels[item]}</strong> · {S.action[entry.action]}
+                    {entry.reason && ` (${S.state[entry.reason]})`}
+                    {entry.path && <SetupPath file={entry.path} home={plan.home} />}
+                    {entry.owner && (
+                      <SetupPath file={entry.owner} home={plan.home} label={S.owner} />
+                    )}
+                    {entry.backupPath && (
+                      <SetupPath file={entry.backupPath} home={plan.home} label={S.backup} />
+                    )}
+                  </li>
+                );
+              })}
+              {unsupported.length > 0 && (
+                <li>{S.unsupportedItems(unsupported.map((item) => S.labels[item]).join(', '))}</li>
+              )}
+              {plan.permissions
+                .filter((rule) => rule.cli === cli)
+                .map((rule) => (
+                  <li key={rule.path}>
+                    <strong>{S.permission}</strong>
+                    <SetupPath file={rule.path} home={plan.home} />
+                    {rule.backupPath && (
+                      <SetupPath file={rule.backupPath} home={plan.home} label={S.backup} />
+                    )}
+                  </li>
+                ))}
+            </ul>
+            {cli === 'codex' && hook && (
+              <p>{hook.action === 'remove' ? S.codexRemove : S.codexTrust}</p>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 function Badge({ state }: { state: SetupState | 'not-found' }) {
   return (
@@ -149,53 +235,7 @@ function Review({
               </>
             )}
           </div>
-          {plan && phase !== 'done' && (
-            <ul className="agent-setup-review__list">
-              {plan.entries.map((entry) => (
-                <li key={`${entry.cli}-${entry.item}`}>
-                  <strong>
-                    {CLI_DISPLAY_NAME[entry.cli]} · {S.labels[entry.item]}
-                  </strong>
-                  {' · '}
-                  {S.action[entry.action]}
-                  {entry.reason && ` (${S.state[entry.reason]})`}
-                  {entry.path && (
-                    <div dir="ltr" className="agent-setup-path">
-                      {entry.path}
-                    </div>
-                  )}
-                  {entry.owner && (
-                    <div dir="ltr" className="agent-setup-path">
-                      {S.owner(entry.owner)}
-                    </div>
-                  )}
-                  {entry.backupPath && (
-                    <div dir="ltr" className="agent-setup-path">
-                      {S.backup(entry.backupPath)}
-                    </div>
-                  )}
-                  {entry.cli === 'codex' && entry.item === 'hook' && (
-                    <div>{entry.action === 'remove' ? S.codexRemove : S.codexTrust}</div>
-                  )}
-                </li>
-              ))}
-              {plan.permissions.map((rule) => (
-                <li key={`${rule.cli}-permission`}>
-                  <strong>
-                    {CLI_DISPLAY_NAME[rule.cli]} · {S.permission}
-                  </strong>
-                  <div dir="ltr" className="agent-setup-path">
-                    {rule.path}
-                  </div>
-                  {rule.backupPath && (
-                    <div dir="ltr" className="agent-setup-path">
-                      {S.backup(rule.backupPath)}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          {plan && phase !== 'done' && <ReviewFiles plan={plan} />}
         </div>
         <div className="confirm__actions">
           {(phase === 'planning' || phase === 'failed' || (phase === 'ready' && hasChanges)) && (
@@ -236,6 +276,7 @@ function Review({
 
 function CliRow({
   row,
+  home,
   focus,
   spent,
   start,
@@ -243,6 +284,7 @@ function CliRow({
   openMenu,
 }: {
   row: Cli;
+  home: SetupHome;
   focus: boolean;
   spent(): void;
   start(request: SetupRequest): void;
@@ -353,16 +395,8 @@ function CliRow({
           return (
             <li key={item} aria-label={`${S.labels[item]} ${path}`}>
               <strong>{S.labels[item]}</strong> <Badge state={state} />
-              {path && (
-                <div dir="ltr" className="agent-setup-path">
-                  {path}
-                </div>
-              )}
-              {owner && (
-                <div dir="ltr" className="agent-setup-path">
-                  {S.owner(owner)}
-                </div>
-              )}
+              {path && <SetupPath file={path} home={home} />}
+              {owner && <SetupPath file={owner} home={home} label={S.owner} />}
               {row.cli === 'codex' && item === 'hook' && (
                 <p className="mcp-install-row__note">{S.codexTrust}</p>
               )}
@@ -550,6 +584,7 @@ export function AgentSetupGroup({
             <CliRow
               key={row.cli}
               row={row}
+              home={status.home}
               focus={row.cli === focusCli}
               spent={() => {
                 if (!row.found) setShowAll(true);

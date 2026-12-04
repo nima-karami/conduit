@@ -25,6 +25,7 @@ const status = (project: boolean): McpInstallStatus => ({
 });
 
 const setupStatus = (): SetupStatus => ({
+  home: { path: '/h', prefix: '~' },
   clis: status(false).clis.map((row) => ({
     ...row,
     items: {
@@ -394,6 +395,7 @@ describe('Settings → MCP tab', () => {
   it('reviews user setup separately and preserves the project section', async () => {
     bridge.agentSetupPlan.mockResolvedValue({
       id: 'review-id',
+      home: { path: '/h', prefix: '~' },
       permissions: [],
       entries: [{ cli: 'claude', item: 'mcp', action: 'add', path: '/h/claude' }],
     });
@@ -404,7 +406,13 @@ describe('Settings → MCP tab', () => {
     await act(async () => install?.click());
     expect(bridge.agentSetupPlan).toHaveBeenCalledWith({ cli: 'claude', action: 'setup' });
     expect(bridge.agentSetupApply).not.toHaveBeenCalled();
-    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('/h/claude');
+    expect(
+      document.body.querySelector('[role="dialog"] .agent-setup-path [aria-hidden="true"]')
+        ?.textContent,
+    ).toBe('~/claude');
+    expect(
+      document.body.querySelector('[role="dialog"] .agent-setup-path .sr-only')?.textContent,
+    ).toBe('/h/claude');
     expect(
       document.body.querySelector(`button[aria-label="${S.installProjectAria('claude')}"]`),
     ).not.toBeNull();

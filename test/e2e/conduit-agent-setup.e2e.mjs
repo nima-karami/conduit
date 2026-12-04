@@ -75,6 +75,8 @@ const codexHooks = join(codexDir, 'hooks.json');
 const output = join(homeDir, 'hook-output');
 const mcp = join(claudeDir, '.claude.json');
 const skill = join(codexDir, 'skills', 'conduit', 'SKILL.md');
+const homePrefix = process.platform === 'win32' ? '%USERPROFILE%' : '~';
+const short = (file) => homePrefix + file.slice(homeDir.length);
 const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
 mkdirSync(claudeDir, { recursive: true });
@@ -116,8 +118,26 @@ await runScenario(
       'review fits in the viewport',
     );
     const review = await dialog.innerText();
-    for (const required of [mcp, skill, 'will add', 'Backup:', 'Claude Code', 'Codex', '/hooks'])
+    for (const required of ['will add', 'Backup:', '/hooks', 'Skill, Session-start hook'])
       assert(review.includes(required), `review contains ${required}`);
+    const actionBox = await confirm.boundingBox();
+    assert(
+      actionBox && actionBox.y + actionBox.height <= viewport.height,
+      'the setup action remains visible beyond the scrollable file list',
+    );
+    for (const name of ['Claude Code', 'Codex', 'Cursor', 'OpenCode'])
+      assert(
+        await dialog.getByRole('heading', { name, exact: true }).isVisible(),
+        `review groups ${name}`,
+      );
+    const shownPaths = await dialog
+      .locator('.agent-setup-path [aria-hidden="true"]')
+      .allTextContents();
+    const screenReaderPaths = await dialog.locator('.agent-setup-path .sr-only').allTextContents();
+    for (const file of [mcp, skill]) {
+      assert(shownPaths.includes(short(file)), `review shows the shortened path for ${file}`);
+      assert(screenReaderPaths.includes(file), `review exposes the absolute path for ${file}`);
+    }
     assert(!existsSync(mcp) && !existsSync(skill), 'review writes no config');
     await assertFocus(confirm, 'Set up is focused after pointer activation');
     await capture(app, page, '03-review');
@@ -171,6 +191,17 @@ await runScenario(
 
     const codexExpander = codexRow.getByRole('button', { name: 'Codex', exact: true });
     await codexExpander.click();
+    assert(await codexRow.locator('.agent-setup-items').isVisible(), 'expanded items are visible');
+    assert(
+      (await codexRow.locator('.agent-setup-path [aria-hidden="true"]').allTextContents()).includes(
+        short(skill),
+      ),
+      'expanded skill shows the shortened path',
+    );
+    assert(
+      (await codexRow.locator('.agent-setup-path .sr-only').allTextContents()).includes(skill),
+      'expanded skill exposes the absolute path',
+    );
     await capture(app, page, '02-expanded-cli');
     const menu = page.getByRole('menu');
     await codexExpander.click({ button: 'right' });

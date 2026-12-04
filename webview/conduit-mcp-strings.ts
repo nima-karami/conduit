@@ -126,6 +126,7 @@ export const AGENT_SETUP_STR = {
   partial: (count: number, total: number) => `Completed ${count} of ${total} agent CLIs.`,
   backup: (file: string) => `Backup: ${file}`,
   owner: (file: string) => `Installed by: ${file}`,
+  unsupportedItems: (labels: string) => `${labels} · will skip (Not supported)`,
   permission: 'Allow Conduit MCP tools',
   codexTrust: 'Codex asks you to trust it once: run /hooks in Codex.',
   codexRemove: 'Codex will ask you to trust hooks after Conduit’s again (/hooks).',

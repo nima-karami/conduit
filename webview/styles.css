@@ -15874,6 +15874,16 @@ button.toggle--on .toggle__knob {
   gap: 8px;
 }
 
+.agent-setup-review__files > section {
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-setup-review__files h4,
+.agent-setup-review__files p {
+  margin: 0;
+}
+
 .agent-setup-review__body {
   min-height: 0;
   overflow: auto;

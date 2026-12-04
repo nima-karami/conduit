@@ -12,6 +12,7 @@ import {
   type UserInstallState,
 } from '../../src/conduit-mcp/install-types';
 import type {
+  SetupHome,
   SetupItem,
   SetupPlan,
   SetupRequest,
@@ -76,6 +77,10 @@ export function createAgentSetup(
   mcp: McpInstall,
   warn: (message: string, data: Record<string, unknown>) => void,
 ) {
+  const home: SetupHome = {
+    path: deps.homeDir,
+    prefix: deps.platform === 'win32' ? '%USERPROFILE%' : '~',
+  };
   const recordFile = path.join(deps.userDataDir, 'agent-setup-installed.json');
   const readRecord = (): Map<string, boolean> => {
     try {
@@ -141,7 +146,7 @@ export function createAgentSetup(
       }
       return { ...row, items: itemStatus };
     });
-    return { clis, attention };
+    return { home, clis, attention };
   }
 
   interface Review {
@@ -155,7 +160,7 @@ export function createAgentSetup(
 
   function plan(value: unknown): SetupPlan {
     const request = requestOf(value);
-    const plan: SetupPlan = { id: randomUUID(), entries: [], permissions: [] };
+    const plan: SetupPlan = { id: randomUUID(), home, entries: [], permissions: [] };
     const targets: Review['targets'] = new Map();
     const rules: Review['rules'] = new Map();
     for (const row of mcp.status(null).clis) {
