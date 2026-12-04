@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   installRow,
@@ -8,6 +8,59 @@ import {
   tapMcp,
 } from './conduit-mcp-helpers.mjs';
 import { assert, openSession, pollUntil, profileDir, runScenario, typeLine } from './harness.mjs';
+
+const SHOTS = process.env.CONDUIT_E2E_SHOTS;
+
+async function capture(app, page, name) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.evaluate(async () => {
+    const animations = [
+      ...document.querySelectorAll('.agent-setup-review, .modal__backdrop'),
+    ].flatMap((element) => element.getAnimations());
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+    if (!window) return null;
+    // A hidden window's first read can return the compositor's previous frame.
+    await window.webContents.capturePage(undefined, { stayHidden: true });
+    const image = await window.webContents.capturePage(undefined, { stayHidden: true });
+    return image?.isEmpty() === false ? image.toPNG().toString('base64') : null;
+  });
+  assert(png, `captured ${name} from the hidden window`);
+  writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(png, 'base64'));
+}
+
+const focused = (locator) => locator.evaluate((node) => node === document.activeElement);
+
+async function assertFocus(locator, description) {
+  assert(await pollUntil(() => focused(locator), 5_000), description);
+}
+
+async function assertRowMenu(page, menu, row) {
+  await menu.waitFor();
+  const menuBox = await menu.boundingBox();
+  const rowBox = await row.boundingBox();
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  assert(
+    menuBox &&
+      rowBox &&
+      menuBox.x >= 0 &&
+      menuBox.x + menuBox.width <= viewport.width &&
+      menuBox.y >= 0 &&
+      menuBox.y + menuBox.height <= viewport.height,
+    'row menu fits in the viewport',
+  );
+  assert(
+    menuBox.x < rowBox.x + rowBox.width &&
+      menuBox.x + menuBox.width > rowBox.x &&
+      menuBox.y <= rowBox.y + rowBox.height + 16 &&
+      menuBox.y + menuBox.height >= rowBox.y - 16,
+    'menu opens beside its row',
+  );
+}
 
 const userDataDir = profileDir('conduit-agent-setup');
 const { homeDir, env } = isolatedHome(userDataDir);
@@ -33,14 +86,23 @@ writeFileSync(settings, JSON.stringify({ model: 'unchanged' }));
 
 await runScenario(
   'conduit-agent-setup',
-  async ({ page, log }) => {
+  async ({ app, page, log }) => {
     await tapMcp(page);
     await openMcpSettings(page);
     const group = page.getByRole('region', { name: 'Agent setup' });
     const setup = group.getByRole('button', { name: 'Set up all', exact: true });
-    await setup.click();
     const dialog = page.getByRole('dialog', { name: 'Review agent setup' });
     const confirm = dialog.getByRole('button', { name: 'Set up', exact: true });
+    assert(await pollUntil(() => setup.isEnabled(), 10_000), 'detected CLIs are ready for setup');
+    for (let i = 0; i < 20 && !(await focused(setup)); i++) await page.keyboard.press('Tab');
+    await assertFocus(setup, 'Tab reaches Set up all');
+    await page.keyboard.press('Enter');
+    await confirm.waitFor();
+    await assertFocus(confirm, 'Set up starts focused');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await assertFocus(setup, 'Escape returns focus to Set up all');
+    await setup.click();
     await confirm.waitFor();
     assert(await dialog.isVisible(), 'setup review is visible');
     const box = await dialog.boundingBox();
@@ -57,9 +119,11 @@ await runScenario(
     for (const required of [mcp, skill, 'will add', 'Backup:', 'Claude Code', 'Codex', '/hooks'])
       assert(review.includes(required), `review contains ${required}`);
     assert(!existsSync(mcp) && !existsSync(skill), 'review writes no config');
-    await page.waitForFunction(() => document.activeElement?.textContent === 'Set up');
+    await assertFocus(confirm, 'Set up is focused after pointer activation');
+    await capture(app, page, '03-review');
     await page.keyboard.press('Enter');
     await dialog.getByText('Set up 4 agent CLIs. Start a new agent session to use it.').waitFor();
+    await capture(app, page, '04-done');
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     for (const name of ['Claude Code', 'Codex', 'Cursor', 'OpenCode']) {
       await installRow(page, name)
@@ -88,6 +152,55 @@ await runScenario(
       JSON.parse(readFileSync(opencode, 'utf8')).mcp.conduit,
       'OpenCode MCP entry was written',
     );
+
+    unlinkSync(cursor);
+    writeFileSync(skill, `${readFileSync(skill, 'utf8')}\nPersonal edits.\n`);
+    writeFileSync(
+      join(xdgDir, 'opencode', 'skills', 'conduit', 'SKILL.md'),
+      '---\nname: conduit\n---\nPersonal skill.\n',
+    );
+    await group.getByRole('button', { name: 'More agent setup actions' }).click();
+    await page.getByRole('menuitem', { name: 'Check again' }).click();
+    const codexRow = installRow(page, 'Codex');
+    const cursorRow = installRow(page, 'Cursor');
+    const openCodeRow = installRow(page, 'OpenCode');
+    await codexRow.locator('.mcp-install-row__head').getByText('Out of date (edited)').waitFor();
+    await cursorRow.locator('.mcp-install-row__head').getByText('Not installed').waitFor();
+    await openCodeRow.locator('.mcp-install-row__head').getByText('Not Conduit’s').waitFor();
+    await capture(app, page, '01-mixed-states');
+
+    const codexExpander = codexRow.getByRole('button', { name: 'Codex', exact: true });
+    await codexExpander.click();
+    await capture(app, page, '02-expanded-cli');
+    const menu = page.getByRole('menu');
+    await codexExpander.click({ button: 'right' });
+    await assertRowMenu(page, menu, codexRow);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    await page.keyboard.press('Shift+F10');
+    await assertRowMenu(page, menu, codexRow);
+    await page.keyboard.press('Enter');
+    const removeDialog = page.getByRole('alertdialog', { name: 'Remove', exact: true });
+    await removeDialog.waitFor();
+    await assertFocus(
+      removeDialog.getByRole('button', { name: 'Cancel' }),
+      'Remove starts on Cancel',
+    );
+    await page.keyboard.press('Escape');
+    await removeDialog.waitFor({ state: 'detached' });
+
+    await openCodeRow.getByRole('button', { name: 'OpenCode', exact: true }).click();
+    const replace = openCodeRow.getByRole('button', { name: 'Replace… — OpenCode Skill' });
+    await replace.click();
+    const replaceDialog = page.getByRole('alertdialog', { name: 'Replace', exact: true });
+    await replaceDialog.waitFor();
+    await assertFocus(
+      replaceDialog.getByRole('button', { name: 'Cancel' }),
+      'Replace starts on Cancel',
+    );
+    await page.keyboard.press('Escape');
+    await replaceDialog.waitFor({ state: 'detached' });
+    await assertFocus(replace, 'Escape returns focus to Replace');
 
     if (process.platform !== 'win32') {
       const hook = JSON.parse(readFileSync(settings, 'utf8')).hooks.SessionStart[0].hooks[0];
