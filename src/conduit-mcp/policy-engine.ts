@@ -40,6 +40,7 @@ const CAPABILITY_OF: Record<ToolName, Capability | 'orchestrate' | 'fleet'> = {
   connect_machine: 'fleet',
   disconnect_machine: 'fleet',
   list_sessions: 'messaging',
+  read_guide: 'messaging',
   send_message: 'messaging',
   read_inbox: 'messaging',
   read_attachment: 'messaging',

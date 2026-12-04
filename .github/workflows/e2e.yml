@@ -258,6 +258,16 @@ jobs:
       # loadPlaywright (harness.mjs) looks in node_modules first. Playwright is deliberately not a
       # dependency, and the hosted npm cache is not where it looks for npx installs.
       - run: npm install --no-save --ignore-scripts playwright@${{ env.PLAYWRIGHT_VERSION }}
+      # Pin the CLI used by CON-100 so the loopback scenario exercises real SessionStart handling.
+      - if: contains(format(' {0} ', matrix.names), ' conduit-session-context ')
+        name: Provision Claude Code for the loopback scenario
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'conduit-e2e-claude'
+          npm install --prefix "$dir" --no-save --ignore-scripts @anthropic-ai/claude-code-win32-x64@2.1.336
+          $exe = Join-Path $dir 'node_modules/@anthropic-ai/claude-code-win32-x64/claude.exe'
+          if (!(Test-Path $exe)) { throw 'Claude Code binary was not installed' }
+          "CONDUIT_E2E_CLAUDE_BINARY=$exe" >> $env:GITHUB_ENV
       # go-lsp needs gopls; mf-files silently SKIPs its trust phase without a Go toolchain.
       - if: contains(format(' {0} ', matrix.names), ' go-lsp ') || contains(format(' {0} ', matrix.names), ' mf-files ')
         uses: actions/setup-go@v5

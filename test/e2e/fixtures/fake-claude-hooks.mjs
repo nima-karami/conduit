@@ -161,7 +161,11 @@ async function identityHook(event, source) {
   mkdirSync(project, { recursive: true });
   const transcript_path = join(project, `${sessionId}.jsonl`);
   appendFileSync(transcript_path, '{}\n');
-  await fireHook(event, { session_id: sessionId, transcript_path, source }, source);
+  await fireHook(
+    event,
+    { hook_event_name: event, session_id: sessionId, transcript_path, source },
+    source,
+  );
   record('IDENTITY', { event, sessionId, source });
 }
 

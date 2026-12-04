@@ -1,6 +1,7 @@
 'use strict';
-// Claude reads hook stdout as context, so hooks print nothing; nothing here may block Claude, so
-// every path exits 0 and every wait is bounded. Wire: src/contracts/hook-protocol.ts.
+// Claude reads hook stdout as context, so only SessionStart context belongs there.
+// Nothing here may block Claude, so every path exits 0 and every wait is bounded.
+// Wire: src/contracts/hook-protocol.ts.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -39,7 +40,7 @@ const envValue = (env, name) => {
   return v && !v.startsWith('${') ? v : null;
 };
 
-function readStdin(maxBytes) {
+function readStdin(maxBytes, ms = STDIN_MS) {
   return new Promise((resolve) => {
     const chunks = [];
     let bytes = 0;
@@ -48,7 +49,7 @@ function readStdin(maxBytes) {
       clearTimeout(timer);
       resolve({ text: Buffer.concat(chunks).toString('utf8'), overflow });
     };
-    const timer = setTimeout(finish, STDIN_MS);
+    const timer = setTimeout(finish, ms);
     process.stdin.on('data', (c) => {
       bytes += c.length;
       if (bytes > maxBytes) {
@@ -96,7 +97,11 @@ function pickStrings(source, keys) {
 }
 
 function post(endpoint, token, event, payload, ms) {
-  const line = JSON.stringify({ conduitHook: 1, token, event, payload });
+  return request(endpoint, { conduitHook: 1, token, event, payload }, ms);
+}
+
+function request(endpoint, message, ms) {
+  const line = JSON.stringify(message);
   if (Buffer.byteLength(line, 'utf8') > HOOK_POST_MAX_BYTES) return Promise.resolve();
   return new Promise((resolve) => {
     const socket = net.connect(endpoint);
@@ -112,7 +117,11 @@ function post(endpoint, token, event, payload, ms) {
     socket.on('connect', () => socket.write(`${line}\n`));
     socket.on('data', (chunk) => {
       got += chunk;
-      if (got.includes('\n')) done();
+      const end = got.indexOf('\n');
+      if (end >= 0 || got.length > 4096) {
+        resolve(end >= 0 && end <= 4096 ? parseObject(got.slice(0, end)) : undefined);
+        done();
+      }
     });
     socket.on('error', done);
     socket.on('close', done);
@@ -130,6 +139,44 @@ async function hook(event, env) {
   const payload = parseObject(text);
   if (payload === null) return;
   await post(endpoint, token, event, forwardable(event, payload), POST_MS);
+}
+
+async function sessionContext(cli, mode, env) {
+  const token = envValue(env, 'CONDUIT_SESSION_TOKEN');
+  const endpoint = envValue(env, 'CONDUIT_MCP_ENDPOINT');
+  if (!token || !endpoint || (cli !== 'claude' && cli !== 'codex')) return;
+  const launched = cli === 'claude' && env.CONDUIT_CLAUDE_LAUNCH === '1';
+  if ((mode === 'global' && launched) || (mode === 'launch' && !launched)) return;
+  if (mode !== 'global' && mode !== 'launch') return;
+
+  const deadline = performance.now() + 1000;
+  const { text, overflow } = await readStdin(HOOK_POST_MAX_BYTES, 1000);
+  const payload = !overflow && parseObject(text);
+  if (payload?.hook_event_name !== 'SessionStart') return;
+  const { source, session_id: conversationId } = payload;
+  const ms = deadline - performance.now();
+  if (ms <= 0) return;
+  if (source !== 'startup' && source !== 'resume' && source !== 'compact') {
+    // Claude's /clear still feeds the transcript observer.
+    if (mode === 'launch' && source === 'clear') {
+      await post(endpoint, token, 'SessionStart', payload, ms);
+    }
+    return;
+  }
+  if (typeof conversationId !== 'string' || !conversationId || conversationId.length > 128) return;
+
+  const reply = await request(
+    endpoint,
+    { conduitHook: 2, token, event: 'session-context', cli, source, mode, conversationId, payload },
+    ms,
+  );
+  const context = reply?.context;
+  if (reply?.conduitHook !== 2 || typeof context !== 'string' || !context || context.length > 600)
+    return;
+  const output = {
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context },
+  };
+  return new Promise((resolve) => process.stdout.write(`${JSON.stringify(output)}\n`, resolve));
 }
 
 function statusLineCommand(projectDir, configDir) {
@@ -227,7 +274,8 @@ async function statusLineOutput(text, platform, env) {
 }
 
 async function main() {
-  const [mode, event] = process.argv.slice(2);
+  const [mode, event, origin] = process.argv.slice(2);
+  if (mode === 'session-context') return sessionContext(event, origin ?? 'global', process.env);
   if (mode === 'hook') return hook(event, process.env);
   if (mode === 'statusline') {
     const { text } = await readStdin(Infinity);

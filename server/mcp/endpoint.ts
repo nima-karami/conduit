@@ -9,6 +9,8 @@ import {
   type HookAck,
   type HookEvent,
   type HookPost,
+  type SessionContextReply,
+  type SessionContextRequest,
 } from '../../src/contracts/hook-protocol';
 import type { TokenRows, TokenStorePort } from '../../src/contracts/server-ports';
 import type { TokenRecord } from '../../src/contracts/session-identity';
@@ -139,6 +141,26 @@ function parseHookPost(obj: Record<string, unknown>): HookPost | null {
   return { conduitHook: 1, token, event, payload: obj.payload };
 }
 
+function parseSessionContext(obj: Record<string, unknown>): SessionContextRequest | null {
+  const { conduitHook, token, cli, source, mode, conversationId, payload } = obj;
+  if (conduitHook !== 2 || typeof token !== 'string') return null;
+  if (cli !== 'claude' && cli !== 'codex') return null;
+  if (source !== 'startup' && source !== 'resume' && source !== 'compact') return null;
+  if (mode !== 'launch' && mode !== 'global') return null;
+  if (typeof conversationId !== 'string' || !conversationId || conversationId.length > 128)
+    return null;
+  return {
+    conduitHook,
+    token,
+    event: 'session-context',
+    cli,
+    source,
+    mode,
+    conversationId,
+    payload,
+  };
+}
+
 const parseObject = (line: string): Record<string, unknown> | null => {
   try {
     const v: unknown = JSON.parse(line);
@@ -167,6 +189,7 @@ export function createShimEndpoint(opts: {
   path: string;
   onConnection(conn: EndpointConnection): void;
   onHook?: (sessionId: string, post: HookPost, ids: LaunchIds) => void;
+  onSessionContext?: (row: TokenRecord, request: SessionContextRequest) => string | null;
   log: EndpointLog;
   tokens: Pick<TokenStorePort, 'rows'>;
   closeFlushMs?: number;
@@ -279,6 +302,24 @@ export function createShimEndpoint(opts: {
 
     const onHello = (line: string) => {
       const obj = parseObject(line);
+      if (obj?.event === 'session-context' && 'conduitHook' in obj) {
+        const request = parseSessionContext(obj);
+        const row = request && liveRow(request.token, opts.tokens.rows());
+        const context =
+          request && row && limiter.check(row.sessionId).allowed
+            ? (opts.onSessionContext?.(row, request) ?? null)
+            : null;
+        const reply: SessionContextReply =
+          context !== null
+            ? { conduitHook: 2, context }
+            : {
+                conduitHook: 2,
+                context: null,
+                reason: !request ? 'version_mismatch' : !row ? 'unknown_token' : 'nested_cli',
+              };
+        write(JSON.stringify(reply));
+        return close();
+      }
       if (obj?.conduitHook === 1) return onHookPost(obj);
       const parsed = parseShimHello(line);
       if (!parsed) return drop('malformed hello');

@@ -23,3 +23,23 @@ export interface HookPost {
 export type HookAck = { conduitHook: 1; ok: boolean };
 
 export const HOOK_POST_MAX_BYTES = 256 * 1024;
+
+export type SessionContextCli = 'claude' | 'codex';
+export type SessionContextSource = 'startup' | 'resume' | 'compact';
+
+export interface SessionContextRequest {
+  conduitHook: 2;
+  token: string;
+  event: 'session-context';
+  cli: SessionContextCli;
+  source: SessionContextSource;
+  mode: 'launch' | 'global';
+  conversationId: string;
+  payload: unknown;
+}
+
+export type SessionContextReply =
+  | { conduitHook: 2; context: string }
+  | { conduitHook: 2; context: null; reason: 'unknown_token' | 'nested_cli' | 'version_mismatch' };
+
+export const SESSION_CONTEXT_MAX_CHARS = 600;

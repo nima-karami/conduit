@@ -6,6 +6,7 @@ import { type ToolError, toolError } from './types';
 
 export const MESSAGING_TOOL_NAMES = [
   'list_sessions',
+  'read_guide',
   'wait_sessions',
   'send_message',
   'read_inbox',
@@ -136,6 +137,7 @@ export const TOOL_SPECS: Readonly<{
   [K in ToolName]: ToolSpec<K extends MessagingToolName | RequestToolName ? null : RateBudget>;
 }> = {
   list_sessions: MESSAGING_SPEC,
+  read_guide: MESSAGING_SPEC,
   list_agents: {
     fields: ['access'],
     access: ['off', 'on'],

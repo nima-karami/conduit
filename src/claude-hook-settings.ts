@@ -16,9 +16,10 @@ export interface StatusLineWrap {
 export function claudeHookSettings(i: {
   execPath: string;
   hookClient: string;
+  hookLauncher?: string;
   statusLine: StatusLineWrap | null;
 }): Record<string, unknown> {
-  const base = `ELECTRON_RUN_AS_NODE=1 ${sq(i.execPath)} ${sq(i.hookClient)}`;
+  const base = `ELECTRON_RUN_AS_NODE=1 ${quotePosixArg(i.execPath)} ${quotePosixArg(i.hookClient)}`;
   const hook = (event: string) => ({
     type: 'command',
     command: `${base} hook ${event}`,
@@ -26,7 +27,19 @@ export function claudeHookSettings(i: {
   });
   const hooks = {
     hooks: {
-      SessionStart: [{ hooks: [hook('SessionStart')] }],
+      SessionStart: [
+        {
+          hooks: [
+            {
+              ...hook('SessionStart'),
+              command:
+                i.hookLauncher === undefined
+                  ? `${base} session-context claude launch`
+                  : sessionStartCommand(i.hookLauncher, 'claude', 'launch'),
+            },
+          ],
+        },
+      ],
       StopFailure: [{ matcher: 'rate_limit', hooks: [hook('StopFailure')] }],
       UserPromptSubmit: [{ hooks: [hook('UserPromptSubmit')] }],
       Stop: [{ hooks: [hook('Stop')] }],
@@ -49,12 +62,14 @@ export function claudeHookSettings(i: {
   };
   if (i.statusLine === null) return hooks;
   const bash =
-    i.statusLine.gitBash === undefined ? '' : ` CONDUIT_GIT_BASH=${sq(i.statusLine.gitBash)}`;
+    i.statusLine.gitBash === undefined
+      ? ''
+      : ` CONDUIT_GIT_BASH=${quotePosixArg(i.statusLine.gitBash)}`;
   return {
     ...hooks,
     statusLine: {
       type: 'command',
-      command: `ELECTRON_RUN_AS_NODE=1${bash} ${sq(i.execPath)} ${sq(i.hookClient)} statusline`,
+      command: `ELECTRON_RUN_AS_NODE=1${bash} ${quotePosixArg(i.execPath)} ${quotePosixArg(i.hookClient)} statusline`,
       ...copiedDisplaySettings(i.statusLine.user),
     },
   };
@@ -72,7 +87,16 @@ function copiedDisplaySettings(
   return out;
 }
 
-const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+export const quotePosixArg = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+export function sessionStartCommand(
+  launcher: string,
+  cli: 'claude' | 'codex',
+  origin: 'global' | 'launch' = 'global',
+): string {
+  const file = quotePosixArg(launcher);
+  return `if [ -f ${file} ]; then /bin/sh ${file} session-context ${cli} ${origin}; fi`;
+}
 
 /**
  * Whether this launch wraps the status line. Windows needs a resolved Git Bash for the user's

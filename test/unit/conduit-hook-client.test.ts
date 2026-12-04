@@ -63,7 +63,7 @@ interface Peer {
   close(): Promise<void>;
 }
 
-async function peer(mode: 'ack' | 'silent'): Promise<Peer> {
+async function peer(mode: 'ack' | 'silent' | 'context'): Promise<Peer> {
   const sockets: net.Socket[] = [];
   const lines: string[] = [];
   let connections = 0;
@@ -74,6 +74,7 @@ async function peer(mode: 'ack' | 'silent'): Promise<Peer> {
     onLines(socket, (line) => {
       lines.push(line);
       if (mode === 'ack') socket.write(`${ACK}\n`);
+      if (mode === 'context') socket.write('{"conduitHook":2,"context":"test context"}\n');
     });
   });
   const endpoint = testEndpoint();
@@ -660,5 +661,67 @@ describe('conduit-hook.cjs hook PostToolUse', () => {
     );
     expect(r.code).toBe(0);
     expect(p.lines).toEqual([]);
+  });
+});
+
+describe('SessionStart context', () => {
+  const payload = JSON.stringify({
+    hook_event_name: 'SessionStart',
+    session_id: 'cli-session',
+    source: 'startup',
+  });
+
+  it('exits silently in under 200 ms without a token', async () => {
+    const result = await run(['session-context', 'claude'], {}, payload);
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(result.ms).toBeLessThan(200);
+  });
+
+  it('exits silently on a global Claude hook in a Conduit launch', async () => {
+    const p = await peer('silent');
+    const env = envFor({
+      config: EMPTY_PROJECT,
+      endpoint: p.path,
+      token: TOKEN,
+      extra: { CONDUIT_CLAUDE_LAUNCH: '1' },
+    });
+    expect(await run(['session-context', 'claude'], env, payload)).toMatchObject({
+      code: 0,
+      stdout: '',
+      stderr: '',
+    });
+    expect(p.connections).toBe(0);
+  });
+
+  it('caps a stalled response at one second, plus process startup', async () => {
+    const p = await peer('silent');
+    const env = envFor({ config: EMPTY_PROJECT, endpoint: p.path, token: TOKEN });
+    const result = await run(['session-context', 'codex'], env, payload);
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(result.ms).toBeLessThan(1200);
+    expect(p.lines).toHaveLength(1);
+  });
+
+  it.each(['claude', 'codex'])('prints one additionalContext line for %s', async (cli) => {
+    const p = await peer('context');
+    const env = envFor({ config: EMPTY_PROJECT, endpoint: p.path, token: TOKEN });
+    const result = await run(['session-context', cli], env, payload);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(
+      result.stdout
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'test context' } },
+    ]);
+    expect(JSON.parse(p.lines[0])).toMatchObject({
+      conduitHook: 2,
+      event: 'session-context',
+      cli,
+      source: 'startup',
+    });
+    expect(result.stdout).not.toContain(TOKEN);
+    expect(result.stdout).not.toContain(p.path);
   });
 });

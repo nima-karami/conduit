@@ -40,6 +40,7 @@ const LEAD_ALLOWED: readonly ToolName[] = [
 ];
 const OBSERVER_ALLOWED: readonly ToolName[] = [
   'list_sessions',
+  'read_guide',
   'read_inbox',
   'read_attachment',
   'send_message',
