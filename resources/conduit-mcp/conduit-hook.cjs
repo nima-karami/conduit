@@ -1,5 +1,6 @@
 'use strict';
 // Claude reads hook stdout as context, so only SessionStart context belongs there.
+// Nothing here may block Claude, so every path exits 0 and every wait is bounded.
 // Wire: src/contracts/hook-protocol.ts.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
