@@ -133,6 +133,11 @@ await runScenario(
     const shownPaths = await dialog
       .locator('.agent-setup-path [aria-hidden="true"]')
       .allTextContents();
+    const settingsBackup = `Backup: ${short(settings)}.conduit-backup`;
+    assert(
+      shownPaths.filter((line) => line === settingsBackup).length === 1,
+      'the shared settings file has one backup line',
+    );
     const screenReaderPaths = await dialog.locator('.agent-setup-path .sr-only').allTextContents();
     for (const file of [mcp, skill]) {
       assert(shownPaths.includes(short(file)), `review shows the shortened path for ${file}`);

@@ -113,9 +113,10 @@ function ReviewFiles({ plan }: { plan: SetupPlan }) {
                   <li key={rule.path}>
                     <strong>{S.permission}</strong>
                     <SetupPath file={rule.path} home={plan.home} />
-                    {rule.backupPath && (
-                      <SetupPath file={rule.backupPath} home={plan.home} label={S.backup} />
-                    )}
+                    {rule.backupPath &&
+                      !entries.some(
+                        (entry) => entry.path === rule.path && entry.backupPath === rule.backupPath,
+                      ) && <SetupPath file={rule.backupPath} home={plan.home} label={S.backup} />}
                   </li>
                 ))}
             </ul>
