@@ -19,7 +19,11 @@ const size = { cols: 100, rows: 30 };
 const agentId = 'crash-env-probe';
 const marker = 'conduit-crash-env-probe';
 
-async function runProfile(root, { NodeHcClient, startCore, startSupervisor }, explicitXdg) {
+async function runProfile(
+  root,
+  { NodeHcClient, killSupervisor, startCore, startSupervisor },
+  explicitXdg,
+) {
   const userData = join(root, 'profile');
   const names = teardownNames(userData, process.platform, tmpdir());
   const cwd = join(names.runtimeRoot, 'conduit-hc', HC_VERSION);
@@ -177,6 +181,25 @@ async function runProfile(root, { NodeHcClient, startCore, startSupervisor }, ex
     );
   };
   try {
+    const dial = () => new NodeHcClient({ session: names.hcSession, env });
+    const kill = await killSupervisor({ connect: dial }, names);
+    assert(
+      !kill.ok && /hc connection/.test(kill.reason),
+      `kill with no core: ${JSON.stringify(kill)}`,
+    );
+    const absent = dial();
+    try {
+      const started = await absent.call('server.status', {}).then(
+        () => true,
+        (error) => {
+          if (error.reason === 'disconnected') return false;
+          throw error;
+        },
+      );
+      assert(!started, 'the restart action implicitly started a core before explicit start');
+    } finally {
+      absent.close();
+    }
     await launchSupervisor();
     const original = await connect();
     const probe = await startProbe();
@@ -273,6 +296,7 @@ try {
     stdin: {
       contents: `
         export { NodeHcClient } from './src/hc-client/index.ts';
+        export { killSupervisor } from './electron/hc-cli.ts';
         export { startCore } from './server/hc-cli.ts';
         export { startSupervisor } from './server/lifecycle/hc-supervisor.ts';
       `,

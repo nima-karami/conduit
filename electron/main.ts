@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -20,7 +20,7 @@ import {
   webContents,
 } from 'electron';
 import { directStopAll, hcClient, startCore, stopCore } from '../server/hc-cli';
-import { type HcCliDeps, supervisorEnv } from '../server/lifecycle/hc-supervisor';
+import { supervisorEnv } from '../server/lifecycle/hc-supervisor';
 import { stopAll } from '../server/lifecycle/stop-all';
 import { collectRuntimeGarbage } from '../server/runtime-dir/gc';
 import { CURRENT_SHIM_GENERATION, prepareRuntime } from '../server/runtime-dir/prepare';
@@ -2492,24 +2492,6 @@ app.whenReady().then(() => {
     log: appLog,
   });
 
-  /** HcCliDeps.execFile: a non-zero exit is a result, never a throw. */
-  const execHc: HcCliDeps['execFile'] = (file, args, o) =>
-    new Promise((resolve) => {
-      execFile(
-        file,
-        args,
-        { env: o.env, cwd: o.cwd, timeout: o.timeoutMs, windowsHide: true },
-        (err, stdout, stderr) => {
-          const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
-          resolve({
-            code,
-            stdout: String(stdout),
-            stderr: String(stderr) || (err ? err.message : ''),
-          });
-        },
-      );
-    });
-
   async function startServer(): Promise<void> {
     const appVersion = aboutInfo.version;
     const lifecycleVersion =
@@ -2587,7 +2569,6 @@ app.whenReady().then(() => {
         hcExe: layout.hcExe,
         env: hcEnv,
         coreCwd: layout.coreCwd,
-        execFile: execHc,
         startCore: () => startCore(layout.hcExe, names, hcEnv),
         connect: () => hcClient(names, hcEnv, (m) => log.warn('hc', m)),
       },

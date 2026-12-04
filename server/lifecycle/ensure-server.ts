@@ -275,7 +275,6 @@ export async function runEnsureServerMain(
       hcExe: hcBin,
       env,
       coreCwd: coreCwdOf(names),
-      execFile: runExecFile,
       startCore: () => startCore(hcBin, names, env, prefixOf(a.method)),
       connect: open,
     };
