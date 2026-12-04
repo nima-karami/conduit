@@ -9,11 +9,6 @@ export interface HcCliDeps {
   hcExe: string;
   env: Record<string, string>;
   coreCwd: string;
-  execFile(
-    file: string,
-    args: string[],
-    o: { env: Record<string, string>; cwd: string; timeoutMs: number },
-  ): Promise<{ code: number; stdout: string; stderr: string }>;
   /** `hc server start` with `env` and `coreCwd`; a no-op on a running core. */
   startCore(): Promise<void>;
   /**

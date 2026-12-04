@@ -17,6 +17,7 @@ import {
   prepareRuntime,
   type RuntimeFs,
 } from '../../server/runtime-dir/prepare';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 
 let base: string;
 let resourcesDir: string;
@@ -76,7 +77,7 @@ const options = (fs: RuntimeFs, appVersion = '0.52.0') => ({
   resourcesDir,
   userData,
   appVersion,
-  hcVersion: '0.1.16',
+  hcVersion: HC_PINNED_VERSION,
   shimVersion: CURRENT_SHIM_GENERATION,
   platform: 'win32' as const,
   fs,
@@ -99,19 +100,19 @@ describe('prepareRuntime', () => {
       resourcesDir,
       userData,
       appVersion: 'missing-tray',
-      hcVersion: '0.1.16',
+      hcVersion: HC_PINNED_VERSION,
       shimVersion: 1,
       platform: 'win32',
     });
     expect(prepared.trayExe).toBeNull();
   });
   it('publishes the renamed engine beside an immutable legacy runtime', async () => {
-    const legacy = runtime('hc', '0.1.16', 'hc.exe');
+    const legacy = runtime('hc', HC_PINNED_VERSION, 'hc.exe');
     put(legacy, 'live-legacy-engine');
     put(join(resourcesDir, 'runtime', 'hc', 'conduit-hc.exe'), 'renamed-engine');
     const { fs, calls } = recordingFs();
     const prepared = await prepareRuntime(options(fs));
-    expect(prepared.hcExe).toBe(runtime('conduit-hc', '0.1.16', 'conduit-hc.exe'));
+    expect(prepared.hcExe).toBe(runtime('conduit-hc', HC_PINNED_VERSION, 'conduit-hc.exe'));
     expect(readFileSync(prepared.hcExe, 'utf8')).toBe('renamed-engine');
     expect(readFileSync(legacy, 'utf8')).toBe('live-legacy-engine');
     expect(calls.filter((c) => c.args.some((p) => p.startsWith(runtime('hc'))))).toEqual([]);
@@ -127,7 +128,7 @@ describe('prepareRuntime', () => {
       run: async () => {},
     });
     expect(prepared.nodeExe).toBe(runtime('0.52.0', 'node'));
-    expect(prepared.hcExe).toBe(runtime('conduit-hc', '0.1.16', 'conduit-hc'));
+    expect(prepared.hcExe).toBe(runtime('conduit-hc', HC_PINNED_VERSION, 'conduit-hc'));
     for (const file of [prepared.nodeExe, prepared.hcExe, join(prepared.shimDir, 'node')]) {
       expect(readFileSync(file, 'utf8')).toBe(file === prepared.hcExe ? 'mac-hc' : 'mac-node');
       if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o755);
@@ -143,7 +144,8 @@ describe('prepareRuntime', () => {
       const staging = args[2];
       expect(existsSync(staging)).toBe(true);
       expect(existsSync(staging.slice(0, -4))).toBe(false);
-      const node = staging === runtime('conduit-hc', '0.1.16.tmp') ? 'conduit-hc' : 'node';
+      const node =
+        staging === runtime('conduit-hc', `${HC_PINNED_VERSION}.tmp`) ? 'conduit-hc' : 'node';
       expect(readFileSync(join(staging, node), 'utf8')).toBe(
         node === 'conduit-hc' ? 'mac-hc' : 'mac-node',
       );
@@ -153,11 +155,15 @@ describe('prepareRuntime', () => {
     const opts = { ...options(recordingFs().fs), platform: 'darwin' as const, run };
     const prepared = await prepareRuntime(opts);
     expect(cleared).toEqual([
-      runtime('conduit-hc', '0.1.16.tmp'),
+      runtime('conduit-hc', `${HC_PINNED_VERSION}.tmp`),
       runtime('0.52.0.tmp'),
       runtime('shim.tmp'),
     ]);
-    for (const dir of [runtime('conduit-hc', '0.1.16'), runtime('0.52.0'), prepared.shimDir]) {
+    for (const dir of [
+      runtime('conduit-hc', HC_PINNED_VERSION),
+      runtime('0.52.0'),
+      prepared.shimDir,
+    ]) {
       expect(readFileSync(join(dir, 'quarantine-cleared'), 'utf8')).toBe('cleared');
     }
     run.mockClear();
@@ -182,7 +188,7 @@ describe('prepareRuntime', () => {
     expect(readFileSync(join(prepared.shimDir, 'node'), 'utf8')).toBe('mac-node');
     expect(warn).toHaveBeenCalledTimes(3);
     for (const dir of [
-      runtime('conduit-hc', '0.1.16.tmp'),
+      runtime('conduit-hc', `${HC_PINNED_VERSION}.tmp`),
       runtime('0.52.0.tmp'),
       runtime('shim.tmp'),
     ]) {
@@ -205,7 +211,7 @@ describe('prepareRuntime', () => {
       nodeExe: runtime('0.52.0', 'node.exe'),
       superviseJs: runtime('0.52.0', 'server', 'supervise.js'),
       mainJs: runtime('0.52.0', 'server', 'main.js'),
-      hcExe: runtime('conduit-hc', '0.1.16', 'conduit-hc.exe'),
+      hcExe: runtime('conduit-hc', HC_PINNED_VERSION, 'conduit-hc.exe'),
       trayExe: runtime('0.52.0', 'tray', 'conduit-tray.exe'),
       shimDir: runtime('shim'),
     });
@@ -215,13 +221,13 @@ describe('prepareRuntime', () => {
     expect(readFileSync(prepared.hcExe, 'utf8')).toBe('hc-bytes');
     if (!prepared.trayExe) throw new Error('Expected a prepared tray helper');
     expect(readFileSync(prepared.trayExe, 'utf8')).toBe('tray-bytes');
-    expect(readFileSync(runtime('conduit-hc', '0.1.16', 'conpty', 'conpty.dll'), 'utf8')).toBe(
-      'conpty-bytes',
-    );
+    expect(
+      readFileSync(runtime('conduit-hc', HC_PINNED_VERSION, 'conpty', 'conpty.dll'), 'utf8'),
+    ).toBe('conpty-bytes');
     expect(readFileSync(join(prepared.shimDir, 'node.exe'), 'utf8')).toBe('node-bytes');
     expect(readFileSync(join(prepared.shimDir, 'conduit-mcp-shim.cjs'), 'utf8')).toBe('shim-v1');
 
-    const targets = [runtime('0.52.0'), runtime('conduit-hc', '0.1.16'), runtime('shim')];
+    const targets = [runtime('0.52.0'), runtime('conduit-hc', HC_PINNED_VERSION), runtime('shim')];
     for (const target of targets) {
       expect(calls).toContainEqual({ op: 'rename', args: [`${target}.tmp`, target] });
       expect(existsSync(`${target}.tmp`)).toBe(false);
@@ -246,12 +252,12 @@ describe('prepareRuntime', () => {
 
   it('removes a leftover .tmp before copying, so a half copy is never kept', async () => {
     put(runtime('0.52.0.tmp', 'half-copied'), 'junk');
-    put(runtime('conduit-hc', '0.1.16.tmp', 'half-copied'), 'junk');
+    put(runtime('conduit-hc', `${HC_PINNED_VERSION}.tmp`, 'half-copied'), 'junk');
     await prepareRuntime(options(recordingFs().fs));
 
     expect(existsSync(runtime('0.52.0.tmp'))).toBe(false);
     expect(existsSync(runtime('0.52.0', 'half-copied'))).toBe(false);
-    expect(existsSync(runtime('conduit-hc', '0.1.16', 'half-copied'))).toBe(false);
+    expect(existsSync(runtime('conduit-hc', HC_PINNED_VERSION, 'half-copied'))).toBe(false);
     expect(readFileSync(runtime('0.52.0', 'node.exe'), 'utf8')).toBe('node-bytes');
   });
 

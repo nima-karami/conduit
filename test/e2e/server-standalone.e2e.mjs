@@ -10,6 +10,7 @@ import { C2 } from './c2-peer.mjs';
 import { FAKE_AGENT, sleep, until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase, REPO, resolveHcBinary } from './harness.mjs';
 import { assertOwnSession, hcEnv, stopHc, teardownNames } from './harness-server-teardown.mjs';
+import { HC_VERSION } from './hc-pins.mjs';
 
 // The integration lane's walking skeleton on real hc, with no Electron: the built supervisor runs
 // the server inside an hc terminal of a private HC_SESSION (derived from a temp userData, with its
@@ -23,7 +24,6 @@ const log = makeLog('server-standalone');
 // Absolute, as the app passes it (runtime-layout.ts): the supervisor's terminal gets the PATH hc
 // rebuilds, not ours, so a bare `--hc hc` would not resolve there.
 const HC = resolveHcBinary();
-const HC_VERSION = '0.1.16';
 /** The app's own version: an older one may not restart the server (versionOrder, D26). */
 const APP_VERSION = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
 const ECHO_AGENT = 'e2e-echo';

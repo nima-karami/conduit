@@ -48,7 +48,6 @@ async function harness(packaged: boolean, e2e = false, env: Record<string, strin
     hc: {},
     hcEvents: {},
     hcEnv: {},
-    execHc: vi.fn(),
     appLog: vi.fn(),
     supervisorArgs,
     supervisorEnv,

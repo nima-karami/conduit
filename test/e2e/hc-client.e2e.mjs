@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert as harnessAssert, phase, REPO, resolveHcBinary, runScenario } from './harness.mjs';
+import { HC_VERSION } from './hc-pins.mjs';
 
 const execFile = promisify(execFileCallback);
 const requireFromRepo = createRequire(join(REPO, 'package.json'));
@@ -120,8 +121,8 @@ runScenario('hc-client', async ({ log }) => {
   const version = await execFile(hc, ['--version'], { windowsHide: true });
   const versionText = `${version.stdout}${version.stderr}`;
   harnessAssert(
-    /(?:^|[^\d.])0\.1\.16(?:$|[^\d.])/u.test(versionText),
-    `expected hc 0.1.16, got ${versionText.trim()}`,
+    versionText.split(/\s+/u).includes(HC_VERSION),
+    `expected hc ${HC_VERSION}, got ${versionText.trim()}`,
   );
 
   phase('private hc setup');

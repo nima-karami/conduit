@@ -10,13 +10,14 @@ import {
 } from '../../electron/server-lifecycle';
 import { type HcCliDeps, supervisorArgs } from '../../server/lifecycle/hc-supervisor';
 import type { HcTerminal } from '../../src/contracts/hc';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   SERVER_ERROR_RPC_CODE,
   SERVER_RESTART_EXIT_WAIT_MS,
 } from '../../src/contracts/server-protocol';
 import type { InstanceNames } from '../../src/contracts/session-identity';
 import type { AppLaunch } from '../../src/contracts/tray-protocol';
-import { HcRpcError, NodeHcClient } from '../../src/hc-client';
+import { HcDisconnectedError, HcRpcError, NodeHcClient } from '../../src/hc-client';
 import { FakeHc } from '../../src/hc-client/testing/fake-hc';
 import { AUTH_REQUIRED_MESSAGE } from '../../src/server-secret';
 import { FakeC2Server } from './fake-c2-server';
@@ -54,6 +55,7 @@ async function harness(
     trayExe?: string;
     app?: AppLaunch;
     hcEndpointError?: string;
+    coreUnavailableOnKill?: boolean;
   } = {},
 ) {
   const fake = new FakeHc();
@@ -103,21 +105,24 @@ async function harness(
   });
 
   const cliCalls: string[][] = [];
+  const coreStartOrder: string[] = [];
   const cliResult = { code: 0, stdout: '', stderr: '' };
   const cli: HcCliDeps = {
     hcExe: o.hcExe ?? 'hc',
     env: { HC_SESSION: 'conduit-abc' },
-    coreCwd: '/u/runtime/hc/0.1.16',
-    execFile: async (_file, args) => {
-      cliCalls.push(args);
-      if (cliResult.code !== 0) return cliResult;
-      if (args[0] === 'kill') await killSupervisorTerminal();
-      return cliResult;
+    coreCwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
+    startCore: async () => {
+      coreStartOrder.push('explicit start');
     },
-    startCore: async () => {},
     // The supervisor's terminal.run, recorded as `run -- <argv>`; cliResult scripts its failure.
     connect: () => ({
-      call: (async (_method: string, params: { argv: string[] }) => {
+      call: (async (method: string, params: { argv: string[]; terminal: string }) => {
+        if (method === 'terminal.kill') {
+          cliCalls.push(['kill', params.terminal]);
+          coreStartOrder.push('kill RPC');
+          if (o.coreUnavailableOnKill) throw new HcDisconnectedError();
+          return real.call('terminal.kill', { terminal: params.terminal });
+        }
         cliCalls.push(['run', '--', ...params.argv]);
         if (cliResult.code !== 0) {
           const message = cliResult.stderr.trim();
@@ -156,8 +161,8 @@ async function harness(
       nodeExe: 'node',
       superviseJs: '/repo/out/server/supervise.js',
       hcExe: o.hcExe ?? 'hc',
-      hcVersion: '0.1.16',
-      coreCwd: '/u/runtime/hc/0.1.16',
+      hcVersion: HC_PINNED_VERSION,
+      coreCwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
       trayExe: o.trayExe ?? null,
     },
     userData: '/u',
@@ -233,6 +238,7 @@ async function harness(
       router.event({ seq: 1, type: 'server.stopping', data: { reason } }),
     flags,
     cliCalls,
+    coreStartOrder,
     cliResult,
     clock,
     spawned,
@@ -839,6 +845,14 @@ describe('createServerLifecycle F9 and explicit actions', () => {
       ['kill', SUPERVISOR],
       ['run', '--'],
     ]);
+    expect(h.state()).toBe('connected');
+  });
+
+  it('restartService uses explicit startup after the kill finds no core', async () => {
+    const h = await harness({ coreUnavailableOnKill: true });
+    await h.lifecycle.restartService();
+    expect(h.coreStartOrder).toEqual(['kill RPC', 'explicit start']);
+    expect(h.runs()).toBe(1);
     expect(h.state()).toBe('connected');
   });
 

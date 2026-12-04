@@ -8,6 +8,7 @@ import {
   launch,
 } from '../../server/runtime/testing/harness';
 import type { HcTerminal } from '../../src/contracts/hc';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import { SERVER_REATTACH_HISTORY_LINES } from '../../src/contracts/terminal-runtime';
 
 let h: Harness;
@@ -130,7 +131,7 @@ describe('TerminalRuntime reconcile', () => {
     expect(h.tokens.row(late.launchId)).toMatchObject({ state: 'live', hcAddress: 'a-late' });
     expect(h.tokens.row(superseded.launchId)).toBeUndefined();
     expect(calls('terminal.kill').map((c) => c.params.terminal)).toEqual(['a-super', 'a-orphan']);
-    expect(h.runtime.health()).toEqual({ state: 'ready', hcVersion: '0.1.16' });
+    expect(h.runtime.health()).toEqual({ state: 'ready', hcVersion: HC_PINNED_VERSION });
   });
 
   it('not_found on a live row means lost only: the row is revoked, nothing else touched', async () => {
@@ -187,7 +188,7 @@ describe('TerminalRuntime reconcile', () => {
     expect(h.runtime.health()).toEqual({
       state: 'degraded',
       reason: 'token store unreadable',
-      hcVersion: '0.1.16',
+      hcVersion: HC_PINNED_VERSION,
     });
     const record = h.fake.terminals.find((t) => t.address === 'a-orphan') as HcTerminal;
     // Readable again but not yet reconciled: still no clean load, so `created` kills nothing.

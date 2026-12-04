@@ -12,7 +12,7 @@ export interface EndpointOptions {
 }
 
 /**
- * herdr-core v0.1.16 docs/security.md "State and endpoints" (HC_SOCKET, config `socket`, the Unix
+ * herdr-core docs/security.md "State and endpoints" (HC_SOCKET, config `socket`, the Unix
  * runtime/state fallbacks); the Windows pipe name is measured (`herdr-core-<account>-<session>.sock`,
  * the account stripped to alphanumerics: "Jo Sm.it-h" gives `JoSmith`).
  */
@@ -39,7 +39,7 @@ export function resolveHcEndpoint(options: EndpointOptions = {}): string {
     if (typeof config.socket === 'string') return config.socket;
   }
   if (platform === 'win32') {
-    // See hc 0.1.16 platform/windows.rs:351 (is_ascii_alphanumeric).
+    // See hc platform/windows.rs (is_ascii_alphanumeric).
     const account = (env.USERNAME ?? '').replace(/[^a-zA-Z0-9]/g, '');
     return `\\\\.\\pipe\\herdr-core-${account}-${session}.sock`;
   }

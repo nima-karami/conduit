@@ -26,6 +26,12 @@ export function smokeMacHc() {
   mkdirSync(cwd, { recursive: true });
   const binary = fileURLToPath(new URL('../build/vendor/hc/conduit-hc', import.meta.url));
   const run = (args) => execFileSync(binary, args, { env, cwd, encoding: 'utf8', timeout: 20_000 });
+  const version = run(['--version']).trim();
+  assert.ok(
+    version.split(/\s+/u).includes(pins['darwin-arm64'].hc.version),
+    `Unexpected hc: ${version}`,
+  );
+  console.log(version);
   checkMacCore({ run, socket: env.HC_SOCKET });
 }
 

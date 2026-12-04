@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensurePinned, fetchRuntime, type RuntimePin } from '../../build/fetch-runtime.mjs';
 import pins from '../../build/runtime-pins.json';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 
 const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
 
@@ -158,6 +159,28 @@ describe('ensurePinned (tar.gz)', () => {
     expect(readdirSync(vendorDir).sort()).toEqual(['node', 'node.sha256']);
   });
 
+  it('refreshes a cached archive to omit the macOS app bundle', async () => {
+    const archive = JSON.stringify({
+      'herdr-core': 'standalone',
+      'Herdr Core.app/Contents/MacOS/herdr-core': 'bundle',
+      LICENSE: 'license',
+    });
+    const macPin = {
+      ...pin,
+      sha256: sha(archive),
+      dest: 'hc',
+      rename: { 'herdr-core': 'conduit-hc' },
+    };
+    const deps = { vendorDir, download: serving(archive), extractTar: fakeExtract };
+    await ensurePinned(macPin, deps);
+    expect(existsSync(join(vendorDir, 'hc', 'Herdr Core.app'))).toBe(true);
+
+    const standalone = { ...macPin, omit: ['Herdr Core.app'] };
+    expect(await ensurePinned(standalone, deps)).toBe('fetched');
+    expect(readdirSync(join(vendorDir, 'hc')).sort()).toEqual(['LICENSE', 'conduit-hc']);
+    expect(await ensurePinned(standalone, deps)).toBe('skipped');
+  });
+
   it('uses system tar to strip the Node prefix and preserves executable mode through rename', async () => {
     const source = join(vendorDir, 'source');
     mkdirSync(join(source, 'node-dist', 'bin'), { recursive: true });
@@ -243,7 +266,7 @@ describe('build/runtime-pins.json', () => {
       '41a74efb34cbde5c7632cdac0cf8bd1a14d0b8d73dc1e82755014d9a9ce70f5c',
     );
     expect(pins['linux-x64'].hc.binSha256).toBe(
-      '8c4c0930974e2b31978cbbb14b892cd29d5ace917f4c04ce6dfdd5573e1fe193',
+      '10efdba04b80f46be9c13a68fc28f9293084456f778f60c49f1ed0e4e6eedbee',
     );
   });
 
@@ -255,7 +278,7 @@ describe('build/runtime-pins.json', () => {
     }
     for (const set of Object.values(pins)) {
       expect(set.node.version).toBe('24.18.0');
-      expect(set.hc.version).toBe('0.1.16');
+      expect(set.hc.version).toBe(HC_PINNED_VERSION);
       expect(Object.values(set.hc.rename)).toEqual([
         set === pins['win32-x64'] ? 'conduit-hc.exe' : 'conduit-hc',
       ]);
@@ -264,7 +287,7 @@ describe('build/runtime-pins.json', () => {
       'e1a97e14c99c803e96c7339403282ea05a499c32f8d83defe9ef5ec66f979ed1',
     );
     expect(pins['darwin-arm64'].hc.sha256).toBe(
-      '698d8f0c44f4e4b15fec174d52a39d57a014cfd71added44b53a0753b469d0fd',
+      '42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09',
     );
   });
 

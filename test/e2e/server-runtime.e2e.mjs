@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert as harnessAssert, phase, REPO, resolveHcBinary, runScenario } from './harness.mjs';
+import { HC_VERSION } from './hc-pins.mjs';
 
 // W6's walking skeleton on real hc: the runtime, its ring and its screen model over W1's client,
 // in a private HC_SESSION with its own XDG dirs, so the user's own hc session is never touched.
@@ -44,8 +45,8 @@ runScenario('server-runtime', async ({ log }) => {
   const version = await execFile(hc, ['--version'], { windowsHide: true });
   const versionText = `${version.stdout}${version.stderr}`;
   harnessAssert(
-    /(?:^|[^\d.])0\.1\.16(?:$|[^\d.])/u.test(versionText),
-    `expected hc 0.1.16, got ${versionText.trim()}`,
+    versionText.split(/\s+/u).includes(HC_VERSION),
+    `expected hc ${HC_VERSION}, got ${versionText.trim()}`,
   );
 
   phase('private hc setup');

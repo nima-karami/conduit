@@ -389,7 +389,9 @@ describe('bootstrap: install on a fresh remote', () => {
     const r = remote(happy);
     await bootstrapper(f, r.exec)(TARGET);
     const downloads = r.calls.filter((c) => c.kind === 'download');
-    expect(downloads[0]?.d.values[0]).toBe('/home/u/.config/conduit/runtime/conduit-hc/0.1.16.tmp');
+    expect(downloads[0]?.d.values[0]).toBe(
+      `/home/u/.config/conduit/runtime/conduit-hc/${HC_PINNED_VERSION}.tmp`,
+    );
     expect(downloads[1]?.d.values[0]).toBe('/home/u/.config/conduit/runtime/1.2.3.tmp');
   });
 
@@ -659,9 +661,9 @@ describe('bootstrap: failures', () => {
     const stagings = r.calls.filter((c) => c.kind === 'download').map((c) => c.d.values[0]);
     // Each run downloads hc then node; the second run restages both from scratch.
     expect(stagings).toEqual([
-      '/home/u/.config/conduit/runtime/conduit-hc/0.1.16.tmp',
+      `/home/u/.config/conduit/runtime/conduit-hc/${HC_PINNED_VERSION}.tmp`,
       '/home/u/.config/conduit/runtime/1.2.3.tmp',
-      '/home/u/.config/conduit/runtime/conduit-hc/0.1.16.tmp',
+      `/home/u/.config/conduit/runtime/conduit-hc/${HC_PINNED_VERSION}.tmp`,
       '/home/u/.config/conduit/runtime/1.2.3.tmp',
     ]);
   });
@@ -813,7 +815,7 @@ function statefulRemote(fail: (kind: Kind, d: Decoded) => SshExecResult | null) 
 }
 
 const isHcDownload = (kind: Kind, d: Decoded) =>
-  kind === 'download' && (d.values[0] ?? '').endsWith('conduit-hc/0.1.16.tmp');
+  kind === 'download' && (d.values[0] ?? '').endsWith(`conduit-hc/${HC_PINNED_VERSION}.tmp`);
 const isShimPush = (kind: Kind, d: Decoded) =>
   kind === 'receiveTree' && (d.values[1] ?? '').includes('conduit-mcp-shim.cjs');
 

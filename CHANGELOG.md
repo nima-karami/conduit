@@ -12,6 +12,16 @@ All notable user-facing changes to Conduit. Format follows
   agent’s prompt under Conduit’s heading and updates it in place. A sub-agent that reports a
   block can also raise Needs you.
 
+### Changed
+
+- On Linux and macOS, processes deliberately detached with tools such as `nohup` or `setsid`
+  can keep running after their terminal closes.
+
+### Fixed
+
+- Updated the terminal runtime to fix lost output during bursts of coloured text, panes freezing
+  while terminal state saves, and blank panes after a crash shortly after a core restart.
+
 ### Security
 
 - Updated DOMPurify, cross-spawn, and tar to address security advisories in the renderer and build tooling.

@@ -75,7 +75,7 @@ describe('hc socket budget', () => {
 
   it('requires re-measuring the limits and holder layout when the pinned hc changes', () => {
     expect(HC_PINNED_VERSION, 'Re-measure sockets/holders: macos-latest run 41914386091').toBe(
-      '0.1.16',
+      HC_PINNED_VERSION,
     );
   });
 

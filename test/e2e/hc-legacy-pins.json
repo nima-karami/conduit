@@ -1,0 +1,33 @@
+{
+  "win32-x64": {
+    "version": "0.1.16",
+    "url": "https://releases.herdr.dev/core/0.1.16/herdr-core-windows-x86_64.zip",
+    "sha256": "3535f8db6258bae909a9f29ea15ada9133471a905adb90655838807ee2f49049",
+    "dest": "hc",
+    "archive": "zip",
+    "rename": {
+      "herdr-core.exe": "conduit-hc.exe"
+    }
+  },
+  "darwin-arm64": {
+    "version": "0.1.16",
+    "url": "https://releases.herdr.dev/core/0.1.16/herdr-core-macos-aarch64.tar.gz",
+    "sha256": "698d8f0c44f4e4b15fec174d52a39d57a014cfd71added44b53a0753b469d0fd",
+    "dest": "hc",
+    "archive": "tar.gz",
+    "rename": {
+      "herdr-core": "conduit-hc"
+    }
+  },
+  "linux-x64": {
+    "version": "0.1.16",
+    "url": "https://releases.herdr.dev/core/0.1.16/herdr-core-linux-x86_64.tar.gz",
+    "sha256": "58d6861176dc6fe905b58880d5bff07a9959be613a98e5d66b4583b04b6cfa45",
+    "binSha256": "8c4c0930974e2b31978cbbb14b892cd29d5ace917f4c04ce6dfdd5573e1fe193",
+    "dest": "hc",
+    "archive": "tar.gz",
+    "rename": {
+      "herdr-core": "conduit-hc"
+    }
+  }
+}

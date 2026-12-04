@@ -1,26 +1,24 @@
 import type { HcCliDeps } from '../server/lifecycle/hc-supervisor';
 import type { InstanceNames } from '../src/contracts/session-identity';
+import { withTimeout } from '../src/with-timeout';
 
-const HC_CLI_TIMEOUT_MS = 20_000;
+const KILL_SUPERVISOR_TIMEOUT_MS = 20_000;
 
-async function runCli(d: HcCliDeps, args: string[]): Promise<{ ok: boolean; reason?: string }> {
+/** A socket call avoids implicitly starting a core when the supervisor's core has gone away. */
+export async function killSupervisor(
+  d: Pick<HcCliDeps, 'connect'>,
+  names: Pick<InstanceNames, 'supervisorName'>,
+): Promise<{ ok: boolean; reason?: string }> {
+  const hc = d.connect();
   try {
-    const r = await d.execFile(d.hcExe, args, {
-      env: d.env,
-      cwd: d.coreCwd,
-      timeoutMs: HC_CLI_TIMEOUT_MS,
-    });
-    if (r.code === 0) return { ok: true };
-    return { ok: false, reason: (r.stderr || r.stdout).trim() || `hc exited ${r.code}` };
+    return await withTimeout<{ ok: boolean; reason?: string }>(
+      hc.call('terminal.kill', { terminal: names.supervisorName }).then(() => ({ ok: true })),
+      KILL_SUPERVISOR_TIMEOUT_MS,
+      { ok: false, reason: 'supervisor kill timed out' },
+    );
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  } finally {
+    hc.close();
   }
-}
-
-/** By the unique name only, never a pid or a label. */
-export function killSupervisor(
-  d: HcCliDeps,
-  names: InstanceNames,
-): Promise<{ ok: boolean; reason?: string }> {
-  return runCli(d, ['kill', names.supervisorName]);
 }

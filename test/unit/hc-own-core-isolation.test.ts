@@ -1,6 +1,5 @@
 import { posix, win32 } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { killSupervisor } from '../../electron/hc-cli';
 import { serverChildEnv, serverProcessEnv } from '../../server/hc-cli';
 import { supervisorEnv } from '../../server/lifecycle/hc-supervisor';
 import { coreStartEnv } from '../../src/contracts/session-identity';
@@ -33,7 +32,6 @@ describe.each(['win32', 'darwin', 'linux'] as const)('Conduit hc isolation on %s
     'app + Mac smoke',
     'server without marker',
     'supervisor + services + restart',
-    'electron hc CLI',
     'harness',
   ])('%s ignores the user core endpoint and state', async (entry) => {
     const path = platform === 'win32' ? win32 : posix;
@@ -69,30 +67,7 @@ describe.each(['win32', 'darwin', 'linux'] as const)('Conduit hc isolation on %s
         names,
       );
     } else if (entry === 'harness') env = hcEnv(hostile, names);
-    else {
-      env = coreStartEnv(hostile, names);
-      if (entry === 'electron hc CLI') {
-        let invoked: Record<string, string> | undefined;
-        await killSupervisor(
-          {
-            hcExe: '/conduit/runtime/hc',
-            env,
-            coreCwd: '/conduit/runtime',
-            execFile: async (_exe, _args, options) => {
-              invoked = options.env;
-              return { code: 0, stdout: '', stderr: '' };
-            },
-            startCore: async () => {},
-            connect: () => {
-              throw new Error('unused');
-            },
-          },
-          names,
-        );
-        expect(invoked).toBeDefined();
-        env = invoked ?? {};
-      }
-    }
+    else env = coreStartEnv(hostile, names);
     expect(env.XDG_CONFIG_HOME).toBe(names.hcConfigHome);
     expect(env.XDG_STATE_HOME).toBe(names.hcStateHome);
     expect(path.join(env.XDG_STATE_HOME, 'herdr-core', env.HC_SESSION)).toBe(

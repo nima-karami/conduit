@@ -57,7 +57,7 @@ type Connection = {
 type Filter = { labels: unknown; terminal: unknown };
 
 const jsonBytes = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value)}\n`, 'utf8');
-// Measured on hc 0.1.16: control replies are one JSON message per DATA frame, with no newline.
+// Match hc server.rs: each control reply is one JSON message in one DATA frame.
 const frameJson = (value: unknown): Buffer => Buffer.from(JSON.stringify(value), 'utf8');
 
 // Unit CI has no hc executable, so the fake owns only ephemeral loopback sockets.
@@ -91,7 +91,7 @@ export class FakeHc {
   seq = 0;
   paint: Uint8Array = Buffer.alloc(0);
   afterReply?: (method: string, result: unknown) => void;
-  /** hc 0.1.16 answers a viewer's CLOSE with an empty CLOSE (schema/README.md "Attach streams"). */
+  /** hc answers a viewer's CLOSE with an empty CLOSE (schema/README.md "Attach streams"). */
   echoDetach = true;
   /** Answer hello with this JSON-RPC error and stay in plain mode, as a core refusing our generation. */
   helloError?: { code: number; message: string; data?: unknown };

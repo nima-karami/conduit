@@ -13,9 +13,9 @@
       "dest": "node/LICENSE"
     },
     "hc": {
-      "version": "0.1.16",
-      "url": "https://releases.herdr.dev/core/0.1.16/herdr-core-windows-x86_64.zip",
-      "sha256": "3535f8db6258bae909a9f29ea15ada9133471a905adb90655838807ee2f49049",
+      "version": "0.1.23",
+      "url": "https://releases.herdr.dev/core/0.1.23/herdr-core-windows-x86_64.zip",
+      "sha256": "453e31fdb4827b087ae0e8e596e73882fe66be0d6c9e9d27afe4a90f8b31d723",
       "dest": "hc",
       "archive": "zip",
       "rename": { "herdr-core.exe": "conduit-hc.exe" }
@@ -32,11 +32,12 @@
       "rename": { "bin/node": "node" }
     },
     "hc": {
-      "version": "0.1.16",
-      "url": "https://releases.herdr.dev/core/0.1.16/herdr-core-macos-aarch64.tar.gz",
-      "sha256": "698d8f0c44f4e4b15fec174d52a39d57a014cfd71added44b53a0753b469d0fd",
+      "version": "0.1.23",
+      "url": "https://releases.herdr.dev/core/0.1.23/herdr-core-macos-aarch64.tar.gz",
+      "sha256": "42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09",
       "dest": "hc",
       "archive": "tar.gz",
+      "omit": ["Herdr Core.app"],
       "rename": { "herdr-core": "conduit-hc" }
     }
   },
@@ -52,10 +53,10 @@
       "rename": { "bin/node": "node" }
     },
     "hc": {
-      "version": "0.1.16",
-      "url": "https://releases.herdr.dev/core/0.1.16/herdr-core-linux-x86_64.tar.gz",
-      "sha256": "58d6861176dc6fe905b58880d5bff07a9959be613a98e5d66b4583b04b6cfa45",
-      "binSha256": "8c4c0930974e2b31978cbbb14b892cd29d5ace917f4c04ce6dfdd5573e1fe193",
+      "version": "0.1.23",
+      "url": "https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz",
+      "sha256": "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d",
+      "binSha256": "10efdba04b80f46be9c13a68fc28f9293084456f778f60c49f1ed0e4e6eedbee",
       "dest": "hc",
       "archive": "tar.gz",
       "rename": { "herdr-core": "conduit-hc" }

@@ -4,10 +4,10 @@
 // the test, remote --full e2e.
 import type { CloseReason, DisplayFacts, TerminalEndReason } from './frames';
 
-export const HC_PINNED_VERSION = '0.1.16';
+export const HC_PINNED_VERSION = '0.1.23';
 export const HC_PROTOCOL_GENERATION = 1;
 /**
- * The oldest core known to serve the C3 subset; 0.1.16 is the only one verified. Informational:
+ * The oldest core known to serve the C3 subset; 0.1.16 remains supported for live updates. Informational:
  * compatibility is `isCompatibleCore`, not a version comparison, so an older compatible core keeps
  * running live agents and a handover to the bundled hc stays opportunistic (D30, F11, M13).
  */
@@ -56,9 +56,8 @@ export interface HcTerminal {
   signal?: number | null;
   finished_ms?: number | null;
   /**
-   * The schema lists `spawn_pending`, but pinned v0.1.16 keeps that claim only under `keep:true`
-   * (run.rs); Conduit's `keep:false` runs never rely on it (D21). An upstream request asks to keep
-   * it under `keep:false` too.
+   * The core keeps a timed-out claim only under `keep:true` (api/run.rs), so Conduit's
+   * `keep:false` runs cannot rely on it for reconciliation (D21).
    */
   reason?: TerminalEndReason | 'spawn_pending' | null;
 }
@@ -229,9 +228,9 @@ export type HcStreamEnd = CloseReason | { reason: 'disconnected' };
 
 /**
  * One attach channel: the server's active one, or the app's observer. Resize ordering is node-pty's:
- * old-grid bytes in flight still arrive after a resize and ConPTY's repaint corrects them, so hc
- * 0.1.16's lack of `resize_notifications` doesn't matter (D31). Bytes and the end arriving before a
- * handler is set are held, so the first paint is never lost.
+ * old-grid bytes in flight still arrive after a resize and ConPTY's repaint corrects them, so Conduit leaves
+ * observer `resize_notifications` off (D31). Bytes and the end arriving before a handler is set
+ * are held, so the first paint is never lost.
  */
 export interface HcStream {
   readonly channel: number;

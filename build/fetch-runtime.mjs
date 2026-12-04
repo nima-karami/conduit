@@ -117,9 +117,13 @@ export async function ensurePinned(pin, deps) {
     const renamedFiles = await Promise.all(
       Object.values(pin.rename ?? {}).map((file) => exists(join(target, file))),
     );
+    const omittedFiles = await Promise.all(
+      (pin.omit ?? []).map((file) => exists(join(target, file))),
+    );
     if (
       (await readFile(stamp, 'utf8')).trim() === pin.sha256 &&
       renamedFiles.every(Boolean) &&
+      !omittedFiles.some(Boolean) &&
       (await binMatches(target))
     )
       return 'skipped';
@@ -134,6 +138,9 @@ export async function ensurePinned(pin, deps) {
       await (deps.extractTar ?? systemExtractTar)(archive, staging, pin.stripComponents ?? 0);
     } else {
       await (deps.extractZip ?? systemExtractZip)(archive, staging);
+    }
+    for (const file of pin.omit ?? []) {
+      await rm(join(staging, file), { recursive: true, force: true });
     }
     for (const [from, to] of Object.entries(pin.rename ?? {})) {
       await rename(join(staging, from), join(staging, to));

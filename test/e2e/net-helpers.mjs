@@ -10,6 +10,7 @@ import { C2 } from './c2-peer.mjs';
 import { FAKE_AGENT, until } from './conduit-mcp-helpers.mjs';
 import { assert, makeLog, profileDir, REPO, resolveHcBinary } from './harness.mjs';
 import { assertOwnSession, hcEnv, stopHc, teardownNames } from './harness-server-teardown.mjs';
+import { HC_VERSION } from './hc-pins.mjs';
 
 // Shared by every net-*.e2e.mjs: N standalone servers, each in its own private hc session and
 // temp userData (the same bring-up as server-standalone.e2e.mjs, which exports nothing to reuse),
@@ -19,7 +20,6 @@ const execFile = promisify(execFileCallback);
 const log = makeLog('net');
 // Absolute, as the app passes it: the supervisor's terminal gets the PATH hc rebuilds.
 const HC = resolveHcBinary();
-const HC_VERSION = '0.1.16';
 const APP_VERSION = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
 export const ECHO_AGENT = 'e2e-echo';
 const FAKE_AGENT_ID = 'e2e-fake-mcp';
@@ -178,8 +178,11 @@ export async function startServer(label, { electronProfile = false } = {}) {
       }
     })());
 
-  const startSupervisor = () =>
-    execFile(
+  const hcOptions = { env, windowsHide: true, timeout: 20_000, cwd: coreCwd };
+  const startSupervisor = async () => {
+    // A CLI run would implicitly start hc with the login env, dropping fixture overrides.
+    await execFile(HC, ['server', 'start'], hcOptions);
+    return execFile(
       HC,
       [
         'run',
@@ -198,8 +201,9 @@ export async function startServer(label, { electronProfile = false } = {}) {
         '--hc',
         HC,
       ],
-      { env, windowsHide: true, timeout: 20_000, cwd: coreCwd },
+      hcOptions,
     );
+  };
 
   try {
     await startSupervisor();

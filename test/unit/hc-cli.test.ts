@@ -17,6 +17,7 @@ import {
   supervisorEnv,
 } from '../../server/lifecycle/hc-supervisor';
 import type { HcClient } from '../../src/contracts/hc';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   CORE_START_RUN_FLAGS,
   coreStartEnv,
@@ -54,24 +55,18 @@ const hasOurDirs = (env: Record<string, string>) =>
 
 function cli(
   o: {
-    result?: { code: number; stdout: string; stderr: string };
     run?: (params: unknown, attempt: number) => Promise<unknown>;
     startCore?: () => Promise<void>;
   } = {},
 ) {
   const trace: string[] = [];
-  const execCalls: { args: string[]; cwd: string }[] = [];
   const runs: Record<string, unknown>[] = [];
   let closed = 0;
   const deps: HcCliDeps = {
     hcExe: '/rt/hc.exe',
     // As the app builds it: the parent's HC_* (a Conduit/Herdr pane) never reaches our hc.
     env: coreStartEnv(APP_ENV, names),
-    coreCwd: '/u/runtime/hc/0.1.16',
-    execFile: async (_file, args, x) => {
-      execCalls.push({ args, cwd: x.cwd });
-      return o.result ?? { code: 0, stdout: '', stderr: '' };
-    },
+    coreCwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
     startCore: async () => {
       trace.push('startCore');
       await o.startCore?.();
@@ -88,7 +83,7 @@ function cli(
       },
     }),
   };
-  return { deps, trace, execCalls, runs, closed: () => closed };
+  return { deps, trace, runs, closed: () => closed };
 }
 
 const START = {
@@ -251,7 +246,7 @@ describe('hc-cli', () => {
   });
   it('standalone and uninstall calls default to the copied Conduit runtime, not PATH', () => {
     expect(hcBinaryOf(undefined, names, 'linux')).toBe(
-      join('/u/runtime', 'conduit-hc', '0.1.16', 'conduit-hc'),
+      join('/u/runtime', 'conduit-hc', HC_PINNED_VERSION, 'conduit-hc'),
     );
     expect(hcBinaryOf('/explicit/test-hc', names, 'linux')).toBe('/explicit/test-hc');
   });
@@ -266,16 +261,15 @@ describe('hc-cli', () => {
     }
   });
   it('startSupervisor ensures the core, then terminal.run with the unique name, labels, no_parent and argv', async () => {
-    const { deps, trace, runs, execCalls, closed } = cli();
+    const { deps, trace, runs, closed } = cli();
     expect(await startSupervisor(deps, START)).toEqual({ ok: true });
     expect(trace).toEqual(['startCore', 'terminal.run']);
-    expect(execCalls).toEqual([]);
     expect(closed()).toBe(1);
     expect(runs[0]).toMatchObject({
       name: 'conduit-server-abc',
       labels: { 'conduit.role': 'server', 'conduit.instance': 'abc' },
       no_parent: true,
-      cwd: '/u/runtime/hc/0.1.16',
+      cwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
       argv: [
         '/rt/node.exe',
         '/rt/server/supervise.js',
@@ -368,12 +362,23 @@ describe('hc-cli', () => {
     expect(closed()).toBe(2);
   });
 
-  it('killSupervisor kills by the unique name only', async () => {
-    const { deps, execCalls } = cli();
+  it('kills the supervisor by name over a dedicated connection', async () => {
+    const { deps, trace, runs, closed } = cli();
     expect(await killSupervisor(deps, names)).toEqual({ ok: true });
-    expect(execCalls.map((c) => [c.args, c.cwd])).toEqual([
-      [['kill', 'conduit-server-abc'], '/u/runtime/hc/0.1.16'],
-    ]);
+    expect(trace).toEqual(['terminal.kill']);
+    expect(runs).toEqual([{ terminal: 'conduit-server-abc' }]);
+    expect(closed()).toBe(1);
+  });
+
+  it('does not start a core when the kill cannot connect', async () => {
+    const { deps, trace, closed } = cli({
+      run: async () => {
+        throw new HcDisconnectedError('no core listening');
+      },
+    });
+    expect(await killSupervisor(deps, names)).toEqual({ ok: false, reason: 'no core listening' });
+    expect(trace).toEqual(['terminal.kill']);
+    expect(closed()).toBe(1);
   });
 });
 

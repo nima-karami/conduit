@@ -69,6 +69,7 @@ function runCommand(
     execFile(
       file,
       args,
+      // Leave room for hc’s own 15-second start wait to report its error.
       { env, cwd, windowsHide: true, timeout: 20_000 },
       (error, stdout, stderr) => {
         if (error) reject(new Error(`hc ${args.join(' ')}: ${stderr || error.message}`));
