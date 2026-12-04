@@ -178,8 +178,11 @@ export async function startServer(label, { electronProfile = false } = {}) {
       }
     })());
 
-  const startSupervisor = () =>
-    execFile(
+  const hcOptions = { env, windowsHide: true, timeout: 20_000, cwd: coreCwd };
+  const startSupervisor = async () => {
+    // A CLI run would implicitly start hc with the login env, dropping fixture overrides.
+    await execFile(HC, ['server', 'start'], hcOptions);
+    return execFile(
       HC,
       [
         'run',
@@ -198,8 +201,9 @@ export async function startServer(label, { electronProfile = false } = {}) {
         '--hc',
         HC,
       ],
-      { env, windowsHide: true, timeout: 20_000, cwd: coreCwd },
+      hcOptions,
     );
+  };
 
   try {
     await startSupervisor();
