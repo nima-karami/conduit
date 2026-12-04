@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Security
+
+- Updated DOMPurify, cross-spawn, and tar to address security advisories in the renderer and build tooling.
+
 ## [0.74.3] — 2026-11-30
 
 ### Fixed
