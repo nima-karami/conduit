@@ -5,7 +5,6 @@ All notable user-facing changes to Conduit. Format follows
 (build reports, audits, retrospectives) live in `docs/runs/`, not here.
 
 ## [Unreleased]
-- Review and manage Conduit MCP entries, skills, and session-start hooks for your agent CLIs in Settings › MCP.
 
 ### Added
 
@@ -13,6 +12,7 @@ All notable user-facing changes to Conduit. Format follows
   agent’s prompt under Conduit’s heading and updates it in place. A sub-agent that reports a
   block can also raise Needs you.
 - Claude sessions opened by Conduit receive their session handle and lead at startup, resume, and compaction. Agents can read the Conduit guide through MCP.
+- Review and manage Conduit MCP entries, skills, and session-start hooks for your agent CLIs in Settings › MCP.
 
 ### Changed
 
