@@ -6,9 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.75.1] — 2026-12-04
+
 ### Fixed
 
-- After an app update, the terminal engine banner shows the version still running and lets you restart agents to use the new engine.
+- After an app update, the terminal engine banner shows the version still running and lets you restart agents to use the new engine. The restart no longer times out when the old engine shuts down.
 
 ## [0.75.0] — 2026-12-04
 
