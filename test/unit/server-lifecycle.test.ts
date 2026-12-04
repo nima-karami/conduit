@@ -62,7 +62,14 @@ async function harness(
   await fake.listen();
   const c2 = new FakeC2Server();
   await c2.listen();
-  const real = new NodeHcClient({ connect: fake.connect, reconnectDelayMs: 10 });
+  let coreRunning = true;
+  const real = new NodeHcClient({
+    connect: () => {
+      if (!coreRunning) throw new Error('core is stopped');
+      return fake.connect();
+    },
+    reconnectDelayMs: 10,
+  });
   const hcEvents = createHcEvents(real, INSTANCE, () => {});
   await hcEvents.ready();
 
@@ -113,6 +120,7 @@ async function harness(
     coreCwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
     startCore: async () => {
       coreStartOrder.push('explicit start');
+      coreRunning = true;
     },
     // The supervisor's terminal.run, recorded as `run -- <argv>`; cliResult scripts its failure.
     connect: () => ({
@@ -250,6 +258,11 @@ async function harness(
     addSupervisor,
     supervisor,
     killSupervisorTerminal,
+    stopCore() {
+      coreRunning = false;
+      fake.terminals.length = 0;
+      fake.disconnect();
+    },
     state: () => lifecycle.current().state,
     runs: () => cliCalls.filter((a) => a[0] === 'run').length,
   };
@@ -527,6 +540,20 @@ describe('createServerLifecycle versions (F6, D26)', () => {
     expect(h.lifecycle.current()).toEqual({ state: 'downgrade', serverVersion: '0.53.0' });
     expect(h.lifecycle.client()).toBeNull();
     expect(h.c2.calls('server.restart')).toEqual([]);
+  });
+
+  it('continues after stopAll shuts down the core before the supervisor exit can be reported', async () => {
+    const h = await harness({ supervisorLive: true });
+    await h.lifecycle.start();
+    h.c2.on('server.stopAll', () => ({ killed: 2 }));
+    const continued = h.lifecycle.stopAllAndContinue();
+    await until(() => h.c2.calls('server.stopAll').length === 1, 'stopAll');
+    h.c2.dropClients();
+    h.stopCore();
+    await until(() => h.runs() === 1, 'supervisor start after core shutdown');
+    await continued;
+    expect(h.coreStartOrder).toEqual(['explicit start']);
+    expect(h.state()).toBe('connected');
   });
 
   it('stopAllAndContinue → server.stopAll, wait finished, start rule', async () => {

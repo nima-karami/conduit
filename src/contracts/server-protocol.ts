@@ -186,8 +186,9 @@ export type DataStore = keyof DataStores;
 /**
  * `starting`: C2 is served but hc isn't ready; the app shows terminals as unavailable, not an error.
  * Bounded by SERVER_STARTUP_DEADLINE_MS, past which it is `unavailable: 'startup timeout'`.
- * `degraded`: `core replaced` = the core's hello.version ≠ the pinned one after a reconnect, e.g.
- * `hc update` run in a pane (D24); `token store unreadable` = reconcile adopted and killed nothing
+ * `degraded`: `core replaced` = the core's hello.version ≠ the pinned one, e.g. after an app
+ * update preserves the running core or after reconnecting to a core updated in a pane (D24).
+ * `token store unreadable` = reconcile adopted and killed nothing
  * (D21); while it lasts the MCP endpoint welcomes every hello with `draining`, so shims keep retrying
  * instead of falling back for good. Shown to the user; terminals keep working.
  */

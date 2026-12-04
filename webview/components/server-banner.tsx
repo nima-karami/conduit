@@ -51,6 +51,12 @@ function viewOf(
   }
   const runtime = state.runtime;
   if (runtime?.state === 'starting') return { tone: 'info', message: `${SERVICE} is starting…` };
+  if (runtime?.state === 'degraded' && runtime.reason === 'core replaced')
+    return {
+      tone: 'warn',
+      message: `The terminal engine has an update (running ${runtime.hcVersion}). Restart agents to use the new version.`,
+      action: { label: 'Restart agents to update', run: onRestartAgentsToUpdate },
+    };
   if (runtime?.state === 'degraded')
     return { tone: 'warn', message: `${SERVICE} is degraded: ${runtime.reason}.` };
   if (runtime?.state === 'unavailable' && runtime.reason === 'terminal engine update pending')

@@ -107,9 +107,10 @@ describe('ServerBanner', () => {
     root = null;
     const degraded = await render({
       state: 'connected',
-      runtime: { state: 'degraded', reason: 'core replaced', hcVersion: '1' },
+      runtime: { state: 'degraded', reason: 'token store unreadable', hcVersion: '1' },
     });
-    expect(degraded.host.textContent).toContain('core replaced');
+    expect(degraded.host.textContent).toContain('token store unreadable');
+    expect(degraded.host.querySelector('button')).toBeNull();
   });
 
   it('shows the runtime unavailable reason and log, with no action', async () => {
@@ -152,7 +153,19 @@ describe('ServerBanner', () => {
     expect(host.textContent).toContain("refused this app's credentials");
   });
 
-  it('offers the confirmed update restart only for the pending terminal engine update', async () => {
+  it('shows the running engine version and offers the confirmed restart for a compatible update', async () => {
+    const { host, onRestartAgentsToUpdate } = await render({
+      state: 'connected',
+      runtime: { state: 'degraded', reason: 'core replaced', hcVersion: '0.1.16' },
+    });
+    expect(host.textContent).toContain(
+      'The terminal engine has an update (running 0.1.16). Restart agents to use the new version.',
+    );
+    await act(async () => button(host, 'Restart agents to update').click());
+    expect(onRestartAgentsToUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('offers the confirmed restart for a pending terminal engine update', async () => {
     const state: ServerUiState = {
       state: 'connected',
       runtime: {

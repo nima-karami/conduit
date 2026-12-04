@@ -9,7 +9,15 @@ import { ensurePinned } from '../../build/fetch-runtime.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
 import { FAKE_AGENT, NOTICE, until } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, makeLog, REPO, resolveHcBinary } from './harness.mjs';
+import {
+  assert,
+  finishScenario,
+  launchApp,
+  makeLog,
+  profileDir,
+  REPO,
+  resolveHcBinary,
+} from './harness.mjs';
 import { assertOwnSession, hcEnv, stopHc, teardownNames } from './harness-server-teardown.mjs';
 import { HC_VERSION } from './hc-pins.mjs';
 
@@ -27,7 +35,7 @@ async function run() {
     `not newer: ${version}`,
   );
   const root = await mkdtemp(join(tmpdir(), 'agents-survive-update-'));
-  const userData = join(root, 'profile');
+  const userData = profileDir('agents-survive-update');
   const work = join(root, 'work');
   const recordsDir = join(root, 'records');
   for (const dir of [userData, work, recordsDir]) mkdirSync(dir, { recursive: true });
@@ -100,6 +108,7 @@ async function run() {
   };
   let c2;
   let client;
+  let app;
   const streams = [];
   try {
     const bundle = join(root, 'hc-client.cjs');
@@ -309,51 +318,61 @@ async function run() {
       'MCP disconnected after update',
     );
 
-    await c2.call('server.stopAll');
-    assert(await until(() => c2.closed, 20_000), 'stopAll left the old server connected');
-    // Wait for the original core to exit before a cold start can pick up the new executable.
+    const launched = await launchApp({ userDataDir: userData, openFolder: false });
+    app = launched.app;
+    const page = launched.page;
+    const banner = page.getByRole('region', { name: "Conduit's background service" });
+    const restart = banner.getByRole('button', { name: 'Restart agents to update' });
+    await restart.waitFor({ state: 'visible', timeout: 20_000 });
     assert(
-      await until(() => {
-        try {
-          process.kill(legacyCore.pid, 0);
-          return false;
-        } catch (error) {
-          if (error.code === 'ESRCH') return true;
-          throw error;
-        }
-      }, 30_000),
-      'old core is still running after stopAll',
+      (await banner.innerText()).includes(`running ${legacyPin.version}`),
+      'update banner omitted the running engine version',
     );
+    const bannerBounds = await banner.boundingBox();
+    const topBarBounds = await page.locator('.topbar').boundingBox();
+    assert(
+      bannerBounds && topBarBounds && bannerBounds.y >= topBarBounds.y + topBarBounds.height,
+      'update banner is not below the top bar',
+    );
+    await restart.click();
+    const dialog = page.getByRole('alertdialog', {
+      name: 'Restart agents to update the terminal engine?',
+    });
+    await dialog.getByRole('button', { name: 'Restart agents', exact: true }).press('Enter');
+    assert(await until(() => c2.closed, 20_000), 'restart left the old server connected');
     client.close();
-    await execFile(hc, ['server', 'start'], hcOptions(HC_VERSION));
-    await start(false);
     const restarted = await connect();
-    const coldHealth = () =>
+    const restartedHealth = () =>
       c2.events.filter((event) => event.type === 'runtime.changed').at(-1)?.data ??
       restarted.runtime;
     assert(
       await until(() => {
-        const health = coldHealth();
+        const health = restartedHealth();
         return health.state === 'ready' && health.hcVersion === HC_VERSION;
       }, 20_000),
-      `cold-start runtime health: ${JSON.stringify(coldHealth())}`,
+      `runtime health after confirming the restart: ${JSON.stringify(restartedHealth())}`,
     );
     client = new NodeHcClient({ session: names.hcSession, env, log: (m, e) => log(m, String(e)) });
-    const cold = await client.call('server.status', {});
-    assert(cold.version === HC_VERSION, `cold-start core: ${JSON.stringify(cold)}`);
-    log(`cold start picked up ${cold.version} (pid ${cold.pid})`);
+    const upgraded = await client.call('server.status', {});
+    assert(
+      upgraded.version === HC_VERSION && upgraded.pid !== legacyCore.pid,
+      `core after confirming the restart: ${JSON.stringify(upgraded)}`,
+    );
+    await banner.waitFor({ state: 'hidden', timeout: 20_000 });
+    log(`confirmed restart picked up ${upgraded.version} (pid ${upgraded.pid}) with ready health`);
   } finally {
     for (const stream of streams) stream.close();
     c2?.close();
     client?.close();
-    stopHc({
-      exec: (bin, args, options) =>
-        spawnSync(bin, args, { ...options, encoding: 'utf8', windowsHide: true }),
-      bin: hc,
-      names,
-      inheritedEnv: process.env,
-      log,
-    });
+    if (!app)
+      stopHc({
+        exec: (bin, args, options) =>
+          spawnSync(bin, args, { ...options, encoding: 'utf8', windowsHide: true }),
+        bin: hc,
+        names,
+        inheritedEnv: process.env,
+        log,
+      });
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }

@@ -164,7 +164,11 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   };
 
   /** Resolves true once `terminal` finished (or is gone), false at the timeout. */
-  const waitFinished = (terminal: string, timeoutMs: number): Promise<boolean> =>
+  const waitFinished = (
+    terminal: string,
+    timeoutMs: number,
+    stopAllClient?: ServerClient,
+  ): Promise<boolean> =>
     new Promise((resolve) => {
       let done = false;
       const finish = (finished: boolean) => {
@@ -173,6 +177,8 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
         clearTimeout(timer);
         off();
         offSnapshot();
+        offClose?.();
+        offCore?.();
         resolve(finished);
       };
       const timer = setTimeout(() => finish(false), timeoutMs);
@@ -182,6 +188,20 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       const offSnapshot = d.hcEvents.onSnapshot((terminals) => {
         if (!terminals.some((t) => t.address === terminal && t.state === 'live')) finish(true);
       });
+      // An idle core can shut down from inside the supervisor, taking the exit event with it.
+      // Wait for both connections to close so losing either transport alone cannot start a server.
+      let serverClosed = false;
+      let coreLost = false;
+      const offClose = stopAllClient?.onClose(() => {
+        serverClosed = true;
+        if (coreLost) finish(true);
+      });
+      const offCore =
+        stopAllClient &&
+        d.hc.onConnection((state) => {
+          coreLost = state === 'lost';
+          if (coreLost && serverClosed) finish(true);
+        });
       // Covers an end that came before the subscription was up.
       void d.hcEvents.ready().then(async () => {
         try {
@@ -208,9 +228,13 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     });
 
   /** F6: the old server and its supervisor are gone before a new one is started. */
-  const awaitSupervisorExit = (c: ServerClient, hello: Hello | null) =>
+  const awaitSupervisorExit = (c: ServerClient, hello: Hello | null, stoppingAgents: boolean) =>
     hello?.supervisor
-      ? waitFinished(hello.supervisor.terminal, SERVER_RESTART_EXIT_WAIT_MS)
+      ? waitFinished(
+          hello.supervisor.terminal,
+          SERVER_RESTART_EXIT_WAIT_MS,
+          stoppingAgents ? c : undefined,
+        )
       : waitClosed(c, SERVER_RESTART_EXIT_WAIT_MS);
 
   const stopAndWait = async (
@@ -221,7 +245,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   ): Promise<boolean> => {
     offWatch?.();
     offWatch = null;
-    const exited = awaitSupervisorExit(c, hello);
+    const exited = awaitSupervisorExit(c, hello, method === 'server.stopAll');
     const reply =
       method === 'server.restart' ? c.call(method, { reason: 'update' }) : c.call(method, {});
     void reply.catch((error: unknown) => {
