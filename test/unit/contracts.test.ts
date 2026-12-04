@@ -396,10 +396,16 @@ describe('server protocol', () => {
     expectTypeOf<SessionView['attentionReason']>().toEqualTypeOf<AttentionReason>();
     expectTypeOf<SessionView['completions']>().toEqualTypeOf<number>();
     expectTypeOf<Session['completions']>().toEqualTypeOf<number | undefined>();
-    const view = { id: 's1', attentionReason: 'bell', completions: 2 } as unknown as SessionView;
+    const view = {
+      id: 's1',
+      attentionReason: 'bell',
+      completions: 2,
+      runtime: { finishedMessage: { text: 'Ready to review' } },
+    } as unknown as SessionView;
     expect(mergeAppOverlay(view, { repoPinned: true })).toMatchObject({
       attentionReason: 'bell',
       completions: 2,
+      finishedMessage: { text: 'Ready to review' },
     });
   });
 
@@ -407,7 +413,12 @@ describe('server protocol', () => {
   it('merge the app overlay over every server snapshot', () => {
     expectTypeOf<SessionView>().not.toHaveProperty('repos');
     expectTypeOf<SessionView>().not.toHaveProperty('activeRepoRoot');
-    const view = { id: 's1', cwd: '/a/sub', repos: [{ root: '/stale' }] } as unknown as SessionView;
+    const view = {
+      id: 's1',
+      cwd: '/a/sub',
+      repos: [{ root: '/stale' }],
+      runtime: { generation: null, spawn: 'none', reportedStatus: null, lastSize: null },
+    } as unknown as SessionView;
     const merged = mergeAppOverlay(view, { activeRepoRoot: '/a/sub', repoPinned: false });
     expect(merged.activeRepoRoot).toBe('/a/sub');
     expect(merged.repoPinned).toBe(false);

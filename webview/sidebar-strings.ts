@@ -56,7 +56,7 @@ const MARK_TIP: Record<AgentState, string> = {
 export const SIDEBAR_STR = {
   agentSays: ({ text, more }: AgentStatusText) => {
     const extra = more ? ` (+${number.format(more)} more)` : '';
-    return `Agent says: ⁨${capStatusText(text, 300 - extra.length)}⁩${extra}`;
+    return `Agent says: \u2068${capStatusText(text, 300 - extra.length)}\u2069${extra}`;
   },
   spaces: 'Spaces',
   addSpace: 'Add space',
