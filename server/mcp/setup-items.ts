@@ -141,7 +141,10 @@ export function readSkill(file: string | undefined, owner: string): SetupSnapsho
     }
     const backups = path.join(path.dirname(path.dirname(folder)), 'conduit-setup-backups');
     const folderBackup = path.join(backups, 'conduit');
-    const fileBackup = path.join(backups, 'SKILL.md');
+    const fileBackup = path.join(
+      backups,
+      status.state === 'edited' ? `${digest(text).slice(0, 16)}-SKILL.md` : 'SKILL.md',
+    );
     const replaceFolder = status.state === 'foreign';
     const verify = () => {
       assertFingerprint(file, before);

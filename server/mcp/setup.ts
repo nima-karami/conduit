@@ -59,7 +59,10 @@ function requestOf(value: unknown): SetupRequest {
   throw new RpcFault('invalid', 'Invalid agent setup request');
 }
 
-function plannedAction(state: SetupState, action: SetupRequest['action']) {
+function plannedAction(
+  state: SetupState,
+  action: SetupRequest['action'],
+): SetupPlan['entries'][number]['action'] {
   if (action === 'remove' && removable.includes(state)) return 'remove';
   if (action === 'setup' && updatable.includes(state))
     return state === 'missing' ? 'add' : 'update';
@@ -218,7 +221,8 @@ export function createAgentSetup(
       const notes: string[] = [];
       let file = '';
       try {
-        for (const entry of entries) {
+        for (const entry of review.plan.entries) {
+          if (entry.cli !== cli) continue;
           file = entry.path;
           readings[entry.item].verify?.();
         }
@@ -226,6 +230,16 @@ export function createAgentSetup(
         if (rule) {
           file = rule.path;
           assertFingerprint(file, rule.before);
+        }
+        if (entries.some((entry) => entry.item === 'mcp')) {
+          file = readings.mcp.status.path;
+          const live = mcp.status(null).clis.find((row) => row.cli === cli);
+          const state = live && (live.user.outdated ? 'outdated' : mcpState[live.user.state]);
+          if (!live?.found || state !== readings.mcp.status.state) {
+            throw Object.assign(new Error('The MCP entry changed since review'), {
+              code: 'ECHANGED',
+            });
+          }
         }
         for (const entry of entries) {
           file = entry.path;
@@ -282,6 +296,8 @@ export function createAgentSetup(
         }
       }
     }
+    const { attention } = status(null);
+    if (attention.length) warn('Agent setup needs attention', { items: attention });
   }
   return { status, plan, apply, refresh };
 }

@@ -84,14 +84,26 @@ export function cliRecords(dir, label, kind) {
 export async function openMcpSettings(page) {
   await page.locator('.footbtn[title^="Settings"]').click();
   await page.locator('.settings__navitem', { hasText: 'MCP' }).click();
-  await page.locator('.mcp-install-row').first().waitFor({ timeout: 10_000 });
+  await page.getByRole('region', { name: 'Agent setup' }).waitFor({ timeout: 10_000 });
 }
 
 /** The MCP tab's row for one CLI, by its display name. */
-export const installRow = (page, name) =>
-  page.locator('.mcp-install-row').filter({
-    has: page.locator('.mcp-install-row__name', { hasText: name }),
-  });
+export const installRow = (page, name) => page.getByRole('group', { name, exact: true });
+
+export async function reviewCliSetup(page, row, name) {
+  await row.getByRole('button', { name: `Set up Conduit for ${name}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Review agent setup' });
+  await dialog.getByRole('button', { name: 'Set up', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+}
+
+export async function reviewCliRemoval(page, row, name) {
+  await row.getByRole('button', { name: `More actions for ${name}` }).click();
+  await page.getByRole('menuitem', { name: 'Remove…', exact: true }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Remove', exact: true });
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+}
 
 /** Case- and separator-insensitive on Windows, as the host compares folders. */
 export const normalizePath = (value) => {

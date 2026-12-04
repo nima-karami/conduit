@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AGENT_CLIS, type AgentCli } from '../../src/conduit-mcp/install-types';
+import type { AgentCli } from '../../src/conduit-mcp/install-types';
 import type { AutoResumeMode } from '../../src/contracts/scheduler';
 import type { LogLevel } from '../../src/logging';
 import type { FileManagerStatus } from '../../src/os-integration/status';
@@ -39,18 +39,19 @@ import {
   revealLogs,
 } from '../bridge';
 import { CHROME_STR } from '../chrome-strings';
-import { MCP_STR, type McpTabId } from '../conduit-mcp-strings';
+import { AGENT_SETUP_STR, MCP_STR, type McpTabId } from '../conduit-mcp-strings';
 import { IconCheck, IconChevron, IconDownload, IconRefreshCw } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
 import { useNetworkState } from '../network-store';
 import { useSettings } from '../settings';
 import { DEFAULT_CUSTOM, validateShader } from '../shader-source';
 import { MONO_FONTS, THEMES, type ThemeDef, UI_FONTS } from '../themes';
+import { useAgentSetup } from '../use-agent-setup';
 import { useConduitMcp } from '../use-conduit-mcp';
 import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
+import { AgentSetupGroup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
-import { McpInstallRow } from './mcp-install-row';
 import { McpProjectEntries } from './mcp-project-entries';
 import { type BackHandler, McpSection } from './mcp-section';
 import { OwnMachinePermissions } from './own-machine-permissions';
@@ -147,6 +148,7 @@ export function SettingsPage({
 }) {
   const { settings, update } = useSettings();
   const [tab, setTab] = useState<Tab>(initialAboutReleaseNotes ? 'about' : initialTab);
+  const agentSetup = useAgentSetup(serverConnected, tab === 'mcp');
   const [aboutReleaseNotes, setAboutReleaseNotes] = useState(initialAboutReleaseNotes);
   const releaseNotesBtnRef = useRef<HTMLButtonElement>(null);
   const pendingReleaseNotesBtnFocusRef = useRef(false);
@@ -246,6 +248,12 @@ export function SettingsPage({
               }}
             >
               {label}
+              {id === 'mcp' && !!agentSetup.status?.attention.length && (
+                <>
+                  <span className="agent-setup-dot" aria-hidden="true" />
+                  <span className="sr-only">{AGENT_SETUP_STR.attention}</span>
+                </>
+              )}
             </button>
           ))}
         </nav>
@@ -270,6 +278,7 @@ export function SettingsPage({
               onTabChange={setMcpTab}
               settings={
                 <McpTab
+                  agentSetup={agentSetup}
                   settings={settings}
                   update={update}
                   projectPath={projectPath}
@@ -1053,6 +1062,7 @@ function Toggle({
 }
 
 function McpTab({
+  agentSetup,
   settings,
   update,
   projectPath,
@@ -1060,6 +1070,7 @@ function McpTab({
   onFocusCliSpent,
   serverConnected,
 }: {
+  agentSetup: ReturnType<typeof useAgentSetup>;
   settings: AppSettings;
   update: (p: Partial<AppSettings>) => void;
   projectPath: string | null;
@@ -1069,11 +1080,6 @@ function McpTab({
 }) {
   const S = MCP_STR.install;
   const install = useMcpInstall(projectPath);
-  // The first status is when the focused row takes focus (its layout effect has run by now).
-  const haveStatus = install.status !== null;
-  useEffect(() => {
-    if (haveStatus) onFocusCliSpent();
-  }, [haveStatus, onFocusCliSpent]);
   return (
     <>
       <SetGroup title={MCP_STR.settingsTitle}>
@@ -1088,31 +1094,25 @@ function McpTab({
           <p className="settools__hint">Connect to Conduit to change these settings.</p>
         )}
         <p className="settools__hint">{S.messagingNotices}</p>
-      </SetGroup>
-
-      <SetGroup title={S.clisTitle}>
-        <p className="settools__hint">{S.clisDesc}</p>
         <p className="settools__hint">{S.singleGate}</p>
         {!settings.conduitMcp && <p className="settools__hint">{S.masterOffHint}</p>}
-        {AGENT_CLIS.map((cli) => (
-          <McpInstallRow
-            key={cli}
-            cli={cli}
-            status={install.status?.clis.find((c) => c.cli === cli) ?? null}
-            checking={install.checking.has(cli)}
-            onAct={install.act}
-            onRecheck={install.refresh}
-            focusOnMount={cli === focusCli}
-          />
-        ))}
-        {projectPath !== null && (
+      </SetGroup>
+
+      <AgentSetupGroup
+        setup={agentSetup}
+        connected={serverConnected}
+        focusCli={focusCli}
+        spendFocus={onFocusCliSpent}
+      />
+      {projectPath !== null && (
+        <SetGroup title={S.clisTitle}>
           <McpProjectEntries
             status={install.status}
             projectPath={projectPath}
             onAct={install.act}
           />
-        )}
-      </SetGroup>
+        </SetGroup>
+      )}
 
       <SetGroup title={S.suggestTitle}>
         <Section title={S.suggestToggle} desc={S.suggestDesc}>

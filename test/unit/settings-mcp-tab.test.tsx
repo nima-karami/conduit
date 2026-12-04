@@ -5,10 +5,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { AgentCli, McpInstallStatus } from '../../src/conduit-mcp/install-types';
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type { PolicyUiState } from '../../src/conduit-mcp/policy-types';
+import type { SetupPlan, SetupStatus } from '../../src/conduit-mcp/setup-types';
 import type { WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
 import { SettingsPage } from '../../webview/components/settings-page';
-import { MCP_STR } from '../../webview/conduit-mcp-strings';
+import { AGENT_SETUP_STR as A, MCP_STR } from '../../webview/conduit-mcp-strings';
 import { SettingsProvider } from '../../webview/settings';
 
 const S = MCP_STR.install;
@@ -23,10 +24,25 @@ const status = (project: boolean): McpInstallStatus => ({
   })),
 });
 
+const setupStatus = (): SetupStatus => ({
+  clis: status(false).clis.map((row) => ({
+    ...row,
+    items: {
+      mcp: { state: 'missing', path: row.user.path },
+      skill: { state: 'unsupported', path: '' },
+      hook: { state: 'unsupported', path: '' },
+    },
+  })),
+  attention: [],
+});
+
 const bridge = vi.hoisted(() => ({
   post: vi.fn<(m: unknown) => void>(),
   mcpInstallStatus: vi.fn<(p: string | null) => Promise<McpInstallStatus>>(),
   mcpInstallAct: vi.fn(),
+  agentSetupStatus: vi.fn<() => Promise<SetupStatus>>(),
+  agentSetupPlan: vi.fn<() => Promise<SetupPlan>>(),
+  agentSetupApply: vi.fn(),
 }));
 const seed = vi.hoisted(() => ({ settings: undefined as AppSettings | undefined }));
 const roles = vi.hoisted(() => ({ stepBack: vi.fn<() => boolean>() }));
@@ -83,6 +99,8 @@ let root: Root | null = null;
 let host: HTMLDivElement;
 beforeEach(() => {
   vi.useFakeTimers();
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  bridge.agentSetupStatus.mockImplementation(async () => setupStatus());
   bridge.mcpInstallStatus.mockImplementation(async (p) => status(p !== null));
 });
 afterEach(async () => {
@@ -143,7 +161,9 @@ const selectedMcpTab = () =>
 const navLabels = () =>
   [...document.body.querySelectorAll('.settings__navitem')].map((b) => b.textContent);
 const groupTitles = () =>
-  [...document.body.querySelectorAll('.setgroup__title')].map((h) => h.textContent);
+  [...document.body.querySelectorAll('h3.setgroup__title, .agent-setup-title')].map(
+    (h) => h.textContent,
+  );
 const settingSwitch = (title: string) => {
   for (const row of document.body.querySelectorAll('.set')) {
     if (row.querySelector('.set__title')?.textContent === title)
@@ -169,9 +189,9 @@ describe('Settings → MCP tab', () => {
     expect(navLabels().slice(0, 2)).toEqual(['General', S.tab]);
   });
 
-  it('groups in order: Messaging, Agent CLIs, Suggestions', async () => {
+  it('groups in order: Messaging, Agent setup, Suggestions', async () => {
     await mount();
-    expect(groupTitles()).toEqual([MCP_STR.settingsTitle, S.clisTitle, S.suggestTitle]);
+    expect(groupTitles()).toEqual([MCP_STR.settingsTitle, A.title, S.suggestTitle]);
   });
 
   it('nav labels are General, MCP, Links, Appearance, Shortcuts, Skills, About', async () => {
@@ -271,7 +291,7 @@ describe('Settings → MCP tab', () => {
     expect(document.body.textContent).not.toContain('Open Permissions');
   });
 
-  it('the Agent CLIs group says Conduit’s policy is the only gate once installed', async () => {
+  it('the Messaging group says Conduit’s policy is the only gate once installed', async () => {
     await mount();
     const hints = [...document.body.querySelectorAll('.settools__hint')].map((p) => p.textContent);
     expect(hints).toContain(S.singleGate);
@@ -279,11 +299,11 @@ describe('Settings → MCP tab', () => {
 
   it('four rows in fixed order Claude Code, Codex, Cursor, OpenCode', async () => {
     await mount();
-    const names = [...document.body.querySelectorAll('.mcp-install-row__name')].map(
+    const names = [...document.body.querySelectorAll('.agent-setup-expander')].map(
       (n) => n.textContent,
     );
     expect(names).toEqual(['Claude Code', 'Codex', 'Cursor', 'OpenCode']);
-    expect(bridge.mcpInstallStatus).toHaveBeenCalledWith(null);
+    expect(bridge.agentSetupStatus).toHaveBeenCalled();
   });
 
   it('project section hidden without a project, shown with one', async () => {
@@ -302,7 +322,7 @@ describe('Settings → MCP tab', () => {
     await act(async () => settingSwitch(MCP_STR.settingsToggle)?.click());
     expect(document.body.textContent).toContain(S.masterOffHint);
     const install = document.body.querySelector<HTMLButtonElement>(
-      `button[aria-label="${S.installAria('codex')}"]`,
+      `button[aria-label="${A.actionFor(A.setup, 'Codex')}"]`,
     );
     expect(install?.disabled).toBe(false);
   });
@@ -327,7 +347,7 @@ describe('Settings → MCP tab', () => {
 
   it('initialCli focuses that row’s first button', async () => {
     await mount({ initialCli: 'cursor' });
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(S.installAria('cursor'));
+    expect(document.activeElement?.textContent).toBe('Cursor');
   });
 
   it('initialCli focuses only on the first open, not when switching back to the tab', async () => {
@@ -336,67 +356,87 @@ describe('Settings → MCP tab', () => {
       [...document.body.querySelectorAll<HTMLButtonElement>('.settings__navitem')].find(
         (b) => b.textContent === label,
       );
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(S.installAria('cursor'));
+    expect(document.activeElement?.textContent).toBe('Cursor');
     await act(async () => nav('General')?.click());
     await act(async () => nav(S.tab)?.click());
-    expect(document.activeElement?.getAttribute('aria-label') ?? null).not.toBe(
-      S.installAria('cursor'),
-    );
+    expect(document.activeElement?.textContent).not.toBe('Cursor');
   });
 
-  it('Check again keeps every row mounted and focus on the pressed button', async () => {
-    bridge.mcpInstallStatus.mockImplementation(async () => ({
-      clis: status(false).clis.map((c) => ({
-        ...c,
-        found: false,
-        user: { ...c.user, state: 'not-found' },
-      })),
-    }));
+  it('Check again keeps rows mounted and focus in the agent setup group', async () => {
+    const initial = setupStatus();
+    const codex = initial.clis.find((row) => row.cli === 'codex');
+    if (codex) codex.items.mcp.state = 'unreadable';
+    bridge.agentSetupStatus.mockResolvedValue(initial);
     await mount();
-    const check = document.body.querySelector<HTMLButtonElement>(
-      `button[aria-label="${S.checkAgainAria('codex')}"]`,
-    );
+    const check = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[data-cli="codex"] button'),
+    ].find((button) => button.textContent === A.check && !button.closest('[hidden]'));
     check?.focus();
     let release: () => void = () => {};
-    bridge.mcpInstallStatus.mockImplementation(
+    bridge.agentSetupStatus.mockImplementation(
       () =>
-        new Promise((r) => {
-          release = () => r(status(false));
+        new Promise((resolve) => {
+          release = () => resolve(setupStatus());
         }),
     );
     await act(async () => check?.click());
     expect(document.activeElement).toBe(check);
     expect(document.body.querySelectorAll('.mcp-install-row')).toHaveLength(4);
-    expect(document.body.querySelectorAll('.mcp-install-row__status')[1].textContent).toBe(
-      S.state.checking,
-    );
+    expect(
+      document.body.querySelector('[data-cli="codex"] .mcp-install-row__status')?.textContent,
+    ).toContain(A.state.unreadable);
     await act(async () => release());
-    expect(document.body.querySelectorAll('.mcp-install-row__status')[1].textContent).toBe(
-      S.state['not-installed'],
-    );
+    expect(
+      document.body.querySelector('[data-cli="codex"] .mcp-install-row__status')?.textContent,
+    ).toContain(A.state.missing);
   });
 
-  // The re-read status replaces the CLI's whole slot, so a user-scope action must still carry the
-  // project or that CLI's project section would vanish.
-  it('a user-scope action carries the project so the re-read keeps its project section', async () => {
-    bridge.mcpInstallAct.mockImplementation(async (req: { cli: AgentCli }) => ({
-      ok: true,
-      status: status(true).clis.find((c) => c.cli === req.cli),
-    }));
+  it('reviews user setup separately and preserves the project section', async () => {
+    bridge.agentSetupPlan.mockResolvedValue({
+      id: 'review-id',
+      permissions: [],
+      entries: [{ cli: 'claude', item: 'mcp', action: 'add', path: '/h/claude' }],
+    });
     await mount({ projectPath: '/work/app' });
     const install = document.body.querySelector<HTMLButtonElement>(
-      `button[aria-label="${S.installAria('claude')}"]`,
+      `button[aria-label="${A.actionFor(A.setup, 'Claude Code')}"]`,
     );
     await act(async () => install?.click());
-    expect(bridge.mcpInstallAct).toHaveBeenCalledWith({
-      cli: 'claude',
-      scope: 'user',
-      action: 'install',
-      projectPath: '/work/app',
-    });
+    expect(bridge.agentSetupPlan).toHaveBeenCalledWith({ cli: 'claude', action: 'setup' });
+    expect(bridge.agentSetupApply).not.toHaveBeenCalled();
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('/h/claude');
     expect(
       document.body.querySelector(`button[aria-label="${S.installProjectAria('claude')}"]`),
     ).not.toBeNull();
+  });
+
+  it('clears the MCP attention dot when setup is current on recheck', async () => {
+    bridge.agentSetupStatus.mockResolvedValue({
+      ...setupStatus(),
+      attention: [{ cli: 'codex', item: 'skill', state: 'missing' }],
+    });
+    await mount();
+    expect(document.body.querySelector('.agent-setup-dot')).not.toBeNull();
+    expect(document.body.querySelector('.settings__navitem--active')?.textContent).toContain(
+      A.attention,
+    );
+    bridge.agentSetupStatus.mockResolvedValue(setupStatus());
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(document.body.querySelector('.agent-setup-dot')).toBeNull();
+  });
+
+  it('keeps an absent CLI hidden until it is the focus target', async () => {
+    const initial = setupStatus();
+    const cursor = initial.clis.find((row) => row.cli === 'cursor');
+    if (cursor) cursor.found = false;
+    bridge.agentSetupStatus.mockResolvedValue(initial);
+    await mount({ page: { navSeq: 1 } });
+    expect(document.body.querySelector('[data-cli="cursor"]')).toBeNull();
+    await render({ initialCli: 'cursor', page: { navSeq: 2 } });
+    expect(document.activeElement?.textContent).toBe('Cursor');
+    expect(document.body.querySelector('[data-cli="cursor"]')?.textContent).toContain(
+      A.state['not-found'],
+    );
   });
 
   it('General no longer contains the messaging master switch', async () => {
