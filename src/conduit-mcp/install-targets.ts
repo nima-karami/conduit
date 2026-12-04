@@ -172,3 +172,21 @@ export function permissionTarget(cli: AgentCli, t: TargetEnv): PermissionTarget 
 export function installableInProject(cli: AgentCli): boolean {
   return cli !== 'cursor';
 }
+
+export function setupTargets(cli: AgentCli, t: TargetEnv) {
+  const p = pathsFor(t);
+  if (cli === 'cursor') return {};
+  const dir =
+    cli === 'claude'
+      ? (claudeDir(t) ?? p.join(t.homeDir, '.claude'))
+      : cli === 'codex'
+        ? codexDir(t)
+        : openCodeDir(t);
+  return {
+    skill: p.join(dir, 'skills', 'conduit', 'SKILL.md'),
+    hook:
+      t.platform === 'win32' || cli === 'opencode'
+        ? undefined
+        : p.join(dir, cli === 'claude' ? 'settings.json' : 'hooks.json'),
+  };
+}

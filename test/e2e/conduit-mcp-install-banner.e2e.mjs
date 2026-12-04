@@ -72,7 +72,7 @@ await runScenario(
       { timeout: 10_000 },
     );
     await banner.waitFor({ timeout: 10_000 });
-    await banner.getByRole('button', { name: 'Install for Claude Code' }).waitFor();
+    await banner.getByRole('button', { name: 'Set up Claude Code' }).waitFor();
     log('claude typed → notConnected, unplug hint in the row tooltip, banner offers Install ✓');
 
     // 2. skip list
@@ -102,6 +102,15 @@ await runScenario(
     await page.keyboard.press('Escape');
     await page.locator('.settings-page').waitFor({ state: 'detached', timeout: 5_000 });
     log('palette Set up Conduit MCP… opens the MCP tab ✓');
+
+    await banner.getByRole('button', { name: 'Set up Claude Code' }).click();
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.textContent?.includes('Claude Code') &&
+        document.activeElement?.matches('.agent-setup-expander'),
+    );
+    await page.keyboard.press('Escape');
+    await page.locator('.settings-page').waitFor({ state: 'detached', timeout: 5_000 });
 
     // 4. dismiss
     await banner.getByRole('button', { name: 'Don’t suggest again' }).click();

@@ -9666,7 +9666,7 @@ button.toggle--on .toggle__knob {
 
 /* ---------- confirm dialog ---------- */
 .confirm {
-  width: 400px;
+  width: var(--confirm-width, 400px);
   max-width: calc(100vw - 48px);
   background: var(--raise);
   border: 1px solid var(--border-2);
@@ -15808,6 +15808,97 @@ button.toggle--on .toggle__knob {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 2px;
+}
+.agent-setup-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.agent-setup-title {
+  margin: 0;
+  font: inherit;
+}
+
+.agent-setup-actions {
+  margin-inline-start: auto;
+}
+
+.agent-setup-expander {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-setup-expander[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.agent-setup-status--current {
+  color: color-mix(in srgb, var(--green) 70%, var(--text));
+}
+
+.agent-setup-status--outdated,
+.agent-setup-status--edited,
+.agent-setup-status--other-conduit {
+  color: color-mix(in srgb, var(--amber) 70%, var(--text));
+}
+
+.agent-setup-status--unreadable,
+.agent-setup-status--foreign {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+}
+
+.agent-setup-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.agent-setup-items,
+.agent-setup-review__list {
+  margin: 8px 0;
+  padding-inline-start: 18px;
+}
+
+.agent-setup-items > li,
+.agent-setup-review__list > li {
+  margin-block: 8px;
+}
+
+.agent-setup-path {
+  font-family: var(--font-mono);
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+  text-align: start;
+  user-select: text;
+}
+
+.agent-setup-review {
+  --confirm-width: 560px;
+  max-height: calc(100dvh - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-setup-review__files > section {
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-setup-review__files h4,
+.agent-setup-review__files p {
+  margin: 0;
+}
+
+.agent-setup-review__body {
+  min-height: 0;
+  overflow: auto;
 }
 .mcp-project {
   padding-top: 8px;

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentCli, McpInstallResult } from '../../src/conduit-mcp/install-types';
+import type { AgentCli } from '../../src/conduit-mcp/install-types';
 import type { McpNotConnected } from '../../src/conduit-mcp/ui-types';
 import type { WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
@@ -21,7 +21,7 @@ const S = MCP_STR.install;
 
 const bridge = vi.hoisted(() => ({
   post: vi.fn<(m: unknown) => void>(),
-  mcpInstallAct: vi.fn<(req: unknown) => Promise<McpInstallResult>>(),
+  mcpInstallAct: vi.fn(),
 }));
 const terminal = vi.hoisted(() => ({ requestTerminalFocus: vi.fn<(id: string) => void>() }));
 const box = vi.hoisted(() => ({ settings: undefined as AppSettings | undefined }));
@@ -252,68 +252,11 @@ describe('McpSetupBanner', () => {
     });
   });
 
-  it('Install success → restart copy, kept after nc.install flips to installed', async () => {
-    let resolve: (r: McpInstallResult) => void = () => {};
-    bridge.mcpInstallAct.mockReturnValue(
-      new Promise((r) => {
-        resolve = r;
-      }),
-    );
+  it('opens the setup settings for the detected CLI without writing config', async () => {
     await mount(base);
     await act(async () => button(S.bannerInstall('codex'))?.click());
-    expect(bridge.mcpInstallAct).toHaveBeenCalledWith({
-      cli: 'codex',
-      scope: 'user',
-      action: 'install',
-    });
-    expect(banner()?.textContent).toContain(S.bannerInstalling);
-    for (const b of document.body.querySelectorAll<HTMLButtonElement>(
-      '.mcp-banner__actions button',
-    ))
-      if (b !== closeButton()) expect(b.disabled).toBe(true);
-    await act(async () =>
-      resolve({
-        ok: true,
-        status: {
-          cli: 'codex',
-          found: true,
-          user: { state: 'installed', path: '/h/.codex/config.toml' },
-          project: null,
-        },
-      }),
-    );
-    expect(banner()?.textContent).toContain(S.bannerInstalled('codex'));
-    expect(liveText()).toContain(S.bannerInstalled('codex'));
-    await rerender({ ...base, nc: nc({ install: 'installed' }) });
-    expect(banner()?.textContent).toContain(S.bannerInstalled('codex'));
-  });
-
-  it('Install failure → actionFailed + Open MCP settings calls onOpenMcpSettings(cli)', async () => {
-    bridge.mcpInstallAct.mockResolvedValue({
-      ok: false,
-      errorCode: 'EACCES',
-      status: {
-        cli: 'codex',
-        found: true,
-        user: { state: 'error', path: '/h/.codex/config.toml', errorCode: 'EACCES' },
-        project: null,
-      },
-    });
-    await mount(base);
-    await act(async () => button(S.bannerInstall('codex'))?.click());
-    const failed = S.actionFailed('/h/.codex/config.toml', 'EACCES');
-    expect(banner()?.textContent).toContain(failed);
-    expect(liveText()).toContain(failed);
-    await act(async () => button(S.bannerOpenSettings)?.click());
-    expect(onOpenMcpSettings).toHaveBeenCalledWith('codex');
-  });
-
-  it('a rejected install invoke counts as a failure', async () => {
-    bridge.mcpInstallAct.mockRejectedValue(new Error('boom'));
-    await mount(base);
-    await act(async () => button(S.bannerInstall('codex'))?.click());
-    expect(banner()?.textContent).toContain(S.actionFailed('', 'EINVAL'));
-    expect(button(S.bannerOpenSettings)).toBeDefined();
+    expect(onOpenMcpSettings).toHaveBeenCalledExactlyOnceWith('codex');
+    expect(bridge.mcpInstallAct).not.toHaveBeenCalled();
   });
 
   it('region role, label "Conduit setup", polite announcement "Conduit setup suggestion for Codex"', async () => {
@@ -332,13 +275,13 @@ describe('McpSetupBanner', () => {
     );
   });
 
-  it('cursor-not-connected uses the same banner with Install for Cursor', async () => {
+  it('cursor-not-connected uses the same banner with Set up Cursor', async () => {
     await mount({
       ...base,
       nc: nc({ cli: 'cursor', reason: 'cursor-not-connected' }),
     });
     expect(banner()?.textContent).toContain(S.bannerBody('cursor'));
-    expect(button('Install for Cursor')).toBeDefined();
+    expect(button('Set up Cursor')).toBeDefined();
   });
 });
 
@@ -350,14 +293,6 @@ describe('McpSetupBanner latch (review SF1, SF3)', () => {
     expect(banner()).toBeNull();
   });
 
-  it('SF1 an out-of-band install does not hide the banner mid-install', async () => {
-    bridge.mcpInstallAct.mockReturnValue(new Promise(() => {}));
-    await mount(base);
-    await act(async () => button(S.bannerInstall('codex'))?.click());
-    await rerender({ ...base, nc: nc({ install: 'installed' }) });
-    expect(banner()?.textContent).toContain(S.bannerInstalling);
-  });
-
   it('SF3 the scope banner appearing after the MCP banner is shown hides it', async () => {
     await mount(base);
     expect(banner()).not.toBeNull();
@@ -365,67 +300,9 @@ describe('McpSetupBanner latch (review SF1, SF3)', () => {
     await rerender({ ...base, session: scoped });
     expect(banner()).toBeNull();
   });
-
-  it('SF3 the scope banner also hides the restart copy after an install', async () => {
-    bridge.mcpInstallAct.mockResolvedValue({
-      ok: true,
-      status: {
-        cli: 'codex',
-        found: true,
-        user: { state: 'installed', path: '/h/.codex/config.toml' },
-        project: null,
-      },
-    });
-    await mount(base);
-    await act(async () => button(S.bannerInstall('codex'))?.click());
-    expect(banner()?.textContent).toContain(S.bannerInstalled('codex'));
-    const scoped = session({ agentScope: { unseen: ['/x'], stillSeen: [], typeable: [] } });
-    await rerender({ ...base, session: scoped });
-    expect(banner()).toBeNull();
-  });
 });
 
-describe('McpSetupBanner focus (review SF4, spec §10)', () => {
-  const installed: McpInstallResult = {
-    ok: true,
-    status: {
-      cli: 'codex',
-      found: true,
-      user: { state: 'installed', path: '/h/.codex/config.toml' },
-      project: null,
-    },
-  };
-
-  it('after a successful install focus moves to the close button', async () => {
-    bridge.mcpInstallAct.mockResolvedValue(installed);
-    await mount(base);
-    const install = button(S.bannerInstall('codex'));
-    install?.focus();
-    await act(async () => install?.click());
-    expect(document.activeElement).toBe(closeButton());
-  });
-
-  it('after a failed install focus moves to Open MCP settings', async () => {
-    bridge.mcpInstallAct.mockResolvedValue({ ...installed, ok: false, errorCode: 'EACCES' });
-    await mount(base);
-    const install = button(S.bannerInstall('codex'));
-    install?.focus();
-    await act(async () => install?.click());
-    expect(document.activeElement).toBe(button(S.bannerOpenSettings));
-  });
-
-  it('a user who moved focus elsewhere during the install keeps it', async () => {
-    let resolve: (r: McpInstallResult) => void = () => {};
-    bridge.mcpInstallAct.mockReturnValue(new Promise((r) => (resolve = r)));
-    await mount(base);
-    const outside = document.createElement('input');
-    document.body.append(outside);
-    await act(async () => button(S.bannerInstall('codex'))?.click());
-    outside.focus();
-    await act(async () => resolve(installed));
-    expect(document.activeElement).toBe(outside);
-  });
-
+describe('McpSetupBanner focus', () => {
   it("Don't suggest again returns focus to the session's terminal", async () => {
     await mount(base);
     const dismiss = button(S.bannerDismiss);

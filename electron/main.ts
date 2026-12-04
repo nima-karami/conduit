@@ -4855,6 +4855,11 @@ app.whenReady().then(() => {
       installDownStatus,
     ),
   );
+  ipcMain.handle('mcpSetup:status', () => callServer('mcp.setupStatus', {}));
+  ipcMain.handle('mcpSetup:plan', (_e, request: unknown) =>
+    callServer('mcp.setupPlan', { request }),
+  );
+  ipcMain.handle('mcpSetup:apply', (_e, id: unknown) => callServer('mcp.setupApply', { id }));
   ipcMain.handle('mcpInstall:act', async (_e, v: unknown) => {
     const req = coerceInstallRequest(v);
     if (!req) throw new Error('invalid mcpInstall request');

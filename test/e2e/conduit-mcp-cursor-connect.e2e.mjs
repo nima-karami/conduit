@@ -12,6 +12,8 @@ import {
   isolatedHome,
   normalizePath,
   openMcpSettings,
+  reviewCliRemoval,
+  reviewCliSetup,
 } from './conduit-mcp-helpers.mjs';
 import { assert, profileDir, runScenario } from './harness.mjs';
 
@@ -26,7 +28,10 @@ await runScenario(
   async ({ app, page, log }) => {
     await openMcpSettings(page);
     const cursor = installRow(page, 'Cursor');
-    await cursor.getByText('Not installed', { exact: true }).waitFor({ timeout: 10_000 });
+    await cursor
+      .locator('.mcp-install-row__head')
+      .getByText('Not installed', { exact: false })
+      .waitFor({ timeout: 10_000 });
     const runtimeHome = await app.evaluate(() => process.getBuiltinModule('node:os').homedir());
     assert(
       normalizePath(runtimeHome) === normalizePath(homeDir),
@@ -41,8 +46,11 @@ await runScenario(
     log('Electron and host both use the isolated Cursor home ✓');
     log('Settings starts not installed in the isolated home ✓');
 
-    await cursor.getByRole('button', { name: 'Install Conduit for Cursor' }).click();
-    await cursor.getByText('Installed', { exact: true }).waitFor({ timeout: 10_000 });
+    await reviewCliSetup(page, cursor, 'Cursor');
+    await cursor
+      .locator('.mcp-install-row__head')
+      .getByText('Up to date', { exact: false })
+      .waitFor({ timeout: 10_000 });
     assert(existsSync(configPath), `Install should create ${configPath}`);
 
     const { command, shim } = await conduitCommand(app);
@@ -67,8 +75,11 @@ await runScenario(
     );
     log('Install wrote the exact entry and shows Installed ✓');
 
-    await cursor.getByRole('button', { name: 'Uninstall Conduit from Cursor' }).click();
-    await cursor.getByText('Not installed', { exact: true }).waitFor({ timeout: 10_000 });
+    await reviewCliRemoval(page, cursor, 'Cursor');
+    await cursor
+      .locator('.mcp-install-row__head')
+      .getByText('Not installed', { exact: false })
+      .waitFor({ timeout: 10_000 });
     const uninstalled = JSON.parse(readFileSync(configPath, 'utf8'));
     assert(
       !Object.hasOwn(uninstalled.mcpServers ?? {}, 'conduit'),

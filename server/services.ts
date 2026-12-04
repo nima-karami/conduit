@@ -551,15 +551,18 @@ export function createServices(o: ServicesOptions) {
         log.warn('hc', o.names.hcEndpointError);
         return { state: 'unavailable', reason: o.names.hcEndpointError, logPath: o.logPath };
       }
-      if (!installStarted && o.packaged && !o.e2e) {
-        const gateMigrated = domain.settings().mcpGateMigrated;
-        const result = server.installStartup({ previous: o.previousShims ?? [], gateMigrated });
-        if (result.gateMigrated !== gateMigrated)
-          await domain.handle({
-            id: 0,
-            method: 'serverSettings.patch',
-            params: { patch: { mcpGateMigrated: result.gateMigrated } },
-          });
+      if (!installStarted) {
+        if (o.packaged && !o.e2e) {
+          const gateMigrated = domain.settings().mcpGateMigrated;
+          const result = server.installStartup({ previous: o.previousShims ?? [], gateMigrated });
+          if (result.gateMigrated !== gateMigrated)
+            await domain.handle({
+              id: 0,
+              method: 'serverSettings.patch',
+              params: { patch: { mcpGateMigrated: result.gateMigrated } },
+            });
+        }
+        if (!o.e2e) server.setup.refresh();
         installStarted = true;
       }
       if (!adoptedOnce) {
@@ -681,6 +684,12 @@ export function createServices(o: ServicesOptions) {
           throw new RpcFault('invalid', 'Expected projectPath');
         return { result: server.installStatus(projectPath) };
       }
+      case 'mcp.setupStatus':
+        return { result: server.setup.status(null) };
+      case 'mcp.setupPlan':
+        return { result: server.setup.plan(p.request) };
+      case 'mcp.setupApply':
+        return { result: server.setup.apply(p.id) };
       case 'mcp.installAct':
         return { result: server.installAct(p.request) };
       default:

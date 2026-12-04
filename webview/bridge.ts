@@ -9,6 +9,12 @@ import {
   type McpInstallResult,
   type McpInstallStatus,
 } from '../src/conduit-mcp/install-types';
+import type {
+  SetupPlan,
+  SetupRequest,
+  SetupResult,
+  SetupStatus,
+} from '../src/conduit-mcp/setup-types';
 import { emptyPolicyUi } from '../src/conduit-mcp/ui-types';
 import { type ContentSearchDeps, type Dirent, searchContent } from '../src/content-search';
 import type { DndOpts, DndResult } from '../src/fs-dnd';
@@ -95,6 +101,11 @@ interface HostBridge {
       dest: SkillDestination,
       projectRoot: string | null,
     ): Promise<SkillInstallResult>;
+  };
+  mcpSetup?: {
+    status(): Promise<SetupStatus>;
+    plan(request: SetupRequest): Promise<SetupPlan>;
+    apply(id: string): Promise<SetupResult[]>;
   };
   mcpInstall: {
     status(projectPath: string | null): Promise<McpInstallStatus>;
@@ -341,6 +352,20 @@ export async function mcpInstallAct(req: McpInstallRequest): Promise<McpInstallR
   if (!host) return { ok: false, status: previewCliStatus(req.cli), errorCode: 'ENOSYS' };
   const result = await host.mcpInstall.act(req);
   if (result.ok) for (const cb of [...mcpInstallListeners]) cb();
+  return result;
+}
+
+export const agentSetupStatus = () => host?.mcpSetup?.status() ?? Promise.resolve(null);
+
+export async function agentSetupPlan(request: SetupRequest): Promise<SetupPlan> {
+  if (!host?.mcpSetup) throw new Error('ENOSYS');
+  return host.mcpSetup.plan(request);
+}
+
+export async function agentSetupApply(id: string): Promise<SetupResult[]> {
+  if (!host?.mcpSetup) throw new Error('ENOSYS');
+  const result = await host.mcpSetup.apply(id);
+  for (const cb of [...mcpInstallListeners]) cb();
   return result;
 }
 

@@ -5,6 +5,7 @@ All notable user-facing changes to Conduit. Format follows
 (build reports, audits, retrospectives) live in `docs/runs/`, not here.
 
 ## [Unreleased]
+- Review and manage Conduit MCP entries, skills, and session-start hooks for your agent CLIs in Settings › MCP.
 
 ### Added
 

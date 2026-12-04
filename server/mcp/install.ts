@@ -11,6 +11,7 @@ import {
   type McpInstallResult,
 } from '../../src/conduit-mcp/install-types';
 import { RpcFault } from '../transport/pipe';
+import { createAgentSetup } from './setup';
 
 /** An exe + shim pair a previous build wrote into CLI entries. */
 export interface PreviousShim {
@@ -53,6 +54,9 @@ export function createServerInstall(
   };
 
   return {
+    setup: createAgentSetup(deps, current, (message, data) =>
+      deps.log.warn('agent-setup', message, data),
+    ),
     status: current.status,
     userState: current.userState,
     act(request: unknown): McpInstallResult {
