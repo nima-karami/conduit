@@ -127,7 +127,9 @@ export class ServerAttention implements AttentionPort {
     if (!r) return { ...base, ...facts };
     return {
       busy: r.status.state === 'working',
-      needsAttention: r.needsAttention,
+      needsAttention:
+        r.needsAttention ||
+        (r.status.state !== 'blocked' && this.reasons.get(sessionId) === 'blocked'),
       completedRun: base.completedRun || r.completedRun,
       ...facts,
     };
@@ -407,7 +409,6 @@ export class ServerAttention implements AttentionPort {
     const wasWorking = prev?.status.state === 'working';
     const wasBlocked = blockedReport(prev?.status) !== undefined;
     const blocked = blockedReport(status);
-    const previouslyChildBlocked = wasBlocked && prev?.status.state !== 'blocked';
     r.status = status;
     this.reported.set(sessionId, r);
     if (!blocked) this.reasons.delete(sessionId);
@@ -420,13 +421,10 @@ export class ServerAttention implements AttentionPort {
       if (text) this.finished.set(sessionId, text);
       else this.finished.delete(sessionId);
     }
-    if (blocked && status.state !== 'blocked') {
-      r.needsAttention = this.reasons.get(sessionId) === 'blocked';
-    } else if (status.state === 'working') {
+    if (status.state === 'working') {
       r.needsAttention = false;
       r.armed = false;
     } else {
-      if (previouslyChildBlocked && !blocked) r.needsAttention = false;
       if (wasWorking) r.completedRun = true;
       // Only an entry into waiting arms: a repeated `blocked` report is the same episode.
       const waiting =

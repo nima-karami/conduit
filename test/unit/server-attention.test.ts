@@ -134,6 +134,19 @@ describe('ServerAttention', () => {
     },
   );
 
+  it('counts the root completion while a child remains blocked', () => {
+    setup();
+    const records = [{ id: 'child', state: 'blocked' as const, kind: null, title: 'Child waits' }];
+    status({ state: 'working', records });
+    status({ state: 'done', msg: 'Parent finished', records });
+    expect(attention.statusOf('a')).toMatchObject({
+      attentionReason: 'blocked',
+      completedRun: true,
+      completions: 1,
+      finishedMessage: { text: 'Parent finished' },
+    });
+  });
+
   it('heuristics for a non-reporting program: a bell arms an edge on sweep', async () => {
     setup();
     at(10_000);
