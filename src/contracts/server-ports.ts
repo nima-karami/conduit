@@ -102,6 +102,7 @@ export interface DomainPort
       ids: import('./terminal-runtime').LaunchIds,
     ): import('./native-launch').CodexPostureUpdate | null;
   };
+  contextRolePath?(sessionId: string): string | null;
   openSession(req: McpOpenRequest): Promise<DomainOpenOutcome>;
   /**
    * The server-local close, shared with C2 `sessions.remove`: kills or retires the terminal

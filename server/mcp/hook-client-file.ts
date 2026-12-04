@@ -1,41 +1,54 @@
-// The Claude hook client every launch's --settings points at. A live agent keeps calling the path
-// it was launched with, through app updates that replace the install dir, so the client is copied
-// once per content into userData and that copy is never rewritten.
-// see docs/runs/2026-11-13-con-11/blockers.md (hook client packaging)
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-
-const HOOK_CLIENT_LEAF = 'conduit-hook.cjs';
+import { quotePosixArg } from '../../src/claude-hook-settings';
 
 export interface HookClientFs {
   read(p: string): Buffer | null;
-  exists(p: string): boolean;
   writeAtomic(p: string, data: Buffer): void;
   mkdir(p: string): void;
 }
 
-/** The content-addressed copy's path, or null when the source can't be read or copied (no hooks then). */
-export function ensureHookClient(i: {
+const HOOK = 'conduit-hook.cjs';
+const GUIDE = 'conduit-guide.md';
+const LAUNCHER = 'conduit-hook-launcher.sh';
+
+export function agentRuntimePaths(userData: string) {
+  const dir = path.join(userData, 'runtime', 'agent-setup');
+  return {
+    dir,
+    launcher: path.join(dir, LAUNCHER),
+    hook: path.join(dir, HOOK),
+    guide: path.join(dir, GUIDE),
+  };
+}
+
+export function refreshAgentRuntime(i: {
   sourceDir: string;
-  targetDir: string;
+  paths: ReturnType<typeof agentRuntimePaths>;
+  execPath: string;
   fs: HookClientFs;
   warn(message: string, data: Record<string, unknown>): void;
-}): string | null {
-  const source = path.join(i.sourceDir, HOOK_CLIENT_LEAF);
-  const data = i.fs.read(source);
-  if (data === null) {
-    i.warn('hook client missing; Claude hooks not injected', { source });
-    return null;
+}): boolean {
+  const { paths } = i;
+  const hook = i.fs.read(path.join(i.sourceDir, HOOK));
+  const guide = i.fs.read(path.join(i.sourceDir, GUIDE));
+  if (!hook || !guide) {
+    i.warn('agent runtime resources missing', { sourceDir: i.sourceDir });
+    return false;
   }
-  const digest = createHash('sha256').update(data).digest('hex').slice(0, 16);
-  const target = path.join(i.targetDir, `conduit-hook-${digest}.cjs`);
-  if (i.fs.exists(target)) return target;
+  const exec = quotePosixArg(i.execPath);
+  const script = quotePosixArg(paths.hook);
+  const launcher = `if [ -x ${exec} ] && [ -f ${script} ]; then
+  ELECTRON_RUN_AS_NODE=1 exec ${exec} ${script} "$@"
+fi
+`;
   try {
-    i.fs.mkdir(i.targetDir);
-    i.fs.writeAtomic(target, data);
-    return target;
+    i.fs.mkdir(paths.dir);
+    i.fs.writeAtomic(paths.hook, hook);
+    i.fs.writeAtomic(paths.guide, guide);
+    i.fs.writeAtomic(paths.launcher, Buffer.from(launcher));
+    return true;
   } catch (err) {
-    i.warn('hook client copy failed; Claude hooks not injected', { target, err: String(err) });
-    return null;
+    i.warn('agent runtime refresh failed', { dir: paths.dir, err: String(err) });
+    return false;
   }
 }

@@ -14,7 +14,10 @@ const isCli = (v: unknown): v is AgentCli => CLIS.has(v);
 
 function toRecord(v: unknown): CliBindingRecord | null {
   if (typeof v !== 'object' || v === null) return null;
-  const { sessionId, generation, cli, clientInfoName } = v as Record<string, unknown>;
+  const { sessionId, generation, cli, clientInfoName, contextConversationId } = v as Record<
+    string,
+    unknown
+  >;
   if (
     typeof sessionId !== 'string' ||
     typeof generation !== 'number' ||
@@ -23,7 +26,17 @@ function toRecord(v: unknown): CliBindingRecord | null {
     typeof clientInfoName !== 'string'
   )
     return null;
-  return { sessionId, generation, cli, clientInfoName };
+  return {
+    sessionId,
+    generation,
+    cli,
+    clientInfoName,
+    ...(typeof contextConversationId === 'string' &&
+    contextConversationId.length > 0 &&
+    contextConversationId.length <= 128
+      ? { contextConversationId }
+      : {}),
+  };
 }
 
 /**

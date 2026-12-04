@@ -1,4 +1,5 @@
-import { existsSync, promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
+import { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import path from 'node:path';
 import { atomicWriteFileSync } from '../src/atomic-write';
 import { isCountedInput } from '../src/conduit-mcp/draft-input';
@@ -31,7 +32,7 @@ import { createCodexRolloutWatch } from './domain/codex-rollout-watch';
 import type { ShellCore } from './lifecycle/shell';
 import { type AppEventSink, createMcp, type McpServerDeps, type ServerMcp } from './mcp';
 import { activityAuditSink } from './mcp/activity-audit-sink';
-import { ensureHookClient } from './mcp/hook-client-file';
+import { agentRuntimePaths, refreshAgentRuntime } from './mcp/hook-client-file';
 import type { PreviousShim } from './mcp/install';
 import { createNetwork, type NetworkBootstrapDeps, type NetworkService } from './network';
 import { loadIdentity, readOnlyMachineId } from './network/identity';
@@ -435,6 +436,27 @@ export function createServices(o: ServicesOptions) {
   const monitorSessions = (): MonitorSession[] =>
     monitorRows(domain.snapshot().sessions, mcp?.networkPort().localDirectory() ?? []);
 
+  const agentRuntime = agentRuntimePaths(o.userData);
+  const runtimeReady = refreshAgentRuntime({
+    // Packaged: the install's resources folder (beside the shim the app passes as previous);
+    // dev: the shim's own folder in the repo.
+    sourceDir: path.dirname(o.previousShims?.[0]?.shimPath ?? o.shim.shimPath),
+    paths: agentRuntime,
+    execPath: o.shim.execPath,
+    fs: {
+      read: (p) => {
+        try {
+          return readFileSync(p);
+        } catch {
+          return null;
+        }
+      },
+      writeAtomic: (p, d) => atomicWriteFileSync(p, d),
+      mkdir: (p) => mkdirSync(p, { recursive: true }),
+    },
+    warn: (msg, data) => log.warn('conduit-mcp', msg, data),
+  });
+
   mcp = createMcp({
     machineId,
     network: network?.port(),
@@ -449,26 +471,10 @@ export function createServices(o: ServicesOptions) {
     dir: path.join(o.userData, 'conduit-mcp'),
     endpointPath: o.names.mcpEndpoint,
     shim: o.shim,
-    hookClientPath: ensureHookClient({
-      // Packaged: the install's resources folder (beside the shim the app passes as previous);
-      // dev: the shim's own folder in the repo.
-      sourceDir: path.dirname(o.previousShims?.[0]?.shimPath ?? o.shim.shimPath),
-      targetDir: path.join(o.userData, 'conduit-mcp', 'hooks'),
-      fs: {
-        read: (p) => {
-          try {
-            return readFileSync(p);
-          } catch {
-            // Absent from this build: ensureHookClient reports it once.
-            return null;
-          }
-        },
-        exists: (p) => existsSync(p),
-        writeAtomic: (p, d) => atomicWriteFileSync(p, d),
-        mkdir: (p) => mkdirSync(p, { recursive: true }),
-      },
-      warn: (msg, data) => log.warn('scheduler', msg, data),
-    }),
+    hookClientPath: runtimeReady ? agentRuntime.hook : null,
+    hookLauncher: runtimeReady && hostPlatform !== 'win32' ? agentRuntime.launcher : undefined,
+    guidePath: runtimeReady ? agentRuntime.guide : undefined,
+    machineLabel: () => domain.settings().networkSelfName || hostname(),
     gitBashPath: () => (hostPlatform === 'win32' ? gitBashPath() : undefined),
     onHook: (sessionId, post, ids) => {
       claudeHookFeed.post(ids, post);

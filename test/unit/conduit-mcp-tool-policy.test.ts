@@ -23,6 +23,7 @@ const v050Defaults = {
   send_message: true,
   read_inbox: true,
   read_attachment: true,
+  read_guide: true,
   open_session: false,
   open_terminal: false,
   open_file: false,

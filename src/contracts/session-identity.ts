@@ -42,6 +42,7 @@ export interface CliBindingRecord {
   generation: number;
   cli: AgentCli;
   clientInfoName: string;
+  contextConversationId?: string;
 }
 /** Under userData/conduit-mcp, next to tokens.json. */
 export const CLI_BINDINGS_FILE = 'bindings.json';

@@ -1,55 +1,66 @@
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { ensureHookClient, type HookClientFs } from '../../server/mcp/hook-client-file';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  agentRuntimePaths,
+  type HookClientFs,
+  refreshAgentRuntime,
+} from '../../server/mcp/hook-client-file';
+import { atomicWriteFileSync } from '../../src/atomic-write';
+import { sessionStartCommand } from '../../src/claude-hook-settings';
+import { tempRoots } from '../helpers/temp-roots';
 
-function memFs(files: Record<string, string>) {
-  const store = new Map<string, Buffer>(Object.entries(files).map(([k, v]) => [k, Buffer.from(v)]));
-  const writes: string[] = [];
-  const fs: HookClientFs = {
-    read: (p) => store.get(p) ?? null,
-    exists: (p) => store.has(p),
-    writeAtomic: (p, d) => {
-      writes.push(p);
-      store.set(p, d);
-    },
-    mkdir: () => {},
-  };
-  return { fs, store, writes };
-}
+const roots = tempRoots('conduit-runtime-');
+afterEach(() => roots.cleanup());
 
-const SRC = path.join('/res', 'conduit-mcp');
-const DST = path.join('/data', 'conduit-mcp', 'hooks');
+const io: HookClientFs = {
+  read: (file) => (fs.existsSync(file) ? fs.readFileSync(file) : null),
+  writeAtomic: atomicWriteFileSync,
+  mkdir: (dir) => fs.mkdirSync(dir, { recursive: true }),
+};
 
-describe('ensureHookClient', () => {
-  it('copies the client once under a content-addressed name and reuses it after', () => {
-    const m = memFs({ [path.join(SRC, 'conduit-hook.cjs')]: 'v1' });
-    const warn = () => {};
-    const a = ensureHookClient({ sourceDir: SRC, targetDir: DST, fs: m.fs, warn });
-    const b = ensureHookClient({ sourceDir: SRC, targetDir: DST, fs: m.fs, warn });
-    expect(a).toMatch(/conduit-hook-[0-9a-f]{16}\.cjs$/);
-    expect(b).toBe(a);
-    expect(m.writes).toEqual([a]);
+describe('refreshAgentRuntime', () => {
+  it('refreshes the hook and guide at stable paths and safely handles missing files', () => {
+    const sourceDir = roots.root();
+    const userData = path.join(roots.root(), "agent's data");
+    const hook = path.join(sourceDir, 'conduit-hook.cjs');
+    const guide = path.join(sourceDir, 'conduit-guide.md');
+    fs.writeFileSync(hook, 'console.log("first");');
+    fs.writeFileSync(guide, 'first guide');
+    const first = agentRuntimePaths(userData);
+    const args = { sourceDir, paths: first, execPath: process.execPath, fs: io, warn: vi.fn() };
+    expect(refreshAgentRuntime(args)).toBe(true);
+    fs.writeFileSync(hook, 'console.log("second");');
+    fs.writeFileSync(guide, 'second guide');
+    expect(refreshAgentRuntime(args)).toBe(true);
+    expect(fs.readFileSync(first.guide, 'utf8')).toBe('second guide');
+    expect(fs.readFileSync(first.hook, 'utf8')).toBe('console.log("second");');
+
+    if (process.platform !== 'win32') {
+      const run = () =>
+        execFileSync('/bin/sh', ['-c', sessionStartCommand(first.launcher, 'claude')], {
+          encoding: 'utf8',
+        });
+      expect(run()).toBe('second\n');
+      fs.unlinkSync(first.hook);
+      expect(run()).toBe('');
+      fs.unlinkSync(first.launcher);
+      expect(run()).toBe('');
+    }
   });
 
-  it('a new client version lands beside the old one, which stays for agents launched with it', () => {
-    const m = memFs({ [path.join(SRC, 'conduit-hook.cjs')]: 'v1' });
-    const warn = () => {};
-    const a = ensureHookClient({ sourceDir: SRC, targetDir: DST, fs: m.fs, warn });
-    m.store.set(path.join(SRC, 'conduit-hook.cjs'), Buffer.from('v2'));
-    const b = ensureHookClient({ sourceDir: SRC, targetDir: DST, fs: m.fs, warn });
-    expect(b).not.toBe(a);
-    expect(a && m.store.has(a)).toBe(true);
-  });
-
-  it('a missing source means no hooks, with one warning', () => {
-    const warnings: string[] = [];
-    const r = ensureHookClient({
-      sourceDir: SRC,
-      targetDir: DST,
-      fs: memFs({}).fs,
-      warn: (msg) => warnings.push(msg),
-    });
-    expect(r).toBeNull();
-    expect(warnings).toHaveLength(1);
+  it('reports missing runtime resources', () => {
+    const warn = vi.fn();
+    expect(
+      refreshAgentRuntime({
+        sourceDir: roots.root(),
+        paths: agentRuntimePaths(roots.root()),
+        execPath: process.execPath,
+        fs: io,
+        warn,
+      }),
+    ).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });

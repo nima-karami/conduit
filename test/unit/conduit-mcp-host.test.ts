@@ -422,6 +422,7 @@ function harness(
     /** Timers fire only through advance(); otherwise asks and UI waits never expire. */
     manualTimers?: boolean;
     hookClientPath?: string | null;
+    guidePath?: string;
     gitBashPath?: () => string | undefined;
   } = {},
 ): Harness {
@@ -726,6 +727,7 @@ function harness(
     activityIo: opts.activityIo,
     machineId: 'm-00000000',
     network: opts.network,
+    guidePath: opts.guidePath,
     hookClientPath: opts.hookClientPath ?? null,
     gitBashPath: opts.gitBashPath ?? (() => undefined),
     homeDir: dir,
@@ -3174,6 +3176,82 @@ describe('owner Activity queries', () => {
       });
     }
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('session context and guide', () => {
+  const context = async (
+    h: Harness,
+    token: string | null,
+    overrides: Record<string, unknown> = {},
+  ): Promise<{ context: string | null; reason?: string }> => {
+    const socket = net.connect(h.ep);
+    sockets.push(socket);
+    const reply = new Promise<string>((resolve, reject) => {
+      let text = '';
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: string) => {
+        text += chunk;
+      });
+      socket.on('error', reject);
+      socket.on('end', () => resolve(text));
+    });
+    socket.write(
+      `${JSON.stringify({
+        conduitHook: 2,
+        event: 'session-context',
+        token,
+        cli: 'claude',
+        mode: 'global',
+        source: 'startup',
+        conversationId: 'original',
+        ...overrides,
+      })}\n`,
+    );
+    return JSON.parse(await reply);
+  };
+
+  it('claims a typed Claude handle once and refuses a nested CLI', async () => {
+    const h = harness();
+    await h.host.start();
+    const { token } = await launch(h, 'sh1', SHELL, spec('/usr/bin/pwsh'));
+    expect((await context(h, token)).context).toBeNull();
+    expect(h.sessions.get('sh1')?.mcpHandle).toBeUndefined();
+    h.host.onRendererInput('sh1', 'claude\r');
+    const { context: first } = await context(h, token);
+    expect(first).toContain('Conduit session claude-1 (id sh1)');
+    expect(first).toContain('Opened by the human.');
+    expect(first?.length).toBeLessThanOrEqual(600);
+    expect(first).not.toContain(token);
+    expect(first).not.toContain(h.ep);
+    await client(h.ep, token, 'claude-code');
+    expect(h.sessions.get('sh1')?.mcpHandle).toBe('claude-1');
+    expect((await context(h, token, { source: 'compact' })).context).toBe(first);
+    expect((await context(h, token, { source: 'resume' })).context).toBe(first);
+    expect(await context(h, token, { conversationId: 'nested' })).toMatchObject({
+      context: null,
+      reason: 'nested_cli',
+    });
+    expect((await context(h, token, { cli: 'codex' })).context).toBeNull();
+    expect(await context(h, 'wrong')).toMatchObject({ context: null, reason: 'unknown_token' });
+    expect(await context(h, token, { conduitHook: 3 })).toMatchObject({
+      context: null,
+      reason: 'version_mismatch',
+    });
+  });
+
+  it('lists the guide and applies the session policy to reads', async () => {
+    const h = harness();
+    const guidePath = path.join(h.dir, 'guide.md');
+    fs.writeFileSync(guidePath, '# Conduit');
+    const server = harness({ guidePath });
+    await server.host.start();
+    const caller = await ready(server, 's1');
+    expect(await caller.listed()).toContain('read_guide');
+    expect((await caller.call('read_guide')).body).toMatchObject({ guide: '# Conduit' });
+    await setHostPolicy(server, 's1', { read_guide: { access: 'off' } });
+    expect(await caller.listed()).not.toContain('read_guide');
+    expect((await caller.call('read_guide')).body.error.code).toBe('tool_disabled');
   });
 });
 

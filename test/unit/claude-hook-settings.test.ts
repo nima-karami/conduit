@@ -10,7 +10,11 @@ const hook = (event: string) => ({ type: 'command', command: `${RUN} hook ${even
 describe('claudeHookSettings', () => {
   it('registers each event with the matcher Claude names for it', () => {
     expect(claudeHookSettings(NONE).hooks).toEqual({
-      SessionStart: [{ hooks: [hook('SessionStart')] }],
+      SessionStart: [
+        {
+          hooks: [{ type: 'command', command: `${RUN} session-context claude launch`, timeout: 5 }],
+        },
+      ],
       StopFailure: [{ matcher: 'rate_limit', hooks: [hook('StopFailure')] }],
       UserPromptSubmit: [{ hooks: [hook('UserPromptSubmit')] }],
       Stop: [{ hooks: [hook('Stop')] }],

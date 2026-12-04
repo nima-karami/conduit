@@ -11,11 +11,12 @@ import type { ClaudeAction } from '../claude-tool-actions';
 import { readUserStatusLine } from '../claude-user-status-line';
 import { detectStuckScreen, type StuckScreen } from '../cli-stuck-screens';
 import type { CodexAction } from '../codex-rollout';
+import type { SessionContextRequest } from '../contracts/hook-protocol';
 import type { RoutedTool, WireRecipientOutcome } from '../contracts/link-protocol';
 import type { NativeSelection, NativeSessionUi } from '../contracts/native-launch';
 import type { RemoteCaller } from '../contracts/remote-principal';
 import type { DraftPort, LaunchPort, McpHostDeps, ObservedEntry } from '../contracts/server-ports';
-import type { CliBindingRecord } from '../contracts/session-identity';
+import type { CliBindingRecord, TokenRecord } from '../contracts/session-identity';
 import type { LaunchIds } from '../contracts/terminal-runtime';
 import { inputBoxTop } from '../input-box-rows';
 import { batchGuarded, firstCmdMetachar } from '../launch-args';
@@ -258,6 +259,9 @@ export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
   shimPath: string;
   /** The Claude hook client (resources/conduit-mcp/conduit-hook.cjs, copied); null = no hooks injected. */
   hookClientPath: string | null;
+  hookLauncher?: string;
+  guidePath?: string;
+  machineLabel?: () => string;
   /** Git Bash on Windows from its install paths (src/shells.ts), for the status line wrapper. */
   gitBashPath: () => string | undefined;
   homeDir: string;
@@ -280,6 +284,7 @@ export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
   createEndpoint(opts: {
     path: string;
     onConnection(conn: EndpointConnection): void;
+    onSessionContext(row: TokenRecord, request: SessionContextRequest): string | null;
     log: Pick<HostLog, 'debug' | 'warn'>;
   }): McpEndpoint;
   newAskId?: () => string;
@@ -529,6 +534,7 @@ interface Runtime {
   lastLine: { cli: AgentCli | null; at: number } | undefined;
   /** The connection a shell's notices are bound to; typed lines are its prompts while it lives. */
   bound: number | undefined;
+  contextConversation?: { cli: SessionContextRequest['cli']; id: string };
   /** What the bound connection was admitted as, for onBindingChanged. */
   boundAs: { cli: AgentCli; clientInfoName: string } | undefined;
   /** A resumed binding waiting for its client's initialize (D28). */
@@ -753,6 +759,15 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     const a = noticeAdapterOf(sessionId);
     return a !== null && notifiable(a) ? 'typed' : 'pull';
   };
+  const persistBinding = (sessionId: string, r: Runtime) => {
+    if (stopped || r.boundAs === undefined) return;
+    const conversation = r.contextConversation;
+    deps.onBindingChanged?.(sessionId, {
+      generation: r.launch,
+      ...r.boundAs,
+      ...(conversation?.cli === r.boundAs.cli ? { contextConversationId: conversation.id } : {}),
+    });
+  };
   /** Every change of a binding goes through here, so the embedder's copy never drifts. */
   const setBound = (
     sessionId: string,
@@ -764,17 +779,13 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     r.boundAs = next && { cli: next.cli, clientInfoName: next.clientInfoName };
     // A stopping host closes every connection; the binding must outlive that for the resume.
     if (stopped) return;
-    if (next)
-      deps.onBindingChanged?.(sessionId, {
-        generation: r.launch,
-        cli: next.cli,
-        clientInfoName: next.clientInfoName,
-      });
+    if (next) persistBinding(sessionId, r);
     else if (had) deps.onBindingChanged?.(sessionId, null);
   };
   const unbind = (sessionId: string, r: Runtime) => {
     setBound(sessionId, r, undefined);
     r.lastLine = undefined;
+    r.contextConversation = undefined;
     scheduleBroadcast();
   };
   const hasDefAdapter = (sessionId: string): boolean => {
@@ -3117,6 +3128,18 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         return tools.readInbox(caller, args);
       case 'read_attachment':
         return tools.readAttachment(caller, args);
+      case 'read_guide':
+        try {
+          if (deps.guidePath !== undefined) {
+            return { ok: true as const, value: { guide: fs.readFileSync(deps.guidePath, 'utf8') } };
+          }
+        } catch (err) {
+          deps.log.warn('conduit-mcp', 'guide read failed', { err: String(err) });
+        }
+        return {
+          ok: false as const,
+          error: toolError('host_unavailable', 'Conduit guide unavailable'),
+        };
     }
     throw new Error(`runMessaging: ${name} is not a messaging tool`);
   };
@@ -3674,6 +3697,49 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     }
   };
 
+  const onSessionContext = (row: TokenRecord, request: SessionContextRequest): string | null => {
+    const { sessionId, generation } = row;
+    const { cli, mode, conversationId } = request;
+    const r = runtime.get(sessionId);
+    const session = deps.sessions.get(sessionId);
+    if (!r || !session || r.launch !== generation || r.unavailable || !deps.domain.messagingOn())
+      return null;
+
+    const launchedCli = r.defAdapter?.id;
+    if (launchedCli === 'claude' ? mode !== 'launch' : mode !== 'global') return null;
+    if (launchedCli && launchedCli !== cli) return null;
+
+    const previous = r.contextConversation;
+    if (mode === 'global' && previous && (previous.cli !== cli || previous.id !== conversationId))
+      return null;
+    if (!launchedCli && !previous) {
+      // Claude starts the hook before initialize; Codex has already consumed its typed line.
+      const typedCli = r.boundAs?.cli ?? r.rebind?.cli ?? r.lastLine?.cli;
+      if (typedCli !== cli || (cli === 'claude' && r.bound !== undefined)) return null;
+    }
+    const handle = claimHandle(sessionId, cli);
+    if (!handle) return null;
+    if (mode === 'global' && !previous) {
+      r.contextConversation = { cli, id: conversationId };
+      persistBinding(sessionId, r);
+    }
+
+    const opener = session.openedBy;
+    const lead = opener?.sessionId ? (handleOf(opener.sessionId) ?? opener.handle) : opener?.handle;
+    const machine = deps.machineLabel?.() ?? deps.machineId;
+    const rolePath = deps.domain.contextRolePath?.(sessionId);
+    const lines = [
+      `You are in Conduit session ${handle} (id ${sessionId.slice(0, 64)}) on this machine (${machine.slice(0, 80)}).`,
+      lead ? `Opened by ${lead}, your lead.` : 'Opened by the human.',
+      'Conduit tools are mcp__conduit__*. Use the "conduit" skill or read_guide for how to message, open helpers and wait.',
+    ];
+    if (rolePath) {
+      const line = `Your role brief: ${rolePath}`;
+      if (lines.join('\n').length + line.length < 600) lines.splice(2, 0, line);
+    }
+    return lines.join('\n').slice(0, 600);
+  };
+
   const onConnection = (conn: EndpointConnection) => {
     const resolved = resolveToken(conn.token);
     conns.set(conn.id, conn);
@@ -4022,6 +4088,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         claudeHookSettings({
           execPath: deps.execPath,
           hookClient: deps.hookClientPath,
+          hookLauncher: deps.hookLauncher,
           statusLine: wrap,
         }),
       ),
@@ -4081,8 +4148,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (r.bound === undefined) {
       const t = now();
       for (const line of lines) {
-        if (line.typed) r.lastLine = { cli: line.cli, at: t };
-        else if (r.lastLine && t - r.lastLine.at > UNTYPED_ENTER_KEEP_MS) r.lastLine = undefined;
+        if (line.typed) {
+          r.lastLine = { cli: line.cli, at: t };
+          r.contextConversation = undefined;
+        } else if (r.lastLine && t - r.lastLine.at > UNTYPED_ENTER_KEEP_MS) r.lastLine = undefined;
       }
     }
     // Ctrl+C / Ctrl+D is how a CLI that never connected is left; its line must not bind a later
@@ -4272,7 +4341,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       try {
         if (deps.listen !== false) {
           const create = deps.createEndpoint;
-          endpoint = create({ path: deps.endpointPath, onConnection, log: deps.log });
+          endpoint = create({
+            path: deps.endpointPath,
+            onConnection,
+            onSessionContext,
+            log: deps.log,
+          });
           const r = await endpoint.listen();
           endpointReady = r.ok;
         } else endpointReady = true;
@@ -4343,6 +4417,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       r.defAdapter = adapter;
       r.unavailable = null;
       r.launch = ids.generation;
+      r.contextConversation = undefined;
       r.tracker = undefined;
       r.lastLine = undefined;
       setBound(sessionId, r, undefined);
@@ -4390,6 +4465,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             ...spec.env,
             CONDUIT_SESSION_TOKEN: token,
             CONDUIT_MCP_ENDPOINT: deps.endpointPath,
+            CONDUIT_CLAUDE_LAUNCH: '1',
           },
         };
       }
@@ -4433,6 +4509,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           ...spec.env,
           CONDUIT_SESSION_TOKEN: token,
           CONDUIT_MCP_ENDPOINT: deps.endpointPath,
+          ...(wiring.settingsJson !== null ? { CONDUIT_CLAUDE_LAUNCH: '1' } : {}),
         },
       };
     },
@@ -4583,6 +4660,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         binding.sessionId === sessionId &&
         binding.generation === ids.generation
           ? binding
+          : undefined;
+      const boundCli = r.rebind?.cli;
+      const conversationId = r.rebind?.contextConversationId;
+      r.contextConversation =
+        (boundCli === 'claude' || boundCli === 'codex') && conversationId
+          ? { cli: boundCli, id: conversationId }
           : undefined;
       scheduleBroadcast();
     },

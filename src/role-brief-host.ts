@@ -66,6 +66,7 @@ export interface RoleBriefHost {
     def: AgentDefinition | undefined,
     spec: SpawnSpec,
   ): { spec: SpawnSpec; banners: string[]; commit(alive: boolean): void };
+  pathForContext(sessionId: string): string | null;
   onSessionDeleted(sessionId: string): Promise<void>;
   sweep(keepIds: ReadonlySet<string>): void;
   probe(p: unknown): Promise<{ ok: true; bytes: number } | { ok: false; error: BriefError }>;
@@ -135,6 +136,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
     const key = keyOf(id);
     return key === null ? null : path.join(exposedRoot, key);
   };
+  const exposedFileOf = (dir: string) => path.join(dir, 'brief.md');
 
   /** Banners owed to a session whose brief was dropped before it had a launch (spec §2.2). */
   const queued = new Map<string, string[]>();
@@ -181,6 +183,13 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
 
   return {
     supportFor,
+
+    pathForContext(sessionId) {
+      const dir = briefDirOf(sessionId);
+      if (dir === null || mgr.get(sessionId)?.brief === undefined) return null;
+      const file = exposedFileOf(dir);
+      return fs.existsSync(file) ? file : null;
+    },
 
     beginCreate({ def, request, dialog }) {
       if (supportFor(def) === null || request?.kind === 'none') {
@@ -250,7 +259,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
       if (briefDir === null || canonical === null) {
         return { spec, banners: drain(sessionId), commit() {} };
       }
-      const briefFile = path.join(briefDir, 'brief.md');
+      const briefFile = exposedFileOf(briefDir);
       const plan = planBriefSpawn({
         state: mgr.get(sessionId)?.brief,
         support: supportFor(def),

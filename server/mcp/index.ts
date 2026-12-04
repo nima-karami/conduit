@@ -73,6 +73,9 @@ export interface McpServerDeps extends Omit<McpHostDeps, 'tokens'> {
   shim: { execPath: string; shimPath: string };
   /** The copied Claude hook client; null = no hooks injected (spec 2026-11-13 §3). */
   hookClientPath: string | null;
+  hookLauncher?: string;
+  guidePath?: string;
+  machineLabel?: () => string;
   gitBashPath: () => string | undefined;
   /** A hook post the endpoint authenticated. */
   onHook: (sessionId: string, post: HookPost, ids: LaunchIds) => void;
@@ -261,6 +264,9 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     execPath: deps.shim.execPath,
     shimPath: deps.shim.shimPath,
     hookClientPath: deps.hookClientPath,
+    hookLauncher: deps.hookLauncher,
+    guidePath: deps.guidePath,
+    machineLabel: deps.machineLabel,
     gitBashPath: deps.gitBashPath,
     homeDir: deps.homeDir,
     platform: deps.platform,
@@ -270,7 +276,28 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     appConnected: () => presence.connected(),
     windowReady: presence.windowReady,
     onScreen: presence.onScreen,
-    createEndpoint: (o) => createShimEndpoint({ ...o, tokens, onHook: deps.onHook }),
+    createEndpoint: (o) =>
+      createShimEndpoint({
+        ...o,
+        tokens,
+        onHook: deps.onHook,
+        onSessionContext: (row, request) => {
+          const context = o.onSessionContext(row, request);
+          if (request.cli === 'claude' && request.mode === 'launch') {
+            deps.onHook(
+              row.sessionId,
+              {
+                conduitHook: 1,
+                token: request.token,
+                event: 'SessionStart',
+                payload: request.payload,
+              },
+              { generation: row.generation, launchId: row.launchId },
+            );
+          }
+          return context;
+        },
+      }),
     onBindingChanged: (sessionId, binding) => {
       if (binding) bindings.set({ sessionId, ...binding });
       else bindings.delete(sessionId);

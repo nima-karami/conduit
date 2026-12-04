@@ -2025,6 +2025,7 @@ export function createDomain(deps: DomainDeps): Domain {
   };
 
   const domain: DomainPort = {
+    contextRolePath: roleBriefs.pathForContext,
     codexPosture: {
       link: (id, ids, threadId) => codexWatch.linkPosture(id, ids, threadId),
       get: (id, ids) => codexWatch.getPosture(id, ids),

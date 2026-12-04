@@ -40,6 +40,7 @@ const OBSERVER_ALLOWED: readonly ToolName[] = [
   'list_sessions',
   'read_inbox',
   'read_attachment',
+  'read_guide',
   'send_message',
   'wait_sessions',
   'list_agents',

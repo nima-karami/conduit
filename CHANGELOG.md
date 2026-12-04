@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Claude sessions opened by Conduit receive their session handle and lead at startup, resume, and compaction. Agents can read the Conduit guide through MCP.
+
 ## [0.74.3] — 2026-11-30
 
 ### Fixed
