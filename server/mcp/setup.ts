@@ -82,17 +82,34 @@ export function createAgentSetup(
     prefix: deps.platform === 'win32' ? '%USERPROFILE%' : '~',
   };
   const recordFile = path.join(deps.userDataDir, 'agent-setup-installed.json');
-  const readRecord = (): Map<string, boolean> => {
+  const readRecord = (): Map<string, SetupOrigin> => {
     try {
       const stored: unknown = JSON.parse(readFileSync(recordFile, 'utf8'));
-      if (
-        Array.isArray(stored) &&
-        stored.every(
-          (row) => Array.isArray(row) && typeof row[0] === 'string' && typeof row[1] === 'boolean',
-        )
-      )
-        return new Map(stored);
-      throw new Error('Invalid install record');
+      if (!Array.isArray(stored)) throw new Error('Invalid install record');
+      const entries = new Map<string, SetupOrigin>();
+      for (const entry of stored) {
+        if (!Array.isArray(entry) || typeof entry[0] !== 'string') {
+          throw new Error('Invalid install record entry');
+        }
+        const origin: unknown = entry[1];
+        if (typeof origin === 'boolean') {
+          entries.set(entry[0], { fileCreated: origin });
+        } else if (
+          typeof origin === 'object' &&
+          origin !== null &&
+          'fileCreated' in origin &&
+          typeof origin.fileCreated === 'boolean'
+        ) {
+          entries.set(entry[0], {
+            fileCreated: origin.fileCreated,
+            hookContainerCreated:
+              'hookContainerCreated' in origin && origin.hookContainerCreated === true,
+          });
+        } else {
+          throw new Error('Invalid install record origin');
+        }
+      }
+      return entries;
     } catch (error) {
       if (setupError(error) !== 'ENOENT')
         warn('Cannot read setup install record', { error: String(error) });
@@ -271,7 +288,12 @@ export function createAgentSetup(
             notes.push(...(readings[entry.item].write?.(remove, installed.get(key)) ?? []));
           }
           if (remove) installed.delete(key);
-          else installed.set(key, installed.get(key) ?? readings[entry.item].before === null);
+          else if (!installed.has(key)) {
+            installed.set(key, {
+              fileCreated: readings[entry.item].before === null,
+              hookContainerCreated: readings[entry.item].hookContainerCreated,
+            });
+          }
           mkdirSync(deps.userDataDir, { recursive: true });
           atomicWriteFileSync(recordFile, JSON.stringify([...installed]));
         }

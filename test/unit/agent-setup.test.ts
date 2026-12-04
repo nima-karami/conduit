@@ -191,6 +191,7 @@ describe('reviewed file operations', () => {
   });
 
   it('backs up a removed edited skill and keeps the user’s other files', () => {
+    write(hook, '{"model":"fixture"}');
     const setup = install();
     setup.apply(setup.plan({ cli: 'claude', action: 'setup' }).id);
     const edited = `${raw(skill)}\nMy notes\n`;
@@ -204,7 +205,18 @@ describe('reviewed file operations', () => {
     expect(fs.existsSync(skill)).toBe(false);
     expect(raw(extra)).toBe('Keep me');
     expect(raw(skillEntry?.backupPath ?? '')).toBe(edited);
-    expect(JSON.parse(raw(hook))).not.toHaveProperty('hooks');
+    expect(JSON.parse(raw(hook))).toEqual({
+      model: 'fixture',
+      permissions: { allow: ['mcp__conduit'] },
+    });
+  });
+
+  it('preserves an empty hooks object that the user created', () => {
+    write(hook, '{"hooks":{}}');
+    const setup = install();
+    setup.apply(setup.plan({ cli: 'claude', action: 'setup', item: 'hook' }).id);
+    setup.apply(setup.plan({ cli: 'claude', action: 'remove', item: 'hook' }).id);
+    expect(JSON.parse(raw(hook))).toEqual({ hooks: {} });
   });
 
   it('removes a Conduit-created hook file after the last hook is removed', () => {

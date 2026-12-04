@@ -65,12 +65,18 @@ export function assertFingerprint(file: string, before: ReturnType<typeof finger
   }
 }
 
+export interface SetupOrigin {
+  fileCreated: boolean;
+  hookContainerCreated?: boolean;
+}
+
 export interface SetupSnapshot {
   status: SetupItemStatus;
   before?: ReturnType<typeof fingerprint>;
   backupPath?: string;
   verify?(): void;
-  write?(remove: boolean, created?: boolean): string[];
+  write?(remove: boolean, origin?: SetupOrigin): string[];
+  hookContainerCreated?: boolean;
   commandChanges?: boolean;
 }
 
@@ -271,7 +277,8 @@ export function readHook(
       backupPath: before ? file + BACKUP_SUFFIX : undefined,
       verify,
       commandChanges: own.some(({ entry }) => record(entry) && entry.command !== command),
-      write(remove, created) {
+      hookContainerCreated: !Object.hasOwn(root, 'hooks'),
+      write(remove, origin) {
         verify();
         let updated = false;
         const next = hooks.flatMap((group: unknown) => {
@@ -299,12 +306,16 @@ export function readHook(
         if (!updated && !remove) next.push({ hooks: [expected] });
         let output = next.length ? setPath(root, hookKeys, next) : deletePath(root, hookKeys);
         const remaining = output.hooks;
-        if (created && record(remaining) && Object.keys(remaining).length === 0)
+        if (
+          (origin?.fileCreated || origin?.hookContainerCreated) &&
+          record(remaining) &&
+          Object.keys(remaining).length === 0
+        )
           output = deletePath(output, ['hooks']);
         if (before) backupOnce(fs, file + BACKUP_SUFFIX, before.raw);
         verify();
         const target = before?.realPath ?? file;
-        if (remove && created && Object.keys(output).length === 0 && target === file) {
+        if (remove && origin?.fileCreated && Object.keys(output).length === 0 && target === file) {
           fs.unlinkSync(file);
         } else {
           const bom = before?.text.startsWith('\ufeff') ? '\ufeff' : '';
