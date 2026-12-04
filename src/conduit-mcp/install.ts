@@ -72,7 +72,7 @@ export interface McpInstallDeps extends TargetEnv {
 
 export interface McpInstall {
   status(projectPath: string | null): McpInstallStatus;
-  act(req: McpInstallRequest): McpInstallResult;
+  act(req: McpInstallRequest, guard?: () => void): McpInstallResult;
   userState(cli: AgentCli): UserInstallState;
   /** Rewrites dead other-conduit user entries (spec §14 D2); one row per rewrite or failure. */
   repair(): GateRow[];
@@ -184,9 +184,16 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
   function userInstallOf(cli: AgentCli, u: UserRead): UserInstall {
     if ('error' in u)
       return { state: 'error', path: u.target.path, errorCode: errorCodeOf(u.error) };
+    const classification = classOf(cli, u.loaded);
+    const owner =
+      classification === 'other-conduit' ? entryTargets(cli, u.loaded.entry).shim : null;
     return {
-      state: USER_STATE[classOf(cli, u.loaded)],
+      state: USER_STATE[classification],
       path: u.target.path,
+      ...(owner === null ? {} : { owner }),
+      ...(classification === 'ours' && !deepEqualConfig(u.loaded.entry, expected(cli))
+        ? { outdated: true }
+        : {}),
     };
   }
 
@@ -283,13 +290,19 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
   // spec §3.5 step 4 (D1): a running Claude rewrites ~/.claude.json; re-apply once over its write,
   // then give up rather than clobber it. The re-apply re-runs the state check: that writer may have
   // changed conduit itself (`claude mcp add conduit …`). Returns whether it wrote.
-  function writeEntry(target: ConfigTarget, first: Loaded, decide: Decide): boolean {
+  function writeEntry(
+    target: ConfigTarget,
+    first: Loaded,
+    decide: Decide,
+    guard?: () => void,
+  ): boolean {
     let loaded = first;
     let edit = decide(loaded);
     if (edit === null) return false;
     let data = render(target, loaded, edit);
     backupOnce(io, target.backupPath, loaded.read.raw);
-    if (target.mtimeGuard && !unchangedSince(loaded.read)) {
+    guard?.();
+    if (!guard && target.mtimeGuard && !unchangedSince(loaded.read)) {
       loaded = load(target);
       edit = decide(loaded);
       if (edit === null) return false;
@@ -300,28 +313,37 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
     return true;
   }
 
-  function userAction(req: McpInstallRequest): void {
+  function userAction(req: McpInstallRequest, guard?: () => void): void {
     const target = userTarget(req.cli, deps);
     const first = loadUser(req.cli, target);
-    writeEntry(target, first, (loaded) => {
-      const cls = classOf(req.cli, loaded);
-      if (req.action === 'install' && cls === 'ours') return null;
-      if (req.action === 'install' && (cls === 'absent' || cls === 'other-conduit')) {
-        return { kind: 'set', value: expected(req.cli) };
-      }
-      // Replace applies to the conflict read when the action started, not to one written since.
-      if (
-        req.action === 'replace' &&
-        cls === 'conflict' &&
-        deepEqualConfig(loaded.entry, first.entry)
-      ) {
-        return { kind: 'set', value: expected(req.cli) };
-      }
-      if (req.action === 'uninstall' && (cls === 'ours' || cls === 'other-conduit')) {
-        return { kind: 'delete' };
-      }
-      throw new ActionError('ESTATE');
-    });
+    writeEntry(
+      target,
+      first,
+      (loaded) => {
+        const cls = classOf(req.cli, loaded);
+        if (req.action === 'install' && cls === 'ours') {
+          return guard && !deepEqualConfig(loaded.entry, expected(req.cli))
+            ? { kind: 'set', value: expected(req.cli) }
+            : null;
+        }
+        if (req.action === 'install' && (cls === 'absent' || cls === 'other-conduit')) {
+          return { kind: 'set', value: expected(req.cli) };
+        }
+        // Replace applies to the conflict read when the action started, not to one written since.
+        if (
+          req.action === 'replace' &&
+          cls === 'conflict' &&
+          deepEqualConfig(loaded.entry, first.entry)
+        ) {
+          return { kind: 'set', value: expected(req.cli) };
+        }
+        if (req.action === 'uninstall' && (cls === 'ours' || cls === 'other-conduit')) {
+          return { kind: 'delete' };
+        }
+        throw new ActionError('ESTATE');
+      },
+      guard,
+    );
   }
 
   function projectAction(req: McpInstallRequest, root: string): void {
@@ -389,7 +411,7 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
     }
   }
 
-  function act(req: McpInstallRequest): McpInstallResult {
+  function act(req: McpInstallRequest, guard?: () => void): McpInstallResult {
     const root = req.scope === 'project' ? rootOf(req.projectPath ?? null) : null;
     const statusRoot = rootOf(req.projectPath ?? null);
     const fail = (errorCode: string): McpInstallResult => ({
@@ -400,7 +422,7 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
     if (req.scope === 'project' && root === null) return fail('EPROJECT');
     if (!isFound(req.cli)) return fail('ESTATE');
     try {
-      if (root === null) userAction(req);
+      if (root === null) userAction(req, guard);
       else projectAction(req, root);
     } catch (error) {
       return fail(errorCodeOf(error));

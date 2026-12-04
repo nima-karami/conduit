@@ -34,6 +34,8 @@ export interface UserInstall {
   path: string;
   errorCode?: string;
   shadowedBy?: ProjectScope;
+  owner?: string;
+  outdated?: boolean;
 }
 export interface ProjectEntry {
   scope: ProjectScope;

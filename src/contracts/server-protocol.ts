@@ -16,6 +16,7 @@ import type {
   McpInstallStatus,
 } from '../conduit-mcp/install-types';
 import type { RequestKind } from '../conduit-mcp/request-types';
+import type { SetupPlan, SetupResult, SetupStatus } from '../conduit-mcp/setup-types';
 import type { McpUiState } from '../conduit-mcp/ui-types';
 import type { DroppedRoot } from '../folder-validation';
 import type { LauncherDTO } from '../launchers';
@@ -629,6 +630,9 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     result: { reply?: HostToWebview };
   };
   'mcp.installStatus': { params: { projectPath: string | null }; result: McpInstallStatus };
+  'mcp.setupStatus': { params: Record<string, never>; result: SetupStatus };
+  'mcp.setupPlan': { params: { request: unknown }; result: SetupPlan };
+  'mcp.setupApply': { params: { id: unknown }; result: SetupResult[] };
   'mcp.installAct': { params: { request: McpInstallRequest }; result: McpInstallResult };
 }
 export type ServerMethod = keyof ServerMethods;

@@ -130,6 +130,10 @@ export interface ServerMcp {
   uiState(): McpUiState;
   /** After a server-settings change: tool lists and waiting asks re-resolve. */
   refresh(): void;
+  setup: Pick<
+    ReturnType<typeof createServerInstall>['setup'],
+    'status' | 'apply' | 'plan' | 'refresh'
+  >;
   installStatus(projectPath: string | null): McpInstallStatus;
   /** C2 `mcp.installAct`; the request is coerced here, the renderer is never load-bearing. */
   installAct(request: unknown): McpInstallResult;
@@ -391,6 +395,14 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     uiState: () => h.uiState(),
     refresh: () => h.refresh(),
 
+    setup: {
+      ...install.setup,
+      apply(id) {
+        const result = install.setup.apply(id);
+        h.onInstallChanged();
+        return result;
+      },
+    },
     installStatus: (projectPath) => install.status(projectPath),
     installAct(request) {
       const r = install.act(request);

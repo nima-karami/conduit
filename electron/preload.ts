@@ -4,6 +4,12 @@ import type {
   McpInstallResult,
   McpInstallStatus,
 } from '../src/conduit-mcp/install-types';
+import type {
+  SetupPlan,
+  SetupRequest,
+  SetupResult,
+  SetupStatus,
+} from '../src/conduit-mcp/setup-types';
 import type { DndOpts, DndResult } from '../src/fs-dnd';
 import type { ImportConflictPolicy, ImportResult } from '../src/fs-import';
 import type { FsMutationRequest, MutationResult } from '../src/fs-mutations';
@@ -81,6 +87,17 @@ const api = {
     },
   },
   /** Conduit's entry in the agent CLIs' configs. The host re-validates every request. */
+  mcpSetup: {
+    status(): Promise<SetupStatus> {
+      return ipcRenderer.invoke('mcpSetup:status');
+    },
+    plan(request: SetupRequest): Promise<SetupPlan> {
+      return ipcRenderer.invoke('mcpSetup:plan', request);
+    },
+    apply(id: string): Promise<SetupResult[]> {
+      return ipcRenderer.invoke('mcpSetup:apply', id);
+    },
+  },
   mcpInstall: {
     status(projectPath: string | null): Promise<McpInstallStatus> {
       return ipcRenderer.invoke('mcpInstall:status', projectPath);
