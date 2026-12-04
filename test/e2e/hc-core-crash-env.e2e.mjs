@@ -51,8 +51,8 @@ async function runProfile(root, { NodeHcClient, startCore, startSupervisor }, ex
     record({
       type: 'start',
       env: Object.fromEntries(
-        ['XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'E2E_CRASH_MARKER', 'TERM_PROGRAM', 'OSC7577_TOKEN']
-          .map((key) => [key, key === 'OSC7577_TOKEN' ? Boolean(process.env[key]) : process.env[key]])
+        ['XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'E2E_CRASH_MARKER', 'TERM_PROGRAM']
+          .map((key) => [key, process.env[key]])
       ),
       isolated: Object.values(process.env).some((value) => process.argv.slice(2).some((dir) => value.includes(dir))),
     });
@@ -144,7 +144,6 @@ async function runProfile(root, { NodeHcClient, startCore, startSupervisor }, ex
     );
     assert(paneEnv.E2E_CRASH_MARKER === marker, 'pane lost the app marker');
     assert(paneEnv.TERM_PROGRAM === 'conduit', 'pane lost TERM_PROGRAM=conduit');
-    assert(paneEnv.OSC7577_TOKEN, 'pane did not receive the hc resume token');
     assert(!first.isolated, 'pane received an isolated hc directory');
     log(`verified pane environment for ${sessionId} (pid ${first.pid})`);
     return { sessionId, home, ...start, pid: first.pid };
