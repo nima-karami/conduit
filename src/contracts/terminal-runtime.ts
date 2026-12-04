@@ -58,7 +58,7 @@ export interface AdoptedTerminal extends RuntimeTerminal {
  * The core connection dropped with the `terminal.run` reply outstanding. A spawn resolves on hc's
  * reply or on connection loss, never on a clock: a timeout would manufacture this state for a run
  * that is merely slow. The token row stays `unconfirmed`: never retried, never revoked because hc
- * doesn't list it (pinned v0.1.16 registers a run only after holder and env preparation). A terminal
+ * doesn't yet list it (api/run.rs prepares the holder and env before registration). A terminal
  * that later registers with this launch id is adopted; otherwise a person retries or discards it, and
  * an MCP caller gets this as its result and may request a new launch (D21).
  */

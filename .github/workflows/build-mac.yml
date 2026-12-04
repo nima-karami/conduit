@@ -55,6 +55,7 @@ jobs:
           test -x "$runtime/hc/conduit-hc"
           test ! -e "$runtime/hc/hc"
           test ! -e "$runtime/hc/herdr-core"
+          test ! -e "$runtime/hc/Herdr Core.app"
           test -f "$runtime/server/supervise.js"
           "$runtime/node" --version
           "$runtime/hc/conduit-hc" --version

@@ -26,9 +26,9 @@ const BACKSLASH = 0x5c;
 const isJsonSpace = (b: number) => b === 0x20 || b === 0x0a || b === 0x0d || b === 0x09;
 
 /**
- * One event channel. Messages are split by scanning JSON structure rather than by newline: hc 0.1.16
- * frames one message per DATA frame without a newline (measured in the spike), yet credit can split a
- * message across frames, so each byte is scanned once and each message parsed once.
+ * One event channel. Scan JSON structure because older cores can send events without a newline
+ * and credit can split an event across DATA frames. Each byte is scanned once and each message
+ * parsed once.
  *
  * Sequence numbers are not checked for contiguity: the schema only promises "events after this
  * sequence follow", and under a filter they may be global. hc's own `missed` reports a lag.

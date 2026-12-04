@@ -10,6 +10,7 @@ import {
 } from '../../electron/server-lifecycle';
 import { type HcCliDeps, supervisorArgs } from '../../server/lifecycle/hc-supervisor';
 import type { HcTerminal } from '../../src/contracts/hc';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   SERVER_ERROR_RPC_CODE,
   SERVER_RESTART_EXIT_WAIT_MS,
@@ -107,7 +108,7 @@ async function harness(
   const cli: HcCliDeps = {
     hcExe: o.hcExe ?? 'hc',
     env: { HC_SESSION: 'conduit-abc' },
-    coreCwd: '/u/runtime/hc/0.1.16',
+    coreCwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
     execFile: async (_file, args) => {
       cliCalls.push(args);
       if (cliResult.code !== 0) return cliResult;
@@ -156,8 +157,8 @@ async function harness(
       nodeExe: 'node',
       superviseJs: '/repo/out/server/supervise.js',
       hcExe: o.hcExe ?? 'hc',
-      hcVersion: '0.1.16',
-      coreCwd: '/u/runtime/hc/0.1.16',
+      hcVersion: HC_PINNED_VERSION,
+      coreCwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
       trayExe: o.trayExe ?? null,
     },
     userData: '/u',

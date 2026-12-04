@@ -5,11 +5,13 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { ensurePinned } from '../../build/fetch-runtime.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
 import { FAKE_AGENT, NOTICE, until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, REPO, resolveHcBinary } from './harness.mjs';
 import { assertOwnSession, hcEnv, stopHc, teardownNames } from './harness-server-teardown.mjs';
+import { HC_VERSION } from './hc-pins.mjs';
 
 const execFile = promisify(execFileCallback);
 const require = createRequire(import.meta.url);
@@ -51,12 +53,24 @@ async function run() {
     CONDUIT_USER_XDG_STATE_HOME: process.env.XDG_STATE_HOME ?? '',
     CONDUIT_USER_XDG_CAPTURED: '1',
   };
-  const cwd = join(userData, 'runtime', 'conduit-hc', '0.1.16');
-  mkdirSync(cwd, { recursive: true });
+  const legacyPins = JSON.parse(readFileSync(new URL('./hc-legacy-pins.json', import.meta.url)));
+  const legacyPin = legacyPins[`${process.platform}-${process.arch}`];
+  const legacyDir = join(root, 'legacy-runtime');
+  const legacyHc = join(legacyDir, legacyPin.dest, Object.values(legacyPin.rename)[0]);
+  const cwdFor = (version) => join(userData, 'runtime', 'conduit-hc', version);
+  for (const hcVersion of [legacyPin.version, HC_VERSION]) {
+    mkdirSync(cwdFor(hcVersion), { recursive: true });
+  }
+  const hcOptions = (version) => ({
+    env,
+    cwd: cwdFor(version),
+    windowsHide: true,
+    timeout: 20_000,
+  });
   const supervisor = join(REPO, 'out', 'server', 'supervise.js');
   const start = (old) =>
     execFile(
-      hc,
+      old ? legacyHc : hc,
       [
         'run',
         '--bg',
@@ -72,10 +86,10 @@ async function run() {
         userData,
         '--e2e',
         '--hc',
-        hc,
+        old ? legacyHc : hc,
         ...(old ? ['--e2e-app-version', oldVersion] : []),
       ],
-      { env, cwd, windowsHide: true, timeout: 20_000 },
+      hcOptions(old ? legacyPin.version : HC_VERSION),
     );
   const records = (sid, kind) => {
     const file = join(recordsDir, `${sid}.jsonl`);
@@ -101,6 +115,8 @@ async function run() {
       format: 'cjs',
     });
     const { NodeHcClient } = require(bundle);
+    await ensurePinned(legacyPin, { vendorDir: legacyDir });
+    await execFile(legacyHc, ['server', 'start'], hcOptions(legacyPin.version));
     await start(true);
     client = new NodeHcClient({ session: names.hcSession, env, log: (m, e) => log(m, String(e)) });
     const connect = async () => {
@@ -124,11 +140,13 @@ async function run() {
         generation: 1,
         auth: c2Auth(userData),
       });
-      await c2.call('events.subscribe');
-      return hello;
+      const snapshot = await c2.call('events.subscribe');
+      return { ...hello, runtime: snapshot.runtime };
     };
     const old = await connect();
     assert(old.serverVersion === oldVersion, `old server: ${JSON.stringify(old)}`);
+    const legacyCore = await client.call('server.status', {});
+    assert(legacyCore.version === legacyPin.version, `old core: ${JSON.stringify(legacyCore)}`);
     const agents = [];
     for (let i = 0; i < 2; i++) {
       const { sessionId } = await c2.call('sessions.create', {
@@ -224,6 +242,25 @@ async function run() {
       current.serverVersion === version && current.pid !== old.pid,
       `replacement: ${JSON.stringify(current)}`,
     );
+    const liveCore = await client.call('server.status', {});
+    assert(
+      liveCore.version === legacyPin.version && liveCore.pid === legacyCore.pid,
+      `update replaced the live core: ${JSON.stringify(liveCore)}`,
+    );
+    const runtime = () =>
+      c2.events.filter((event) => event.type === 'runtime.changed').at(-1)?.data ?? current.runtime;
+    assert(
+      await until(() => {
+        const health = runtime();
+        return (
+          health.state === 'degraded' &&
+          health.reason === 'core replaced' &&
+          health.hcVersion === legacyPin.version
+        );
+      }, 20_000),
+      `legacy core health: ${JSON.stringify(runtime())}`,
+    );
+    log(`updated server kept core ${liveCore.version} (pid ${liveCore.pid})`);
     await c2.call('ui.presence', {
       windows: [
         {
@@ -266,6 +303,45 @@ async function run() {
         `agent restarted: ${agent.sessionId}`,
       );
     }
+    const afterUpdate = await call(a, 'list_sessions', {});
+    assert(
+      afterUpdate.sessions?.some((s) => s.self && s.messaging === 'connected'),
+      'MCP disconnected after update',
+    );
+
+    await c2.call('server.stopAll');
+    assert(await until(() => c2.closed, 20_000), 'stopAll left the old server connected');
+    // Wait for the original core to exit before a cold start can pick up the new executable.
+    assert(
+      await until(() => {
+        try {
+          process.kill(legacyCore.pid, 0);
+          return false;
+        } catch (error) {
+          if (error.code === 'ESRCH') return true;
+          throw error;
+        }
+      }, 30_000),
+      'old core is still running after stopAll',
+    );
+    client.close();
+    await execFile(hc, ['server', 'start'], hcOptions(HC_VERSION));
+    await start(false);
+    const restarted = await connect();
+    const coldHealth = () =>
+      c2.events.filter((event) => event.type === 'runtime.changed').at(-1)?.data ??
+      restarted.runtime;
+    assert(
+      await until(() => {
+        const health = coldHealth();
+        return health.state === 'ready' && health.hcVersion === HC_VERSION;
+      }, 20_000),
+      `cold-start runtime health: ${JSON.stringify(coldHealth())}`,
+    );
+    client = new NodeHcClient({ session: names.hcSession, env, log: (m, e) => log(m, String(e)) });
+    const cold = await client.call('server.status', {});
+    assert(cold.version === HC_VERSION, `cold-start core: ${JSON.stringify(cold)}`);
+    log(`cold start picked up ${cold.version} (pid ${cold.pid})`);
   } finally {
     for (const stream of streams) stream.close();
     c2?.close();

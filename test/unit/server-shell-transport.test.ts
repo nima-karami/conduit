@@ -7,6 +7,7 @@ import { compose, emptySnapshot } from '../../server/compose';
 import type { ShellCore } from '../../server/lifecycle/shell';
 import { STOP_FAILED_EXIT } from '../../server/lifecycle/shell';
 import { PipeTransport, type RpcHandler } from '../../server/transport/pipe';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import { APP_HELLO_TIMEOUT_MS } from '../../src/contracts/server-protocol';
 import { instanceNames } from '../../src/instance-names';
 import { onLines, writeJsonLine } from '../helpers/line-socket';
@@ -127,11 +128,15 @@ describe('server shell on the real C2 pipe', () => {
     expect(await c.call('events.subscribe')).toMatchObject({
       result: { runtime: { state: 'starting' }, seq: 0 },
     });
-    x.transport.emit('runtime.changed', { state: 'ready', hcVersion: '0.1.16' });
+    x.transport.emit('runtime.changed', { state: 'ready', hcVersion: HC_PINNED_VERSION });
     expect(await c.next()).toEqual({
       jsonrpc: '2.0',
       method: 'event',
-      params: { seq: 1, type: 'runtime.changed', data: { state: 'ready', hcVersion: '0.1.16' } },
+      params: {
+        seq: 1,
+        type: 'runtime.changed',
+        data: { state: 'ready', hcVersion: HC_PINNED_VERSION },
+      },
     });
     expect(x.transport.peers.size).toBe(1);
   });

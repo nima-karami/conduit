@@ -25,6 +25,7 @@ import {
   windowsOnlyScenario,
 } from './harness.mjs';
 import { assertOwnSession } from './harness-server-teardown.mjs';
+import { HC_VERSION } from './hc-pins.mjs';
 
 await windowsOnlyScenario('hc-binary-rename', 'hc.exe binary name and ConPTY helper');
 
@@ -35,7 +36,10 @@ const log = makeLog('hc-binary-rename');
 async function run() {
   const source = resolveHcBinary();
   const version = await execFile(source, ['--version'], { windowsHide: true });
-  assert(version.stdout.includes('0.1.16'), `expected pinned hc 0.1.16: ${version.stdout}`);
+  assert(
+    version.stdout.includes(HC_VERSION),
+    `expected pinned hc ${HC_VERSION}: ${version.stdout}`,
+  );
   const root = await mkdtemp(join(tmpdir(), 'runtime-rename-'));
   const extension = process.platform === 'win32' ? '.exe' : '';
   let client;
@@ -72,7 +76,7 @@ async function run() {
     assertOwnSession(names.hcSession, process.env.HC_SESSION);
     env = coreStartEnv(process.env, names);
     ensureHcSocketDirectory(names);
-    const legacyDir = join(userData, 'runtime', 'hc', '0.1.16');
+    const legacyDir = join(userData, 'runtime', 'hc', HC_VERSION);
     const legacy = join(legacyDir, `hc${extension}`);
     const resourcesDir = join(root, 'resources');
     const bundledHc = join(resourcesDir, 'runtime', 'hc');
@@ -93,7 +97,7 @@ async function run() {
       join(resourcesDir, 'conduit-mcp', 'conduit-mcp-shim.cjs'),
       'unused shim fixture',
     );
-    const invoke = (file, args, cwd = coreStartCwd(names.runtimeRoot, '0.1.16')) =>
+    const invoke = (file, args, cwd = coreStartCwd(names.runtimeRoot, HC_VERSION)) =>
       execFile(file, args, { env, cwd, windowsHide: true, timeout: 20_000 });
     engine = legacy;
     coreStarted = true;
@@ -117,7 +121,7 @@ async function run() {
       resourcesDir,
       userData,
       appVersion: '0.55.1',
-      hcVersion: '0.1.16',
+      hcVersion: HC_VERSION,
       shimVersion: 1,
     });
     engine = prepared.hcExe;

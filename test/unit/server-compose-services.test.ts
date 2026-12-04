@@ -7,6 +7,7 @@ import { ServerAttention } from '../../server/attention';
 import { compose } from '../../server/compose';
 import { createServices, type Services, type ServicesOptions } from '../../server/services';
 import { type Peer, PipeTransport, type RpcAnswer } from '../../server/transport/pipe';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import type { ServerEvent, ServerEvents, SessionView } from '../../src/contracts/server-protocol';
 import type { InstanceNames } from '../../src/contracts/session-identity';
 import { NodeHcClient } from '../../src/hc-client';
@@ -480,7 +481,7 @@ describe.sequential('compose: per-peer events', () => {
     const shell = compose({
       transport,
       core: {
-        start: async () => ({ state: 'ready', hcVersion: '0.1.16' }),
+        start: async () => ({ state: 'ready', hcVersion: HC_PINNED_VERSION }),
         beginStopping: async () => {},
         killSessions: async () => 0,
         persist: async () => {},

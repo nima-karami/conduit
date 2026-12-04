@@ -6,6 +6,16 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Updated the terminal runtime to fix lost output during bursts of coloured text, panes freezing
+  while terminal state saves, and blank panes after a crash shortly after a core restart.
+
+### Changed
+
+- On Linux and macOS, processes deliberately detached with tools such as `nohup` or `setsid`
+  can keep running after their terminal closes.
+
 ## [0.74.3] — 2026-11-30
 
 ### Fixed

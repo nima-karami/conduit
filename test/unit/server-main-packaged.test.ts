@@ -6,6 +6,7 @@ import { emptySnapshot } from '../../server/compose';
 import { runServer } from '../../server/main';
 import { prepareRuntime } from '../../server/runtime-dir/prepare';
 import { createServices } from '../../server/services';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 
 vi.mock('../../server/services', () => ({ createServices: vi.fn() }));
 
@@ -66,7 +67,7 @@ describe('server packaged MCP wiring', () => {
         resourcesDir,
         userData: path.join(root, 'profile'),
         appVersion: 'test',
-        hcVersion: '0.1.16',
+        hcVersion: HC_PINNED_VERSION,
         shimVersion: 1,
         platform,
         run: async () => {},

@@ -17,6 +17,7 @@ import {
   supervisorEnv,
 } from '../../server/lifecycle/hc-supervisor';
 import type { HcClient } from '../../src/contracts/hc';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   CORE_START_RUN_FLAGS,
   coreStartEnv,
@@ -67,7 +68,7 @@ function cli(
     hcExe: '/rt/hc.exe',
     // As the app builds it: the parent's HC_* (a Conduit/Herdr pane) never reaches our hc.
     env: coreStartEnv(APP_ENV, names),
-    coreCwd: '/u/runtime/hc/0.1.16',
+    coreCwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
     execFile: async (_file, args, x) => {
       execCalls.push({ args, cwd: x.cwd });
       return o.result ?? { code: 0, stdout: '', stderr: '' };
@@ -251,7 +252,7 @@ describe('hc-cli', () => {
   });
   it('standalone and uninstall calls default to the copied Conduit runtime, not PATH', () => {
     expect(hcBinaryOf(undefined, names, 'linux')).toBe(
-      join('/u/runtime', 'conduit-hc', '0.1.16', 'conduit-hc'),
+      join('/u/runtime', 'conduit-hc', HC_PINNED_VERSION, 'conduit-hc'),
     );
     expect(hcBinaryOf('/explicit/test-hc', names, 'linux')).toBe('/explicit/test-hc');
   });
@@ -275,7 +276,7 @@ describe('hc-cli', () => {
       name: 'conduit-server-abc',
       labels: { 'conduit.role': 'server', 'conduit.instance': 'abc' },
       no_parent: true,
-      cwd: '/u/runtime/hc/0.1.16',
+      cwd: `/u/runtime/hc/${HC_PINNED_VERSION}`,
       argv: [
         '/rt/node.exe',
         '/rt/server/supervise.js',
@@ -372,7 +373,7 @@ describe('hc-cli', () => {
     const { deps, execCalls } = cli();
     expect(await killSupervisor(deps, names)).toEqual({ ok: true });
     expect(execCalls.map((c) => [c.args, c.cwd])).toEqual([
-      [['kill', 'conduit-server-abc'], '/u/runtime/hc/0.1.16'],
+      [['kill', 'conduit-server-abc'], `/u/runtime/hc/${HC_PINNED_VERSION}`],
     ]);
   });
 });

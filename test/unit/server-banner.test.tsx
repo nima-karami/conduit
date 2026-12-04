@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import type { ServerUiState } from '../../src/protocol';
 import { ServerBanner } from '../../webview/components/server-banner';
 
@@ -128,7 +129,7 @@ describe('ServerBanner', () => {
   it('renders nothing when connected and the runtime is ready', async () => {
     const { host } = await render({
       state: 'connected',
-      runtime: { state: 'ready', hcVersion: '0.1.16' },
+      runtime: { state: 'ready', hcVersion: HC_PINNED_VERSION },
     });
     expect(host.firstChild).toBeNull();
   });

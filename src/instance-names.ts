@@ -9,7 +9,7 @@ import { ensurePrivateSocketDirectory, type SocketDirectoryIo } from './private-
 export { coreStartEnv } from './contracts/session-identity';
 
 const MAX_SOCKET_PATH_BYTES = 100;
-// hc 0.1.16: macos-latest run 41914386091 and hc's own "too long here" message.
+// See hc paths.rs and platform/unix.rs for the per-holder socket suffix and platform limits.
 const HC_SOCKET_LAYOUT = { darwin: 103, linux: 107, holder: '.holder.xxxxxxxx.sock' };
 const fitsSocket = (path: string, limit: number) => Buffer.byteLength(path, 'utf8') <= limit;
 const holderSocket = (socket: string) =>

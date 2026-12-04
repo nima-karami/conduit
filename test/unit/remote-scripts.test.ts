@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   copyNodeIntoShimCommand,
   downloadCommand,
@@ -166,7 +167,7 @@ describe.skipIf(!posix || !hasSh())('sh probe on this host', () => {
     const ud = join(home, '.config', 'conduit');
     mkdirSync(join(ud, 'runtime', '1.0.0'), { recursive: true });
     mkdirSync(join(ud, 'runtime', '1.0.1.tmp'), { recursive: true });
-    mkdirSync(join(ud, 'runtime', 'conduit-hc', '0.1.16'), { recursive: true });
+    mkdirSync(join(ud, 'runtime', 'conduit-hc', HC_PINNED_VERSION), { recursive: true });
     writeFileSync(join(ud, 'server-version'), '{"version":"1.0.0","linkMajor":1}');
     return ud;
   }
@@ -912,7 +913,7 @@ describe('PowerShell builders (output only; pwsh is not required)', () => {
         userData: 'C:\\u',
         survivesLogout: false,
         method: 'windows-task',
-        hcExe: 'C:\\rt\\conduit-hc\\0.1.16\\conduit-hc.exe',
+        hcExe: `C:\\rt\\conduit-hc\\${HC_PINNED_VERSION}\\conduit-hc.exe`,
       }),
     );
     expect(script).toContain('Register-ScheduledTask');
@@ -926,7 +927,7 @@ describe('PowerShell builders (output only; pwsh is not required)', () => {
       Buffer.from(m[1], 'base64').toString('utf8'),
     );
     expect(values).toContain('C:\\rt\\1.0.0\\server\\supervise.js');
-    expect(values).toContain('C:\\rt\\conduit-hc\\0.1.16\\conduit-hc.exe');
+    expect(values).toContain(`C:\\rt\\conduit-hc\\${HC_PINNED_VERSION}\\conduit-hc.exe`);
   });
 
   it('refuses a windows-task start without an hc executable, or a mainJs that is not main.js', () => {

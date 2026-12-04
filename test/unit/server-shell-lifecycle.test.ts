@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerLifecycle, type ShellCore, STOP_FAILED_EXIT } from '../../server/lifecycle/shell';
+import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   SERVER_STARTUP_DEADLINE_MS,
   STOP_KILL_PERSIST_BUDGET_MS,
@@ -50,9 +51,9 @@ describe('server lifecycle', () => {
       reason: 'startup timeout',
       logPath: '/logs/server.log',
     });
-    ready({ state: 'ready', hcVersion: '0.1.16' });
+    ready({ state: 'ready', hcVersion: HC_PINNED_VERSION });
     await Promise.resolve();
-    expect(x.lifecycle.runtime).toEqual({ state: 'ready', hcVersion: '0.1.16' });
+    expect(x.lifecycle.runtime).toEqual({ state: 'ready', hcVersion: HC_PINNED_VERSION });
     expect(x.exit).not.toHaveBeenCalled();
     x.lifecycle.dispose();
   });
@@ -174,11 +175,11 @@ describe('server lifecycle', () => {
   it('logs an idle persist failure, keeps runtime health and retries at the next idle', async () => {
     const x = setup();
     x.core.persist.mockRejectedValueOnce(new Error('disk busy'));
-    x.core.start.mockResolvedValue({ state: 'ready', hcVersion: '0.1.16' });
+    x.core.start.mockResolvedValue({ state: 'ready', hcVersion: HC_PINNED_VERSION });
     x.lifecycle.start();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(x.onError).toHaveBeenCalledWith(new Error('disk busy'));
-    expect(x.lifecycle.runtime).toEqual({ state: 'ready', hcVersion: '0.1.16' });
+    expect(x.lifecycle.runtime).toEqual({ state: 'ready', hcVersion: HC_PINNED_VERSION });
     expect(x.lifecycle.stopping).toBe(false);
     expect(x.exit).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
