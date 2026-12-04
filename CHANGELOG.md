@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.75.0] — 2026-12-04
+
 ### Added
 
 - The sidebar shows what a reporting agent is doing or has finished. Needs you shows the
