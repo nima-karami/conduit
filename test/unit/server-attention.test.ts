@@ -104,6 +104,36 @@ describe('ServerAttention', () => {
     expect(attention.statusOf('a').completions).toBe(0);
   });
 
+  it.each(['working', 'unreported'] as const)(
+    'raises and clears Needs you for a blocked child under a %s root',
+    (state) => {
+      setup();
+      const records = [
+        {
+          id: 'child',
+          state: 'blocked' as const,
+          kind: 'permission' as const,
+          title: 'Child task',
+          msg: 'Approve Bash',
+        },
+      ];
+      status(state === 'working' ? { state, msg: 'Parent work', records } : { state, records });
+      expect(attention.statusOf('a')).toMatchObject({
+        busy: state === 'working',
+        attentionReason: 'blocked',
+        completions: 0,
+        blockedStatusText: { text: 'Child task · Approve Bash' },
+      });
+      expect(attention.needsYouFacts()[0]).toMatchObject({
+        blocked: 'permission',
+        statusText: 'Child task · Approve Bash',
+      });
+      status({ state: 'working' });
+      expect(attention.statusOf('a')).toMatchObject({ attentionReason: null, completions: 0 });
+      expect(attention.needsYouFacts()[0].blocked).toBe(false);
+    },
+  );
+
   it('heuristics for a non-reporting program: a bell arms an edge on sweep', async () => {
     setup();
     at(10_000);

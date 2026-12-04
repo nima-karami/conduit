@@ -63,6 +63,24 @@ await runScenario('agent-status-text', async ({ page, log }) => {
   phase('the same Needs you card updates and keeps its last text in History');
   await selectRow(page, other);
   await showRightView(page, 'needs');
+  const childTitle = 'Review documentation';
+  const childQuote = page.locator('.needs-row__attend-text').filter({ hasText: childTitle });
+  await report(page, session, `state=working:msg=${encoded('Parent is working')}`);
+  await suffix.filter({ hasText: 'Parent is working' }).waitFor({ timeout: 20_000 });
+  await report(
+    page,
+    session,
+    `id=review:state=blocked:kind=permission:title=${encoded(childTitle)}:msg=${encoded('Approve reading the docs')}`,
+  );
+  await waitRowState(page, session, 'Needs you', 'blocked child, working parent');
+  await suffix.filter({ hasText: childTitle }).waitFor({ timeout: 20_000 });
+  await childQuote.waitFor({ timeout: 20_000 });
+  await report(page, session, 'id=review:state=idle');
+  await waitRowState(page, session, 'Working', 'child prompt cleared');
+  await childQuote.waitFor({ state: 'hidden', timeout: 20_000 });
+  await report(page, session, 'state=idle');
+  log('explicit child block raised Needs you while parent stayed working');
+
   const title = 'Reading source files';
   const before = 'Permission needs input';
   const after = 'Allow reading the next file?';
@@ -71,7 +89,7 @@ await runScenario('agent-status-text', async ({ page, log }) => {
     session,
     `state=blocked:kind=permission:title=${encoded(title)}:msg=${encoded(before)}`,
   );
-  const quote = page.locator('.needs-row__attend-text');
+  const quote = page.locator('.needs-row__attend-text').filter({ hasNotText: childTitle });
   await quote.filter({ hasText: `${title} · ${before}` }).waitFor({ timeout: 20_000 });
   const card = page.getByRole('option').filter({ has: quote });
   const cardId = await card.getAttribute('id');

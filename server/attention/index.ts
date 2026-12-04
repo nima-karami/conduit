@@ -46,6 +46,12 @@ function recordText(
   return [title, record.msg].filter(Boolean).join(' · ');
 }
 
+function blockedReport(status: ReportedStatus | undefined) {
+  if (status?.state === 'blocked') return status;
+  const children = status?.records?.filter((child) => child.state === 'blocked') ?? [];
+  return children.sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+}
+
 const childOrder = { blocked: 0, error: 1, working: 2, idle: 3, done: 4 } as const;
 
 function statusTextOf(
@@ -130,11 +136,11 @@ export class ServerAttention implements AttentionPort {
   needsYouFacts(): NeedsYouFact[] {
     const ids = new Set<string>([...this.reported.keys(), ...this.resumeIssues.keys()]);
     return [...ids].map((sessionId) => {
-      const status = this.reported.get(sessionId)?.status;
+      const blocked = blockedReport(this.reported.get(sessionId)?.status);
       const statusText = this.publishedText.get(sessionId)?.blockedStatusText?.text;
       return {
         sessionId,
-        blocked: status?.state === 'blocked' ? status.kind : false,
+        blocked: blocked ? blocked.kind : false,
         ...(statusText ? { statusText } : {}),
         visible: this.activity.isVisible(sessionId),
         resumeIssue: this.resumeIssues.get(sessionId) ?? null,
@@ -304,17 +310,27 @@ export class ServerAttention implements AttentionPort {
 
   private textOf(sessionId: string) {
     const status = this.reported.get(sessionId)?.status;
+    const blocked = blockedReport(status);
+    const child = blocked && 'id' in blocked ? blocked : undefined;
+    const childText = child && recordText(child);
+    const otherText = status?.records?.filter(
+      (child) => child !== blocked && recordText(child),
+    ).length;
     const visible =
       status &&
-      (status.state === 'blocked' ||
+      (blocked ||
         status.state === 'working' ||
         status.state === 'error' ||
         ((status.state === 'idle' || status.state === 'unreported') &&
           status.records?.some((child) => child.state === 'working')));
-    const statusText = visible ? this.reportText(sessionId, status) : undefined;
+    const statusText = childText
+      ? { text: childText, ...(otherText ? { more: otherText } : {}) }
+      : visible
+        ? this.reportText(sessionId, status)
+        : undefined;
     return {
       statusText,
-      blockedStatusText: status?.state === 'blocked' ? statusText : undefined,
+      blockedStatusText: blocked && (!child || childText) ? statusText : undefined,
       finishedMessage: this.finished.get(sessionId),
     };
   }
@@ -389,10 +405,12 @@ export class ServerAttention implements AttentionPort {
       completedRun: false,
     };
     const wasWorking = prev?.status.state === 'working';
-    const wasBlocked = prev?.status.state === 'blocked';
+    const wasBlocked = blockedReport(prev?.status) !== undefined;
+    const blocked = blockedReport(status);
+    const previouslyChildBlocked = wasBlocked && prev?.status.state !== 'blocked';
     r.status = status;
     this.reported.set(sessionId, r);
-    if (status.state !== 'blocked') this.reasons.delete(sessionId);
+    if (!blocked) this.reasons.delete(sessionId);
     else if (!wasBlocked && !this.activity.isVisible(sessionId))
       this.reasons.set(sessionId, 'blocked');
     const completed = wasWorking && (status.state === 'done' || status.state === 'idle');
@@ -402,10 +420,13 @@ export class ServerAttention implements AttentionPort {
       if (text) this.finished.set(sessionId, text);
       else this.finished.delete(sessionId);
     }
-    if (status.state === 'working') {
+    if (blocked && status.state !== 'blocked') {
+      r.needsAttention = this.reasons.get(sessionId) === 'blocked';
+    } else if (status.state === 'working') {
       r.needsAttention = false;
       r.armed = false;
     } else {
+      if (previouslyChildBlocked && !blocked) r.needsAttention = false;
       if (wasWorking) r.completedRun = true;
       // Only an entry into waiting arms: a repeated `blocked` report is the same episode.
       const waiting =

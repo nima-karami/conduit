@@ -9,7 +9,8 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - The sidebar shows what a reporting agent is doing or has finished. Needs you shows the
-  agent’s prompt under Conduit’s heading and updates it in place.
+  agent’s prompt under Conduit’s heading and updates it in place. A sub-agent that reports a
+  block can also raise Needs you.
 
 ## [0.74.3] — 2026-11-30
 
