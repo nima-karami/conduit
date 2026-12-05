@@ -66,6 +66,7 @@ interface ServerOpts {
   identity?: Identity;
   seedSsh?: boolean;
   seedOwner?: boolean;
+  futureGuestStore?: boolean;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
   sessions?: MonitorSession[];
@@ -90,6 +91,8 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
       ssh: null,
     });
   }
+  if (opts.futureGuestStore)
+    writeFileSync(join(dir, 'guest-links.json'), '{"version":999,"links":[],"tombstones":[]}');
   const secret = writeServerSecret(root);
   const states: NetworkState[] = [];
   const opened: Array<{ command: SessionCommand; folder: string }> = [];
@@ -482,6 +485,31 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(net.state().listening).toEqual([]);
   });
 
+  it.each([
+    { offered: 'own', expected: 'guest' },
+    { offered: 'guest', expected: undefined },
+  ])(
+    'refuses an invite with mismatched trust ($offered invite, $expected expectation)',
+    async ({ offered, expected }) => {
+      const { net: opener } = server('opener');
+      const { net: joiner } = server('joiner');
+      await Promise.all([opener.start(), joiner.start()]);
+      const invite = await call<{ code: string[]; addresses: string[] }>(opener, 'pairing.start', {
+        trust: offered,
+      });
+      const { pairingId } = await call<{ pairingId: string }>(joiner, 'pairing.join', {
+        code: invite.code.join(' '),
+        address: invite.addresses[0],
+        expectedTrust: expected,
+      });
+      await until(() => joiner.state().pairing?.state !== 'connecting');
+      expect(joiner.state().pairing?.state).toBe('trust-conflict');
+      await call(joiner, 'pairing.confirm', { pairingId });
+      expect(joiner.state().links).toEqual([]);
+      expect(opener.state().links).toEqual([]);
+    },
+  );
+
   it('pairs separately owned guests, keeps the joiner dial-only, and refuses privileged operations', async () => {
     const a = server('net-a', undefined, { seedOwner: true });
     const b = server('net-b', undefined, { seedOwner: true });
@@ -498,6 +526,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
         code: invite.code.join(' '),
         address: invite.inviteAddresses[0]?.pairingAddress,
         linkAddress: invite.inviteAddresses[0]?.linkAddress,
+        expectedTrust: 'guest',
       });
     const invite = await start();
     expect(a.net.state().pairing?.inviteAddresses).toEqual(invite.inviteAddresses);
@@ -550,8 +579,8 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(a.net.state().listening).toEqual([]);
   });
 
-  it('pairs two servers, links them own and up, then a revoke reaches the peer', async () => {
-    const a = server('net-a');
+  it('pairs two servers, links them own and up with a future guest file, then a revoke reaches the peer', async () => {
+    const a = server('net-a', undefined, { futureGuestStore: true });
     const b = server('net-b');
     await a.net.start();
     const tapped: AuditEvent[] = [];
@@ -565,10 +594,9 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       code: started.code.join(' '),
       address: started.addresses[0],
     });
-    await until(
-      () =>
-        a.net.state().pairing?.state === 'confirm' && b.net.state().pairing?.state === 'confirm',
-    );
+    await until(() => a.net.state().pairing?.state !== 'connecting');
+    expect(a.net.state().pairing?.state).toBe('confirm');
+    await until(() => b.net.state().pairing?.state === 'confirm');
     expect(a.net.state().pairing?.fingerprint).toBe(b.net.state().pairing?.fingerprint);
     await call(a.net, 'pairing.confirm', { pairingId: started.pairingId });
     await call(b.net, 'pairing.confirm', { pairingId: joined.pairingId });

@@ -54,6 +54,7 @@ async function run() {
       code: invite.code.join(' '),
       address: pairingAddress,
       linkAddress,
+      expectedTrust: 'guest',
     });
     await eventually('guest pairing never offered confirmation on both sides', async () =>
       (await Promise.all([networkState(a), networkState(b)])).every(
@@ -107,7 +108,7 @@ async function run() {
         key: Buffer.from(bIdentity.serverKey.privateKey, 'base64'),
         type: 'pkcs8',
         format: 'der',
-      }),
+      }).export({ type: 'pkcs8', format: 'pem' }),
       minVersion: 'TLSv1.3',
     });
     let error;

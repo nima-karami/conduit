@@ -536,8 +536,15 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     };
   };
   'pairing.join': {
-    /** The pairing endpoint and the link endpoint at the host the joiner actually dialed. */
-    params: { code: string; address: string; linkAddress?: string };
+    params: {
+      code: string;
+      /** The pairing endpoint. */
+      address: string;
+      /** The link endpoint at the host the joiner actually dialed. */
+      linkAddress?: string;
+      /** The trust the joiner consents to. Existing callers default to own. */
+      expectedTrust?: LinkTrust;
+    };
     result: { pairingId: string };
   };
   /** Both sides confirm the fingerprint. A guest confirmation includes a local name for the peer. */
