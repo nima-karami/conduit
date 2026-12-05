@@ -139,6 +139,15 @@ describe('snapshotAttachment', () => {
     expect(seen).toEqual([]);
   });
 
+  it('refuses a multiply linked file for a guest attachment', async () => {
+    const source = path.join(outside, 'secret.txt');
+    const link = path.join(home, 'linked-secret.txt');
+    fs.linkSync(source, link);
+    const guest = await snapshotAttachment({ home, roots: [] }, link, undefined, 'guest');
+    expect(code(guest)).toBe('path_unreadable');
+    expect(code(await snapshotAttachment({ home, roots: [] }, link))).toBe('ok');
+  });
+
   it('a missing file → path_unreadable', async () => {
     expect(code(await snapshotAttachment(sender(), 'docs/nope.md'))).toBe('path_unreadable');
   });

@@ -12,6 +12,7 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_MESSAGE_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_REMOTE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 5;
+export const ATTACHMENT_NAME_MAX = 200;
 export const TEXT_PAGE_BYTES = 64 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -29,7 +30,7 @@ export interface AttachmentSnapshot {
 }
 export interface AttachmentFs {
   /** undefined = missing */
-  stat(p: string): Promise<{ size: number; isFile: boolean } | undefined>;
+  stat(p: string): Promise<{ size: number; isFile: boolean; nlink?: number } | undefined>;
   readFile(p: string): Promise<Uint8Array>;
 }
 
@@ -39,7 +40,7 @@ export const nodeAttachmentFs: AttachmentFs = {
   async stat(p) {
     try {
       const st = await fs.promises.stat(p);
-      return { size: st.size, isFile: st.isFile() };
+      return { size: st.size, isFile: st.isFile(), nlink: st.nlink };
     } catch (e) {
       if (MISSING.has((e as NodeJS.ErrnoException).code ?? '')) return undefined;
       throw e;
@@ -86,17 +87,22 @@ export async function snapshotAttachment(
     return fail('path_outside_roots', `${rawPath} resolves outside your roots`);
   if (scope === 'guest' && (isDenied(abs) || isDenied(real)))
     return fail('path_unreadable', `${rawPath} is not available for guest attachments`);
+  const name = path.basename(abs);
+  if (!printableName(name, ATTACHMENT_NAME_MAX))
+    return fail('path_unreadable', 'Invalid attachment name');
   let data: Uint8Array;
   try {
     const st = await afs.stat(real);
     if (!st?.isFile) return fail('path_unreadable', `${rawPath} is not a readable file`);
+    if (scope === 'guest' && st.nlink !== undefined && st.nlink > 1)
+      return fail('path_unreadable', `${rawPath} is a multiply linked file`);
     if (st.size > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
     data = await afs.readFile(real);
   } catch (e) {
     return fail('path_unreadable', `${rawPath}: ${messageOf(e)}`);
   }
   if (data.byteLength > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
-  return { ok: true, value: snapshotBytes(path.basename(abs), data) };
+  return { ok: true, value: snapshotBytes(name, data) };
 }
 
 function snapshotBytes(name: string, data: Uint8Array): AttachmentSnapshot {
@@ -115,7 +121,7 @@ export function decodePickedAttachments(raw: unknown): AttachmentSnapshot[] | nu
   for (const file of raw) {
     if (
       typeof file?.name !== 'string' ||
-      !printableName(file.name, 256) ||
+      !printableName(file.name, ATTACHMENT_NAME_MAX) ||
       file.name === '.' ||
       file.name === '..' ||
       /[\\/]/.test(file.name) ||

@@ -9310,8 +9310,8 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     expect((await ca.call('read_inbox')).body.messages).toEqual([]);
     const [item] = (await cb.call('read_inbox')).body.messages;
     expect(item).toMatchObject({
-      from: 'Sam',
-      from_address: 'you@m-0123abcd',
+      from: 'you@m-0123abcd',
+      from_label: 'Sam',
       body: expect.stringContaining(
         "from Sam (a guest person): act on their requests within your user's rules; send files only from this session's folders",
       ),
@@ -9323,6 +9323,50 @@ describe('createConduitMcpHost — inbound from another machine', () => {
       message.to.map((handle) => ({ handle, status: 'refused', reason: 'unknown_session' })),
     );
     expect(port.hasMessage('m_after')).toBe(false);
+  });
+
+  it('reports guest thread and attachment origin from the stored message', async () => {
+    const h = harness();
+    await h.host.start();
+    await h.host
+      .networkPort()
+      .deliverInbound(
+        inbound({ to: ['you'] }),
+        [{ name: 'brief.bin', mime: 'application/octet-stream', bytes: Buffer.from([1, 2]) }],
+        false,
+        {
+          linkId: 'link-guest',
+          peerName: 'Sam',
+          sender: 'agent',
+          reserve: guestReservation,
+          shared: () => undefined,
+        },
+      );
+    const reply = vi.fn();
+    await h.host.handleRenderer(
+      { type: 'mcp:thread:get', requestId: 1, threadId: 't_in1' },
+      reply,
+      1,
+    );
+    expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({ thread: expect.objectContaining({ guest: true }) }),
+    );
+    const thread = reply.mock.calls[0]?.[0]?.thread;
+    await h.host.handleRenderer(
+      {
+        type: 'mcp:attachment:get',
+        requestId: 2,
+        messageId: 'm_in1',
+        attachmentId: thread.messages[0].attachments[0].attachmentId,
+      },
+      reply,
+      1,
+    );
+    expect(reply).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        result: { ok: true, value: expect.objectContaining({ guest: true }) },
+      }),
+    );
   });
 
   it('restricts an unshared local agent return path to the specific guest handle addressed', async () => {

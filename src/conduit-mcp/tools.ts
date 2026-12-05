@@ -339,8 +339,8 @@ function inboxOut(m: StoredMessage, caller: Caller, directory: DirectoryEntry[])
   return {
     message_id: m.messageId,
     thread_id: m.threadId,
-    from: m.guestOrigin?.sender === 'person' ? m.guestOrigin.peerName : m.from,
-    ...(m.guestOrigin?.sender === 'person' && { from_address: m.from }),
+    from: m.from,
+    ...(m.guestOrigin?.sender === 'person' && { from_label: m.guestOrigin.peerName }),
     to: [...m.to],
     subject: m.subject,
     kind: m.kind,

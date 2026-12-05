@@ -274,7 +274,7 @@ export interface InboxMessageOut {
   message_id: string;
   thread_id: string;
   from: Handle;
-  from_address?: Handle;
+  from_label?: string;
   to: Handle[];
   subject: string;
   kind: MessageKind;

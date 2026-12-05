@@ -5087,6 +5087,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 : {
                     threadId: m.threadId,
                     paused: store.agentCountSinceHuman(m.threadId) >= THREAD_AGENT_LIMIT,
+                    guest: msgs.some(
+                      (m) => m.guestOrigin || Object.keys(m.guestLinks ?? {}).length > 0,
+                    ),
                     messages,
                   },
           });
@@ -5105,6 +5108,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                     ok: true,
                     value: {
                       name: att.name,
+                      guest: msg?.guestOrigin !== undefined,
                       mime: att.mime,
                       bytes: att.bytes,
                       base64: Buffer.from(data).toString('base64'),
