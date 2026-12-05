@@ -50,7 +50,7 @@ import type {
   DisconnectMachineResult,
   MachineMode,
 } from './machines';
-import type { GuestShareView, NetworkState } from './network-state';
+import type { GuestShareView, InviteAddress, NetworkState } from './network-state';
 import type { LinkTrust } from './remote-principal';
 import type { Job, LimitEpisode, SessionAutoResume } from './scheduler';
 import type { SessionRuntime } from './session-identity';
@@ -530,11 +530,16 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     result: {
       pairingId: string;
       code: [string, string, string];
+      inviteAddresses?: InviteAddress[];
       addresses: string[];
       expiresAt: string;
     };
   };
-  'pairing.join': { params: { code: string; address: string }; result: { pairingId: string } };
+  'pairing.join': {
+    /** The pairing endpoint and the link endpoint at the host the joiner actually dialed. */
+    params: { code: string; address: string; linkAddress?: string };
+    result: { pairingId: string };
+  };
   /** Both sides confirm the fingerprint. A guest confirmation includes a local name for the peer. */
   'pairing.confirm': { params: { pairingId: string; peerName?: string }; result: Empty };
   'pairing.decline': { params: { pairingId: string }; result: Record<string, never> };
@@ -549,7 +554,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'shares.list': { params: { linkId: string }; result: { shares: GuestShareView[] } };
   /** Share a local session with a guest under the owner's chosen display label. */
   'shares.add': {
-    params: { linkId: string; sessionId: string; label: string };
+    params: { linkId: string; sessionId: string; label: string; tasks?: boolean };
     result: { share: GuestShareView };
   };
   /** Stop sharing a local session with a guest. */

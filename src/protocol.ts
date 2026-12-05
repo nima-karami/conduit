@@ -1305,6 +1305,8 @@ export type WebviewToHost =
   | {
       type: 'mcp:compose';
       requestId: number;
+      /** Paths selected by the person, snapshotted by the host before the message crosses a link. */
+      attachmentPaths?: string[];
       to: Handle[];
       subject?: string;
       body: string;

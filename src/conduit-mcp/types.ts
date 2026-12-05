@@ -1,5 +1,7 @@
 // Node-free: the renderer imports these wire types (plan ruling 8).
 
+import type { GuestMessageOrigin } from '../contracts/network-state';
+
 export type Handle = string;
 export const HUMAN_HANDLE = 'you';
 export type Priority = 'fyi' | 'normal' | 'urgent';
@@ -157,6 +159,7 @@ export interface MessageRecord {
   requestId?: string;
   /** The origin machine id when the message arrived over a link; absent means local. */
   origin?: string;
+  guestOrigin?: GuestMessageOrigin;
   /** The origin's own message id, when it arrived over a link (the local id is derived from it). */
   originMessageId?: string;
   /** The origin's own thread id, when it arrived over a link. */
