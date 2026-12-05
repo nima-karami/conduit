@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
+import { homedir } from 'node:os';
 import * as path from 'node:path';
 import { imageMime, mediaKindForPath } from '../media-kind';
 import { isDenied } from '../network/fs-deny';
@@ -66,7 +67,14 @@ export async function snapshotAttachment(
   const abs = path.resolve(sender.home, rawPath);
   if (scope === 'picked' && !path.isAbsolute(rawPath))
     return fail('invalid_args', 'Expected an absolute path from the file picker');
-  const roots = scope === 'guest' ? sender.roots : [sender.home, ...sender.roots];
+  const roots =
+    scope === 'guest'
+      ? sender.roots.filter(
+          (root) =>
+            !isInsideRoot(homedir(), root) &&
+            !isInsideRoot(realPathLeaf(homedir()), realPathLeaf(root)),
+        )
+      : [sender.home, ...sender.roots];
   const root = scope === 'picked' ? undefined : roots.find((r) => isInsideRoot(abs, r));
   if (scope !== 'picked' && root === undefined)
     return fail('path_outside_roots', `${rawPath} is outside your roots`);

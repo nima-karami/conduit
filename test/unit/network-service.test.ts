@@ -67,12 +67,36 @@ interface ServerOpts {
   seedSsh?: boolean;
   seedOwner?: boolean;
   futureGuestStore?: boolean;
+  beforeCreate?(dir: string): void;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
   sessions?: MonitorSession[];
   observe?: TerminalRuntime['observe'];
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
+
+it.each(['{corrupt', '{"version":999,"links":[],"tombstones":[]}'])(
+  'preserves separately stored guest shares when the guest links file cannot be interpreted (%s)',
+  async (raw) => {
+    const content = JSON.stringify([
+      {
+        linkId: 'guest-link',
+        sessionId: 'session-1',
+        label: 'Shared',
+        tasks: true,
+        createdAt: '2026-12-05T00:00:00.000Z',
+      },
+    ]);
+    const { net, dir } = server('Ann', undefined, {
+      beforeCreate(networkDir) {
+        writeFileSync(join(networkDir, 'guest-links.json'), raw);
+        writeFileSync(join(networkDir, 'guest-shares.json'), content);
+      },
+    });
+    await net.start();
+    expect(readFileSync(join(dir, 'guest-shares.json'), 'utf8')).toBe(content);
+  },
+);
 
 function server(name: string, endpointIn?: (root: string) => string, opts: ServerOpts = {}) {
   const root = testTempDir('conduit-net-');
@@ -93,6 +117,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
   }
   if (opts.futureGuestStore)
     writeFileSync(join(dir, 'guest-links.json'), '{"version":999,"links":[],"tombstones":[]}');
+  opts.beforeCreate?.(dir);
   const secret = writeServerSecret(root);
   const states: NetworkState[] = [];
   const opened: Array<{ command: SessionCommand; folder: string }> = [];

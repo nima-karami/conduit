@@ -82,6 +82,21 @@ describe('snapshotAttachment', () => {
     expect(seen).toEqual([]);
   });
 
+  it.each([
+    ['the user home itself', os.homedir()],
+    ['an ancestor of the user home', path.dirname(os.homedir())],
+  ])('refuses %s as a guest attachment root without reading the file', async (_name, root) => {
+    const { f, seen } = spyFs({
+      stat: async () => ({ size: 1, isFile: true }),
+      readFile: async () => new Uint8Array([1]),
+    });
+    const file = path.join(os.homedir(), 'conduit-example.txt');
+    expect(code(await snapshotAttachment({ home, roots: [root] }, file, f, 'guest'))).toBe(
+      'path_outside_roots',
+    );
+    expect(seen).toEqual([]);
+  });
+
   it('a missing file → path_unreadable', async () => {
     expect(code(await snapshotAttachment(sender(), 'docs/nope.md'))).toBe('path_unreadable');
   });

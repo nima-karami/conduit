@@ -173,6 +173,7 @@ export interface GuestDelivery {
   peerName: string;
   shared(sessionId: string): { tasks: boolean } | undefined;
   sender: GuestMessageOrigin['sender'];
+  reserve?(): string | { commit(): void; release(): void };
 }
 
 /** Implemented by the mcp host; read by server/network. Slice 6 adds its members here. */

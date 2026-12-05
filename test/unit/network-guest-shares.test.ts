@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -71,6 +71,12 @@ describe('guest sharing', () => {
   });
 });
 
+function charge(result: ReturnType<ReturnType<typeof guestQuota>>) {
+  if (typeof result === 'string') return result;
+  result.commit();
+  return null;
+}
+
 it('persists daily usage, isolates guests and checks free space for attachments', () => {
   const file = join(dir, 'guest-usage.json');
   const gb = 1024 ** 3;
@@ -82,12 +88,42 @@ it('persists daily usage, isolates guests and checks free space for attachments'
       () => free,
       () => now,
     );
-  expect(reopen()('guest-a', gb, true)).toBeNull();
+  expect(charge(reopen()('guest-a', gb, true))).toBeNull();
   expect(reopen()('guest-a', 1, false)).toBe('daily_bytes');
-  expect(reopen()('guest-b', 1, true)).toBeNull();
+  expect(charge(reopen()('guest-b', 1, true))).toBeNull();
   free -= 1;
   expect(reopen()('guest-b', 1, true)).toBe('disk_floor');
-  expect(reopen()('guest-b', 1, false)).toBeNull();
+  expect(charge(reopen()('guest-b', 1, false))).toBeNull();
   now += 24 * 60 * 60 * 1000;
-  expect(reopen()('guest-a', 1, false)).toBeNull();
+  expect(charge(reopen()('guest-a', 1, false))).toBeNull();
+});
+
+it('backs up corrupt usage and resumes admission with a clean ledger', () => {
+  const file = join(dir, 'guest-usage.json');
+  const corrupt = '{invalid';
+  writeFileSync(file, corrupt);
+  const approve = guestQuota(
+    file,
+    () => 4 * 1024 ** 3,
+    () => 0,
+  );
+  expect(charge(approve('guest-a', 10, false))).toBeNull();
+  expect(readFileSync(join(dir, 'guest-usage.corrupt.json'), 'utf8')).toBe(corrupt);
+});
+
+it('reserves space against overlapping inbound writes and releases it when storage fails', () => {
+  const file = join(dir, 'guest-usage.json');
+  const gb = 1024 ** 3;
+  const admit = guestQuota(
+    file,
+    () => 2 * gb,
+    () => 0,
+  );
+  const held = admit('guest-a', gb - 1, false);
+  expect(typeof held).toBe('object');
+  if (typeof held === 'string') throw new Error(held);
+  expect(admit('guest-a', 2, false)).toBe('daily_bytes');
+  held.release();
+  expect(charge(admit('guest-a', gb, false))).toBeNull();
+  expect(admit('guest-a', 1, false)).toBe('daily_bytes');
 });
