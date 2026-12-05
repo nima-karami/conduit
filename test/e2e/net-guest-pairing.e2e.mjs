@@ -107,7 +107,7 @@ async function run() {
         key: Buffer.from(bIdentity.serverKey.privateKey, 'base64'),
         type: 'pkcs8',
         format: 'der',
-      }),
+      }).export({ type: 'pkcs8', format: 'pem' }),
       minVersion: 'TLSv1.3',
     });
     let error;
