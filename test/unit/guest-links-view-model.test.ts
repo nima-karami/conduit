@@ -3,10 +3,18 @@ import type { NetworkLinkView } from '../../src/contracts/network-state';
 import {
   guestLinkStatus,
   inviteEndpoints,
+  pairingName,
   visibleLink,
 } from '../../webview/guest-links-view-model';
 
 describe('guest links view model', () => {
+  it('prefills the announced name and preserves a local edit, including an empty field', () => {
+    expect(pairingName(' Ann ', null)).toEqual({ labelName: 'Ann', value: 'Ann' });
+    expect(pairingName('Ann', 'Annie')).toEqual({ labelName: 'Ann', value: 'Annie' });
+    expect(pairingName('Ann', '')).toEqual({ labelName: 'Ann', value: '' });
+    expect(pairingName(null, null)).toEqual({ labelName: 'them', value: '' });
+  });
+
   it('derives the pairing endpoint and preserves the dialed link endpoint', () => {
     expect(inviteEndpoints('  relay.example:47391  ')).toEqual({
       address: 'relay.example:47392',
