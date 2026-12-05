@@ -17,7 +17,7 @@ import type {
   MachineView,
 } from '../contracts/machines';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from '../contracts/remote-policy';
-import type { RemoteCaller } from '../contracts/remote-principal';
+import type { LinkTrust, RemoteCaller } from '../contracts/remote-principal';
 import { parseAddress } from '../network/addresses';
 import type { GrantChoice } from './grant-store';
 import type { RemoteAnswerResult } from './request-service';
@@ -41,7 +41,7 @@ export interface RemoteEntry extends DirectoryEntry {
   display: string;
   machineId: string;
   machine: string;
-  trust: 'own';
+  trust: LinkTrust;
   link: 'up' | 'degraded' | 'down';
   /**
    * Who opened it, as I name them: a handle with machineId null is my own lead; otherwise a lead on

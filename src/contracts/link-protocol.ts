@@ -155,6 +155,12 @@ export const OWN_DEFAULT_CAPABILITIES: Capabilities = {
   monitor: true,
   drive: false,
 };
+/** Guest links expose only the messaging capability even if the peer advertises more. */
+export const GUEST_CAPABILITIES: Readonly<Capabilities> = {
+  messaging: true,
+  monitor: false,
+  drive: false,
+};
 export type LinkState =
   | 'connecting'
   | 'up'

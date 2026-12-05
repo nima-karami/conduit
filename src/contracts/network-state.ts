@@ -1,6 +1,6 @@
 import type { Capabilities, LinkFeature, LinkState, MonitorSnapshot } from './link-protocol';
 import type { MachineView } from './machines';
-// The renderer's view of network pairing. Link views are added to this file by later tasks.
+import type { LinkTrust } from './remote-principal';
 
 export type PairingViewState =
   | 'showing-code'
@@ -21,13 +21,23 @@ export type PairingViewState =
 
 export interface NetworkPairingView {
   pairingId: string;
+  /** Unknown to the joiner until it receives the inviter's authenticated transcript. */
+  trust?: LinkTrust | null;
   role: 'opener' | 'joiner';
   state: PairingViewState;
   code: [string, string, string] | null;
   expiresAt: string | null;
   fingerprint: string | null;
+  fingerprintWords?: [string, string, string] | null;
   peerName: string | null;
   peerMachineId: string | null;
+}
+
+/** The local owner's durable grant of messaging access to a specific guest. */
+export interface GuestShareView {
+  linkId: string;
+  sessionId: string;
+  label: string;
 }
 
 /** One linked machine as C2 reports it (link.list, network.changed). */
@@ -35,7 +45,12 @@ export interface NetworkLinkView {
   machineId: string;
   editToken: string;
   name: string;
-  trust: 'own';
+  trust: LinkTrust;
+  /** The stable identifier used by guest share and removal requests. */
+  linkId?: string;
+  /** Local sessions shared with this guest. */
+  shares?: GuestShareView[];
+  fingerprintWords?: [string, string, string];
   /** How the link reaches the peer: TLS over the link port, or an ssh child's stdio. */
   transport: 'tls' | 'ssh';
   state: LinkState;

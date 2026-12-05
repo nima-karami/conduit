@@ -50,7 +50,8 @@ import type {
   DisconnectMachineResult,
   MachineMode,
 } from './machines';
-import type { NetworkState } from './network-state';
+import type { GuestShareView, NetworkState } from './network-state';
+import type { LinkTrust } from './remote-principal';
 import type { Job, LimitEpisode, SessionAutoResume } from './scheduler';
 import type { SessionRuntime } from './session-identity';
 import type { AddSshPeerResult, BootstrapResult, SshEndpoint } from './ssh-link';
@@ -523,8 +524,9 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     result: { settings: ServerSettings };
   };
   // Linked machines (docs/plans/2026-11-14-conduit-network-machinery.plan.md "C2 additions").
+  /** The inviter sets trust. Omitted for existing own-pairing callers. */
   'pairing.start': {
-    params: Record<string, never>;
+    params: { trust?: LinkTrust };
     result: {
       pairingId: string;
       code: [string, string, string];
@@ -533,13 +535,25 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     };
   };
   'pairing.join': { params: { code: string; address: string }; result: { pairingId: string } };
-  'pairing.confirm': { params: { pairingId: string }; result: Record<string, never> };
+  /** Both sides confirm the fingerprint. A guest confirmation includes a local name for the peer. */
+  'pairing.confirm': { params: { pairingId: string; peerName?: string }; result: Empty };
   'pairing.decline': { params: { pairingId: string }; result: Record<string, never> };
   'pairing.cancel': { params: { pairingId: string }; result: Record<string, never> };
   'link.list': { params: Record<string, never>; result: NetworkState };
   /** Dials an ssh target and links it; the interim producer until the machine registry (slice 4). */
   'link.sshAdd': { params: { ssh: SshEndpoint }; result: AddSshPeerResult };
   'link.sshBootstrap': { params: { target: string }; result: BootstrapResult };
+  /** Revoke a guest link and remove its local shares. */
+  'link.remove': { params: { linkId: string }; result: Empty };
+  /** List the sessions the local owner has shared with one guest. */
+  'shares.list': { params: { linkId: string }; result: { shares: GuestShareView[] } };
+  /** Share a local session with a guest under the owner's chosen display label. */
+  'shares.add': {
+    params: { linkId: string; sessionId: string; label: string };
+    result: { share: GuestShareView };
+  };
+  /** Stop sharing a local session with a guest. */
+  'shares.remove': { params: { linkId: string; sessionId: string }; result: Empty };
   'link.revoke': { params: { machineId: string }; result: Record<string, never> };
   /** The owner's needs-person pane: a visible ssh terminal on the dialer's control dir (spec 4.2). */
   'machines.openNeedsPerson': { params: { target: string }; result: { sessionId: string } };

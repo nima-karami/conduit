@@ -1,6 +1,6 @@
 import { TOMBSTONE_TTL_MS } from '../contracts/link-protocol';
 import type { MachineMeta } from '../contracts/machines';
-import type { Capabilities } from '../contracts/remote-principal';
+import type { Capabilities, LinkTrust } from '../contracts/remote-principal';
 import { judgePersistedVersion } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
 
@@ -11,7 +11,7 @@ export interface LinkRecord {
   /** Null only for an ssh peer whose server has no owner key; a tls link always has one. */
   ownerKey: string | null;
   name: string;
-  trust: 'own';
+  trust: LinkTrust;
   addresses: string[];
   capabilities: Capabilities;
   fingerprint: string;

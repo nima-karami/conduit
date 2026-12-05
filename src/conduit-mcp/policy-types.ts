@@ -1,7 +1,7 @@
 // Node-free: the renderer imports these. See spec 2026-11-14-policy-and-permissions §4.
 
 import type { NativeModes } from '../contracts/native-launch';
-import type { Capabilities, RemotePrincipal } from '../contracts/remote-principal';
+import type { Capabilities, LinkTrust, RemotePrincipal } from '../contracts/remote-principal';
 import type { GrantChoice } from './grant-store';
 import type {
   CliKind,
@@ -294,7 +294,7 @@ export interface ActivityDecisionTraceV1 {
           kind: 'remote';
           machineId: string;
           handle: string;
-          trust: 'own';
+          trust: LinkTrust;
           controller: boolean;
           capabilities: Capabilities;
         };
