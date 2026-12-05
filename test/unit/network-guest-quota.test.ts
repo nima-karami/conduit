@@ -1,0 +1,66 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { guestQuota } from '../../server/network/guest-quota';
+
+const GB = 1024 ** 3;
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'guest-quota-review-'));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+});
+
+function charge(result: ReturnType<ReturnType<typeof guestQuota>>) {
+  if (!result.ok) return result.reason;
+  result.commit();
+  return null;
+}
+
+it('opens a new allowance on local midnight rather than UTC midnight', () => {
+  vi.stubEnv('TZ', 'America/Toronto');
+  let at = new Date(2026, 11, 5, 18).getTime();
+  const admit = guestQuota(
+    join(dir, 'usage.json'),
+    () => 2 * GB,
+    () => at,
+  );
+  expect(charge(admit('link-1', GB, false))).toBeNull();
+  at = new Date(2026, 11, 5, 20).getTime();
+  expect(charge(admit('link-1', 1, false))).toBe('daily_bytes');
+  at = new Date(2026, 11, 6, 0).getTime();
+  expect(charge(admit('link-1', GB, false))).toBeNull();
+});
+
+it('does not reopen the allowance when the system clock moves back a day', () => {
+  let at = new Date(2026, 11, 6, 12).getTime();
+  const admit = guestQuota(
+    join(dir, 'usage.json'),
+    () => 2 * GB,
+    () => at,
+  );
+  expect(charge(admit('link-1', GB, false))).toBeNull();
+  at = new Date(2026, 11, 5, 12).getTime();
+  expect(charge(admit('link-1', 1, false))).toBe('daily_bytes');
+});
+
+it('retries persisting the accumulated allowance on the next commit after a write failure', () => {
+  const file = join(dir, 'usage.json');
+  const error = vi.fn();
+  const admit = guestQuota(
+    file,
+    () => 2 * GB,
+    () => 0,
+    error,
+  );
+  const first = admit('link-1', 10, false);
+  mkdirSync(file);
+  expect(charge(first)).toBeNull();
+  expect(error).toHaveBeenCalledOnce();
+  rmSync(file, { recursive: true });
+  expect(charge(admit('link-1', 5, false))).toBeNull();
+  expect(JSON.parse(readFileSync(file, 'utf8')).usage).toEqual({ 'link-1': 15 });
+});

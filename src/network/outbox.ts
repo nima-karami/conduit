@@ -4,6 +4,9 @@ import { judgePersistedVersion, SERVER_FILE_VERSION } from '../contracts/session
 
 export interface OutboxEntry {
   machineId: string;
+  /** Absent on own links and on queues written before guest epochs were recorded. */
+  linkId?: string;
+  guestAudited?: boolean;
   message: WireMessage;
   /** canonical 'handle@m-…' recipients on that machine */
   addresses: string[];
@@ -31,6 +34,8 @@ export interface Outbox {
   batchFor(machineId: string): OutboxEntry[];
   /** Sent entries go back to queued in their original order: the link dropped before the ack. */
   onDown(machineId: string): void;
+  dropStale(machineId: string, guestLinkId: string | undefined): OutboxEntry[];
+  markGuestAudited(machineId: string, messageId: string): boolean;
   /** Removes and returns the entry; an unknown id is null. */
   ack(machineId: string, messageId: string): OutboxEntry | null;
   /** Removes and returns entries that have lived for the whole TTL. */
@@ -117,6 +122,17 @@ export function createOutbox(initial: OutboxEntry[]): Outbox {
         if (e.machineId === machineId && e.state === 'sent') e.state = 'queued';
       }
     },
+    dropStale(machineId, guestLinkId) {
+      return removeWhere((entry) => entry.machineId === machineId && entry.linkId !== guestLinkId);
+    },
+    markGuestAudited(machineId, messageId) {
+      const slot = slots.find((s) => sameMessage(s.entry, machineId, messageId));
+      if (!slot || slot.entry.guestAudited) return false;
+      const next = slotOf({ ...slot.entry, guestAudited: true });
+      addBytes(machineId, next.bytes - slot.bytes);
+      Object.assign(slot, next);
+      return true;
+    },
     ack(machineId, messageId) {
       const i = slots.findIndex((s) => sameMessage(s.entry, machineId, messageId));
       if (i === -1) return null;
@@ -193,6 +209,8 @@ const isBlobRef = (v: unknown): boolean =>
 const isEntry = (v: unknown): v is OutboxEntry =>
   isObj(v) &&
   isMachineId(v.machineId) &&
+  (v.linkId === undefined || isStr(v.linkId)) &&
+  (v.guestAudited === undefined || typeof v.guestAudited === 'boolean') &&
   isWireMessage(v.message) &&
   Array.isArray(v.addresses) &&
   v.addresses.every(isStr) &&

@@ -25,6 +25,7 @@ import type {
 } from '../../src/contracts/ssh-link';
 import { printableName } from '../../src/network/addresses';
 import { deriveMachineId } from '../../src/network/identity-file';
+import type { MessageEnvelope } from '../../src/network/inbound-ids';
 import type { LinkRecord } from '../../src/network/link-file';
 import { linkPolicy } from '../../src/network/link-policy';
 import {
@@ -70,6 +71,7 @@ export interface LinkManagerDeps {
   after(fn: () => void, ms: number): () => void;
   /** Every frame that isn't link control: messages, snapshots, views, drive. */
   onFrame(machineId: string, frame: LinkFrame): void;
+  onMalformedMessage?(machineId: string, envelope: MessageEnvelope): void;
   /** Fired on any change a view would show. */
   changed(): void;
   /** The owner private key arrived over this link: verify and store it; false refuses it. */
@@ -613,7 +615,14 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     }
     if (replaced) deps.connectionReplaced(p.record.machineId);
     event(p, { kind: 'up', at: deps.now() });
-    opened.start({ onFrame: (f) => onFrame(p, opened, f), onClose: () => onClose(p, opened) });
+    opened.start({
+      onFrame: (f) => onFrame(p, opened, f),
+      onClose: () => onClose(p, opened),
+      onMalformedMessage: (envelope) => {
+        if (p.conn === opened && !terminal(p) && linkPolicy(p.record).guest)
+          deps.onMalformedMessage?.(p.record.machineId, envelope);
+      },
+    });
     // A change made during the handshake missed this hello, and any connection it went out on.
     if (!sameCapabilities(sentCapabilities, p.record.capabilities))
       opened.send({ t: 'caps', capabilities: { ...p.record.capabilities } });

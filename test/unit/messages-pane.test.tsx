@@ -474,6 +474,7 @@ describe('MessagesPane states (spec §8)', () => {
     const api = fakeApi(uiState({ threads: [summary()] }), {
       getThread: vi.fn(async () => ({
         threadId: 't1',
+        guest: false,
         paused: false,
         messages: [
           {

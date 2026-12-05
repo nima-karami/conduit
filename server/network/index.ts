@@ -17,7 +17,11 @@ import {
   OWN_DEFAULT_CAPABILITIES,
   type RequestAnswerBody,
 } from '../../src/contracts/link-protocol';
-import type { GuestShareView, NetworkState } from '../../src/contracts/network-state';
+import type {
+  GuestSessionDirectoryRow,
+  GuestShareView,
+  NetworkState,
+} from '../../src/contracts/network-state';
 import type { RemotePolicyDoc } from '../../src/contracts/remote-policy';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
@@ -28,7 +32,7 @@ import { readDir, readFile } from '../../src/file-service';
 import { bindableAddresses } from '../../src/network/bind-addresses';
 import { linkPolicy } from '../../src/network/link-policy';
 import type { PairingOutcome } from '../../src/network/pairing-protocol';
-import { createRemoteDirectory } from '../../src/network/remote-directory';
+import { createRemoteDirectory, normalizeGuestDirectory } from '../../src/network/remote-directory';
 import { selfSignedCert } from '../../src/network/self-signed-cert';
 import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
@@ -274,6 +278,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       })),
       selfName(),
     );
+    for (const view of views) {
+      if (view.trust !== 'guest') continue;
+      const link = store.get(view.machineId);
+      if (link?.guestDirectory) directory.applyGuest(view.machineId, link.guestDirectory);
+    }
     for (const v of views) {
       const before = seen.get(v.machineId);
       seen.set(v.machineId, v.state);
@@ -331,6 +340,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
   });
 
+  const guestDirectories = createSnapshotCoalescer<{
+    linkId: string;
+    rows: GuestSessionDirectoryRow[];
+  }>({
+    now,
+    after,
+    apply(machineId, { linkId, rows }) {
+      const link = store.get(machineId);
+      if (link?.trust !== 'guest' || link.linkId !== linkId) return;
+      if (!live(manager.view(machineId)?.state)) return;
+      if (JSON.stringify(link.guestDirectory ?? []) === JSON.stringify(rows)) return;
+      store.update(machineId, { guestDirectory: rows });
+      changed();
+    },
+  });
+
   let listener: LinkListener | null = null;
   let stdioLink: StdioLinkEndpoint | null = null;
   let bound: { host: string; port: number } | null = null;
@@ -373,10 +398,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     now,
     rand: Math.random,
     after,
+    onMalformedMessage: (machineId, envelope) => messaging.onMalformedMessage(machineId, envelope),
     onFrame: (machineId, f) => {
       if (f.t === 'guest.directory') {
-        directory.applyGuest(machineId, f.sessions);
-        changed();
+        const link = store.get(machineId);
+        if (link?.trust === 'guest')
+          guestDirectories.offer(machineId, {
+            linkId: link.linkId,
+            rows: normalizeGuestDirectory(f.sessions),
+          });
       } else if (f.t === 'snapshot' && store.get(machineId)?.trust !== 'guest')
         snapshots.offer(machineId, f.snapshot);
       else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') messaging.onFrame(machineId, f);
@@ -643,6 +673,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       if (link?.trust !== 'guest' || !view || !live(view.state)) return undefined;
       return link.shares?.find((s) => s.sessionId === sessionId);
     },
+    guestCutoff: (machineId, handle) => {
+      const at = store.get(machineId)?.guestUnsharedAt?.[handle];
+      return at === undefined ? undefined : Date.parse(at);
+    },
     attachmentFreeBytes: () => {
       const disk = fs.statfsSync(path.join(deps.userData, 'conduit-mcp'));
       return disk.bavail * disk.bsize;
@@ -663,12 +697,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       if (link?.trust !== 'guest') return [];
       const shared = new Map((link.shares ?? []).map((s) => [s.sessionId, s]));
       if (shared.size === 0) return [];
-      return deps.monitor.sessions().flatMap(({ sessionId, handle }) => {
-        const share = shared.get(sessionId);
-        return share && handle !== null && handle !== 'you'
-          ? [{ handle, label: share.label, tasks: share.tasks }]
-          : [];
-      });
+      return normalizeGuestDirectory(
+        deps.monitor.sessions().flatMap(({ sessionId, handle }) => {
+          const share = shared.get(sessionId);
+          return share && handle !== null && handle !== 'you'
+            ? [{ handle, label: share.label, tasks: share.tasks }]
+            : [];
+        }),
+      );
     },
     links: () =>
       linkInfo().map((l) => ({ ...l, peerMinor: manager.peerMinor(l.machineId) ?? undefined })),
@@ -684,8 +720,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const pruneShares = (
     link: { machineId: string; name: string },
     keep: (share: GuestShareView) => boolean,
+    cutoff?: { handle: string; at: string },
   ): boolean => {
-    const removed = store.pruneShares(link.machineId, keep);
+    const removed = store.pruneShares(link.machineId, keep, cutoff);
     for (const share of removed) auditShare('share.remove', link, share.sessionId);
     return removed.length > 0;
   };
@@ -729,7 +766,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     remove(linkId: string, sessionId: string) {
       const link = guestLink(linkId);
-      if (!pruneShares(link, (s) => s.sessionId !== sessionId)) return;
+      const handle = deps.monitor.sessions().find((row) => row.sessionId === sessionId)?.handle;
+      const cutoff = handle ? { handle, at: new Date(now()).toISOString() } : undefined;
+      if (!pruneShares(link, (s) => s.sessionId !== sessionId, cutoff)) return;
       publisher.pushTo(link.machineId);
       changed();
     },
@@ -1000,6 +1039,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       }
       messaging.start();
       manager.start();
+      changed();
       // A record a crashed run left names an endpoint this run may not own. Drop it before the
       // listen, so a failed listen can never leave a record that sends the bridge to someone else.
       try {
@@ -1074,6 +1114,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       pairing.stop();
       emitTimer?.();
       snapshots.stop();
+      guestDirectories.stop();
       relay.stop();
       drive.stop();
       calls.stop();

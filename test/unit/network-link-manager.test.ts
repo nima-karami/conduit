@@ -721,6 +721,7 @@ function fakeMcp(inbox: string[]): McpNetworkPort {
     localDirectory: () => [],
     // The receiver drops a message it already holds, so a redelivery after a lost ack is harmless.
     hasMessage: (messageId: string) => inbox.includes(messageId),
+    storedRecipients: vi.fn(() => undefined),
     readBlob: async () => undefined,
     threadExportedTo: () => false,
     wireThreadFor: (threadId: string) => threadId,
@@ -761,6 +762,7 @@ function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
     guestShare: () => undefined,
+    guestCutoff: () => undefined,
     attachmentFreeBytes: () => Infinity,
     machineId: () => n.id.machineId,
     links: () =>

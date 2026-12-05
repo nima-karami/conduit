@@ -1,22 +1,22 @@
 import type { MonitorSnapshot } from '../../src/contracts/link-protocol';
 
-export interface SnapshotCoalescer {
+export interface SnapshotCoalescer<T = MonitorSnapshot> {
   /** A snapshot arrived from a peer: applied now, or once the peer's window has passed. */
-  offer(machineId: string, snapshot: MonitorSnapshot): void;
+  offer(machineId: string, snapshot: T): void;
   stop(): void;
 }
 
-export interface SnapshotCoalescerDeps {
+export interface SnapshotCoalescerDeps<T = MonitorSnapshot> {
   now(): number;
   /** Runs fn after ms; returns its cancel. */
   after(fn: () => void, ms: number): () => void;
-  apply(machineId: string, snapshot: MonitorSnapshot): void;
+  apply(machineId: string, snapshot: T): void;
 }
 
 export const SNAPSHOT_COALESCE_MS = 250;
 
-interface Slot {
-  latest: MonitorSnapshot;
+interface Slot<T> {
+  latest: T;
   last: number;
   cancel: (() => void) | null;
 }
@@ -26,10 +26,12 @@ interface Slot {
  * directory for every frame. Each peer applies at most once per window, and the newest snapshot
  * always lands at the window's end.
  */
-export function createSnapshotCoalescer(deps: SnapshotCoalescerDeps): SnapshotCoalescer {
-  const slots = new Map<string, Slot>();
+export function createSnapshotCoalescer<T = MonitorSnapshot>(
+  deps: SnapshotCoalescerDeps<T>,
+): SnapshotCoalescer<T> {
+  const slots = new Map<string, Slot<T>>();
 
-  const applyNow = (machineId: string, slot: Slot): void => {
+  const applyNow = (machineId: string, slot: Slot<T>): void => {
     slot.last = deps.now();
     deps.apply(machineId, slot.latest);
   };

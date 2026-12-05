@@ -1028,3 +1028,12 @@ describe('policy frames (protocol 1.5)', () => {
     expect(parseLinkFrame({ ...SAMPLES['policy.revoke'], extra: true })).toBeNull();
   });
 });
+
+it('rejects a guest directory above the row budget', () => {
+  const sessions = Array.from({ length: 65 }, (_, i) => ({
+    handle: `agent-${i}`,
+    label: 'Shared',
+    tasks: false,
+  }));
+  expect(parseLinkFrame({ t: 'guest.directory', sessions })).toBeNull();
+});

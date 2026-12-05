@@ -26,7 +26,11 @@ export interface LinkStore {
   /** Null when this trust partition has no authoritative inventory. */
   peerKnown(machineId: string, trust?: LinkTrust): boolean | null;
   addShare(share: GuestShareView): GuestShareView;
-  pruneShares(machineId: string, keep: (share: GuestShareView) => boolean): GuestShareView[];
+  pruneShares(
+    machineId: string,
+    keep: (share: GuestShareView) => boolean,
+    cutoff?: { handle: string; at: string },
+  ): GuestShareView[];
   status(trust: LinkTrust): { known: boolean; writable: boolean };
   get(machineId: string): LinkRecord | null;
   revision(machineId: string): number | null;
@@ -211,12 +215,18 @@ export function openLinkStore(
     });
   };
 
-  const writeShares = (link: LinkRecord, shares: GuestShareView[]): void => {
+  const writeShares = (
+    link: LinkRecord,
+    shares: GuestShareView[],
+    guestUnsharedAt = link.guestUnsharedAt,
+  ): void => {
     if (!statuses.guest.known || !statuses.guest.writable)
       throw new Error('Guest links are unavailable');
     commit(link.machineId, 'guest', {
       ...state,
-      links: state.links.map((row) => (row === link ? copyLink({ ...link, shares }) : row)),
+      links: state.links.map((row) =>
+        row === link ? copyLink({ ...link, shares, guestUnsharedAt }) : row,
+      ),
     });
   };
 
@@ -230,7 +240,7 @@ export function openLinkStore(
       writeShares(link, [...shares.filter((row) => row !== previous), saved]);
       return saved;
     },
-    pruneShares(machineId, keep) {
+    pruneShares(machineId, keep, cutoff) {
       const link = state.links.find((row) => row.trust === 'guest' && row.machineId === machineId);
       if (!link?.shares) return [];
       const removed = link.shares.filter((row) => !keep({ ...row }));
@@ -238,6 +248,7 @@ export function openLinkStore(
         writeShares(
           link,
           link.shares.filter((row) => !removed.includes(row)),
+          cutoff && { ...link.guestUnsharedAt, [cutoff.handle]: cutoff.at },
         );
       return removed.map((share) => ({ ...share }));
     },

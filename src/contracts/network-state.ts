@@ -73,7 +73,6 @@ export interface GuestMessageOrigin {
   trust: 'guest';
   peerName: string;
   sender: 'agent' | 'person';
-  tasks: boolean;
 }
 
 /** One linked machine as C2 reports it (link.list, network.changed). */

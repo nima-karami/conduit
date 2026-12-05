@@ -979,7 +979,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       else inboundSends.set(handle, live);
     }
     const sends = inboundSends.get(msg.from) ?? [];
-    const originHuman = framedAsHuman || guest?.sender === 'person';
+    const originHuman =
+      framedAsHuman || (guest?.sender === 'person' && msg.to.includes(HUMAN_HANDLE));
     const previous = guest ? store.thread(msg.threadId) : [];
     const paused = !originHuman && store.agentCountSinceHuman(msg.threadId) >= THREAD_AGENT_LIMIT;
     if (!guest && paused) {
@@ -995,11 +996,15 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       const parsed = parseAddress(to);
       const entry = parsed === null ? undefined : byHandle.get(parsed.handle);
       const share = entry && guest?.shared(entry.sessionId);
+      const cutoff = guest?.unsharedAt(to) ?? Number.NEGATIVE_INFINITY;
       const returnPath =
         guest &&
         previous.some(
           (m) =>
-            m.guestLinks?.[msg.origin] === guest.linkId && m.from === to && m.to.includes(msg.from),
+            m.guestLinks?.[msg.origin] === guest.linkId &&
+            m.from === to &&
+            m.to.includes(msg.from) &&
+            Date.parse(m.sentAt) > cutoff,
         );
       const guestToPerson = guest !== undefined && to === HUMAN_HANDLE;
       if (guest && !guestToPerson && !share && !returnPath) {
@@ -1055,15 +1060,20 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         trust: 'guest',
         peerName: guest.peerName,
         sender: guest.sender,
-        tasks: false,
       };
       record.guestTasksByRecipient = Object.fromEntries(taskGrants);
       record.guestLinks = { [msg.origin]: guest.linkId };
     }
     const reservation = guest?.reserve();
-    if (typeof reservation === 'string')
+    if (reservation?.ok === false)
       return outcomes.map((o) =>
-        o.status === 'delivered' ? { ...o, status: 'refused', reason: 'rate_limited' } : o,
+        o.status === 'delivered'
+          ? {
+              ...o,
+              status: 'refused',
+              reason: reservation.reason === 'unavailable' ? 'messaging_off' : 'rate_limited',
+            }
+          : o,
       );
     const appended = await store
       .append(record, written.blobs)
@@ -1109,9 +1119,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       return guest
         ? inFlight.then(() => deliverInbound(msg, blobs, framedAsHuman, guest))
         : inFlight;
-    const run = storeInbound(msg, blobs, framedAsHuman, guest).finally(() => {
-      inboundInFlight.delete(msg.messageId);
-    });
+    const run = store
+      .inThread(msg.threadId, () => storeInbound(msg, blobs, framedAsHuman, guest))
+      .finally(() => {
+        inboundInFlight.delete(msg.messageId);
+      });
     inboundInFlight.set(msg.messageId, run);
     return run;
   };
@@ -5646,6 +5658,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       applyRemoteAnswer: (requestId, answer, answerId, machineId) =>
         requestService.applyRemoteAnswer(requestId, answer, answerId, machineId),
       hasMessage: (id) => store.has(id),
+      storedRecipients: (id) => store.get(id)?.to,
       readBlob: (sha256) => store.readBlob(sha256),
       // A thread is exported to a machine once a message in it went there (to its recipient) or
       // came from there; only then may the machine know the thread by a wire id (CON-27 B1).

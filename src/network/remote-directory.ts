@@ -1,3 +1,4 @@
+import { GUEST_DIRECTORY_MAX, GUEST_LABEL_MAX } from '../contracts/link-protocol';
 // Pure: the link manager feeds it snapshots and link states; nothing here does IO or timers.
 // Plan: 2026-11-14-conduit-network-machinery.plan.md, Slice 5 (T5.1).
 
@@ -92,6 +93,26 @@ function linkOf(state: LinkState): RemoteEntry['link'] {
   return 'down';
 }
 
+export function normalizeGuestDirectory(
+  rows: readonly GuestSessionDirectoryRow[],
+): GuestSessionDirectoryRow[] {
+  const handles = new Set<string>();
+  const normalized: GuestSessionDirectoryRow[] = [];
+  for (const { handle, label, tasks } of rows) {
+    if (normalized.length === GUEST_DIRECTORY_MAX) break;
+    if (
+      handle === 'you' ||
+      !BARE_HANDLE.test(handle) ||
+      handles.has(handle) ||
+      !printableName(label, GUEST_LABEL_MAX)
+    )
+      continue;
+    handles.add(handle);
+    normalized.push({ handle, label, tasks });
+  }
+  return normalized;
+}
+
 export function createRemoteDirectory(
   selfMachineId: () => string | null = () => null,
 ): RemoteDirectory {
@@ -141,9 +162,10 @@ export function createRemoteDirectory(
       selfName,
     );
     return links.flatMap((link) => {
-      if (TERMINAL.has(link.state) || link.peerCapabilities?.messaging !== true) return [];
+      if (TERMINAL.has(link.state)) return [];
       if (linkPolicy(link).guest)
         return guestRows(link.machineId).map((row) => ({ entry: guestEntry(link, row) }));
+      if (link.peerCapabilities?.messaging !== true) return [];
       const snapshot = snapshots.get(link.machineId);
       if (snapshot === undefined) return [];
       const machine = names.get(link.machineId) ?? shownName(link);
@@ -253,10 +275,9 @@ export function createRemoteDirectory(
 
     applyGuest(machineId, sessions) {
       if (!links.some((l) => l.machineId === machineId && l.trust === 'guest')) return;
-      guests.set(
-        machineId,
-        sessions.filter((s) => printableName(s.label, 256)),
-      );
+      const next = normalizeGuestDirectory(sessions);
+      if (JSON.stringify(guests.get(machineId)) !== JSON.stringify(next))
+        guests.set(machineId, next);
     },
 
     guestRows,

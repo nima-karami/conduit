@@ -181,12 +181,17 @@ export interface RemoteRequestSink {
   setLinkState(machineId: string, state: 'up' | 'down' | 'gone'): void;
 }
 
+export type GuestReservation =
+  | { ok: true; commit(): void; release(): void }
+  | { ok: false; reason: 'daily_bytes' | 'disk_floor' | 'unavailable' };
+
 export interface GuestDelivery {
   linkId: string;
   peerName: string;
   shared(sessionId: string): { tasks: boolean } | undefined;
   sender: GuestMessageOrigin['sender'];
-  reserve(): string | { commit(): void; release(): void };
+  unsharedAt(handle: string): number | undefined;
+  reserve(): GuestReservation;
 }
 
 /** Implemented by the mcp host; read by server/network. Slice 6 adds its members here. */
@@ -203,6 +208,7 @@ export interface McpNetworkPort {
     signal: AbortSignal,
   ): Promise<Result<StructuredOutput>>;
   hasMessage(messageId: string): boolean;
+  storedRecipients(messageId: string): readonly string[] | undefined;
   readBlob(sha256: string): Promise<Uint8Array | undefined>;
   /**
    * Stores a message that arrived over a link for the local handles in msg.to it may reach; one

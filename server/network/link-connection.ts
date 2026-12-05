@@ -9,6 +9,7 @@ import {
   parseLinkFrame,
 } from '../../src/contracts/link-protocol';
 import { encodeFrame, FrameDecoder } from '../../src/network/frame-codec';
+import { ackableMessageEnvelope, type MessageEnvelope } from '../../src/network/inbound-ids';
 import type { NetLog } from './listener';
 
 // One authenticated link connection: the stream arrives already pinned (listener.ts for TLS, the
@@ -20,6 +21,14 @@ const SEND_BUFFER_MAX = 4 * 1024 * 1024;
 const SEND_BUFFER_HARD_MAX = 16 * 1024 * 1024;
 const HELLO_TIMEOUT_MS = 10_000;
 const END_GRACE_MS = 2_000;
+
+interface ConnectionHandlers {
+  onFrame(frame: LinkFrame): void;
+  onClose(why: string): void;
+  onMalformedMessage?(message: MessageEnvelope): void;
+}
+
+type ReceivedFrame = LinkFrame | { t: 'malformed-message'; envelope: MessageEnvelope };
 
 export interface LinkConnection {
   /**
@@ -36,7 +45,7 @@ export interface LinkConnection {
    * so a frame sent right behind the hello (a revoked notice, say) can't slip past an owner that
    * was still deciding what to do with the connection.
    */
-  start(handlers: { onFrame(frame: LinkFrame): void; onClose(why: string): void }): void;
+  start(handlers: ConnectionHandlers): void;
   readonly peerHello: HelloFrame;
 }
 
@@ -100,12 +109,13 @@ export function openConnection<R = never>(
   let peerHello: HelloFrame | null = null;
   // An ssh link sits here between the peer's hello and its proof: nothing but the proof may arrive.
   let awaitingProof = false;
-  let handlers: { onFrame(frame: LinkFrame): void; onClose(why: string): void } | null = null;
-  const queued: LinkFrame[] = [];
+  let handlers: ConnectionHandlers | null = null;
+  const queued: ReceivedFrame[] = [];
   let closedWhy: string | null = null;
-  const deliver = (frame: LinkFrame): void => {
-    if (handlers) handlers.onFrame(frame);
-    else queued.push(frame);
+  const deliver = (frame: ReceivedFrame): void => {
+    if (!handlers) queued.push(frame);
+    else if (frame.t === 'malformed-message') handlers.onMalformedMessage?.(frame.envelope);
+    else handlers.onFrame(frame);
   };
 
   return new Promise((resolve) => {
@@ -167,7 +177,7 @@ export function openConnection<R = never>(
       start: (h) => {
         if (handlers) return;
         handlers = h;
-        for (const f of queued.splice(0)) h.onFrame(f);
+        for (const f of queued.splice(0)) deliver(f);
         if (closedWhy !== null) h.onClose(closedWhy);
       },
       peerHello: hello,
@@ -246,6 +256,18 @@ export function openConnection<R = never>(
           return;
         }
         if (frame === null) {
+          if (
+            raw &&
+            typeof raw === 'object' &&
+            't' in raw &&
+            raw.t === 'msg' &&
+            'message' in raw &&
+            ackableMessageEnvelope(raw.message)
+          ) {
+            const { messageId, to } = raw.message;
+            deliver({ t: 'malformed-message', envelope: { messageId, to } });
+            continue;
+          }
           // A frame this version doesn't know: a newer minor peer may send one; skipping keeps
           // the link up, and the features exchanged in hello stop it relying on the reply.
           opts.log.debug('link: unknown frame ignored', {});

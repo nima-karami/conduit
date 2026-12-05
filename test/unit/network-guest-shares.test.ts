@@ -61,6 +61,33 @@ describe('guest sharing', () => {
     ]);
   });
 
+  it('keeps a known guest addressable without a fresh hello and deduplicates projected handles', () => {
+    const directory = createRemoteDirectory();
+    const machineId = 'm-12345678';
+    directory.setLinks(
+      [
+        {
+          machineId,
+          name: 'Sam',
+          linkId: share.linkId,
+          trust: 'guest',
+          state: 'down',
+          peerCapabilities: null,
+        },
+      ],
+      'Ann',
+    );
+    directory.applyGuest(machineId, [
+      { handle: 'agent-1', label: 'Primary', tasks: true },
+      { handle: 'agent-1', label: 'Duplicate', tasks: false },
+    ]);
+    expect(directory.resolve(`you@${machineId}`)).toMatchObject({
+      kind: 'remote',
+      entry: { link: 'down' },
+    });
+    expect(directory.entries().map((entry) => entry.label)).toEqual(['Sam', 'Primary']);
+  });
+
   it('exposes only projected rows and the locally named person, and suspends both on identity change', () => {
     const directory = createRemoteDirectory();
     const link = {
@@ -97,7 +124,7 @@ describe('guest sharing', () => {
 });
 
 function charge(result: ReturnType<ReturnType<typeof guestQuota>>) {
-  if (typeof result === 'string') return result;
+  if (!result.ok) return result.reason;
   result.commit();
   return null;
 }
@@ -114,10 +141,10 @@ it('persists daily usage, isolates guests and checks free space for attachments'
       () => now,
     );
   expect(charge(reopen()('guest-a', gb, true))).toBeNull();
-  expect(reopen()('guest-a', 1, false)).toBe('daily_bytes');
+  expect(reopen()('guest-a', 1, false)).toMatchObject({ ok: false, reason: 'daily_bytes' });
   expect(charge(reopen()('guest-b', 1, true))).toBeNull();
   free -= 1;
-  expect(reopen()('guest-b', 1, true)).toBe('disk_floor');
+  expect(reopen()('guest-b', 1, true)).toMatchObject({ ok: false, reason: 'disk_floor' });
   expect(charge(reopen()('guest-b', 1, false))).toBeNull();
   now += 24 * 60 * 60 * 1000;
   expect(charge(reopen()('guest-a', 1, false))).toBeNull();
@@ -146,9 +173,9 @@ it('reserves space against overlapping inbound writes and releases it when stora
   );
   const held = admit('guest-a', gb - 1, false);
   expect(typeof held).toBe('object');
-  if (typeof held === 'string') throw new Error(held);
-  expect(admit('guest-a', 2, false)).toBe('daily_bytes');
+  if (!held.ok) throw new Error(held.reason);
+  expect(admit('guest-a', 2, false)).toMatchObject({ ok: false, reason: 'daily_bytes' });
   held.release();
   expect(charge(admit('guest-a', gb, false))).toBeNull();
-  expect(admit('guest-a', 1, false)).toBe('daily_bytes');
+  expect(admit('guest-a', 1, false)).toMatchObject({ ok: false, reason: 'daily_bytes' });
 });

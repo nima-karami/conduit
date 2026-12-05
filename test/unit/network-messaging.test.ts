@@ -59,6 +59,7 @@ function setup(seed: OutboxEntry[] = []) {
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
+    storedRecipients: vi.fn(() => undefined),
     readBlob: vi.fn(async () => undefined),
     threadExportedTo: vi.fn(() => false),
     wireThreadFor: vi.fn((threadId: string) => threadId),
@@ -96,6 +97,7 @@ function setup(seed: OutboxEntry[] = []) {
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
     guestShare: () => undefined,
+    guestCutoff: () => undefined,
     attachmentFreeBytes: () => Infinity,
     machineId: () => 'm-87654321',
     links: () => [link],

@@ -158,6 +158,9 @@ export const OWN_DEFAULT_CAPABILITIES: Capabilities = {
 };
 /** Guest links expose only the messaging capability even if the peer advertises more. */
 export const GUEST_LABEL_MAX = 256;
+export const GUEST_DIRECTORY_MAX = 64;
+export const MAX_RECIPIENTS = 10;
+export const MAX_ATTACHMENTS = 5;
 export const GUEST_CAPABILITIES: Readonly<Capabilities> = {
   messaging: true,
   monitor: false,
@@ -492,18 +495,24 @@ export function parseLinkFrame(raw: unknown): LinkFrame | null {
         ? raw
         : null;
     case 'guest.directory':
-      return frame(raw, 'guest.directory', ['sessions'], (r) =>
-        arrayOf(
-          r.sessions,
-          (v) =>
-            hasKeys(v, ['handle', 'label', 'tasks']) &&
-            typeof v.handle === 'string' &&
-            isPrintableCapped(v.handle, HANDLE_MAX) &&
-            v.handle !== 'you' &&
-            BARE_HANDLE.test(v.handle) &&
-            isPrintableCapped(v.label, GUEST_LABEL_MAX) &&
-            bool(v.tasks),
-        ),
+      return frame(
+        raw,
+        'guest.directory',
+        ['sessions'],
+        (r) =>
+          Array.isArray(r.sessions) &&
+          r.sessions.length <= GUEST_DIRECTORY_MAX &&
+          arrayOf(
+            r.sessions,
+            (v) =>
+              hasKeys(v, ['handle', 'label', 'tasks']) &&
+              typeof v.handle === 'string' &&
+              isPrintableCapped(v.handle, HANDLE_MAX) &&
+              v.handle !== 'you' &&
+              BARE_HANDLE.test(v.handle) &&
+              isPrintableCapped(v.label, GUEST_LABEL_MAX) &&
+              bool(v.tasks),
+          ),
       )
         ? raw
         : null;
@@ -961,13 +970,17 @@ function isWireMessage(v: unknown): boolean {
     str(v.messageId) &&
     str(v.threadId) &&
     str(v.from) &&
-    arrayOf(v.to, str) &&
+    Array.isArray(v.to) &&
+    v.to.length <= MAX_RECIPIENTS &&
+    v.to.every(str) &&
     str(v.subject) &&
     oneOf(v.kind, MESSAGE_KINDS) &&
     oneOf(v.priority, PRIORITIES) &&
     str(v.sentAt) &&
     str(v.body) &&
-    arrayOf(v.attachments, isAttachment)
+    Array.isArray(v.attachments) &&
+    v.attachments.length <= MAX_ATTACHMENTS &&
+    v.attachments.every(isAttachment)
   );
 }
 

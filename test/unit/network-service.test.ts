@@ -98,6 +98,42 @@ it.each(['{corrupt', '{"version":999,"links":[],"tombstones":[]}'])(
   },
 );
 
+it('restores a sleeping guest’s last directory on server startup', async () => {
+  const machineId = 'm-aabbccdd';
+  const { net } = server('Ann', undefined, {
+    beforeCreate(dir) {
+      openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).put({
+        linkId: 'guest-restart',
+        trust: 'guest',
+        guestRole: 'joiner',
+        machineId,
+        serverKey: 'guest-key',
+        ownerKey: null,
+        name: 'Sam',
+        addresses: [],
+        capabilities: { ...GUEST_CAPABILITIES },
+        fingerprint: '',
+        cert: '',
+        createdAt: new Date().toISOString(),
+        ownerTransfer: null,
+        transport: 'tls',
+        ssh: null,
+        machine: null,
+        guestDirectory: [{ handle: 'agent-1', label: 'Image maker', tasks: false }],
+      });
+    },
+  });
+  await net.start();
+  expect(net.port().resolve(`you@${machineId}`)).toMatchObject({
+    kind: 'remote',
+    entry: { link: 'down' },
+  });
+  expect(net.port().resolve(`agent-1@${machineId}`)).toMatchObject({
+    kind: 'remote',
+    entry: { label: 'Image maker', link: 'down' },
+  });
+});
+
 function server(name: string, endpointIn?: (root: string) => string, opts: ServerOpts = {}) {
   const root = testTempDir('conduit-net-');
   const dir = join(root, 'network');
@@ -255,6 +291,7 @@ async function linkedOverSsh(
   const mcp = (sink: string[]): McpNetworkPort => ({
     localDirectory: () => [],
     hasMessage: () => false,
+    storedRecipients: vi.fn(() => undefined),
     readBlob: async () => undefined,
     threadExportedTo: () => false,
     wireThreadFor: (threadId: string) => threadId,
