@@ -879,7 +879,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
           message: err instanceof Error ? err.message : String(err),
         });
       }
-      if (store.links().length > 0) {
+      if (store.links().some((link) => link.transport === 'tls')) {
         await ensureListening().catch((err: Error) =>
           deps.log.warn('link listener did not start', { message: err.message }),
         );

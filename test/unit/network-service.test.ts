@@ -19,6 +19,7 @@ import { handleMachineCall } from '../../server/network/c2';
 import { type Identity, loadIdentity, signProof, verifyProof } from '../../server/network/identity';
 import { createNetwork, type NetworkService } from '../../server/network/index';
 import { openConnection } from '../../server/network/link-connection';
+import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
 import * as sshDialer from '../../server/network/ssh-dialer';
 import { RpcFault } from '../../server/transport/pipe';
@@ -56,6 +57,7 @@ afterEach(async () => {
 /** What a test server's ports answer with: its ssh config, its sessions, and its observer and events. */
 interface ServerOpts {
   identity?: Identity;
+  seedSsh?: boolean;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
   sessions?: MonitorSession[];
@@ -68,6 +70,15 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
   const dir = join(root, 'network');
   const loaded = loadIdentity(dir);
   if (loaded.kind === 'newer') throw new Error('unexpected');
+  if (opts.seedSsh) {
+    openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).addSsh({
+      machineId: 'm-deadbeef',
+      serverKey: 'ssh-peer-key',
+      ownerKey: null,
+      name: 'ssh-peer',
+      ssh: null,
+    });
+  }
   const secret = writeServerSecret(root);
   const states: NetworkState[] = [];
   const opened: Array<{ command: SessionCommand; folder: string }> = [];
@@ -442,6 +453,13 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(ui().conflict?.assignments).toEqual(changed.assignments);
     expect(ui().status).not.toBe('applied');
     expect(replacementFrames.filter((frame) => frame.t === 'policy.push')).toHaveLength(0);
+  });
+
+  it('does not start a TLS listener for a persisted SSH-only link', async () => {
+    const a = server('net-a', undefined, { seedSsh: true });
+    await a.net.start();
+    expect(a.net.state().links).toMatchObject([{ transport: 'ssh' }]);
+    expect(a.net.state().listening).toEqual([]);
   });
 
   it('pairs two servers, links them own and up, then a revoke reaches the peer', async () => {
