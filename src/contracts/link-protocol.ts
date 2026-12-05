@@ -9,6 +9,7 @@ import type {
   RepoSnapshot,
 } from '../protocol';
 import type { SessionAttentionFacts } from '../types';
+import type { GuestSessionDirectoryRow } from './network-state';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from './remote-policy';
 import type { Capabilities, Capability } from './remote-principal';
 
@@ -218,6 +219,7 @@ export type LinkFrame =
   | { t: 'ack'; messageId: string; recipients: WireRecipientOutcome[] }
   | { t: 'receipt'; messageId: string; handle: string; status: 'noticed' | 'read' | 'undelivered' }
   | { t: 'snapshot'; snapshot: MonitorSnapshot }
+  | { t: 'guest.directory'; sessions: GuestSessionDirectoryRow[] }
   | { t: 'view.open'; viewId: string; sessionId: string }
   | {
       t: 'view.opened';
@@ -485,6 +487,22 @@ export function parseLinkFrame(raw: unknown): LinkFrame | null {
         'receipt',
         ['messageId', 'handle', 'status'],
         (r) => str(r.messageId) && str(r.handle) && oneOf(r.status, RECEIPT_STATUSES),
+      )
+        ? raw
+        : null;
+    case 'guest.directory':
+      return frame(raw, 'guest.directory', ['sessions'], (r) =>
+        arrayOf(
+          r.sessions,
+          (v) =>
+            hasKeys(v, ['handle', 'label', 'tasks']) &&
+            typeof v.handle === 'string' &&
+            isPrintableCapped(v.handle, HANDLE_MAX) &&
+            v.handle !== 'you' &&
+            BARE_HANDLE.test(v.handle) &&
+            isPrintableCapped(v.label, 256) &&
+            bool(v.tasks),
+        ),
       )
         ? raw
         : null;
