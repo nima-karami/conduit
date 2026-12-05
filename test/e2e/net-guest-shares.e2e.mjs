@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase } from './harness.mjs';
@@ -47,11 +47,7 @@ async function run() {
     const annLink = await linkView(a.c2, bId);
     const samLink = await linkView(b.c2, aId);
     assert(annLink.trust === 'guest' && samLink.trust === 'guest', 'both links should be guests');
-    const aRoot = join(a.work, '..', 'images');
-    const bRoot = join(b.work, '..', 'images');
-    mkdirSync(aRoot);
-    mkdirSync(bRoot);
-    const [ann, sam] = await Promise.all([startAgent(a, [aRoot]), startAgent(b, [bRoot])]);
+    const [ann, sam] = await Promise.all([startAgent(a), startAgent(b)]);
     const hidden = await startAgent(a);
     const annLocal = await callTool(a, ann, 'list_sessions', {});
     const annAddress = `${annLocal.sessions.find((r) => r.session_id === ann.sessionId).handle}@${aId}`;
@@ -97,14 +93,14 @@ async function run() {
       ),
       JSON.stringify(shared),
     );
-    writeFileSync(join(bRoot, 'request.png'), PNG);
-    writeFileSync(join(aRoot, 'reply.png'), PNG);
-    writeFileSync(join(a.work, 'private.png'), PNG);
-    writeFileSync(join(aRoot, '.env.fixture'), 'never share');
+    writeFileSync(join(b.work, 'request.png'), PNG);
+    writeFileSync(join(a.work, 'reply.png'), PNG);
+    writeFileSync(join(a.work, '..', 'private.png'), PNG);
+    writeFileSync(join(a.work, '.env.fixture'), 'never share');
     const request = await callTool(b, sam, 'send_message', {
       to: [annAddress],
       body: 'Please review this image.',
-      attachments: [{ path: join(bRoot, 'request.png') }],
+      attachments: [{ path: join(b.work, 'request.png') }],
     });
     const requestLocal = await received(a, request);
     assert(requestLocal.attachments[0].sha256 === sha256(PNG), 'request PNG hash changed');
@@ -115,8 +111,8 @@ async function run() {
       JSON.stringify(item),
     );
     for (const [path, code] of [
-      [join(a.work, 'private.png'), 'path_outside_roots'],
-      [join(aRoot, '.env.fixture'), 'path_unreadable'],
+      [join(a.work, '..', 'private.png'), 'path_outside_roots'],
+      [join(a.work, '.env.fixture'), 'path_unreadable'],
     ]) {
       const refused = await callTool(a, ann, 'send_message', {
         to: [samAddress],
@@ -130,7 +126,7 @@ async function run() {
       to: [samAddress],
       body: 'Reviewed.',
       thread_id: item.thread_id,
-      attachments: [{ path: join(aRoot, 'reply.png') }],
+      attachments: [{ path: join(a.work, 'reply.png') }],
     });
     const responseLocal = await received(b, response);
     assert(responseLocal.threadId === request.thread_id, 'agent reply lost its thread');
@@ -180,7 +176,7 @@ async function run() {
       to: [person.from_address],
       body: 'Reply to Sam.',
       thread_id: person.thread_id,
-      attachments: [{ path: join(aRoot, 'reply.png') }],
+      attachments: [{ path: join(a.work, 'reply.png') }],
     });
     const replyAtSam = await received(b, personReply);
     assert(

@@ -66,14 +66,19 @@ export async function snapshotAttachment(
   scope: AttachmentScope = 'session',
 ): Promise<Result<AttachmentSnapshot>> {
   const abs = path.resolve(sender.home, rawPath);
-  const roots =
-    scope === 'guest'
-      ? sender.roots.filter(
-          (root) =>
-            !isInsideRoot(homedir(), root) &&
-            !isInsideRoot(realPathLeaf(homedir()), realPathLeaf(root)),
-        )
-      : [sender.home, ...sender.roots];
+  let roots = [sender.home, ...sender.roots];
+  if (scope === 'guest') {
+    const userHome = homedir();
+    const realUserHome = realPathLeaf(userHome);
+    if (path.relative(realUserHome, realPathLeaf(sender.home)) === '')
+      return fail(
+        'path_outside_roots',
+        'Sessions opened in the OS home directory cannot attach files to guest messages',
+      );
+    roots = roots.filter(
+      (root) => !isInsideRoot(userHome, root) && !isInsideRoot(realUserHome, realPathLeaf(root)),
+    );
+  }
   const root = roots.find((r) => isInsideRoot(abs, r));
   if (root === undefined) return fail('path_outside_roots', `${rawPath} is outside your roots`);
   const real = realPathLeaf(abs);
