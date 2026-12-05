@@ -9322,6 +9322,25 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     expect(port.hasMessage('m_after')).toBe(false);
   });
 
+  it('delivers a new conversation addressed to the local person without exposing it to agents', async () => {
+    const h = harness();
+    await h.host.start();
+    const cb = await ready(h, 's2');
+    settle(h);
+    const port = h.host.networkPort();
+    const msg = inbound({ to: ['you'] });
+    expect(
+      await port.deliverInbound(msg, [], false, {
+        linkId: 'link-guest',
+        peerName: 'Sam',
+        sender: 'agent',
+        shared: () => undefined,
+      }),
+    ).toEqual(delivered('you'));
+    expect(port.hasMessage(msg.messageId)).toBe(true);
+    expect((await cb.call('read_inbox')).body.messages).toEqual([]);
+  });
+
   it('lets a guest person reset a paused agent thread', async () => {
     const h = harness();
     await h.host.start();

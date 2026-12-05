@@ -216,7 +216,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     h.unref();
     return () => clearTimeout(h);
   };
-  const guestShares = openGuestShares(path.join(deps.dir, 'guest-shares.json'));
+  const guestShares = openGuestShares(path.join(deps.dir, 'guest-shares.json'), (error) =>
+    deps.log.error('guest shares could not be read', { message: String(error) }),
+  );
   const store = openLinkStore(path.join(deps.dir, 'links.json'), { now, log: deps.log });
   const fileAudit = openAuditLog(path.join(deps.dir, 'audit.jsonl'), {
     now,
@@ -689,7 +691,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         .filter((r) => r.trust === 'guest')
         .map((r) => r.linkId),
     );
-    const removed = guestShares.prune((s) => liveLinks.has(s.linkId));
+    const localSessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));
+    const removed = guestShares.prune(
+      (s) => liveLinks.has(s.linkId) && localSessions.has(s.sessionId),
+    );
     const link = machineId && manager.view(machineId);
     if (link) {
       for (const share of removed)
@@ -699,7 +704,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   manager.onRevoked((machineId) => {
     messaging.revoked(machineId);
     closeIdleListener();
-    pruneGuestShares(machineId);
+    try {
+      pruneGuestShares(machineId);
+    } catch (error) {
+      deps.log.error('revoked guest shares could not be pruned', { message: String(error) });
+    }
   });
 
   const guestLink = (linkId: string) => {
@@ -989,7 +998,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
   return {
     async start() {
-      pruneGuestShares();
+      try {
+        pruneGuestShares();
+      } catch (error) {
+        deps.log.error('obsolete guest shares could not be pruned', { message: String(error) });
+      }
       messaging.start();
       manager.start();
       // A record a crashed run left names an endpoint this run may not own. Drop it before the
@@ -1127,13 +1140,17 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     localChanged() {
       const guests = store.links().filter((link) => link.trust === 'guest');
       if (guests.length > 0) {
-        const sessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));
-        const removed = guestShares.prune((share) => sessions.has(share.sessionId));
-        for (const link of guests) {
-          for (const share of removed.filter((s) => s.linkId === link.linkId))
-            auditShare('share.remove', link, share.sessionId);
+        try {
+          const sessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));
+          const removed = guestShares.prune((share) => sessions.has(share.sessionId));
+          for (const link of guests) {
+            for (const share of removed.filter((s) => s.linkId === link.linkId))
+              auditShare('share.remove', link, share.sessionId);
+          }
+          if (removed.length > 0) changed();
+        } catch (error) {
+          deps.log.error('closed session shares could not be pruned', { message: String(error) });
         }
-        if (removed.length > 0) changed();
       }
       publisher.changed();
     },

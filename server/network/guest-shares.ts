@@ -4,17 +4,23 @@ import { atomicWriteFileSync } from '../../src/atomic-write';
 import type { GuestShareView } from '../../src/contracts/network-state';
 import { printableName } from '../../src/network/addresses';
 
-export function openGuestShares(file: string) {
+export function openGuestShares(file: string, onReadError?: (error: unknown) => void) {
   let shares: GuestShareView[] = [];
+  let writable = true;
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!Array.isArray(raw) || !raw.every(isShare)) throw new Error('Invalid guest shares file');
     shares = raw;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      if (!onReadError) throw error;
+      onReadError(error);
+      writable = false;
+    }
   }
 
   const replace = (next: GuestShareView[]) => {
+    if (!writable) throw new Error('Guest shares are unavailable while their file is unreadable');
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     atomicWriteFileSync(file, JSON.stringify(next), fs, { mode: 0o600 });
     shares = next;

@@ -453,14 +453,6 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       refuse('malformed');
       return;
     }
-    // A guest target requires a session share or a thread return path.
-    if (link.trust === 'guest') {
-      refuseAck(null);
-      auditRefused(machineId, {
-        detail: { messageId: wire.messageId, reason: 'no_guest_share', direction: 'in' },
-      });
-      return;
-    }
     const mcp = deps.mcp();
     // No ack without the store: the sender keeps the message queued and resends on the next up.
     if (mcp === null) return;
@@ -614,18 +606,16 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         else if (link?.peerCapabilities && !link.peerCapabilities.messaging)
           refused('capability_off');
         else {
+          const port = deps.mcp();
+          const wireThreadId =
+            link?.trust === 'guest'
+              ? port?.wireThreadFor(msg.threadId, machineId, link.linkId)
+              : port?.wireThreadFor(msg.threadId, machineId);
           const accepted = outbox.enqueue({
             machineId,
             message: {
               messageId: msg.messageId,
-              threadId:
-                deps
-                  .mcp()
-                  ?.wireThreadFor(
-                    msg.threadId,
-                    machineId,
-                    link?.trust === 'guest' ? link.linkId : undefined,
-                  ) ?? msg.threadId,
+              threadId: wireThreadId ?? msg.threadId,
               from: msg.from,
               to: entries.map((e) => e.handle),
               subject: msg.subject,

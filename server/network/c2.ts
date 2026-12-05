@@ -206,7 +206,12 @@ export function handleNetworkCall(
         .views()
         .find((view) => view.trust === 'guest' && view.linkId === linkId);
       if (!link) throw new RpcFault('not_found', 'No guest link');
-      return handleNetworkCall('link.revoke', { machineId: link.machineId }, d);
+      if (link.state !== 'revoked') {
+        d.relay.revoking(link.machineId);
+        known(d.manager.revoke(link.machineId), link.machineId);
+      }
+      known(d.manager.forget(link.machineId), link.machineId);
+      return Promise.resolve({});
     }
     case 'link.revoke': {
       const machineId = str(p, 'machineId');

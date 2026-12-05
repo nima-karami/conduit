@@ -188,6 +188,13 @@ async function run() {
       );
     }
 
+    const direct = await callTool(a, ann, 'send_message', {
+      to: [`you@${bId}`],
+      body: 'A new message for Sam.',
+    });
+    const directAtSam = await received(b, direct);
+    assert(directAtSam.to.join() === 'you', JSON.stringify(directAtSam));
+
     phase('remove the share and revoke the guest link');
     await a.c2.call('shares.remove', { linkId: annLink.linkId, sessionId: ann.sessionId });
     await eventually('directory withdrawal', async () => {
@@ -200,6 +207,7 @@ async function run() {
     });
     assert(removed.error?.code === 'refused', JSON.stringify(removed));
     await a.c2.call('link.remove', { linkId: annLink.linkId });
+    assert((await linkView(a.c2, bId)) === null, 'the removed link stayed in the owner’s list');
     await eventually(
       'peer learns of revoke',
       async () => (await linkView(b.c2, aId))?.revokedBy === 'peer',

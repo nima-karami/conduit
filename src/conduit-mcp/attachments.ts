@@ -66,14 +66,15 @@ export async function snapshotAttachment(
   const abs = path.resolve(sender.home, rawPath);
   if (scope === 'picked' && !path.isAbsolute(rawPath))
     return fail('invalid_args', 'Expected an absolute path from the file picker');
+  const roots = scope === 'guest' ? sender.roots : [sender.home, ...sender.roots];
+  const root = scope === 'picked' ? undefined : roots.find((r) => isInsideRoot(abs, r));
+  if (scope !== 'picked' && root === undefined)
+    return fail('path_outside_roots', `${rawPath} is outside your roots`);
   const real = realPathLeaf(abs);
-  if (scope !== 'picked') {
-    const roots = scope === 'guest' ? sender.roots : [sender.home, ...sender.roots];
-    if (!roots.some((root) => isInsideRoot(abs, root) && isInsideRoot(real, realPathLeaf(root))))
-      return fail('path_outside_roots', `${rawPath} is outside your roots`);
-    if (scope === 'guest' && (isDenied(abs) || isDenied(real)))
-      return fail('path_unreadable', `${rawPath} is not available for guest attachments`);
-  }
+  if (root !== undefined && !isInsideRoot(real, realPathLeaf(root)))
+    return fail('path_outside_roots', `${rawPath} resolves outside your roots`);
+  if (scope === 'guest' && (isDenied(abs) || isDenied(real)))
+    return fail('path_unreadable', `${rawPath} is not available for guest attachments`);
   let data: Uint8Array;
   try {
     const st = await afs.stat(real);
