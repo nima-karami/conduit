@@ -16,6 +16,10 @@ export type PairingViewState =
   | 'unreachable'
   | 'different-owner'
   | 'already-linked'
+  | 'peer-already-linked'
+  | 'guest-store-unavailable'
+  | 'peer-guest-store-unavailable'
+  | 'wrong-trust'
   | 'trust-conflict'
   | 'incompatible'
   | 'failed'
@@ -79,7 +83,7 @@ export interface NetworkLinkView {
   name: string;
   trust: LinkTrust;
   /** The stable identifier used by guest share and removal requests. */
-  linkId?: string;
+  linkId: string;
   /** Local sessions shared with this guest. */
   shares?: GuestShareView[];
   guestDirectory?: GuestDirectoryRow[];

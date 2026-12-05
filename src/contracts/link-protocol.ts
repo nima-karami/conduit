@@ -157,6 +157,7 @@ export const OWN_DEFAULT_CAPABILITIES: Capabilities = {
   drive: false,
 };
 /** Guest links expose only the messaging capability even if the peer advertises more. */
+export const GUEST_LABEL_MAX = 256;
 export const GUEST_CAPABILITIES: Readonly<Capabilities> = {
   messaging: true,
   monitor: false,
@@ -500,7 +501,7 @@ export function parseLinkFrame(raw: unknown): LinkFrame | null {
             isPrintableCapped(v.handle, HANDLE_MAX) &&
             v.handle !== 'you' &&
             BARE_HANDLE.test(v.handle) &&
-            isPrintableCapped(v.label, 256) &&
+            isPrintableCapped(v.label, GUEST_LABEL_MAX) &&
             bool(v.tasks),
         ),
       )

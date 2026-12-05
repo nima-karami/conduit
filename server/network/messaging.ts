@@ -26,6 +26,7 @@ import {
   isWireMessageId,
   isWireThreadId,
 } from '../../src/network/inbound-ids';
+import { linkPolicy } from '../../src/network/link-policy';
 import {
   createOutbox,
   type Outbox,
@@ -45,9 +46,9 @@ import { sha256Of } from './sha256';
 export interface MessagingLink {
   machineId: string;
   state: LinkState;
-  trust?: LinkTrust;
-  name?: string;
-  linkId?: string;
+  trust: LinkTrust;
+  name: string;
+  linkId: string;
   /** What I enable on this link. */
   capabilities: Capabilities;
   /** What the peer enables toward me; null until its hello. */
@@ -61,8 +62,8 @@ export interface MessagingDeps {
   links(): MessagingLink[];
   send(machineId: string, frame: LinkFrame): boolean | null;
   mcp(): McpNetworkPort | null;
-  guestShare?(machineId: string, sessionId: string): { tasks: boolean } | undefined;
-  attachmentFreeBytes?(): number;
+  guestShare(machineId: string, sessionId: string): { tasks: boolean } | undefined;
+  attachmentFreeBytes(): number;
   audit: AuditSink;
   log: {
     warn(msg: string, data?: Record<string, unknown>): void;
@@ -129,11 +130,7 @@ function loadOutbox(
 export function createMessaging(deps: MessagingDeps): Messaging {
   const quota = guestQuota(
     path.join(path.dirname(deps.file), 'guest-usage.json'),
-    deps.attachmentFreeBytes ??
-      (() => {
-        const disk = fs.statfsSync(path.dirname(deps.file));
-        return disk.bavail * disk.bsize;
-      }),
+    deps.attachmentFreeBytes,
     deps.now,
     (error) => deps.log.error('guest quota write failed', { message: String(error) }),
   );
@@ -392,7 +389,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
 
   const inbound = async (machineId: string, wire: WireMessage): Promise<void> => {
     const link = linkOf(machineId);
-    const guest = link?.trust === 'guest';
+    const guest = link !== null && linkPolicy(link).guest;
     const peerName = link?.name && printableName(link.name) ? link.name : machineId;
     const guestAudit = (reason: string, attachments?: AuditEvent['attachments'], handle?: string) =>
       deps.audit.record({
@@ -419,7 +416,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         recipients: wire.to.map((handle) => ({
           handle,
           status: 'refused' as const,
-          reason: guest && reason !== 'rate_limited' ? null : reason,
+          reason: link ? linkPolicy(link).wireReason(reason) : reason,
         })),
       });
     };
@@ -460,7 +457,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     const mcp = deps.mcp();
     // No ack without the store: the sender keeps the message queued and resends on the next up.
     if (mcp === null) return;
-    const guestLinkId = guest ? (link.linkId ?? machineId) : undefined;
+    const guestLinkId = guest ? link.linkId : undefined;
     const namespace = guestLinkId === undefined ? machineId : `${machineId}:${guestLinkId}`;
     const messageId = inboundMessageId(namespace, wire.messageId);
     const alreadyStored = mcp.hasMessage(messageId);
@@ -509,13 +506,13 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     const framedAsHuman = !guest && wire.from === 'you' && link.capabilities.drive;
     const delivery: GuestDelivery | undefined = guest
       ? {
-          linkId: link.linkId ?? machineId,
+          linkId: link.linkId,
           peerName,
           sender: wire.from === 'you' ? 'person' : 'agent',
-          shared: (sessionId) => deps.guestShare?.(machineId, sessionId),
+          shared: (sessionId) => deps.guestShare(machineId, sessionId),
           reserve: () => {
             const result = quota(
-              link.linkId ?? machineId,
+              link.linkId,
               Buffer.byteLength(wire.body, 'utf8') +
                 blobs.reduce((n, b) => n + b.bytes.byteLength, 0),
               blobs.length > 0,

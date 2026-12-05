@@ -26,6 +26,7 @@ import type {
 import { printableName } from '../../src/network/addresses';
 import { deriveMachineId } from '../../src/network/identity-file';
 import type { LinkRecord } from '../../src/network/link-file';
+import { linkPolicy } from '../../src/network/link-policy';
 import {
   backoffMs,
   initialLinkState,
@@ -164,16 +165,10 @@ interface Peer {
 const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-changed'];
 
 /** A peer still waiting for the owner key we owe it has none yet; any other mismatch is a change. */
-const ownerMatches = (record: LinkRecord, helloOwner: string | null): boolean =>
-  helloOwner === record.ownerKey || (record.ownerTransfer === 'send' && helloOwner === null);
 const b64 = (b: Buffer): string => b.toString('base64');
 // A tick this many intervals apart means the process slept: timers fire late, so redial now.
 const WAKE_GAP_FACTOR = 3;
 /** A record with no ssh endpoint is one the peer dials, never us: we only accept its stream. */
-const dialable = (r: LinkRecord): boolean =>
-  (r.transport === 'tls' && r.guestRole !== 'opener') || r.ssh !== null;
-const guestPayload = (type: string): boolean =>
-  type === 'msg' || type === 'ack' || type === 'receipt' || type === 'guest.directory';
 const sameCapabilities = (x: Capabilities, y: Capabilities): boolean =>
   x.messaging === y.messaging && x.monitor === y.monitor && x.drive === y.drive;
 
@@ -325,7 +320,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   const waiters = new Set<() => void>();
 
   const scheduleDial = (p: Peer, immediately: boolean): void => {
-    if (stopped || terminal(p) || p.conn || p.dialing || !dialable(p.record)) return;
+    if (stopped || terminal(p) || p.conn || p.dialing || !linkPolicy(p.record).dialable(p.record))
+      return;
     if (!enabledInStore(p.record.machineId)) return;
     p.cancelRetry?.();
     const delay = immediately ? 0 : backoffMs(p.attempt, deps.rand);
@@ -336,7 +332,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   };
 
   const dialPeer = async (p: Peer): Promise<void> => {
-    if (stopped || terminal(p) || p.conn || p.dialing || !dialable(p.record)) return;
+    if (stopped || terminal(p) || p.conn || p.dialing || !linkPolicy(p.record).dialable(p.record))
+      return;
     if (!enabledInStore(p.record.machineId)) return;
     p.dialing = true;
     p.lastDialFailure = null;
@@ -503,9 +500,6 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   ): { record: LinkRecord } | ClaimRefusal => {
     const refused = claimRefusal(hello, ssh, null);
     if (refused !== null) return refused;
-    const pinned = deps.store.byServerKey(hello.serverKey);
-    if (pinned !== null && 'tombstone' in pinned && pinned.tombstone.trust === 'guest')
-      return { reason: 'bad-hello' };
     const live = deps.store.get(hello.machineId);
     if (live !== null) {
       if (ssh === null) return { record: live };
@@ -571,11 +565,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       return;
     }
     const hello = opened.peerHello;
-    if (
-      hello.machineId !== p.record.machineId ||
-      hello.serverKey !== p.record.serverKey ||
-      (p.record.transport === 'tls' && !ownerMatches(p.record, hello.ownerKey))
-    ) {
+    const policy = linkPolicy(p.record);
+    if (!policy.matchesIdentity(p.record, hello)) {
       if (p.record.trust === 'guest') opened.send({ t: 'bye', reason: 'identity-changed' });
       opened.close('identity-changed');
       event(p, { kind: 'identity-changed', at: deps.now() });
@@ -607,10 +598,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     p.dialer = dialer;
     p.attempt = 0;
     p.lastDialFailure = null;
-    p.peerHello =
-      p.record.trust === 'guest'
-        ? { ...hello, capabilities: { ...hello.capabilities, monitor: false, drive: false } }
-        : hello;
+    p.peerHello = { ...hello, capabilities: policy.advertised(hello.capabilities) };
     p.lastActivity = deps.now();
     // Pairing's name limit applies to a hello name too; one number, owned by pairing. A dialed ssh
     // record keeps its target as its name (spec 4.1): only the peer's own name would rename it.
@@ -792,10 +780,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     switch (f.t) {
       case 'caps':
         if (p.peerHello) {
-          const capabilities =
-            p.record.trust === 'guest'
-              ? { ...f.capabilities, monitor: false, drive: false }
-              : f.capabilities;
+          const capabilities = linkPolicy(p.record).advertised(f.capabilities);
           p.peerHello = { ...p.peerHello, capabilities };
         }
         deps.changed();
@@ -823,16 +808,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       default:
         // Forward requests with explicit refusal replies to their handlers. No privileged
         // response, monitor update or permission frame from a guest reaches the application.
-        if (
-          p.record.trust === 'guest' &&
-          !guestPayload(f.t) &&
-          f.t !== 'call' &&
-          f.t !== 'drive.input' &&
-          f.t !== 'drive.resize' &&
-          f.t !== 'drive.open' &&
-          f.t !== 'drive.close'
-        )
-          return;
+        if (!linkPolicy(p.record).admitsInbound(f.t)) return;
         deps.onFrame(p.record.machineId, f);
     }
   };
@@ -901,6 +877,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       editToken: editToken(p),
       name: p.record.name,
       trust: p.record.trust,
+      ...(p.record.shares && { shares: p.record.shares.map((share) => ({ ...share })) }),
       linkId: p.record.linkId,
       ...(p.record.trust === 'guest'
         ? { fingerprintWords: fingerprintWords(p.record.fingerprint) ?? undefined }
@@ -985,7 +962,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
         });
         return;
       }
-      if (found.guestRole === 'joiner' || found.transport !== 'tls') {
+      if (!linkPolicy(found).listens(found)) {
         sock.destroy();
         return;
       }
@@ -1122,12 +1099,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     send(machineId, frame) {
       const p = peerOf(machineId);
       if (!p?.conn || terminal(p)) return null;
-      if (
-        p.record.trust === 'guest' &&
-        !guestPayload(frame.t) &&
-        !((frame.t === 'call.result' || frame.t === 'drive.result') && !frame.ok)
-      )
-        return null;
+      if (!linkPolicy(p.record).admitsOutbound(frame)) return null;
       return p.conn.send(frame);
     },
     views: () => [...peers.values()].map(viewOf),

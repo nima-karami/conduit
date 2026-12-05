@@ -1060,7 +1060,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       record.guestTasksByRecipient = Object.fromEntries(taskGrants);
       record.guestLinks = { [msg.origin]: guest.linkId };
     }
-    const reservation = guest?.reserve?.();
+    const reservation = guest?.reserve();
     if (typeof reservation === 'string')
       return outcomes.map((o) =>
         o.status === 'delivered' ? { ...o, status: 'refused', reason: 'rate_limited' } : o,

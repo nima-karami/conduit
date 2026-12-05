@@ -9284,6 +9284,8 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     ]);
   });
 
+  const guestReservation = () => ({ commit: () => {}, release: () => {} });
+
   it('admits only a currently shared recipient, and frames a guest person with that recipient’s task grant', async () => {
     const h = harness();
     await h.host.start();
@@ -9295,6 +9297,7 @@ describe('createConduitMcpHost — inbound from another machine', () => {
       linkId: 'link-guest',
       peerName: 'Sam',
       sender: 'person' as const,
+      reserve: guestReservation,
       shared: (id: string) => (shared && id === 's2' ? { tasks: true } : undefined),
     };
     const port = h.host.networkPort();
@@ -9329,6 +9332,7 @@ describe('createConduitMcpHost — inbound from another machine', () => {
       linkId: 'link-guest',
       peerName: 'Sam',
       sender: 'agent' as const,
+      reserve: guestReservation,
       shared: () => undefined,
     };
     const seed: MessageRecord = {
@@ -9379,6 +9383,7 @@ describe('createConduitMcpHost — inbound from another machine', () => {
         linkId: 'link-guest',
         peerName: 'Sam',
         sender: 'agent',
+        reserve: guestReservation,
         shared: () => undefined,
       }),
     ).toEqual(delivered('you'));
@@ -9396,6 +9401,7 @@ describe('createConduitMcpHost — inbound from another machine', () => {
       linkId: 'link-guest',
       peerName: 'Sam',
       sender: 'agent' as const,
+      reserve: guestReservation,
       shared: () => ({ tasks: false }),
     };
     const port = h.host.networkPort();

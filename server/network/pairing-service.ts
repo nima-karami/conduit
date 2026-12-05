@@ -67,13 +67,13 @@ export interface PairingDeps {
   cert(): string;
   /** Starts the link listener if needed; its host:port addresses go in pair.id. */
   linkAddresses(): Promise<string[]>;
-  joinerAddresses?(): string[];
+  joinerAddresses(): string[];
   /** Opens the pairing port for a window; its addresses are what the joiner types. */
   openPairingPort(): Promise<string[]>;
   /** The window is used or over: nothing more may connect to pair. Idempotent. */
   closePairingPort(): void;
   /** Re-pairing cannot change the trust on a previously pinned peer. */
-  linkRefusal?(
+  linkRefusal(
     machineId: string,
     serverKey: string,
     trust: LinkTrust,
@@ -269,7 +269,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
     const { peerId: peer, peerKeyRaw, trust } = b.proto.s;
     const reason =
       peer && peerKeyRaw
-        ? deps.linkRefusal?.(peer.machineId, peerKeyRaw.toString('base64'), trust)
+        ? deps.linkRefusal(peer.machineId, peerKeyRaw.toString('base64'), trust)
         : null;
     if (reason) {
       conclude(p, b, { kind: 'failed', reason }, [{ t: 'pair.fail', reason }]);
@@ -438,7 +438,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
       if (code === null) throw new Error('bad_code');
       const mine = begin(false);
       // Joiners learn trust from the inviter. Binding before that would open a guest listener.
-      const addresses = linkAddress === undefined ? (deps.joinerAddresses?.() ?? []) : [];
+      const addresses = linkAddress === undefined ? deps.joinerAddresses() : [];
       const pairingId = deps.newId();
       const p: Pairing = {
         view: {
