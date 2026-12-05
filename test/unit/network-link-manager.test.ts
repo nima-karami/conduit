@@ -27,10 +27,11 @@ import {
 } from '../../src/contracts/link-protocol';
 import type { SshDial, SshEndpoint } from '../../src/contracts/ssh-link';
 import { encodeFrame, FrameDecoder } from '../../src/network/frame-codec';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 import { linkIdFor } from '../../src/network/pairing-transcript';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 import { selfSignedCert } from '../../src/network/self-signed-cert';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 import { testTempDir } from '../helpers/temp-roots';
 
 const quiet = { debug: () => undefined, warn: () => undefined, error: () => undefined };
@@ -180,7 +181,7 @@ async function node(
   });
 }
 
-function record(of: Node, name: string, overrides: Partial<LinkRecord> = {}): LinkRecord {
+function record(of: Node, name: string, overrides: Partial<OwnLinkRecord> = {}): LinkRecord {
   return {
     linkId: linkIdFor(of.id.serverKeyRaw, Buffer.alloc(32, 1)),
     machineId: of.id.machineId,
@@ -240,7 +241,11 @@ describe('link manager', { timeout: 60_000 }, () => {
     const a = await node(identity(ownerKey), 'Ann');
     const b = await node(identity(), 'Sam');
     a.link(
-      record(b, 'Sam', { trust: 'guest', guestRole: 'opener', ownerKey: null, addresses: [] }),
+      guestLinkRecord({
+        machineId: b.id.machineId,
+        serverKey: b.id.serverKeyRaw.toString('base64'),
+        cert: b.cert,
+      }),
     );
     a.manager.start();
     const { sock } = await dial({
@@ -279,10 +284,26 @@ describe('link manager', { timeout: 60_000 }, () => {
       },
     };
     const directory: LinkFrame = { t: 'guest.directory', sessions: [] };
+    conn.send({
+      t: 'call',
+      id: 'guest-call',
+      tool: 'list_agents',
+      args: {},
+      principal: { handle: 'guest' },
+    });
+    conn.send({ t: 'drive.open', requestId: 'guest-drive', agentId: 'test', folder: '/tmp' });
     conn.send(snapshot);
     conn.send(directory);
     await until(() => inbound.some((frame) => frame.t === 'guest.directory'));
     expect(inbound).toEqual([directory]);
+    expect(
+      a.manager.send(b.id.machineId, {
+        t: 'call.result',
+        id: 'guest-call',
+        ok: false,
+        error: { code: 'refused', message: 'Denied', retryable: false },
+      }),
+    ).toBeNull();
     expect(a.manager.send(b.id.machineId, snapshot)).toBeNull();
     expect(a.manager.send(b.id.machineId, directory)).toBe(true);
     await until(() => sent.some((frame) => frame.t === 'guest.directory'));
@@ -912,15 +933,7 @@ describe('ssh links', { timeout: 60_000 }, () => {
     );
     if (snapshot === null) throw new Error('B sends nothing to A');
     const directory = createRemoteDirectory();
-    const linkInfo = () =>
-      a.manager.views().map((v) => ({
-        machineId: v.machineId,
-        name: v.name,
-        linkId: v.linkId,
-        trust: v.trust,
-        state: v.state,
-        peerCapabilities: v.peerCapabilities,
-      }));
+    const linkInfo = () => a.manager.views();
     directory.setLinks(linkInfo(), 'linux-box');
     a.setFrameSink((machineId, f) => {
       if (f.t === 'snapshot') directory.apply(machineId, f.snapshot);

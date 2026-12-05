@@ -8,13 +8,13 @@ import {
   FS_WRITE_MIN_MINOR,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 
 // A asks a machine it dialed over ssh for files (CON-43 T2, plan decisions 1, 7 and 8). Requests
 // are never re-sent; a watch is desired state, re-sent each time its link comes up.
 
 const machine = 'm-12345678';
-const sshInbound = (over: Partial<LinkRecord> = {}): LinkRecord => ({
+const sshInbound = (over: Partial<OwnLinkRecord> = {}): OwnLinkRecord => ({
   linkId: 'l-1',
   machineId: machine,
   serverKey: 'key',
@@ -32,7 +32,7 @@ const sshInbound = (over: Partial<LinkRecord> = {}): LinkRecord => ({
   machine: null,
   ...over,
 });
-const dialed = (over: Partial<LinkRecord> = {}): LinkRecord =>
+const dialed = (over: Partial<OwnLinkRecord> = {}): LinkRecord =>
   sshInbound({ ssh: { target: 'h', node: 'n', mainJs: 'm', userData: 'u' }, ...over });
 
 function setup(opts: {

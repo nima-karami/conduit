@@ -16,7 +16,7 @@ import {
   POLICY_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from '../../src/contracts/remote-policy';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 
 // Remote policy over the ssh link (CON-46 L3, spec 5.3, plan decisions 1 to 5). B sends its rules to
 // the inbound ssh controllers at minor 5 and serves pushes and revokes only from them. A keeps the
@@ -27,7 +27,7 @@ const CTRL_OLD = 'm-ctrl0002';
 const DIALED = 'm-dial0003';
 const TLS = 'm-tls00004';
 
-const linkRecord = (machineId: string, over: Partial<LinkRecord> = {}): LinkRecord => ({
+const linkRecord = (machineId: string, over: Partial<OwnLinkRecord> = {}): OwnLinkRecord => ({
   linkId: `l-${machineId}`,
   machineId,
   serverKey: 'key',

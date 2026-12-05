@@ -52,6 +52,7 @@ import {
   SERVER_VERSION_FILE,
 } from '../../src/server-secret';
 import type { SessionCommand } from '../../src/types';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 import { testTempDir } from '../helpers/temp-roots';
 
 const quiet = { debug: () => undefined, warn: () => undefined, error: () => undefined };
@@ -92,25 +93,14 @@ it('restores a sleeping guest’s last directory on server startup', async () =>
   const machineId = 'm-aabbccdd';
   const { net } = server('Ann', undefined, {
     beforeCreate(dir) {
-      openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).put({
-        linkId: 'guest-restart',
-        trust: 'guest',
-        guestRole: 'joiner',
-        machineId,
-        serverKey: 'guest-key',
-        ownerKey: null,
-        name: 'Sam',
-        addresses: [],
-        capabilities: { ...GUEST_CAPABILITIES },
-        fingerprint: '',
-        cert: '',
-        createdAt: new Date().toISOString(),
-        ownerTransfer: null,
-        transport: 'tls',
-        ssh: null,
-        machine: null,
-        guestDirectory: [{ handle: 'agent-1', label: 'Image maker', tasks: false }],
-      });
+      openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).put(
+        guestLinkRecord({
+          machineId,
+          linkId: 'guest-restart',
+          guestRole: 'joiner',
+          guestDirectory: [{ handle: 'agent-1', label: 'Image maker', tasks: false }],
+        }),
+      );
     },
   });
   await net.start();

@@ -60,7 +60,6 @@ export interface GuestRemoteEntry extends RemoteAddress {
   trust: 'guest';
   guestLinkId: string;
   tasks: boolean;
-  kind?: 'person';
 }
 
 export type RemoteEntry = OwnRemoteEntry | GuestRemoteEntry;

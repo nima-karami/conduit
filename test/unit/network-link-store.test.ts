@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type LinkStoreIo, openLinkStore } from '../../server/network/link-store';
-import { GUEST_CAPABILITIES, TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
-import type { LinkRecord } from '../../src/network/link-file';
+import { TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 
 const DIR = '/mem/network';
 const FILE = `${DIR}/links.json`;
@@ -27,7 +28,7 @@ function memoryIo(initial: Record<string, string> = {}) {
   return { io, files, writes };
 }
 
-function rec(machineId: string, over: Partial<LinkRecord> = {}): LinkRecord {
+function rec(machineId: string, over: Partial<OwnLinkRecord> = {}): LinkRecord {
   return {
     linkId: `link-${machineId}`,
     machineId,
@@ -96,12 +97,7 @@ describe('link store', () => {
     const opts = { now: () => T0, log: logSpy(), io };
     const store = openLinkStore(FILE, opts);
     const own = rec('m-aaaaaaaa');
-    const guest = rec('m-bbbbbbbb', {
-      trust: 'guest',
-      guestRole: 'joiner',
-      ownerKey: null,
-      capabilities: { ...GUEST_CAPABILITIES },
-    });
+    const guest = guestLinkRecord({ machineId: 'm-bbbbbbbb', guestRole: 'joiner' });
     store.put(own);
     const ownBytes = files.get(FILE);
     store.put(guest);

@@ -15,7 +15,7 @@ import {
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
-import type { NetworkLinkView } from '../../src/contracts/network-state';
+import type { GuestSessionDirectoryRow, NetworkLinkView } from '../../src/contracts/network-state';
 import type {
   AddSshPeerResult,
   SshDial,
@@ -27,7 +27,7 @@ import { printableName } from '../../src/network/addresses';
 import { deriveMachineId } from '../../src/network/identity-file';
 import type { MessageEnvelope } from '../../src/network/inbound-ids';
 import type { LinkRecord } from '../../src/network/link-file';
-import { linkPolicy } from '../../src/network/link-policy';
+import { dialable, linkPolicy, listens } from '../../src/network/link-policy';
 import {
   backoffMs,
   initialLinkState,
@@ -54,7 +54,14 @@ import { dial, type NetLog } from './listener';
 // alone (plan decision 6), because the ssh session is the proof of access. The hello check below
 // adds the owner key and machine id, so a peer whose identity changed never gets a frame through.
 
-export type LinkView = Omit<NetworkLinkView, 'snapshot'> & { linkId: string };
+type OwnLinkView = Omit<Extract<NetworkLinkView, { trust: 'own' }>, 'snapshot'>;
+type GuestLinkView = Omit<
+  Extract<NetworkLinkView, { trust: 'guest' }>,
+  'snapshot' | 'guestDirectory'
+> & {
+  guestDirectory: GuestSessionDirectoryRow[];
+};
+export type LinkView = OwnLinkView | GuestLinkView;
 
 export interface LinkManagerDeps {
   identity(): Identity;
@@ -324,8 +331,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   const waiters = new Set<() => void>();
 
   const scheduleDial = (p: Peer, immediately: boolean): void => {
-    if (stopped || terminal(p) || p.conn || p.dialing || !linkPolicy(p.record).dialable(p.record))
-      return;
+    if (stopped || terminal(p) || p.conn || p.dialing || !dialable(p.record)) return;
     if (!enabledInStore(p.record.machineId)) return;
     p.cancelRetry?.();
     const delay = immediately ? 0 : backoffMs(p.attempt, deps.rand);
@@ -336,8 +342,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   };
 
   const dialPeer = async (p: Peer): Promise<void> => {
-    if (stopped || terminal(p) || p.conn || p.dialing || !linkPolicy(p.record).dialable(p.record))
-      return;
+    if (stopped || terminal(p) || p.conn || p.dialing || !dialable(p.record)) return;
     if (!enabledInStore(p.record.machineId)) return;
     p.dialing = true;
     p.lastDialFailure = null;
@@ -395,9 +400,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       sock.destroy();
       return;
     }
-    const policy = linkPolicy(p.record);
-    const sentCapabilities = policy.capabilities(p.record.capabilities);
-    const ourHello = ownHello(sentCapabilities, policy.guest);
+    const sentCapabilities = p.record.capabilities;
+    const ourHello = ownHello(sentCapabilities, p.record.trust === 'guest');
     // Only an ssh dial (the one that passes `dialed`) proves its key here; TLS proves it in its handshake.
     const opened = await openConnection(sock, {
       hello: ourHello,
@@ -622,12 +626,12 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       onFrame: (f) => onFrame(p, opened, f),
       onClose: () => onClose(p, opened),
       onMalformedMessage: (envelope) => {
-        if (p.conn === opened && !terminal(p) && linkPolicy(p.record).guest)
+        if (p.conn === opened && !terminal(p) && p.record.trust === 'guest')
           deps.onMalformedMessage?.(p.record.machineId, envelope);
       },
     });
     // A change made during the handshake missed this hello, and any connection it went out on.
-    const currentCapabilities = policy.capabilities(p.record.capabilities);
+    const currentCapabilities = p.record.capabilities;
     if (!sameCapabilities(sentCapabilities, currentCapabilities))
       opened.send({ t: 'caps', capabilities: { ...currentCapabilities } });
     if (p.record.trust === 'own' && p.record.ownerTransfer === 'send') sendOwnerKey(p, opened);
@@ -821,7 +825,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       default:
         // Forward requests with explicit refusal replies to their handlers. No privileged
         // response, monitor update or permission frame from a guest reaches the application.
-        if (!linkPolicy(p.record).admitsInbound(f.t)) return;
+        if (!linkPolicy(p.record).admits(f.t)) return;
         deps.onFrame(p.record.machineId, f);
     }
   };
@@ -885,28 +889,32 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   const viewOf = (p: Peer): LinkView => {
     p.record = deps.store.get(p.record.machineId) ?? p.record;
     const peerFeatures = p.peerHello?.features ?? null;
-    return {
+    const view = {
       machineId: p.record.machineId,
       editToken: editToken(p),
       name: p.record.name,
-      trust: p.record.trust,
-      ...(p.record.shares && { shares: p.record.shares.map((share) => ({ ...share })) }),
       linkId: p.record.linkId,
-      ...(p.record.trust === 'guest'
-        ? { fingerprintWords: fingerprintWords(p.record.fingerprint) ?? undefined }
-        : {}),
       transport: p.record.transport,
       state: p.sm.state,
       since: iso(p.sm.since),
       revokedBy: p.revokedBy,
       addresses: [...p.record.addresses],
-      capabilities: { ...linkPolicy(p.record).capabilities(p.record.capabilities) },
+      capabilities: { ...p.record.capabilities },
       peerCapabilities: p.peerHello ? { ...p.peerHello.capabilities } : null,
       unsupported:
         peerFeatures === null ? [] : LINK_FEATURES.filter((f) => !peerFeatures.includes(f)),
       fingerprint: p.record.fingerprint,
       lastActivity: p.lastActivity === null ? null : iso(p.lastActivity),
     };
+    return p.record.trust === 'guest'
+      ? {
+          ...view,
+          trust: 'guest',
+          shares: p.record.shares,
+          guestDirectory: p.record.guestDirectory,
+          fingerprintWords: fingerprintWords(p.record.fingerprint),
+        }
+      : { ...view, trust: 'own' };
   };
 
   return {
@@ -978,7 +986,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
         });
         return;
       }
-      if (!linkPolicy(found).listens(found)) {
+      if (!listens(found)) {
         sock.destroy();
         return;
       }
@@ -1115,7 +1123,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     send(machineId, frame) {
       const p = peerOf(machineId);
       if (!p?.conn || terminal(p)) return null;
-      if (!linkPolicy(p.record).admitsOutbound(frame)) return null;
+      if (!linkPolicy(p.record).admits(frame.t)) return null;
       return p.conn.send(frame);
     },
     views: () => [...peers.values()].map(viewOf),
