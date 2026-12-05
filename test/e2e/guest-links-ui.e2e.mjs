@@ -190,7 +190,7 @@ await runScenario(
       const compose = sam.getByRole('form', { name: 'New message' });
       await compose
         .locator('.mcpmsg-compose__recipient', { hasText: `you@${annId}` })
-        .getByText('Replies only', { exact: false })
+        .getByText('Ann', { exact: true })
         .waitFor({ timeout });
       await compose.locator('.mcpmsg-compose__recipient', { hasText: 'Image maker' }).click();
       await type(sam, compose.getByLabel('Subject'), 'Guest attachment round trip');
