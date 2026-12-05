@@ -11,6 +11,10 @@ export function inviteEndpoints(input: string) {
   };
 }
 
+export function visibleLink(link: Pick<NetworkLinkView, 'trust' | 'state' | 'revokedBy'>): boolean {
+  return link.trust !== 'guest' || link.state !== 'revoked' || link.revokedBy !== 'me';
+}
+
 export function guestLinkStatus(
   link: Pick<NetworkLinkView, 'state' | 'since' | 'revokedBy'>,
 ): string {

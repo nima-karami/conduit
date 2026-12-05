@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
-import { guestLinkStatus, inviteEndpoints } from '../../webview/guest-links-view-model';
+import {
+  guestLinkStatus,
+  inviteEndpoints,
+  visibleLink,
+} from '../../webview/guest-links-view-model';
 
 describe('guest links view model', () => {
   it('derives the pairing endpoint and preserves the dialed link endpoint', () => {
@@ -29,5 +33,11 @@ describe('guest links view model', () => {
     expect(guestLinkStatus({ ...base, state: 'down', revokedBy: null })).toBe(
       `Down since ${new Date(base.since).toLocaleString()}`,
     );
+  });
+
+  it('hides a guest removed here and keeps the peer-revoked status visible', () => {
+    expect(visibleLink({ trust: 'guest', state: 'revoked', revokedBy: 'me' })).toBe(false);
+    expect(visibleLink({ trust: 'guest', state: 'revoked', revokedBy: 'peer' })).toBe(true);
+    expect(visibleLink({ trust: 'own', state: 'revoked', revokedBy: 'me' })).toBe(true);
   });
 });

@@ -256,6 +256,7 @@ import {
   redoActions,
 } from './fs-undo';
 import type { BulkTarget, GitActionIntent } from './git-intent';
+import { visibleLink } from './guest-links-view-model';
 import { requestHistoryReveal } from './history-reveal';
 import { requestHost } from './host-request';
 import { bumpHtmlReload, getHtmlView, toggleHtmlView } from './html-view-store';
@@ -2417,7 +2418,7 @@ export function App() {
   const machineErrors = useMachineErrors();
   const machines = network?.machines ?? NO_MACHINES;
   const guestLinks = useMemo(
-    () => network?.links.filter((link) => link.trust === 'guest') ?? [],
+    () => network?.links.filter((link) => link.trust === 'guest' && visibleLink(link)) ?? [],
     [network],
   );
   const remoteRows = useMemo(
