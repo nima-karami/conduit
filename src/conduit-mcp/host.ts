@@ -997,9 +997,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         guest &&
         previous.some(
           (m) =>
-            m.guestLinks?.[msg.origin] === guest.linkId &&
-            m.from === to &&
-            m.to.some((h) => parseAddress(h)?.machine === msg.origin),
+            m.guestLinks?.[msg.origin] === guest.linkId && m.from === to && m.to.includes(msg.from),
         );
       const guestToPerson = guest !== undefined && to === HUMAN_HANDLE;
       if (guest && !guestToPerson && !share && !returnPath) {
@@ -1060,7 +1058,18 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       record.guestTasksByRecipient = Object.fromEntries(taskGrants);
       record.guestLinks = { [msg.origin]: guest.linkId };
     }
-    const appended = await store.append(record, written.blobs);
+    const reservation = guest?.reserve?.();
+    if (typeof reservation === 'string')
+      return outcomes.map((o) =>
+        o.status === 'delivered' ? { ...o, status: 'refused', reason: 'rate_limited' } : o,
+      );
+    const appended = await store
+      .append(record, written.blobs)
+      .then((result) => {
+        if (result.ok) reservation?.commit();
+        return result;
+      })
+      .finally(() => reservation?.release());
     if (!appended.ok) {
       deps.log.warn('conduit-mcp', 'inbound message not stored', {
         messageId: msg.messageId,
@@ -1080,8 +1089,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     framedAsHuman: boolean,
     guest?: GuestDelivery,
   ): Promise<WireRecipientOutcome[]> => {
-    if (!deps.domain.messagingOn()) return Promise.resolve(refuseAll(msg.to, 'messaging_off'));
     const existing = store.get(msg.messageId);
+    if ((!guest || !existing) && !deps.domain.messagingOn())
+      return Promise.resolve(refuseAll(msg.to, 'messaging_off'));
     if (existing) {
       return Promise.resolve(
         msg.to.map(

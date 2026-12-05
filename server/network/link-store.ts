@@ -22,7 +22,9 @@ export interface LinkStoreIo {
 
 export interface LinkStore {
   links(): LinkRecord[];
-  peerKnown(machineId: string): boolean | null;
+  /** Null when this trust partition has no authoritative inventory. */
+  peerKnown(machineId: string, trust?: LinkTrust): boolean | null;
+  status(trust: LinkTrust): { known: boolean; writable: boolean };
   get(machineId: string): LinkRecord | null;
   revision(machineId: string): number | null;
   /** A live link first, else an unexpired tombstone, else null. */
@@ -66,7 +68,6 @@ export interface LinkStore {
   remove(machineId: string): boolean;
   /** Certificates of every link and unexpired tombstone: the link listener's trusted CAs. */
   trustedCerts(): string[];
-  readonly writable: boolean;
 }
 
 const isMissing = (e: unknown): boolean =>
@@ -200,14 +201,18 @@ export function openLinkStore(
       state.links.some((link) => link.machineId === machineId)
         ? (revisions.get(machineId) ?? 0)
         : null,
-    get writable() {
-      return statuses.own.writable && statuses.guest.writable;
-    },
+    status: (trust) => ({ ...statuses[trust] }),
     links: () => state.links.map(copyLink),
-    peerKnown(machineId) {
-      if (state.links.some((link) => link.machineId === machineId)) return true;
-      if (state.tombstones.some((tombstone) => tombstone.machineId === machineId)) return false;
-      return statuses.own.known && statuses.guest.known ? false : null;
+    peerKnown(machineId, trust = 'own') {
+      if (state.links.some((link) => link.machineId === machineId && link.trust === trust))
+        return true;
+      if (
+        state.tombstones.some(
+          (tombstone) => tombstone.machineId === machineId && (tombstone.trust ?? 'own') === trust,
+        )
+      )
+        return false;
+      return statuses[trust].known ? false : null;
     },
     get: (machineId) => {
       const found = state.links.find((l) => l.machineId === machineId);

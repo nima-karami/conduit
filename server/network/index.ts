@@ -685,6 +685,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   ) => audit.record({ kind, peer: link.machineId, peerName: link.name, detail: { sessionId } });
 
   const pruneGuestShares = (machineId?: string) => {
+    const { known, writable } = store.status('guest');
+    if (!known || !writable) return;
     const liveLinks = new Set(
       store
         .links()
@@ -852,7 +854,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     serverKey: string,
     trust: LinkTrust,
   ): 'already-linked' | 'trust-conflict' | null => {
-    if (!store.writable || store.conflicts(machineId, serverKey)) return 'trust-conflict';
+    if (!store.status(trust).writable || store.conflicts(machineId, serverKey))
+      return 'trust-conflict';
     const saved = store.byServerKey(serverKey);
     if (saved === null) return null;
     if ('tombstone' in saved)
@@ -1138,7 +1141,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       mcp = port;
     },
     localChanged() {
-      const guests = store.links().filter((link) => link.trust === 'guest');
+      const { known, writable } = store.status('guest');
+      const guests =
+        known && writable ? store.links().filter((link) => link.trust === 'guest') : [];
       if (guests.length > 0) {
         try {
           const sessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));

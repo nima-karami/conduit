@@ -9322,6 +9322,51 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     expect(port.hasMessage('m_after')).toBe(false);
   });
 
+  it('restricts an unshared local agent return path to the specific guest handle addressed', async () => {
+    const io = failingIo();
+    io.fail = false;
+    const guest = {
+      linkId: 'link-guest',
+      peerName: 'Sam',
+      sender: 'agent' as const,
+      shared: () => undefined,
+    };
+    const seed: MessageRecord = {
+      ...inbound(),
+      from: 'fake-2',
+      to: ['guest-a@m-0123abcd'],
+      guestLinks: { 'm-0123abcd': guest.linkId },
+      origin: undefined,
+    };
+    await io.appendLog(JSON.stringify({ v: 1, t: 'msg', msg: seed }) + '\n');
+    const h = harness({ storeIo: io });
+    await h.host.start();
+    await launch(h, 's1');
+    await ready(h, 's2');
+    settle(h);
+    const port = h.host.networkPort();
+    for (const [sender, from] of [
+      ['agent', 'guest-b@m-0123abcd'],
+      ['person', 'you@m-0123abcd'],
+    ] as const) {
+      const msg = inbound({ messageId: `m_return_${sender}`, from });
+      expect(await port.deliverInbound(msg, [], false, { ...guest, sender })).toEqual([
+        { handle: 'fake-2', status: 'refused', reason: 'unknown_session' },
+      ]);
+    }
+    expect(
+      await port.deliverInbound(
+        inbound({
+          messageId: 'm_return_a',
+          from: 'guest-a@m-0123abcd',
+        }),
+        [],
+        false,
+        guest,
+      ),
+    ).toEqual(delivered('fake-2'));
+  });
+
   it('delivers a new conversation addressed to the local person without exposing it to agents', async () => {
     const h = harness();
     await h.host.start();

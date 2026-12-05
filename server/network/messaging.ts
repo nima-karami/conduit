@@ -135,6 +135,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         return disk.bavail * disk.bsize;
       }),
     deps.now,
+    (error) => deps.log.error('guest quota write failed', { message: String(error) }),
   );
   const { outbox, writable } = loadOutbox(deps.file, deps.log);
   /** Receipts owed to a machine whose link is down: held until it is up again. */
@@ -427,9 +428,12 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       refuse('capability_off');
       return;
     }
-    if (!admitInbound(machineId)) {
+    const rateRefuse = () => {
       refuseAck('rate_limited');
       refuse('rate_limited');
+    };
+    if (!guest && !admitInbound(machineId)) {
+      rateRefuse();
       return;
     }
     // The ids are the peer's choice; only the local derivation below may name a stored message.
@@ -459,7 +463,12 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     const guestLinkId = guest ? (link.linkId ?? machineId) : undefined;
     const namespace = guestLinkId === undefined ? machineId : `${machineId}:${guestLinkId}`;
     const messageId = inboundMessageId(namespace, wire.messageId);
-    if (!guest && mcp.hasMessage(messageId)) {
+    const alreadyStored = mcp.hasMessage(messageId);
+    if (guest && !alreadyStored && !admitInbound(machineId)) {
+      rateRefuse();
+      return;
+    }
+    if (!guest && alreadyStored) {
       deps.send(machineId, {
         t: 'ack',
         messageId: wire.messageId,
@@ -495,18 +504,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     const attachments = guest
       ? blobs.map((b) => ({ name: b.name, sha256: sha256Of(b.bytes) }))
       : undefined;
-    if (guest) {
-      const denied = quota(
-        link.linkId ?? machineId,
-        Buffer.byteLength(wire.body, 'utf8') + blobs.reduce((n, b) => n + b.bytes.byteLength, 0),
-        blobs.length > 0,
-      );
-      if (denied) {
-        refuseAck('rate_limited');
-        guestAudit(denied, attachments);
-        return;
-      }
-    }
+    let quotaDenial: string | undefined;
     // Plan decision 12: `you` there counts as the local user only on a drive-enabled own link.
     const framedAsHuman = !guest && wire.from === 'you' && link.capabilities.drive;
     const delivery: GuestDelivery | undefined = guest
@@ -515,6 +513,16 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           peerName,
           sender: wire.from === 'you' ? 'person' : 'agent',
           shared: (sessionId) => deps.guestShare?.(machineId, sessionId),
+          reserve: () => {
+            const result = quota(
+              link.linkId ?? machineId,
+              Buffer.byteLength(wire.body, 'utf8') +
+                blobs.reduce((n, b) => n + b.bytes.byteLength, 0),
+              blobs.length > 0,
+            );
+            if (typeof result === 'string') quotaDenial = result;
+            return result;
+          },
         }
       : undefined;
     const outcomes = delivery
@@ -542,7 +550,11 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     if (guest) {
       for (const outcome of outcomes)
         if (outcome.status === 'refused')
-          guestAudit(outcome.reason ?? 'refused', attachments, outcome.handle);
+          guestAudit(
+            (outcome.reason === 'rate_limited' && quotaDenial) || outcome.reason || 'refused',
+            attachments,
+            outcome.handle,
+          );
     } else if (delivered.length === 0) auditRefused(machineId, audit);
   };
 

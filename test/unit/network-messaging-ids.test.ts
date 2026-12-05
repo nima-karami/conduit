@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -45,8 +45,16 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
     readBlob: vi.fn(async () => undefined),
     threadExportedTo: vi.fn(() => exported),
     wireThreadFor: vi.fn((threadId: string) => threadId),
-    deliverInbound: vi.fn(async (msg: MessageRecord) => {
+    deliverInbound: vi.fn<McpNetworkPort['deliverInbound']>(async (msg, _blobs, _human, guest) => {
+      const admission = guest?.reserve?.();
+      if (typeof admission === 'string')
+        return msg.to.map((handle) => ({
+          handle,
+          status: 'refused' as const,
+          reason: 'rate_limited' as const,
+        }));
       delivered.push(msg);
+      admission?.commit();
       return msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null }));
     }),
     setRemoteStatus: vi.fn(async () => {}),
@@ -90,7 +98,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
     after: () => () => {},
   });
   svc.start();
-  return { svc, frames, delivered, mcp, audit };
+  return { svc, frames, delivered, mcp, audit, dir };
 }
 
 const wire = (over: Partial<WireMessage> = {}): WireMessage => ({
@@ -141,6 +149,35 @@ describe('guest message acknowledgements and audit', () => {
     );
   });
 
+  it('acknowledges the stored recipients when a guest retransmits after using its byte budget', async () => {
+    const h = setup(false, true);
+    vi.mocked(h.mcp.hasMessage).mockReturnValue(true);
+    vi.mocked(h.mcp.deliverInbound).mockResolvedValueOnce([
+      { handle: 'agent-2', status: 'delivered', reason: null },
+      { handle: 'unshared', status: 'refused', reason: 'unknown_session' },
+    ]);
+    writeFileSync(
+      join(h.dir, 'guest-usage.json'),
+      JSON.stringify({
+        day: '1970-01-01',
+        usage: { 'guest-1': 1024 ** 3 },
+      }),
+    );
+    h.svc.onFrame(machine, {
+      t: 'msg',
+      message: wire({
+        to: ['agent-2', 'unshared'],
+        attachments: [attachment],
+      }),
+    });
+    await vi.waitFor(() =>
+      expect(acks(h.frames)[0]?.recipients).toEqual([
+        { handle: 'agent-2', status: 'delivered', reason: null },
+        { handle: 'unshared', status: 'refused', reason: null },
+      ]),
+    );
+  });
+
   it('refuses attachments below the disk floor as rate_limited before delivering to the host', async () => {
     const h = setup(false, true, 2 * 1024 ** 3 - 1);
     h.svc.onFrame(machine, { t: 'msg', message: wire({ attachments: [attachment] }) });
@@ -149,7 +186,7 @@ describe('guest message acknowledgements and audit', () => {
         { handle: 'agent-2', status: 'refused', reason: 'rate_limited' },
       ]),
     );
-    expect(h.mcp.deliverInbound).not.toHaveBeenCalled();
+    expect(h.delivered).toEqual([]);
     expect(h.audit[0]).toMatchObject({
       kind: 'message.refused',
       peerName: 'Sam',

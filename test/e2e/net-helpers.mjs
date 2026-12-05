@@ -332,6 +332,7 @@ export async function pairServers(a, b, { guest = false } = {}) {
     code: opened.code.join(' '),
     address: invite?.pairingAddress ?? opened.addresses[0],
     ...(invite && { linkAddress: invite.linkAddress }),
+    ...(guest && { expectedTrust: 'guest' }),
   });
   const aId = (await networkState(a)).machineId;
   const bId = (await networkState(b)).machineId;
