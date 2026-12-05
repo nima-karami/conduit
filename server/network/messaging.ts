@@ -282,11 +282,12 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           .some((e) => e.machineId === machineId && e.message.messageId === entry.message.messageId)
       )
         continue;
+      const link = linkOf(machineId);
+      if (entry.linkId !== (link?.trust === 'guest' ? link.linkId : undefined)) continue;
       if (deps.send(machineId, { t: 'msg', message: { ...entry.message, attachments } }) === null) {
         outbox.onDown(machineId);
         break;
       }
-      const link = linkOf(machineId);
       if (link?.trust === 'guest' && outbox.markGuestAudited(machineId, entry.message.messageId)) {
         persist();
         deps.audit.record({
@@ -639,6 +640,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           }
         };
         if (state === 'revoked') refused('peer_revoked');
+        else if (
+          entries.some((entry) =>
+            entry.trust === 'guest'
+              ? link?.trust !== 'guest' || entry.guestLinkId !== link.linkId
+              : link?.trust === 'guest',
+          )
+        )
+          refused('peer_revoked');
         else if (TERMINAL.includes(state)) refused('peer_incompatible');
         else if (link?.peerCapabilities && !link.peerCapabilities.messaging)
           refused('capability_off');
@@ -720,6 +729,10 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       generations.set(machineId, (generations.get(machineId) ?? 0) + 1);
       const gone = outbox.revoke(machineId);
       heldReceipts.delete(machineId);
+      inboundTimes.delete(machineId);
+      receiptTimes.delete(machineId);
+      sentRecipients.delete(machineId);
+      lastRefusalAudit.delete(machineId);
       for (const e of gone)
         void markRemote(e, 'undelivered').catch((err: unknown) =>
           deps.log.error('revoke status failed', { message: String(err) }),

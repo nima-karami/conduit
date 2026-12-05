@@ -226,6 +226,21 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.audit.filter((e) => e.kind === 'message.out')).toHaveLength(1);
   });
 
+  it('refuses a send resolved before the peer was re-paired', () => {
+    const h = setup(false, true);
+    const recipient = {
+      trust: 'guest',
+      guestLinkId: h.link.linkId,
+      handle: 'agent-2',
+      address: `agent-2@${machine}`,
+      machineId: machine,
+    } as RemoteEntry;
+    h.link.linkId = 'new-guest-epoch';
+    const outcome = h.svc.enqueue({ ...wire(), attachments: [] }, [recipient]);
+    expect(outcome).toEqual([{ address: recipient.address, status: 'refused', reason: null }]);
+    expect(h.frames).toEqual([]);
+  });
+
   it('drops a queued message when the same machine comes up under a new guest epoch', async () => {
     const h = setup(false, true);
     const local: MessageRecord = { ...wire(), attachments: [] };

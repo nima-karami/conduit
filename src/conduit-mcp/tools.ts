@@ -126,7 +126,6 @@ export interface ToolHandlers {
 
 export const RATE_LIMIT_PER_MIN = 60;
 export const MAX_BODY_BYTES = 32 * 1024;
-export { MAX_RECIPIENTS } from '../contracts/link-protocol';
 
 const MAX_SUBJECT_CHARS = 200;
 export const RATE_WINDOW_MS = 60_000;

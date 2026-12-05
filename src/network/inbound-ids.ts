@@ -21,7 +21,7 @@ function derive(prefix: 'm' | 't', origin: string, wireId: string): string {
   return `${prefix}_${out}`;
 }
 
-export const isWireMessageId = (id: string): boolean => ID_FORMAT.test(id) && id.startsWith('m_');
+const isWireMessageId = (id: string): boolean => ID_FORMAT.test(id) && id.startsWith('m_');
 export const isWireThreadId = (id: string): boolean => ID_FORMAT.test(id) && id.startsWith('t_');
 
 /** The local id of a message `origin` sent with id `wireId`. Deterministic, so a resend dedupes. */
