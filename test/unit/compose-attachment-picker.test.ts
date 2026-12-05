@@ -18,18 +18,24 @@ describe('native compose attachment grants', () => {
     const picker = createComposeAttachmentPicker();
     const selected = join(dir, 'report.bin');
     writeFileSync(selected, Buffer.from([0, 255]));
-    expect(picker.take([selected])).toBeNull();
+    expect(picker.reserve([selected])).toBeNull();
 
     const picked = await picker.pick([], async () => [selected]);
     if (!picked.ok) throw new Error(picked.message);
     const token = picked.files[0].token;
     expect(picked.files[0].name).toBe('report.bin');
     writeFileSync(selected, 'changed after selection');
-    expect(createComposeAttachmentPicker().take([token])).toBeNull();
-    expect(picker.take([token, token])).toBeNull();
-    expect(picker.take([token, 'forged'])).toBeNull();
-    expect(picker.take([token])).toEqual([{ name: 'report.bin', base64: 'AP8=' }]);
-    expect(picker.take([token])).toBeNull();
+    expect(createComposeAttachmentPicker().reserve([token])).toBeNull();
+    expect(picker.reserve([token, token])).toBeNull();
+    expect(picker.reserve([token, 'forged'])).toBeNull();
+    const failed = picker.reserve([token]);
+    expect(failed?.files).toEqual([{ name: 'report.bin', base64: 'AP8=' }]);
+    expect(picker.reserve([token])).toBeNull();
+    failed?.finish(false);
+    const delivered = picker.reserve([token]);
+    expect(delivered?.files).toEqual([{ name: 'report.bin', base64: 'AP8=' }]);
+    delivered?.finish(true);
+    expect(picker.reserve([token])).toBeNull();
   });
 
   it('rejects expired grants and grants removed from the draft', async () => {
@@ -41,9 +47,28 @@ describe('native compose attachment grants', () => {
     if (!picked.ok) throw new Error(picked.message);
     const replacement = await picker.pick([], async () => [selected]);
     if (!replacement.ok) throw new Error(replacement.message);
-    expect(picker.take([picked.files[0].token])).toBeNull();
+    expect(picker.reserve([picked.files[0].token])).toBeNull();
     now += 5 * 60_000;
-    expect(picker.take([replacement.files[0].token])).toBeNull();
+    expect(picker.reserve([replacement.files[0].token])).toBeNull();
+  });
+
+  it('uses a smaller total limit for remote targets and propagates unexpected picker errors', async () => {
+    const picker = createComposeAttachmentPicker();
+    const first = join(dir, 'first.bin');
+    const second = join(dir, 'second.bin');
+    writeFileSync(first, Buffer.alloc(6 * 1024 * 1024));
+    writeFileSync(second, Buffer.alloc(6 * 1024 * 1024));
+    expect(await picker.pick([], async () => [first, second], true)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('10 MiB'),
+    });
+    const unexpected = new Error('unexpected native picker failure');
+    await expect(
+      picker.pick([], async () => {
+        throw unexpected;
+      }),
+    ).rejects.toBe(unexpected);
+    expect(await picker.pick([], async () => [first, second])).toMatchObject({ ok: true });
   });
 
   it('accepts canonical payload bytes and refuses paths or malformed bytes on C2', () => {

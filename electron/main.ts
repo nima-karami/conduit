@@ -4137,21 +4137,25 @@ app.whenReady().then(() => {
         }
         case 'mcp:attachments:pick': {
           if (e.senderFrame !== e.sender.mainFrame || windows.get(senderId) !== senderWin) break;
-          const result = await composePicker(senderWin).pick(m.keep, async () => {
-            const selected = await dialog.showOpenDialog(senderWin, {
-              title: 'Attach files',
-              properties: ['openFile', 'multiSelections'],
-            });
-            return selected.canceled ? [] : selected.filePaths;
-          });
+          const result = await composePicker(senderWin).pick(
+            m.keep,
+            async () => {
+              const selected = await dialog.showOpenDialog(senderWin, {
+                title: 'Attach files',
+                properties: ['openFile', 'multiSelections'],
+              });
+              return selected.canceled ? [] : selected.filePaths;
+            },
+            m.remote === true,
+          );
           replyHere({ type: 'mcp:attachmentsPicked', requestId: m.requestId, result });
           break;
         }
         case 'mcp:compose': {
           if (e.senderFrame !== e.sender.mainFrame || windows.get(senderId) !== senderWin) break;
           const { attachmentTokens, ...message } = m;
-          const pickedAttachments = composePicker(senderWin).take(attachmentTokens);
-          if (pickedAttachments === null || 'attachmentPaths' in message) {
+          const reservation = composePicker(senderWin).reserve(attachmentTokens);
+          if (reservation === null) {
             replyHere({
               type: 'mcp:sent',
               requestId: m.requestId,
@@ -4162,12 +4166,22 @@ app.whenReady().then(() => {
             });
             break;
           }
-          const result = await callServer('mcp.fromRenderer', {
-            windowId: senderId,
-            message,
-            ...(pickedAttachments.length > 0 && { pickedAttachments }),
-          });
-          if (result.reply) replyHere(result.reply);
+          let sent = false;
+          try {
+            const { files } = reservation;
+            const { reply } = await callServer('mcp.fromRenderer', {
+              windowId: senderId,
+              message,
+              ...(files.length > 0 && { pickedAttachments: files }),
+            });
+            sent =
+              reply?.type === 'mcp:sent' &&
+              reply.result.ok &&
+              reply.result.value.recipients.every((recipient) => recipient.status !== 'refused');
+            if (reply) replyHere(reply);
+          } finally {
+            reservation.finish(sent);
+          }
           break;
         }
         case 'mcp:thread:get':
