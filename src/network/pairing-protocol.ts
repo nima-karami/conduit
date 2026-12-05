@@ -155,6 +155,7 @@ export interface JoinerState extends Shared {
   role: 'joiner';
   ctx: PairingContext;
   code: string;
+  expectedTrust: LinkTrust;
 }
 
 type AnyState = OpenerState | JoinerState;
@@ -182,9 +183,13 @@ export function openerStart(ctx: OpenerContext): OpenerState {
 }
 
 /** The joiner speaks first: its commitment binds its key, nonce and identity before it sees the opener's. */
-export function joinerStart(ctx: PairingContext, code: string): StepResult<JoinerState> {
+export function joinerStart(
+  ctx: PairingContext,
+  code: string,
+  expectedTrust: LinkTrust = 'own',
+): StepResult<JoinerState> {
   const nonce = ctx.rand(PAIRING_NONCE_BYTES);
-  const state: JoinerState = { role: 'joiner', ctx, code, ...shared('await-nonce') };
+  const state: JoinerState = { role: 'joiner', ctx, code, expectedTrust, ...shared('await-nonce') };
   state.nonceJoiner = nonce;
   state.sentId = identityOf(ctx.self, null);
   const key = ctx.self.serverKeyRaw;
@@ -370,6 +375,8 @@ function learnPeer<S extends AnyState>(s: S, m: PairingIdentity, out: PairingMsg
   if (s.sentId === null || s.nonceOpener === null || s.nonceJoiner === null)
     return fail(s, 'protocol');
   s.peerId = m;
+  // The inviter's proposal must match the joiner's consent before either sees a confirmation.
+  if (s.role === 'joiner' && s.trust !== s.expectedTrust) return fail(s, 'trust-conflict');
   const mine = s.ctx.self.serverKeyRaw;
   const [pkO, pkJ, idO, idJ] =
     s.role === 'opener' ? [mine, s.peerKeyRaw, s.sentId, m] : [s.peerKeyRaw, mine, m, s.sentId];

@@ -100,7 +100,10 @@ export function handleNetworkCall(
       const linkAddress = p.linkAddress === undefined ? undefined : str(p, 'linkAddress');
       if (linkAddress !== undefined && parseHostPort(linkAddress)?.host !== endpoint.host)
         throw new RpcFault('invalid', 'Expected a link endpoint on the pairing host');
-      return d.pairing.join(code, address, linkAddress).catch((err: Error) => {
+      const expectedTrust = p.expectedTrust === undefined ? 'own' : p.expectedTrust;
+      if (expectedTrust !== 'own' && expectedTrust !== 'guest')
+        throw new RpcFault('invalid', 'Expected own or guest trust');
+      return d.pairing.join(code, address, linkAddress, expectedTrust).catch((err: Error) => {
         throw new RpcFault(
           err.message === 'bad_code' ? 'invalid' : 'unavailable',
           err.message === 'bad_code' ? 'That code is not three pairing words' : err.message,

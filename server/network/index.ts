@@ -763,7 +763,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     serverKey: string,
     trust: LinkTrust,
   ): 'already-linked' | 'trust-conflict' | null => {
-    if (!store.writable || store.conflicts(machineId, serverKey)) return 'trust-conflict';
+    if (!store.status(trust).writable || store.conflicts(machineId, serverKey))
+      return 'trust-conflict';
     const saved = store.byServerKey(serverKey);
     if (saved === null) return null;
     if ('tombstone' in saved)

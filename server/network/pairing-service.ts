@@ -43,7 +43,12 @@ export interface PairingService {
     inviteAddresses: InviteAddress[];
     expiresAt: string;
   }>;
-  join(code: string, address: string, linkAddress?: string): Promise<{ pairingId: string }>;
+  join(
+    code: string,
+    address: string,
+    linkAddress?: string,
+    expectedTrust?: LinkTrust,
+  ): Promise<{ pairingId: string }>;
   confirm(pairingId: string, peerName?: string): void;
   needsListener(): boolean;
   stop(): void;
@@ -428,7 +433,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
       return { pairingId, code, addresses: shown, inviteAddresses, expiresAt: expires };
     },
 
-    async join(codeInput, address, linkAddress) {
+    async join(codeInput, address, linkAddress, expectedTrust = 'own') {
       const code = normalizeCode(codeInput);
       if (code === null) throw new Error('bad_code');
       const mine = begin(false);
@@ -475,7 +480,11 @@ export function createPairingService(deps: PairingDeps): PairingService {
         conn.destroy();
         return { pairingId };
       }
-      const started = joinerStart({ self: selfFor(addresses), rand: deps.rand }, code);
+      const started = joinerStart(
+        { self: selfFor(addresses), rand: deps.rand },
+        code,
+        expectedTrust,
+      );
       const b = attach(p, conn, { role: 'joiner', s: started.state });
       send(b, started.out);
       return { pairingId };

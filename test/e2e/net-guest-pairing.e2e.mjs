@@ -54,6 +54,7 @@ async function run() {
       code: invite.code.join(' '),
       address: pairingAddress,
       linkAddress,
+      expectedTrust: 'guest',
     });
     await eventually('guest pairing never offered confirmation on both sides', async () =>
       (await Promise.all([networkState(a), networkState(b)])).every(
