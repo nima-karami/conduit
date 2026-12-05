@@ -224,10 +224,12 @@ async function run() {
   }
 }
 
-run().then(
-  () => finishScenario(true),
-  (error) => {
-    log(error.stack ?? String(error));
-    finishScenario(false);
-  },
-);
+let code = 0;
+try {
+  await run();
+  log('PASS ✓');
+} catch (error) {
+  code = error?.name === 'AssertionError' ? 1 : 2;
+  log('FAIL ✗', error?.stack || error?.message || String(error));
+}
+await finishScenario(code);
