@@ -135,6 +135,7 @@ import {
   type RemoteRequestRef,
   unreachableRemote,
 } from './remote-requests';
+import type { GuestDelivery } from './remote-routing';
 import {
   isKnownMachine,
   isRoutedCall,
@@ -959,12 +960,13 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   const inboundInFlight = new Map<string, Promise<WireRecipientOutcome[]>>();
   const refuseAll = (
     to: string[],
-    reason: NonNullable<WireRecipientOutcome['reason']>,
+    reason: WireRecipientOutcome['reason'],
   ): WireRecipientOutcome[] => to.map((handle) => ({ handle, status: 'refused', reason }));
   const storeInbound = async (
     msg: MessageRecord & { origin: string },
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
+    guest?: GuestDelivery,
   ): Promise<WireRecipientOutcome[]> => {
     const t = now();
     // A handle leaves the map once its window is empty; the sender's handle is peer-chosen and
@@ -975,27 +977,52 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       else inboundSends.set(handle, live);
     }
     const sends = inboundSends.get(msg.from) ?? [];
-    if (!framedAsHuman && store.agentCountSinceHuman(msg.threadId) >= THREAD_AGENT_LIMIT) {
+    const originHuman = framedAsHuman || guest?.sender === 'person';
+    const previous = guest ? store.thread(msg.threadId) : [];
+    const paused = !originHuman && store.agentCountSinceHuman(msg.threadId) >= THREAD_AGENT_LIMIT;
+    if (!guest && paused) {
       threadLimitHit(msg.threadId, msg.from);
       return refuseAll(msg.to, 'thread_limit');
     }
-    if (sends.length >= RATE_LIMIT_PER_MIN) return refuseAll(msg.to, 'rate_limited');
+    if (!guest && sends.length >= RATE_LIMIT_PER_MIN) return refuseAll(msg.to, 'rate_limited');
     const byHandle = new Map(directory().map((e) => [e.handle, e]));
     const outcomes: WireRecipientOutcome[] = [];
     const deliveredTo = new Set<string>();
+    const taskGrants: Array<[string, boolean]> = [];
     for (const to of msg.to) {
       const parsed = parseAddress(to);
       const entry = parsed === null ? undefined : byHandle.get(parsed.handle);
-      if (parsed === null || entry === undefined) {
+      const share = entry && guest?.shared(entry.sessionId);
+      const returnPath =
+        guest &&
+        previous.some(
+          (m) =>
+            m.guestLinks?.[msg.origin] === guest.linkId &&
+            m.from === to &&
+            m.to.some((h) => parseAddress(h)?.machine === msg.origin),
+        );
+      if (guest && !share && !returnPath) {
+        outcomes.push({ handle: to, status: 'refused', reason: 'unknown_session' });
+      } else if (guest && paused) {
+        outcomes.push({ handle: to, status: 'refused', reason: 'thread_limit' });
+      } else if (parsed !== null && to === HUMAN_HANDLE && guest && returnPath) {
+        deliveredTo.add(to);
+        outcomes.push({ handle: to, status: 'delivered', reason: null });
+      } else if (parsed === null || entry === undefined) {
         outcomes.push({ handle: to, status: 'refused', reason: 'unknown_session' });
       } else if (entry.messaging === 'unavailable' && !entry.connectable) {
         outcomes.push({ handle: to, status: 'refused', reason: 'not_messageable' });
       } else {
         deliveredTo.add(parsed.handle);
+        if (guest) taskGrants.push([parsed.handle, share?.tasks ?? false]);
         outcomes.push({ handle: to, status: 'delivered', reason: null });
       }
     }
-    if (deliveredTo.size === 0) return outcomes;
+    if (deliveredTo.size === 0) {
+      if (guest && outcomes.some((o) => o.reason === 'thread_limit'))
+        threadLimitHit(msg.threadId, msg.from);
+      return outcomes;
+    }
     // The sender's attachment metadata is not trusted: the hashes are taken from the bytes here.
     const written = attachmentRecords(
       blobs.map((b) => ({
@@ -1022,6 +1049,16 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       origin: msg.origin,
     };
     if (framedAsHuman) record.originHuman = true;
+    if (guest) {
+      record.guestOrigin = {
+        trust: 'guest',
+        peerName: guest.peerName,
+        sender: guest.sender,
+        tasks: false,
+      };
+      record.guestTasksByRecipient = Object.fromEntries(taskGrants);
+      record.guestLinks = { [msg.origin]: guest.linkId };
+    }
     const appended = await store.append(record, written.blobs);
     if (!appended.ok) {
       deps.log.warn('conduit-mcp', 'inbound message not stored', {
@@ -1040,18 +1077,26 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     msg: MessageRecord & { origin: string },
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
+    guest?: GuestDelivery,
   ): Promise<WireRecipientOutcome[]> => {
     if (!deps.domain.messagingOn()) return Promise.resolve(refuseAll(msg.to, 'messaging_off'));
-    if (store.has(msg.messageId)) {
+    const existing = store.get(msg.messageId);
+    if (existing) {
       return Promise.resolve(
         msg.to.map(
-          (handle): WireRecipientOutcome => ({ handle, status: 'delivered', reason: null }),
+          (handle): WireRecipientOutcome =>
+            !guest || existing.to.includes(handle)
+              ? { handle, status: 'delivered', reason: null }
+              : { handle, status: 'refused', reason: 'unknown_session' },
         ),
       );
     }
     const inFlight = inboundInFlight.get(msg.messageId);
-    if (inFlight !== undefined) return inFlight;
-    const run = storeInbound(msg, blobs, framedAsHuman).finally(() => {
+    if (inFlight !== undefined)
+      return guest
+        ? inFlight.then(() => deliverInbound(msg, blobs, framedAsHuman, guest))
+        : inFlight;
+    const run = storeInbound(msg, blobs, framedAsHuman, guest).finally(() => {
       inboundInFlight.delete(msg.messageId);
     });
     inboundInFlight.set(msg.messageId, run);
@@ -1062,7 +1107,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     store,
     directory,
     remote: () => deps.network?.remoteEntries() ?? [],
-    resolve: (t) => deps.network?.resolve(t) ?? localResolve(t),
+    resolve: (t, canReply) => deps.network?.resolve(t, canReply) ?? localResolve(t),
     enqueueRemote: (msg, entries) =>
       deps.network?.enqueue(msg, entries) ??
       entries.map(
@@ -1075,7 +1120,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     messagingOn: () => deps.domain.messagingOn(),
     now: () => new Date(now()),
     newId,
-    snapshot: (sender, p) => snapshotAttachment(sender, p),
+    snapshot: (sender, p, scope) => snapshotAttachment(sender, p, undefined, scope),
     onStored: storedFollowUp,
     onThreadLimit: threadLimitHit,
     warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
@@ -5008,7 +5053,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               kind: m.kind,
               ...(m.subject !== undefined ? { subject: m.subject } : {}),
               ...(m.threadId !== undefined ? { thread_id: m.threadId } : {}),
+              ...(m.attachmentPaths !== undefined
+                ? { attachments: m.attachmentPaths.map((path) => ({ path })) }
+                : {}),
             },
+            { pickedAttachments: true },
           );
           reply({ type: 'mcp:sent', requestId: m.requestId, result });
           return;
@@ -5586,13 +5635,23 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       readBlob: (sha256) => store.readBlob(sha256),
       // A thread is exported to a machine once a message in it went there (to its recipient) or
       // came from there; only then may the machine know the thread by a wire id (CON-27 B1).
-      threadExportedTo: (threadId, machineId) =>
+      threadExportedTo: (threadId, machineId, guestLinkId) =>
         store
           .thread(threadId)
-          .some((m) => m.origin === machineId || m.to.some((h) => h.endsWith(`@${machineId}`))),
-      wireThreadFor: (threadId, machineId) =>
-        store.thread(threadId).find((m) => m.origin === machineId && m.originThreadId !== undefined)
-          ?.originThreadId ?? threadId,
+          .some(
+            (m) =>
+              (guestLinkId === undefined || m.guestLinks?.[machineId] === guestLinkId) &&
+              (m.origin === machineId || m.to.some((h) => h.endsWith(`@${machineId}`))),
+          ),
+      wireThreadFor: (threadId, machineId, guestLinkId) =>
+        store
+          .thread(threadId)
+          .find(
+            (m) =>
+              m.origin === machineId &&
+              m.originThreadId !== undefined &&
+              (guestLinkId === undefined || m.guestLinks?.[machineId] === guestLinkId),
+          )?.originThreadId ?? threadId,
       deliverInbound,
       setRemoteStatus: async (messageId, address, status) => {
         // 'queued' is the state a remote recipient starts in, so there is nothing to record.

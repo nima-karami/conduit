@@ -12,6 +12,8 @@ import {
   type MonitorSession,
   type MonitorSnapshot,
 } from '../contracts/link-protocol';
+import type { GuestDirectoryRow, GuestSessionDirectoryRow } from '../contracts/network-state';
+import type { LinkTrust } from '../contracts/remote-principal';
 import { displayNames, formatAddress, parseAddress, printableName } from './addresses';
 
 export interface RemoteLinkInfo {
@@ -19,6 +21,8 @@ export interface RemoteLinkInfo {
   name: string;
   state: LinkState;
   peerCapabilities: Capabilities | null;
+  trust?: LinkTrust;
+  linkId?: string;
 }
 
 export interface RemoteDirectory {
@@ -26,8 +30,13 @@ export interface RemoteDirectory {
   apply(machineId: string, snapshot: MonitorSnapshot): void;
   /** The full current link list. A machine missing from it loses its snapshot. */
   setLinks(links: RemoteLinkInfo[], selfName: string): void;
+  applyGuest(machineId: string, sessions: GuestSessionDirectoryRow[]): void;
+  guestRows(machineId: string): GuestDirectoryRow[];
   entries(): RemoteEntry[];
-  resolve(target: string): RemoteResolution;
+  resolve(
+    target: string,
+    canReply?: (address: string, linkId: string) => boolean,
+  ): RemoteResolution;
   waitReading(address: string, callerHandle: Handle): WaitReading | 'unreachable' | null;
   snapshotOf(machineId: string): MonitorSnapshot | null;
 }
@@ -37,7 +46,7 @@ const TERMINAL: ReadonlySet<LinkState> = new Set(['revoked', 'incompatible', 'id
 
 interface Row {
   entry: RemoteEntry;
-  session: MonitorSession;
+  session: MonitorSession | null;
 }
 
 type LinkLookup = { link: RemoteLinkInfo } | { hint: string };
@@ -89,6 +98,45 @@ export function createRemoteDirectory(
   let links: RemoteLinkInfo[] = [];
   let selfName = '';
   const snapshots = new Map<string, MonitorSnapshot>();
+  const guests = new Map<string, GuestSessionDirectoryRow[]>();
+
+  function guestRows(machineId: string): GuestDirectoryRow[] {
+    const link = links.find((l) => l.machineId === machineId && l.trust === 'guest');
+    if (!link || TERMINAL.has(link.state)) return [];
+    return [
+      { handle: 'you', label: shownName(link), kind: 'person' },
+      ...(guests.get(machineId) ?? []).map(({ handle, label, tasks }) => ({
+        handle,
+        label,
+        tasks,
+      })),
+    ];
+  }
+
+  function guestEntry(link: RemoteLinkInfo, handle: string, label: string): RemoteEntry {
+    return {
+      handle,
+      label,
+      address: formatAddress(handle, link.machineId),
+      machine: shownName(link),
+      display: formatAddress(handle, shownName(link)),
+      machineId: link.machineId,
+      link: linkOf(link.state),
+      trust: 'guest',
+      guestLinkId: link.linkId,
+      sessionId: handle,
+      openedBy: null,
+      opener: null,
+      agent: '',
+      project: null,
+      home: '',
+      roots: [],
+      presence: 'idle',
+      messaging: 'connected',
+      connectable: true,
+      notices: 'pull',
+    };
+  }
 
   // The seq guard lives in `snapshots`: a dropped machine loses its last seq too, so a re-link
   // that restarts the peer's counter is not silently ignored.
@@ -99,6 +147,11 @@ export function createRemoteDirectory(
     );
     return links.flatMap((link) => {
       if (TERMINAL.has(link.state) || link.peerCapabilities?.messaging !== true) return [];
+      if (link.trust === 'guest')
+        return guestRows(link.machineId).map(({ handle, label }) => ({
+          entry: guestEntry(link, handle, label),
+          session: null,
+        }));
       const snapshot = snapshots.get(link.machineId);
       if (snapshot === undefined) return [];
       const machine = names.get(link.machineId) ?? shownName(link);
@@ -155,6 +208,7 @@ export function createRemoteDirectory(
 
   function lookup(
     target: string,
+    canReply?: (address: string, linkId: string) => boolean,
   ): { kind: 'row'; row: Row } | { kind: 'resolution'; res: RemoteResolution } {
     const parsed = parseAddress(target);
     if (parsed === null)
@@ -165,12 +219,24 @@ export function createRemoteDirectory(
     const found = findLink(parsed.machine);
     if (!('link' in found))
       return { kind: 'resolution', res: { kind: 'unknown', hint: found.hint } };
+    const guest = found.link.trust === 'guest';
+    const refused = { kind: 'resolution', res: { kind: 'guest_refused' } } as const;
+    if (guest && TERMINAL.has(found.link.state)) return refused;
     const hint = terminalHint(found.link);
     if (hint !== null) return { kind: 'resolution', res: { kind: 'unknown', hint } };
     const row = rows().find(
       (r) => r.entry.machineId === found.link.machineId && r.entry.handle === parsed.handle,
     );
     if (row === undefined) {
+      if (guest) {
+        const address = formatAddress(parsed.handle, found.link.machineId);
+        if (found.link.linkId && canReply?.(address, found.link.linkId))
+          return {
+            kind: 'row',
+            row: { entry: guestEntry(found.link, parsed.handle, parsed.handle), session: null },
+          };
+        return refused;
+      }
       return {
         kind: 'resolution',
         res: { kind: 'unknown', hint: `no session ${parsed.handle} on ${found.link.name}` },
@@ -181,16 +247,34 @@ export function createRemoteDirectory(
 
   return {
     apply(machineId, snapshot) {
-      if (!links.some((l) => l.machineId === machineId)) return;
+      if (!links.some((l) => l.machineId === machineId && l.trust !== 'guest')) return;
       const last = snapshots.get(machineId);
       if (last !== undefined && snapshot.seq <= last.seq) return;
       snapshots.set(machineId, snapshot);
     },
 
+    applyGuest(machineId, sessions) {
+      if (!links.some((l) => l.machineId === machineId && l.trust === 'guest')) return;
+      guests.set(
+        machineId,
+        sessions.filter((s) => printableName(s.label, 256)),
+      );
+    },
+
+    guestRows,
+
     setLinks(next, name) {
       links = next.map((l) => ({ ...l }));
       selfName = name;
       const live = new Set(links.map((l) => l.machineId));
+      for (const machineId of guests.keys()) {
+        if (
+          !next.some(
+            (l) => l.machineId === machineId && l.trust === 'guest' && !TERMINAL.has(l.state),
+          )
+        )
+          guests.delete(machineId);
+      }
       for (const machineId of [...snapshots.keys()]) {
         if (!live.has(machineId)) snapshots.delete(machineId);
       }
@@ -200,8 +284,8 @@ export function createRemoteDirectory(
       return rows().map((r) => r.entry);
     },
 
-    resolve(target) {
-      const found = lookup(target);
+    resolve(target, canReply) {
+      const found = lookup(target, canReply);
       return found.kind === 'row' ? { kind: 'remote', entry: found.row.entry } : found.res;
     },
 
@@ -211,6 +295,7 @@ export function createRemoteDirectory(
       if (found.kind === 'resolution') return null;
       if (found.row.entry.link === 'down') return 'unreachable';
       const { entry, session } = found.row;
+      if (session === null) return null;
       return {
         sessionId: entry.sessionId,
         handle: entry.address,
@@ -223,6 +308,7 @@ export function createRemoteDirectory(
     },
 
     snapshotOf(machineId) {
+      if (links.some((l) => l.machineId === machineId && l.trust === 'guest')) return null;
       return snapshots.get(machineId) ?? null;
     },
   };

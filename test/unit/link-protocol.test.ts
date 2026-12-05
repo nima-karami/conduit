@@ -142,6 +142,10 @@ const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
   },
   receipt: { t: 'receipt', messageId: 'msg-1', handle: 'claude-3', status: 'read' },
   snapshot: { t: 'snapshot', snapshot: SNAPSHOT },
+  'guest.directory': {
+    t: 'guest.directory',
+    sessions: [{ handle: 'claude-3', label: 'Build', tasks: true }],
+  },
   'view.open': { t: 'view.open', viewId: 'v-1', sessionId: 's-1' },
   'view.opened': {
     t: 'view.opened',

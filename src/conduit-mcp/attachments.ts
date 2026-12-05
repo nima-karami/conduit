@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { imageMime, mediaKindForPath } from '../media-kind';
+import { isDenied } from '../network/fs-deny';
 import { isInsideRoot, realPathLeaf } from '../path-guard';
 import { type Result, toolError } from './types';
 
@@ -16,6 +17,8 @@ export interface AttachmentSender {
   home: string;
   roots: readonly string[];
 }
+export type AttachmentScope = 'session' | 'guest' | 'picked';
+
 export interface AttachmentSnapshot {
   name: string;
   mime: string;
@@ -58,13 +61,18 @@ export async function snapshotAttachment(
   sender: AttachmentSender,
   rawPath: string,
   afs: AttachmentFs = nodeAttachmentFs,
+  scope: AttachmentScope = 'session',
 ): Promise<Result<AttachmentSnapshot>> {
   const abs = path.resolve(sender.home, rawPath);
-  const root = [sender.home, ...sender.roots].find((r) => isInsideRoot(abs, r));
-  if (root === undefined) return fail('path_outside_roots', `${rawPath} is outside your roots`);
+  if (scope === 'picked' && !path.isAbsolute(rawPath))
+    return fail('invalid_args', 'Expected an absolute path from the file picker');
   const real = realPathLeaf(abs);
-  if (!isInsideRoot(real, realPathLeaf(root))) {
-    return fail('path_outside_roots', `${rawPath} resolves outside your roots`);
+  if (scope !== 'picked') {
+    const roots = scope === 'guest' ? sender.roots : [sender.home, ...sender.roots];
+    if (!roots.some((root) => isInsideRoot(abs, root) && isInsideRoot(real, realPathLeaf(root))))
+      return fail('path_outside_roots', `${rawPath} is outside your roots`);
+    if (scope === 'guest' && (isDenied(abs) || isDenied(real)))
+      return fail('path_unreadable', `${rawPath} is not available for guest attachments`);
   }
   let data: Uint8Array;
   try {

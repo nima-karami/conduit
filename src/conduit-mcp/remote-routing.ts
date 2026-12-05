@@ -16,6 +16,7 @@ import type {
   DisconnectMachineResult,
   MachineView,
 } from '../contracts/machines';
+import type { GuestMessageOrigin } from '../contracts/network-state';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from '../contracts/remote-policy';
 import type { LinkTrust, RemoteCaller } from '../contracts/remote-principal';
 import { parseAddress } from '../network/addresses';
@@ -42,6 +43,7 @@ export interface RemoteEntry extends DirectoryEntry {
   machineId: string;
   machine: string;
   trust: LinkTrust;
+  guestLinkId?: string;
   link: 'up' | 'degraded' | 'down';
   /**
    * Who opened it, as I name them: a handle with machineId null is my own lead; otherwise a lead on
@@ -53,7 +55,8 @@ export interface RemoteEntry extends DirectoryEntry {
 export type RemoteResolution =
   | { kind: 'local'; handle: Handle }
   | { kind: 'remote'; entry: RemoteEntry }
-  | { kind: 'unknown'; hint: string };
+  | { kind: 'unknown'; hint: string }
+  | { kind: 'guest_refused' };
 
 export interface RemoteRecipientOutcome {
   address: string;
@@ -117,7 +120,10 @@ export interface NetworkPort {
     principalHandle: string,
     signal: AbortSignal,
   ): Promise<Result<StructuredOutput>>;
-  resolve(target: string): RemoteResolution;
+  resolve(
+    target: string,
+    canReply?: (address: string, linkId: string) => boolean,
+  ): RemoteResolution;
   enqueue(msg: MessageRecord, recipients: RemoteEntry[]): RemoteRecipientOutcome[];
   waitReading(address: string, callerHandle: Handle): WaitReading | 'unreachable' | null;
   /** What that machine lets me do (its record of the link), not what I let it do. */
@@ -162,6 +168,13 @@ export interface RemoteRequestSink {
   setLinkState(machineId: string, state: 'up' | 'down' | 'gone'): void;
 }
 
+export interface GuestDelivery {
+  linkId: string;
+  peerName: string;
+  shared(sessionId: string): { tasks: boolean } | undefined;
+  sender: GuestMessageOrigin['sender'];
+}
+
 /** Implemented by the mcp host; read by server/network. Slice 6 adds its members here. */
 export interface McpNetworkPort {
   localDirectory(): DirectoryEntry[];
@@ -186,14 +199,15 @@ export interface McpNetworkPort {
     msg: MessageRecord & { origin: string },
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
+    guest?: GuestDelivery,
   ): Promise<WireRecipientOutcome[]>;
   /** True when the local thread already carried a message to a recipient on that machine. */
-  threadExportedTo(threadId: string, machineId: string): boolean;
+  threadExportedTo(threadId: string, machineId: string, guestLinkId?: string): boolean;
   /**
    * The thread id that machine knows a local thread by: the wire id it sent when the thread came
    * from there (MessageRecord.originThreadId), otherwise the local id. CON-27 review B1.
    */
-  wireThreadFor(threadId: string, machineId: string): string;
+  wireThreadFor(threadId: string, machineId: string, guestLinkId?: string): string;
   /** A receipt or failure for a remote recipient of a message sent from here. */
   setRemoteStatus(messageId: string, address: string, status: RecipientStatus): Promise<void>;
   /**

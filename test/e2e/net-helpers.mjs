@@ -311,11 +311,13 @@ export async function linkView(c2, machineId) {
  * @param {{ c2: C2, label: string }} b
  * @returns {Promise<{ aId: string, bId: string, fingerprint: string }>}
  */
-export async function pairServers(a, b) {
-  const opened = await a.c2.call('pairing.start', {});
+export async function pairServers(a, b, { guest = false } = {}) {
+  const opened = await a.c2.call('pairing.start', guest ? { trust: 'guest' } : {});
+  const invite = opened.inviteAddresses?.[0];
   const joined = await b.c2.call('pairing.join', {
     code: opened.code.join(' '),
-    address: opened.addresses[0],
+    address: invite?.pairingAddress ?? opened.addresses[0],
+    ...(invite && { linkAddress: invite.linkAddress }),
   });
   const aId = (await networkState(a)).machineId;
   const bId = (await networkState(b)).machineId;
@@ -335,8 +337,14 @@ export async function pairServers(a, b) {
     pa.fingerprint === pb.fingerprint,
     `fingerprints differ: a=${pa.fingerprint} b=${pb.fingerprint}`,
   );
-  await a.c2.call('pairing.confirm', { pairingId: opened.pairingId });
-  await b.c2.call('pairing.confirm', { pairingId: joined.pairingId });
+  await a.c2.call('pairing.confirm', {
+    pairingId: opened.pairingId,
+    ...(guest && { peerName: 'Sam' }),
+  });
+  await b.c2.call('pairing.confirm', {
+    pairingId: joined.pairingId,
+    ...(guest && { peerName: 'Ann' }),
+  });
 
   lastStates = '';
   assert(
@@ -465,10 +473,11 @@ export class LinkProxy {
 const SIZE = { cols: 100, rows: 30 };
 
 /** One fake MCP agent session on a server, READY with Conduit's tools. */
-export async function startAgent(server) {
+export async function startAgent(server, roots = []) {
   const { sessionId } = await server.c2.call('sessions.create', {
     agentId: FAKE_AGENT_ID,
     home: server.work,
+    roots,
   });
   server.c2.notify('term.resize', { sessionId, ...SIZE });
   const started = await server.c2.call('sessions.start', { sessionId });

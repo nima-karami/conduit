@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Guest links can carry messages and attachments to shared sessions and support replies within the same thread. Session paths stay private, and removing a share closes it to new conversations.
+
 ## [0.75.1] — 2026-12-04
 
 ### Fixed
