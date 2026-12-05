@@ -288,6 +288,7 @@ import { createRemoteFiles } from './remote-files';
 import { createRemotePanes } from './remote-panes';
 import { createRepoTrackerHost } from './repo-tracker-host';
 import { runtimeLayout } from './runtime-layout';
+import { saveMessageAttachment } from './save-message-attachment';
 import {
   createServerCalls,
   faultCode,
@@ -4118,14 +4119,18 @@ app.whenReady().then(() => {
               message: { ...m, type: 'mcp:attachment:get' },
             });
             if (attachment?.type === 'mcp:attachment' && attachment.result.ok) {
-              const { name, base64 } = attachment.result.value;
+              const { name, base64, guest } = attachment.result.value;
               const destination = await dialog.showSaveDialog(senderWin, {
                 title: 'Save attachment',
                 defaultPath: path.win32.basename(path.posix.basename(name)),
               });
               if (destination.canceled || !destination.filePath) outcome = 'cancelled';
               else {
-                await fs.promises.writeFile(destination.filePath, Buffer.from(base64, 'base64'));
+                await saveMessageAttachment(
+                  destination.filePath,
+                  Buffer.from(base64, 'base64'),
+                  guest,
+                );
                 outcome = 'saved';
               }
             }

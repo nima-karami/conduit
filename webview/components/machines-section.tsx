@@ -265,9 +265,7 @@ export function MachinesSection({
     e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus();
   };
 
-  const openGuest = (link: NetworkLinkView) => {
-    if (link.linkId) onOpenGuest?.(link.linkId);
-  };
+  const openGuest = (link: NetworkLinkView) => onOpenGuest?.(link.linkId);
   const guestMenu = (link: NetworkLinkView): MenuItem[] => [
     { label: 'Manage guest link', onClick: () => openGuest(link) },
   ];

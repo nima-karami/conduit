@@ -1308,7 +1308,7 @@ export type WebviewToHost =
   | {
       type: 'mcp:compose';
       requestId: number;
-      /** Paths selected by the person, snapshotted by the host before the message crosses a link. */
+      /** Native picker tokens for files snapshotted in this window. */
       attachmentTokens?: string[];
       to: Handle[];
       subject?: string;

@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { guestNameError, MAX_NAME_CHARS } from '../../src/network/addresses';
 import {
   canRetryGuestJoin,
   inviteEndpoints,
   inviteForwardingPorts,
-  PAIRING_STATUS,
   pairingDialogStage,
   pairingName,
+  pairingStatus,
 } from '../guest-links-view-model';
 import { guestNetworkCall, useNetworkState } from '../network-store';
 import { useFocusTrap } from '../use-focus-trap';
@@ -41,6 +42,7 @@ export function GuestPairingDialog({
   const joinForm = mode === 'join' && (!pairingId || retryJoin);
   const forwardPorts = inviteForwardingPorts(pairing?.inviteAddresses ?? []);
   const confirming = stage === 'confirm';
+  const nameError = confirming ? guestNameError(peerName) : null;
   const active =
     stage === 'showing-code' || stage === 'connecting' || confirming || stage === 'waiting-peer';
   const remaining = pairing?.expiresAt
@@ -145,12 +147,7 @@ export function GuestPairingDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (busy) return;
-            if (
-              confirming &&
-              pairing?.trust === 'guest' &&
-              pairing.fingerprintWords &&
-              peerName.trim()
-            )
+            if (confirming && pairing?.trust === 'guest' && pairing.fingerprintWords && !nameError)
               void confirmPeer(true);
             else if (joinForm) void join();
             else if (!active) void close();
@@ -250,13 +247,20 @@ export function GuestPairingDialog({
                   </label>
                   <input
                     ref={nameInput}
-                    maxLength={64}
+                    maxLength={MAX_NAME_CHARS}
                     id={`${id}-name`}
                     className="modal__input"
+                    aria-invalid={!!nameError}
+                    aria-describedby={nameError ? `${id}-name-error` : undefined}
                     value={peerName}
                     onChange={(e) => setEditedPeerName(e.target.value)}
                     required
                   />
+                  {nameError && (
+                    <p id={`${id}-name-error`} className="modal__error" role="alert">
+                      {nameError}
+                    </p>
+                  )}
                 </>
               )}
             </>
@@ -270,11 +274,11 @@ export function GuestPairingDialog({
             </p>
           )}
           {stage === 'expired' ? (
-            <p role="alert">{PAIRING_STATUS.expired}</p>
+            <p role="alert">{pairingStatus('expired')}</p>
           ) : (
             <p role="status">
               {stage
-                ? PAIRING_STATUS[stage]
+                ? pairingStatus(stage, pairing?.peerName)
                 : busy
                   ? mode === 'invite'
                     ? 'Starting invite…'
@@ -297,10 +301,7 @@ export function GuestPairingDialog({
                   type="submit"
                   className="btn btn--primary"
                   disabled={
-                    busy ||
-                    pairing?.trust !== 'guest' ||
-                    !pairing.fingerprintWords ||
-                    !peerName.trim()
+                    busy || pairing?.trust !== 'guest' || !pairing.fingerprintWords || !!nameError
                   }
                 >
                   Confirm

@@ -8,6 +8,7 @@ import {
   inviteForwardingPorts,
   pairingDialogStage,
   pairingName,
+  pairingStatus,
   visibleLink,
 } from '../../webview/guest-links-view-model';
 
@@ -17,6 +18,14 @@ describe('guest links view model', () => {
     expect(pairingName('Ann', 'Annie')).toEqual({ labelName: 'Ann', value: 'Annie' });
     expect(pairingName('Ann', '')).toEqual({ labelName: 'Ann', value: '' });
     expect(pairingName(null, null)).toEqual({ labelName: 'them', value: '' });
+  });
+
+  it('tells the correct side to remove an existing connection', () => {
+    expect(pairingStatus('already-linked', 'Sam')).toBe('Remove Sam first, then retry.');
+    expect(pairingStatus('peer-already-linked', 'Sam')).toBe(
+      'Sam’s Conduit still has a link to you. Ask Sam to remove it.',
+    );
+    expect(pairingStatus('wrong-trust')).toBe("This isn't a guest invite.");
   });
 
   it('uses guest link state for both sharing and the compose directory', () => {

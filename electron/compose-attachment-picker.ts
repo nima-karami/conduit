@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { open, realpath, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import {
+  ATTACHMENT_NAME_MAX,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_ATTACHMENT_BYTES,
@@ -26,7 +27,7 @@ interface Snapshot extends PickedAttachmentBytes {
 /** This only receives paths from the native dialog. Snapshot now so a later path change cannot change what a token sends. */
 async function readSelection(selected: string, budget: number, totalLimit: number) {
   const name = basename(selected);
-  if (!printableName(name, 256) || /[\\/]/.test(name))
+  if (!printableName(name, ATTACHMENT_NAME_MAX) || /[\\/]/.test(name))
     throw new PickerError('Choose a file with a printable name.');
   const resolved = await realpath(selected);
   const original = await stat(resolved);

@@ -203,3 +203,11 @@ describe('MessageThread request link (spec §4.4.7)', () => {
     expect(document.body.textContent).not.toContain('Finished');
   });
 });
+
+it('uses host guest provenance to explain a paused thread without inferring it from currently linked addresses', async () => {
+  const api = fakeApi([]);
+  api.getThread = async () => ({ ...threadView(), guest: true, paused: true });
+  await render(api);
+  expect(host?.querySelector('[role="status"]')?.textContent).toContain('Guest thread paused');
+  expect(host?.querySelector('.mcpmsg-thread__paused button')).toBeNull();
+});

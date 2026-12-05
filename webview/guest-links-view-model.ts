@@ -74,10 +74,7 @@ export function guestLinkStatus(
   }
 }
 
-export const PAIRING_STATUS: Record<
-  PairingViewState | 'already-linked' | 'trust-conflict',
-  string
-> = {
+const PAIRING_STATUS: Record<PairingViewState, string> = {
   'showing-code': 'Waiting for your guest to join…',
   connecting: 'Connecting…',
   confirm: '',
@@ -92,8 +89,9 @@ export const PAIRING_STATUS: Record<
   'already-linked':
     'This machine is already linked. Remove the existing link before inviting it again.',
   'peer-already-linked': 'The other Conduit still has a link to you. Ask them to remove it.',
-  'guest-store-unavailable': 'Guest links are unavailable on this Conduit.',
-  'peer-guest-store-unavailable': 'Guest links are unavailable on the other Conduit.',
+  'guest-store-unavailable': 'Guest link storage is read-only here. Make it writable, then retry.',
+  'peer-guest-store-unavailable':
+    'Guest link storage is read-only on the other Conduit. Ask them to make it writable.',
   'wrong-trust': "This isn't a guest invite.",
   'trust-conflict':
     'This machine is linked with a different trust level. Remove the existing link before pairing it as a guest.',
@@ -102,3 +100,12 @@ export const PAIRING_STATUS: Record<
   failed: 'Could not complete the invite. Ask for a new invite.',
   cancelled: 'The invite was cancelled.',
 };
+
+export function pairingStatus(stage: PairingViewState, peerName?: string | null): string {
+  if (peerName) {
+    if (stage === 'already-linked') return `Remove ${peerName} first, then retry.`;
+    if (stage === 'peer-already-linked')
+      return `${peerName}’s Conduit still has a link to you. Ask ${peerName} to remove it.`;
+  }
+  return PAIRING_STATUS[stage];
+}

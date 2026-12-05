@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createComposeAttachmentPicker } from '../../electron/compose-attachment-picker';
-import { decodePickedAttachments } from '../../src/conduit-mcp/attachments';
+import { ATTACHMENT_NAME_MAX, decodePickedAttachments } from '../../src/conduit-mcp/attachments';
 
 let dir: string;
 beforeEach(() => {
@@ -69,6 +69,14 @@ describe('native compose attachment grants', () => {
       }),
     ).rejects.toBe(unexpected);
     expect(await picker.pick([], async () => [first, second])).toMatchObject({ ok: true });
+  });
+
+  it('rejects a name the guest attachment wire would refuse', async () => {
+    const selected = join(dir, 'a'.repeat(ATTACHMENT_NAME_MAX + 1));
+    writeFileSync(selected, 'test');
+    expect(await createComposeAttachmentPicker().pick([], async () => [selected])).toMatchObject({
+      ok: false,
+    });
   });
 
   it('accepts canonical payload bytes and refuses paths or malformed bytes on C2', () => {
