@@ -1,8 +1,16 @@
-import { GUEST_CAPABILITIES, TOMBSTONE_TTL_MS } from '../contracts/link-protocol';
+import {
+  GUEST_CAPABILITIES,
+  GUEST_LABEL_MAX,
+  parseLinkFrame,
+  TOMBSTONE_TTL_MS,
+} from '../contracts/link-protocol';
 import type { MachineMeta } from '../contracts/machines';
+import type { GuestSessionDirectoryRow, GuestShareView } from '../contracts/network-state';
 import type { Capabilities, LinkTrust } from '../contracts/remote-principal';
 import { judgePersistedVersion } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
+
+import { printableName } from './addresses';
 
 export interface LinkRecord {
   linkId: string;
@@ -14,6 +22,9 @@ export interface LinkRecord {
   trust: LinkTrust;
   /** The inviter listens, while the joiner dials. Persisted for guest links only. */
   guestRole?: 'opener' | 'joiner';
+  shares?: GuestShareView[];
+  guestDirectory?: GuestSessionDirectoryRow[];
+  guestUnsharedAt?: Record<string, string>;
   addresses: string[];
   capabilities: Capabilities;
   fingerprint: string;
@@ -41,7 +52,7 @@ export interface Tombstone {
 }
 
 export interface LinksFile {
-  version: 1 | 3;
+  version: 1 | 2 | 3;
   links: LinkRecord[];
   tombstones: Tombstone[];
 }
@@ -151,6 +162,26 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     !isStr(v.cert)
   )
     return null;
+  const shares: unknown[] = Array.isArray(v.shares) ? v.shares : [];
+  const isShare = (item: unknown): item is GuestShareView =>
+    isObj(item) &&
+    item.linkId === v.linkId &&
+    isNonEmptyStr(item.sessionId) &&
+    isStr(item.label) &&
+    printableName(item.label, GUEST_LABEL_MAX) &&
+    isBool(item.tasks) &&
+    isIsoTime(item.createdAt);
+  const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory ?? [] });
+  const cutoffs = v.guestUnsharedAt ?? {};
+  if (
+    trust === 'guest' &&
+    ((v.shares !== undefined && !Array.isArray(v.shares)) ||
+      !shares.every(isShare) ||
+      directory?.t !== 'guest.directory' ||
+      !isObj(cutoffs) ||
+      !Object.values(cutoffs).every(isIsoTime))
+  )
+    return null;
   return {
     linkId: v.linkId,
     machineId: v.machineId,
@@ -158,7 +189,22 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     ownerKey,
     name: v.name,
     trust,
-    ...(trust === 'guest' && guestRole !== null ? { guestRole } : {}),
+    ...(trust === 'guest' && guestRole !== null
+      ? {
+          guestRole,
+          ...(v.shares !== undefined && { shares: shares.filter(isShare) }),
+          ...(v.guestDirectory !== undefined &&
+            directory?.t === 'guest.directory' && { guestDirectory: directory.sessions }),
+          ...(v.guestUnsharedAt !== undefined &&
+            isObj(cutoffs) && {
+              guestUnsharedAt: Object.fromEntries(
+                Object.entries(cutoffs).flatMap(([key, value]) =>
+                  isIsoTime(value) ? [[key, value]] : [],
+                ),
+              ),
+            }),
+        }
+      : {}),
     addresses,
     capabilities: trust === 'guest' ? { ...GUEST_CAPABILITIES } : v.capabilities,
     fingerprint: v.fingerprint,
@@ -210,7 +256,7 @@ export function parseLinksFile(
     if (link === null) return { kind: 'corrupt' };
     links.push(link);
   }
-  return { kind: 'ok', file: { version: trust === 'guest' ? 1 : 3, links, tombstones } };
+  return { kind: 'ok', file: { version: trust === 'guest' ? 2 : 3, links, tombstones } };
 }
 
 export function serializeLinksFile(f: LinksFile): string {

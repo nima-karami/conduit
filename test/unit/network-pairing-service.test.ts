@@ -128,6 +128,8 @@ function side(
     identity: () => identity,
     selfName: () => selfName,
     cert: () => cert,
+    joinerAddresses: () => [],
+    linkRefusal: () => null,
     linkAddresses: async () => ['127.0.0.1:47391'],
     openPairingPort: ports.open,
     closePairingPort: ports.close,

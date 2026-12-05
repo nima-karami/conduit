@@ -467,7 +467,7 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         }
         if (resolution.kind === 'remote') {
           const peer = resolution.entry;
-          if (peer.messaging === 'unavailable' && !peer.connectable)
+          if (peer.trust === 'own' && peer.messaging === 'unavailable' && !peer.connectable)
             recipients.push({ handle: peer.address, status: 'refused', reason: 'not_messageable' });
           else {
             remote.push(peer);
@@ -563,7 +563,7 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
       attachments,
     };
     const guestLinks = remote.flatMap((entry) =>
-      entry.guestLinkId ? [[entry.machineId, entry.guestLinkId]] : [],
+      entry.trust === 'guest' ? [[entry.machineId, entry.guestLinkId]] : [],
     );
     if (guestLinks.length > 0) msg.guestLinks = Object.fromEntries(guestLinks);
     const stored = await deps.store.append(msg, blobs);

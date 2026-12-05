@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { atomicWriteFileSync } from '../../src/atomic-write';
 import { OWN_DEFAULT_CAPABILITIES, TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
 import type { MachineMeta } from '../../src/contracts/machines';
+import type { GuestShareView } from '../../src/contracts/network-state';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { SshEndpoint } from '../../src/contracts/ssh-link';
 import {
@@ -24,6 +25,8 @@ export interface LinkStore {
   links(): LinkRecord[];
   /** Null when this trust partition has no authoritative inventory. */
   peerKnown(machineId: string, trust?: LinkTrust): boolean | null;
+  addShare(share: GuestShareView): GuestShareView;
+  pruneShares(machineId: string, keep: (share: GuestShareView) => boolean): GuestShareView[];
   status(trust: LinkTrust): { known: boolean; writable: boolean };
   get(machineId: string): LinkRecord | null;
   revision(machineId: string): number | null;
@@ -56,7 +59,16 @@ export interface LinkStore {
   update(
     machineId: string,
     patch: Partial<
-      Pick<LinkRecord, 'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh'>
+      Pick<
+        LinkRecord,
+        | 'addresses'
+        | 'capabilities'
+        | 'name'
+        | 'ownerTransfer'
+        | 'ssh'
+        | 'guestDirectory'
+        | 'guestUnsharedAt'
+      >
     >,
   ): LinkRecord | null;
   /** Removes the live record and keeps a tombstone for TOMBSTONE_TTL_MS. */
@@ -95,6 +107,9 @@ const defaultIo: LinkStoreIo = {
 const copyLink = (r: LinkRecord): LinkRecord => ({
   ...r,
   addresses: [...r.addresses],
+  ...(r.shares && { shares: r.shares.map((share) => ({ ...share })) }),
+  ...(r.guestDirectory && { guestDirectory: r.guestDirectory.map((row) => ({ ...row })) }),
+  ...(r.guestUnsharedAt && { guestUnsharedAt: { ...r.guestUnsharedAt } }),
   capabilities: { ...r.capabilities },
   ssh: r.ssh === null ? null : { ...r.ssh },
   machine: r.machine === null ? null : { ...r.machine, agents: [...r.machine.agents] },
@@ -116,8 +131,8 @@ export function openLinkStore(
 
   const fileFor = {
     own: { name: file, version: 3 },
-    guest: { name: path.join(path.dirname(file), 'guest-links.json'), version: 1 },
-  } as const satisfies Record<LinkTrust, { name: string; version: 1 | 3 }>;
+    guest: { name: path.join(path.dirname(file), 'guest-links.json'), version: 2 },
+  } as const satisfies Record<LinkTrust, { name: string; version: 2 | 3 }>;
   const statuses = {
     own: { writable: true, known: true },
     guest: { writable: true, known: true },
@@ -196,7 +211,36 @@ export function openLinkStore(
     });
   };
 
+  const writeShares = (link: LinkRecord, shares: GuestShareView[]): void => {
+    if (!statuses.guest.known || !statuses.guest.writable)
+      throw new Error('Guest links are unavailable');
+    commit(link.machineId, 'guest', {
+      ...state,
+      links: state.links.map((row) => (row === link ? copyLink({ ...link, shares }) : row)),
+    });
+  };
+
   return {
+    addShare(share) {
+      const link = state.links.find((row) => row.trust === 'guest' && row.linkId === share.linkId);
+      if (!link) throw new Error('No such guest link');
+      const shares = link.shares ?? [];
+      const previous = shares.find((row) => row.sessionId === share.sessionId);
+      const saved = { ...share, createdAt: previous?.createdAt ?? share.createdAt };
+      writeShares(link, [...shares.filter((row) => row !== previous), saved]);
+      return saved;
+    },
+    pruneShares(machineId, keep) {
+      const link = state.links.find((row) => row.trust === 'guest' && row.machineId === machineId);
+      if (!link?.shares) return [];
+      const removed = link.shares.filter((row) => !keep({ ...row }));
+      if (removed.length > 0)
+        writeShares(
+          link,
+          link.shares.filter((row) => !removed.includes(row)),
+        );
+      return removed.map((share) => ({ ...share }));
+    },
     revision: (machineId) =>
       state.links.some((link) => link.machineId === machineId)
         ? (revisions.get(machineId) ?? 0)
