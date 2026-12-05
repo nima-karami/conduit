@@ -18,7 +18,6 @@ import {
 } from '../../src/contracts/link-protocol';
 import type { RemoteCaller } from '../../src/contracts/remote-principal';
 import type { LinkRecord } from '../../src/network/link-file';
-import { linkPolicy } from '../../src/network/link-policy';
 import type { AuditSink } from './audit-log';
 
 // Routed calls (CON-40, plan decisions 1, 4 and 5). Both halves live here. B runs a session tool
@@ -185,8 +184,6 @@ export function createCalls(deps: CallsDeps): Calls {
 
   const serveCall = async (machineId: string, frame: CallFrame): Promise<void> => {
     const link = deps.linkOf(machineId);
-    if (link?.trust === 'guest')
-      return refuse(machineId, frame.id, 'guest', 'guest links carry messages only');
     if (link === null || !isInboundSsh(link))
       return refuse(
         machineId,
@@ -290,11 +287,6 @@ export function createCalls(deps: CallsDeps): Calls {
   ): Promise<Result<StructuredOutput>> => {
     const record = deps.linkOf(machineId);
     if (record === null) return Promise.resolve(unreachable('no link to that machine'));
-    if (linkPolicy(record).guest)
-      return Promise.resolve({
-        ok: false,
-        error: toolError('refused', 'guest links carry messages only'),
-      });
     if (!isDialedSsh(record))
       return Promise.resolve({
         ok: false,

@@ -32,7 +32,11 @@ function snapshot(sessions: MonitorSession[]): MonitorSnapshot {
   return { seq: 1, sessions, requests: [], youUnread: 0, ownerPresence: 'here', agents: [] };
 }
 
-function link(machineId: string, name: string, o: Partial<NetworkLinkView> = {}): NetworkLinkView {
+function link(
+  machineId: string,
+  name: string,
+  o: Partial<Extract<NetworkLinkView, { trust: 'own' }>> = {},
+): NetworkLinkView {
   return {
     machineId,
     editToken: 'fixture',

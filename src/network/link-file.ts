@@ -12,34 +12,42 @@ import type { SshEndpoint } from '../contracts/ssh-link';
 
 import { printableName } from './addresses';
 
-export interface LinkRecord {
+interface LinkRecordBase {
   linkId: string;
   machineId: string;
   serverKey: string;
-  /** Guests and SSH peers may have no owner key of their own. */
-  ownerKey: string | null;
   name: string;
-  trust: LinkTrust;
-  /** The inviter listens, while the joiner dials. Persisted for guest links only. */
-  guestRole?: 'opener' | 'joiner';
-  shares?: GuestShareView[];
-  guestDirectory?: GuestSessionDirectoryRow[];
-  guestUnsharedAt?: Record<string, string>;
   addresses: string[];
   capabilities: Capabilities;
   fingerprint: string;
   createdAt: string;
-  /** The peer's certificate (PEM): the only CA its TLS connection is verified against. */
   cert: string;
-  /** The owner private key still has to cross this link once it is up (plan decision 10). */
+}
+
+export interface OwnLinkRecord extends LinkRecordBase {
+  trust: 'own';
+  ownerKey: string | null;
   ownerTransfer: 'send' | 'receive' | null;
-  /** Records from before ssh links existed have no field; they parse as 'tls'. */
   transport: 'tls' | 'ssh';
-  /** How this side dials an ssh peer; null where the peer only dials us. */
   ssh: SshEndpoint | null;
-  /** A machine we pinned by ssh; present on the controller's ssh records only (plan decision 1). */
   machine: MachineMeta | null;
 }
+
+export interface GuestLinkRecord extends LinkRecordBase {
+  trust: 'guest';
+  ownerKey: null;
+  ownerTransfer: null;
+  transport: 'tls';
+  ssh: null;
+  machine: null;
+  /** The inviter listens while the joiner dials. */
+  guestRole: 'opener' | 'joiner';
+  shares: GuestShareView[];
+  guestDirectory: GuestSessionDirectoryRow[];
+  guestShareGeneration: Record<string, number>;
+}
+
+export type LinkRecord = OwnLinkRecord | GuestLinkRecord;
 
 export interface Tombstone {
   trust?: 'guest';
@@ -120,37 +128,9 @@ const stringList = (v: unknown): string[] | null => {
  * built from proven types and needs no cast. A missing transport is a tls link (version 1 files).
  */
 const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
-  const transport =
-    v.transport === 'ssh'
-      ? 'ssh'
-      : v.transport === undefined || v.transport === 'tls'
-        ? 'tls'
-        : null;
-  if (transport === null) return null;
-  const ssh =
-    v.ssh === undefined || v.ssh === null ? null : isSshEndpoint(v.ssh) ? v.ssh : undefined;
-  // Only an ssh record may carry an endpoint; a tls record with one is not a record we wrote.
-  if (ssh === undefined || (transport === 'tls' && ssh !== null)) return null;
-  // Version 2 files have no machine block: their records load with none, as the next bootstrap adds it.
-  const machine = v.machine === undefined || v.machine === null ? null : parseMachine(v.machine);
-  if (machine === undefined || (transport === 'tls' && machine !== null)) return null;
-  const ownerKey = isStr(v.ownerKey)
-    ? v.ownerKey
-    : (transport === 'ssh' || trust === 'guest') && v.ownerKey === null
-      ? null
-      : undefined;
-  const guestRole = v.guestRole === 'opener' || v.guestRole === 'joiner' ? v.guestRole : null;
-  if (trust === 'guest' && (transport !== 'tls' || guestRole === null || v.ownerTransfer !== null))
-    return null;
   const addresses = stringList(v.addresses);
-  const ownerTransfer =
-    v.ownerTransfer === 'send' || v.ownerTransfer === 'receive' || v.ownerTransfer === null
-      ? v.ownerTransfer
-      : undefined;
   if (
-    ownerKey === undefined ||
     addresses === null ||
-    ownerTransfer === undefined ||
     !isStr(v.linkId) ||
     !isMachineId(v.machineId) ||
     !isStr(v.serverKey) ||
@@ -162,52 +142,83 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     !isStr(v.cert)
   )
     return null;
-  const shares = parseGuestShares(v.shares ?? []);
-  const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory ?? [] });
-  const cutoffs = v.guestUnsharedAt ?? {};
-  if (
-    trust === 'guest' &&
-    (shares === null ||
-      shares.some((share) => share.linkId !== v.linkId) ||
-      directory?.t !== 'guest.directory' ||
-      !isObj(cutoffs) ||
-      !Object.values(cutoffs).every(isIsoTime))
-  )
-    return null;
-  return {
+  const common = {
     linkId: v.linkId,
     machineId: v.machineId,
     serverKey: v.serverKey,
-    ownerKey: trust === 'guest' ? null : ownerKey,
     name: v.name,
-    trust,
-    ...(trust === 'guest' && guestRole !== null
-      ? {
-          guestRole,
-          ...(v.shares !== undefined && shares !== null && { shares }),
-          ...(v.guestDirectory !== undefined &&
-            directory?.t === 'guest.directory' && { guestDirectory: directory.sessions }),
-          ...(v.guestUnsharedAt !== undefined &&
-            isObj(cutoffs) && {
-              guestUnsharedAt: Object.fromEntries(
-                Object.entries(cutoffs).flatMap(([key, value]) =>
-                  isIsoTime(value) ? [[key, value]] : [],
-                ),
-              ),
-            }),
-        }
-      : {}),
     addresses,
-    capabilities: trust === 'guest' ? { ...GUEST_CAPABILITIES } : v.capabilities,
+    capabilities: v.capabilities,
     fingerprint: v.fingerprint,
     createdAt: v.createdAt,
     cert: v.cert,
-    ownerTransfer,
-    transport,
-    ssh,
-    machine,
   };
+
+  if (trust === 'guest') {
+    const { guestRole, guestShareGeneration } = v;
+    const shares = parseGuestShares(v.shares);
+    const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory });
+    if (
+      v.transport !== 'tls' ||
+      v.ownerKey !== null ||
+      v.ownerTransfer !== null ||
+      v.ssh !== null ||
+      v.machine !== null ||
+      (guestRole !== 'opener' && guestRole !== 'joiner') ||
+      shares === null ||
+      shares.some((share) => share.linkId !== common.linkId) ||
+      directory?.t !== 'guest.directory' ||
+      !isGuestShareGeneration(guestShareGeneration)
+    )
+      return null;
+    return {
+      ...common,
+      trust,
+      transport: 'tls',
+      ownerKey: null,
+      ownerTransfer: null,
+      ssh: null,
+      machine: null,
+      capabilities: { ...GUEST_CAPABILITIES },
+      guestRole,
+      shares,
+      guestDirectory: directory.sessions,
+      guestShareGeneration,
+    };
+  }
+
+  const transport =
+    v.transport === 'ssh'
+      ? 'ssh'
+      : v.transport === undefined || v.transport === 'tls'
+        ? 'tls'
+        : null;
+  if (transport === null) return null;
+  const ssh = v.ssh == null ? null : isSshEndpoint(v.ssh) ? v.ssh : undefined;
+  const machine = v.machine == null ? null : parseMachine(v.machine);
+  if (
+    ssh === undefined ||
+    machine === undefined ||
+    (transport === 'tls' && (ssh !== null || machine !== null))
+  )
+    return null;
+  const ownerKey = v.ownerKey;
+  if (!isStr(ownerKey) && !(transport === 'ssh' && ownerKey === null)) return null;
+  const ownerTransfer = v.ownerTransfer;
+  if (ownerTransfer !== 'send' && ownerTransfer !== 'receive' && ownerTransfer !== null)
+    return null;
+  return { ...common, trust, transport, ownerKey, ownerTransfer, ssh, machine };
 };
+
+function isGuestShareGeneration(value: unknown): value is Record<string, number> {
+  return (
+    isObj(value) &&
+    Object.values(value).every(
+      (generation) =>
+        typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0,
+    )
+  );
+}
 
 function parseGuestShares(raw: unknown): GuestShareView[] | null {
   const isShare = (item: unknown): item is GuestShareView =>

@@ -8,29 +8,12 @@ function guestPayload(type: LinkFrame['t']): boolean {
 
 function policyFor(guest: boolean) {
   return {
-    guest,
     monitor: !guest,
-    capabilities: (caps: Capabilities): Capabilities => (guest ? { ...GUEST_CAPABILITIES } : caps),
     advertised: (caps: Capabilities): Capabilities =>
       guest ? { ...GUEST_CAPABILITIES, messaging: caps.messaging } : caps,
-    admitsInbound: (type: LinkFrame['t']): boolean =>
-      !guest ||
-      guestPayload(type) ||
-      type === 'call' ||
-      type === 'drive.input' ||
-      type === 'drive.resize' ||
-      type === 'drive.open' ||
-      type === 'drive.close',
-    admitsOutbound: (frame: LinkFrame): boolean =>
-      !guest ||
-      guestPayload(frame.t) ||
-      ((frame.t === 'call.result' || frame.t === 'drive.result') && !frame.ok),
+    admits: (type: LinkFrame['t']): boolean => !guest || guestPayload(type),
     wireReason: <R extends string | null | undefined>(reason: R): R | null =>
       guest && reason !== 'rate_limited' ? null : reason,
-    dialable: (record: LinkRecord): boolean =>
-      (record.transport === 'tls' && record.guestRole !== 'opener') || record.ssh !== null,
-    listens: (record: LinkRecord): boolean =>
-      record.transport === 'tls' && record.guestRole !== 'joiner',
     matchesIdentity: (record: LinkRecord, hello: HelloFrame): boolean =>
       hello.machineId === record.machineId &&
       hello.serverKey === record.serverKey &&
@@ -45,4 +28,14 @@ const ownPolicy = policyFor(false);
 const guestPolicy = policyFor(true);
 export function linkPolicy(link: { trust: LinkTrust }) {
   return link.trust === 'guest' ? guestPolicy : ownPolicy;
+}
+
+export function dialable(record: LinkRecord): boolean {
+  return record.trust === 'guest'
+    ? record.guestRole === 'joiner'
+    : record.transport === 'tls' || record.ssh !== null;
+}
+
+export function listens(record: LinkRecord): boolean {
+  return record.trust === 'guest' ? record.guestRole === 'opener' : record.transport === 'tls';
 }
