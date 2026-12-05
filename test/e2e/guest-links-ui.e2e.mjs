@@ -158,7 +158,7 @@ await runScenario(
       mkdirSync(work, { recursive: true });
       writeFileSync(join(work, 'reply.png'), png);
       await tapMcp(ann);
-      const agent = await openFake(ann, work);
+      const agent = await openFake(ann, work, { roots: [work] });
       const card = ann.locator(`[data-agent-tree] .session[data-sessionid="${agent.sessionId}"]`);
       const cardBox = await visibleAndOnscreen(ann, card);
       await ann.mouse.click(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2, {
@@ -197,11 +197,10 @@ await runScenario(
       await type(sam, compose.getByLabel('Message', { exact: true }), 'Please send a PNG back');
       const binaryPath = join(samProfile, 'request.bin');
       writeFileSync(binaryPath, payload);
-      const [chooser] = await Promise.all([
-        sam.waitForEvent('filechooser'),
-        compose.getByLabel('Attach files').click(),
-      ]);
-      await chooser.setFiles(binaryPath);
+      await samApp.app.evaluate(({ dialog }, filename) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] });
+      }, binaryPath);
+      await button(compose, 'Attach files…').click();
       await shot(sam, compose.getByRole('list', { name: 'Attached files' }), '10-compose-files');
       await button(sam, 'Send').click();
       await compose.waitFor({ state: 'hidden', timeout });

@@ -240,10 +240,11 @@ export function records(sessionId, kind) {
 }
 
 /** Open a fake-agent session in `path` and wait for its MCP handshake to finish. */
-export async function openFake(page, path, { projectId, agentId = FAKE_AGENT_ID } = {}) {
+export async function openFake(page, path, { projectId, roots, agentId = FAKE_AGENT_ID } = {}) {
   const sessionId = await openSession(page, {
     path,
     agentId,
+    roots,
     ...(projectId !== undefined ? { projectId } : {}),
   });
   const ok = await until(

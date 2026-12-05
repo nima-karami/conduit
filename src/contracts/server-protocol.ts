@@ -379,6 +379,11 @@ export function versionOrder(
   return d > 0 ? 'appNewer' : 'appOlder';
 }
 
+export interface PickedAttachmentBytes {
+  name: string;
+  base64: string;
+}
+
 export interface ServerMethods extends ConversationRecoveryMethods {
   // ── frozen across versions ──
   hello: {
@@ -660,6 +665,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     params: {
       windowId: number;
       message: Extract<WebviewToHost, { type: `mcp:${string}` }>;
+      pickedAttachments?: PickedAttachmentBytes[];
     };
     result: { reply?: HostToWebview };
   };

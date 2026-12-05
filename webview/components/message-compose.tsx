@@ -5,8 +5,9 @@ import {
   type MessageKind,
   type Priority,
 } from '../../src/conduit-mcp/types';
-import { canSave, pathForDroppedFile } from '../bridge';
+import { canSave } from '../bridge';
 import { MCP_STR } from '../conduit-mcp-strings';
+import { requestHost } from '../host-request';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { SegmentedRadios } from './segmented-radios';
 import { SelectField } from './select-field';
@@ -32,7 +33,8 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
   const [to, setTo] = useState<Handle[]>(() =>
     (replyTo?.to ?? []).filter((h) => h !== HUMAN_HANDLE),
   );
-  const [attachments, setAttachments] = useState<Array<{ path: string; name: string }>>([]);
+  const [attachments, setAttachments] = useState<Array<{ token: string; name: string }>>([]);
+  const [picking, setPicking] = useState(false);
   const [fileError, setFileError] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -61,7 +63,25 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
       .filter((h) => !targets.some((t) => t.handle === h))
       .map((handle) => ({ handle, label: '' })),
   ];
-  const canSend = phase.t !== 'sending' && to.length > 0 && body.trim().length > 0;
+  const canSend = !picking && phase.t !== 'sending' && to.length > 0 && body.trim().length > 0;
+
+  const pick = async () => {
+    setPicking(true);
+    setFileError('');
+    const reply = await requestHost(
+      (requestId) => ({
+        type: 'mcp:attachments:pick',
+        requestId,
+        keep: attachments.map((file) => file.token),
+      }),
+      ['mcp:attachmentsPicked'],
+      300_000,
+    );
+    setPicking(false);
+    if (!reply) setFileError('The file picker did not respond.');
+    else if (reply.result.ok) setAttachments(reply.result.files);
+    else setFileError(reply.result.message);
+  };
 
   const send = async () => {
     if (!canSend) return;
@@ -73,8 +93,12 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
       kind,
       ...(!threadId && subject.trim() ? { subject: subject.trim() } : {}),
       ...(threadId ? { threadId } : {}),
-      ...(attachments.length ? { attachmentPaths: attachments.map((file) => file.path) } : {}),
+      ...(attachments.length ? { attachmentTokens: attachments.map((file) => file.token) } : {}),
     });
+    if (attachments.length) {
+      setAttachments([]);
+      setFileError('Choose the attachments again before retrying.');
+    }
     if (!result) {
       setPhase({ t: 'failed', lines: [MCP_STR.noResponse] });
       return;
@@ -199,32 +223,16 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
       </div>
       {canSave && (
         <div className="mcpmsg-compose__field">
-          <label className="mcpmsg-compose__label">
-            Attach files
-            <input
-              type="file"
-              multiple
-              disabled={phase.t === 'sending'}
-              onChange={(event) => {
-                const selected = Array.from(event.currentTarget.files ?? [], (file) => ({
-                  path: pathForDroppedFile(file),
-                  name: file.name,
-                }));
-                event.currentTarget.value = '';
-                setFileError(
-                  selected.some((file) => !file.path) ? 'Could not attach one or more files.' : '',
-                );
-                setAttachments((previous) => [
-                  ...new Map(
-                    [...previous, ...selected.filter((file) => file.path)].map((file) => [
-                      file.path,
-                      file,
-                    ]),
-                  ).values(),
-                ]);
-              }}
-            />
-          </label>
+          <div>
+            <button
+              type="button"
+              className="btn btn--sm"
+              disabled={picking || phase.t === 'sending'}
+              onClick={() => void pick()}
+            >
+              Attach files…
+            </button>
+          </div>
           {fileError && (
             <p className="mcpmsg-compose__error" role="alert">
               {fileError}
@@ -233,15 +241,15 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
           {attachments.length > 0 && (
             <ul className="mcpmsg-msg__atts" aria-label="Attached files">
               {attachments.map((file) => (
-                <li key={file.path}>
+                <li key={file.token}>
                   <button
                     type="button"
                     className="mcpmsg-att"
-                    disabled={phase.t === 'sending'}
+                    disabled={picking || phase.t === 'sending'}
                     aria-label={`Remove attachment ${file.name}`}
                     onClick={() =>
                       setAttachments((previous) =>
-                        previous.filter((item) => item.path !== file.path),
+                        previous.filter((item) => item.token !== file.token),
                       )
                     }
                   >

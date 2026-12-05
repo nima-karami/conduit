@@ -138,10 +138,27 @@ async function run() {
 
     phase('return a reply to the guest person and audit the binary crossing');
     const note = Buffer.from([42, 0, 5, 255]);
-    const notePath = join(b.work, 'brief.bin');
-    writeFileSync(notePath, note);
+    let refusedPath = false;
+    try {
+      await b.c2.call('mcp.fromRenderer', {
+        windowId: 1,
+        message: {
+          type: 'mcp:compose',
+          requestId: 1,
+          to: [annAddress],
+          body: 'Reject raw paths',
+          priority: 'normal',
+          kind: 'inform',
+          attachmentPaths: [join(b.work, 'brief.bin')],
+        },
+      });
+    } catch (error) {
+      refusedPath = error.message.includes('Expected attachment bytes');
+    }
+    assert(refusedPath, 'C2 accepted a raw attachment path');
     const composed = await b.c2.call('mcp.fromRenderer', {
       windowId: 1,
+      pickedAttachments: [{ name: 'brief.bin', base64: note.toString('base64') }],
       message: {
         type: 'mcp:compose',
         requestId: 1,
@@ -149,7 +166,6 @@ async function run() {
         body: 'A person wrote this.',
         priority: 'normal',
         kind: 'inform',
-        attachmentPaths: [notePath],
       },
     });
     assert(composed.reply?.result?.ok, JSON.stringify(composed));
