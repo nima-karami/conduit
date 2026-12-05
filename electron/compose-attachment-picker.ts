@@ -9,6 +9,7 @@ import {
   MAX_MESSAGE_ATTACHMENT_BYTES,
   MAX_REMOTE_ATTACHMENT_BYTES,
 } from '../src/conduit-mcp/attachments';
+import type { McpSendResult } from '../src/conduit-mcp/ui-types';
 import type { PickedAttachmentBytes } from '../src/contracts/server-protocol';
 import { printableName } from '../src/network/addresses';
 import type { ComposePickerResult } from '../src/protocol';
@@ -96,8 +97,6 @@ export function createComposeAttachmentPicker(now = Date.now) {
         for (const file of picked) {
           const token = randomUUID();
           tokens.set(token, { ...file, expiresAt });
-          const expire = setTimeout(() => tokens.delete(token), LIFETIME_MS);
-          expire.unref();
         }
         return {
           ok: true,
@@ -120,7 +119,7 @@ export function createComposeAttachmentPicker(now = Date.now) {
 
     reserve(
       raw: unknown,
-    ): { files: PickedAttachmentBytes[]; finish: (sent: boolean) => void } | null {
+    ): { files: PickedAttachmentBytes[]; finish: (result?: McpSendResult) => void } | null {
       if (raw === undefined || (Array.isArray(raw) && raw.length === 0))
         return { files: [], finish: () => {} };
       if (
@@ -141,10 +140,14 @@ export function createComposeAttachmentPicker(now = Date.now) {
       let finished = false;
       return {
         files,
-        finish(sent) {
+        finish(result) {
           if (finished) return;
           finished = true;
-          if (sent) for (const token of raw) tokens.delete(token);
+          if (
+            result?.ok &&
+            result.value.recipients.some((recipient) => recipient.status !== 'refused')
+          )
+            for (const token of raw) tokens.delete(token);
           reserved = false;
         },
       };

@@ -121,6 +121,10 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
     if (refused.length < result.value.recipients.length) {
       setTo(refused.map((r) => r.handle));
       setSentThreadId(result.value.thread_id);
+      if (attachments.length) {
+        setAttachments([]);
+        setFileError('Choose the attachments again before retrying.');
+      }
     }
     setPhase({
       t: 'failed',

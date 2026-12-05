@@ -673,7 +673,11 @@ export type HostToWebview =
   // Linked machines (CON-27 machinery; the Machines UI is CON-28).
   | { type: 'network:guestResult'; requestId: number; result: GuestNetworkResult }
   | { type: 'mcp:attachmentsPicked'; requestId: number; result: ComposePickerResult }
-  | { type: 'mcp:attachmentSaved'; requestId: number; outcome: 'saved' | 'cancelled' | 'failed' }
+  | {
+      type: 'mcp:attachmentSaved';
+      requestId: number;
+      outcome: 'saved' | 'cancelled' | 'failed' | 'mark-failed';
+    }
   | { type: 'network:state'; state: NetworkState }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).

@@ -141,6 +141,8 @@ describe('MachinesSection', () => {
     const tree = document.querySelector('[role="tree"]');
     const guestRow = tree?.querySelector<HTMLElement>('[role="treeitem"][data-guest-machine]');
     expect(guestRow?.tabIndex).toBe(0);
+    expect(guestRow?.classList.contains('machine-row')).toBe(true);
+    expect(guestRow?.querySelector('.machine-row-status')?.textContent).toBe('Connected');
     await act(async () => {
       guestRow?.focus();
       guestRow?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));

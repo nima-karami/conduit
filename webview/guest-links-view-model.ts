@@ -5,6 +5,8 @@ import type {
 } from '../src/contracts/network-state';
 import { parseHostPort } from '../src/network/host-port';
 
+import { MACHINES_STR } from './machines-strings';
+
 export function inviteEndpoints(input: string) {
   const linkAddress = input.trim();
   const endpoint = parseHostPort(linkAddress);
@@ -56,22 +58,9 @@ export function visibleLink(link: Pick<NetworkLinkView, 'trust' | 'state' | 'rev
 export function guestLinkStatus(
   link: Pick<NetworkLinkView, 'state' | 'since' | 'revokedBy'>,
 ): string {
-  switch (link.state) {
-    case 'up':
-      return 'Up';
-    case 'down':
-      return `Down since ${new Date(link.since).toLocaleString()}`;
-    case 'revoked':
-      return link.revokedBy === 'peer' ? 'Revoked by peer' : 'Revoked';
-    case 'identity-changed':
-      return 'Identity changed';
-    case 'connecting':
-      return 'Connecting…';
-    case 'degraded':
-      return 'Degraded';
-    case 'incompatible':
-      return 'Incompatible';
-  }
+  if (link.state === 'down') return `Down since ${new Date(link.since).toLocaleString()}`;
+  if (link.state === 'revoked' && link.revokedBy === 'peer') return 'Revoked by peer';
+  return MACHINES_STR.state(link.state);
 }
 
 const PAIRING_STATUS: Record<PairingViewState, string> = {
