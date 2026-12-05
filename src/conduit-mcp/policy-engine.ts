@@ -117,6 +117,9 @@ export const samePath = (a: string | null, b: string | null): boolean =>
 
 // see NET §4.1 (R21): orchestrate is never a capability a TLS peer holds, only the ssh controller
 function remoteAllows(principal: Extract<Principal, { kind: 'remote' }>, tool: ToolName): boolean {
+  // Guest messaging never opens a policy prompt or grants access to local orchestration.
+  if (principal.trust === 'guest')
+    return tool === 'send_message' && principal.capabilities.messaging;
   const cap = CAPABILITY_OF[tool];
   if (cap === 'fleet') return false;
   return cap === 'orchestrate' ? principal.controller : principal.capabilities[cap];
@@ -291,7 +294,10 @@ function evaluate(
   recorder?.stages.push('floors');
   if (!masterOn && tool !== 'list_agents')
     return done('deny', { by: 'floor', floor: 'master-off' }, ruleFor(primary));
-  if (principal.kind === 'remote' && !remoteAllows(principal, tool))
+  if (
+    principal.kind === 'remote' &&
+    (!remoteAllows(principal, tool) || (principal.trust === 'guest' && input.forceAsk === true))
+  )
     return done('deny', { by: 'floor', floor: 'remote-capability' }, ruleFor(primary));
   if (
     principal.kind === 'session' &&
@@ -433,6 +439,8 @@ function evaluate(
     if (granted?.grant)
       return done('allow', { by: 'grant', grantId: granted.grant.id }, granted.rule, grantIds);
   }
+  if (principal.kind === 'remote' && principal.trust === 'guest' && strictest.effective === 'ask')
+    return done('deny', { by: 'floor', floor: 'remote-capability' }, strictest.rule);
   recorder?.stages.push('assignment');
   const reason: Reason = strictest.fromException
     ? { by: 'exception', point, profileId: profile.id }

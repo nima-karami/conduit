@@ -453,6 +453,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       refuse('malformed');
       return;
     }
+    // A guest target requires a session share or a thread return path.
+    if (link.trust === 'guest') {
+      refuseAck(null);
+      auditRefused(machineId, {
+        detail: { messageId: wire.messageId, reason: 'no_guest_share', direction: 'in' },
+      });
+      return;
+    }
     const mcp = deps.mcp();
     // No ack without the store: the sender keeps the message queued and resends on the next up.
     if (mcp === null) return;

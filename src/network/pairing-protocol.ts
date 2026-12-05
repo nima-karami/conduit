@@ -1,4 +1,5 @@
 import { createPublicKey, timingSafeEqual, X509Certificate } from 'node:crypto';
+import type { LinkTrust } from '../contracts/remote-principal';
 import { printableName } from './addresses';
 import { deriveMachineId } from './identity-file';
 import {
@@ -40,6 +41,8 @@ export type PairingFailReason =
   | 'wrong-code'
   | 'bad-commit'
   | 'different-owner'
+  | 'trust-conflict'
+  | 'already-linked'
   | 'expired'
   | 'used'
   | 'incompatible'
@@ -68,7 +71,7 @@ export type PairingInput =
 export interface PairingPeer {
   machineId: string;
   serverKey: string; // base64 raw Ed25519
-  ownerKey: string; // base64 DER spki: the owner both servers share once linked
+  ownerKey: string | null; // base64 DER spki: shared for own links, pinned per peer for guests
   selfName: string;
   addresses: string[];
   cert: string; // PEM, verified to carry serverKey and to be self-signed by it
@@ -78,6 +81,7 @@ export type PairingOutcome =
   | {
       kind: 'linked';
       peer: PairingPeer;
+      trust: LinkTrust;
       linkId: string;
       fingerprint: string;
       /** A first-ever link: the owner key this opener generated, to store now. */
@@ -108,6 +112,7 @@ export interface PairingContext {
 export interface OpenerContext extends PairingContext {
   /** The window's code, normalized ('w1 w2 w3'). */
   code: string;
+  trust?: LinkTrust;
   /**
    * Called when this opener holds no owner key and answers a hello: its public half goes out in
    * the opener's identity as ownerOffer, inside the compared fingerprint, and is kept only if the
@@ -124,6 +129,7 @@ type Phase =
   | 'done';
 
 interface Shared {
+  trust: LinkTrust;
   phase: Phase;
   /** Learned from the peer's first message; the fingerprint binds it. */
   peerKeyRaw: Buffer | null;
@@ -158,7 +164,8 @@ export interface StepResult<S> {
   done?: PairingOutcome;
 }
 
-const shared = (phase: Phase): Shared => ({
+const shared = (phase: Phase, trust: LinkTrust = 'own'): Shared => ({
+  trust,
   phase,
   peerKeyRaw: null,
   nonceOpener: null,
@@ -171,7 +178,7 @@ const shared = (phase: Phase): Shared => ({
 });
 
 export function openerStart(ctx: OpenerContext): OpenerState {
-  return { role: 'opener', ctx, commit: null, offer: null, ...shared('await-hello') };
+  return { role: 'opener', ctx, commit: null, offer: null, ...shared('await-hello', ctx.trust) };
 }
 
 /** The joiner speaks first: its commitment binds its key, nonce and identity before it sees the opener's. */
@@ -246,11 +253,16 @@ function validId(m: PairingIdentity, peerKeyRaw: Buffer): boolean {
   );
 }
 
-function identityOf(self: PairingSelf, ownerOffer: string | null): PairingIdentity {
+function identityOf(
+  self: PairingSelf,
+  ownerOffer: string | null,
+  trust: LinkTrust = 'own',
+): PairingIdentity {
   return {
     machineId: self.machineId,
     ownerKey: self.ownerKey?.publicKey ?? null,
     ownerOffer,
+    ...(trust === 'guest' ? { trust: 'guest' as const } : {}),
     selfName: self.selfName,
     addresses: self.addresses,
     protocol: self.protocol,
@@ -288,7 +300,7 @@ function ownerKeys(s: AnyState): { opener: string | null; joiner: string | null 
 function linked<S extends AnyState>(
   s: S,
   out: PairingMsg[],
-  ownerPublic: string,
+  ownerPublic: string | null,
   ownerKeyToStore: OwnerKeyPair | null,
   ownerTransfer: 'send' | 'receive' | null,
 ): StepResult<S> {
@@ -303,6 +315,7 @@ function linked<S extends AnyState>(
     out,
     done: {
       kind: 'linked',
+      trust: s.trust,
       peer: {
         machineId: id.machineId,
         serverKey: peerKey.toString('base64'),
@@ -322,6 +335,7 @@ function linked<S extends AnyState>(
 /** Both accepted: settle the owner key per decision 10; the private half crosses the link later. */
 function settle<S extends AnyState>(s: S, out: PairingMsg[]): StepResult<S> {
   if (!s.selfAccepted || !s.peerAccepted) return { state: s, out };
+  if (s.trust === 'guest') return linked(s, out, s.peerId?.ownerKey ?? null, null, null);
   const owners = ownerKeys(s);
   const plan = ownerPlan(owners.opener, owners.joiner);
   if (plan === 'different') return fail(s, 'different-owner');
@@ -350,7 +364,8 @@ function settle<S extends AnyState>(s: S, out: PairingMsg[]): StepResult<S> {
 function learnPeer<S extends AnyState>(s: S, m: PairingIdentity, out: PairingMsg[]): StepResult<S> {
   if (s.peerKeyRaw === null || !validId(m, s.peerKeyRaw)) return fail(s, 'protocol');
   // Only the opener may offer an owner key; a joiner's offer is a forged or broken message.
-  if (s.role === 'opener' && m.ownerOffer !== null) return fail(s, 'protocol');
+  if (s.role === 'opener' && (m.ownerOffer !== null || m.trust !== undefined))
+    return fail(s, 'protocol');
   if (m.protocol.major !== s.ctx.self.protocol.major) return fail(s, 'incompatible');
   if (s.sentId === null || s.nonceOpener === null || s.nonceJoiner === null)
     return fail(s, 'protocol');
@@ -368,7 +383,9 @@ function learnPeer<S extends AnyState>(s: S, m: PairingIdentity, out: PairingMsg
   );
   // Refused before anyone is asked to confirm a fingerprint for a link that can't exist.
   const owners = ownerKeys(s);
-  if (ownerPlan(owners.opener, owners.joiner) === 'different') return fail(s, 'different-owner');
+  if (s.trust === 'own' && ownerPlan(owners.opener, owners.joiner) === 'different')
+    return fail(s, 'different-owner');
+  if (s.trust === 'guest' && m.ownerOffer !== null) return fail(s, 'protocol');
   s.phase = 'confirm';
   return { state: s, out };
 }
@@ -416,8 +433,8 @@ export function openerStep(s: OpenerState, input: PairingInput): StepResult<Open
     s.commit = commit;
     s.peerKeyRaw = key;
     s.nonceOpener = s.ctx.rand(PAIRING_NONCE_BYTES);
-    s.offer = s.ctx.self.ownerKey === null ? s.ctx.generateOwnerKey() : null;
-    s.sentId = identityOf(s.ctx.self, s.offer?.publicKey ?? null);
+    s.offer = s.trust === 'own' && s.ctx.self.ownerKey === null ? s.ctx.generateOwnerKey() : null;
+    s.sentId = identityOf(s.ctx.self, s.offer?.publicKey ?? null, s.trust);
     s.phase = 'await-reveal';
     return {
       state: s,
@@ -461,6 +478,7 @@ export function joinerStep(s: JoinerState, input: PairingInput): StepResult<Join
     if (s.sentId === null) return fail(s, 'protocol');
     s.peerKeyRaw = key;
     s.nonceOpener = nonce;
+    s.trust = input.msg.id.trust ?? 'own';
     return learnPeer(s, input.msg.id, [
       { t: 'pair.reveal', nonce: s.nonceJoiner.toString('base64'), id: s.sentId },
     ]);
@@ -482,6 +500,8 @@ const FAIL_REASONS: readonly PairingFailReason[] = [
   'wrong-code',
   'bad-commit',
   'different-owner',
+  'trust-conflict',
+  'already-linked',
   'expired',
   'used',
   'incompatible',
@@ -538,6 +558,7 @@ function parseIdentity(raw: unknown): PairingIdentity | null {
   if (!isRec(raw)) return null;
   const p = raw.protocol;
   const addresses = raw.addresses;
+  const guest = raw.trust === 'guest';
   if (
     !exactly(raw, [
       'machineId',
@@ -547,6 +568,7 @@ function parseIdentity(raw: unknown): PairingIdentity | null {
       'addresses',
       'protocol',
       'cert',
+      ...(guest ? ['trust'] : []),
     ]) ||
     !isStr(raw.machineId) ||
     !(raw.ownerKey === null || isStr(raw.ownerKey)) ||
@@ -565,6 +587,7 @@ function parseIdentity(raw: unknown): PairingIdentity | null {
     machineId: raw.machineId,
     ownerKey: raw.ownerKey,
     ownerOffer: raw.ownerOffer,
+    ...(guest ? { trust: 'guest' as const } : {}),
     selfName: raw.selfName,
     addresses: addresses.filter(isStr),
     protocol: { major: p.major, minor: p.minor },

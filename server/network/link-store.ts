@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { atomicWriteFileSync } from '../../src/atomic-write';
 import { OWN_DEFAULT_CAPABILITIES, TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
 import type { MachineMeta } from '../../src/contracts/machines';
+import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { SshEndpoint } from '../../src/contracts/ssh-link';
 import {
   type LinkRecord,
@@ -68,9 +69,6 @@ export interface LinkStore {
   readonly writable: boolean;
 }
 
-const CORRUPT_FILE = 'links.corrupt.json';
-const LINKS_VERSION = 3;
-
 const isMissing = (e: unknown): boolean =>
   typeof e === 'object' && e !== null && (e as NodeJS.ErrnoException).code === 'ENOENT';
 
@@ -115,43 +113,69 @@ export function openLinkStore(
   const cutoff = () => opts.now() - TOMBSTONE_TTL_MS;
   const isLive = (t: Tombstone) => Date.parse(t.revokedAt) >= cutoff();
 
-  let state: LinksFile = { version: LINKS_VERSION, links: [], tombstones: [] };
-  let writable = true;
-  let baselineKnown = true;
+  const fileFor = {
+    own: { name: file, version: 3 },
+    guest: { name: path.join(path.dirname(file), 'guest-links.json'), version: 1 },
+  } as const satisfies Record<LinkTrust, { name: string; version: 1 | 3 }>;
+  const statuses = {
+    own: { writable: true, known: true },
+    guest: { writable: true, known: true },
+  };
+  let state: Pick<LinksFile, 'links' | 'tombstones'> = { links: [], tombstones: [] };
   let nextRevision = 0;
   const revisions = new Map<string, number>();
   const changed = (id: string) => revisions.set(id, ++nextRevision);
 
-  const text = io.read(file);
-  if (text !== null) {
-    const parsed = parseLinksFile(text, opts.now());
+  for (const trust of ['own', 'guest'] as const) {
+    const { name } = fileFor[trust];
+    const text = io.read(name);
+    if (text === null) continue;
+    const parsed = parseLinksFile(text, opts.now(), trust);
     if (parsed.kind === 'ok') {
-      state = parsed.file;
+      state.links.push(...parsed.file.links);
+      state.tombstones.push(...parsed.file.tombstones);
     } else if (parsed.kind === 'newer') {
-      // A newer build owns this file: its contents must survive, so nothing is written from here.
-      writable = false;
-      baselineKnown = false;
-      opts.log.error('links.json is from a newer version; running read-only', { file });
+      statuses[trust] = { writable: false, known: false };
+      opts.log.error(`${path.basename(name)} is from a newer version; running read-only`, {
+        file: name,
+      });
     } else {
-      // A corrupt file is kept as the first backup. A second corrupt file is left where it is,
-      // so the first backup is never overwritten.
-      baselineKnown = false;
-      const backup = path.join(path.dirname(file), CORRUPT_FILE);
-      if (io.read(backup) === null) io.rename(file, backup);
-      opts.log.error('links.json is corrupt; started with no links', { file, backup });
+      statuses[trust].known = false;
+      const backup = name.replace(/\.json$/, '.corrupt.json');
+      if (io.read(backup) === null) io.rename(name, backup);
+      opts.log.error(`${path.basename(name)} is corrupt; started with no links`, {
+        file: name,
+        backup,
+      });
     }
   }
 
-  const persist = () => {
-    if (!writable) return;
-    const dropped: LinksFile = {
-      version: LINKS_VERSION,
-      links: state.links,
-      tombstones: state.tombstones.filter(isLive),
-    };
-    state = dropped;
-    io.write(file, serializeLinksFile(dropped));
-    baselineKnown = true;
+  // A downgrade can add an own record without reading the guest file. On upgrade, the guest
+  // identity stays guest and the older build's conflicting record cannot authorize an own link.
+  const guestIds = new Set([
+    ...state.links.filter((link) => link.trust === 'guest').map((link) => link.machineId),
+    ...state.tombstones.filter((tomb) => tomb.trust === 'guest').map((tomb) => tomb.machineId),
+  ]);
+  state.links = state.links.filter(
+    (link) => link.trust === 'guest' || !guestIds.has(link.machineId),
+  );
+  state.tombstones = state.tombstones.filter(
+    (tomb) => tomb.trust === 'guest' || !guestIds.has(tomb.machineId),
+  );
+
+  const persist = (trust: LinkTrust) => {
+    if (!statuses[trust].writable) return;
+    const { name, version } = fileFor[trust];
+    state.tombstones = state.tombstones.filter(isLive);
+    io.write(
+      name,
+      serializeLinksFile({
+        version,
+        links: state.links.filter((link) => link.trust === trust),
+        tombstones: state.tombstones.filter((tomb) => (tomb.trust ?? 'own') === trust),
+      }),
+    );
+    statuses[trust].known = true;
   };
 
   const putLink = (r: LinkRecord): void => {
@@ -161,7 +185,7 @@ export function openLinkStore(
       links: [...state.links.filter((l) => l.machineId !== r.machineId), copyLink(r)],
       tombstones: state.tombstones.filter((t) => t.machineId !== r.machineId),
     };
-    persist();
+    persist(r.trust);
   };
 
   return {
@@ -170,13 +194,13 @@ export function openLinkStore(
         ? (revisions.get(machineId) ?? 0)
         : null,
     get writable() {
-      return writable;
+      return statuses.own.writable && statuses.guest.writable;
     },
     links: () => state.links.map(copyLink),
     peerKnown(machineId) {
       if (state.links.some((link) => link.machineId === machineId)) return true;
       if (state.tombstones.some((tombstone) => tombstone.machineId === machineId)) return false;
-      return baselineKnown ? false : null;
+      return statuses.own.known && statuses.guest.known ? false : null;
     },
     get: (machineId) => {
       const found = state.links.find((l) => l.machineId === machineId);
@@ -227,7 +251,7 @@ export function openLinkStore(
         ...state,
         links: state.links.map((l) => (l.machineId === machineId ? next : l)),
       };
-      persist();
+      persist(found.trust);
       return copyLink(next);
     },
     update(machineId, patch) {
@@ -240,7 +264,7 @@ export function openLinkStore(
         ...state,
         links: state.links.map((l) => (l.machineId === machineId ? next : l)),
       };
-      persist();
+      persist(found.trust);
       return copyLink(next);
     },
     // An ssh peer has no certificate to trust; an empty PEM would be a CA the listener can't use.
@@ -252,10 +276,11 @@ export function openLinkStore(
         .filter((c) => c !== ''),
     ],
     remove(machineId) {
-      if (!state.links.some((l) => l.machineId === machineId)) return false;
+      const found = state.links.find((l) => l.machineId === machineId);
+      if (!found) return false;
       changed(machineId);
       state = { ...state, links: state.links.filter((l) => l.machineId !== machineId) };
-      persist();
+      persist(found.trust);
       return true;
     },
     revoke(machineId, at) {
@@ -264,6 +289,7 @@ export function openLinkStore(
       changed(machineId);
       const tombstone: Tombstone = {
         linkId: found.linkId,
+        ...(found.trust === 'guest' ? { trust: 'guest' as const } : {}),
         machineId,
         serverKey: found.serverKey,
         revokedAt: new Date(at).toISOString(),
@@ -274,7 +300,7 @@ export function openLinkStore(
         links: state.links.filter((l) => l.machineId !== machineId),
         tombstones: [...state.tombstones.filter((t) => t.machineId !== machineId), tombstone],
       };
-      persist();
+      persist(found.trust);
       return copyTombstone(tombstone);
     },
   };

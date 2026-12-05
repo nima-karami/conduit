@@ -135,7 +135,7 @@ function side(
       linked.push({
         linkId: outcome.linkId,
         machineId: outcome.peer.machineId,
-        dialed: dialedAddress,
+        dialed: dialedAddress?.pairingAddress ?? null,
       });
       return true;
     },

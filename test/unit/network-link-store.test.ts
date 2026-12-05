@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type LinkStoreIo, openLinkStore } from '../../server/network/link-store';
-import { TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
+import { GUEST_CAPABILITIES, TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
 import type { LinkRecord } from '../../src/network/link-file';
 
 const DIR = '/mem/network';
@@ -89,6 +89,31 @@ describe('link store', () => {
     // A revoked ssh peer leaves a tombstone with no certificate: an empty PEM is not a CA.
     store.revoke('m-bbbbbbbb', T0);
     expect(store.trustedCerts()).toEqual(['PEM-m-aaaaaaaa']);
+  });
+
+  it('persists guest records and tombstones separately from the v3 own records', () => {
+    const { io, files, writes } = memoryIo();
+    const opts = { now: () => T0, log: logSpy(), io };
+    const store = openLinkStore(FILE, opts);
+    const own = rec('m-aaaaaaaa');
+    const guest = rec('m-bbbbbbbb', {
+      trust: 'guest',
+      guestRole: 'joiner',
+      ownerKey: null,
+      capabilities: { ...GUEST_CAPABILITIES },
+    });
+    store.put(own);
+    const ownBytes = files.get(FILE);
+    store.put(guest);
+    expect(writes).toEqual([FILE, `${DIR}/guest-links.json`]);
+    expect(files.get(FILE)).toBe(ownBytes);
+    const reopened = openLinkStore(FILE, opts);
+    expect(reopened.links()).toEqual([own, guest]);
+    expect(reopened.revoke(guest.machineId, T0)?.trust).toBe('guest');
+    expect(openLinkStore(FILE, opts).byServerKey(guest.serverKey)).toMatchObject({
+      tombstone: { trust: 'guest', machineId: guest.machineId },
+    });
+    expect(files.get(FILE)).toBe(ownBytes);
   });
 
   it('a missing file opens as an empty writable store without writing', () => {
