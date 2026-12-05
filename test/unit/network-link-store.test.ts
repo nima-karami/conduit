@@ -109,6 +109,8 @@ describe('link store', () => {
     expect(files.get(FILE)).toBe(ownBytes);
     const reopened = openLinkStore(FILE, opts);
     expect(reopened.links()).toEqual([own, guest]);
+    expect(() => reopened.put({ ...guest, trust: 'own' })).toThrow('cannot change trust');
+    expect(reopened.update(guest.machineId, { ownerTransfer: 'send' })).toBeNull();
     expect(reopened.revoke(guest.machineId, T0)?.trust).toBe('guest');
     expect(openLinkStore(FILE, opts).byServerKey(guest.serverKey)).toMatchObject({
       tombstone: { trust: 'guest', machineId: guest.machineId },
