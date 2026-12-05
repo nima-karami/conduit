@@ -69,7 +69,7 @@ export function stripUnprintable(s: string): string {
 export function guestNameError(value: string): string | null {
   const name = value.trim();
   if (!name) return 'Enter a guest name';
-  if (!printableName(value)) return 'Use a printable name of at most 64 characters';
+  if (!printableName(value)) return `Use a printable name of at most ${MAX_NAME_CHARS} characters`;
   if (name.includes('@')) return 'Guest names cannot contain @';
   if (/^(you|lead)$/i.test(name)) return 'Choose a name other than you or lead';
   return null;

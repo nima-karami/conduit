@@ -75,28 +75,18 @@ interface ServerOpts {
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
 
-it.each(['{corrupt', '{"version":999,"links":[],"tombstones":[]}'])(
-  'preserves separately stored guest shares when the guest links file cannot be interpreted (%s)',
-  async (raw) => {
-    const content = JSON.stringify([
-      {
-        linkId: 'guest-link',
-        sessionId: 'session-1',
-        label: 'Shared',
-        tasks: true,
-        createdAt: '2026-12-05T00:00:00.000Z',
-      },
-    ]);
-    const { net, dir } = server('Ann', undefined, {
-      beforeCreate(networkDir) {
-        writeFileSync(join(networkDir, 'guest-links.json'), raw);
-        writeFileSync(join(networkDir, 'guest-shares.json'), content);
-      },
-    });
-    await net.start();
-    expect(readFileSync(join(dir, 'guest-shares.json'), 'utf8')).toBe(content);
-  },
-);
+it.each([
+  { raw: '{corrupt', file: 'guest-links.corrupt.json' },
+  { raw: '{"version":999,"links":[],"tombstones":[]}', file: 'guest-links.json' },
+])('preserves unreadable guest partition bytes in $file', async ({ raw, file }) => {
+  const { net, dir } = server('Ann', undefined, {
+    beforeCreate(networkDir) {
+      writeFileSync(join(networkDir, 'guest-links.json'), raw);
+    },
+  });
+  await net.start();
+  expect(readFileSync(join(dir, file), 'utf8')).toBe(raw);
+});
 
 it('restores a sleeping guest’s last directory on server startup', async () => {
   const machineId = 'm-aabbccdd';
@@ -565,7 +555,9 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
         expectedTrust: expected,
       });
       await until(() => joiner.state().pairing?.state !== 'connecting');
-      expect(joiner.state().pairing?.state).toBe('trust-conflict');
+      expect(joiner.state().pairing?.state).toBe(
+        expected === 'guest' ? 'wrong-trust' : 'trust-conflict',
+      );
       await call(joiner, 'pairing.confirm', { pairingId });
       expect(joiner.state().links).toEqual([]);
       expect(opener.state().links).toEqual([]);
@@ -604,6 +596,10 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await expect(
       call(a.net, 'pairing.confirm', { pairingId: invite.pairingId }),
     ).rejects.toMatchObject({ kind: 'invalid' });
+    for (const peerName of [' you ', 'Lead', 'Sam@home', 'Sam\nAnn'])
+      await expect(
+        call(a.net, 'pairing.confirm', { pairingId: invite.pairingId, peerName }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
     await call(a.net, 'pairing.confirm', { pairingId: invite.pairingId, peerName: 'Sam' });
     await call(b.net, 'pairing.confirm', { pairingId: joined.pairingId, peerName: 'Ann' });
     await until(() => [a, b].every((side) => side.net.state().links[0]?.state === 'up'));
@@ -636,9 +632,19 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await joinInvite(await start());
     await until(() => [a, b].every((side) => side.net.state().pairing?.state === 'already-linked'));
     expect(a.net.state().links[0]?.name).toBe('Sam');
-    await call(a.net, 'link.remove', { linkId: a.net.state().links[0]?.linkId });
+    const firstLinkId = a.net.state().links[0]?.linkId;
+    await call(a.net, 'link.remove', { linkId: firstLinkId });
     await until(() => b.net.state().links[0]?.revokedBy === 'peer');
     expect(a.net.state().listening).toEqual([]);
+    const secondInvite = await start();
+    const secondJoin = await joinInvite(secondInvite);
+    await until(() => [a, b].every((side) => side.net.state().pairing?.state === 'confirm'));
+    await call(a.net, 'pairing.confirm', { pairingId: secondInvite.pairingId, peerName: 'Sam' });
+    await call(b.net, 'pairing.confirm', { pairingId: secondJoin.pairingId, peerName: 'Ann' });
+    await until(() => [a, b].every((side) => side.net.state().links[0]?.state === 'up'));
+    const secondLinkId = a.net.state().links[0]?.linkId;
+    expect(secondLinkId).toBe(b.net.state().links[0]?.linkId);
+    expect(secondLinkId).not.toBe(firstLinkId);
   });
 
   it('pairs two servers, links them own and up with a future guest file, then a revoke reaches the peer', async () => {

@@ -884,15 +884,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: string,
     serverKey: string,
     trust: LinkTrust,
-  ): 'already-linked' | 'trust-conflict' | null => {
-    if (!store.status(trust).writable || store.conflicts(machineId, serverKey))
-      return 'trust-conflict';
+  ): 'already-linked' | 'trust-conflict' | 'guest-store-unavailable' | null => {
+    if (!store.status(trust).writable)
+      return trust === 'guest' ? 'guest-store-unavailable' : 'trust-conflict';
+    if (store.conflicts(machineId, serverKey)) return 'trust-conflict';
     const saved = store.byServerKey(serverKey);
     if (saved === null) return null;
     if ('tombstone' in saved)
       return (saved.tombstone.trust ?? 'own') === trust ? null : 'trust-conflict';
     if (saved.trust !== trust) return 'trust-conflict';
-    // A confirmed re-pair can restore the same identity and shares after an owner-key change.
+    // An identity-changed pin needs confirmation before it can carry traffic again.
     if (saved.transport === 'tls' && manager.view(machineId)?.state === 'identity-changed')
       return null;
     return 'already-linked';

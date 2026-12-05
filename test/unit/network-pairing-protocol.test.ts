@@ -75,6 +75,8 @@ function setup(
     openerOwner?: OwnerKeyPair | null;
     joinerOwner?: OwnerKeyPair | null;
     code?: string;
+    trust?: 'own' | 'guest';
+    expectedTrust?: 'own' | 'guest';
     openerSelf?: PairingSelf;
     joinerSelf?: PairingSelf;
   } = {},
@@ -84,6 +86,7 @@ function setup(
     self: o.openerSelf ?? self('linux-box', o.openerOwner ?? null),
     rand: (n) => randomBytes(n),
     code: CODE,
+    trust: o.trust,
     generateOwnerKey: () => {
       const k = ownerKey();
       generated.push(k);
@@ -93,6 +96,7 @@ function setup(
   const start = joinerStart(
     { self: o.joinerSelf ?? self('win-box', o.joinerOwner ?? null), rand: (n) => randomBytes(n) },
     o.code ?? CODE,
+    o.expectedTrust,
   );
   return { pair: { opener: openerStart(octx), joiner: start.state, generated }, first: start.out };
 }
@@ -149,6 +153,23 @@ function linkedBoth(p: Pair) {
 }
 
 describe('pairing transcript', () => {
+  it('binds the guest trust marker into the fingerprint', () => {
+    const opener = self('Ann', null);
+    const joiner = self('Sam', null);
+    const keys = [opener.serverKeyRaw, joiner.serverKeyRaw] as const;
+    const nonce = Buffer.alloc(32);
+    const joinerDigest = identityDigest(identity(joiner));
+    const own = fingerprint(...keys, nonce, nonce, identityDigest(identity(opener)), joinerDigest);
+    const guest = fingerprint(
+      ...keys,
+      nonce,
+      nonce,
+      identityDigest({ ...identity(opener), trust: 'guest' }),
+      joinerDigest,
+    );
+    expect(guest).not.toBe(own);
+  });
+
   it('fingerprint is XXXX-XXXX and depends on every input', () => {
     const k = [randomBytes(32), randomBytes(32)];
     const n = [randomBytes(32), randomBytes(32)];
@@ -174,6 +195,43 @@ describe('pairing transcript', () => {
 });
 
 describe('pairing protocol', () => {
+  it('creates a fresh guest epoch on the same keys after both sides confirm', () => {
+    const openerSelf = self('Ann', ownerKey());
+    const joinerSelf = self('Sam', ownerKey());
+    const pairOnce = () => {
+      const { pair, first } = setup({
+        openerSelf,
+        joinerSelf,
+        trust: 'guest',
+        expectedTrust: 'guest',
+      });
+      pump(pair, first);
+      confirmBoth(pair);
+      const { a, b } = linkedBoth(pair);
+      expect(a.linkId).toBe(b.linkId);
+      return a.linkId;
+    };
+    expect(pairOnce()).not.toBe(pairOnce());
+  });
+
+  it('omits owner keys and owner offers from a guest pairing transcript and result', () => {
+    const { pair, first } = setup({
+      openerOwner: ownerKey(),
+      joinerOwner: ownerKey(),
+      trust: 'guest',
+      expectedTrust: 'guest',
+    });
+    pump(pair, first);
+    expect(pair.opener.sentId).toMatchObject({ trust: 'guest', ownerKey: null, ownerOffer: null });
+    expect(pair.joiner.sentId).toMatchObject({ ownerKey: null, ownerOffer: null });
+    confirmBoth(pair);
+    for (const outcome of Object.values(linkedBoth(pair))) {
+      expect(outcome.peer.ownerKey).toBeNull();
+      expect(outcome.ownerKeyToStore).toBeNull();
+      expect(outcome.ownerTransfer).toBeNull();
+    }
+  });
+
   it('links both sides with the same id, fingerprint and verified certificates', () => {
     const owner = ownerKey();
     const openerSelf = self('linux-box', owner);

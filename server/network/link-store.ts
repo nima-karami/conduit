@@ -146,6 +146,12 @@ export function openLinkStore(
   const revisions = new Map<string, number>();
   const changed = (id: string) => revisions.set(id, ++nextRevision);
 
+  const backUpCorrupt = (name: string): void => {
+    const backup = name.replace(/\.json$/, '.corrupt.json');
+    if (io.read(backup) === null) io.rename(name, backup);
+    opts.log.error(`${path.basename(name)} is corrupt`, { file: name, backup });
+  };
+
   for (const trust of ['own', 'guest'] as const) {
     const { name } = fileFor[trust];
     const text = io.read(name);
@@ -161,12 +167,7 @@ export function openLinkStore(
       });
     } else {
       statuses[trust].known = false;
-      const backup = name.replace(/\.json$/, '.corrupt.json');
-      if (io.read(backup) === null) io.rename(name, backup);
-      opts.log.error(`${path.basename(name)} is corrupt; started with no links`, {
-        file: name,
-        backup,
-      });
+      backUpCorrupt(name);
     }
   }
 

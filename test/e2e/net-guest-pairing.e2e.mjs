@@ -80,7 +80,10 @@ async function run() {
     const [aLink, bLink] = [a, b].map((side, i) => {
       const link = fromNetwork(side, 'guest-links.json').links[0];
       const owner = fromNetwork(side, 'identity.json').ownerKey;
-      assert(link.trust === 'guest' && link.ownerTransfer === null, `${side.label} guest record`);
+      assert(
+        link.trust === 'guest' && link.ownerTransfer === null && link.ownerKey === null,
+        `${side.label} guest record`,
+      );
       assert(owner.privateKey === firstOwners[i].privateKey, `${side.label} owner key changed`);
       return link;
     });
@@ -131,6 +134,7 @@ async function run() {
       return received.some((frame) => frame.t === 'hello');
     });
     const hello = received.find((frame) => frame.t === 'hello');
+    assert(hello.ownerKey === null, 'guest hello contains an owner key');
     writeFrame(socket, {
       t: 'hello',
       protocol: hello.protocol,

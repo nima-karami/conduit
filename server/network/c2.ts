@@ -6,6 +6,7 @@ import {
   GIT_OPS,
   type GitOp,
   type GitReqArgs,
+  GUEST_LABEL_MAX,
   SHA256_HEX,
 } from '../../src/contracts/link-protocol';
 import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
@@ -118,7 +119,9 @@ export function handleNetworkCall(
     }
     case 'pairing.confirm': {
       const pairingId = str(p, 'pairingId');
-      const peerName = p.peerName === undefined ? undefined : str(p, 'peerName', 64);
+      const peerName = p.peerName;
+      if (peerName !== undefined && typeof peerName !== 'string')
+        throw new RpcFault('invalid', 'Expected a guest name');
       try {
         d.pairing.confirm(pairingId, peerName);
       } catch (err) {
@@ -185,7 +188,8 @@ export function handleNetworkCall(
     }
     case 'shares.add': {
       const label = str(p, 'label');
-      if (!printableName(label, 256)) throw new RpcFault('invalid', 'Expected a printable label');
+      if (!printableName(label, GUEST_LABEL_MAX))
+        throw new RpcFault('invalid', 'Expected a printable label');
       if (p.tasks !== undefined && typeof p.tasks !== 'boolean')
         throw new RpcFault('invalid', 'Expected tasks');
       const share = d.shares.add({
