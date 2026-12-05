@@ -436,15 +436,6 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         return fail('not_found', `thread ${a.threadId} not found`);
       }
     }
-    if (
-      a.threadId !== undefined &&
-      !human &&
-      deps.store.agentCountSinceHuman(a.threadId) >= THREAD_AGENT_LIMIT
-    ) {
-      deps.onThreadLimit(a.threadId, caller.handle);
-      return fail('thread_limit', `thread paused after ${THREAD_AGENT_LIMIT} agent messages`);
-    }
-
     const history = a.threadId === undefined ? [] : deps.store.thread(a.threadId);
     const canReply = (address: string, linkId: string) => {
       const machine = parseAddress(address)?.machine;
@@ -465,14 +456,7 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
       let h = target;
       if (target.includes('@')) {
         const resolution = deps.resolve(target, canReply);
-        if (
-          resolution.kind === 'guest_refused' ||
-          (resolution.kind === 'remote' &&
-            resolution.entry.trust === 'guest' &&
-            resolution.entry.handle === HUMAN_HANDLE &&
-            (!resolution.entry.guestLinkId ||
-              !canReply(resolution.entry.address, resolution.entry.guestLinkId)))
-        ) {
+        if (resolution.kind === 'guest_refused') {
           recipients.push({ handle: target, status: 'refused' });
           continue;
         }
@@ -505,6 +489,19 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
       else recipients.push({ handle: h, status: 'queued' });
     }
     const queued = recipients.filter((r) => r.status === 'queued').map((r) => r.handle);
+    const guestPersonOnly =
+      remote.length > 0 &&
+      remote.length === recipients.length &&
+      remote.every((e) => e.trust === 'guest' && e.handle === HUMAN_HANDLE);
+    if (
+      a.threadId !== undefined &&
+      !human &&
+      !guestPersonOnly &&
+      deps.store.agentCountSinceHuman(a.threadId) >= THREAD_AGENT_LIMIT
+    ) {
+      deps.onThreadLimit(a.threadId, caller.handle);
+      return fail('thread_limit', `thread paused after ${THREAD_AGENT_LIMIT} agent messages`);
+    }
     if (queued.length === 0) {
       const first = recipients[0];
       if (first.reason === 'not_messageable')

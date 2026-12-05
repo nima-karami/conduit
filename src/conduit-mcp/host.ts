@@ -1001,13 +1001,14 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             m.from === to &&
             m.to.some((h) => parseAddress(h)?.machine === msg.origin),
         );
-      if (guest && !share && !returnPath) {
+      const guestToPerson = guest !== undefined && to === HUMAN_HANDLE;
+      if (guest && !guestToPerson && !share && !returnPath) {
         outcomes.push({ handle: to, status: 'refused', reason: 'unknown_session' });
-      } else if (guest && paused) {
-        outcomes.push({ handle: to, status: 'refused', reason: 'thread_limit' });
-      } else if (parsed !== null && to === HUMAN_HANDLE && guest && returnPath) {
+      } else if (guestToPerson) {
         deliveredTo.add(to);
         outcomes.push({ handle: to, status: 'delivered', reason: null });
+      } else if (guest && paused) {
+        outcomes.push({ handle: to, status: 'refused', reason: 'thread_limit' });
       } else if (parsed === null || entry === undefined) {
         outcomes.push({ handle: to, status: 'refused', reason: 'unknown_session' });
       } else if (entry.messaging === 'unavailable' && !entry.connectable) {

@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AuditEvent } from '../../server/network/audit-log';
 import { createMessaging, type MessagingLink } from '../../server/network/messaging';
 import type { McpNetworkPort, RemoteEntry } from '../../src/conduit-mcp/remote-routing';
 import { frameBody } from '../../src/conduit-mcp/tools';
@@ -23,7 +25,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function setup(exported = false) {
+function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
   const dir = mkdtempSync(join(tmpdir(), 'messaging-ids-'));
   dirs.push(dir);
   const caps = { messaging: true, monitor: true, drive: false };
@@ -32,8 +34,10 @@ function setup(exported = false) {
     state: 'up',
     capabilities: caps,
     peerCapabilities: caps,
+    ...(guest && { trust: 'guest' as const, linkId: 'guest-1', name: 'Sam' }),
   };
   const frames: LinkFrame[] = [];
+  const audit: AuditEvent[] = [];
   const delivered: MessageRecord[] = [];
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
@@ -79,13 +83,14 @@ function setup(exported = false) {
       return true;
     },
     mcp: () => mcp,
-    audit: { record: () => {} },
+    audit: { record: (event) => audit.push(event) },
+    attachmentFreeBytes: () => freeBytes,
     log: { warn: () => {}, error: () => {} },
     now: () => 0,
     after: () => () => {},
   });
   svc.start();
-  return { svc, frames, delivered, mcp };
+  return { svc, frames, delivered, mcp, audit };
 }
 
 const wire = (over: Partial<WireMessage> = {}): WireMessage => ({
@@ -104,6 +109,55 @@ const wire = (over: Partial<WireMessage> = {}): WireMessage => ({
 
 const acks = (frames: LinkFrame[]) =>
   frames.filter((f): f is Extract<LinkFrame, { t: 'ack' }> => f.t === 'ack');
+
+describe('guest message acknowledgements and audit', () => {
+  const bytes = Buffer.from([20, 42, 0]);
+  const attachment = {
+    name: 'draft.bin',
+    mime: 'application/octet-stream',
+    data: bytes.toString('base64'),
+  };
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+
+  it('acknowledges a refusal without its reason and audits the peer, attachment hash and internal reason', async () => {
+    const h = setup(false, true);
+    vi.mocked(h.mcp.deliverInbound).mockResolvedValueOnce([
+      { handle: 'agent-2', status: 'refused', reason: 'thread_limit' },
+    ]);
+    h.svc.onFrame(machine, { t: 'msg', message: wire({ attachments: [attachment] }) });
+    await vi.waitFor(() =>
+      expect(acks(h.frames)[0]?.recipients).toEqual([
+        { handle: 'agent-2', status: 'refused', reason: null },
+      ]),
+    );
+    expect(h.audit).toContainEqual(
+      expect.objectContaining({
+        kind: 'message.refused',
+        peer: machine,
+        peerName: 'Sam',
+        attachments: [{ name: 'draft.bin', sha256 }],
+        detail: expect.objectContaining({ reason: 'thread_limit' }),
+      }),
+    );
+  });
+
+  it('refuses attachments below the disk floor as rate_limited before delivering to the host', async () => {
+    const h = setup(false, true, 2 * 1024 ** 3 - 1);
+    h.svc.onFrame(machine, { t: 'msg', message: wire({ attachments: [attachment] }) });
+    await vi.waitFor(() =>
+      expect(acks(h.frames)[0]?.recipients).toEqual([
+        { handle: 'agent-2', status: 'refused', reason: 'rate_limited' },
+      ]),
+    );
+    expect(h.mcp.deliverInbound).not.toHaveBeenCalled();
+    expect(h.audit[0]).toMatchObject({
+      kind: 'message.refused',
+      peerName: 'Sam',
+      attachments: [{ name: 'draft.bin', sha256 }],
+      detail: { reason: 'disk_floor' },
+    });
+  });
+});
 
 describe('inbound ids', () => {
   it.each([
