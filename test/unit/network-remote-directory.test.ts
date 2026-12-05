@@ -42,7 +42,7 @@ function link(
   state: LinkState,
   peer: Capabilities | null = ALL_ON,
 ): RemoteLinkInfo {
-  return { machineId, name, state, peerCapabilities: peer };
+  return { machineId, name, state, peerCapabilities: peer, trust: 'own', linkId: machineId };
 }
 
 describe('remote directory entries', () => {
@@ -73,7 +73,7 @@ describe('remote directory entries', () => {
       trust: 'own',
       link: 'up',
     });
-    expect(entries[1]?.presence).toBe('busy');
+    expect(entries[1]).toMatchObject({ presence: 'busy' });
   });
 
   it('skips sessions without a handle', () => {
@@ -339,7 +339,7 @@ describe('remote directory: who opened a peer session (CON-40 S3, spec F3)', () 
     const dir = dirWithSelf();
     dir.apply(LAPTOP, snapshot(1, [session('w', { openedBy: sessionOpener })]));
     const [entry] = dir.entries();
-    return entry?.opener;
+    return entry?.trust === 'own' ? entry.opener : undefined;
   };
 
   it('shows a session my own lead opened as that lead, by its local handle', () => {
@@ -375,6 +375,6 @@ describe('remote directory: who opened a peer session (CON-40 S3, spec F3)', () 
       LAPTOP,
       snapshot(1, [session('w', { openedBy: { handle: 'claude-3', machineId: SELF } })]),
     );
-    expect(dir.entries()[0]?.opener).toEqual({ handle: 'claude-3', machineId: SELF });
+    expect(dir.entries()[0]).toMatchObject({ opener: { handle: 'claude-3', machineId: SELF } });
   });
 });

@@ -1,6 +1,6 @@
 import { createPublicKey, timingSafeEqual, X509Certificate } from 'node:crypto';
 import type { LinkTrust } from '../contracts/remote-principal';
-import { printableName } from './addresses';
+import { MAX_NAME_CHARS, printableName } from './addresses';
 import { deriveMachineId } from './identity-file';
 import {
   commitment,
@@ -26,8 +26,10 @@ import { rawEd25519 } from './self-signed-cert';
 
 const PAIRING_VERSION = 2;
 const KEY_BYTES = 32;
+
 /** A machine's self-name: pairing and every later hello hold it to this. */
-export const MAX_NAME_CHARS = 64;
+export { MAX_NAME_CHARS } from './addresses';
+
 const MAX_ADDRESSES = 16;
 const MAX_ADDRESS_CHARS = 255;
 const MAX_CERT_CHARS = 4096;

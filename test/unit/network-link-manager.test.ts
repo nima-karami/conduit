@@ -760,10 +760,15 @@ function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
   const dir = testTempDir('ssh-messaging-');
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
+    guestShare: () => undefined,
+    attachmentFreeBytes: () => Infinity,
     machineId: () => n.id.machineId,
     links: () =>
       n.manager.views().map((v) => ({
         machineId: v.machineId,
+        linkId: v.linkId,
+        name: v.name,
+        trust: v.trust,
         state: v.state,
         capabilities: v.capabilities,
         peerCapabilities: v.peerCapabilities,
@@ -854,6 +859,8 @@ describe('ssh links', { timeout: 60_000 }, () => {
       a.manager.views().map((v) => ({
         machineId: v.machineId,
         name: v.name,
+        linkId: v.linkId,
+        trust: v.trust,
         state: v.state,
         peerCapabilities: v.peerCapabilities,
       }));

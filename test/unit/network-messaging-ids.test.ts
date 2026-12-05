@@ -34,7 +34,9 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
     state: 'up',
     capabilities: caps,
     peerCapabilities: caps,
-    ...(guest && { trust: 'guest' as const, linkId: 'guest-1', name: 'Sam' }),
+    trust: guest ? 'guest' : 'own',
+    linkId: guest ? 'guest-1' : 'own-1',
+    name: 'Sam',
   };
   const frames: LinkFrame[] = [];
   const audit: AuditEvent[] = [];
@@ -84,6 +86,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
   };
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
+    guestShare: () => undefined,
     machineId: () => 'm-87654321',
     links: () => [link],
     send: (_id, frame) => {
