@@ -6,6 +6,7 @@ import type { NetworkLinkView } from '../src/contracts/network-state';
 import { formatAddress } from '../src/network/addresses';
 import type { Session } from '../src/types';
 import { MCP_STR } from './conduit-mcp-strings';
+import { canShareGuestLink } from './guest-links-view-model';
 
 export interface ThreadFilter {
   unreadOnly: boolean;
@@ -74,8 +75,7 @@ export function composeTargets(
     out.push({ handle, label: s.name });
   }
   for (const link of links) {
-    if (link.trust !== 'guest' || link.state === 'revoked' || link.state === 'identity-changed')
-      continue;
+    if (!canShareGuestLink(link)) continue;
     for (const row of link.guestDirectory ?? []) {
       out.push({ handle: formatAddress(row.handle, link.machineId), label: row.label });
     }

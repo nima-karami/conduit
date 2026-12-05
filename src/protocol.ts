@@ -1308,7 +1308,7 @@ export type WebviewToHost =
   | {
       type: 'mcp:compose';
       requestId: number;
-      /** Paths selected by the person, snapshotted by the host before the message crosses a link. */
+      /** Native picker tokens for files snapshotted in this window. */
       attachmentTokens?: string[];
       to: Handle[];
       subject?: string;
@@ -1537,7 +1537,7 @@ export type WebviewToHost =
   | { type: 'term:resize'; sessionId: string; cols: number; rows: number }
   | { type: 'term:dispose'; sessionId: string }
   | (GuestNetworkRequest & { type: 'network:guest'; requestId: number })
-  | { type: 'mcp:attachments:pick'; requestId: number; keep: string[] }
+  | { type: 'mcp:attachments:pick'; requestId: number; keep: string[]; remote: boolean }
   | { type: 'mcp:attachment:save'; requestId: number; messageId: string; attachmentId: string }
   | { type: 'network:get' }
   | {

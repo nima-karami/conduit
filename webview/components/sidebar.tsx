@@ -304,7 +304,7 @@ export function Sidebar({
   showMachines: boolean;
   guestLinks?: readonly NetworkLinkView[];
   onGuestPairing?: (mode: 'invite' | 'join') => void;
-  onOpenGuest?: (machineId: string) => void;
+  onOpenGuest?: (linkId: string) => void;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
   onAddMachine: () => void;

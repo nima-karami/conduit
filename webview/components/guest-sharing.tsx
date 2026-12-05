@@ -1,8 +1,9 @@
 import { useId, useRef, useState } from 'react';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
+import { GUEST_LABEL_MAX } from '../../src/contracts/link-protocol';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import type { Session } from '../../src/types';
-import { guestLinkStatus } from '../guest-links-view-model';
+import { canShareGuestLink, guestLinkStatus } from '../guest-links-view-model';
 import { guestNetworkCall } from '../network-store';
 import { useFocusTrap } from '../use-focus-trap';
 import { ConfirmDialog } from './confirm-dialog';
@@ -66,7 +67,7 @@ export function GuestShareDialog({
           className="modal__body guest-dialog__body"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (pending || !link.linkId || !label.trim()) return;
+            if (pending || !label.trim()) return;
             setPending(true);
             setError('');
             const reply = await guestNetworkCall({
@@ -85,6 +86,7 @@ export function GuestShareDialog({
             autoFocus
             required
             value={label}
+            maxLength={GUEST_LABEL_MAX}
             onChange={(event) => setLabel(event.target.value)}
           />
           <label className="guest-dialog__check">
@@ -144,10 +146,9 @@ export function GuestLinkSettings({
   const linkId = link.linkId;
   const shares = link.shares ?? [];
   const chosen = sessions.find((item) => item.id === sessionId);
-  const canShare = !!linkId && link.state !== 'revoked' && link.state !== 'identity-changed';
+  const canShare = canShareGuestLink(link);
 
   const remove = async (sessionId?: string) => {
-    if (!linkId) return;
     setPending(true);
     setError('');
     const result = await guestNetworkCall(
@@ -179,7 +180,7 @@ export function GuestLinkSettings({
               <button
                 type="button"
                 className="btn btn--sm"
-                disabled={!linkId || pending}
+                disabled={pending}
                 aria-label={`Remove share ${share.label}`}
                 onClick={() => void remove(share.sessionId)}
               >
@@ -225,7 +226,7 @@ export function GuestLinkSettings({
         <button
           type="button"
           className="btn btn--danger btn--sm"
-          disabled={!linkId || pending}
+          disabled={pending}
           onClick={() => setConfirmRemove(true)}
         >
           Remove <bdi>{link.name}</bdi>

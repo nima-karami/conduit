@@ -9,7 +9,6 @@ import type { McpThreadMessage, McpThreadView } from '../../src/conduit-mcp/ui-t
 import { parseAddress } from '../../src/network/addresses';
 import { MCP_STR } from '../conduit-mcp-strings';
 import { IconDoc, IconWarning } from '../icons';
-import { useNetworkState } from '../network-store';
 import { openRequest } from '../request-open';
 import { REQ_STR } from '../request-strings';
 import { typeOf } from '../request-view-model';
@@ -33,7 +32,6 @@ const unreadForYou = (m: McpThreadMessage) => {
 
 /** Thread view (spec §8 Thread, §9): a `log` of `article`s, each with its per-recipient states. */
 export function MessageThread({ api, threadId, onReply }: MessageThreadProps) {
-  const network = useNetworkState();
   const [view, setView] = useState<McpThreadView | null | undefined>(undefined);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [opened, setOpened] = useState<{ messageId: string; att: AttachmentRecord } | null>(null);
@@ -80,12 +78,6 @@ export function MessageThread({ api, threadId, onReply }: MessageThreadProps) {
   }
 
   const participants = [...new Set(view.messages.flatMap((m) => [m.from, ...m.to]))];
-  const isGuestThread =
-    view.messages.some((m) => m.guestOrigin) ||
-    participants.some((participant) => {
-      const machine = parseAddress(participant)?.machine;
-      return network?.links.some((link) => link.trust === 'guest' && link.machineId === machine);
-    });
   const replyTo = participants.filter((h) => h !== HUMAN_HANDLE);
   // Only open requests: an ended one has nothing left for the reader to open.
   const requestLinks = (api.state?.requests.open ?? []).filter((r) => r.thread === threadId);
@@ -198,10 +190,10 @@ export function MessageThread({ api, threadId, onReply }: MessageThreadProps) {
       </div>
       {view.paused && (
         <div className="mcpmsg-thread__paused" role="status">
-          {isGuestThread ? (
+          {view.guest ? (
             <span>
-              Guest thread paused after {THREAD_AGENT_LIMIT} agent messages. Send a reply to
-              continue.
+              Guest thread paused after {THREAD_AGENT_LIMIT} agent messages. Send a reply to the
+              other person’s Messages to continue.
             </span>
           ) : (
             <>

@@ -288,6 +288,7 @@ import { createRemoteFiles } from './remote-files';
 import { createRemotePanes } from './remote-panes';
 import { createRepoTrackerHost } from './repo-tracker-host';
 import { runtimeLayout } from './runtime-layout';
+import { saveMessageAttachment } from './save-message-attachment';
 import {
   createServerCalls,
   faultCode,
@@ -4118,14 +4119,18 @@ app.whenReady().then(() => {
               message: { ...m, type: 'mcp:attachment:get' },
             });
             if (attachment?.type === 'mcp:attachment' && attachment.result.ok) {
-              const { name, base64 } = attachment.result.value;
+              const { name, base64, guest } = attachment.result.value;
               const destination = await dialog.showSaveDialog(senderWin, {
                 title: 'Save attachment',
                 defaultPath: path.win32.basename(path.posix.basename(name)),
               });
               if (destination.canceled || !destination.filePath) outcome = 'cancelled';
               else {
-                await fs.promises.writeFile(destination.filePath, Buffer.from(base64, 'base64'));
+                await saveMessageAttachment(
+                  destination.filePath,
+                  Buffer.from(base64, 'base64'),
+                  guest,
+                );
                 outcome = 'saved';
               }
             }
@@ -4137,21 +4142,25 @@ app.whenReady().then(() => {
         }
         case 'mcp:attachments:pick': {
           if (e.senderFrame !== e.sender.mainFrame || windows.get(senderId) !== senderWin) break;
-          const result = await composePicker(senderWin).pick(m.keep, async () => {
-            const selected = await dialog.showOpenDialog(senderWin, {
-              title: 'Attach files',
-              properties: ['openFile', 'multiSelections'],
-            });
-            return selected.canceled ? [] : selected.filePaths;
-          });
+          const result = await composePicker(senderWin).pick(
+            m.keep,
+            async () => {
+              const selected = await dialog.showOpenDialog(senderWin, {
+                title: 'Attach files',
+                properties: ['openFile', 'multiSelections'],
+              });
+              return selected.canceled ? [] : selected.filePaths;
+            },
+            m.remote === true,
+          );
           replyHere({ type: 'mcp:attachmentsPicked', requestId: m.requestId, result });
           break;
         }
         case 'mcp:compose': {
           if (e.senderFrame !== e.sender.mainFrame || windows.get(senderId) !== senderWin) break;
           const { attachmentTokens, ...message } = m;
-          const pickedAttachments = composePicker(senderWin).take(attachmentTokens);
-          if (pickedAttachments === null || 'attachmentPaths' in message) {
+          const reservation = composePicker(senderWin).reserve(attachmentTokens);
+          if (reservation === null) {
             replyHere({
               type: 'mcp:sent',
               requestId: m.requestId,
@@ -4162,12 +4171,22 @@ app.whenReady().then(() => {
             });
             break;
           }
-          const result = await callServer('mcp.fromRenderer', {
-            windowId: senderId,
-            message,
-            ...(pickedAttachments.length > 0 && { pickedAttachments }),
-          });
-          if (result.reply) replyHere(result.reply);
+          let sent = false;
+          try {
+            const { files } = reservation;
+            const { reply } = await callServer('mcp.fromRenderer', {
+              windowId: senderId,
+              message,
+              ...(files.length > 0 && { pickedAttachments: files }),
+            });
+            sent =
+              reply?.type === 'mcp:sent' &&
+              reply.result.ok &&
+              reply.result.value.recipients.every((recipient) => recipient.status !== 'refused');
+            if (reply) replyHere(reply);
+          } finally {
+            reservation.finish(sent);
+          }
           break;
         }
         case 'mcp:thread:get':
