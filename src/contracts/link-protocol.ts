@@ -209,7 +209,7 @@ export type LinkFrame =
   | { t: 'hello.proof'; sig: string }
   | { t: 'ping' }
   | { t: 'pong' }
-  | { t: 'bye'; reason: 'duplicate' | 'revoked' | 'incompatible' | 'shutdown' }
+  | { t: 'bye'; reason: 'duplicate' | 'revoked' | 'incompatible' | 'shutdown' | 'identity-changed' }
   | { t: 'revoked' }
   /** The owner private key, once, over the first authenticated link (plan decision 10). */
   | { t: 'owner'; publicKey: string; privateKey: string }
@@ -799,7 +799,13 @@ function isGitResult(v: unknown): boolean {
 type Rec = Record<string, unknown>;
 type FrameOf<T extends LinkFrame['t']> = Extract<LinkFrame, { t: T }>;
 
-const BYE_REASONS = ['duplicate', 'revoked', 'incompatible', 'shutdown'] as const;
+const BYE_REASONS = [
+  'duplicate',
+  'revoked',
+  'incompatible',
+  'shutdown',
+  'identity-changed',
+] as const;
 const RECEIPT_STATUSES = ['noticed', 'read', 'undelivered'] as const;
 const VIEW_END_REASONS = ['exited', 'closed', 'refused', 'resync'] as const;
 const RECIPIENT_STATUSES = ['delivered', 'refused'] as const;

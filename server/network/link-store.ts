@@ -163,29 +163,36 @@ export function openLinkStore(
     (tomb) => tomb.trust === 'guest' || !guestIds.has(tomb.machineId),
   );
 
-  const persist = (trust: LinkTrust) => {
-    if (!statuses[trust].writable) return;
-    const { name, version } = fileFor[trust];
-    state.tombstones = state.tombstones.filter(isLive);
-    io.write(
-      name,
-      serializeLinksFile({
-        version,
-        links: state.links.filter((link) => link.trust === trust),
-        tombstones: state.tombstones.filter((tomb) => (tomb.trust ?? 'own') === trust),
-      }),
-    );
-    statuses[trust].known = true;
+  const commit = (machineId: string, trust: LinkTrust, next: typeof state): void => {
+    if (statuses[trust].writable) {
+      const { name, version } = fileFor[trust];
+      next.tombstones = next.tombstones.filter(isLive);
+      io.write(
+        name,
+        serializeLinksFile({
+          version,
+          links: next.links.filter((link) => link.trust === trust),
+          tombstones: next.tombstones.filter((tomb) => (tomb.trust ?? 'own') === trust),
+        }),
+      );
+      statuses[trust].known = true;
+    }
+    state = next;
+    changed(machineId);
   };
 
   const putLink = (r: LinkRecord): void => {
-    changed(r.machineId);
-    state = {
-      ...state,
+    const existing = state.links.find((link) => link.machineId === r.machineId);
+    const tomb = state.tombstones.find(
+      (tombstone) => tombstone.machineId === r.machineId && isLive(tombstone),
+    );
+    const previousTrust = existing?.trust ?? (tomb && (tomb.trust ?? 'own'));
+    if (previousTrust !== undefined && previousTrust !== r.trust)
+      throw new Error('A link cannot change trust');
+    commit(r.machineId, r.trust, {
       links: [...state.links.filter((l) => l.machineId !== r.machineId), copyLink(r)],
       tombstones: state.tombstones.filter((t) => t.machineId !== r.machineId),
-    };
-    persist(r.trust);
+    });
   };
 
   return {
@@ -245,26 +252,27 @@ export function openLinkStore(
     setMachine(machineId, meta) {
       const found = state.links.find((l) => l.machineId === machineId);
       if (found?.transport !== 'ssh') return null;
-      changed(machineId);
       const next = copyLink({ ...found, machine: meta });
-      state = {
+      commit(machineId, found.trust, {
         ...state,
         links: state.links.map((l) => (l.machineId === machineId ? next : l)),
-      };
-      persist(found.trust);
+      });
       return copyLink(next);
     },
     update(machineId, patch) {
       const found = state.links.find((l) => l.machineId === machineId);
       if (!found) return null;
       if (patch.ssh !== undefined && found.transport !== 'ssh') return null;
-      changed(machineId);
+      if (
+        found.trust === 'guest' &&
+        (patch.capabilities !== undefined || patch.ownerTransfer !== undefined)
+      )
+        return null;
       const next = copyLink({ ...found, ...patch });
-      state = {
+      commit(machineId, found.trust, {
         ...state,
         links: state.links.map((l) => (l.machineId === machineId ? next : l)),
-      };
-      persist(found.trust);
+      });
       return copyLink(next);
     },
     // An ssh peer has no certificate to trust; an empty PEM would be a CA the listener can't use.
@@ -278,15 +286,15 @@ export function openLinkStore(
     remove(machineId) {
       const found = state.links.find((l) => l.machineId === machineId);
       if (!found) return false;
-      changed(machineId);
-      state = { ...state, links: state.links.filter((l) => l.machineId !== machineId) };
-      persist(found.trust);
+      commit(machineId, found.trust, {
+        ...state,
+        links: state.links.filter((l) => l.machineId !== machineId),
+      });
       return true;
     },
     revoke(machineId, at) {
       const found = state.links.find((l) => l.machineId === machineId);
       if (!found) return null;
-      changed(machineId);
       const tombstone: Tombstone = {
         linkId: found.linkId,
         ...(found.trust === 'guest' ? { trust: 'guest' as const } : {}),
@@ -295,12 +303,10 @@ export function openLinkStore(
         revokedAt: new Date(at).toISOString(),
         cert: found.cert,
       };
-      state = {
-        ...state,
+      commit(machineId, found.trust, {
         links: state.links.filter((l) => l.machineId !== machineId),
         tombstones: [...state.tombstones.filter((t) => t.machineId !== machineId), tombstone],
-      };
-      persist(found.trust);
+      });
       return copyTombstone(tombstone);
     },
   };

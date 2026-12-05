@@ -79,8 +79,8 @@ async function run() {
     const [aLink, bLink] = [a, b].map((side, i) => {
       const link = fromNetwork(side, 'guest-links.json').links[0];
       const owner = fromNetwork(side, 'identity.json').ownerKey;
-      assert(link.trust === 'guest' && link.ownerTransfer === null, side.label + ' guest record');
-      assert(owner.privateKey === firstOwners[i].privateKey, side.label + ' owner key changed');
+      assert(link.trust === 'guest' && link.ownerTransfer === null, `${side.label} guest record`);
+      assert(owner.privateKey === firstOwners[i].privateKey, `${side.label} owner key changed`);
       return link;
     });
     assert(aLink.name === 'Sam' && bLink.name === 'Ann', 'guest names are local labels');
