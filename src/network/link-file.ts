@@ -1,4 +1,4 @@
-import { TOMBSTONE_TTL_MS } from '../contracts/link-protocol';
+import { GUEST_CAPABILITIES, TOMBSTONE_TTL_MS } from '../contracts/link-protocol';
 import type { MachineMeta } from '../contracts/machines';
 import type { Capabilities, LinkTrust } from '../contracts/remote-principal';
 import { judgePersistedVersion } from '../contracts/session-identity';
@@ -8,10 +8,12 @@ export interface LinkRecord {
   linkId: string;
   machineId: string;
   serverKey: string;
-  /** Null only for an ssh peer whose server has no owner key; a tls link always has one. */
+  /** Guests and SSH peers may have no owner key of their own. */
   ownerKey: string | null;
   name: string;
   trust: LinkTrust;
+  /** The inviter listens, while the joiner dials. Persisted for guest links only. */
+  guestRole?: 'opener' | 'joiner';
   addresses: string[];
   capabilities: Capabilities;
   fingerprint: string;
@@ -29,6 +31,7 @@ export interface LinkRecord {
 }
 
 export interface Tombstone {
+  trust?: 'guest';
   linkId: string;
   machineId: string;
   serverKey: string;
@@ -38,7 +41,7 @@ export interface Tombstone {
 }
 
 export interface LinksFile {
-  version: 3;
+  version: 1 | 3;
   links: LinkRecord[];
   tombstones: Tombstone[];
 }
@@ -105,7 +108,7 @@ const stringList = (v: unknown): string[] | null => {
  * One stored link, read field by field: each value is checked where it is taken, so the record is
  * built from proven types and needs no cast. A missing transport is a tls link (version 1 files).
  */
-const parseLink = (v: Obj): LinkRecord | null => {
+const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
   const transport =
     v.transport === 'ssh'
       ? 'ssh'
@@ -120,12 +123,14 @@ const parseLink = (v: Obj): LinkRecord | null => {
   // Version 2 files have no machine block: their records load with none, as the next bootstrap adds it.
   const machine = v.machine === undefined || v.machine === null ? null : parseMachine(v.machine);
   if (machine === undefined || (transport === 'tls' && machine !== null)) return null;
-  // An ssh peer's server may have no owner key; a tls link always has one.
   const ownerKey = isStr(v.ownerKey)
     ? v.ownerKey
-    : transport === 'ssh' && v.ownerKey === null
+    : (transport === 'ssh' || trust === 'guest') && v.ownerKey === null
       ? null
       : undefined;
+  const guestRole = v.guestRole === 'opener' || v.guestRole === 'joiner' ? v.guestRole : null;
+  if (trust === 'guest' && (transport !== 'tls' || guestRole === null || v.ownerTransfer !== null))
+    return null;
   const addresses = stringList(v.addresses);
   const ownerTransfer =
     v.ownerTransfer === 'send' || v.ownerTransfer === 'receive' || v.ownerTransfer === null
@@ -139,7 +144,7 @@ const parseLink = (v: Obj): LinkRecord | null => {
     !isMachineId(v.machineId) ||
     !isStr(v.serverKey) ||
     !isStr(v.name) ||
-    v.trust !== 'own' ||
+    v.trust !== trust ||
     !isCapabilities(v.capabilities) ||
     !isStr(v.fingerprint) ||
     !isStr(v.createdAt) ||
@@ -152,9 +157,10 @@ const parseLink = (v: Obj): LinkRecord | null => {
     serverKey: v.serverKey,
     ownerKey,
     name: v.name,
-    trust: 'own',
+    trust,
+    ...(trust === 'guest' && guestRole !== null ? { guestRole } : {}),
     addresses,
-    capabilities: v.capabilities,
+    capabilities: trust === 'guest' ? { ...GUEST_CAPABILITIES } : v.capabilities,
     fingerprint: v.fingerprint,
     createdAt: v.createdAt,
     cert: v.cert,
@@ -171,11 +177,13 @@ const isTombstone = (v: unknown): v is Tombstone =>
   isMachineId(v.machineId) &&
   isStr(v.serverKey) &&
   isIsoTime(v.revokedAt) &&
-  isStr(v.cert);
+  isStr(v.cert) &&
+  (v.trust === undefined || v.trust === 'guest');
 
 export function parseLinksFile(
   text: string,
   now: number,
+  trust: LinkTrust = 'own',
 ): { kind: 'ok'; file: LinksFile } | { kind: 'newer' } | { kind: 'corrupt' } {
   let raw: unknown;
   try {
@@ -184,7 +192,8 @@ export function parseLinksFile(
     return { kind: 'corrupt' };
   }
   if (!isObj(raw)) return { kind: 'corrupt' };
-  const verdict = judgePersistedVersion('network/links.json', raw.version);
+  const filename = trust === 'guest' ? 'network/guest-links.json' : 'network/links.json';
+  const verdict = judgePersistedVersion(filename, raw.version);
   if (verdict === 'newer') return { kind: 'newer' };
   if (verdict === 'invalid') return { kind: 'corrupt' };
   if (!Array.isArray(raw.links)) return { kind: 'corrupt' };
@@ -193,14 +202,15 @@ export function parseLinksFile(
   }
   // see docs/plans/2026-11-14-conduit-network-machinery.plan.md, Slice 1 T1.2
   const cutoff = now - TOMBSTONE_TTL_MS;
+  if (raw.tombstones.some((t) => (t.trust ?? 'own') !== trust)) return { kind: 'corrupt' };
   const tombstones = raw.tombstones.filter((t) => Date.parse(t.revokedAt) >= cutoff);
   const links: LinkRecord[] = [];
   for (const item of raw.links) {
-    const link = isObj(item) ? parseLink(item) : null;
+    const link = isObj(item) ? parseLink(item, trust) : null;
     if (link === null) return { kind: 'corrupt' };
     links.push(link);
   }
-  return { kind: 'ok', file: { version: 3, links, tombstones } };
+  return { kind: 'ok', file: { version: trust === 'guest' ? 1 : 3, links, tombstones } };
 }
 
 export function serializeLinksFile(f: LinksFile): string {

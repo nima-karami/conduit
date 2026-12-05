@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -16,7 +16,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import type { AuditEvent } from '../../server/network/audit-log';
 import { handleMachineCall } from '../../server/network/c2';
-import { type Identity, loadIdentity, signProof, verifyProof } from '../../server/network/identity';
+import {
+  type Identity,
+  loadIdentity,
+  setOwnerKey,
+  signProof,
+  verifyProof,
+} from '../../server/network/identity';
 import { createNetwork, type NetworkService } from '../../server/network/index';
 import { openConnection } from '../../server/network/link-connection';
 import { openLinkStore } from '../../server/network/link-store';
@@ -28,6 +34,7 @@ import { createRemotePolicy } from '../../src/conduit-mcp/remote-policy';
 import type { McpNetworkPort, RemoteEntry } from '../../src/conduit-mcp/remote-routing';
 import type { MessageRecord } from '../../src/conduit-mcp/types';
 import {
+  GUEST_CAPABILITIES,
   type HelloFrame,
   LINK_FEATURES,
   LINK_PROTOCOL,
@@ -35,7 +42,7 @@ import {
   type MonitorSession,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
-import type { NetworkState } from '../../src/contracts/network-state';
+import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
 import { personSshArgv } from '../../src/network/ssh-argv';
@@ -58,6 +65,7 @@ afterEach(async () => {
 interface ServerOpts {
   identity?: Identity;
   seedSsh?: boolean;
+  seedOwner?: boolean;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
   sessions?: MonitorSession[];
@@ -70,6 +78,9 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
   const dir = join(root, 'network');
   const loaded = loadIdentity(dir);
   if (loaded.kind === 'newer') throw new Error('unexpected');
+  const identity = opts.seedOwner
+    ? setOwnerKey(dir, loaded.identity, generateKeyPairSync('ed25519'))
+    : (opts.identity ?? loaded.identity);
   if (opts.seedSsh) {
     openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).addSsh({
       machineId: 'm-deadbeef',
@@ -89,7 +100,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     linkEndpoint: endpointIn ? endpointIn(root) : join(root, 'conduit-link.sock'),
     appVersion: TEST_APP_VERSION,
     secret: () => secret,
-    identity: opts.identity ?? loaded.identity,
+    identity,
     settings: () => ({ networkBindHost: '127.0.0.1', networkPort: 0, networkSelfName: name }),
     readSshConfig: opts.sshConfig ?? (() => null),
     sessionRoots: () => null,
@@ -459,6 +470,83 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const a = server('net-a', undefined, { seedSsh: true });
     await a.net.start();
     expect(a.net.state().links).toMatchObject([{ transport: 'ssh' }]);
+    expect(a.net.state().listening).toEqual([]);
+  });
+
+  it('closes TLS when the only guest invite is cancelled', async () => {
+    const { net } = server('net-a');
+    await net.start();
+    const invite = await call<{ pairingId: string }>(net, 'pairing.start', { trust: 'guest' });
+    expect(net.state().listening).not.toHaveLength(0);
+    await call(net, 'pairing.cancel', { pairingId: invite.pairingId });
+    expect(net.state().listening).toEqual([]);
+  });
+
+  it('pairs separately owned guests, keeps the joiner dial-only, and refuses privileged operations', async () => {
+    const a = server('net-a', undefined, { seedOwner: true });
+    const b = server('net-b', undefined, { seedOwner: true });
+    const identities = [a, b].map((s) => readFileSync(join(s.dir, 'identity.json'), 'utf8'));
+    await Promise.all([a.net.start(), b.net.start()]);
+    const start = () =>
+      call<{ code: string[]; pairingId: string; inviteAddresses: InviteAddress[] }>(
+        a.net,
+        'pairing.start',
+        { trust: 'guest' },
+      );
+    const joinInvite = (invite: Awaited<ReturnType<typeof start>>) =>
+      call<{ pairingId: string }>(b.net, 'pairing.join', {
+        code: invite.code.join(' '),
+        address: invite.inviteAddresses[0]?.pairingAddress,
+        linkAddress: invite.inviteAddresses[0]?.linkAddress,
+      });
+    const invite = await start();
+    expect(a.net.state().pairing?.inviteAddresses).toEqual(invite.inviteAddresses);
+    const joined = await joinInvite(invite);
+    await until(() => [a, b].every((s) => s.net.state().pairing?.state === 'confirm'));
+    const pa = a.net.state().pairing;
+    const pb = b.net.state().pairing;
+    expect(pa?.trust).toBe('guest');
+    expect(pb?.trust).toBe('guest');
+    expect(pa?.fingerprintWords).toEqual(pb?.fingerprintWords);
+    expect(pa?.fingerprintWords).toHaveLength(3);
+    expect(b.net.state().listening).toEqual([]);
+    await expect(
+      call(a.net, 'pairing.confirm', { pairingId: invite.pairingId }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+    await call(a.net, 'pairing.confirm', { pairingId: invite.pairingId, peerName: 'Sam' });
+    await call(b.net, 'pairing.confirm', { pairingId: joined.pairingId, peerName: 'Ann' });
+    await until(() => [a, b].every((side) => side.net.state().links[0]?.state === 'up'));
+    expect(a.net.state().links[0]).toMatchObject({ trust: 'guest', name: 'Sam' });
+    expect(b.net.state().links[0]).toMatchObject({
+      trust: 'guest',
+      name: 'Ann',
+      addresses: [invite.inviteAddresses[0]?.linkAddress],
+    });
+    expect(b.net.state().listening).toEqual([]);
+    const bId = b.net.state().machineId;
+    expect(a.net.port().grantPeerEligible(bId)).toBe(false);
+    for (const [i, side] of [a, b].entries()) {
+      expect(readFileSync(join(side.dir, 'identity.json'), 'utf8')).toBe(identities[i]);
+      const persisted = openLinkStore(join(side.dir, 'links.json'), { now: Date.now, log: quiet });
+      expect(persisted.links()).toMatchObject([{ trust: 'guest', ownerTransfer: null }]);
+      expect(side.net.state().links[0]).toMatchObject({
+        capabilities: GUEST_CAPABILITIES,
+        peerCapabilities: GUEST_CAPABILITIES,
+        snapshot: null,
+      });
+    }
+    await expect(
+      call(a.net, 'link.setCapability', { machineId: bId, capability: 'monitor', on: true }),
+    ).rejects.toMatchObject({ kind: 'refused' });
+    await expect(
+      call(a.net, 'remote.open', { machineId: bId, agentId: 'agent', folder: '/tmp' }),
+    ).rejects.toMatchObject({ kind: 'capability_off' });
+
+    await joinInvite(await start());
+    await until(() => [a, b].every((side) => side.net.state().pairing?.state === 'already-linked'));
+    expect(a.net.state().links[0]?.name).toBe('Sam');
+    await call(a.net, 'link.remove', { linkId: a.net.state().links[0]?.linkId });
+    await until(() => b.net.state().links[0]?.revokedBy === 'peer');
     expect(a.net.state().listening).toEqual([]);
   });
 

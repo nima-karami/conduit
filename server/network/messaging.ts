@@ -39,6 +39,7 @@ import type { AuditEvent, AuditSink } from './audit-log';
 // Receipts flow back best effort. Routing is non-transitive: only messages that started here go out.
 
 export interface MessagingLink {
+  trust?: 'own' | 'guest';
   machineId: string;
   state: LinkState;
   /** What I enable on this link. */
@@ -357,7 +358,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         recipients: wire.to.map((handle) => ({ handle, status: 'refused' as const, reason })),
       });
     };
-    if (!link || !link.capabilities.messaging) {
+    if (!link?.capabilities.messaging) {
       refuseAck('capability_off');
       auditRefused(machineId, {
         detail: { messageId: wire.messageId, reason: 'capability_off', direction: 'in' },
@@ -391,6 +392,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     ) {
       auditRefused(machineId, {
         detail: { messageId: wire.messageId, reason: 'malformed', direction: 'in' },
+      });
+      return;
+    }
+    // A guest target requires a session share or a thread return path.
+    if (link.trust === 'guest') {
+      refuseAck(null);
+      auditRefused(machineId, {
+        detail: { messageId: wire.messageId, reason: 'no_guest_share', direction: 'in' },
       });
       return;
     }

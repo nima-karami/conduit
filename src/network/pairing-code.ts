@@ -48,10 +48,14 @@ export function newCode(
   return [pick(), pick(), pick()];
 }
 
-/**
- * Accepts what people actually type: any case, any run of spaces, tabs, newlines or hyphens
- * between words. Returns the canonical form, or null if it cannot be a code from this list.
- */
+export function fingerprintWords(fingerprint: string): [string, string, string] | null {
+  if (!/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(fingerprint)) return null;
+  const bytes = Buffer.from(fingerprint.replace('-', ''), 'hex');
+  // The 33rd bit pads the 32-bit fingerprint so the words preserve all 32 comparison bits.
+  return newCode(() => Buffer.concat([bytes, Buffer.alloc(1)]));
+}
+
+/** Normalizes the typed invite to the opener's canonical code. */
 export function normalizeCode(
   input: string,
   words: readonly string[] = PAIRING_WORDS,

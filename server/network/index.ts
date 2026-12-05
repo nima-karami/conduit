@@ -11,6 +11,7 @@ import type {
 } from '../../src/conduit-mcp/remote-routing';
 import {
   type Capabilities,
+  GUEST_CAPABILITIES,
   LINK_PROTOCOL,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
@@ -18,6 +19,7 @@ import {
 } from '../../src/contracts/link-protocol';
 import type { NetworkState } from '../../src/contracts/network-state';
 import type { RemotePolicyDoc } from '../../src/contracts/remote-policy';
+import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
 import type { ServerSettings } from '../../src/contracts/server-protocol';
 import type { AddSshPeerResult, BootstrapResult, SshEndpoint } from '../../src/contracts/ssh-link';
@@ -55,7 +57,14 @@ import { createGitOps, createGitServe } from './git-serve';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
 import { createLinkManager, type LinkManager } from './link-manager';
 import { openLinkStore } from './link-store';
-import { type LinkListener, listenLinks, listenPairing, type NetLog } from './listener';
+import {
+  formatHostPort,
+  type LinkListener,
+  listenLinks,
+  listenPairing,
+  type NetLog,
+  parseHostPort,
+} from './listener';
 import { createMachines, type Machines } from './machines';
 import { createMessaging } from './messaging';
 import { createMonitorPublisher, type MonitorSource } from './monitor-publisher';
@@ -223,7 +232,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const grantPeerEligible = (id: string): boolean => {
     const view = manager.view(id);
     return (
-      store.peerKnown(id) === true &&
+      store.get(id)?.trust === 'own' &&
       view !== null &&
       view !== undefined &&
       view.state !== 'revoked' &&
@@ -253,12 +262,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     }
     if (eligibilityChanged) for (const listener of grantEligibilityListeners) listener();
     directory.setLinks(
-      views.map((v) => ({
-        machineId: v.machineId,
-        name: v.name,
-        state: v.state,
-        peerCapabilities: v.peerCapabilities,
-      })),
+      views
+        .filter((v) => v.trust === 'own')
+        .map((v) => ({
+          machineId: v.machineId,
+          name: v.name,
+          state: v.state,
+          peerCapabilities: v.peerCapabilities,
+        })),
       selfName(),
     );
     for (const v of views) {
@@ -485,6 +496,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     manager.views().map((v) => ({
       machineId: v.machineId,
       state: v.state,
+      trust: v.trust,
       capabilities: v.capabilities,
       peerCapabilities: v.peerCapabilities,
     }));
@@ -629,11 +641,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const publisher = createMonitorPublisher({
     source: deps.monitor,
     links: () =>
-      linkInfo().map((l) => ({ ...l, peerMinor: manager.peerMinor(l.machineId) ?? undefined })),
+      linkInfo()
+        .filter((l) => l.trust === 'own')
+        .map((l) => ({ ...l, peerMinor: manager.peerMinor(l.machineId) ?? undefined })),
     send: (machineId, frame) => manager.send(machineId, frame),
     after,
   });
-  manager.onRevoked((machineId) => messaging.revoked(machineId));
+  manager.onRevoked((machineId) => {
+    messaging.revoked(machineId);
+    closeIdleListener();
+  });
 
   const networkPort: NetworkPort = {
     hasPeer: (machineId) => store.peerKnown(machineId),
@@ -699,8 +716,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         log: deps.log,
       });
       bound = { host: s.networkBindHost, port: s.networkPort };
+      const addresses = listener.addresses();
+      closeIdleListener();
       changed();
-      return listener.addresses();
+      return addresses;
     })().finally(() => {
       listening = null;
     });
@@ -710,6 +729,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   // The pairing port sits next to the link port; an ephemeral link port (tests) gets one too.
   const pairingPort = createPairingPort(() => {
     const s = deps.settings();
+    if (s.networkPort === 65535)
+      throw new Error('the pairing port must be one above the link port');
     return listenPairing({
       hosts: hosts(),
       port: s.networkPort === 0 ? 0 : s.networkPort + 1,
@@ -737,17 +758,38 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     }
   };
 
+  const linkRefusal = (
+    machineId: string,
+    serverKey: string,
+    trust: LinkTrust,
+  ): 'already-linked' | 'trust-conflict' | null => {
+    if (!store.writable || store.conflicts(machineId, serverKey)) return 'trust-conflict';
+    const saved = store.byServerKey(serverKey);
+    if (saved === null) return null;
+    if ('tombstone' in saved)
+      return (saved.tombstone.trust ?? 'own') === trust ? null : 'trust-conflict';
+    if (saved.trust !== trust) return 'trust-conflict';
+    // A confirmed re-pair can restore the same identity and shares after an owner-key change.
+    if (saved.transport === 'tls' && manager.view(machineId)?.state === 'identity-changed')
+      return null;
+    return 'already-linked';
+  };
+
   const onLinked = (
     outcome: Extract<PairingOutcome, { kind: 'linked' }>,
-    dialedAddress: string | null,
+    endpoint: { pairingAddress: string; linkAddress?: string } | null,
+    peerName: string | null,
   ): boolean => {
-    // Machine ids are short enough to grind: a new key must not take over another link's record.
-    if (store.conflicts(outcome.peer.machineId, outcome.peer.serverKey)) {
-      deps.log.warn('pairing refused: machine id already linked under another key', {
-        peer: outcome.peer.machineId,
-      });
-      return false;
-    }
+    const { peer, trust } = outcome;
+    if (linkRefusal(peer.machineId, peer.serverKey, trust) !== null) return false;
+    const dialedHost = endpoint && parseHostPort(endpoint.pairingAddress)?.host;
+    const advertisedPort = peer.addresses
+      .map(parseHostPort)
+      .find((address) => address !== null)?.port;
+    const dialedLink =
+      endpoint?.linkAddress ??
+      (dialedHost && advertisedPort ? formatHostPort(dialedHost, advertisedPort) : null);
+    if (trust === 'guest' && endpoint !== null && !dialedLink) return false;
     if (outcome.ownerKeyToStore) {
       identity = setOwnerKey(deps.dir, identity, {
         publicKey: createPublicKey({
@@ -762,18 +804,23 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         }),
       });
     }
-    const addresses = [
-      ...new Set([...(dialedAddress ? [dialedAddress] : []), ...outcome.peer.addresses]),
-    ];
+    const guestRole = endpoint === null ? 'opener' : 'joiner';
+    const addresses =
+      trust === 'guest'
+        ? dialedLink
+          ? [dialedLink]
+          : []
+        : [...new Set([...(dialedLink ? [dialedLink] : []), ...peer.addresses])];
     manager.add({
       linkId: outcome.linkId,
       machineId: outcome.peer.machineId,
       serverKey: outcome.peer.serverKey,
       ownerKey: outcome.peer.ownerKey,
-      name: outcome.peer.selfName,
-      trust: 'own',
+      name: peerName ?? peer.selfName,
+      trust,
+      ...(trust === 'guest' ? { guestRole } : {}),
       addresses,
-      capabilities: { ...OWN_DEFAULT_CAPABILITIES },
+      capabilities: { ...(trust === 'guest' ? GUEST_CAPABILITIES : OWN_DEFAULT_CAPABILITIES) },
       fingerprint: outcome.fingerprint,
       createdAt: new Date(now()).toISOString(),
       cert: outcome.peer.cert,
@@ -783,9 +830,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       machine: null,
     });
     listener?.refreshTrust();
-    void ensureListening().catch((err: Error) =>
-      deps.log.warn('link listener did not start after pairing', { message: err.message }),
-    );
+    if (hasListeningLink())
+      void ensureListening().catch((err: Error) =>
+        deps.log.warn('link listener did not start after pairing', { message: err.message }),
+      );
     return true;
   };
 
@@ -794,8 +842,18 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     selfName,
     cert: () => tlsPair.cert,
     linkAddresses: ensureListening,
+    joinerAddresses: () => {
+      if (listener) return listener.addresses();
+      const { networkBindHost, networkPort } = deps.settings();
+      return networkPort === 0
+        ? []
+        : bindableAddresses((deps.interfaces ?? os.networkInterfaces)(), networkBindHost).map(
+            (host) => formatHostPort(host, networkPort),
+          );
+    },
     openPairingPort,
     closePairingPort,
+    linkRefusal,
     onLinked,
     ownerPending: () => store.links().some((l) => l.ownerTransfer === 'receive'),
     generateOwnerKey: () => {
@@ -806,7 +864,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       };
     },
     audit,
-    changed,
+    changed: () => {
+      closeIdleListener();
+      changed();
+    },
     now,
     rand: (n) => randomBytes(n),
     after,
@@ -817,9 +878,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: identity.machineId,
     selfName: selfName(),
     listening: listener?.addresses() ?? [],
-    links: manager
-      .views()
-      .map((v) => ({ ...v, trust: 'own' as const, snapshot: directory.snapshotOf(v.machineId) })),
+    links: manager.views().map((v) => ({ ...v, snapshot: directory.snapshotOf(v.machineId) })),
     pairing: pairing.view(),
     machines: machines.list(),
   });
@@ -829,6 +888,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     listener = null;
     bound = null;
     await l?.close();
+  };
+
+  const hasListeningLink = (): boolean =>
+    store.links().some((link) => link.transport === 'tls' && link.guestRole !== 'joiner');
+
+  const closeIdleListener = (): void => {
+    // An offline peer remains down if revoking the last link takes our listener away.
+    if (!pairing.needsListener() && !hasListeningLink()) {
+      void closeListener();
+    }
   };
 
   return {
@@ -879,7 +948,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
           message: err instanceof Error ? err.message : String(err),
         });
       }
-      if (store.links().some((link) => link.transport === 'tls')) {
+      if (hasListeningLink()) {
         await ensureListening().catch((err: Error) =>
           deps.log.warn('link listener did not start', { message: err.message }),
         );
@@ -906,9 +975,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
           message: err instanceof Error ? err.message : String(err),
         });
       }
+      pairing.stop();
       emitTimer?.();
       snapshots.stop();
-      closePairingPort();
       relay.stop();
       drive.stop();
       calls.stop();
@@ -919,6 +988,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       publisher.stop();
       messaging.stop();
       await manager.stop();
+      await listening?.catch((err: Error) =>
+        deps.log.warn('link listener did not start', { message: err.message }),
+      );
       await closeListener();
     },
     handle: (method, params, peer) =>
@@ -945,9 +1017,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const s = deps.settings();
       if (bound && (bound.host !== s.networkBindHost || bound.port !== s.networkPort)) {
         await closeListener();
-        await ensureListening().catch((err: Error) =>
-          deps.log.warn('link listener did not restart', { message: err.message }),
-        );
+        if (hasListeningLink() || pairing.needsListener())
+          await ensureListening().catch((err: Error) =>
+            deps.log.warn('link listener did not restart', { message: err.message }),
+          );
       }
       changed();
     },

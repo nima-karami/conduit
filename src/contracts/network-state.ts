@@ -15,6 +15,8 @@ export type PairingViewState =
   | 'declined'
   | 'unreachable'
   | 'different-owner'
+  | 'already-linked'
+  | 'trust-conflict'
   | 'incompatible'
   | 'failed'
   | 'cancelled';

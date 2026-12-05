@@ -85,24 +85,39 @@ export function handleNetworkCall(
 ): Promise<unknown> | null {
   const p = paramsOf(raw);
   switch (method) {
-    case 'pairing.start':
-      return d.pairing.start().catch((err: Error) => {
+    case 'pairing.start': {
+      const trust = p.trust ?? 'own';
+      if (trust !== 'own' && trust !== 'guest') throw new RpcFault('invalid', 'Expected trust');
+      return d.pairing.start(trust).catch((err: Error) => {
         throw new RpcFault('unavailable', err.message);
       });
+    }
     case 'pairing.join': {
       const code = str(p, 'code', 200);
       const address = str(p, 'address');
-      if (parseHostPort(address) === null) throw new RpcFault('invalid', 'Expected host:port');
-      return d.pairing.join(code, address).catch((err: Error) => {
+      const endpoint = parseHostPort(address);
+      if (endpoint === null) throw new RpcFault('invalid', 'Expected host:port');
+      const linkAddress = p.linkAddress === undefined ? undefined : str(p, 'linkAddress');
+      if (linkAddress !== undefined && parseHostPort(linkAddress)?.host !== endpoint.host)
+        throw new RpcFault('invalid', 'Expected a link endpoint on the pairing host');
+      return d.pairing.join(code, address, linkAddress).catch((err: Error) => {
         throw new RpcFault(
           err.message === 'bad_code' ? 'invalid' : 'unavailable',
           err.message === 'bad_code' ? 'That code is not three pairing words' : err.message,
         );
       });
     }
-    case 'pairing.confirm':
-      d.pairing.confirm(str(p, 'pairingId'));
+    case 'pairing.confirm': {
+      const pairingId = str(p, 'pairingId');
+      const peerName = p.peerName === undefined ? undefined : str(p, 'peerName', 64);
+      try {
+        d.pairing.confirm(pairingId, peerName);
+      } catch (err) {
+        if (!(err instanceof Error)) throw err;
+        throw new RpcFault('invalid', err.message);
+      }
       return Promise.resolve({});
+    }
     case 'pairing.decline':
       d.pairing.decline(str(p, 'pairingId'));
       return Promise.resolve({});
@@ -156,6 +171,18 @@ export function handleNetworkCall(
       if (!isSshTarget(target)) throw new RpcFault('invalid', 'Expected an ssh target');
       return d.openNeedsPerson(target).then((sessionId) => ({ sessionId }));
     }
+    case 'shares.list':
+    case 'shares.add':
+    case 'shares.remove':
+      throw new RpcFault('unavailable', 'Guest shares are unavailable');
+    case 'link.remove': {
+      const linkId = str(p, 'linkId');
+      const link = d.manager
+        .views()
+        .find((view) => view.trust === 'guest' && view.linkId === linkId);
+      if (!link) throw new RpcFault('not_found', 'No guest link');
+      return handleNetworkCall('link.revoke', { machineId: link.machineId }, d);
+    }
     case 'link.revoke': {
       const machineId = str(p, 'machineId');
       if (!d.manager.view(machineId)) throw new RpcFault('not_found', `No link to ${machineId}`);
@@ -172,6 +199,7 @@ export function handleNetworkCall(
       if (capability === 'drive' && d.manager.isSshController(machineId))
         throw new RpcFault('invalid', 'drive on an ssh controller is granted by its connection');
       const result = d.manager.setCapability(machineId, capability, p.on, str(p, 'expectedToken'));
+      if (result === 'refused') throw new RpcFault('refused', 'Guest capabilities are fixed');
       if (result === 'conflict')
         throw new RpcFault('conflict', 'Link changed; refresh before editing');
       if (result === 'not-found') throw new RpcFault('not_found', `No link to ${machineId}`);

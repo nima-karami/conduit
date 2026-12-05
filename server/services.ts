@@ -631,6 +631,7 @@ export function createServices(o: ServicesOptions) {
     if (
       request.method.startsWith('pairing.') ||
       request.method.startsWith('link.') ||
+      request.method.startsWith('shares.') ||
       request.method.startsWith('remote.') ||
       request.method.startsWith('machines.')
     ) {

@@ -44,6 +44,8 @@ export interface PairingIdentity {
   machineId: string;
   ownerKey: string | null;
   ownerOffer: string | null;
+  /** Set only by a guest inviter; absence preserves the existing own transcript. */
+  trust?: 'guest';
   selfName: string;
   addresses: string[];
   protocol: { major: number; minor: number };
@@ -64,6 +66,7 @@ export function identityDigest(id: PairingIdentity): Buffer {
     id.protocol.major,
     id.protocol.minor,
     id.cert,
+    ...(id.trust === 'guest' ? [id.trust] : []),
   ]);
   return sha256(IDENTITY_LABEL, Buffer.from(canonical, 'utf8'));
 }

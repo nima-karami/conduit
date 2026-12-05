@@ -534,6 +534,19 @@ describe('decide', () => {
     ).toEqual({ by: 'floor', floor: 'remote-capability' });
   });
 
+  it('denies guest monitor, drive, orchestration and permission asks regardless of capabilities', () => {
+    const guest = { ...remote(ALL_CAPS, true), trust: 'guest' as const };
+    for (const tool of ['list_agents', 'open_file', 'open_session', 'request_input'] as const) {
+      expect(decide(state({}), input({ principal: guest, tool }))).toMatchObject({
+        decision: 'deny',
+        reason: { by: 'floor', floor: 'remote-capability' },
+      });
+    }
+    expect(
+      decide(state({}), input({ principal: guest, tool: 'send_message', forceAsk: true })).decision,
+    ).toBe('deny');
+  });
+
   it('remote principal without the capability is denied with floor remote-capability', () => {
     const r = remote({ messaging: true, monitor: false, drive: false });
     expect(decide(state(worker), input({ principal: r, tool: 'list_agents' }))).toMatchObject({

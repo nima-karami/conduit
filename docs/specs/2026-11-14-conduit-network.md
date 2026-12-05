@@ -379,6 +379,17 @@ Also checked: OpenAI (https://openai.com/policies/terms-of-use, UNVERIFIED), Ope
 - **Monitor shows every local session.** Sessions without an MCP handle appear with no address and
   can't be messaged; agents' `list_sessions` still lists addressable sessions only.
 
+### 6.7 Guest link persistence (CON-107)
+
+Guest pins and tombstones live in `network/guest-links.json` with their own version.
+A downgrade hides those guest links and leaves the guest file on disk for the next upgrade.
+Own TLS and SSH records continue to use `network/links.json` version 3.
+
+An inviter accepts the guest connection. Its guest joiner keeps the dialed link endpoint and
+reconnects without opening a listener. A live peer receives a revoke notice before the connection
+closes. If the inviter removes its last listening link while the guest is offline, the guest sees
+the link as down when it next tries to reconnect.
+
 ## 7. Acceptance criteria
 EARS (MVP unless tagged):
 - When both people confirm the same fingerprint, the system shall store the link with the chosen trust

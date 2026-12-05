@@ -1,4 +1,5 @@
 import { execFile as execFileCallback, spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
@@ -130,9 +131,9 @@ async function attachApp(endpoint, userData, previousSecret) {
  * Starts one standalone server: temp userData/work/records, the echo and fake MCP agents, a
  * private hc session, the supervisor through `hc run`, and a C2 connection.
  * @param {string} label
- * @param {{ electronProfile?: boolean }} [options]
+ * @param {{ electronProfile?: boolean, withOwnerKey?: boolean }} [options]
  */
-export async function startServer(label, { electronProfile = false } = {}) {
+export async function startServer(label, { electronProfile = false, withOwnerKey = false } = {}) {
   const version = await execFile(HC, ['--version'], { windowsHide: true });
   const versionText = `${version.stdout}${version.stderr}`;
   assert(versionText.includes(HC_VERSION), `expected hc ${HC_VERSION}, got ${versionText.trim()}`);
@@ -147,6 +148,19 @@ export async function startServer(label, { electronProfile = false } = {}) {
   const recordsDir = join(directory, 'records');
   for (const d of [userData, work, recordsDir]) mkdirSync(d, { recursive: true });
   writeAgents(userData, recordsDir);
+  if (withOwnerKey) {
+    const keyPair = () => {
+      const keys = generateKeyPairSync('ed25519');
+      return {
+        publicKey: keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+        privateKey: keys.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
+      };
+    };
+    const networkDir = join(userData, 'network');
+    mkdirSync(networkDir, { recursive: true, mode: 0o700 });
+    const identity = { version: 1, serverKey: keyPair(), ownerKey: keyPair() };
+    writeFileSync(join(networkDir, 'identity.json'), JSON.stringify(identity), { mode: 0o600 });
+  }
   const names = teardownNames(userData, process.platform, tmpdir());
   assertOwnSession(names.hcSession, process.env.HC_SESSION);
   // coreStartEnv with isolation: the user's XDG captured for the sessions, ours for hc.
@@ -264,8 +278,8 @@ export async function startServer(label, { electronProfile = false } = {}) {
  * Two servers, 'a' and 'b', each listening on loopback with an OS-picked port. Either both start
  * or none stays running.
  */
-export async function startServerPair() {
-  const settled = await Promise.allSettled([startServer('a'), startServer('b')]);
+export async function startServerPair(options) {
+  const settled = await Promise.allSettled([startServer('a', options), startServer('b', options)]);
   const started = settled.filter((s) => s.status === 'fulfilled').map((s) => s.value);
   const failed = settled.find((s) => s.status === 'rejected');
   const stopAll = () => Promise.all(started.map((s) => s.stop()));

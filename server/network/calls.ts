@@ -9,6 +9,7 @@ import {
 import {
   BARE_HANDLE,
   CALL_ARGS_MAX_BYTES,
+  GUEST_CAPABILITIES,
   LINK_FRAME_MAX_BYTES,
   type LinkFrame,
   type LinkState,
@@ -46,14 +47,14 @@ const ERROR_HINT_MAX = 512;
  * may answer; a record the peer dialed to me is never a target (plan decision 6).
  */
 export const isDialedSsh = (record: LinkRecord | null): boolean =>
-  record !== null && record.transport === 'ssh' && record.ssh !== null;
+  record?.trust === 'own' && record.transport === 'ssh' && record.ssh !== null;
 
 /**
  * An inbound ssh controller: the peer reached me over its own ssh session, so its record has no
  * ssh endpoint. Only these are served (calls, and file reads of CON-43).
  */
-export const isInboundSsh = (record: LinkRecord | null): record is LinkRecord =>
-  record !== null && record.transport === 'ssh' && record.ssh === null;
+export const isInboundSsh = (record: LinkRecord | null): record is LinkRecord & { trust: 'own' } =>
+  record?.trust === 'own' && record.transport === 'ssh' && record.ssh === null;
 
 export interface CallsDeps {
   /** My record of the link to a machine: what it is and what I let it do. */
@@ -170,20 +171,24 @@ export function createCalls(deps: CallsDeps): Calls {
 
   const inboundPrincipal = (machineId: string, handle: string): RemoteCaller | null => {
     const link = deps.linkOf(machineId);
-    if (!BARE_HANDLE.test(handle) || !isInboundSsh(link) || deps.linkState(machineId) !== 'up')
+    if (!BARE_HANDLE.test(handle) || link === null || deps.linkState(machineId) !== 'up')
       return null;
+    const controller = isInboundSsh(link);
+    if (!controller && link.trust !== 'guest') return null;
     return {
       kind: 'remote',
       handle,
       machineId: link.machineId,
-      trust: 'own',
-      controller: true,
-      capabilities: { ...link.capabilities },
+      trust: link.trust,
+      controller,
+      capabilities: { ...(link.trust === 'guest' ? GUEST_CAPABILITIES : link.capabilities) },
     };
   };
 
   const serveCall = async (machineId: string, frame: CallFrame): Promise<void> => {
     const link = deps.linkOf(machineId);
+    if (link?.trust === 'guest')
+      return refuse(machineId, frame.id, 'guest', 'guest links carry messages only');
     if (link === null || !isInboundSsh(link))
       return refuse(
         machineId,
@@ -287,6 +292,11 @@ export function createCalls(deps: CallsDeps): Calls {
   ): Promise<Result<StructuredOutput>> => {
     const record = deps.linkOf(machineId);
     if (record === null) return Promise.resolve(unreachable('no link to that machine'));
+    if (record.trust === 'guest')
+      return Promise.resolve({
+        ok: false,
+        error: toolError('refused', 'guest links carry messages only'),
+      });
     if (!isDialedSsh(record))
       return Promise.resolve({
         ok: false,

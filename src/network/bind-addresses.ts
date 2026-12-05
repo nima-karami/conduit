@@ -65,6 +65,16 @@ function isPrivateIPv4(addr: string): boolean {
   return false;
 }
 
+export function isTailnetAddress(addr: string): boolean {
+  if (isIPv4(addr)) {
+    const [a, b = 0] = ipv4Groups(addr);
+    return a === 100 && b >= 64 && b <= 127;
+  }
+  if (!isIPv6(addr)) return false;
+  const [a, b, c] = ipv6Groups(addr);
+  return a === 0xfd7a && b === 0x115c && c === 0xa1e0;
+}
+
 function ipv4Groups(addr: string): number[] {
   return addr.split('.').map(Number);
 }
