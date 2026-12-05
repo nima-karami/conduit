@@ -118,32 +118,6 @@ describe('link store', () => {
     expect(files.get(FILE)).toBe(ownBytes);
   });
 
-  it('folds a legacy guest share into the matching persisted guest link once', () => {
-    const guest = rec('m-aaaaaaaa', {
-      trust: 'guest',
-      guestRole: 'opener',
-      ownerKey: null,
-      capabilities: { ...GUEST_CAPABILITIES },
-    });
-    const share = {
-      linkId: guest.linkId,
-      sessionId: 'session-1',
-      label: 'Shared',
-      tasks: true,
-      createdAt: guest.createdAt,
-    };
-    const guestFile = `${DIR}/guest-links.json`;
-    const { io, files, writes } = memoryIo({
-      [guestFile]: JSON.stringify({ version: 1, links: [guest], tombstones: [] }),
-      [`${DIR}/guest-shares.json`]: JSON.stringify([share, { ...share, linkId: 'obsolete' }]),
-    });
-    const opts = { now: () => T0, log: logSpy(), io };
-    expect(openLinkStore(FILE, opts).get(guest.machineId)?.shares).toEqual([share]);
-    expect(JSON.parse(files.get(guestFile) ?? '')).toMatchObject({ version: 2 });
-    expect(openLinkStore(FILE, opts).get(guest.machineId)?.shares).toEqual([share]);
-    expect(writes).toEqual([guestFile]);
-  });
-
   it('scopes missing-peer and writable checks to the trust partition', () => {
     const guestFile = `${DIR}/guest-links.json`;
     const future = JSON.stringify({ version: 999, links: [], tombstones: [] });

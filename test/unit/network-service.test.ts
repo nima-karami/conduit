@@ -75,28 +75,18 @@ interface ServerOpts {
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
 
-it.each(['{corrupt', '{"version":999,"links":[],"tombstones":[]}'])(
-  'preserves separately stored guest shares when the guest links file cannot be interpreted (%s)',
-  async (raw) => {
-    const content = JSON.stringify([
-      {
-        linkId: 'guest-link',
-        sessionId: 'session-1',
-        label: 'Shared',
-        tasks: true,
-        createdAt: '2026-12-05T00:00:00.000Z',
-      },
-    ]);
-    const { net, dir } = server('Ann', undefined, {
-      beforeCreate(networkDir) {
-        writeFileSync(join(networkDir, 'guest-links.json'), raw);
-        writeFileSync(join(networkDir, 'guest-shares.json'), content);
-      },
-    });
-    await net.start();
-    expect(readFileSync(join(dir, 'guest-shares.json'), 'utf8')).toBe(content);
-  },
-);
+it.each([
+  { raw: '{corrupt', file: 'guest-links.corrupt.json' },
+  { raw: '{"version":999,"links":[],"tombstones":[]}', file: 'guest-links.json' },
+])('preserves unreadable guest partition bytes in $file', async ({ raw, file }) => {
+  const { net, dir } = server('Ann', undefined, {
+    beforeCreate(networkDir) {
+      writeFileSync(join(networkDir, 'guest-links.json'), raw);
+    },
+  });
+  await net.start();
+  expect(readFileSync(join(dir, file), 'utf8')).toBe(raw);
+});
 
 function server(name: string, endpointIn?: (root: string) => string, opts: ServerOpts = {}) {
   const root = testTempDir('conduit-net-');

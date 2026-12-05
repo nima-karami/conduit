@@ -52,7 +52,7 @@ export interface Tombstone {
 }
 
 export interface LinksFile {
-  version: 1 | 2 | 3;
+  version: 2 | 3;
   links: LinkRecord[];
   tombstones: Tombstone[];
 }
@@ -209,7 +209,7 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
   };
 };
 
-export function parseGuestShares(raw: unknown): GuestShareView[] | null {
+function parseGuestShares(raw: unknown): GuestShareView[] | null {
   const isShare = (item: unknown): item is GuestShareView =>
     isObj(item) &&
     isNonEmptyStr(item.linkId) &&
@@ -245,7 +245,7 @@ export function parseLinksFile(
   const filename = trust === 'guest' ? 'network/guest-links.json' : 'network/links.json';
   const verdict = judgePersistedVersion(filename, raw.version);
   if (verdict === 'newer') return { kind: 'newer' };
-  if (verdict === 'invalid') return { kind: 'corrupt' };
+  if (verdict === 'invalid' || (trust === 'guest' && raw.version !== 2)) return { kind: 'corrupt' };
   if (!Array.isArray(raw.links)) return { kind: 'corrupt' };
   if (!Array.isArray(raw.tombstones) || !raw.tombstones.every(isTombstone)) {
     return { kind: 'corrupt' };
@@ -262,7 +262,7 @@ export function parseLinksFile(
   }
   return {
     kind: 'ok',
-    file: { version: trust === 'guest' ? (raw.version === 1 ? 1 : 2) : 3, links, tombstones },
+    file: { version: trust === 'guest' ? 2 : 3, links, tombstones },
   };
 }
 

@@ -10,7 +10,6 @@ import type { SshEndpoint } from '../../src/contracts/ssh-link';
 import {
   type LinkRecord,
   type LinksFile,
-  parseGuestShares,
   parseLinksFile,
   serializeLinksFile,
   type Tombstone,
@@ -149,39 +148,12 @@ export function openLinkStore(
     opts.log.error(`${path.basename(name)} is corrupt`, { file: name, backup });
   };
 
-  const importLegacyShares = (file: LinksFile): void => {
-    const legacyName = path.join(path.dirname(fileFor.guest.name), 'guest-shares.json');
-    const raw = io.read(legacyName);
-    if (raw === null) return;
-    let shares: GuestShareView[] | null;
-    try {
-      shares = parseGuestShares(JSON.parse(raw));
-    } catch {
-      shares = null;
-    }
-    if (shares === null) {
-      backUpCorrupt(legacyName);
-      return;
-    }
-    file.links = file.links.map((link) => ({
-      ...link,
-      shares: shares.filter((share) => share.linkId === link.linkId),
-    }));
-    // A successful v2 write is the migration marker. Keeping the v1 file makes the upgrade reversible.
-    try {
-      io.write(fileFor.guest.name, serializeLinksFile({ ...file, version: 2 }));
-    } catch (error) {
-      opts.log.error('Guest link migration could not be persisted', { message: String(error) });
-    }
-  };
-
   for (const trust of ['own', 'guest'] as const) {
     const { name } = fileFor[trust];
     const text = io.read(name);
     if (text === null) continue;
     const parsed = parseLinksFile(text, opts.now(), trust);
     if (parsed.kind === 'ok') {
-      if (trust === 'guest' && parsed.file.version === 1) importLegacyShares(parsed.file);
       state.links.push(...parsed.file.links);
       state.tombstones.push(...parsed.file.tombstones);
     } else if (parsed.kind === 'newer') {
