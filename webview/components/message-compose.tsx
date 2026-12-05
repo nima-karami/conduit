@@ -5,6 +5,7 @@ import {
   type MessageKind,
   type Priority,
 } from '../../src/conduit-mcp/types';
+import { canSave, pathForDroppedFile } from '../bridge';
 import { MCP_STR } from '../conduit-mcp-strings';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { SegmentedRadios } from './segmented-radios';
@@ -27,14 +28,12 @@ const KINDS = (['inform', 'request', 'question', 'done'] as const).map((value) =
 
 type Phase = { t: 'idle' } | { t: 'sending' } | { t: 'failed'; lines: string[] };
 
-/**
- * Compose as `you` (spec §8 Compose). No attachments: human-compose attachments are cut to v1
- * (plan ruling 7), so the request never carries an `attachments` key.
- */
 export function MessageCompose({ api, targets, replyTo, onDone }: MessageComposeProps) {
   const [to, setTo] = useState<Handle[]>(() =>
     (replyTo?.to ?? []).filter((h) => h !== HUMAN_HANDLE),
   );
+  const [attachments, setAttachments] = useState<Array<{ path: string; name: string }>>([]);
+  const [fileError, setFileError] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [priority, setPriority] = useState<Priority>('normal');
@@ -74,6 +73,7 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
       kind,
       ...(!threadId && subject.trim() ? { subject: subject.trim() } : {}),
       ...(threadId ? { threadId } : {}),
+      ...(attachments.length ? { attachmentPaths: attachments.map((file) => file.path) } : {}),
     });
     if (!result) {
       setPhase({ t: 'failed', lines: [MCP_STR.noResponse] });
@@ -138,7 +138,11 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
                 }
               />
               <span className="mcpmsg-compose__handle">{t.handle}</span>
-              {t.label && <span className="mcpmsg-compose__sublabel">{t.label}</span>}
+              {t.label && (
+                <span className="mcpmsg-compose__sublabel">
+                  <bdi>{t.label}</bdi>
+                </span>
+              )}
             </label>
           ))
         )}
@@ -193,6 +197,62 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
           onChange={(e) => setBody(e.target.value)}
         />
       </div>
+      {canSave && (
+        <div className="mcpmsg-compose__field">
+          <label className="mcpmsg-compose__label">
+            Attach files
+            <input
+              type="file"
+              multiple
+              disabled={phase.t === 'sending'}
+              onChange={(event) => {
+                const selected = Array.from(event.currentTarget.files ?? [], (file) => ({
+                  path: pathForDroppedFile(file),
+                  name: file.name,
+                }));
+                event.currentTarget.value = '';
+                setFileError(
+                  selected.some((file) => !file.path) ? 'Could not attach one or more files.' : '',
+                );
+                setAttachments((previous) => [
+                  ...new Map(
+                    [...previous, ...selected.filter((file) => file.path)].map((file) => [
+                      file.path,
+                      file,
+                    ]),
+                  ).values(),
+                ]);
+              }}
+            />
+          </label>
+          {fileError && (
+            <p className="mcpmsg-compose__error" role="alert">
+              {fileError}
+            </p>
+          )}
+          {attachments.length > 0 && (
+            <ul className="mcpmsg-msg__atts" aria-label="Attached files">
+              {attachments.map((file) => (
+                <li key={file.path}>
+                  <button
+                    type="button"
+                    className="mcpmsg-att"
+                    disabled={phase.t === 'sending'}
+                    aria-label={`Remove attachment ${file.name}`}
+                    onClick={() =>
+                      setAttachments((previous) =>
+                        previous.filter((item) => item.path !== file.path),
+                      )
+                    }
+                  >
+                    <bdi>{file.name}</bdi> ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {phase.t === 'failed' && (
         <ul className="mcpmsg-compose__error" role="alert">
           {phase.lines.map((l) => (

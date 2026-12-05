@@ -1,5 +1,6 @@
 import net from 'node:net';
 import tls from 'node:tls';
+import { parseHostPort } from '../../src/network/host-port';
 import { rawEd25519 } from '../../src/network/self-signed-cert';
 
 // The link and pairing endpoints (docs/plans/2026-11-14-conduit-network-machinery.plan.md
@@ -152,13 +153,7 @@ export async function listenPairing(opts: PairingListenOptions): Promise<Listene
   return { addresses: () => [...addresses], close: () => closeAll(servers) };
 }
 
-export function parseHostPort(address: string): { host: string; port: number } | null {
-  const m =
-    /^\[([0-9a-fA-F:.]+)\]:(\d{1,5})$/.exec(address) ?? /^([^:[\]]+):(\d{1,5})$/.exec(address);
-  if (!m?.[1] || !m[2]) return null;
-  const port = Number(m[2]);
-  return port >= 1 && port <= 65535 ? { host: m[1], port } : null;
-}
+export { parseHostPort } from '../../src/network/host-port';
 
 export interface DialOptions {
   address: string;

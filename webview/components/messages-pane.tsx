@@ -17,6 +17,7 @@ import {
 } from '../conduit-mcp-view-model';
 import { IconChevron, IconClose, IconPlus, IconWarning } from '../icons';
 import { log } from '../log';
+import { useNetworkState } from '../network-store';
 import { relativeTime } from '../relative-time';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { ContextMenu, type MenuState } from './context-menu';
@@ -205,6 +206,7 @@ function MessagesView({
   selectedAgentHandle,
 }: MessagesPaneProps) {
   const { state } = api;
+  const network = useNetworkState();
   const [view, setView] = useState<View>(() =>
     initialThreadId ? { t: 'thread', threadId: initialThreadId } : { t: 'list' },
   );
@@ -278,7 +280,7 @@ function MessagesView({
     );
   }
 
-  const targets = composeTargets(sessions, state);
+  const targets = composeTargets(sessions, state, network?.links);
 
   if (view.t === 'compose') {
     const back = view.back;

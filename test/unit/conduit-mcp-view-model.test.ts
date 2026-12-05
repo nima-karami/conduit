@@ -173,6 +173,30 @@ describe('composeTargets', () => {
       { handle: 'codex-2', label: 'web' },
     ]);
   });
+
+  it('uses the guest directory for shared sessions and persons, with stable addresses', () => {
+    const guest = {
+      machineId: 'm-12345678',
+      state: 'up',
+      trust: 'guest',
+      guestDirectory: [
+        { handle: 'claude-7', label: 'Image maker', tasks: true },
+        { handle: 'you', label: 'Ann', kind: 'person' },
+      ],
+    } as const;
+    const live = { ...guest, guestDirectory: [...guest.guestDirectory] };
+    expect(
+      composeTargets([], state(), [
+        live,
+        { ...live, machineId: 'm-23456789', state: 'identity-changed' },
+        { ...live, machineId: 'm-34567890', state: 'revoked' },
+        { ...live, machineId: 'm-45678901', trust: 'own' },
+      ]),
+    ).toEqual([
+      { handle: 'claude-7@m-12345678', label: 'Image maker' },
+      { handle: 'you@m-12345678', label: 'Ann' },
+    ]);
+  });
 });
 
 describe('MCP_STR', () => {

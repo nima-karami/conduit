@@ -5,6 +5,9 @@ All notable user-facing changes to Conduit. Format follows
 (build reports, audits, retrospectives) live in `docs/runs/`, not here.
 
 ## [Unreleased]
+### Added
+
+- Invite guests from the Machines sidebar, share individual sessions with them, and exchange messages and files in Messages.
 
 ## [0.75.1] — 2026-12-04
 
