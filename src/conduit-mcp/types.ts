@@ -1,5 +1,7 @@
 // Node-free: the renderer imports these wire types (plan ruling 8).
 
+import type { GuestMessageOrigin } from '../contracts/network-state';
+
 export type Handle = string;
 export const HUMAN_HANDLE = 'you';
 export type Priority = 'fyi' | 'normal' | 'urgent';
@@ -157,6 +159,11 @@ export interface MessageRecord {
   requestId?: string;
   /** The origin machine id when the message arrived over a link; absent means local. */
   origin?: string;
+  guestOrigin?: GuestMessageOrigin;
+  /** Pairing ids for guest participants, indexed by machine id. */
+  guestLinks?: Record<string, string>;
+  /** For a message addressed to multiple local recipients with different task grants. */
+  guestTasksByRecipient?: Record<Handle, boolean>;
   /** The origin's own message id, when it arrived over a link (the local id is derived from it). */
   originMessageId?: string;
   /** The origin's own thread id, when it arrived over a link. */
@@ -215,30 +222,43 @@ export type GateClosedReason =
 
 export type Presence = 'busy' | 'idle' | 'exited';
 export interface ListSessionsOutput {
-  sessions: Array<{
-    handle: Handle;
-    session_id: string;
-    label: string;
-    agent: string;
-    /** The opener's handle; null when the opener is not a listed session (or none opened it). */
-    opened_by: Handle | null;
-    project: string | null;
-    home: string;
-    roots: string[];
-    presence: Presence;
-    messaging: 'connected' | 'unavailable';
-    /** What send_message accepts: an MCP adapter is defined, or a client is live. */
-    messageable: boolean;
-    /** "typed" when the session's adapter delivers typed notices, else the agent pulls read_inbox. */
-    notices: 'typed' | 'pull';
-    self: boolean;
-    /** Remote rows only: the peer's machine name and id, and the canonical address. */
-    machine?: string;
-    machine_id?: string;
-    address?: string;
-    trust?: 'own';
-    link?: 'up' | 'degraded' | 'down';
-  }>;
+  sessions: Array<
+    | {
+        handle: Handle;
+        address: string;
+        label: string;
+        machine: string;
+        machine_id: string;
+        trust: 'guest';
+        link: 'up' | 'degraded' | 'down';
+        kind?: 'person';
+        opened_by?: never;
+      }
+    | {
+        handle: Handle;
+        session_id: string;
+        label: string;
+        agent: string;
+        /** The opener's handle; null when the opener is not a listed session (or none opened it). */
+        opened_by: Handle | null;
+        project: string | null;
+        home: string;
+        roots: string[];
+        presence: Presence;
+        messaging: 'connected' | 'unavailable';
+        /** What send_message accepts: an MCP adapter is defined, or a client is live. */
+        messageable: boolean;
+        /** "typed" when the session's adapter delivers typed notices, else the agent pulls read_inbox. */
+        notices: 'typed' | 'pull';
+        self: boolean;
+        /** Remote rows only: the peer's machine name and id, and the canonical address. */
+        machine?: string;
+        machine_id?: string;
+        address?: string;
+        trust?: 'own';
+        link?: 'up' | 'degraded' | 'down';
+      }
+  >;
   human: { handle: 'you'; presence: 'here' | 'away' };
 }
 export interface SendMessageOutput {
@@ -254,6 +274,7 @@ export interface InboxMessageOut {
   message_id: string;
   thread_id: string;
   from: Handle;
+  from_address?: Handle;
   to: Handle[];
   subject: string;
   kind: MessageKind;

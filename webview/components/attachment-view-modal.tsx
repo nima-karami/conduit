@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { AttachmentRecord, ToolErrorCode } from '../../src/conduit-mcp/types';
 import type { McpAttachmentPayload } from '../../src/conduit-mcp/ui-types';
+import { canSave } from '../bridge';
 import { MCP_STR } from '../conduit-mcp-strings';
+import { requestHost } from '../host-request';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { useFocusTrap } from '../use-focus-trap';
 import { ModalLayer } from './modal-layer';
@@ -33,6 +35,8 @@ export function AttachmentViewModal({
   attachment,
   onClose,
 }: AttachmentViewModalProps) {
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [load, setLoad] = useState<Load>({ t: 'loading' });
   const dialogRef = useRef<HTMLDivElement>(null);
   const { restoreFocus } = useFocusTrap(dialogRef);
@@ -99,7 +103,38 @@ export function AttachmentViewModal({
         </div>
         <div className="mcpmsg-attview__body">{content}</div>
         <div className="modal__foot">
-          <span />
+          <div>
+            {canSave && load.t === 'ready' && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  setSaveError(false);
+                  const reply = await requestHost(
+                    (requestId) => ({
+                      type: 'mcp:attachment:save',
+                      requestId,
+                      messageId,
+                      attachmentId: attachment.attachmentId,
+                    }),
+                    ['mcp:attachmentSaved'],
+                    300_000,
+                  );
+                  setSaveError(!reply || reply.outcome === 'failed');
+                  setSaving(false);
+                }}
+              >
+                Save as…
+              </button>
+            )}
+            {saveError && (
+              <p className="modal__error" role="alert">
+                Could not save this attachment.
+              </p>
+            )}
+          </div>
           <button type="button" className="btn btn--sm" autoFocus onClick={close}>
             {MCP_STR.close}
           </button>

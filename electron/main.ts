@@ -42,6 +42,7 @@ import {
 import { type CommitValidation, isCommitHex, parseBatchCheck } from '../src/commit-token';
 import { SHIM_LEAF } from '../src/conduit-mcp/install-entries';
 import { coerceInstallRequest } from '../src/conduit-mcp/install-types';
+import { toolError } from '../src/conduit-mcp/types';
 import { readBlob } from '../src/config';
 import type { TruncatedBy } from '../src/content-search';
 import { searchContentFs } from '../src/content-search-fs';
@@ -222,6 +223,7 @@ import { parseTrustStore, serializeTrustStore } from '../src/workspace-trust';
 import { AppSessionStore, type SessionDiff } from './app-session-store';
 import { extractOpenTargets, gitRootOf, type OpenTarget } from './arg-utils';
 import { BoardWatcher } from './board-watcher';
+import { createComposeAttachmentPicker } from './compose-attachment-picker';
 import {
   acceptProposal,
   appendPipelineQueueEntry,
@@ -2648,6 +2650,18 @@ app.whenReady().then(() => {
   const warnMachines = (message: string, data: Record<string, unknown>) =>
     log.warn('machines', message, data);
 
+  const composePickers = new WeakMap<
+    BrowserWindow,
+    ReturnType<typeof createComposeAttachmentPicker>
+  >();
+  const composePicker = (window: BrowserWindow) => {
+    const existing = composePickers.get(window);
+    if (existing) return existing;
+    const picker = createComposeAttachmentPicker();
+    composePickers.set(window, picker);
+    return picker;
+  };
+
   async function handle(m: WebviewToHost, e: IpcMainEvent) {
     const senderWin = BrowserWindow.fromWebContents(e.sender);
     const senderId = senderWin?.id;
@@ -4096,7 +4110,66 @@ app.whenReady().then(() => {
           if (e2e) await callServer('timers.test', params);
           break;
         }
-        case 'mcp:compose':
+        case 'mcp:attachment:save': {
+          let outcome: 'saved' | 'cancelled' | 'failed' = 'failed';
+          try {
+            const { reply: attachment } = await callServer('mcp.fromRenderer', {
+              windowId: senderId,
+              message: { ...m, type: 'mcp:attachment:get' },
+            });
+            if (attachment?.type === 'mcp:attachment' && attachment.result.ok) {
+              const { name, base64 } = attachment.result.value;
+              const destination = await dialog.showSaveDialog(senderWin, {
+                title: 'Save attachment',
+                defaultPath: path.win32.basename(path.posix.basename(name)),
+              });
+              if (destination.canceled || !destination.filePath) outcome = 'cancelled';
+              else {
+                await fs.promises.writeFile(destination.filePath, Buffer.from(base64, 'base64'));
+                outcome = 'saved';
+              }
+            }
+          } catch (error) {
+            log.warn('mcp', 'Could not save attachment', { error: String(error) });
+          }
+          replyHere({ type: 'mcp:attachmentSaved', requestId: m.requestId, outcome });
+          break;
+        }
+        case 'mcp:attachments:pick': {
+          if (e.senderFrame !== e.sender.mainFrame || windows.get(senderId) !== senderWin) break;
+          const result = await composePicker(senderWin).pick(m.keep, async () => {
+            const selected = await dialog.showOpenDialog(senderWin, {
+              title: 'Attach files',
+              properties: ['openFile', 'multiSelections'],
+            });
+            return selected.canceled ? [] : selected.filePaths;
+          });
+          replyHere({ type: 'mcp:attachmentsPicked', requestId: m.requestId, result });
+          break;
+        }
+        case 'mcp:compose': {
+          if (e.senderFrame !== e.sender.mainFrame || windows.get(senderId) !== senderWin) break;
+          const { attachmentTokens, ...message } = m;
+          const pickedAttachments = composePicker(senderWin).take(attachmentTokens);
+          if (pickedAttachments === null || 'attachmentPaths' in message) {
+            replyHere({
+              type: 'mcp:sent',
+              requestId: m.requestId,
+              result: {
+                ok: false,
+                error: toolError('invalid_args', 'Choose the attachments again before sending.'),
+              },
+            });
+            break;
+          }
+          const result = await callServer('mcp.fromRenderer', {
+            windowId: senderId,
+            message,
+            ...(pickedAttachments.length > 0 && { pickedAttachments }),
+          });
+          if (result.reply) replyHere(result.reply);
+          break;
+        }
         case 'mcp:thread:get':
         case 'mcp:ownerPermissions:get':
         case 'mcp:activity:get':
@@ -4164,6 +4237,53 @@ app.whenReady().then(() => {
             }
           }
           replyHere({ type: 'network:capabilityResult', requestId: m.requestId, result });
+          break;
+        }
+        case 'network:guest': {
+          const { method, params, requestId } = m;
+          try {
+            switch (method) {
+              case 'pairing.start':
+              case 'pairing.join': {
+                const { pairingId } = await callServer(method, params);
+                replyHere({
+                  type: 'network:guestResult',
+                  requestId,
+                  result: { ok: true, pairingId },
+                });
+                break;
+              }
+              case 'pairing.confirm':
+              case 'pairing.decline':
+              case 'pairing.cancel':
+              case 'shares.add':
+              case 'shares.remove':
+              case 'link.remove':
+                await callServer(method, params);
+                replyHere({
+                  type: 'network:guestResult',
+                  requestId,
+                  result: { ok: true },
+                });
+                break;
+              default:
+                replyHere({
+                  type: 'network:guestResult',
+                  requestId,
+                  result: { ok: false, message: 'Unknown guest link action.' },
+                });
+            }
+          } catch (error) {
+            const message =
+              error instanceof ServerCallError
+                ? error.message
+                : 'Could not reach the Conduit server.';
+            replyHere({
+              type: 'network:guestResult',
+              requestId,
+              result: { ok: false, message },
+            });
+          }
           break;
         }
         case 'network:get':

@@ -6,6 +6,8 @@ import type {
   MonitorSession,
   MonitorSnapshot,
 } from '../../src/contracts/link-protocol';
+import type { GuestSessionDirectoryRow } from '../../src/contracts/network-state';
+import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { SessionView } from '../../src/contracts/server-protocol';
 
 // Pushes this server's sessions, attention and asks to each linked peer (plan T5.3). What a peer
@@ -68,6 +70,7 @@ export interface PublisherLink {
   machineId: string;
   state: LinkState;
   capabilities: Capabilities;
+  trust?: LinkTrust;
   /** The peer's protocol minor from its hello; absent until the hello lands. */
   peerMinor?: number;
 }
@@ -83,6 +86,7 @@ const withoutOpeners = (s: MonitorSession): MonitorSession => {
 
 export interface MonitorPublisherDeps {
   source: MonitorSource;
+  guestSessions?(machineId: string): GuestSessionDirectoryRow[];
   links(): PublisherLink[];
   send(machineId: string, frame: LinkFrame): boolean | null;
   /** Runs fn after ms; returns its cancel. */
@@ -146,6 +150,14 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
 
   const push = (link: PublisherLink): void => {
     if (!live(link.state)) return;
+    if (link.trust === 'guest') {
+      if (link.capabilities.messaging)
+        deps.send(link.machineId, {
+          t: 'guest.directory',
+          sessions: deps.guestSessions?.(link.machineId) ?? [],
+        });
+      return;
+    }
     seq += 1;
     const snapshot = snapshotFor(link.capabilities, deps.source, seq);
     if (!snapshot) return;

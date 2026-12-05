@@ -9,6 +9,7 @@ import type {
   RepoSnapshot,
 } from '../protocol';
 import type { SessionAttentionFacts } from '../types';
+import type { GuestSessionDirectoryRow } from './network-state';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from './remote-policy';
 import type { Capabilities, Capability } from './remote-principal';
 
@@ -155,6 +156,12 @@ export const OWN_DEFAULT_CAPABILITIES: Capabilities = {
   monitor: true,
   drive: false,
 };
+/** Guest links expose only the messaging capability even if the peer advertises more. */
+export const GUEST_CAPABILITIES: Readonly<Capabilities> = {
+  messaging: true,
+  monitor: false,
+  drive: false,
+};
 export type LinkState =
   | 'connecting'
   | 'up'
@@ -202,7 +209,7 @@ export type LinkFrame =
   | { t: 'hello.proof'; sig: string }
   | { t: 'ping' }
   | { t: 'pong' }
-  | { t: 'bye'; reason: 'duplicate' | 'revoked' | 'incompatible' | 'shutdown' }
+  | { t: 'bye'; reason: 'duplicate' | 'revoked' | 'incompatible' | 'shutdown' | 'identity-changed' }
   | { t: 'revoked' }
   /** The owner private key, once, over the first authenticated link (plan decision 10). */
   | { t: 'owner'; publicKey: string; privateKey: string }
@@ -212,6 +219,7 @@ export type LinkFrame =
   | { t: 'ack'; messageId: string; recipients: WireRecipientOutcome[] }
   | { t: 'receipt'; messageId: string; handle: string; status: 'noticed' | 'read' | 'undelivered' }
   | { t: 'snapshot'; snapshot: MonitorSnapshot }
+  | { t: 'guest.directory'; sessions: GuestSessionDirectoryRow[] }
   | { t: 'view.open'; viewId: string; sessionId: string }
   | {
       t: 'view.opened';
@@ -479,6 +487,22 @@ export function parseLinkFrame(raw: unknown): LinkFrame | null {
         'receipt',
         ['messageId', 'handle', 'status'],
         (r) => str(r.messageId) && str(r.handle) && oneOf(r.status, RECEIPT_STATUSES),
+      )
+        ? raw
+        : null;
+    case 'guest.directory':
+      return frame(raw, 'guest.directory', ['sessions'], (r) =>
+        arrayOf(
+          r.sessions,
+          (v) =>
+            hasKeys(v, ['handle', 'label', 'tasks']) &&
+            typeof v.handle === 'string' &&
+            isPrintableCapped(v.handle, HANDLE_MAX) &&
+            v.handle !== 'you' &&
+            BARE_HANDLE.test(v.handle) &&
+            isPrintableCapped(v.label, 256) &&
+            bool(v.tasks),
+        ),
       )
         ? raw
         : null;
@@ -775,7 +799,13 @@ function isGitResult(v: unknown): boolean {
 type Rec = Record<string, unknown>;
 type FrameOf<T extends LinkFrame['t']> = Extract<LinkFrame, { t: T }>;
 
-const BYE_REASONS = ['duplicate', 'revoked', 'incompatible', 'shutdown'] as const;
+const BYE_REASONS = [
+  'duplicate',
+  'revoked',
+  'incompatible',
+  'shutdown',
+  'identity-changed',
+] as const;
 const RECEIPT_STATUSES = ['noticed', 'read', 'undelivered'] as const;
 const VIEW_END_REASONS = ['exited', 'closed', 'refused', 'resync'] as const;
 const RECIPIENT_STATUSES = ['delivered', 'refused'] as const;

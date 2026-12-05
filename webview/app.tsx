@@ -147,6 +147,12 @@ import {
 } from './components/context-menu';
 import { DirtyCloseDialog } from './components/dirty-close-dialog';
 import { ErrorBoundary } from './components/error-boundary';
+import { GuestPairingDialog } from './components/guest-pairing-dialog';
+import {
+  GuestShareDialog,
+  type GuestShareTarget,
+  guestShareTarget,
+} from './components/guest-sharing';
 import { IconPickerModal } from './components/icon-picker-modal';
 import { NativeImpactNotice } from './components/native-impact-notice';
 import { NewSessionModal } from './components/new-session-modal';
@@ -250,6 +256,7 @@ import {
   redoActions,
 } from './fs-undo';
 import type { BulkTarget, GitActionIntent } from './git-intent';
+import { visibleLink } from './guest-links-view-model';
 import { requestHistoryReveal } from './history-reveal';
 import { requestHost } from './host-request';
 import { bumpHtmlReload, getHtmlView, toggleHtmlView } from './html-view-store';
@@ -621,6 +628,9 @@ export function App() {
   // Assigned once the sidebar state exists, below.
   const newAgentRef = useRef<() => void>(() => openNewSession());
 
+  const [guestPairing, setGuestPairing] = useState<'invite' | 'join' | null>(null);
+  const [guestShare, setGuestShare] = useState<GuestShareTarget | null>(null);
+  const [settingsLinkId, setSettingsLinkId] = useState<string | undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityExceptionSeed, setActivityExceptionSeed] =
     useState<AssignmentExceptionSeed | null>(null);
@@ -1134,6 +1144,7 @@ export function App() {
         releaseNotes?: boolean;
         mcpTab?: McpTabId;
         agentKey?: string;
+        linkId?: string;
       },
     ) => {
       setSettingsTab(tab);
@@ -1141,6 +1152,7 @@ export function App() {
       setSettingsAboutReleaseNotes(!!opts?.releaseNotes);
       setSettingsMcpTab(opts?.mcpTab ?? 'settings');
       setSettingsAgentKey(opts?.agentKey);
+      setSettingsLinkId(opts?.linkId);
       setSettingsSeq((n) => n + 1);
       if (
         settingsOpenerRef.current === null &&
@@ -2405,6 +2417,10 @@ export function App() {
   const network = useNetworkState();
   const machineErrors = useMachineErrors();
   const machines = network?.machines ?? NO_MACHINES;
+  const guestLinks = useMemo(
+    () => network?.links.filter((link) => link.trust === 'guest' && visibleLink(link)) ?? [],
+    [network],
+  );
   const remoteRows = useMemo(
     () => (network ? remoteSessionRows(network, sessions) : []),
     [network, sessions],
@@ -4047,7 +4063,15 @@ export function App() {
           ),
       },
     });
-    showMenu(items);
+    const shareItems = guestLinks
+      .filter(
+        (link) => link.linkId && link.state !== 'revoked' && link.state !== 'identity-changed',
+      )
+      .map((link) => ({
+        label: `Share with ${link.name}…`,
+        onClick: () => setGuestShare(guestShareTarget(link, s, mcp.state)),
+      }));
+    showMenu([...shareItems, ...items]);
   };
   const onSessionContextMenu = (e: React.MouseEvent, s: Session, scope: RowMenuScope) => {
     e.preventDefault();
@@ -5789,6 +5813,9 @@ export function App() {
             machines={machines}
             machineErrors={machineErrors}
             showMachines={settings.machinesUi}
+            guestLinks={guestLinks}
+            onGuestPairing={setGuestPairing}
+            onOpenGuest={(id) => openSettingsAt('links', undefined, { linkId: id })}
             activeRemoteId={activeRemote ? remoteKeyId(activeRemote) : null}
             onSelectRemote={selectRemote}
             onAddMachine={openAddMachine}
@@ -6192,6 +6219,8 @@ export function App() {
               initialCli={settingsFocusCli}
               initialMcpTab={settingsMcpTab}
               initialAgentKey={settingsAgentKey}
+              initialLinkId={settingsLinkId}
+              onGuestPairing={setGuestPairing}
               onOpenSessionActivity={openSessionActivity}
               onRelaunchPermissionSession={relaunchPermissionSession}
               navSeq={settingsSeq}
@@ -6238,6 +6267,24 @@ export function App() {
               projectName={activeProject}
               onClose={() => setCenterView('editor')}
             />
+          )}
+          {guestPairing && (
+            <GuestPairingDialog
+              mode={guestPairing}
+              onClose={() => setGuestPairing(null)}
+              onLinked={(machineId) => {
+                setGuestPairing(null);
+                if (!machineId) return;
+                requestAnimationFrame(() => {
+                  document
+                    .querySelector<HTMLElement>(`[data-guest-machine="${CSS.escape(machineId)}"]`)
+                    ?.focus();
+                });
+              }}
+            />
+          )}
+          {guestShare && (
+            <GuestShareDialog target={guestShare} onClose={() => setGuestShare(null)} />
           )}
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
           {modal?.kind === 'dirty' && <DirtyCloseDialog key={modal.key} {...modal.props} />}

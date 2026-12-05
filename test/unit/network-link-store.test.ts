@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type LinkStoreIo, openLinkStore } from '../../server/network/link-store';
-import { TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
+import { GUEST_CAPABILITIES, TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
 import type { LinkRecord } from '../../src/network/link-file';
 
 const DIR = '/mem/network';
@@ -91,10 +91,51 @@ describe('link store', () => {
     expect(store.trustedCerts()).toEqual(['PEM-m-aaaaaaaa']);
   });
 
+  it('persists guest records and tombstones separately from the v3 own records', () => {
+    const { io, files, writes } = memoryIo();
+    const opts = { now: () => T0, log: logSpy(), io };
+    const store = openLinkStore(FILE, opts);
+    const own = rec('m-aaaaaaaa');
+    const guest = rec('m-bbbbbbbb', {
+      trust: 'guest',
+      guestRole: 'joiner',
+      ownerKey: null,
+      capabilities: { ...GUEST_CAPABILITIES },
+    });
+    store.put(own);
+    const ownBytes = files.get(FILE);
+    store.put(guest);
+    expect(writes).toEqual([FILE, `${DIR}/guest-links.json`]);
+    expect(files.get(FILE)).toBe(ownBytes);
+    const reopened = openLinkStore(FILE, opts);
+    expect(reopened.links()).toEqual([own, guest]);
+    expect(() => reopened.put({ ...guest, trust: 'own' })).toThrow('cannot change trust');
+    expect(reopened.update(guest.machineId, { ownerTransfer: 'send' })).toBeNull();
+    expect(reopened.revoke(guest.machineId, T0)?.trust).toBe('guest');
+    expect(openLinkStore(FILE, opts).byServerKey(guest.serverKey)).toMatchObject({
+      tombstone: { trust: 'guest', machineId: guest.machineId },
+    });
+    expect(files.get(FILE)).toBe(ownBytes);
+  });
+
+  it('scopes missing-peer and writable checks to the trust partition', () => {
+    const guestFile = `${DIR}/guest-links.json`;
+    const future = JSON.stringify({ version: 999, links: [], tombstones: [] });
+    const { io, files } = memoryIo({ [guestFile]: future });
+    const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+    expect(store.status('own')).toEqual({ known: true, writable: true });
+    expect(store.status('guest')).toEqual({ known: false, writable: false });
+    expect(store.peerKnown('m-aaaaaaaa')).toBe(false);
+    expect(store.peerKnown('m-aaaaaaaa', 'guest')).toBeNull();
+    store.put(rec('m-aaaaaaaa'));
+    expect(store.peerKnown('m-aaaaaaaa')).toBe(true);
+    expect(files.get(guestFile)).toBe(future);
+  });
+
   it('a missing file opens as an empty writable store without writing', () => {
     const { io, writes } = memoryIo();
     const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
-    expect(store.writable).toBe(true);
+    expect(store.status('own').writable).toBe(true);
     expect(store.links()).toEqual([]);
     expect(writes).toEqual([]);
   });
@@ -200,7 +241,7 @@ describe('link store', () => {
     const { io, files, writes } = memoryIo({ [FILE]: newer });
     const log = logSpy();
     const store = openLinkStore(FILE, { now: () => T0, log, io });
-    expect(store.writable).toBe(false);
+    expect(store.status('own').writable).toBe(false);
     expect(log.error).toHaveBeenCalledTimes(1);
     const a = rec('m-0000000a');
     store.put(a);
@@ -219,7 +260,7 @@ describe('link store', () => {
     expect(log.error).toHaveBeenCalledTimes(1);
     expect(files.get(CORRUPT)).toBe('{not json');
     expect(files.has(FILE)).toBe(false);
-    expect(store.writable).toBe(true);
+    expect(store.status('own').writable).toBe(true);
     expect(store.links()).toEqual([]);
   });
 
@@ -229,7 +270,7 @@ describe('link store', () => {
     const store = openLinkStore(FILE, { now: () => T0, log, io });
     expect(log.error).toHaveBeenCalledTimes(1);
     expect(files.get(CORRUPT)).toBe('first bad');
-    expect(store.writable).toBe(true);
+    expect(store.status('own').writable).toBe(true);
     expect(store.links()).toEqual([]);
     store.put(rec('m-0000000a'));
     expect(files.get(CORRUPT)).toBe('first bad');
@@ -343,7 +384,7 @@ it('peerKnown distinguishes authoritative absence from corrupt or newer unknown 
     const mem = memoryIo(text === null ? {} : { [FILE]: text });
     const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io: mem.io });
     expect(store.peerKnown('m-aaaaaaaa')).toBe(text === null ? false : null);
-    if (store.writable) {
+    if (store.status('own').writable) {
       store.put(rec('m-aaaaaaaa'));
       expect(store.peerKnown('m-aaaaaaaa')).toBe(true);
       expect(store.peerKnown('m-bbbbbbbb')).toBe(false);

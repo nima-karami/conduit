@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
+import { homedir } from 'node:os';
 import * as path from 'node:path';
 import { imageMime, mediaKindForPath } from '../media-kind';
+import { printableName } from '../network/addresses';
+import { isDenied } from '../network/fs-deny';
 import { isInsideRoot, realPathLeaf } from '../path-guard';
 import { type Result, toolError } from './types';
 
@@ -16,6 +19,8 @@ export interface AttachmentSender {
   home: string;
   roots: readonly string[];
 }
+export type AttachmentScope = 'session' | 'guest';
+
 export interface AttachmentSnapshot {
   name: string;
   mime: string;
@@ -58,14 +63,29 @@ export async function snapshotAttachment(
   sender: AttachmentSender,
   rawPath: string,
   afs: AttachmentFs = nodeAttachmentFs,
+  scope: AttachmentScope = 'session',
 ): Promise<Result<AttachmentSnapshot>> {
   const abs = path.resolve(sender.home, rawPath);
-  const root = [sender.home, ...sender.roots].find((r) => isInsideRoot(abs, r));
+  let roots = [sender.home, ...sender.roots];
+  if (scope === 'guest') {
+    const userHome = homedir();
+    const realUserHome = realPathLeaf(userHome);
+    if (path.relative(realUserHome, realPathLeaf(sender.home)) === '')
+      return fail(
+        'path_outside_roots',
+        'Sessions opened in the OS home directory cannot attach files to guest messages',
+      );
+    roots = roots.filter(
+      (root) => !isInsideRoot(userHome, root) && !isInsideRoot(realUserHome, realPathLeaf(root)),
+    );
+  }
+  const root = roots.find((r) => isInsideRoot(abs, r));
   if (root === undefined) return fail('path_outside_roots', `${rawPath} is outside your roots`);
   const real = realPathLeaf(abs);
-  if (!isInsideRoot(real, realPathLeaf(root))) {
+  if (!isInsideRoot(real, realPathLeaf(root)))
     return fail('path_outside_roots', `${rawPath} resolves outside your roots`);
-  }
+  if (scope === 'guest' && (isDenied(abs) || isDenied(real)))
+    return fail('path_unreadable', `${rawPath} is not available for guest attachments`);
   let data: Uint8Array;
   try {
     const st = await afs.stat(real);
@@ -76,16 +96,44 @@ export async function snapshotAttachment(
     return fail('path_unreadable', `${rawPath}: ${messageOf(e)}`);
   }
   if (data.byteLength > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
-  const name = path.basename(abs);
+  return { ok: true, value: snapshotBytes(path.basename(abs), data) };
+}
+
+function snapshotBytes(name: string, data: Uint8Array): AttachmentSnapshot {
   return {
-    ok: true,
-    value: {
-      name,
-      mime: mimeFor(name, data),
-      data,
-      sha256: createHash('sha256').update(data).digest('hex'),
-    },
+    name,
+    mime: mimeFor(name, data),
+    data,
+    sha256: createHash('sha256').update(data).digest('hex'),
   };
+}
+
+export function decodePickedAttachments(raw: unknown): AttachmentSnapshot[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_ATTACHMENTS) return null;
+  const snapshots: AttachmentSnapshot[] = [];
+  let total = 0;
+  for (const file of raw) {
+    if (
+      typeof file?.name !== 'string' ||
+      !printableName(file.name, 256) ||
+      file.name === '.' ||
+      file.name === '..' ||
+      /[\\/]/.test(file.name) ||
+      typeof file.base64 !== 'string' ||
+      file.base64.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4
+    )
+      return null;
+    const data = Buffer.from(file.base64, 'base64');
+    total += data.byteLength;
+    if (
+      data.byteLength > MAX_ATTACHMENT_BYTES ||
+      total > MAX_MESSAGE_ATTACHMENT_BYTES ||
+      data.toString('base64') !== file.base64
+    )
+      return null;
+    snapshots.push(snapshotBytes(file.name, data));
+  }
+  return snapshots;
 }
 
 const TEXT_MIME: Readonly<Record<string, string>> = {

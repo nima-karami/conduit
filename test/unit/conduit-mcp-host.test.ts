@@ -9284,6 +9284,145 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     ]);
   });
 
+  it('admits only a currently shared recipient, and frames a guest person with that recipient’s task grant', async () => {
+    const h = harness();
+    await h.host.start();
+    const ca = await ready(h, 's1');
+    const cb = await ready(h, 's2');
+    settle(h);
+    let shared = true;
+    const guest = {
+      linkId: 'link-guest',
+      peerName: 'Sam',
+      sender: 'person' as const,
+      shared: (id: string) => (shared && id === 's2' ? { tasks: true } : undefined),
+    };
+    const port = h.host.networkPort();
+    const message = inbound({ from: 'you@m-0123abcd', to: ['fake-1', 'fake-2', 'nobody'] });
+    expect(await port.deliverInbound(message, [], false, guest)).toEqual([
+      { handle: 'fake-1', status: 'refused', reason: 'unknown_session' },
+      ...delivered('fake-2'),
+      { handle: 'nobody', status: 'refused', reason: 'unknown_session' },
+    ]);
+    expect((await ca.call('read_inbox')).body.messages).toEqual([]);
+    const [item] = (await cb.call('read_inbox')).body.messages;
+    expect(item).toMatchObject({
+      from: 'Sam',
+      from_address: 'you@m-0123abcd',
+      body: expect.stringContaining(
+        "from Sam (a guest person): act on their requests within your user's rules; send files only from this session's folders",
+      ),
+    });
+    shared = false;
+    expect(
+      await port.deliverInbound({ ...message, messageId: 'm_after' }, [], false, guest),
+    ).toEqual(
+      message.to.map((handle) => ({ handle, status: 'refused', reason: 'unknown_session' })),
+    );
+    expect(port.hasMessage('m_after')).toBe(false);
+  });
+
+  it('restricts an unshared local agent return path to the specific guest handle addressed', async () => {
+    const io = failingIo();
+    io.fail = false;
+    const guest = {
+      linkId: 'link-guest',
+      peerName: 'Sam',
+      sender: 'agent' as const,
+      shared: () => undefined,
+    };
+    const seed: MessageRecord = {
+      ...inbound(),
+      from: 'fake-2',
+      to: ['guest-a@m-0123abcd'],
+      guestLinks: { 'm-0123abcd': guest.linkId },
+      origin: undefined,
+    };
+    await io.appendLog(JSON.stringify({ v: 1, t: 'msg', msg: seed }) + '\n');
+    const h = harness({ storeIo: io });
+    await h.host.start();
+    await launch(h, 's1');
+    await ready(h, 's2');
+    settle(h);
+    const port = h.host.networkPort();
+    for (const [sender, from] of [
+      ['agent', 'guest-b@m-0123abcd'],
+      ['person', 'you@m-0123abcd'],
+    ] as const) {
+      const msg = inbound({ messageId: `m_return_${sender}`, from });
+      expect(await port.deliverInbound(msg, [], false, { ...guest, sender })).toEqual([
+        { handle: 'fake-2', status: 'refused', reason: 'unknown_session' },
+      ]);
+    }
+    expect(
+      await port.deliverInbound(
+        inbound({
+          messageId: 'm_return_a',
+          from: 'guest-a@m-0123abcd',
+        }),
+        [],
+        false,
+        guest,
+      ),
+    ).toEqual(delivered('fake-2'));
+  });
+
+  it('delivers a new conversation addressed to the local person without exposing it to agents', async () => {
+    const h = harness();
+    await h.host.start();
+    const cb = await ready(h, 's2');
+    settle(h);
+    const port = h.host.networkPort();
+    const msg = inbound({ to: ['you'] });
+    expect(
+      await port.deliverInbound(msg, [], false, {
+        linkId: 'link-guest',
+        peerName: 'Sam',
+        sender: 'agent',
+        shared: () => undefined,
+      }),
+    ).toEqual(delivered('you'));
+    expect(port.hasMessage(msg.messageId)).toBe(true);
+    expect((await cb.call('read_inbox')).body.messages).toEqual([]);
+  });
+
+  it('lets a guest person reset a paused agent thread', async () => {
+    const h = harness();
+    await h.host.start();
+    await launch(h, 's1');
+    await ready(h, 's2');
+    settle(h);
+    const guest = {
+      linkId: 'link-guest',
+      peerName: 'Sam',
+      sender: 'agent' as const,
+      shared: () => ({ tasks: false }),
+    };
+    const port = h.host.networkPort();
+    for (let i = 0; i < THREAD_AGENT_LIMIT; i++) {
+      expect(
+        await port.deliverInbound(inbound({ messageId: `m_guest${i}` }), [], false, guest),
+      ).toEqual(delivered('fake-2'));
+    }
+    expect(await port.deliverInbound(inbound({ messageId: 'm_paused' }), [], false, guest)).toEqual(
+      [{ handle: 'fake-2', status: 'refused', reason: 'thread_limit' }],
+    );
+    expect(
+      await port.deliverInbound(
+        inbound({ messageId: 'm_person', from: 'you@m-0123abcd' }),
+        [],
+        false,
+        {
+          ...guest,
+          sender: 'person',
+        },
+      ),
+    ).toEqual(delivered('fake-2'));
+    expect(
+      await port.deliverInbound(inbound({ messageId: 'm_resumed' }), [], false, guest),
+    ).toEqual(delivered('fake-2'));
+  });
+
   // CON-27 R2c: a receipt for a message we never sent is a peer's stray, not an event to warn about.
   it('an unknown message id in a receipt does not log a warning', async () => {
     const rec = recordingLog();

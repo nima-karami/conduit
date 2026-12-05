@@ -2973,6 +2973,68 @@ body.resizing .panel__resize::after {
   color: var(--text-dim);
 }
 
+.guest-machine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-inline: 8px;
+}
+
+.guest-machine-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.guest-machine-row__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guest-machine-row__trust,
+.guest-machine-row__status {
+  color: var(--text-dim);
+  font-size: calc(11.5px * var(--font-scale));
+}
+
+.guest-machine-row__status {
+  grid-column: 1 / -1;
+}
+
+.guest-dialog__body {
+  overflow-y: auto;
+}
+
+.guest-dialog p,
+.guest-dialog ul,
+.guest-settings p {
+  margin: 0;
+}
+
+.guest-dialog__code,
+.guest-dialog__check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.guest-dialog__code code {
+  padding: 6px 8px;
+  background: var(--raise);
+  border-radius: var(--r-sm);
+}
+
 /* ---------- the agent setup dialog (spec §9.1, §9.2) ----------
    Reuses .modal, .modal__body and .seg; these lay out the mode choice and the per-CLI checklist. */
 .agent-setup__mode {
@@ -18184,6 +18246,26 @@ button.toggle--on .toggle__knob {
   font: inherit;
 }
 
+.guest-settings {
+  display: grid;
+  gap: 8px;
+}
+
+.guest-settings__shares {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.guest-settings__shares li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ═════════ interaction state vocabulary ══════════════════════════════════════
    docs/specs/archive/2026-08-01-interaction-state-vocabulary.md. Read it before touching
    a value here; test/unit/state-vocabulary.test.ts holds the line.
@@ -18215,6 +18297,7 @@ button.toggle--on .toggle__knob {
     .footbtn,
     .sessbar__clear,
     .session,
+    .guest-machine-row,
     .session__kill,
     .session__relaunch,
     .session__pin,

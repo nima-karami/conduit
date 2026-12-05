@@ -1,6 +1,6 @@
 import type { Capabilities, LinkFeature, LinkState, MonitorSnapshot } from './link-protocol';
 import type { MachineView } from './machines';
-// The renderer's view of network pairing. Link views are added to this file by later tasks.
+import type { LinkTrust } from './remote-principal';
 
 export type PairingViewState =
   | 'showing-code'
@@ -15,19 +15,61 @@ export type PairingViewState =
   | 'declined'
   | 'unreachable'
   | 'different-owner'
+  | 'already-linked'
+  | 'trust-conflict'
   | 'incompatible'
   | 'failed'
   | 'cancelled';
 
+/** Both endpoints are included because ephemeral ports need not be adjacent. */
+export interface InviteAddress {
+  linkAddress: string;
+  pairingAddress: string;
+}
+
 export interface NetworkPairingView {
   pairingId: string;
+  /** Unknown to the joiner until it receives the inviter's authenticated transcript. */
+  trust?: LinkTrust | null;
   role: 'opener' | 'joiner';
   state: PairingViewState;
   code: [string, string, string] | null;
+  inviteAddresses?: InviteAddress[];
   expiresAt: string | null;
   fingerprint: string | null;
+  fingerprintWords?: [string, string, string] | null;
   peerName: string | null;
   peerMachineId: string | null;
+}
+
+/** The local owner's durable grant of messaging access to a specific guest. */
+export interface GuestShareView {
+  linkId: string;
+  sessionId: string;
+  label: string;
+  tasks: boolean;
+  /** ISO-8601 UTC. */
+  createdAt: string;
+}
+
+/** The only session metadata a guest may see. */
+export interface GuestSessionDirectoryRow {
+  handle: string;
+  label: string;
+  tasks: boolean;
+}
+
+/** The person row is named locally and is synthesized from the paired peer. */
+export type GuestDirectoryRow =
+  | GuestSessionDirectoryRow
+  | { handle: 'you'; label: string; kind: 'person' };
+
+/** The receiver derives this origin from the link and local sharing rules. */
+export interface GuestMessageOrigin {
+  trust: 'guest';
+  peerName: string;
+  sender: 'agent' | 'person';
+  tasks: boolean;
 }
 
 /** One linked machine as C2 reports it (link.list, network.changed). */
@@ -35,7 +77,13 @@ export interface NetworkLinkView {
   machineId: string;
   editToken: string;
   name: string;
-  trust: 'own';
+  trust: LinkTrust;
+  /** The stable identifier used by guest share and removal requests. */
+  linkId?: string;
+  /** Local sessions shared with this guest. */
+  shares?: GuestShareView[];
+  guestDirectory?: GuestDirectoryRow[];
+  fingerprintWords?: [string, string, string];
   /** How the link reaches the peer: TLS over the link port, or an ssh child's stdio. */
   transport: 'tls' | 'ssh';
   state: LinkState;

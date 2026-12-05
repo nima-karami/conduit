@@ -19,6 +19,7 @@ import {
 } from '../../src/agent-tree';
 import type { McpNotConnected, McpSessionBadge } from '../../src/conduit-mcp/ui-types';
 import type { MachineError, MachineView } from '../../src/contracts/machines';
+import type { NetworkLinkView } from '../../src/contracts/network-state';
 import { type Rect, triggerMenu } from '../../src/menu-position';
 import { normalizeProjectName, renamedProjectName } from '../../src/project-name';
 import {
@@ -245,6 +246,9 @@ export function Sidebar({
   machines,
   machineErrors,
   showMachines,
+  guestLinks = [],
+  onGuestPairing,
+  onOpenGuest,
   activeRemoteId,
   onSelectRemote,
   onAddMachine,
@@ -298,6 +302,9 @@ export function Sidebar({
   machineErrors: ReadonlyMap<string, MachineError>;
   /** The Machines band shows with no machine too (its empty state), when the setting is on. */
   showMachines: boolean;
+  guestLinks?: readonly NetworkLinkView[];
+  onGuestPairing?: (mode: 'invite' | 'join') => void;
+  onOpenGuest?: (machineId: string) => void;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
   onAddMachine: () => void;
@@ -1297,10 +1304,13 @@ export function Sidebar({
 
       {/* Its own region, beside the Agents scroller rather than inside it, so its band header lines
           up with Spaces and Agents and a long agent list never pushes it out of reach. */}
-      {(showMachines || machines.length > 0) && (
+      {(showMachines || machines.length > 0 || guestLinks.length > 0) && (
         <section className="sidebar__machines" aria-label={MACHINES_STR.machines}>
           <MachinesSection
             machines={machines}
+            guestLinks={guestLinks}
+            onGuestPairing={onGuestPairing}
+            onOpenGuest={onOpenGuest}
             remoteRows={remoteRows}
             machineErrors={machineErrors}
             activeRemoteId={activeRemoteId}

@@ -8,6 +8,8 @@ export type AuditKind =
   | 'link.revoked'
   | 'link.capability'
   | 'link.refused'
+  | 'share.add'
+  | 'share.remove'
   | 'message.in'
   | 'message.out'
   | 'message.refused'
@@ -24,6 +26,9 @@ export type AuditKind =
 export interface AuditEvent {
   kind: AuditKind;
   peer: string | null;
+  /** The owner's local label at the time of the crossing. */
+  peerName?: string;
+  attachments?: readonly { name: string; sha256: string }[];
   principal?: string;
   detail?: Record<string, string | number | boolean | null>;
 }
@@ -44,6 +49,15 @@ const capDetail = (d: NonNullable<AuditEvent['detail']>): AuditEvent['detail'] =
 function capAuditEvent(e: AuditEvent): AuditEvent {
   return {
     ...e,
+    ...(e.peerName === undefined ? {} : { peerName: capped(e.peerName) }),
+    ...(e.attachments === undefined
+      ? {}
+      : {
+          attachments: e.attachments.map(({ name, sha256 }) => ({
+            name: capped(name),
+            sha256: capped(sha256),
+          })),
+        }),
     ...(e.principal === undefined ? {} : { principal: capped(e.principal) }),
     ...(e.detail === undefined ? {} : { detail: capDetail(e.detail) }),
   };

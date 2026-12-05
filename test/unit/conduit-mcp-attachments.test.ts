@@ -82,6 +82,63 @@ describe('snapshotAttachment', () => {
     expect(seen).toEqual([]);
   });
 
+  it('allows guest attachments from a single-folder session', async () => {
+    const result = await snapshotAttachment(
+      { home, roots: [] },
+      'docs/spec.md',
+      undefined,
+      'guest',
+    );
+    expect(result).toMatchObject({ ok: true, value: { name: 'spec.md', sha256: sha('# spec\n') } });
+  });
+
+  it('explains why a session opened in the OS home cannot attach files to guests', async () => {
+    const { f, seen } = spyFs();
+    const result = await snapshotAttachment(
+      { home: os.homedir(), roots: [other] },
+      'conduit-example.txt',
+      f,
+      'guest',
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'path_outside_roots', message: expect.stringContaining('OS home') },
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses denied files and links to them in the session folder before reading', async () => {
+    const privateDir = path.join(home, '.ssh');
+    fs.mkdirSync(privateDir);
+    const denied = path.join(privateDir, 'notes.txt');
+    fs.writeFileSync(denied, 'fixture');
+    const aliasDir = path.join(home, 'notes');
+    fs.symlinkSync(privateDir, aliasDir, 'junction');
+    const alias = path.join(aliasDir, 'notes.txt');
+    const { f, seen } = spyFs();
+    for (const file of [denied, alias]) {
+      expect(code(await snapshotAttachment({ home, roots: [] }, file, f, 'guest'))).toBe(
+        'path_unreadable',
+      );
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it.each([
+    ['the user home itself', os.homedir()],
+    ['an ancestor of the user home', path.dirname(os.homedir())],
+  ])('refuses %s as a guest attachment root without reading the file', async (_name, root) => {
+    const { f, seen } = spyFs({
+      stat: async () => ({ size: 1, isFile: true }),
+      readFile: async () => new Uint8Array([1]),
+    });
+    const file = path.join(os.homedir(), 'conduit-example.txt');
+    expect(code(await snapshotAttachment({ home, roots: [root] }, file, f, 'guest'))).toBe(
+      'path_outside_roots',
+    );
+    expect(seen).toEqual([]);
+  });
+
   it('a missing file → path_unreadable', async () => {
     expect(code(await snapshotAttachment(sender(), 'docs/nope.md'))).toBe('path_unreadable');
   });
