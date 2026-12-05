@@ -138,11 +138,26 @@ await runScenario(
       );
       await shot(ann, invite, '03-inviter-fingerprint');
       await shot(sam, joinInvite, '04-joiner-fingerprint');
-      await type(ann, invite.getByLabel('Name for this guest'), 'Sam');
-      await type(sam, joinInvite.getByLabel('Name for this guest'), 'Ann');
+      assert(
+        (await invite.getByLabel('Name for Sam').inputValue()) === 'Sam',
+        'inviter name was not prefilled',
+      );
+      assert(
+        (await joinInvite.getByLabel('Name for Ann').inputValue()) === 'Ann',
+        'joiner name was not prefilled',
+      );
+      assert(
+        await button(invite, 'Confirm').isEnabled(),
+        'inviter must be able to confirm the announced name',
+      );
+      assert(
+        await button(joinInvite, 'Confirm').isEnabled(),
+        'joiner must be able to confirm the announced name',
+      );
       await button(ann, 'Confirm').click();
       await invite.getByText('Waiting for the other person to confirm…').waitFor({ timeout });
       await shot(ann, invite, '05-waiting');
+      await joinInvite.getByLabel('Name for Ann').click();
       await sam.keyboard.press('Enter');
       await shot(sam, joinInvite.getByText('Guest link connected.'), '06-confirmed');
       await button(ann, 'Done').click();

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { inviteEndpoints, PAIRING_STATUS } from '../guest-links-view-model';
+import { inviteEndpoints, PAIRING_STATUS, pairingName } from '../guest-links-view-model';
 import { guestNetworkCall, useNetworkState } from '../network-store';
 import { useFocusTrap } from '../use-focus-trap';
 import { ModalLayer } from './modal-layer';
@@ -18,7 +18,8 @@ export function GuestPairingDialog({
   const pairing = network?.pairing?.pairingId === pairingId ? network.pairing : null;
   const [address, setAddress] = useState('');
   const [words, setWords] = useState('');
-  const [peerName, setPeerName] = useState('');
+  const [editedPeerName, setEditedPeerName] = useState<string | null>(null);
+  const { labelName, value: peerName } = pairingName(pairing?.peerName, editedPeerName);
   const [busy, setBusy] = useState(mode === 'invite');
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
@@ -91,6 +92,7 @@ export function GuestPairingDialog({
     }
     setBusy(true);
     setError('');
+    setEditedPeerName(null);
     const result = await guestNetworkCall({
       method: 'pairing.join',
       params: { ...endpoints, code: code.join(' '), expectedTrust: 'guest' },
@@ -232,14 +234,16 @@ export function GuestPairingDialog({
               </div>
               {confirming && (
                 <>
-                  <label htmlFor={`${id}-name`}>Name for this guest</label>
+                  <label htmlFor={`${id}-name`}>
+                    Name for <bdi>{labelName}</bdi>
+                  </label>
                   <input
                     ref={nameInput}
                     maxLength={64}
                     id={`${id}-name`}
                     className="modal__input"
                     value={peerName}
-                    onChange={(e) => setPeerName(e.target.value)}
+                    onChange={(e) => setEditedPeerName(e.target.value)}
                     required
                   />
                 </>

@@ -11,6 +11,11 @@ export function inviteEndpoints(input: string) {
   };
 }
 
+export function pairingName(announced: string | null | undefined, edited: string | null) {
+  const peer = announced?.trim() ?? '';
+  return { labelName: peer || 'them', value: edited ?? peer };
+}
+
 export function visibleLink(link: Pick<NetworkLinkView, 'trust' | 'state' | 'revokedBy'>): boolean {
   return link.trust !== 'guest' || link.state !== 'revoked' || link.revokedBy !== 'me';
 }
