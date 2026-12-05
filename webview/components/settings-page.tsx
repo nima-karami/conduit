@@ -52,6 +52,7 @@ import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
 import { AgentSetupGroup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
+import { GuestLinkSettings } from './guest-sharing';
 import { McpProjectEntries } from './mcp-project-entries';
 import { type BackHandler, McpSection } from './mcp-section';
 import { OwnMachinePermissions } from './own-machine-permissions';
@@ -93,6 +94,8 @@ export function SettingsPage({
   initialCli,
   initialMcpTab = 'settings',
   initialAgentKey,
+  initialLinkId,
+  onGuestPairing,
   onOpenSessionActivity,
   onRelaunchPermissionSession,
   navSeq = 0,
@@ -113,6 +116,8 @@ export function SettingsPage({
   onOpenRequest,
 }: {
   agents: AgentDefinition[];
+  initialLinkId?: string;
+  onGuestPairing?: (mode: 'invite' | 'join') => void;
   onAddMachine?: () => void;
   onOpenRequest?: (id: string) => void;
   initialTab?: Tab;
@@ -303,6 +308,10 @@ export function SettingsPage({
           )}
           {tab === 'links' && (
             <LinksTab
+              key={navSeq}
+              initialLinkId={initialLinkId}
+              onGuestPairing={onGuestPairing}
+              sessions={permissionSessions ?? []}
               onAddMachine={onAddMachine}
               onOpenRequest={onOpenRequest}
               onOpenActivity={
@@ -333,20 +342,29 @@ export function SettingsPage({
 
 function LinksTab({
   onAddMachine,
+  initialLinkId,
+  onGuestPairing,
+  sessions,
   onOpenRequest,
   onOpenActivity,
 }: {
   onAddMachine?: () => void;
+  initialLinkId?: string;
+  onGuestPairing?: (mode: 'invite' | 'join') => void;
+  sessions: readonly Session[];
   onOpenRequest?: (id: string) => void;
   onOpenActivity?: (machineId: string) => void;
 }) {
   const network = useNetworkState();
   const mcp = useConduitMcp();
-  const [selected, setSelected] = useState<string | null>(null);
+  const linksHeading = useRef<HTMLHeadingElement>(null);
+  const [selected, setSelected] = useState(initialLinkId ?? null);
   const link = network?.links.find((item) => item.machineId === selected) ?? network?.links[0];
   return (
     <section className="settings-links">
-      <h2>Links</h2>
+      <h2 ref={linksHeading} tabIndex={-1}>
+        Links
+      </h2>
       <div className="policycli__bar">
         {network?.links.map((item) => (
           <button
@@ -356,9 +374,20 @@ function LinksTab({
             key={item.machineId}
             onClick={() => setSelected(item.machineId)}
           >
-            {item.name}
+            <bdi>{item.name}</bdi>
+            {item.trust === 'guest' && ' · guest'}
           </button>
         ))}
+        {onGuestPairing && (
+          <>
+            <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('invite')}>
+              Invite someone
+            </button>
+            <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('join')}>
+              Join an invite
+            </button>
+          </>
+        )}
         {onAddMachine && (
           <button type="button" className="btn btn--sm" onClick={onAddMachine}>
             Add machine…
@@ -369,6 +398,17 @@ function LinksTab({
         <p>Loading links…</p>
       ) : !link ? (
         <p>No linked machines yet.</p>
+      ) : link.trust === 'guest' ? (
+        <GuestLinkSettings
+          key={link.machineId}
+          link={link}
+          sessions={sessions}
+          mcp={mcp.state}
+          onRemoved={() => {
+            setSelected(null);
+            linksHeading.current?.focus();
+          }}
+        />
       ) : (
         <OwnMachinePermissions
           key={link.machineId}

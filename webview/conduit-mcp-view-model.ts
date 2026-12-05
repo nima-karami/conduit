@@ -2,6 +2,8 @@
 // the list shows, what a row is called, what the tab badge and the live region say.
 import { type Handle, HUMAN_HANDLE, THREAD_AGENT_LIMIT } from '../src/conduit-mcp/types';
 import type { McpThreadSummary, McpUiState } from '../src/conduit-mcp/ui-types';
+import type { NetworkLinkView } from '../src/contracts/network-state';
+import { formatAddress } from '../src/network/addresses';
 import type { Session } from '../src/types';
 import { MCP_STR } from './conduit-mcp-strings';
 
@@ -59,16 +61,24 @@ export function tabBadge(state: McpUiState): { count: number; urgent: boolean } 
   return { count: state.youUnread, urgent: state.youUrgent > 0 };
 }
 
-/** Sessions the human can write to: those with a handle, in rail order. */
+/** Local sessions in rail order, followed by the guest directory. */
 export function composeTargets(
   sessions: readonly Session[],
   state: McpUiState,
+  links: readonly Pick<NetworkLinkView, 'state' | 'trust' | 'machineId' | 'guestDirectory'>[] = [],
 ): Array<{ handle: Handle; label: string }> {
   const out: Array<{ handle: Handle; label: string }> = [];
   for (const s of sessions) {
     const handle = state.sessions[s.id]?.handle;
     if (!handle || handle === HUMAN_HANDLE) continue;
     out.push({ handle, label: s.name });
+  }
+  for (const link of links) {
+    if (link.trust !== 'guest' || link.state === 'revoked' || link.state === 'identity-changed')
+      continue;
+    for (const row of link.guestDirectory ?? []) {
+      out.push({ handle: formatAddress(row.handle, link.machineId), label: row.label });
+    }
   }
   return out;
 }

@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import type { NetworkState } from '../src/contracts/network-state';
 import type { Capability } from '../src/contracts/remote-principal';
+import type { GuestNetworkRequest, GuestNetworkResult } from '../src/protocol';
 import { post, subscribe as subscribeHost } from './bridge';
 import { requestHost } from './host-request';
 
@@ -57,4 +58,13 @@ export async function setLinkCapability(
   );
   if (reply?.result === 'conflict') post({ type: 'network:get' });
   return reply?.result ?? 'failed';
+}
+
+export async function guestNetworkCall(request: GuestNetworkRequest): Promise<GuestNetworkResult> {
+  const reply = await requestHost(
+    (requestId) => ({ type: 'network:guest', requestId, ...request }),
+    ['network:guestResult'],
+    15_000,
+  );
+  return reply?.result ?? { ok: false, message: 'The Conduit server did not respond.' };
 }

@@ -46,7 +46,7 @@ import type { AgentSetupStep, MachineActionResult, MachineMode } from './contrac
 import type { CodexPostureView } from './contracts/native-launch';
 import type { NetworkState } from './contracts/network-state';
 import type { Job, LimitEpisode } from './contracts/scheduler';
-import type { RuntimeHealth, ServerSettings } from './contracts/server-protocol';
+import type { RuntimeHealth, ServerMethods, ServerSettings } from './contracts/server-protocol';
 import type { DroppedRoot, SessionOpReason as FolderSessionOpReason } from './folder-validation';
 import type { GitFailure } from './git-exec';
 import type { RefEndpoint } from './git-range';
@@ -671,6 +671,8 @@ export type HostToWebview =
   // Conduit MCP server (docs/specs/archive/2026-10-25-conduit-mcp-server.md §8): one coalesced state
   // broadcast, plus replies to the sender's mcp:* requests.
   // Linked machines (CON-27 machinery; the Machines UI is CON-28).
+  | { type: 'network:guestResult'; requestId: number; result: GuestNetworkResult }
+  | { type: 'mcp:attachmentSaved'; requestId: number; outcome: 'saved' | 'cancelled' | 'failed' }
   | { type: 'network:state'; state: NetworkState }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).
@@ -1533,6 +1535,8 @@ export type WebviewToHost =
   | { type: 'term:facts'; sessionId: string; facts: DisplayFacts }
   | { type: 'term:resize'; sessionId: string; cols: number; rows: number }
   | { type: 'term:dispose'; sessionId: string }
+  | (GuestNetworkRequest & { type: 'network:guest'; requestId: number })
+  | { type: 'mcp:attachment:save'; requestId: number; messageId: string; attachmentId: string }
   | { type: 'network:get' }
   | {
       type: 'network:setCapability';
@@ -1684,3 +1688,19 @@ export type WebviewToHost =
   // Keyed on the GUEST, not the doc: one process-global preview session serves every
   // window, so a per-doc flag could not be honoured (plan Revision 2 C3).
   | { type: 'html:setNetworkAllowed'; guestId: number; allowed: boolean };
+
+type GuestNetworkMethod =
+  | 'pairing.start'
+  | 'pairing.join'
+  | 'pairing.confirm'
+  | 'pairing.decline'
+  | 'pairing.cancel'
+  | 'shares.add'
+  | 'shares.remove'
+  | 'link.remove';
+
+export type GuestNetworkRequest = {
+  [M in GuestNetworkMethod]: { method: M; params: ServerMethods[M]['params'] };
+}[GuestNetworkMethod];
+
+export type GuestNetworkResult = { ok: false; message: string } | { ok: true; pairingId?: string };

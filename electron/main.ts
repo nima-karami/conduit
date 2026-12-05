@@ -4096,6 +4096,31 @@ app.whenReady().then(() => {
           if (e2e) await callServer('timers.test', params);
           break;
         }
+        case 'mcp:attachment:save': {
+          let outcome: 'saved' | 'cancelled' | 'failed' = 'failed';
+          try {
+            const { reply: attachment } = await callServer('mcp.fromRenderer', {
+              windowId: senderId,
+              message: { ...m, type: 'mcp:attachment:get' },
+            });
+            if (attachment?.type === 'mcp:attachment' && attachment.result.ok) {
+              const { name, base64 } = attachment.result.value;
+              const destination = await dialog.showSaveDialog(senderWin, {
+                title: 'Save attachment',
+                defaultPath: path.win32.basename(path.posix.basename(name)),
+              });
+              if (destination.canceled || !destination.filePath) outcome = 'cancelled';
+              else {
+                await fs.promises.writeFile(destination.filePath, Buffer.from(base64, 'base64'));
+                outcome = 'saved';
+              }
+            }
+          } catch (error) {
+            log.warn('mcp', 'Could not save attachment', { error: String(error) });
+          }
+          replyHere({ type: 'mcp:attachmentSaved', requestId: m.requestId, outcome });
+          break;
+        }
         case 'mcp:compose':
         case 'mcp:thread:get':
         case 'mcp:ownerPermissions:get':
@@ -4164,6 +4189,47 @@ app.whenReady().then(() => {
             }
           }
           replyHere({ type: 'network:capabilityResult', requestId: m.requestId, result });
+          break;
+        }
+        case 'network:guest': {
+          try {
+            const { method, params } = m;
+            switch (method) {
+              case 'pairing.start':
+              case 'pairing.join': {
+                const { pairingId } = await callServer(method, params);
+                replyHere({
+                  type: 'network:guestResult',
+                  requestId: m.requestId,
+                  result: { ok: true, pairingId },
+                });
+                break;
+              }
+              case 'pairing.confirm':
+              case 'pairing.decline':
+              case 'pairing.cancel':
+              case 'shares.add':
+              case 'shares.remove':
+              case 'link.remove':
+                await callServer(method, params);
+                replyHere({
+                  type: 'network:guestResult',
+                  requestId: m.requestId,
+                  result: { ok: true },
+                });
+                break;
+            }
+          } catch (error) {
+            const message =
+              error instanceof ServerCallError
+                ? error.message
+                : 'Could not reach the Conduit server.';
+            replyHere({
+              type: 'network:guestResult',
+              requestId: m.requestId,
+              result: { ok: false, message },
+            });
+          }
           break;
         }
         case 'network:get':

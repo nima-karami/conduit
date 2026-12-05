@@ -1,6 +1,8 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import type { MachineError, MachineView } from '../../src/contracts/machines';
+import type { NetworkLinkView } from '../../src/contracts/network-state';
 import { triggerMenu } from '../../src/menu-position';
+import { guestLinkStatus } from '../guest-links-view-model';
 import { IconChevron, IconMore, IconPlus } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
 import type { RemoteKey, RemoteSessionRow as Row } from '../remote-sessions';
@@ -74,6 +76,9 @@ const machineKey = (id: string) => `machine:${id}`;
  */
 export function MachinesSection({
   machines,
+  guestLinks = [],
+  onGuestPairing,
+  onOpenGuest,
   remoteRows,
   machineErrors,
   activeRemoteId,
@@ -85,6 +90,9 @@ export function MachinesSection({
   onSetUpAgents,
 }: {
   machines: readonly MachineView[];
+  guestLinks?: readonly NetworkLinkView[];
+  onGuestPairing?: (mode: 'invite' | 'join') => void;
+  onOpenGuest?: (machineId: string) => void;
   remoteRows: readonly Row[];
   /** The last error per machine name, from the owner's own connect attempts. */
   machineErrors: ReadonlyMap<string, MachineError>;
@@ -242,12 +250,24 @@ export function MachinesSection({
     e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus();
   };
 
-  if (machines.length === 0)
+  const guestActions = onGuestPairing && (
+    <div className="guest-machine-actions">
+      <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('invite')}>
+        Invite someone
+      </button>
+      <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('join')}>
+        Join an invite
+      </button>
+    </div>
+  );
+
+  if (machines.length === 0 && guestLinks.length === 0)
     return (
       <>
         <div className="panel-head">
           <span className="panel-title">{MACHINES_STR.machines}</span>
         </div>
+        {guestActions}
         <EmptyState
           variant="panel"
           title={MACHINES_STR.emptyTitle}
@@ -277,6 +297,25 @@ export function MachinesSection({
           </button>
         </div>
       </div>
+      {guestActions}
+      {guestLinks.map((link) => (
+        <button
+          type="button"
+          className="guest-machine-row"
+          key={link.machineId}
+          data-guest-machine={link.machineId}
+          title={link.name}
+          onClick={() => onOpenGuest?.(link.machineId)}
+        >
+          <span className="guest-machine-row__name">
+            <bdi>{link.name}</bdi>
+          </span>
+          <span className="guest-machine-row__trust">guest</span>
+          <span className="guest-machine-row__status" aria-live="polite">
+            {guestLinkStatus(link)}
+          </span>
+        </button>
+      ))}
       <div
         ref={treeRef}
         className="machines"
