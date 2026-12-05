@@ -72,8 +72,12 @@ const remote = (machineId: string, sessionId: string): RemoteSessionRow => ({
   },
 });
 
+import type { NetworkLinkView } from '../../src/contracts/network-state';
+
 interface Props {
   machines: MachineView[];
+  guestLinks?: NetworkLinkView[];
+  onOpenGuest?: (id: string) => void;
   remoteRows?: RemoteSessionRow[];
   machineErrors?: Map<string, MachineError>;
   onMachineAction?: (action: string, m: MachineView) => void;
@@ -90,6 +94,8 @@ async function render(p: Props) {
     root?.render(
       createElement(MachinesSection, {
         machines: p.machines,
+        guestLinks: p.guestLinks,
+        onOpenGuest: p.onOpenGuest,
         remoteRows: p.remoteRows ?? [],
         machineErrors: p.machineErrors ?? new Map(),
         activeRemoteId: null,
@@ -111,6 +117,45 @@ const buttonIn = (el: Element | null, text: string) =>
 const click = async (el: Element | null) => act(async () => (el as HTMLElement).click());
 
 describe('MachinesSection', () => {
+  it('puts guests in the roving machine tree and opens their actual link from the keyboard menu', async () => {
+    const onOpenGuest = vi.fn();
+    const guest: NetworkLinkView = {
+      machineId: 'guest-machine',
+      linkId: 'guest-link',
+      name: 'Sam',
+      trust: 'guest',
+      editToken: '',
+      transport: 'tls',
+      state: 'up',
+      since: '',
+      revokedBy: null,
+      addresses: [],
+      capabilities: { messaging: true, monitor: false, drive: false },
+      peerCapabilities: null,
+      unsupported: [],
+      fingerprint: '',
+      lastActivity: null,
+      snapshot: null,
+    };
+    await render({ machines: [machine({ machine_id: 'm1' })], guestLinks: [guest], onOpenGuest });
+    const tree = document.querySelector('[role="tree"]');
+    const guestRow = tree?.querySelector<HTMLElement>('[role="treeitem"][data-guest-machine]');
+    expect(guestRow?.tabIndex).toBe(0);
+    await act(async () => {
+      guestRow?.focus();
+      guestRow?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(row('m1'));
+    await act(async () => {
+      guestRow?.focus();
+      guestRow?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }),
+      );
+    });
+    await click(document.querySelector('[role="menuitem"]'));
+    expect(onOpenGuest).toHaveBeenCalledWith('guest-link');
+  });
+
   it('shows Retry now for down and Connect for a needs-person error', async () => {
     const onMachineAction = vi.fn();
     const down = machine({ machine_id: 'm1', machine: 'down-box', state: 'down' });

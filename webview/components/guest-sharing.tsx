@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import type { Session } from '../../src/types';
-import { guestLinkStatus } from '../guest-links-view-model';
+import { canShareGuestLink, guestLinkStatus } from '../guest-links-view-model';
 import { guestNetworkCall } from '../network-store';
 import { useFocusTrap } from '../use-focus-trap';
 import { ConfirmDialog } from './confirm-dialog';
@@ -144,7 +144,7 @@ export function GuestLinkSettings({
   const linkId = link.linkId;
   const shares = link.shares ?? [];
   const chosen = sessions.find((item) => item.id === sessionId);
-  const canShare = !!linkId && link.state !== 'revoked' && link.state !== 'identity-changed';
+  const canShare = canShareGuestLink(link);
 
   const remove = async (sessionId?: string) => {
     if (!linkId) return;

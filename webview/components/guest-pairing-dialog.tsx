@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { inviteEndpoints, PAIRING_STATUS, pairingName } from '../guest-links-view-model';
+import {
+  canRetryGuestJoin,
+  inviteEndpoints,
+  inviteForwardingPorts,
+  PAIRING_STATUS,
+  pairingDialogStage,
+  pairingName,
+} from '../guest-links-view-model';
 import { guestNetworkCall, useNetworkState } from '../network-store';
 import { useFocusTrap } from '../use-focus-trap';
 import { ModalLayer } from './modal-layer';
@@ -29,7 +36,10 @@ export function GuestPairingDialog({
   const doneButton = useRef<HTMLButtonElement>(null);
   const focus = useFocusTrap(dialog);
   const id = useId();
-  const stage = pairing?.state;
+  const stage = pairingDialogStage(pairingId, network?.pairing?.pairingId, network?.pairing?.state);
+  const retryJoin = canRetryGuestJoin(mode, stage);
+  const joinForm = mode === 'join' && (!pairingId || retryJoin);
+  const forwardPorts = inviteForwardingPorts(pairing?.inviteAddresses ?? []);
   const confirming = stage === 'confirm';
   const active =
     stage === 'showing-code' || stage === 'connecting' || confirming || stage === 'waiting-peer';
@@ -142,11 +152,11 @@ export function GuestPairingDialog({
               peerName.trim()
             )
               void confirmPeer(true);
-            else if (mode === 'join' && !pairingId) void join();
+            else if (joinForm) void join();
             else if (!active) void close();
           }}
         >
-          {mode === 'join' && !pairingId && (
+          {joinForm && (
             <>
               <label htmlFor={`${id}-address`}>Invite address</label>
               <input
@@ -210,8 +220,9 @@ export function GuestPairingDialog({
                 Use the same network or connect through Tailscale. Tailscale node sharing works.
               </p>
               <p>
-                Across the internet, forward ports 47391 and 47392 to this machine. Windows may show
-                a firewall prompt. Public IPv6 is unsupported.
+                {forwardPorts &&
+                  `Across the internet, forward ports ${forwardPorts} to this machine. `}
+                Windows may show a firewall prompt. Public IPv6 is unsupported.
               </p>
             </>
           )}
@@ -251,9 +262,7 @@ export function GuestPairingDialog({
             </>
           )}
           {confirming && pairing?.trust !== 'guest' && (
-            <p role="alert">
-              This invite is for linking your own machines. Ask for a guest invite.
-            </p>
+            <p role="alert">This isn’t a guest invite. Ask for a guest invite.</p>
           )}
           {error && (
             <p className="modal__error" role="alert">
@@ -308,9 +317,9 @@ export function GuestPairingDialog({
                 >
                   {stage === 'done' ? 'Done' : active || !pairingId ? 'Cancel' : 'Close'}
                 </button>
-                {mode === 'join' && !pairingId && (
+                {joinForm && (
                   <button type="submit" className="btn btn--primary" disabled={busy}>
-                    Join
+                    {retryJoin || error ? 'Retry' : 'Join'}
                   </button>
                 )}
               </>
