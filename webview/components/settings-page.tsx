@@ -40,6 +40,7 @@ import {
 } from '../bridge';
 import { CHROME_STR } from '../chrome-strings';
 import { AGENT_SETUP_STR, MCP_STR, type McpTabId } from '../conduit-mcp-strings';
+import { visibleLink } from '../guest-links-view-model';
 import { IconCheck, IconChevron, IconDownload, IconRefreshCw } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
 import { useNetworkState } from '../network-store';
@@ -359,14 +360,15 @@ function LinksTab({
   const mcp = useConduitMcp();
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const [selected, setSelected] = useState(initialLinkId ?? null);
-  const link = network?.links.find((item) => item.machineId === selected) ?? network?.links[0];
+  const links = network?.links.filter(visibleLink) ?? [];
+  const link = links.find((item) => item.machineId === selected) ?? links[0];
   return (
     <section className="settings-links">
       <h2 ref={linksHeading} tabIndex={-1}>
         Links
       </h2>
       <div className="policycli__bar">
-        {network?.links.map((item) => (
+        {links.map((item) => (
           <button
             type="button"
             className="btn btn--sm"

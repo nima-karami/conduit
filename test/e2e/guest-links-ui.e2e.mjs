@@ -190,7 +190,7 @@ await runScenario(
       const compose = sam.getByRole('form', { name: 'New message' });
       await compose
         .locator('.mcpmsg-compose__recipient', { hasText: `you@${annId}` })
-        .getByText('Ann', { exact: true })
+        .getByText('Replies only', { exact: false })
         .waitFor({ timeout });
       await compose.locator('.mcpmsg-compose__recipient', { hasText: 'Image maker' }).click();
       await type(sam, compose.getByLabel('Subject'), 'Guest attachment round trip');
@@ -258,10 +258,14 @@ await runScenario(
         'Save as did not write an identical payload',
       );
 
+      await button(preview, 'Close').click();
+
       phase('Remove the share and guest link from Settings');
       await annGuest.click();
       await ann.getByRole('heading', { name: 'Sam · guest' }).waitFor({ timeout });
-      const shareEntry = ann.getByRole('listitem', { name: '' }).filter({ hasText: 'Image maker' });
+      const shareEntry = ann
+        .locator('.guest-settings__shares li')
+        .filter({ hasText: 'Image maker' });
       await shot(ann, shareEntry, '12-share-list');
       await button(ann, 'Remove share Image maker').click();
       await ann.getByText('No sessions shared.', { exact: true }).waitFor({ timeout });
