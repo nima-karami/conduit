@@ -7,14 +7,13 @@ import {
 } from '../../src/conduit-mcp/types';
 import { canSave, pathForDroppedFile } from '../bridge';
 import { MCP_STR } from '../conduit-mcp-strings';
-import type { ComposeTarget } from '../conduit-mcp-view-model';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { SegmentedRadios } from './segmented-radios';
 import { SelectField } from './select-field';
 
 export interface MessageComposeProps {
   api: ConduitMcpApi;
-  targets: ComposeTarget[];
+  targets: Array<{ handle: Handle; label: string }>;
   replyTo: { threadId: string; to: Handle[] } | null;
   onDone(): void;
 }
@@ -56,15 +55,12 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
 
   // A reply's recipients may include a session that has since lost its handle: still listed,
   // so the human sees who the thread was with.
-  const rows: ComposeTarget[] = [
+  const rows = [
     ...targets,
     ...to
       .filter((h) => !targets.some((t) => t.handle === h))
       .map((handle) => ({ handle, label: '' })),
   ];
-  const canSelect = (target: ComposeTarget) =>
-    !target.replyOnly || replyTo?.to.includes(target.handle) === true;
-  const firstSelectable = rows.find(canSelect)?.handle;
   const canSend = phase.t !== 'sending' && to.length > 0 && body.trim().length > 0;
 
   const send = async () => {
@@ -129,13 +125,12 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
         {rows.length === 0 ? (
           <p className="mcpmsg-compose__none">{MCP_STR.noRecipients}</p>
         ) : (
-          rows.map((t) => (
+          rows.map((t, i) => (
             <label key={t.handle} className="mcpmsg-compose__recipient">
               <input
-                ref={t.handle === firstSelectable ? firstRecipientRef : undefined}
+                ref={i === 0 ? firstRecipientRef : undefined}
                 type="checkbox"
                 checked={to.includes(t.handle)}
-                disabled={!canSelect(t)}
                 onChange={(e) =>
                   setTo((cur) =>
                     e.target.checked ? [...cur, t.handle] : cur.filter((h) => h !== t.handle),
@@ -146,7 +141,6 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
               {t.label && (
                 <span className="mcpmsg-compose__sublabel">
                   <bdi>{t.label}</bdi>
-                  {!canSelect(t) && ' · Replies only'}
                 </span>
               )}
             </label>

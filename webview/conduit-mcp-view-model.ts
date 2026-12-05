@@ -61,19 +61,13 @@ export function tabBadge(state: McpUiState): { count: number; urgent: boolean } 
   return { count: state.youUnread, urgent: state.youUrgent > 0 };
 }
 
-export interface ComposeTarget {
-  handle: Handle;
-  label: string;
-  replyOnly?: true;
-}
-
 /** Local sessions in rail order, followed by the guest directory. */
 export function composeTargets(
   sessions: readonly Session[],
   state: McpUiState,
   links: readonly Pick<NetworkLinkView, 'state' | 'trust' | 'machineId' | 'guestDirectory'>[] = [],
-): ComposeTarget[] {
-  const out: ComposeTarget[] = [];
+): Array<{ handle: Handle; label: string }> {
+  const out: Array<{ handle: Handle; label: string }> = [];
   for (const s of sessions) {
     const handle = state.sessions[s.id]?.handle;
     if (!handle || handle === HUMAN_HANDLE) continue;
@@ -83,11 +77,7 @@ export function composeTargets(
     if (link.trust !== 'guest' || link.state === 'revoked' || link.state === 'identity-changed')
       continue;
     for (const row of link.guestDirectory ?? []) {
-      out.push({
-        handle: formatAddress(row.handle, link.machineId),
-        label: row.label,
-        ...('kind' in row && { replyOnly: true }),
-      });
+      out.push({ handle: formatAddress(row.handle, link.machineId), label: row.label });
     }
   }
   return out;

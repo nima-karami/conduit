@@ -194,7 +194,7 @@ describe('composeTargets', () => {
       ]),
     ).toEqual([
       { handle: 'claude-7@m-12345678', label: 'Image maker' },
-      { handle: 'you@m-12345678', label: 'Ann', replyOnly: true },
+      { handle: 'you@m-12345678', label: 'Ann' },
     ]);
   });
 });
