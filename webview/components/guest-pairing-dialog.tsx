@@ -93,7 +93,7 @@ export function GuestPairingDialog({
     setError('');
     const result = await guestNetworkCall({
       method: 'pairing.join',
-      params: { ...endpoints, code: code.join(' ') },
+      params: { ...endpoints, code: code.join(' '), expectedTrust: 'guest' },
     });
     if (result.ok) setPairingId(result.pairingId ?? '');
     else setError(result.message);

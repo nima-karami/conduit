@@ -44,6 +44,7 @@ import {
 import { agentListing, listAgentsOutput } from './agent-listing';
 import { registeredIdFor } from './agent-resolve';
 import { createAppControlHandlers } from './app-control-tools';
+import type { AttachmentSnapshot } from './attachments';
 import { snapshotAttachment } from './attachments';
 import { type AttentionEvent, reduceAttention, youAttention } from './attention-items';
 import {
@@ -344,6 +345,7 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
     m: McpRendererMessage,
     reply: (msg: HostToWebview) => void,
     senderId: number,
+    pickedAttachments?: readonly AttachmentSnapshot[],
   ): Promise<void>;
   tick(): Promise<void>;
   networkPort(): McpNetworkPort;
@@ -4724,7 +4726,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
 
     uiState,
 
-    async handleRenderer(m, reply, senderId) {
+    async handleRenderer(m, reply, senderId, pickedAttachments) {
       switch (m.type) {
         case 'mcp:linkCodexThread':
         case 'mcp:codexPostureQuery': {
@@ -5054,11 +5056,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               kind: m.kind,
               ...(m.subject !== undefined ? { subject: m.subject } : {}),
               ...(m.threadId !== undefined ? { thread_id: m.threadId } : {}),
-              ...(m.attachmentPaths !== undefined
-                ? { attachments: m.attachmentPaths.map((path) => ({ path })) }
-                : {}),
             },
-            { pickedAttachments: true },
+            { pickedAttachments },
           );
           reply({ type: 'mcp:sent', requestId: m.requestId, result });
           return;

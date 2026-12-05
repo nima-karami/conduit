@@ -2,6 +2,7 @@ import { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { atomicWriteFileSync } from '../src/atomic-write';
+import { decodePickedAttachments } from '../src/conduit-mcp/attachments';
 import { isCountedInput } from '../src/conduit-mcp/draft-input';
 import type { McpRendererMessage } from '../src/conduit-mcp/host';
 import { CLI_BINARIES } from '../src/conduit-mcp/install-types';
@@ -675,8 +676,22 @@ export function createServices(o: ServicesOptions) {
       case 'mcp.fromRenderer': {
         const message = p.message;
         if (!isMcpMessage(message)) throw new RpcFault('invalid', 'Expected an mcp message');
+        if (
+          message.type === 'mcp:compose' &&
+          ('attachmentPaths' in message || 'attachmentTokens' in message)
+        )
+          throw new RpcFault('invalid', 'Expected attachment bytes');
+        const pickedAttachments =
+          p.pickedAttachments === undefined
+            ? undefined
+            : decodePickedAttachments(p.pickedAttachments);
+        if (
+          pickedAttachments === null ||
+          (pickedAttachments !== undefined && message.type !== 'mcp:compose')
+        )
+          throw new RpcFault('invalid', 'Expected bounded attachment bytes');
         return server
-          .fromRenderer(peer, { windowId: int(p, 'windowId'), message })
+          .fromRenderer(peer, { windowId: int(p, 'windowId'), message, pickedAttachments })
           .then((result) => ({ result }));
       }
       case 'mcp.installStatus': {

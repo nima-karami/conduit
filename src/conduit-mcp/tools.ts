@@ -85,7 +85,7 @@ export interface ListAgentsOutput {
 export interface SendOptions {
   allowUnconnected?: boolean;
   systemGenerated?: boolean;
-  pickedAttachments?: boolean;
+  pickedAttachments?: readonly AttachmentSnapshot[];
 }
 export interface ToolDeps {
   store: MessageStore;
@@ -525,29 +525,28 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
       );
     }
 
-    const snapshots: AttachmentSnapshot[] = [];
+    const snapshots: AttachmentSnapshot[] = human ? [...(opts.pickedAttachments ?? [])] : [];
+    const byteLimit =
+      remote.length > 0 ? MAX_REMOTE_ATTACHMENT_BYTES : MAX_MESSAGE_ATTACHMENT_BYTES;
+    let total = snapshots.reduce((bytes, file) => bytes + file.data.byteLength, 0);
     if (a.paths.length > 0) {
-      if (human && !opts.pickedAttachments) return invalid('Expected files from the file picker');
-      const self = human
-        ? { home: '', roots: [] }
-        : directory.find((e) => e.handle === caller.handle);
+      if (human) return invalid('Expected files from the file picker');
+      const self = directory.find((e) => e.handle === caller.handle);
       if (!self) return fail('not_in_session', `${caller.handle} is not a Conduit session`);
-      const scope = human
-        ? 'picked'
-        : remote.some((entry) => entry.trust === 'guest')
-          ? 'guest'
-          : 'session';
-      let total = 0;
+      const scope = remote.some((entry) => entry.trust === 'guest') ? 'guest' : 'session';
       for (const p of a.paths) {
         const s = await deps.snapshot({ home: self.home, roots: self.roots }, p, scope);
         if (!s.ok) return s;
-        total += s.value.data.byteLength;
-        if (total > MAX_MESSAGE_ATTACHMENT_BYTES)
-          return fail('too_large', 'attachments over 25 MB');
-        if (remote.length > 0 && total > MAX_REMOTE_ATTACHMENT_BYTES)
-          return fail('too_large', 'remote attachments over 10 MiB');
         snapshots.push(s.value);
+        total += s.value.data.byteLength;
+        if (total > byteLimit) break;
       }
+    }
+    if (total > byteLimit) {
+      return fail(
+        'too_large',
+        remote.length > 0 ? 'remote attachments over 10 MiB' : 'attachments over 25 MB',
+      );
     }
 
     const { attachments, blobs } = attachmentRecords(snapshots);

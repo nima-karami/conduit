@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import type { AttachmentSnapshot } from '../../src/conduit-mcp/attachments';
 import { NO_OWNER_WINDOW, UI_TIMEOUT_MS } from '../../src/conduit-mcp/call-flow';
 import {
   type ActivityNote,
@@ -123,7 +124,11 @@ export interface ServerMcp {
   /** C2 `mcp.fromRenderer`. */
   fromRenderer(
     conn: AppConnection,
-    params: { windowId: number; message: McpRendererMessage },
+    params: {
+      windowId: number;
+      message: McpRendererMessage;
+      pickedAttachments?: AttachmentSnapshot[];
+    },
   ): Promise<{ reply?: HostToWebview }>;
   /** For the snapshot: answerable, not only displayable (F7). */
   pendingAsks(): PendingAsk[];
@@ -357,7 +362,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
       presence.disconnect(conn);
     },
 
-    async fromRenderer(conn, { windowId, message }) {
+    async fromRenderer(conn, { windowId, message, pickedAttachments }) {
       // Looked up, never allocated: a window no presence named answers nothing.
       let sender = presence.windowIdOf(conn, windowId) ?? NO_OWNER_WINDOW;
       const ask = message.type === 'mcp:askAnswer' ? asks.get(message.askId) : undefined;
@@ -375,6 +380,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
           reply ??= m;
         },
         sender,
+        pickedAttachments,
       );
       if (message.type === 'mcp:uiResult') uiWaits.delete(message.requestId);
       // The flow ends an answered ask silently; every other end posts mcp:askClosed.
