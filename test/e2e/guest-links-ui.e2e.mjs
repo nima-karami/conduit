@@ -155,10 +155,13 @@ await runScenario(
 
       phase('Share a session from the row menu');
       const work = join(userDataDir, 'work');
+      const sharedRoot = join(userDataDir, 'shared-files');
       mkdirSync(work, { recursive: true });
-      writeFileSync(join(work, 'reply.png'), png);
+      mkdirSync(sharedRoot, { recursive: true });
+      const replyPath = join(sharedRoot, 'reply.png');
+      writeFileSync(replyPath, png);
       await tapMcp(ann);
-      const agent = await openFake(ann, work, { roots: [work] });
+      const agent = await openFake(ann, work, { roots: [sharedRoot] });
       const card = ann.locator(`[data-agent-tree] .session[data-sessionid="${agent.sessionId}"]`);
       const cardBox = await visibleAndOnscreen(ann, card);
       await ann.mouse.click(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2, {
@@ -232,12 +235,13 @@ await runScenario(
         to: [`you@${samId}`],
         thread_id: message.thread_id,
         body: 'Here is the PNG',
-        attachments: [{ path: 'reply.png' }],
+        attachments: [{ path: replyPath }],
       });
       assert(reply.recipients?.[0]?.status === 'queued', `reply: ${JSON.stringify(reply)}`);
       await sam.getByRole('option', { name: /Guest attachment round trip/ }).click({ timeout });
       await button(sam, 'Open attachment: reply.png').click({ timeout });
       const preview = dialog(sam, 'reply.png');
+      await button(preview, 'Save as…').waitFor({ timeout });
       await shot(sam, preview, '11-attachment-preview');
 
       const saved = join(samProfile, 'saved.png');
