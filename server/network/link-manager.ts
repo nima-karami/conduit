@@ -196,15 +196,17 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   };
 
   /** A fresh nonce per connection: the peer's proof is over it, so an old proof cannot be replayed. */
-  const ownHello = (capabilities: Capabilities): HelloFrame & { nonce: string } => {
+  const ownHello = (capabilities: Capabilities, guest = false): HelloFrame & { nonce: string } => {
     const id = deps.identity();
     return {
       t: 'hello',
       protocol: { major: LINK_PROTOCOL.major, minor: LINK_PROTOCOL.minor },
       machineId: id.machineId,
       serverKey: b64(id.serverKeyRaw),
-      ownerKey:
-        id.ownerKey?.publicKey.export({ type: 'spki', format: 'der' }).toString('base64') ?? null,
+      ownerKey: guest
+        ? null
+        : (id.ownerKey?.publicKey.export({ type: 'spki', format: 'der' }).toString('base64') ??
+          null),
       selfName: deps.selfName(),
       features: [...LINK_FEATURES],
       capabilities: { ...capabilities },
@@ -391,8 +393,9 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       sock.destroy();
       return;
     }
-    const sentCapabilities = { ...p.record.capabilities };
-    const ourHello = ownHello(sentCapabilities);
+    const policy = linkPolicy(p.record);
+    const sentCapabilities = policy.capabilities(p.record.capabilities);
+    const ourHello = ownHello(sentCapabilities, policy.guest);
     // Only an ssh dial (the one that passes `dialed`) proves its key here; TLS proves it in its handshake.
     const opened = await openConnection(sock, {
       hello: ourHello,
@@ -615,8 +618,9 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     event(p, { kind: 'up', at: deps.now() });
     opened.start({ onFrame: (f) => onFrame(p, opened, f), onClose: () => onClose(p, opened) });
     // A change made during the handshake missed this hello, and any connection it went out on.
-    if (!sameCapabilities(sentCapabilities, p.record.capabilities))
-      opened.send({ t: 'caps', capabilities: { ...p.record.capabilities } });
+    const currentCapabilities = policy.capabilities(p.record.capabilities);
+    if (!sameCapabilities(sentCapabilities, currentCapabilities))
+      opened.send({ t: 'caps', capabilities: { ...currentCapabilities } });
     if (p.record.trust === 'own' && p.record.ownerTransfer === 'send') sendOwnerKey(p, opened);
     if (replaced) deps.reconnected(p.record.machineId);
     deps.changed();
@@ -887,7 +891,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       since: iso(p.sm.since),
       revokedBy: p.revokedBy,
       addresses: [...p.record.addresses],
-      capabilities: { ...p.record.capabilities },
+      capabilities: { ...linkPolicy(p.record).capabilities(p.record.capabilities) },
       peerCapabilities: p.peerHello ? { ...p.peerHello.capabilities } : null,
       unsupported:
         peerFeatures === null ? [] : LINK_FEATURES.filter((f) => !peerFeatures.includes(f)),
@@ -951,7 +955,10 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
         // A revoked peer only ever learns that it was revoked; no other frame is read or sent.
         const machineId = found.tombstone.machineId;
         void openConnection(sock, {
-          hello: ownHello({ messaging: false, monitor: false, drive: false }),
+          hello: ownHello(
+            { messaging: false, monitor: false, drive: false },
+            found.tombstone.trust === 'guest',
+          ),
           now: deps.now,
           log: deps.log,
         }).then((c) => {

@@ -286,6 +286,25 @@ describe('pairing service over its pairing port', () => {
     expect(opener.audit.some((e) => e.kind === 'pairing.linked')).toBe(false);
   });
 
+  it.each([
+    ['already-linked', 'peer-already-linked'],
+    ['guest-store-unavailable', 'peer-guest-store-unavailable'],
+  ] as const)('reports %s to the rejecting side and %s to the peer', async (reason, peerReason) => {
+    const opener = openerSide(makeIdentity('opener', null), 'alpha', { linkRefusal: () => reason });
+    const joiner = side(makeIdentity('joiner', null), 'beta', noPorts);
+    const invite = await opener.svc.start('guest');
+    const address = invite.addresses[0];
+    if (address === undefined) throw new Error('opener listens nowhere');
+    await joiner.svc.join(invite.code.join(' '), address, undefined, 'guest');
+    await until(
+      'peer receives the refusal',
+      () => stateOf(joiner) !== 'connecting' && stateOf(joiner) !== 'confirm',
+    );
+    expect(stateOf(opener)).toBe(reason);
+    expect(stateOf(joiner)).toBe(peerReason);
+    expect(joiner.svc.view()?.peerName).toBe('alpha');
+  });
+
   it('happy path: both confirm the same fingerprint, then both link with one linkId', async () => {
     const { opener, joiner } = await rig();
     const w = await startWindow(opener);

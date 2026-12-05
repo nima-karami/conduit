@@ -11,6 +11,7 @@ const COMMIT_LABEL = Buffer.from('conduit-pair-commit-v2', 'ascii');
 const FINGERPRINT_LABEL = Buffer.from('conduit-pair-v3', 'ascii');
 const IDENTITY_LABEL = Buffer.from('conduit-pair-id-v1', 'ascii');
 const DIGEST_BYTES = 32;
+const GUEST_LINK_LABEL = Buffer.from('conduit-guest-link-id-v1', 'ascii');
 const LINK_LABEL = Buffer.from('conduit-link-id-v1', 'ascii');
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
@@ -118,4 +119,21 @@ function base32(bytes: Buffer): string {
 export function linkIdFor(a: Buffer, b: Buffer): string {
   const [lo, hi] = Buffer.compare(a, b) <= 0 ? [a, b] : [b, a];
   return `l_${base32(sha256(LINK_LABEL, fixed(lo, PAIRING_KEY_BYTES, 'key'), fixed(hi, PAIRING_KEY_BYTES, 'key'))).slice(0, 16)}`;
+}
+
+// A new consent transcript gets its own namespace even when both servers keep their keys.
+export function guestLinkIdFor(
+  opener: Buffer,
+  joiner: Buffer,
+  nOpener: Buffer,
+  nJoiner: Buffer,
+): string {
+  const digest = sha256(
+    GUEST_LINK_LABEL,
+    fixed(opener, PAIRING_KEY_BYTES, 'key'),
+    fixed(joiner, PAIRING_KEY_BYTES, 'key'),
+    fixed(nOpener, PAIRING_NONCE_BYTES, 'nonce'),
+    fixed(nJoiner, PAIRING_NONCE_BYTES, 'nonce'),
+  );
+  return `l_${base32(digest).slice(0, 26)}`;
 }

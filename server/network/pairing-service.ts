@@ -6,7 +6,7 @@ import type {
   PairingViewState,
 } from '../../src/contracts/network-state';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
-import { printableName } from '../../src/network/addresses';
+import { guestNameError } from '../../src/network/addresses';
 import { isTailnetAddress } from '../../src/network/bind-addresses';
 import { encodeFrame, FrameDecoder } from '../../src/network/frame-codec';
 import { fingerprintWords, newCode, normalizeCode } from '../../src/network/pairing-code';
@@ -14,7 +14,6 @@ import {
   type JoinerState,
   joinerStart,
   joinerStep,
-  MAX_NAME_CHARS,
   type OpenerState,
   type OwnerKeyPair,
   openerStart,
@@ -77,7 +76,7 @@ export interface PairingDeps {
     machineId: string,
     serverKey: string,
     trust: LinkTrust,
-  ): 'already-linked' | 'trust-conflict' | null;
+  ): 'already-linked' | 'trust-conflict' | 'guest-store-unavailable' | null;
   /** Stores the link; false when it can't be stored (another link holds that machine id). */
   onLinked(
     outcome: Extract<PairingOutcome, { kind: 'linked' }>,
@@ -120,6 +119,8 @@ const FAIL_STATE: Record<PairingFailReason | 'declined' | 'cancelled', PairingVi
   'different-owner': 'different-owner',
   'trust-conflict': 'trust-conflict',
   'already-linked': 'already-linked',
+  'guest-store-unavailable': 'guest-store-unavailable',
+  'wrong-trust': 'wrong-trust',
   declined: 'declined',
   expired: 'expired',
   used: 'used',
@@ -216,7 +217,13 @@ export function createPairingService(deps: PairingDeps): PairingService {
     return b;
   }
 
-  function conclude(p: Pairing, b: Bound, outcome: PairingOutcome, out: PairingMsg[]): void {
+  function conclude(
+    p: Pairing,
+    b: Bound,
+    outcome: PairingOutcome,
+    out: PairingMsg[],
+    remote = false,
+  ): void {
     send(b, out);
     stopTimer(p);
     if (outcome.kind === 'linked' && !deps.onLinked(outcome, p.endpoint, p.localPeerName)) {
@@ -240,7 +247,12 @@ export function createPairingService(deps: PairingDeps): PairingService {
         detail: { fingerprint: outcome.fingerprint, trust: outcome.trust },
       });
     } else {
-      publish(p, { state: FAIL_STATE[outcome.reason], code: null });
+      let state = FAIL_STATE[outcome.reason];
+      if (remote && state === 'already-linked') state = 'peer-already-linked';
+      else if (remote && state === 'guest-store-unavailable')
+        state = 'peer-guest-store-unavailable';
+      else if (remote && state === 'wrong-trust') state = 'trust-conflict';
+      publish(p, { state, code: null, peerName: b.proto.s.peerId?.selfName ?? p.view.peerName });
       deps.audit.record({
         kind: 'pairing.failed',
         peer: peerOf(b),
@@ -254,7 +266,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
     const r =
       b.proto.role === 'opener' ? openerStep(b.proto.s, input) : joinerStep(b.proto.s, input);
     if (r.done) {
-      conclude(p, b, r.done, r.out);
+      conclude(p, b, r.done, r.out, input.kind === 'msg' && input.msg.t === 'pair.fail');
       return;
     }
     send(b, r.out);
@@ -352,8 +364,8 @@ export function createPairingService(deps: PairingDeps): PairingService {
     return p !== null && p.view.pairingId === pairingId && isLive(p.view.state) ? p : null;
   }
 
-  const begin = (opensListener: boolean): number => {
-    if (deps.ownerPending()) throw new Error('owner_pending');
+  const begin = (opensListener: boolean, trust: LinkTrust): number => {
+    if (trust === 'own' && deps.ownerPending()) throw new Error('owner_pending');
     opening = opensListener;
     const mine = ++seq;
     cancelCurrent();
@@ -376,7 +388,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
 
   return {
     async start(trust = 'own') {
-      const mine = begin(true);
+      const mine = begin(true, trust);
       const opener = ++openSeq;
       const code = newCode(deps.rand);
       const { addresses, shown, inviteAddresses } = await prepare(mine, async () => {
@@ -436,9 +448,9 @@ export function createPairingService(deps: PairingDeps): PairingService {
     async join(codeInput, address, linkAddress, expectedTrust = 'own') {
       const code = normalizeCode(codeInput);
       if (code === null) throw new Error('bad_code');
-      const mine = begin(false);
+      begin(false, expectedTrust);
       // Joiners learn trust from the inviter. Binding before that would open a guest listener.
-      const addresses = linkAddress === undefined ? deps.joinerAddresses() : [];
+      const addresses = expectedTrust === 'guest' ? [] : deps.joinerAddresses();
       const pairingId = deps.newId();
       const p: Pairing = {
         view: {
@@ -459,8 +471,6 @@ export function createPairingService(deps: PairingDeps): PairingService {
         bound: null,
         stopExpiry: null,
       };
-      // The promise resolution above can itself be overtaken before this continuation runs.
-      if (mine !== seq) throw new Error('superseded');
       current = p;
       opening = false;
       schedule(p);
@@ -494,9 +504,10 @@ export function createPairingService(deps: PairingDeps): PairingService {
       const p = live(pairingId);
       if (p === null || p.bound === null || p.view.state !== 'confirm') return;
       if (p.view.trust === 'guest') {
-        if (peerName === undefined || !printableName(peerName, MAX_NAME_CHARS))
-          throw new Error('Expected a printable guest name');
-        p.localPeerName = peerName.trim();
+        const name = peerName ?? '';
+        const error = guestNameError(name);
+        if (error) throw new Error(error);
+        p.localPeerName = name.trim();
       }
       step(p, p.bound, { kind: 'confirm' });
       if (isLive(p.view.state)) publish(p, { state: 'waiting-peer' });

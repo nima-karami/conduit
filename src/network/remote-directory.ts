@@ -7,6 +7,7 @@ import type { Handle } from '../conduit-mcp/types';
 import {
   BARE_HANDLE,
   type Capabilities,
+  GUEST_LABEL_MAX,
   type LinkState,
   type MonitorOpener,
   type MonitorSession,
@@ -255,7 +256,7 @@ export function createRemoteDirectory(
       if (!links.some((l) => l.machineId === machineId && l.trust === 'guest')) return;
       guests.set(
         machineId,
-        sessions.filter((s) => printableName(s.label, 256)),
+        sessions.filter((s) => printableName(s.label, GUEST_LABEL_MAX)),
       );
     },
 

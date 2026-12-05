@@ -162,21 +162,13 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     !isStr(v.cert)
   )
     return null;
-  const shares: unknown[] = Array.isArray(v.shares) ? v.shares : [];
-  const isShare = (item: unknown): item is GuestShareView =>
-    isObj(item) &&
-    item.linkId === v.linkId &&
-    isNonEmptyStr(item.sessionId) &&
-    isStr(item.label) &&
-    printableName(item.label, GUEST_LABEL_MAX) &&
-    isBool(item.tasks) &&
-    isIsoTime(item.createdAt);
+  const shares = parseGuestShares(v.shares ?? []);
   const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory ?? [] });
   const cutoffs = v.guestUnsharedAt ?? {};
   if (
     trust === 'guest' &&
-    ((v.shares !== undefined && !Array.isArray(v.shares)) ||
-      !shares.every(isShare) ||
+    (shares === null ||
+      shares.some((share) => share.linkId !== v.linkId) ||
       directory?.t !== 'guest.directory' ||
       !isObj(cutoffs) ||
       !Object.values(cutoffs).every(isIsoTime))
@@ -186,13 +178,13 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     linkId: v.linkId,
     machineId: v.machineId,
     serverKey: v.serverKey,
-    ownerKey,
+    ownerKey: trust === 'guest' ? null : ownerKey,
     name: v.name,
     trust,
     ...(trust === 'guest' && guestRole !== null
       ? {
           guestRole,
-          ...(v.shares !== undefined && { shares: shares.filter(isShare) }),
+          ...(v.shares !== undefined && shares !== null && { shares }),
           ...(v.guestDirectory !== undefined &&
             directory?.t === 'guest.directory' && { guestDirectory: directory.sessions }),
           ...(v.guestUnsharedAt !== undefined &&
@@ -216,6 +208,18 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     machine,
   };
 };
+
+export function parseGuestShares(raw: unknown): GuestShareView[] | null {
+  const isShare = (item: unknown): item is GuestShareView =>
+    isObj(item) &&
+    isNonEmptyStr(item.linkId) &&
+    isNonEmptyStr(item.sessionId) &&
+    isStr(item.label) &&
+    printableName(item.label, GUEST_LABEL_MAX) &&
+    isBool(item.tasks) &&
+    isIsoTime(item.createdAt);
+  return Array.isArray(raw) && raw.every(isShare) ? raw : null;
+}
 
 const isTombstone = (v: unknown): v is Tombstone =>
   isObj(v) &&
@@ -256,7 +260,10 @@ export function parseLinksFile(
     if (link === null) return { kind: 'corrupt' };
     links.push(link);
   }
-  return { kind: 'ok', file: { version: trust === 'guest' ? 2 : 3, links, tombstones } };
+  return {
+    kind: 'ok',
+    file: { version: trust === 'guest' ? (raw.version === 1 ? 1 : 2) : 3, links, tombstones },
+  };
 }
 
 export function serializeLinksFile(f: LinksFile): string {

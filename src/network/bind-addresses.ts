@@ -65,6 +65,7 @@ function isPrivateIPv4(addr: string): boolean {
   return false;
 }
 
+// see guest links spec (CON-17), invite address ordering.
 export function isTailnetAddress(addr: string): boolean {
   if (isIPv4(addr)) {
     const [a, b = 0] = ipv4Groups(addr);

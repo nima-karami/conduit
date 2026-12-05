@@ -6,8 +6,7 @@ function guestPayload(type: LinkFrame['t']): boolean {
   return type === 'msg' || type === 'ack' || type === 'receipt' || type === 'guest.directory';
 }
 
-export function linkPolicy(link: { trust: LinkTrust }) {
-  const guest = link.trust === 'guest';
+function policyFor(guest: boolean) {
   return {
     guest,
     monitor: !guest,
@@ -40,4 +39,10 @@ export function linkPolicy(link: { trust: LinkTrust }) {
         hello.ownerKey === record.ownerKey ||
         (record.ownerTransfer === 'send' && hello.ownerKey === null)),
   };
+}
+
+const ownPolicy = policyFor(false);
+const guestPolicy = policyFor(true);
+export function linkPolicy(link: { trust: LinkTrust }) {
+  return link.trust === 'guest' ? guestPolicy : ownPolicy;
 }
