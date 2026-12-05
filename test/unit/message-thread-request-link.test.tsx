@@ -50,7 +50,12 @@ function message(): StoredMessage {
 }
 
 function threadView(): McpThreadView {
-  return { threadId: 't1', paused: false, messages: [{ ...message(), attachmentsExpired: false }] };
+  return {
+    threadId: 't1',
+    guest: false,
+    paused: false,
+    messages: [{ ...message(), attachmentsExpired: false }],
+  };
 }
 
 function request(o: Partial<RequestView> = {}): RequestView {

@@ -170,10 +170,10 @@ async function run() {
     assert(personLocal.attachments[0].sha256 === sha256(note), 'picked binary hash changed');
     const personInbox = await callTool(a, ann, 'read_inbox', { unread_only: false });
     const person = personInbox.messages.find((m) => m.message_id === personLocal.messageId);
-    assert(person?.from === 'Sam' && person.from_address === `you@${bId}`, JSON.stringify(person));
+    assert(person?.from === `you@${bId}` && person.from_label === 'Sam', JSON.stringify(person));
     assert(person.body.includes('from Sam (a guest person)'), person.body);
     const personReply = await callTool(a, ann, 'send_message', {
-      to: [person.from_address],
+      to: [person.from],
       body: 'Reply to Sam.',
       thread_id: person.thread_id,
       attachments: [{ path: join(a.work, 'reply.png') }],

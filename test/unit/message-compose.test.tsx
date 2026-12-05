@@ -320,6 +320,7 @@ describe('AttachmentViewModal', () => {
     sha256: 'x',
   });
   const payload = (mime: string, text: string): McpAttachmentPayload => ({
+    guest: false,
     name: 'f',
     mime,
     bytes: text.length,
