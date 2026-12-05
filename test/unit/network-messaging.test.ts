@@ -44,6 +44,9 @@ function setup(seed: OutboxEntry[] = []) {
   const caps = { messaging: true, monitor: true, drive: false, orchestrate: false };
   const link: MessagingLink = {
     machineId: machine,
+    trust: 'own',
+    linkId: 'own-1',
+    name: 'Peer',
     state: 'down',
     capabilities: caps,
     peerCapabilities: caps,
@@ -56,6 +59,7 @@ function setup(seed: OutboxEntry[] = []) {
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
+    storedRecipients: vi.fn(() => undefined),
     readBlob: vi.fn(async () => undefined),
     threadExportedTo: vi.fn(() => false),
     wireThreadFor: vi.fn((threadId: string) => threadId),
@@ -92,6 +96,9 @@ function setup(seed: OutboxEntry[] = []) {
   };
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
+    guestShare: () => undefined,
+    guestCutoff: () => undefined,
+    attachmentFreeBytes: () => Infinity,
     machineId: () => 'm-87654321',
     links: () => [link],
     send: (_id, frame) => {

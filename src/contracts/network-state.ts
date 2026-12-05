@@ -16,6 +16,10 @@ export type PairingViewState =
   | 'unreachable'
   | 'different-owner'
   | 'already-linked'
+  | 'peer-already-linked'
+  | 'guest-store-unavailable'
+  | 'peer-guest-store-unavailable'
+  | 'wrong-trust'
   | 'trust-conflict'
   | 'incompatible'
   | 'failed'
@@ -69,7 +73,6 @@ export interface GuestMessageOrigin {
   trust: 'guest';
   peerName: string;
   sender: 'agent' | 'person';
-  tasks: boolean;
 }
 
 /** One linked machine as C2 reports it (link.list, network.changed). */
@@ -79,7 +82,7 @@ export interface NetworkLinkView {
   name: string;
   trust: LinkTrust;
   /** The stable identifier used by guest share and removal requests. */
-  linkId?: string;
+  linkId: string;
   /** Local sessions shared with this guest. */
   shares?: GuestShareView[];
   guestDirectory?: GuestDirectoryRow[];

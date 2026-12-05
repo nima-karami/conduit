@@ -780,11 +780,7 @@ it('refuses inbound and outbound guest calls even if the record claims drive', a
     capabilities: { messaging: true, monitor: true, drive: true },
   });
   const { calls, sent, callAsRemote } = setup({ link });
-  expect(calls.inboundPrincipal(machine, 'claude-3')).toMatchObject({
-    trust: 'guest',
-    controller: false,
-    capabilities: { messaging: true, monitor: false, drive: false },
-  });
+  expect(calls.inboundPrincipal(machine, 'claude-3')).toBeNull();
   await calls.serveCall(machine, call());
   expect(sent).toMatchObject([
     { frame: { t: 'call.result', ok: false, error: { code: 'refused' } } },

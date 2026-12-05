@@ -234,6 +234,61 @@ describe('link manager', { timeout: 60_000 }, () => {
     expect(view?.unsupported).toEqual([]);
   });
 
+  it('restricts both directions on authenticated guest connections', async () => {
+    const owner = identity();
+    const ownerKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
+    const a = await node(identity(ownerKey), 'Ann');
+    const b = await node(identity(), 'Sam');
+    a.link(
+      record(b, 'Sam', { trust: 'guest', guestRole: 'opener', ownerKey: null, addresses: [] }),
+    );
+    a.manager.start();
+    const { sock } = await dial({
+      address: a.address,
+      cert: b.cert,
+      key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      peerCert: a.cert,
+      peerMachineId: a.id.machineId,
+      expectKeyRaw: a.id.serverKeyRaw,
+      timeoutMs: 5000,
+    });
+    cleanup.push(() => {
+      sock.destroy();
+    });
+    const conn = await openConnection(sock, {
+      hello: { ...helloOf(b), ownerKey: ownerPub(a.id) },
+      now: Date.now,
+      log: quiet,
+    });
+    if ('error' in conn) throw new Error(conn.error);
+    expect(conn.peerHello.ownerKey).toBeNull();
+    expect(conn.peerHello.capabilities).toEqual({ messaging: true, monitor: false, drive: false });
+    const sent: LinkFrame[] = [];
+    conn.start({ onFrame: (frame) => sent.push(frame), onClose: () => {} });
+    const inbound: LinkFrame[] = [];
+    a.setFrameSink((_machine, frame) => inbound.push(frame));
+    const snapshot: LinkFrame = {
+      t: 'snapshot',
+      snapshot: {
+        seq: 1,
+        sessions: [],
+        requests: [],
+        youUnread: 0,
+        ownerPresence: 'here',
+        agents: [],
+      },
+    };
+    const directory: LinkFrame = { t: 'guest.directory', sessions: [] };
+    conn.send(snapshot);
+    conn.send(directory);
+    await until(() => inbound.some((frame) => frame.t === 'guest.directory'));
+    expect(inbound).toEqual([directory]);
+    expect(a.manager.send(b.id.machineId, snapshot)).toBeNull();
+    expect(a.manager.send(b.id.machineId, directory)).toBe(true);
+    await until(() => sent.some((frame) => frame.t === 'guest.directory'));
+    expect(sent).toEqual([directory]);
+  });
+
   it('a capability change reaches the peer', async () => {
     const { a, b } = await linkedPair();
     expect(
@@ -721,6 +776,7 @@ function fakeMcp(inbox: string[]): McpNetworkPort {
     localDirectory: () => [],
     // The receiver drops a message it already holds, so a redelivery after a lost ack is harmless.
     hasMessage: (messageId: string) => inbox.includes(messageId),
+    storedRecipients: vi.fn(() => undefined),
     readBlob: async () => undefined,
     threadExportedTo: () => false,
     wireThreadFor: (threadId: string) => threadId,
@@ -760,10 +816,16 @@ function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
   const dir = testTempDir('ssh-messaging-');
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
+    guestShare: () => undefined,
+    guestCutoff: () => undefined,
+    attachmentFreeBytes: () => Infinity,
     machineId: () => n.id.machineId,
     links: () =>
       n.manager.views().map((v) => ({
         machineId: v.machineId,
+        linkId: v.linkId,
+        name: v.name,
+        trust: v.trust,
         state: v.state,
         capabilities: v.capabilities,
         peerCapabilities: v.peerCapabilities,
@@ -854,6 +916,8 @@ describe('ssh links', { timeout: 60_000 }, () => {
       a.manager.views().map((v) => ({
         machineId: v.machineId,
         name: v.name,
+        linkId: v.linkId,
+        trust: v.trust,
         state: v.state,
         peerCapabilities: v.peerCapabilities,
       }));

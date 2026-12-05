@@ -1,4 +1,4 @@
-import type { MonitorOpener } from '../contracts/link-protocol';
+import { MAX_RECIPIENTS, type MonitorOpener } from '../contracts/link-protocol';
 import type { GuestMessageOrigin } from '../contracts/network-state';
 import type { RemoteCaller } from '../contracts/remote-principal';
 import { formatAddress, parseAddress, stripUnprintable } from '../network/addresses';
@@ -126,7 +126,7 @@ export interface ToolHandlers {
 
 export const RATE_LIMIT_PER_MIN = 60;
 export const MAX_BODY_BYTES = 32 * 1024;
-export const MAX_RECIPIENTS = 10;
+
 const MAX_SUBJECT_CHARS = 200;
 export const RATE_WINDOW_MS = 60_000;
 const INBOX_DEFAULT_LIMIT = 20;
@@ -155,7 +155,7 @@ type PeerRelation = 'human' | 'lead' | 'helper' | 'peer';
 /** A record that arrived over a link: framed by its origin, not the local directory (decision 12). */
 interface OriginFraming {
   originHuman: boolean;
-  guest?: GuestMessageOrigin;
+  guest?: GuestMessageOrigin & { tasks: boolean };
 }
 
 /**
@@ -339,8 +339,8 @@ function inboxOut(m: StoredMessage, caller: Caller, directory: DirectoryEntry[])
   return {
     message_id: m.messageId,
     thread_id: m.threadId,
-    from: m.guestOrigin?.sender === 'person' ? m.guestOrigin.peerName : m.from,
-    ...(m.guestOrigin?.sender === 'person' && { from_address: m.from }),
+    from: m.from,
+    ...(m.guestOrigin?.sender === 'person' && { from_label: m.guestOrigin.peerName }),
     to: [...m.to],
     subject: m.subject,
     kind: m.kind,
@@ -358,7 +358,7 @@ function inboxOut(m: StoredMessage, caller: Caller, directory: DirectoryEntry[])
             originHuman: m.originHuman === true,
             guest: m.guestOrigin && {
               ...m.guestOrigin,
-              tasks: m.guestTasksByRecipient?.[caller.handle] ?? m.guestOrigin.tasks,
+              tasks: m.guestTasksByRecipient?.[caller.handle] ?? false,
             },
           },
     ),
@@ -467,7 +467,7 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         }
         if (resolution.kind === 'remote') {
           const peer = resolution.entry;
-          if (peer.messaging === 'unavailable' && !peer.connectable)
+          if (peer.trust === 'own' && peer.messaging === 'unavailable' && !peer.connectable)
             recipients.push({ handle: peer.address, status: 'refused', reason: 'not_messageable' });
           else {
             remote.push(peer);
@@ -563,10 +563,23 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
       attachments,
     };
     const guestLinks = remote.flatMap((entry) =>
-      entry.guestLinkId ? [[entry.machineId, entry.guestLinkId]] : [],
+      entry.trust === 'guest' ? [[entry.machineId, entry.guestLinkId]] : [],
     );
     if (guestLinks.length > 0) msg.guestLinks = Object.fromEntries(guestLinks);
-    const stored = await deps.store.append(msg, blobs);
+    const stored = await deps.store.inThread(msg.threadId, () => {
+      if (
+        a.threadId !== undefined &&
+        !human &&
+        !guestPersonOnly &&
+        deps.store.agentCountSinceHuman(a.threadId) >= THREAD_AGENT_LIMIT
+      ) {
+        deps.onThreadLimit(a.threadId, caller.handle);
+        return Promise.resolve(
+          fail('thread_limit', `thread paused after ${THREAD_AGENT_LIMIT} agent messages`),
+        );
+      }
+      return deps.store.append(msg, blobs);
+    });
     if (!stored.ok) return stored;
     for (const o of remote.length > 0 ? deps.enqueueRemote(msg, remote) : []) {
       const row = recipients.find((r) => r.handle === o.address);

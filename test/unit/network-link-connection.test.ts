@@ -109,6 +109,33 @@ async function until(check: () => boolean, ms = 3000): Promise<void> {
 }
 
 describe('link connection', () => {
+  it('hands an ackable malformed message envelope to the authenticated link handler', async () => {
+    const { a, b } = await socketPair();
+    const [ca, cb] = await Promise.all([
+      openConnection(a, base(hello('m-aaaaaaaa'), [], [])),
+      openStarted(b, base(hello('m-bbbbbbbb'), [], [])),
+    ]);
+    if ('error' in ca || 'error' in cb) throw new Error('connection failed');
+    conns.push(ca, cb);
+    const refused: unknown[] = [];
+    ca.start({
+      onFrame: () => undefined,
+      onClose: () => undefined,
+      onMalformedMessage: (envelope) => refused.push(envelope),
+    });
+    const json = Buffer.from(
+      JSON.stringify({
+        t: 'msg',
+        message: { messageId: 'm_abcdefghijklmnop', to: ['agent-2'], attachments: false },
+      }),
+    );
+    const prefix = Buffer.alloc(4);
+    prefix.writeUInt32BE(json.length);
+    b.write(Buffer.concat([prefix, json]));
+    await until(() => refused.length > 0, 500);
+    expect(refused).toEqual([{ messageId: 'm_abcdefghijklmnop', to: ['agent-2'] }]);
+  });
+
   it('exchanges hellos, then delivers frames both ways', async () => {
     const { a, b } = await socketPair();
     const fa: LinkFrame[] = [];

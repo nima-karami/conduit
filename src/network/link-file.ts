@@ -1,8 +1,16 @@
-import { GUEST_CAPABILITIES, TOMBSTONE_TTL_MS } from '../contracts/link-protocol';
+import {
+  GUEST_CAPABILITIES,
+  GUEST_LABEL_MAX,
+  parseLinkFrame,
+  TOMBSTONE_TTL_MS,
+} from '../contracts/link-protocol';
 import type { MachineMeta } from '../contracts/machines';
+import type { GuestSessionDirectoryRow, GuestShareView } from '../contracts/network-state';
 import type { Capabilities, LinkTrust } from '../contracts/remote-principal';
 import { judgePersistedVersion } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
+
+import { printableName } from './addresses';
 
 export interface LinkRecord {
   linkId: string;
@@ -14,6 +22,9 @@ export interface LinkRecord {
   trust: LinkTrust;
   /** The inviter listens, while the joiner dials. Persisted for guest links only. */
   guestRole?: 'opener' | 'joiner';
+  shares?: GuestShareView[];
+  guestDirectory?: GuestSessionDirectoryRow[];
+  guestUnsharedAt?: Record<string, string>;
   addresses: string[];
   capabilities: Capabilities;
   fingerprint: string;
@@ -41,7 +52,7 @@ export interface Tombstone {
 }
 
 export interface LinksFile {
-  version: 1 | 3;
+  version: 2 | 3;
   links: LinkRecord[];
   tombstones: Tombstone[];
 }
@@ -151,14 +162,41 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     !isStr(v.cert)
   )
     return null;
+  const shares = parseGuestShares(v.shares ?? []);
+  const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory ?? [] });
+  const cutoffs = v.guestUnsharedAt ?? {};
+  if (
+    trust === 'guest' &&
+    (shares === null ||
+      shares.some((share) => share.linkId !== v.linkId) ||
+      directory?.t !== 'guest.directory' ||
+      !isObj(cutoffs) ||
+      !Object.values(cutoffs).every(isIsoTime))
+  )
+    return null;
   return {
     linkId: v.linkId,
     machineId: v.machineId,
     serverKey: v.serverKey,
-    ownerKey,
+    ownerKey: trust === 'guest' ? null : ownerKey,
     name: v.name,
     trust,
-    ...(trust === 'guest' && guestRole !== null ? { guestRole } : {}),
+    ...(trust === 'guest' && guestRole !== null
+      ? {
+          guestRole,
+          ...(v.shares !== undefined && shares !== null && { shares }),
+          ...(v.guestDirectory !== undefined &&
+            directory?.t === 'guest.directory' && { guestDirectory: directory.sessions }),
+          ...(v.guestUnsharedAt !== undefined &&
+            isObj(cutoffs) && {
+              guestUnsharedAt: Object.fromEntries(
+                Object.entries(cutoffs).flatMap(([key, value]) =>
+                  isIsoTime(value) ? [[key, value]] : [],
+                ),
+              ),
+            }),
+        }
+      : {}),
     addresses,
     capabilities: trust === 'guest' ? { ...GUEST_CAPABILITIES } : v.capabilities,
     fingerprint: v.fingerprint,
@@ -170,6 +208,18 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
     machine,
   };
 };
+
+function parseGuestShares(raw: unknown): GuestShareView[] | null {
+  const isShare = (item: unknown): item is GuestShareView =>
+    isObj(item) &&
+    isNonEmptyStr(item.linkId) &&
+    isNonEmptyStr(item.sessionId) &&
+    isStr(item.label) &&
+    printableName(item.label, GUEST_LABEL_MAX) &&
+    isBool(item.tasks) &&
+    isIsoTime(item.createdAt);
+  return Array.isArray(raw) && raw.every(isShare) ? raw : null;
+}
 
 const isTombstone = (v: unknown): v is Tombstone =>
   isObj(v) &&
@@ -195,7 +245,7 @@ export function parseLinksFile(
   const filename = trust === 'guest' ? 'network/guest-links.json' : 'network/links.json';
   const verdict = judgePersistedVersion(filename, raw.version);
   if (verdict === 'newer') return { kind: 'newer' };
-  if (verdict === 'invalid') return { kind: 'corrupt' };
+  if (verdict === 'invalid' || (trust === 'guest' && raw.version !== 2)) return { kind: 'corrupt' };
   if (!Array.isArray(raw.links)) return { kind: 'corrupt' };
   if (!Array.isArray(raw.tombstones) || !raw.tombstones.every(isTombstone)) {
     return { kind: 'corrupt' };
@@ -210,7 +260,10 @@ export function parseLinksFile(
     if (link === null) return { kind: 'corrupt' };
     links.push(link);
   }
-  return { kind: 'ok', file: { version: trust === 'guest' ? 1 : 3, links, tombstones } };
+  return {
+    kind: 'ok',
+    file: { version: trust === 'guest' ? 2 : 3, links, tombstones },
+  };
 }
 
 export function serializeLinksFile(f: LinksFile): string {

@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { guestQuota } from '../../server/network/guest-quota';
-import { openGuestShares } from '../../server/network/guest-shares';
+import { openLinkStore } from '../../server/network/link-store';
+import { GUEST_CAPABILITIES } from '../../src/contracts/link-protocol';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 
 let dir: string;
@@ -22,18 +23,69 @@ const share = {
 
 describe('guest sharing', () => {
   it('persists each link’s shares and removes them by session without affecting another session', () => {
-    const file = join(dir, 'guest-shares.json');
-    const store = openGuestShares(file);
-    store.add(share);
-    store.add({ ...share, linkId: 'guest-b' });
-    store.add({ ...share, sessionId: 'session-b' });
-    const edited = store.add({ ...share, tasks: false, createdAt: '2026-12-06T00:00:00.000Z' });
+    const file = join(dir, 'links.json');
+    const opts = { now: Date.now, log: { error: () => {} } };
+    const store = openLinkStore(file, opts);
+    const machineId = 'm-12345678';
+    store.put({
+      machineId,
+      linkId: share.linkId,
+      serverKey: 'guest-key',
+      ownerKey: null,
+      name: 'Sam',
+      trust: 'guest',
+      guestRole: 'opener',
+      addresses: [],
+      capabilities: { ...GUEST_CAPABILITIES },
+      fingerprint: '0000-0000',
+      createdAt: share.createdAt,
+      cert: 'guest-cert',
+      ownerTransfer: null,
+      transport: 'tls',
+      ssh: null,
+      machine: null,
+    });
+    store.addShare(share);
+    store.addShare({ ...share, sessionId: 'session-b' });
+    const edited = store.addShare({
+      ...share,
+      tasks: false,
+      createdAt: '2026-12-06T00:00:00.000Z',
+    });
     expect(edited).toEqual({ ...share, tasks: false });
-    const reopened = openGuestShares(file);
-    expect(reopened.list('guest-a')).toEqual([{ ...share, sessionId: 'session-b' }, edited]);
-    expect(reopened.prune((s) => s.sessionId !== 'session-a')).toHaveLength(2);
-    expect(openGuestShares(file).list('guest-a')).toEqual([{ ...share, sessionId: 'session-b' }]);
-    expect(openGuestShares(file).list('guest-b')).toEqual([]);
+    const reopened = openLinkStore(file, opts);
+    expect(reopened.get(machineId)?.shares).toEqual([{ ...share, sessionId: 'session-b' }, edited]);
+    expect(reopened.pruneShares(machineId, (s) => s.sessionId !== 'session-a')).toEqual([edited]);
+    expect(openLinkStore(file, opts).get(machineId)?.shares).toEqual([
+      { ...share, sessionId: 'session-b' },
+    ]);
+  });
+
+  it('keeps a known guest addressable without a fresh hello and deduplicates projected handles', () => {
+    const directory = createRemoteDirectory();
+    const machineId = 'm-12345678';
+    directory.setLinks(
+      [
+        {
+          machineId,
+          name: 'Sam',
+          linkId: share.linkId,
+          trust: 'guest',
+          state: 'down',
+          peerCapabilities: null,
+        },
+      ],
+      'Ann',
+    );
+    directory.applyGuest(machineId, [
+      { handle: 'agent-1', label: 'Primary', tasks: true },
+      { handle: 'agent-1', label: 'Duplicate', tasks: false },
+    ]);
+    expect(directory.resolve(`you@${machineId}`)).toMatchObject({
+      kind: 'remote',
+      entry: { link: 'down' },
+    });
+    expect(directory.entries().map((entry) => entry.label)).toEqual(['Sam', 'Primary']);
   });
 
   it('exposes only projected rows and the locally named person, and suspends both on identity change', () => {
@@ -72,7 +124,7 @@ describe('guest sharing', () => {
 });
 
 function charge(result: ReturnType<ReturnType<typeof guestQuota>>) {
-  if (typeof result === 'string') return result;
+  if (!result.ok) return result.reason;
   result.commit();
   return null;
 }
@@ -89,10 +141,10 @@ it('persists daily usage, isolates guests and checks free space for attachments'
       () => now,
     );
   expect(charge(reopen()('guest-a', gb, true))).toBeNull();
-  expect(reopen()('guest-a', 1, false)).toBe('daily_bytes');
+  expect(reopen()('guest-a', 1, false)).toMatchObject({ ok: false, reason: 'daily_bytes' });
   expect(charge(reopen()('guest-b', 1, true))).toBeNull();
   free -= 1;
-  expect(reopen()('guest-b', 1, true)).toBe('disk_floor');
+  expect(reopen()('guest-b', 1, true)).toMatchObject({ ok: false, reason: 'disk_floor' });
   expect(charge(reopen()('guest-b', 1, false))).toBeNull();
   now += 24 * 60 * 60 * 1000;
   expect(charge(reopen()('guest-a', 1, false))).toBeNull();
@@ -121,9 +173,9 @@ it('reserves space against overlapping inbound writes and releases it when stora
   );
   const held = admit('guest-a', gb - 1, false);
   expect(typeof held).toBe('object');
-  if (typeof held === 'string') throw new Error(held);
-  expect(admit('guest-a', 2, false)).toBe('daily_bytes');
+  if (!held.ok) throw new Error(held.reason);
+  expect(admit('guest-a', 2, false)).toMatchObject({ ok: false, reason: 'daily_bytes' });
   held.release();
   expect(charge(admit('guest-a', gb, false))).toBeNull();
-  expect(admit('guest-a', 1, false)).toBe('daily_bytes');
+  expect(admit('guest-a', 1, false)).toMatchObject({ ok: false, reason: 'daily_bytes' });
 });

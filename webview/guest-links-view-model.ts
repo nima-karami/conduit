@@ -58,6 +58,10 @@ export const PAIRING_STATUS: Record<
   unreachable: 'Could not reach that address. Check the address and your connection.',
   'already-linked':
     'This machine is already linked. Remove the existing link before inviting it again.',
+  'peer-already-linked': 'The other Conduit still has a link to you. Ask them to remove it.',
+  'guest-store-unavailable': 'Guest links are unavailable on this Conduit.',
+  'peer-guest-store-unavailable': 'Guest links are unavailable on the other Conduit.',
+  'wrong-trust': "This isn't a guest invite.",
   'trust-conflict':
     'This machine is linked with a different trust level. Remove the existing link before pairing it as a guest.',
   'different-owner': 'This invite belongs to a different owner.',

@@ -136,6 +136,7 @@ export interface McpThreadMessage extends StoredMessage {
 
 export interface McpThreadView {
   threadId: string;
+  guest: boolean;
   paused: boolean;
   messages: McpThreadMessage[];
 }
@@ -232,6 +233,7 @@ export type McpSendResult = Result<SendMessageOutput>;
 
 export interface McpAttachmentPayload {
   name: string;
+  guest: boolean;
   mime: string;
   bytes: number;
   base64: string;

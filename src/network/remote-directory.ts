@@ -1,7 +1,8 @@
+import { GUEST_DIRECTORY_MAX, GUEST_LABEL_MAX } from '../contracts/link-protocol';
 // Pure: the link manager feeds it snapshots and link states; nothing here does IO or timers.
 // Plan: 2026-11-14-conduit-network-machinery.plan.md, Slice 5 (T5.1).
 
-import type { RemoteEntry, RemoteResolution } from '../conduit-mcp/remote-routing';
+import type { OwnRemoteEntry, RemoteEntry, RemoteResolution } from '../conduit-mcp/remote-routing';
 import type { WaitReading } from '../conduit-mcp/session-waits';
 import type { Handle } from '../conduit-mcp/types';
 import {
@@ -15,14 +16,15 @@ import {
 import type { GuestDirectoryRow, GuestSessionDirectoryRow } from '../contracts/network-state';
 import type { LinkTrust } from '../contracts/remote-principal';
 import { displayNames, formatAddress, parseAddress, printableName } from './addresses';
+import { linkPolicy } from './link-policy';
 
 export interface RemoteLinkInfo {
   machineId: string;
   name: string;
   state: LinkState;
   peerCapabilities: Capabilities | null;
-  trust?: LinkTrust;
-  linkId?: string;
+  trust: LinkTrust;
+  linkId: string;
 }
 
 export interface RemoteDirectory {
@@ -44,10 +46,9 @@ export interface RemoteDirectory {
 /** A link that has ended for good; its peer's sessions must not be routed to. */
 const TERMINAL: ReadonlySet<LinkState> = new Set(['revoked', 'incompatible', 'identity-changed']);
 
-interface Row {
-  entry: RemoteEntry;
-  session: MonitorSession | null;
-}
+type Row =
+  | { entry: OwnRemoteEntry; session: MonitorSession }
+  | { entry: Extract<RemoteEntry, { trust: 'guest' }> };
 
 type LinkLookup = { link: RemoteLinkInfo } | { hint: string };
 
@@ -92,6 +93,26 @@ function linkOf(state: LinkState): RemoteEntry['link'] {
   return 'down';
 }
 
+export function normalizeGuestDirectory(
+  rows: readonly GuestSessionDirectoryRow[],
+): GuestSessionDirectoryRow[] {
+  const handles = new Set<string>();
+  const normalized: GuestSessionDirectoryRow[] = [];
+  for (const { handle, label, tasks } of rows) {
+    if (normalized.length === GUEST_DIRECTORY_MAX) break;
+    if (
+      handle === 'you' ||
+      !BARE_HANDLE.test(handle) ||
+      handles.has(handle) ||
+      !printableName(label, GUEST_LABEL_MAX)
+    )
+      continue;
+    handles.add(handle);
+    normalized.push({ handle, label, tasks });
+  }
+  return normalized;
+}
+
 export function createRemoteDirectory(
   selfMachineId: () => string | null = () => null,
 ): RemoteDirectory {
@@ -113,7 +134,11 @@ export function createRemoteDirectory(
     ];
   }
 
-  function guestEntry(link: RemoteLinkInfo, handle: string, label: string): RemoteEntry {
+  function guestEntry(
+    link: RemoteLinkInfo,
+    row: GuestDirectoryRow,
+  ): Extract<RemoteEntry, { trust: 'guest' }> {
+    const { handle, label } = row;
     return {
       handle,
       label,
@@ -124,17 +149,8 @@ export function createRemoteDirectory(
       link: linkOf(link.state),
       trust: 'guest',
       guestLinkId: link.linkId,
-      sessionId: handle,
-      openedBy: null,
-      opener: null,
-      agent: '',
-      project: null,
-      home: '',
-      roots: [],
-      presence: 'idle',
-      messaging: 'connected',
-      connectable: true,
-      notices: 'pull',
+      tasks: 'tasks' in row && row.tasks,
+      ...('kind' in row && { kind: row.kind }),
     };
   }
 
@@ -146,12 +162,10 @@ export function createRemoteDirectory(
       selfName,
     );
     return links.flatMap((link) => {
-      if (TERMINAL.has(link.state) || link.peerCapabilities?.messaging !== true) return [];
-      if (link.trust === 'guest')
-        return guestRows(link.machineId).map(({ handle, label }) => ({
-          entry: guestEntry(link, handle, label),
-          session: null,
-        }));
+      if (TERMINAL.has(link.state)) return [];
+      if (linkPolicy(link).guest)
+        return guestRows(link.machineId).map((row) => ({ entry: guestEntry(link, row) }));
+      if (link.peerCapabilities?.messaging !== true) return [];
       const snapshot = snapshots.get(link.machineId);
       if (snapshot === undefined) return [];
       const machine = names.get(link.machineId) ?? shownName(link);
@@ -219,7 +233,7 @@ export function createRemoteDirectory(
     const found = findLink(parsed.machine);
     if (!('link' in found))
       return { kind: 'resolution', res: { kind: 'unknown', hint: found.hint } };
-    const guest = found.link.trust === 'guest';
+    const guest = linkPolicy(found.link).guest;
     const refused = { kind: 'resolution', res: { kind: 'guest_refused' } } as const;
     if (guest && TERMINAL.has(found.link.state)) return refused;
     const hint = terminalHint(found.link);
@@ -230,10 +244,16 @@ export function createRemoteDirectory(
     if (row === undefined) {
       if (guest) {
         const address = formatAddress(parsed.handle, found.link.machineId);
-        if (found.link.linkId && canReply?.(address, found.link.linkId))
+        if (canReply?.(address, found.link.linkId))
           return {
             kind: 'row',
-            row: { entry: guestEntry(found.link, parsed.handle, parsed.handle), session: null },
+            row: {
+              entry: guestEntry(found.link, {
+                handle: parsed.handle,
+                label: parsed.handle,
+                tasks: false,
+              }),
+            },
           };
         return refused;
       }
@@ -255,10 +275,9 @@ export function createRemoteDirectory(
 
     applyGuest(machineId, sessions) {
       if (!links.some((l) => l.machineId === machineId && l.trust === 'guest')) return;
-      guests.set(
-        machineId,
-        sessions.filter((s) => printableName(s.label, 256)),
-      );
+      const next = normalizeGuestDirectory(sessions);
+      if (JSON.stringify(guests.get(machineId)) !== JSON.stringify(next))
+        guests.set(machineId, next);
     },
 
     guestRows,
@@ -294,8 +313,8 @@ export function createRemoteDirectory(
       const found = lookup(address);
       if (found.kind === 'resolution') return null;
       if (found.row.entry.link === 'down') return 'unreachable';
+      if (!('session' in found.row)) return null;
       const { entry, session } = found.row;
-      if (session === null) return null;
       return {
         sessionId: entry.sessionId,
         handle: entry.address,

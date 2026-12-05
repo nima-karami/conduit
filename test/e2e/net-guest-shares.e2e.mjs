@@ -170,10 +170,10 @@ async function run() {
     assert(personLocal.attachments[0].sha256 === sha256(note), 'picked binary hash changed');
     const personInbox = await callTool(a, ann, 'read_inbox', { unread_only: false });
     const person = personInbox.messages.find((m) => m.message_id === personLocal.messageId);
-    assert(person?.from === 'Sam' && person.from_address === `you@${bId}`, JSON.stringify(person));
+    assert(person?.from === `you@${bId}` && person.from_label === 'Sam', JSON.stringify(person));
     assert(person.body.includes('from Sam (a guest person)'), person.body);
     const personReply = await callTool(a, ann, 'send_message', {
-      to: [person.from_address],
+      to: [person.from],
       body: 'Reply to Sam.',
       thread_id: person.thread_id,
       attachments: [{ path: join(a.work, 'reply.png') }],
@@ -218,6 +218,29 @@ async function run() {
       body: 'after removal',
     });
     assert(removed.error?.code === 'refused', JSON.stringify(removed));
+    const oldReply = await callTool(b, sam, 'send_message', {
+      to: [annAddress],
+      thread_id: request.thread_id,
+      body: 'old reply after removal',
+    });
+    assert(oldReply.message_id, JSON.stringify(oldReply));
+    await eventually('old return path refused', () =>
+      jsonLines(join(b.userData, 'conduit-mcp', 'messages.log')).some(
+        (r) => r.t === 'rcpt' && r.messageId === oldReply.message_id && r.status === 'undelivered',
+      ),
+    );
+    const reopened = await callTool(a, ann, 'send_message', {
+      to: [samAddress],
+      thread_id: requestLocal.threadId,
+      body: 'reopen this thread',
+    });
+    await received(b, reopened);
+    const newReply = await callTool(b, sam, 'send_message', {
+      to: [annAddress],
+      thread_id: request.thread_id,
+      body: 'reply after reopening',
+    });
+    await received(a, newReply);
     await a.c2.call('link.remove', { linkId: annLink.linkId });
     assert((await linkView(a.c2, bId)) === null, 'the removed link stayed in the owner’s list');
     await eventually(

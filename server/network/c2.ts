@@ -6,6 +6,7 @@ import {
   GIT_OPS,
   type GitOp,
   type GitReqArgs,
+  GUEST_LABEL_MAX,
   SHA256_HEX,
 } from '../../src/contracts/link-protocol';
 import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
@@ -59,7 +60,7 @@ export interface NetworkCallDeps {
   git: GitClient;
   /** The Host aliases in the user's ssh config, for the Add dialog's list. */
   sshHosts(): string[];
-  shares?: {
+  shares: {
     list(linkId: string): GuestShareView[];
     add(input: Omit<GuestShareView, 'createdAt'>): GuestShareView;
     remove(linkId: string, sessionId: string): void;
@@ -118,7 +119,9 @@ export function handleNetworkCall(
     }
     case 'pairing.confirm': {
       const pairingId = str(p, 'pairingId');
-      const peerName = p.peerName === undefined ? undefined : str(p, 'peerName', 64);
+      const peerName = p.peerName;
+      if (peerName !== undefined && typeof peerName !== 'string')
+        throw new RpcFault('invalid', 'Expected a guest name');
       try {
         d.pairing.confirm(pairingId, peerName);
       } catch (err) {
@@ -181,13 +184,12 @@ export function handleNetworkCall(
       return d.openNeedsPerson(target).then((sessionId) => ({ sessionId }));
     }
     case 'shares.list': {
-      if (!d.shares) throw new RpcFault('unavailable', 'Guest shares are unavailable');
       return Promise.resolve({ shares: d.shares.list(str(p, 'linkId')) });
     }
     case 'shares.add': {
-      if (!d.shares) throw new RpcFault('unavailable', 'Guest shares are unavailable');
       const label = str(p, 'label');
-      if (!printableName(label, 256)) throw new RpcFault('invalid', 'Expected a printable label');
+      if (!printableName(label, GUEST_LABEL_MAX))
+        throw new RpcFault('invalid', 'Expected a printable label');
       if (p.tasks !== undefined && typeof p.tasks !== 'boolean')
         throw new RpcFault('invalid', 'Expected tasks');
       const share = d.shares.add({
@@ -199,7 +201,6 @@ export function handleNetworkCall(
       return Promise.resolve({ share });
     }
     case 'shares.remove': {
-      if (!d.shares) throw new RpcFault('unavailable', 'Guest shares are unavailable');
       d.shares.remove(str(p, 'linkId'), str(p, 'sessionId'));
       return Promise.resolve({});
     }

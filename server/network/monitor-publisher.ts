@@ -9,6 +9,7 @@ import type {
 import type { GuestSessionDirectoryRow } from '../../src/contracts/network-state';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { SessionView } from '../../src/contracts/server-protocol';
+import { linkPolicy } from '../../src/network/link-policy';
 
 // Pushes this server's sessions, attention and asks to each linked peer (plan T5.3). What a peer
 // gets follows what *I* enable on its link (NET §4.1): session rows for messaging or monitor,
@@ -70,7 +71,7 @@ export interface PublisherLink {
   machineId: string;
   state: LinkState;
   capabilities: Capabilities;
-  trust?: LinkTrust;
+  trust: LinkTrust;
   /** The peer's protocol minor from its hello; absent until the hello lands. */
   peerMinor?: number;
 }
@@ -86,7 +87,7 @@ const withoutOpeners = (s: MonitorSession): MonitorSession => {
 
 export interface MonitorPublisherDeps {
   source: MonitorSource;
-  guestSessions?(machineId: string): GuestSessionDirectoryRow[];
+  guestSessions(machineId: string): GuestSessionDirectoryRow[];
   links(): PublisherLink[];
   send(machineId: string, frame: LinkFrame): boolean | null;
   /** Runs fn after ms; returns its cancel. */
@@ -150,11 +151,11 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
 
   const push = (link: PublisherLink): void => {
     if (!live(link.state)) return;
-    if (link.trust === 'guest') {
+    if (!linkPolicy(link).monitor) {
       if (link.capabilities.messaging)
         deps.send(link.machineId, {
           t: 'guest.directory',
-          sessions: deps.guestSessions?.(link.machineId) ?? [],
+          sessions: deps.guestSessions(link.machineId),
         });
       return;
     }

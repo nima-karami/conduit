@@ -116,6 +116,17 @@ const isFacts = (f: unknown): f is DisplayFacts =>
   (f.cell === undefined ||
     f.cell === null ||
     (Array.isArray(f.cell) && f.cell.length === 2 && f.cell.every((n) => typeof n === 'number')));
+const COMPOSE_FIELDS = new Set([
+  'type',
+  'requestId',
+  'to',
+  'body',
+  'subject',
+  'priority',
+  'kind',
+  'threadId',
+]);
+
 /** The host switches on the type and coerces each field; only the tunnel's shape is checked here. */
 const isMcpMessage = (m: unknown): m is McpRendererMessage =>
   record(m) && typeof m.type === 'string' && m.type.startsWith('mcp:');
@@ -678,7 +689,7 @@ export function createServices(o: ServicesOptions) {
         if (!isMcpMessage(message)) throw new RpcFault('invalid', 'Expected an mcp message');
         if (
           message.type === 'mcp:compose' &&
-          ('attachmentPaths' in message || 'attachmentTokens' in message)
+          Object.keys(message).some((key) => !COMPOSE_FIELDS.has(key))
         )
           throw new RpcFault('invalid', 'Expected attachment bytes');
         const pickedAttachments =

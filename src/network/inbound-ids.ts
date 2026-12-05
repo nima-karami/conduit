@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { BARE_HANDLE, MAX_RECIPIENTS } from '../contracts/link-protocol';
 
 // Message and thread ids that arrive over a link are a peer's choice. They never enter the local
 // id namespace as they are: a peer must not collide with a local message (and have it acked as
@@ -20,7 +21,7 @@ function derive(prefix: 'm' | 't', origin: string, wireId: string): string {
   return `${prefix}_${out}`;
 }
 
-export const isWireMessageId = (id: string): boolean => ID_FORMAT.test(id) && id.startsWith('m_');
+const isWireMessageId = (id: string): boolean => ID_FORMAT.test(id) && id.startsWith('m_');
 export const isWireThreadId = (id: string): boolean => ID_FORMAT.test(id) && id.startsWith('t_');
 
 /** The local id of a message `origin` sent with id `wireId`. Deterministic, so a resend dedupes. */
@@ -40,4 +41,25 @@ export function inboundThreadId(
 ): string {
   if (exportedTo(wireThreadId, origin)) return wireThreadId;
   return derive('t', origin, wireThreadId);
+}
+
+export interface MessageEnvelope {
+  messageId: string;
+  to: string[];
+}
+
+export function ackableMessageEnvelope(raw: unknown): raw is MessageEnvelope {
+  return (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'messageId' in raw &&
+    typeof raw.messageId === 'string' &&
+    isWireMessageId(raw.messageId) &&
+    'to' in raw &&
+    Array.isArray(raw.to) &&
+    raw.to.length <= MAX_RECIPIENTS &&
+    raw.to.every(
+      (handle) => typeof handle === 'string' && handle.length <= 64 && BARE_HANDLE.test(handle),
+    )
+  );
 }

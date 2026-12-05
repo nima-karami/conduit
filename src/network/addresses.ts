@@ -51,15 +51,26 @@ export function displayNames(
  */
 const UNPRINTABLE = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 
+export const MAX_NAME_CHARS = 64;
+
 /**
  * A peer's own text (a machine name, an attachment name) is shown in lists, hints and logs, so it
  * must be one printable line: not blank and at most `max` characters. Pairing, hello, the remote
  * directory and inbound attachments all hold peer text to this one rule.
  */
-export function printableName(s: string, max = 64): boolean {
+export function printableName(s: string, max = MAX_NAME_CHARS): boolean {
   return s.trim() !== '' && s.length <= max && !UNPRINTABLE.test(s);
 }
 
 export function stripUnprintable(s: string): string {
   return s.replace(new RegExp(UNPRINTABLE.source, 'gu'), '');
+}
+
+export function guestNameError(value: string): string | null {
+  const name = value.trim();
+  if (!name) return 'Enter a guest name';
+  if (!printableName(value)) return `Use a printable name of at most ${MAX_NAME_CHARS} characters`;
+  if (name.includes('@')) return 'Guest names cannot contain @';
+  if (/^(you|lead)$/i.test(name)) return 'Choose a name other than you or lead';
+  return null;
 }

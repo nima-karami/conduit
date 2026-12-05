@@ -56,6 +56,7 @@ export function fingerprintWords(fingerprint: string): [string, string, string] 
 }
 
 /** Normalizes the typed invite to the opener's canonical code. */
+// Spoken invites must survive punctuation and case differences between typing and reading aloud.
 export function normalizeCode(
   input: string,
   words: readonly string[] = PAIRING_WORDS,

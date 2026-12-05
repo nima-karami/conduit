@@ -36,6 +36,7 @@ function link(machineId: string, name: string, o: Partial<NetworkLinkView> = {})
   return {
     machineId,
     editToken: 'fixture',
+    linkId: machineId,
     name,
     trust: 'own',
     transport: 'ssh',
