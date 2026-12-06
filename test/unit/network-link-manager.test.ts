@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
@@ -941,11 +941,20 @@ it('allows only one pending application handshake from the same pinned guest', a
   const { a, b } = await guestPair('꧁'.repeat(MAX_NAME_CHARS));
   a.manager.start();
   const first = await dialGuest(a, b);
-  const gotHello = new Promise<Buffer>((resolve) => first.once('data', resolve));
-  first.resume();
-  const helloBytes = await gotHello;
-  expect(new FrameDecoder(LINK_FRAME_MAX_BYTES).push(helloBytes).frames).toHaveLength(1);
-  expect(helloBytes.length + first.getPeerCertificate().raw.length).toBeLessThan(1024);
+  const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES);
+  let helloBytes = 0;
+  let peerHello: LinkFrame | null = null;
+  for await (const chunk of first.iterator({ destroyOnReturn: false })) {
+    helloBytes += chunk.length;
+    const { frames, error } = decoder.push(chunk);
+    expect(error).toBeNull();
+    if (frames.length === 0) continue;
+    expect(frames).toHaveLength(1);
+    peerHello = parseLinkFrame(frames[0]);
+    break;
+  }
+  expect(peerHello?.t).toBe('hello');
+  expect(helloBytes + new X509Certificate(a.cert).raw.length).toBeLessThan(1024);
   const second = await dialGuest(a, b);
   second.resume();
   await until(() => second.destroyed, 750);
