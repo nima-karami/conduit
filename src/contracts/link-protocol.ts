@@ -1,4 +1,5 @@
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
+import { MAX_NAME_CHARS } from '../network/addresses';
 import type {
   CommitNode,
   DirEntryDTO,
@@ -141,6 +142,7 @@ const ERROR_CODE_MAX = 64;
 const ERROR_MESSAGE_MAX = 1024;
 const ERROR_HINT_MAX = 512;
 export const LINK_FRAME_MAX_BYTES = 16 * 1024 * 1024;
+export const GUEST_HANDSHAKE_MAX_BYTES = 64 * 1024;
 export const GUEST_FRAME_BUDGET_BYTES = 64 * 1024 * 1024;
 export const GUEST_FRAME_WINDOW_MS = 60_000;
 export const LINK_PING_MS = 5_000;
@@ -447,11 +449,11 @@ export interface MonitorSnapshot {
  * (unknown `t`, missing or ill-typed field, extra key at any level) is null, so a peer cannot
  * smuggle fields past a typed handler.
  */
-export function parseLinkFrame(raw: unknown): LinkFrame | null {
+export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | null {
   if (!isRec(raw) || typeof raw.t !== 'string') return null;
   switch (raw.t) {
     case 'hello':
-      return parseHello(raw);
+      return parseHello(raw, guestHello);
     case 'hello.proof':
       return frame(raw, 'hello.proof', ['sig'], (r) => isBase64Bytes(r.sig, PROOF_SIG_BYTES))
         ? raw
@@ -883,7 +885,7 @@ function frame<T extends LinkFrame['t']>(
  * receiver must still read the version to show `incompatible` or "doesn't support" instead of
  * dropping the connection. Unknown keys and features are ignored; every other frame stays strict.
  */
-function parseHello(r: Rec): HelloFrame | null {
+function parseHello(r: Rec, guest: boolean): HelloFrame | null {
   const p = r.protocol;
   const caps = r.capabilities;
   const listed: unknown[] | null = Array.isArray(r.features) ? r.features : null;
@@ -910,6 +912,16 @@ function parseHello(r: Rec): HelloFrame | null {
   // A malformed platform or version is dropped, not fatal: the hello still shows the version.
   const platform = parseHelloPlatform(r.platform);
   const version = typeof r.version === 'string' && VERSION_SHAPE.test(r.version) ? r.version : null;
+  if (
+    guest &&
+    (r.machineId.length > 64 ||
+      r.serverKey.length > 128 ||
+      (ownerKey !== null && ownerKey.length > 128) ||
+      r.selfName.length > MAX_NAME_CHARS ||
+      features.length > 32 ||
+      features.some((feature) => feature.length > 64))
+  )
+    return null;
   return {
     t: 'hello',
     protocol: { major: p.major, minor: p.minor },

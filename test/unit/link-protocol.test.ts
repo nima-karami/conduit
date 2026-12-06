@@ -259,6 +259,19 @@ describe('parseLinkFrame', () => {
     },
   );
 
+  it.each([
+    { selfName: 'x'.repeat(1_000) },
+    { machineId: 'x'.repeat(1_000) },
+    { serverKey: 'x'.repeat(1_000) },
+    { ownerKey: 'x'.repeat(1_000) },
+    { features: ['x'.repeat(1_000)] },
+    { features: Array(128).fill('drive') },
+  ])('rejects oversized hello fields', (patch) => {
+    const frame = { ...SAMPLES.hello, ...patch };
+    expect(parseLinkFrame(frame, true)).toBeNull();
+    expect(parseLinkFrame(frame)).not.toBeNull();
+  });
+
   it('reads a newer hello: extra keys and unknown features are dropped, not fatal', () => {
     expect(
       parseLinkFrame({

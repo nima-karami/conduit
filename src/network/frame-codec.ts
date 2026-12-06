@@ -65,18 +65,22 @@ export class FrameDecoder {
     this.maxBytes = maxBytes;
   }
 
-  push(chunk: Buffer, maxFrames = Infinity): { frames: unknown[]; error: FrameError | null } {
+  push(
+    chunk: Buffer,
+    limits: { frames?: number; bytes?: number } = {},
+  ): { frames: unknown[]; error: FrameError | null } {
     const frames: unknown[] = [];
     if (this.failed) return { frames, error: this.failed };
     if (chunk.length > 0) {
       this.chunks.push(chunk);
       this.buffered += chunk.length;
     }
-    while (frames.length < maxFrames) {
+    while (frames.length < (limits.frames ?? Infinity)) {
       if (this.expected === null) {
         if (this.buffered < PREFIX_BYTES) break;
         const length = this.take(PREFIX_BYTES).readUInt32BE(0);
-        if (length > this.maxBytes) return this.fail('too_large', frames);
+        if (length > Math.min(this.maxBytes, limits.bytes ?? Infinity))
+          return this.fail('too_large', frames);
         if (this.admitBytes && !this.admitBytes(length + PREFIX_BYTES))
           return this.fail('rate_limited', frames);
         this.expected = length;

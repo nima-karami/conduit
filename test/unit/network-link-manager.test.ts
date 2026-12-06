@@ -28,6 +28,7 @@ import {
   type WireMessage,
 } from '../../src/contracts/link-protocol';
 import type { SshDial, SshEndpoint } from '../../src/contracts/ssh-link';
+import { MAX_NAME_CHARS } from '../../src/network/addresses';
 import { encodeFrame, FrameDecoder } from '../../src/network/frame-codec';
 import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 import { parseOutboxFile } from '../../src/network/outbox';
@@ -904,8 +905,8 @@ function messagingOver(
   return svc;
 }
 
-async function guestPair() {
-  const a = await node(identity(), 'Ann');
+async function guestPair(openerName = 'Ann') {
+  const a = await node(identity(), openerName);
   const b = await node(identity(), 'Sam');
   const linkId = 'guest-burst';
   const recordFor = (peer: Node) => ({
@@ -918,6 +919,44 @@ async function guestPair() {
   b.link(guestLinkRecord({ ...recordFor(a), guestRole: 'joiner', addresses: [a.address] }));
   return { a, b, linkId };
 }
+
+it('allows only one pending application handshake from the same pinned guest', async () => {
+  const { a, b } = await guestPair('꧁'.repeat(MAX_NAME_CHARS));
+  a.manager.start();
+  const dialGuest = async () => {
+    const { sock } = await dial({
+      address: a.address,
+      cert: b.cert,
+      key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      peerCert: a.cert,
+      peerMachineId: a.id.machineId,
+      expectKeyRaw: a.id.serverKeyRaw,
+      timeoutMs: 5_000,
+    });
+    cleanup.push(() => {
+      sock.destroy();
+    });
+    return sock;
+  };
+
+  const first = await dialGuest();
+  const gotHello = new Promise<Buffer>((resolve) => first.once('data', resolve));
+  first.resume();
+  const helloBytes = await gotHello;
+  expect(new FrameDecoder(LINK_FRAME_MAX_BYTES).push(helloBytes).frames).toHaveLength(1);
+  expect(helloBytes.length + first.getPeerCertificate().raw.length).toBeLessThan(1024);
+  const second = await dialGuest();
+  second.on('error', () => undefined);
+  second.resume();
+  await until(() => second.destroyed, 750);
+  expect(first.destroyed).toBe(false);
+  first.write(encodeFrame(helloOf(b)));
+  await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+
+  const third = await dialGuest();
+  const accepted = await openConnection(third, { hello: helloOf(b), now: Date.now, log: quiet });
+  expect('error' in accepted).toBe(false);
+});
 
 it('paces a guest burst above the frame budget without reconnecting', {
   timeout: 30_000,

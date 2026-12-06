@@ -162,18 +162,62 @@ describe('link connection', () => {
     expect(sent).toEqual([opts.hello, ...frames].map((frame) => encodeFrame(frame).length));
   });
 
+  it.each(['prefix only', 'complete hello'] as const)(
+    'rejects a one-MiB guest hello with too_large (%s)',
+    async (form) => {
+      const { a, b } = await socketPair();
+      b.on('error', () => undefined);
+      const errors: unknown[] = [];
+      const opened = openConnection(a, {
+        ...base(hello('m-aaaaaaaa'), [], []),
+        guest: true,
+        admitBytes: () => false,
+        log: { ...quiet, warn: (_msg, data) => errors.push(data?.error) },
+      });
+      const preface = Buffer.alloc(4);
+      preface.writeUInt32BE(1024 ** 2);
+      b.write(
+        form === 'prefix only'
+          ? preface
+          : encodeFrame({ ...hello('m-bbbbbbbb'), selfName: 'x'.repeat(1024 ** 2) }),
+      );
+      try {
+        await until(() => errors.length > 0, 750);
+        expect(errors).toEqual(['too_large']);
+        expect(await opened).toEqual({ error: 'closed' });
+      } finally {
+        b.destroy();
+      }
+    },
+  );
+
   it('only charges the application frame when it shares a chunk with the hello', async () => {
     const { a, b } = await socketPair();
     const charged: number[] = [];
     const reasons: string[] = [];
     const opened = openStarted(a, {
       ...base(hello('m-aaaaaaaa'), [], reasons),
+      guest: true,
       admitBytes: (size) => {
         charged.push(size);
         return false;
       },
     });
-    const application = encodeFrame({ t: 'ping' });
+    const application = encodeFrame({
+      t: 'msg',
+      message: {
+        from: 'you',
+        to: ['you'],
+        body: 'a'.repeat(128 * 1024),
+        messageId: 'm_abcdefghijklmnop',
+        threadId: 't_abcdefghijklmnop',
+        kind: 'inform',
+        priority: 'normal',
+        subject: '',
+        sentAt: '2026-01-01T00:00:00Z',
+        attachments: [],
+      },
+    });
     b.write(Buffer.concat([encodeFrame(hello('m-bbbbbbbb')), application]));
     const conn = await opened;
     if ('error' in conn) throw new Error(conn.error);

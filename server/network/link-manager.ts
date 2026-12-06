@@ -44,6 +44,7 @@ import { createGuestPacer } from './guest-pacing';
 import { type Identity, signProof, verifyProof } from './identity';
 import {
   type ConnectionError,
+  type ConnectionOptions,
   type HelloProof,
   type LinkConnection,
   openConnection,
@@ -400,6 +401,37 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     await adopt(p, sock, deps.identity().machineId);
   };
 
+  const pendingGuestHandshakes = new Map<string, Duplex>();
+
+  const cancelGuestHandshake = (machineId: string): void => {
+    const pending = pendingGuestHandshakes.get(machineId);
+    pendingGuestHandshakes.delete(machineId);
+    pending?.destroy();
+  };
+
+  const openPinned = async <R>(
+    sock: Duplex,
+    machineId: string,
+    guest: boolean,
+    opts: ConnectionOptions<R>,
+  ): Promise<LinkConnection | Refused<R> | null> => {
+    if (!guest) return openConnection(sock, opts);
+    if (stopped || pendingGuestHandshakes.has(machineId)) {
+      sock.destroy();
+      return null;
+    }
+    pendingGuestHandshakes.set(machineId, sock);
+    try {
+      const opened = await openConnection(sock, {
+        ...opts,
+        guest: true,
+      });
+      return pendingGuestHandshakes.get(machineId) === sock ? opened : null;
+    } finally {
+      if (pendingGuestHandshakes.get(machineId) === sock) pendingGuestHandshakes.delete(machineId);
+    }
+  };
+
   const guestFrameBudget =
     (p: Peer) =>
     (size: number): boolean => {
@@ -432,11 +464,12 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       return;
     }
     const sentCapabilities = p.record.capabilities;
-    const ourHello = ownHello(sentCapabilities, p.record.trust === 'guest');
+    const guest = p.record.trust === 'guest';
+    const ourHello = ownHello(sentCapabilities, guest);
     // Only an ssh dial (the one that passes `dialed`) proves its key here; TLS proves it in its handshake.
-    const opened = await openConnection(sock, {
+    const opened = await openPinned(sock, p.record.machineId, guest, {
       hello: ourHello,
-      admitBytes: p.record.trust === 'guest' ? guestFrameBudget(p) : undefined,
+      admitBytes: guest ? guestFrameBudget(p) : undefined,
       onSent: p.outboundBudget?.record,
       now: deps.now,
       log: deps.log,
@@ -447,6 +480,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           ? undefined
           : sshProof(ourHello.nonce, (peer) => claimRefusal(peer, p.record.ssh, p.record)),
     });
+    if (opened === null) return;
     if ('error' in opened) {
       auditSshRefusal(opened);
       if (opened.error === 'refused') markRefused(opened.refusal);
@@ -884,6 +918,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   };
 
   const finishRevoke = (p: Peer): void => {
+    cancelGuestHandshake(p.record.machineId);
     p.cancelRetry?.();
     p.cancelRetry = null;
     const conn = p.conn;
@@ -975,6 +1010,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     },
     async stop() {
       stopped = true;
+      for (const machineId of pendingGuestHandshakes.keys()) cancelGuestHandshake(machineId);
       cancelTicker?.();
       cancelTicker = null;
       for (const p of peers.values()) {
@@ -1011,7 +1047,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       if ('tombstone' in found) {
         // A revoked peer only ever learns that it was revoked; no other frame is read or sent.
         const machineId = found.tombstone.machineId;
-        void openConnection(sock, {
+        void openPinned(sock, machineId, found.tombstone.trust === 'guest', {
           hello: ownHello(
             { messaging: false, monitor: false, drive: false },
             found.tombstone.trust === 'guest',
@@ -1019,7 +1055,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           now: deps.now,
           log: deps.log,
         }).then((c) => {
-          if ('error' in c) return;
+          if (c === null || 'error' in c) return;
           c.send({ t: 'revoked' });
           c.close('revoked');
           deps.log.debug('link: told a revoked peer', { peer: machineId });

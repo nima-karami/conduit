@@ -1,5 +1,6 @@
 import type { Duplex } from 'node:stream';
 import {
+  GUEST_HANDSHAKE_MAX_BYTES,
   HELLO_PROOF_MIN_MINOR,
   type HelloFrame,
   LINK_DOWN_MS,
@@ -55,6 +56,7 @@ export interface ConnectionOptions<R = never> {
   hello: HelloFrame;
   now(): number;
   admitBytes?(size: number): boolean;
+  guest?: boolean;
   onSent?(size: number): void;
   log: NetLog;
   pingMs?: number;
@@ -257,7 +259,7 @@ export function openConnection<R = never>(
     };
 
     const receive = (raw: unknown) => {
-      const frame = parseLinkFrame(raw);
+      const frame = parseLinkFrame(raw, opts.guest);
       if (peerHello === null) {
         onHello(frame);
         return;
@@ -300,7 +302,12 @@ export function openConnection<R = never>(
       while (!closed) {
         const handshake = handshaking();
         // A hello and the first application frame can share a socket chunk.
-        const { frames, error } = decoder.push(input, handshake ? 1 : Infinity);
+        const { frames, error } = decoder.push(
+          input,
+          handshake
+            ? { frames: 1, bytes: opts.guest ? GUEST_HANDSHAKE_MAX_BYTES : undefined }
+            : undefined,
+        );
         for (const raw of frames) {
           if (closed) return;
           receive(raw);
