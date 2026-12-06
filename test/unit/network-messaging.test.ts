@@ -108,7 +108,7 @@ function setup(seed: OutboxEntry[] = []) {
       frames.push(frame);
       return true;
     },
-    waitWritable: async () => {},
+    waitWritable: () => undefined,
     mcp: () => mcp,
     audit: { record: (e) => audit.push(e) },
     log: { warn: () => {}, error: () => {} },

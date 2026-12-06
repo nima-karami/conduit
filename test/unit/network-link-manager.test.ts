@@ -904,10 +904,13 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
   a.link(guestLinkRecord(recordFor(b)));
   b.link(guestLinkRecord({ ...recordFor(a), guestRole: 'joiner', addresses: [a.address] }));
   const inbox: string[] = [];
-  const bytes = Buffer.alloc(9 * 1024 * 1024);
+  const small = Buffer.alloc(2_950_000);
+  const large = Buffer.alloc(10 * 1024 * 1024);
   const sender = fakeMcp([]);
   vi.spyOn(sender, 'messageGuestLink').mockReturnValue(linkId);
-  vi.spyOn(sender, 'readBlob').mockResolvedValue(bytes);
+  vi.spyOn(sender, 'readBlob').mockImplementation(async (sha) =>
+    sha.startsWith('a') ? small : large,
+  );
   const recipient = fakeMcp(inbox);
   vi.spyOn(recipient, 'storedRecipients').mockImplementation((id) =>
     inbox.includes(id) ? ['agent-2'] : undefined,
@@ -961,7 +964,7 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
   cleanup.push(() => {
     clock.mockRestore();
   });
-  for (const digit of 'abcdef') {
+  for (const digit of 'abcdefg') {
     expect(
       svc.enqueue(
         {
@@ -973,8 +976,8 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
               attachmentId: 'a1',
               name: 'test.bin',
               mime: 'application/octet-stream',
-              sha256: 'a'.repeat(64),
-              bytes: bytes.length,
+              sha256: (digit === 'a' ? 'a' : 'b').repeat(64),
+              bytes: digit === 'a' ? small.length : large.length,
             },
           ],
         },
@@ -983,7 +986,7 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
     ).toBe('queued');
   }
   await until(() => a.warns.some((msg) => msg.includes('budget')), 10_000);
-  expect(inbox.length).toBeLessThan(6);
+  expect(inbox.length).toBeLessThan(7);
   const remaining = pending();
   const acked = new Set(sent.filter((id) => !remaining.has(id)));
   expect(acked.size).toBeGreaterThan(0);
@@ -991,8 +994,8 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
   offset += 60_001;
   await until(() => pending().size === 0);
   expect(sent.slice(sentBeforeReconnect).some((id) => acked.has(id))).toBe(false);
-  expect(inbox).toHaveLength(6);
-  expect(new Set(inbox).size).toBe(6);
+  expect(inbox).toHaveLength(7);
+  expect(new Set(inbox).size).toBe(7);
   expect(connections).toBe(2);
   expect(a.warns.filter((msg) => msg.includes('budget'))).toHaveLength(1);
 });

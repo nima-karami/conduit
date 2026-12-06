@@ -146,7 +146,7 @@ export interface LinkManager {
   setAddresses(machineId: string, addresses: string[]): boolean;
   /** Null when the link isn't up; otherwise whether the socket still has room. */
   send(machineId: string, frame: LinkFrame): boolean | null;
-  waitWritable(machineId: string): Promise<void>;
+  waitWritable(machineId: string): Promise<void> | undefined;
   views(): LinkView[];
   view(machineId: string): LinkView | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
@@ -1149,7 +1149,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       if (!linkPolicy(p.record).admits(frame.t)) return null;
       return p.conn.send(frame);
     },
-    waitWritable: (machineId) => peerOf(machineId)?.conn?.waitWritable() ?? Promise.resolve(),
+    waitWritable: (machineId) => peerOf(machineId)?.conn?.waitWritable(),
     views: () => [...peers.values()].map(viewOf),
     peerMinor: (machineId) => peerOf(machineId)?.peerHello?.protocol.minor ?? null,
     peerHasFeature(machineId, feature) {

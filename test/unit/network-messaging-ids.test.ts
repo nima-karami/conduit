@@ -126,7 +126,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
       frames.push(frame);
       return true;
     },
-    waitWritable: async () => {},
+    waitWritable: () => undefined,
     mcp: () => mcp,
     audit: {
       record: (event) => {

@@ -64,7 +64,7 @@ export interface MessagingDeps {
   machineId(): string;
   links(): MessagingLink[];
   send(machineId: string, frame: LinkFrame): boolean | null;
-  waitWritable(machineId: string): Promise<void>;
+  waitWritable(machineId: string): Promise<void> | undefined;
   mcp(): McpNetworkPort | null;
   guestShare(machineId: string, sessionId: string): { tasks: boolean } | undefined;
   guestGeneration(machineId: string, linkId: string, sessionId: string): number | undefined;
@@ -301,6 +301,13 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           continue;
         }
       }
+      // A valid attachment frame can exceed the headroom below the socket's hard limit.
+      let drain = deps.waitWritable(machineId);
+      while (drain) {
+        await drain;
+        if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
+        drain = deps.waitWritable(machineId);
+      }
       if (
         stopped ||
         (generations.get(machineId) ?? 0) !== generation ||
@@ -314,12 +321,10 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           .some((e) => e.machineId === machineId && e.message.messageId === entry.message.messageId)
       )
         continue;
-      const sent = deps.send(machineId, { t: 'msg', message: { ...entry.message, attachments } });
-      if (sent === null) {
+      if (deps.send(machineId, { t: 'msg', message: { ...entry.message, attachments } }) === null) {
         outbox.onDown(machineId);
         break;
       }
-      if (!sent) await deps.waitWritable(machineId);
     }
   };
 
