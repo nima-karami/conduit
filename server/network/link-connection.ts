@@ -37,6 +37,7 @@ export interface LinkConnection {
    */
   send(frame: LinkFrame): boolean;
   bufferedBytes(): number;
+  waitWritable(): Promise<void>;
   /** Milliseconds since the peer last sent anything; the manager shows `degraded` from it. */
   silentMs(): number;
   close(reason: string): void;
@@ -173,6 +174,18 @@ export function openConnection<R = never>(
     const connection = (hello: HelloFrame): LinkConnection => ({
       send: write,
       bufferedBytes: () => sock.writableLength,
+      waitWritable: () => {
+        if (closed || !sock.writableNeedDrain) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          const done = () => {
+            sock.off('drain', done);
+            sock.off('close', done);
+            resolve();
+          };
+          sock.once('drain', done);
+          sock.once('close', done);
+        });
+      },
       silentMs: () => opts.now() - lastFrameAt,
       close: (reason) => finish(reason, true),
       start: (h) => {

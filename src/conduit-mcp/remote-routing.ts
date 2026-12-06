@@ -191,7 +191,7 @@ export interface GuestDelivery {
   shared(sessionId: string): { tasks: boolean } | undefined;
   sender: GuestMessageOrigin['sender'];
   isCurrent(): boolean;
-  generation(sessionId: string): number;
+  generation(sessionId: string): number | undefined;
   reserve(): GuestReservation;
 }
 
@@ -200,6 +200,7 @@ export interface InboundOutcome extends WireRecipientOutcome {
 }
 
 export interface InboundDelivery {
+  appended: boolean;
   outcomes: InboundOutcome[];
   attachments: MessageRecord['attachments'];
 }
@@ -219,7 +220,8 @@ export interface McpNetworkPort {
   ): Promise<Result<StructuredOutput>>;
   hasMessage(messageId: string): boolean;
   storedRecipients(messageId: string): readonly string[] | undefined;
-  messageGuestLink(messageId: string, machineId: string): string | undefined;
+  /** Null when the store is unavailable. */
+  messageGuestLink(messageId: string, machineId: string): string | undefined | null;
   readBlob(sha256: string): Promise<Uint8Array | undefined>;
   /**
    * Stores a message that arrived over a link for the local handles in msg.to it may reach; one

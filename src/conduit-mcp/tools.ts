@@ -567,7 +567,7 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
       entry.trust === 'guest' ? [[entry.machineId, entry.guestLinkId]] : [],
     );
     if (guestLinks.length > 0) msg.guestLinks = Object.fromEntries(guestLinks);
-    const stored = await deps.store.inThread(msg.threadId, () => {
+    const stored = await deps.store.inThread(msg.threadId, async () => {
       if (
         a.threadId !== undefined &&
         !human &&
@@ -575,23 +575,48 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         deps.store.agentCountSinceHuman(a.threadId) >= THREAD_AGENT_LIMIT
       ) {
         deps.onThreadLimit(a.threadId, caller.handle);
-        return Promise.resolve(
-          fail('thread_limit', `thread paused after ${THREAD_AGENT_LIMIT} agent messages`),
-        );
+        return fail('thread_limit', `thread paused after ${THREAD_AGENT_LIMIT} agent messages`);
       }
       const sessionId = caller.sessionId;
+      const generations = new Map<string, number>();
       if (sessionId !== null) {
-        const grants = remote.flatMap((entry) => {
-          if (entry.trust !== 'guest') return [];
+        for (const entry of remote) {
+          if (entry.trust !== 'guest') continue;
           const generation = deps.guestGeneration(entry.machineId, entry.guestLinkId, sessionId);
-          return generation === undefined ? [] : [[entry.machineId, { sessionId, generation }]];
-        });
-        if (grants.length) msg.guestGrants = Object.fromEntries(grants);
+          if (generation !== undefined) generations.set(entry.machineId, generation);
+        }
       }
-      return deps.store.append(msg, blobs);
+      const appended = await deps.store.append(msg, blobs);
+      if (!appended.ok) return appended;
+      const outcomes = remote.length > 0 ? deps.enqueueRemote(msg, remote) : [];
+      if (sessionId !== null && generations.size > 0) {
+        const queued = new Set(
+          outcomes
+            .filter((outcome) => outcome.status === 'queued')
+            .map((outcome) => outcome.address),
+        );
+        const grants = remote.flatMap((entry) => {
+          const generation = generations.get(entry.machineId);
+          return queued.has(entry.address) && generation !== undefined
+            ? ([[entry.machineId, { sessionId, generation }]] as const)
+            : [];
+        });
+        if (grants.length > 0) {
+          const saved = await deps.store.recordGuestGrants(
+            msg.messageId,
+            Object.fromEntries(grants),
+          );
+          if (!saved.ok)
+            deps.warn('send_message: record guest grants failed', {
+              messageId: msg.messageId,
+              code: saved.error.code,
+            });
+        }
+      }
+      return { ok: true as const, value: outcomes };
     });
     if (!stored.ok) return stored;
-    for (const o of remote.length > 0 ? deps.enqueueRemote(msg, remote) : []) {
+    for (const o of stored.value) {
       const row = recipients.find((r) => r.handle === o.address);
       if (!row) continue;
       row.status = o.status;

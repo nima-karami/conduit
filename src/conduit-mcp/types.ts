@@ -186,6 +186,12 @@ export type StoreLogRecord =
   | { v: 1; t: 'msg'; msg: MessageRecord }
   | {
       v: 1;
+      t: 'guest-grants';
+      messageId: string;
+      grants: NonNullable<MessageRecord['guestGrants']>;
+    }
+  | {
+      v: 1;
       t: 'rcpt';
       messageId: string;
       handle: Handle;

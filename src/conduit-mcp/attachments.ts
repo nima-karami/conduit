@@ -128,6 +128,7 @@ export async function snapshotAttachment(
     if (selected.size > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
     const file = await afs.open(real);
     try {
+      // See conduit-network §6.8 for the attachment confinement residual.
       const opened = await file.stat();
       const confined = realPathLeaf(abs);
       if (

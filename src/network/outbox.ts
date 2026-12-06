@@ -31,7 +31,6 @@ export interface Outbox {
   batchFor(machineId: string): OutboxEntry[];
   /** Sent entries go back to queued in their original order: the link dropped before the ack. */
   onDown(machineId: string): void;
-  pruneGone(gone: (machineId: string) => boolean): OutboxEntry[];
   /** Removes and returns the entry; an unknown id is null. */
   ack(machineId: string, messageId: string): OutboxEntry | null;
   /** Removes and returns entries that have lived for the whole TTL. */
@@ -117,9 +116,6 @@ export function createOutbox(initial: OutboxEntry[]): Outbox {
       for (const { entry: e } of slots) {
         if (e.machineId === machineId && e.state === 'sent') e.state = 'queued';
       }
-    },
-    pruneGone(gone) {
-      return removeWhere((entry) => gone(entry.machineId));
     },
     ack(machineId, messageId) {
       const i = slots.findIndex((s) => sameMessage(s.entry, machineId, messageId));

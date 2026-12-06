@@ -279,6 +279,7 @@ async function linkedOverSsh(
     deliverInbound: async (msg) => {
       sink.push(msg.body);
       return {
+        appended: true,
         outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
         attachments: [],
       };

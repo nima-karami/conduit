@@ -65,6 +65,7 @@ function setup(seed: OutboxEntry[] = []) {
     threadExportedTo: vi.fn(() => false),
     wireThreadFor: vi.fn((threadId: string) => threadId),
     deliverInbound: vi.fn(async (msg: MessageRecord) => ({
+      appended: true,
       outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
       attachments: [],
     })),
@@ -100,7 +101,6 @@ function setup(seed: OutboxEntry[] = []) {
     file: join(dir, 'outbox.json'),
     guestShare: () => undefined,
     guestGeneration: () => 0,
-    peerGone: () => false,
     attachmentFreeBytes: () => Infinity,
     machineId: () => 'm-87654321',
     links: () => [link],
@@ -108,6 +108,7 @@ function setup(seed: OutboxEntry[] = []) {
       frames.push(frame);
       return true;
     },
+    waitWritable: async () => {},
     mcp: () => mcp,
     audit: { record: (e) => audit.push(e) },
     log: { warn: () => {}, error: () => {} },

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import type tls from 'node:tls';
@@ -28,6 +29,7 @@ import {
 import type { SshDial, SshEndpoint } from '../../src/contracts/ssh-link';
 import { encodeFrame, FrameDecoder } from '../../src/network/frame-codec';
 import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
+import { parseOutboxFile } from '../../src/network/outbox';
 import { linkIdFor } from '../../src/network/pairing-transcript';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 import { selfSignedCert } from '../../src/network/self-signed-cert';
@@ -73,6 +75,7 @@ interface Node {
   warns: string[];
   /** Where frames that aren't link control go; messaging wires itself in here. */
   setFrameSink(fn: (machineId: string, frame: LinkFrame) => void): void;
+  setStateSink(fn: () => void): void;
   setReplacementSink(fn: (machineId: string) => void): void;
   /** add() the way the composer does it: store the record, then trust its certificate. */
   link(r: LinkRecord): void;
@@ -104,6 +107,7 @@ async function node(
   const ownerKeys: Array<{ publicKey: string; privateKey: string }> = [];
   const warns: string[] = [];
   let frameSink: (machineId: string, frame: LinkFrame) => void = () => undefined;
+  let stateSink = () => {};
   let replacementSink: (machineId: string) => void = () => undefined;
   const n = {
     audit,
@@ -114,6 +118,9 @@ async function node(
     warns,
     setFrameSink: (fn: (machineId: string, frame: LinkFrame) => void) => {
       frameSink = fn;
+    },
+    setStateSink: (fn: () => void) => {
+      stateSink = fn;
     },
     setReplacementSink: (fn: (machineId: string) => void) => {
       replacementSink = fn;
@@ -143,6 +150,7 @@ async function node(
     onFrame: (machineId, frame) => frameSink(machineId, frame),
     changed: () => {
       n.changes += 1;
+      stateSink();
     },
     dialTimeoutMs: 2_000,
     onOwnerKey: (pair) => {
@@ -810,6 +818,7 @@ function fakeMcp(inbox: string[]): McpNetworkPort {
     deliverInbound: async (msg: MessageRecord) => {
       inbox.push(msg.messageId);
       return {
+        appended: true,
         outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
         attachments: [],
       };
@@ -842,13 +851,15 @@ function fakeMcp(inbox: string[]): McpNetworkPort {
 }
 
 /** Messaging wired to a node the way the network service does: links from the manager, frames back in. */
-function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
-  const dir = testTempDir('ssh-messaging-');
+function messagingOver(
+  n: Node,
+  mcp: McpNetworkPort,
+  file = join(testTempDir('link-messaging-'), 'outbox.json'),
+): Messaging {
   const svc = createMessaging({
-    file: join(dir, 'outbox.json'),
+    file,
     guestShare: () => undefined,
     guestGeneration: () => 0,
-    peerGone: () => false,
     attachmentFreeBytes: () => Infinity,
     machineId: () => n.id.machineId,
     links: () =>
@@ -862,6 +873,7 @@ function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
         peerCapabilities: v.peerCapabilities,
       })),
     send: (machineId, frame) => n.manager.send(machineId, frame),
+    waitWritable: (machineId) => n.manager.waitWritable(machineId),
     mcp: () => mcp,
     audit: { record: () => undefined },
     log: { warn: () => undefined, error: () => undefined },
@@ -878,6 +890,112 @@ function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
   cleanup.push(() => svc.stop());
   return svc;
 }
+
+it('reconnects and resends a guest burst above the frame budget', { timeout: 30_000 }, async () => {
+  const a = await node(identity(), 'Ann');
+  const b = await node(identity(), 'Sam');
+  const linkId = 'guest-burst';
+  const recordFor = (peer: Node) => ({
+    linkId,
+    machineId: peer.id.machineId,
+    serverKey: peer.id.serverKeyRaw.toString('base64'),
+    cert: peer.cert,
+  });
+  a.link(guestLinkRecord(recordFor(b)));
+  b.link(guestLinkRecord({ ...recordFor(a), guestRole: 'joiner', addresses: [a.address] }));
+  const inbox: string[] = [];
+  const bytes = Buffer.alloc(9 * 1024 * 1024);
+  const sender = fakeMcp([]);
+  vi.spyOn(sender, 'messageGuestLink').mockReturnValue(linkId);
+  vi.spyOn(sender, 'readBlob').mockResolvedValue(bytes);
+  const recipient = fakeMcp(inbox);
+  vi.spyOn(recipient, 'storedRecipients').mockImplementation((id) =>
+    inbox.includes(id) ? ['agent-2'] : undefined,
+  );
+  messagingOver(a, recipient);
+  const outbox = join(testTempDir('guest-burst-'), 'outbox.json');
+  const pending = () => {
+    const parsed = parseOutboxFile(readFileSync(outbox, 'utf8'));
+    if (parsed.kind !== 'ok') throw new Error('could not read the persisted burst queue');
+    return new Set(parsed.entries.map((entry) => entry.message.messageId));
+  };
+  const sent: string[] = [];
+  const send = b.manager.send.bind(b.manager);
+  const watchSend = vi.spyOn(b.manager, 'send').mockImplementation((machineId, frame) => {
+    if (frame.t === 'msg') sent.push(frame.message.messageId);
+    return send(machineId, frame);
+  });
+  cleanup.push(() => {
+    watchSend.mockRestore();
+  });
+  const svc = messagingOver(b, sender, outbox);
+  let connections = 0;
+  let wasUp = false;
+  b.setStateSink(() => {
+    const up = b.manager.view(a.id.machineId)?.state === 'up';
+    if (up === wasUp) return;
+    wasUp = up;
+    if (up) {
+      connections += 1;
+      svc.linkUp(a.id.machineId);
+    } else svc.linkDown(a.id.machineId);
+  });
+  a.manager.start();
+  b.manager.start();
+  await until(() => wasUp);
+  const target: RemoteEntry = {
+    trust: 'guest',
+    guestLinkId: linkId,
+    machineId: a.id.machineId,
+    machine: 'Ann',
+    handle: 'agent-2',
+    label: 'Agent',
+    display: 'agent-2@Ann',
+    address: `agent-2@${a.id.machineId}`,
+    link: 'up',
+    tasks: false,
+  };
+  let offset = 0;
+  const realTick = performance.now.bind(performance);
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => realTick() + offset);
+  cleanup.push(() => {
+    clock.mockRestore();
+  });
+  for (const digit of 'abcdef') {
+    expect(
+      svc.enqueue(
+        {
+          ...wire,
+          messageId: `m_${digit.repeat(16)}`,
+          to: [target.address],
+          attachments: [
+            {
+              attachmentId: 'a1',
+              name: 'test.bin',
+              mime: 'application/octet-stream',
+              sha256: 'a'.repeat(64),
+              bytes: bytes.length,
+            },
+          ],
+        },
+        [target],
+      )[0]?.status,
+    ).toBe('queued');
+  }
+  await until(() => a.warns.some((msg) => msg.includes('budget')), 10_000);
+  expect(inbox.length).toBeLessThan(6);
+  const remaining = pending();
+  const acked = new Set(sent.filter((id) => !remaining.has(id)));
+  expect(acked.size).toBeGreaterThan(0);
+  const sentBeforeReconnect = sent.length;
+  offset += 60_001;
+  await until(() => pending().size === 0);
+  expect(sent.slice(sentBeforeReconnect).some((id) => acked.has(id))).toBe(false);
+  expect(inbox).toHaveLength(6);
+  expect(new Set(inbox).size).toBe(6);
+  expect(connections).toBe(2);
+  expect(a.warns.filter((msg) => msg.includes('budget'))).toHaveLength(1);
+});
 
 describe('ssh links', { timeout: 60_000 }, () => {
   it('an ssh link to a server with no owner key works', async () => {

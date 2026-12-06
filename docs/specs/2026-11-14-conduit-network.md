@@ -390,6 +390,12 @@ reconnects without opening a listener. A live peer receives a revoke notice befo
 closes. If the inviter removes its last listening link while the guest is offline, the guest sees
 the link as down when it next tries to reconnect.
 
+### 6.8 Guest attachment confinement (CON-108)
+
+Confinement prevents accidental file selection outside permitted session roots. A local agent can
+paste readable text into a message body. The same trust assumption covers a local process racing
+changes to ancestor directories during attachment selection.
+
 ## 7. Acceptance criteria
 EARS (MVP unless tagged):
 - When both people confirm the same fingerprint, the system shall store the link with the chosen trust

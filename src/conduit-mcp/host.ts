@@ -24,7 +24,7 @@ import type { HostPlatform } from '../lsp-binary';
 import { mcpLaunchWiring, mcpServerCommand } from '../mcp-launch';
 import { prepareNativeLaunch } from '../native-launch';
 import { parseAddress } from '../network/addresses';
-import { linkPolicy } from '../network/link-policy';
+import { guestWireReason } from '../network/link-policy';
 import type { HostToWebview, WebviewToHost } from '../protocol';
 import type { SubmitOutcome } from '../pty-writer';
 import { readCappedBytes } from '../read-capped';
@@ -175,7 +175,7 @@ import {
   type WaitTarget,
 } from './session-waits';
 import { isStartupPrompt, waitForStartup } from './startup-prompt';
-import { createMessageStore, type StoreIo } from './store';
+import { createMessageStore, resetsThread, type StoreIo } from './store';
 import { createFsStoreIo } from './store-fs';
 import {
   CLI_KINDS,
@@ -950,7 +950,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       ? { kind: 'unknown', hint: 'no linked machines' }
       : { kind: 'local', handle: target };
   const storedFollowUp = (msg: MessageRecord) => {
-    if (msg.from === HUMAN_HANDLE) dispatch({ t: 'thread-reset', threadId: msg.threadId });
+    if (msg.from === HUMAN_HANDLE && resetsThread(msg))
+      dispatch({ t: 'thread-reset', threadId: msg.threadId });
     scheduleBroadcast();
   };
   const threadLimitHit = (threadId: string, by: string) => {
@@ -969,7 +970,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   ): InboundOutcome => ({
     handle,
     status: 'refused',
-    reason: guest ? linkPolicy({ trust: 'guest' }).wireReason(reason) : reason,
+    reason: guest ? guestWireReason(reason) : reason,
     auditReason: auditReason ?? reason ?? undefined,
   });
   const refuseAll = (
@@ -980,6 +981,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   ): InboundDelivery => ({
     outcomes: to.map((handle) => refuse(handle, reason, guest, auditReason)),
     attachments: [],
+    appended: false,
   });
   const storeInbound = async (
     msg: MessageRecord & { origin: string },
@@ -1048,11 +1050,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (deliveredTo.size === 0) {
       if (guest && outcomes.some((o) => o.auditReason === 'thread_limit'))
         threadLimitHit(msg.threadId, msg.from);
-      return { outcomes, attachments: [] };
+      return { outcomes, attachments: [], appended: false };
     }
     const reservation = guest?.reserve();
     if (reservation?.ok === false)
       return {
+        appended: false,
         outcomes: outcomes.map((o) =>
           o.status === 'delivered'
             ? refuse(
@@ -1118,7 +1121,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     sends.push(t);
     inboundSends.set(msg.from, sends);
     storedFollowUp(record);
-    return { outcomes, attachments: record.attachments };
+    return { outcomes, attachments: record.attachments, appended: true };
   };
   const deliverInbound = (
     msg: MessageRecord & { origin: string },
@@ -1138,6 +1141,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               : refuse(handle, 'unknown_session', guest),
         ),
         attachments: [],
+        appended: false,
       });
     }
     const inFlight = inboundInFlight.get(msg.messageId);
@@ -5687,7 +5691,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         requestService.applyRemoteAnswer(requestId, answer, answerId, machineId),
       hasMessage: (id) => store.has(id),
       storedRecipients: (id) => store.get(id)?.to,
-      messageGuestLink: (id, machineId) => store.get(id)?.guestLinks?.[machineId],
+      messageGuestLink: (id, machineId) =>
+        store.available() ? store.get(id)?.guestLinks?.[machineId] : null,
       readBlob: (sha256) => store.readBlob(sha256),
       // A thread is exported to a machine once a message in it went there (to its recipient) or
       // came from there; only then may the machine know the thread by a wire id (CON-27 B1).

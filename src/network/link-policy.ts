@@ -6,6 +6,10 @@ function guestPayload(type: LinkFrame['t']): boolean {
   return type === 'msg' || type === 'ack' || type === 'receipt' || type === 'guest.directory';
 }
 
+export function guestWireReason<R extends string | null | undefined>(reason: R): R | null {
+  return reason === 'rate_limited' ? reason : null;
+}
+
 function policyFor(guest: boolean) {
   return {
     monitor: !guest,
@@ -13,7 +17,7 @@ function policyFor(guest: boolean) {
       guest ? { ...GUEST_CAPABILITIES, messaging: caps.messaging } : caps,
     admits: (type: LinkFrame['t']): boolean => !guest || guestPayload(type),
     wireReason: <R extends string | null | undefined>(reason: R): R | null =>
-      guest && reason !== 'rate_limited' ? null : reason,
+      guest ? guestWireReason(reason) : reason,
     matchesIdentity: (record: LinkRecord, hello: HelloFrame): boolean =>
       hello.machineId === record.machineId &&
       hello.serverKey === record.serverKey &&

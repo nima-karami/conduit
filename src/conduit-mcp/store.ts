@@ -53,6 +53,10 @@ export interface MessageStore {
   available(): boolean;
   inThread<T>(threadId: string, action: () => Promise<T>): Promise<T>;
   append(msg: MessageRecord, blobs: BlobInput): Promise<Result<void>>;
+  recordGuestGrants(
+    messageId: string,
+    grants: NonNullable<MessageRecord['guestGrants']>,
+  ): Promise<Result<void>>;
   /** origin 'remote': the status came from a peer's receipt, which may repeat itself (CON-27 R2c). */
   setStatus(
     messageId: string,
@@ -144,7 +148,14 @@ function nextRecipient(
 function isLogRecord(v: unknown): v is StoreLogRecord {
   if (typeof v !== 'object' || v === null) return false;
   const r = v as { v?: unknown; t?: unknown };
-  return r.v === 1 && (r.t === 'msg' || r.t === 'rcpt' || r.t === 'allow' || r.t === 'expire');
+  return (
+    r.v === 1 &&
+    (r.t === 'msg' ||
+      r.t === 'guest-grants' ||
+      r.t === 'rcpt' ||
+      r.t === 'allow' ||
+      r.t === 'expire')
+  );
 }
 
 /**
@@ -187,7 +198,7 @@ function parseLog(text: string): {
   return { records, valid, torn, newer };
 }
 
-function resetsThread(msg: MessageRecord): boolean {
+export function resetsThread(msg: MessageRecord): boolean {
   return !msg.guestOrigin && (msg.from === HUMAN_HANDLE || msg.originHuman === true);
 }
 
@@ -204,6 +215,11 @@ function applyRecord(s: State, rec: StoreLogRecord): void {
       s.messages.set(m.messageId, { ...m, recipients, expired: false });
       s.seqOf.set(m.messageId, seq);
       if (resetsThread(m)) s.resetSeq.set(m.threadId, seq);
+      return;
+    }
+    case 'guest-grants': {
+      const m = s.messages.get(rec.messageId);
+      if (m) m.guestGrants = rec.grants;
       return;
     }
     case 'rcpt': {
@@ -419,6 +435,13 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
           return unavailable(e);
         }
         return write({ v: 1, t: 'msg', msg });
+      }),
+
+    recordGuestGrants: (messageId, grants) =>
+      enqueue(async () => {
+        if (!isAvailable) return unavailable('not loaded');
+        if (!state.messages.has(messageId)) return notFound(`message ${messageId}`);
+        return write({ v: 1, t: 'guest-grants', messageId, grants });
       }),
 
     setStatus: (messageId, handle, status, origin = 'local') =>

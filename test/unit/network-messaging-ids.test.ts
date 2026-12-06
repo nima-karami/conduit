@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -56,6 +56,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
   };
   const frames: LinkFrame[] = [];
   const audit: AuditEvent[] = [];
+  const outboxPresentAtAudit: boolean[] = [];
   const delivered: MessageRecord[] = [];
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
@@ -71,6 +72,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
       const admission = guest?.reserve();
       if (admission?.ok === false)
         return {
+          appended: false,
           outcomes: msg.to.map((handle) => ({
             handle,
             status: 'refused',
@@ -82,6 +84,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
       delivered.push(msg);
       admission?.commit();
       return {
+        appended: true,
         outcomes: msg.to.map((handle) => ({ handle, status: 'delivered', reason: null })),
         attachments: [],
       };
@@ -112,26 +115,47 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
     }),
   };
   const clock = { now: 0 };
+  let tick = () => {};
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
     guestShare: () => undefined,
     guestGeneration: () => 0,
-    peerGone: (id) => id === orphanId,
     machineId: () => 'm-87654321',
     links: () => [link],
     send: (_id, frame) => {
       frames.push(frame);
       return true;
     },
+    waitWritable: async () => {},
     mcp: () => mcp,
-    audit: { record: (event) => audit.push(event) },
+    audit: {
+      record: (event) => {
+        audit.push(event);
+        if (event.kind === 'message.out')
+          outboxPresentAtAudit.push(existsSync(join(dir, 'outbox.json')));
+      },
+    },
     attachmentFreeBytes: () => freeBytes,
     log: { warn: () => {}, error: () => {} },
     now: () => clock.now,
-    after: () => () => {},
+    after: (fn) => {
+      tick = fn;
+      return () => {};
+    },
   });
   svc.start();
-  return { svc, frames, delivered, mcp, audit, dir, link, clock };
+  return {
+    svc,
+    frames,
+    delivered,
+    mcp,
+    audit,
+    dir,
+    link,
+    clock,
+    outboxPresentAtAudit,
+    tick: () => tick(),
+  };
 }
 
 const wire = (over: Partial<WireMessage> = {}): WireMessage => ({
@@ -162,6 +186,7 @@ describe('guest message acknowledgements and audit', () => {
   it('acknowledges a refusal without its reason and audits the peer, attachment hash and internal reason', async () => {
     const h = setup(false, true);
     vi.mocked(h.mcp.deliverInbound).mockResolvedValueOnce({
+      appended: false,
       outcomes: [
         { handle: 'agent-2', status: 'refused', reason: null, auditReason: 'thread_limit' },
       ],
@@ -210,17 +235,6 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.audit).toEqual([]);
   });
 
-  it('masks an ackable guest message over the attachment count limit before storage', async () => {
-    const h = setup(false, true);
-    h.svc.onFrame(machine, { t: 'msg', message: wire({ attachments: Array(6).fill(attachment) }) });
-    await vi.waitFor(() =>
-      expect(acks(h.frames)[0]?.recipients).toEqual([
-        { handle: 'agent-2', status: 'refused', reason: null },
-      ]),
-    );
-    expect(h.mcp.deliverInbound).not.toHaveBeenCalled();
-  });
-
   it('budgets malformed guest frames and counts suppressed refusal audits', () => {
     const h = setup(false, true);
     for (let i = 0; i < 121; i++)
@@ -249,6 +263,7 @@ describe('guest message acknowledgements and audit', () => {
     } as RemoteEntry;
     h.link.state = 'down';
     h.svc.enqueue(local, [recipient]);
+    expect(h.outboxPresentAtAudit).toEqual([false]);
     expect(h.audit.filter((e) => e.kind === 'message.out')).toHaveLength(1);
     expect(h.frames).toEqual([]);
     h.link.state = 'up';
@@ -303,6 +318,65 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.mcp.setRemoteStatus).not.toHaveBeenCalled();
   });
 
+  it('joins a concurrent guest replay before delivery and audits the append once', async () => {
+    const h = setup(false, true);
+    const done = Promise.withResolvers<void>();
+    const original = h.mcp.deliverInbound;
+    const deliver = vi.mocked(original).getMockImplementation()!;
+    vi.mocked(h.mcp.deliverInbound).mockImplementation(async (...args) => {
+      await done.promise;
+      const result = await deliver(...args);
+      vi.mocked(h.mcp.storedRecipients).mockReturnValue(args[0].to);
+      return result;
+    });
+    h.svc.onFrame(machine, { t: 'msg', message: wire() });
+    h.svc.onFrame(machine, { t: 'msg', message: wire() });
+    done.resolve();
+    await vi.waitFor(() => expect(acks(h.frames)).toHaveLength(2));
+    expect(h.mcp.deliverInbound).toHaveBeenCalledTimes(1);
+    expect(h.audit.filter((event) => event.kind === 'message.in')).toHaveLength(1);
+  });
+
+  it('reports suppressed refusals when an idle audit bucket is cleared', async () => {
+    const h = setup(false, true);
+    const rejected = wire({ sentAt: 'yesterday' });
+    h.svc.onFrame(machine, { t: 'msg', message: rejected });
+    h.svc.onFrame(machine, { t: 'msg', message: rejected });
+    h.clock.now += 120_001;
+    h.svc.onFrame(machine, { t: 'msg', message: rejected });
+    expect(h.audit.map((event) => event.detail?.count)).toEqual([1, 1, 1]);
+  });
+
+  it('holds a guest queue until the message store is loaded', async () => {
+    const h = setup(false, true);
+    const recipient = {
+      trust: 'guest',
+      guestLinkId: h.link.linkId,
+      handle: 'agent-2',
+      address: `agent-2@${machine}`,
+      machineId: machine,
+    } as RemoteEntry;
+    vi.mocked(h.mcp.messageGuestLink).mockReturnValue(null);
+    h.svc.enqueue({ ...wire(), attachments: [] }, [recipient]);
+    await Promise.resolve();
+    expect(h.frames).toEqual([]);
+    expect(h.mcp.setRemoteStatus).not.toHaveBeenCalled();
+    vi.mocked(h.mcp.messageGuestLink).mockReturnValue(h.link.linkId);
+    h.tick();
+    await vi.waitFor(() => expect(h.frames.some((frame) => frame.t === 'msg')).toBe(true));
+  });
+
+  it('rejects malformed guest times and stores the local receive time', async () => {
+    const h = setup(false, true);
+    h.svc.onFrame(machine, { t: 'msg', message: wire({ sentAt: 'yesterday' }) });
+    await vi.waitFor(() => expect(acks(h.frames)[0]?.recipients[0]?.status).toBe('refused'));
+    expect(h.delivered).toEqual([]);
+    h.svc.onFrame(machine, { t: 'msg', message: wire() });
+    await vi.waitFor(() =>
+      expect(h.delivered[0]?.sentAt).toBe(new Date(h.clock.now).toISOString()),
+    );
+  });
+
   it('will not flush a preserved queue entry from an earlier guest pairing', async () => {
     const h = setup(false, true);
     const local: MessageRecord = { ...wire(), attachments: [] };
@@ -329,15 +403,10 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.frames).toEqual([]);
   });
 
-  it('prunes an outbox entry whose link is already gone when the server restarts', async () => {
+  it('leaves an unmatched persisted queue for the normal expiry path', () => {
     const h = setup(false, true, 2 * 1024 ** 3, true);
-    await vi.waitFor(() =>
-      expect(h.mcp.setRemoteStatus).toHaveBeenCalledWith(
-        WIRE_ID,
-        'agent-2@m-a1b2c3d4',
-        'undelivered',
-      ),
-    );
+    expect(h.mcp.setRemoteStatus).not.toHaveBeenCalled();
+    expect(h.frames).toEqual([]);
   });
 
   it('refuses attachments below the disk floor as rate_limited before delivering to the host', async () => {

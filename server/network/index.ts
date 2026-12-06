@@ -668,9 +668,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     newId: () => `pp_${randomBytes(12).toString('hex')}`,
   });
-  const guestGeneration = (machineId: string, sessionId: string, linkId?: string) => {
+  const guestGeneration = (machineId: string, linkId: string, sessionId: string) => {
     const link = store.get(machineId);
-    return link?.trust === 'guest' && (linkId === undefined || link.linkId === linkId)
+    return link?.trust === 'guest' && link.linkId === linkId
       ? (link.guestShareGeneration[sessionId] ?? 0)
       : undefined;
   };
@@ -682,9 +682,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       if (link?.trust !== 'guest' || !view || !live(view.state)) return undefined;
       return link.shares.find((s) => s.sessionId === sessionId);
     },
-    guestGeneration: (machineId, sessionId) => guestGeneration(machineId, sessionId) ?? 0,
-    peerGone: (machineId) =>
-      store.peerKnown(machineId, 'own') === false && store.peerKnown(machineId, 'guest') === false,
+    guestGeneration,
     attachmentFreeBytes: () => {
       const disk = fs.statfsSync(path.join(deps.userData, 'conduit-mcp'));
       return disk.bavail * disk.bsize;
@@ -692,6 +690,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: () => identity.machineId,
     links: linkInfo,
     send: (machineId, frame) => manager.send(machineId, frame),
+    waitWritable: (machineId) => manager.waitWritable(machineId),
     mcp: () => mcp,
     audit,
     log: deps.log,
@@ -780,8 +779,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
   const networkPort: NetworkPort = {
     hasPeer: (machineId) => store.peerKnown(machineId, 'own'),
-    guestGeneration: (machineId, linkId, sessionId) =>
-      guestGeneration(machineId, sessionId, linkId),
+    guestGeneration,
     grantPeerEligible,
     onGrantPeerEligibilityChange(listener) {
       grantEligibilityListeners.add(listener);

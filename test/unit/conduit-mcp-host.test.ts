@@ -9382,6 +9382,58 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     );
   });
 
+  it('does not open a guest return path after an unshare and a refused send', async () => {
+    const address = 'guest-a@m-0123abcd';
+    let generation = 0;
+    const guest = {
+      linkId: 'link-guest',
+      peerName: 'Sam',
+      sender: 'agent' as const,
+      isCurrent: () => true,
+      reserve: guestReservation,
+      shared: () => (generation === 0 ? { tasks: false } : undefined),
+      generation: () => generation,
+    };
+    const entry = {
+      trust: 'guest' as const,
+      guestLinkId: guest.linkId,
+      machineId: 'm-0123abcd',
+      machine: 'Sam',
+      address,
+      handle: 'guest-a',
+      label: 'Guest',
+      display: 'guest-a@Sam',
+      link: 'up' as const,
+      tasks: false,
+    };
+    const h = harness({
+      network: {
+        ...inboundNetwork(() => null),
+        resolve: () => ({ kind: 'remote', entry }),
+        guestGeneration: () => generation,
+        enqueue: () => [{ address, status: generation === 0 ? 'queued' : 'refused', reason: null }],
+      },
+    });
+    await h.host.start();
+    await launch(h, 's1');
+    const caller = await ready(h, 's2');
+    settle(h);
+    const before = await caller.call('send_message', { to: [address], body: 'accepted' });
+    expect(before.body).toMatchObject({ recipients: [{ status: 'queued' }] });
+    const threadId = before.body.thread_id as string;
+    generation = 1;
+    const sent = await caller.call('send_message', {
+      to: [address],
+      thread_id: threadId,
+      body: 'refused',
+    });
+    expect(sent.body).toMatchObject({ recipients: [{ status: 'refused' }] });
+    const response = inbound({ from: address, threadId });
+    expect(await deliverToHost(h.host.networkPort(), response, [], false, guest)).toEqual([
+      { handle: 'fake-2', status: 'refused', reason: 'unknown_session' },
+    ]);
+  });
+
   it('restricts an unshared local agent return path to the specific guest handle addressed', async () => {
     const io = failingIo();
     io.fail = false;
@@ -9548,6 +9600,17 @@ describe('createConduitMcpHost — inbound from another machine', () => {
       ...delivered('you'),
       { handle: 'fake-2', status: 'refused', reason: 'thread_limit' },
     ]);
+    // The host must also preserve attention if an internal caller supplies an unqualified from.
+    expect(
+      await deliverToHost(
+        port,
+        inbound({ messageId: 'm_person_unqualified', from: 'you', to: ['you'] }),
+        [],
+        false,
+        { ...guest, sender: 'person' },
+      ),
+    ).toEqual(delivered('you'));
+    expect(h.host.uiState().attention.some((item) => item.reason === 'thread-paused')).toBe(true);
     expect(
       await deliverToHost(port, inbound({ messageId: 'm_still_paused' }), [], false, guest),
     ).toEqual([{ handle: 'fake-2', status: 'refused', reason: 'thread_limit' }]);
