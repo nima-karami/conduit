@@ -17,7 +17,7 @@ import {
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
 import { runGit } from '../../src/git-exec';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 
 // B serves git reads only to an inbound ssh controller, confined to a session's folders and
 // deny-listed (CON-45 G1, plan decisions 1-3). Real temp repos; every git call is counted so a
@@ -92,7 +92,7 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-const inbound = (machineId: string): LinkRecord => ({
+const inbound = (machineId: string): OwnLinkRecord => ({
   linkId: `l-${machineId}`,
   machineId,
   serverKey: 'k',

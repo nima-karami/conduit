@@ -18,7 +18,7 @@ import { atomicWriteFileSync } from '../../src/atomic-write';
 import type { LinkFrame, LinkState } from '../../src/contracts/link-protocol';
 import { OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/link-protocol';
 import { MAX_BYTES, readDir, readFile } from '../../src/file-service';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 import type { DirEntryDTO } from '../../src/protocol';
 
 // B serves files only to an inbound ssh controller, confined to a session's folders and deny-listed
@@ -52,7 +52,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const inbound = (machineId: string): LinkRecord => ({
+const inbound = (machineId: string): OwnLinkRecord => ({
   linkId: `l-${machineId}`,
   machineId,
   serverKey: 'k',

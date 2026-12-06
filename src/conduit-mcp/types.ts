@@ -162,6 +162,7 @@ export interface MessageRecord {
   guestOrigin?: GuestMessageOrigin;
   /** Pairing ids for guest participants, indexed by machine id. */
   guestLinks?: Record<string, string>;
+  guestGrants?: Record<string, { sessionId: string; generation: number }>;
   /** For a message addressed to multiple local recipients with different task grants. */
   guestTasksByRecipient?: Record<Handle, boolean>;
   /** The origin's own message id, when it arrived over a link (the local id is derived from it). */
@@ -183,6 +184,12 @@ export interface StoredMessage extends MessageRecord {
 }
 export type StoreLogRecord =
   | { v: 1; t: 'msg'; msg: MessageRecord }
+  | {
+      v: 1;
+      t: 'guest-grants';
+      messageId: string;
+      grants: NonNullable<MessageRecord['guestGrants']>;
+    }
   | {
       v: 1;
       t: 'rcpt';
@@ -274,7 +281,7 @@ export interface InboxMessageOut {
   message_id: string;
   thread_id: string;
   from: Handle;
-  from_address?: Handle;
+  from_label?: string;
   to: Handle[];
   subject: string;
   kind: MessageKind;

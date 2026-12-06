@@ -256,7 +256,7 @@ import {
   redoActions,
 } from './fs-undo';
 import type { BulkTarget, GitActionIntent } from './git-intent';
-import { visibleLink } from './guest-links-view-model';
+import { canShareGuestLink, visibleLink } from './guest-links-view-model';
 import { requestHistoryReveal } from './history-reveal';
 import { requestHost } from './host-request';
 import { bumpHtmlReload, getHtmlView, toggleHtmlView } from './html-view-store';
@@ -4063,14 +4063,10 @@ export function App() {
           ),
       },
     });
-    const shareItems = guestLinks
-      .filter(
-        (link) => link.linkId && link.state !== 'revoked' && link.state !== 'identity-changed',
-      )
-      .map((link) => ({
-        label: `Share with ${link.name}…`,
-        onClick: () => setGuestShare(guestShareTarget(link, s, mcp.state)),
-      }));
+    const shareItems = guestLinks.filter(canShareGuestLink).map((link) => ({
+      label: `Share with ${link.name}…`,
+      onClick: () => setGuestShare(guestShareTarget(link, s, mcp.state)),
+    }));
     showMenu([...shareItems, ...items]);
   };
   const onSessionContextMenu = (e: React.MouseEvent, s: Session, scope: RowMenuScope) => {
@@ -5815,7 +5811,7 @@ export function App() {
             showMachines={settings.machinesUi}
             guestLinks={guestLinks}
             onGuestPairing={setGuestPairing}
-            onOpenGuest={(id) => openSettingsAt('links', undefined, { linkId: id })}
+            onOpenGuest={(linkId) => openSettingsAt('links', undefined, { linkId })}
             activeRemoteId={activeRemote ? remoteKeyId(activeRemote) : null}
             onSelectRemote={selectRemote}
             onAddMachine={openAddMachine}

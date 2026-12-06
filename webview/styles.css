@@ -2980,37 +2980,6 @@ body.resizing .panel__resize::after {
   padding-inline: 8px;
 }
 
-.guest-machine-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 8px;
-  width: 100%;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text);
-  text-align: start;
-  font: inherit;
-  cursor: pointer;
-}
-
-.guest-machine-row__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.guest-machine-row__trust,
-.guest-machine-row__status {
-  color: var(--text-dim);
-  font-size: calc(11.5px * var(--font-scale));
-}
-
-.guest-machine-row__status {
-  grid-column: 1 / -1;
-}
-
 .guest-dialog__body {
   overflow-y: auto;
 }
@@ -18297,7 +18266,6 @@ button.toggle--on .toggle__knob {
     .footbtn,
     .sessbar__clear,
     .session,
-    .guest-machine-row,
     .session__kill,
     .session__relaunch,
     .session__pin,

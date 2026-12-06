@@ -1,18 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFileSync } from '../../src/atomic-write';
-import { MAX_REMOTE_ATTACHMENT_BYTES } from '../../src/conduit-mcp/attachments';
+import {
+  ATTACHMENT_NAME_MAX,
+  MAX_REMOTE_ATTACHMENT_BYTES,
+} from '../../src/conduit-mcp/attachments';
 import type {
   GuestDelivery,
   McpNetworkPort,
   RemoteEntry,
   RemoteRecipientOutcome,
 } from '../../src/conduit-mcp/remote-routing';
-import { MAX_BODY_BYTES, MAX_RECIPIENTS } from '../../src/conduit-mcp/tools';
+import { MAX_BODY_BYTES } from '../../src/conduit-mcp/tools';
 import type { MessageRecord } from '../../src/conduit-mcp/types';
 import {
-  BARE_HANDLE,
   type Capabilities,
+  isBareHandle,
   type LinkFrame,
   type LinkState,
   type WireMessage,
@@ -20,12 +23,15 @@ import {
 } from '../../src/contracts/link-protocol';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import { formatAddress, printableName } from '../../src/network/addresses';
+import { frameSize } from '../../src/network/frame-codec';
 import {
+  ackableMessageEnvelope,
   inboundMessageId,
   inboundThreadId,
-  isWireMessageId,
   isWireThreadId,
+  type MessageEnvelope,
 } from '../../src/network/inbound-ids';
+import { guestWireReason } from '../../src/network/link-policy';
 import {
   createOutbox,
   type Outbox,
@@ -35,7 +41,6 @@ import {
 } from '../../src/network/outbox';
 import type { AuditEvent, AuditSink } from './audit-log';
 import { guestQuota } from './guest-quota';
-import { sha256Of } from './sha256';
 
 // Cross-machine messages, exactly once (plan decision 8). The sender keeps a persisted FIFO outbox
 // per machine and resends what isn't acked whenever the link comes up; the receiver dedupes by
@@ -45,9 +50,9 @@ import { sha256Of } from './sha256';
 export interface MessagingLink {
   machineId: string;
   state: LinkState;
-  trust?: LinkTrust;
-  name?: string;
-  linkId?: string;
+  trust: LinkTrust;
+  name: string;
+  linkId: string;
   /** What I enable on this link. */
   capabilities: Capabilities;
   /** What the peer enables toward me; null until its hello. */
@@ -60,9 +65,12 @@ export interface MessagingDeps {
   machineId(): string;
   links(): MessagingLink[];
   send(machineId: string, frame: LinkFrame): boolean | null;
+  waitWritable(machineId: string): Promise<void> | undefined;
+  guestPace(machineId: string, bytes: number): number;
   mcp(): McpNetworkPort | null;
-  guestShare?(machineId: string, sessionId: string): { tasks: boolean } | undefined;
-  attachmentFreeBytes?(): number;
+  guestShare(machineId: string, sessionId: string): { tasks: boolean } | undefined;
+  guestGeneration(machineId: string, linkId: string, sessionId: string): number | undefined;
+  attachmentFreeBytes(): number;
   audit: AuditSink;
   log: {
     warn(msg: string, data?: Record<string, unknown>): void;
@@ -83,6 +91,7 @@ export interface Messaging {
   /** A live link was swapped for a new one: resend what the old connection may not have carried. */
   reconnected(machineId: string): void;
   revoked(machineId: string): void;
+  onMalformedMessage(machineId: string, envelope: MessageEnvelope): void;
   onFrame(machineId: string, frame: Extract<LinkFrame, { t: 'msg' | 'ack' | 'receipt' }>): void;
 }
 
@@ -101,7 +110,25 @@ const REFUSAL_AUDIT_MS = 60_000;
 /** A mime is a type/subtype token pair; anything else is not a file type a peer may name (CON-27 R3). */
 const MIME = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i;
 const MAX_MIME_CHARS = 100;
-const MAX_ATTACHMENT_NAME_CHARS = 200;
+const OTHER_BASE64_CHAR = /[^A-Za-z0-9+/]/;
+const WIRE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function validSentAt(value: string): boolean {
+  if (value.length > 29 || !WIRE_TIME.test(value) || !Number.isFinite(Date.parse(value)))
+    return false;
+  const day = value.slice(0, 10);
+  return new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+}
+
+function validBase64(data: string): boolean {
+  if (data.length % 4 !== 0) return false;
+  const content = data.endsWith('==')
+    ? data.slice(0, -2)
+    : data.endsWith('=')
+      ? data.slice(0, -1)
+      : data;
+  return !OTHER_BASE64_CHAR.test(content);
+}
 
 function loadOutbox(
   file: string,
@@ -129,23 +156,21 @@ function loadOutbox(
 export function createMessaging(deps: MessagingDeps): Messaging {
   const quota = guestQuota(
     path.join(path.dirname(deps.file), 'guest-usage.json'),
-    deps.attachmentFreeBytes ??
-      (() => {
-        const disk = fs.statfsSync(path.dirname(deps.file));
-        return disk.bavail * disk.bsize;
-      }),
+    deps.attachmentFreeBytes,
     deps.now,
-    (error) => deps.log.error('guest quota write failed', { message: String(error) }),
+    (error) => deps.log.error('guest quota file error', { message: String(error) }),
   );
   const { outbox, writable } = loadOutbox(deps.file, deps.log);
   /** Receipts owed to a machine whose link is down: held until it is up again. */
-  const heldReceipts = new Map<string, Extract<LinkFrame, { t: 'receipt' }>[]>();
+  type Receipt = Extract<LinkFrame, { t: 'receipt' }>;
+  const heldReceipts = new Map<string, { frame: Receipt; guestLinkId?: string }[]>();
   let stopExpiry: (() => void) | null = null;
   let offLocalStatus: (() => void) | null = null;
   let stopped = false;
   const flushing = new Set<string>();
   const flushAgain = new Set<string>();
   const generations = new Map<string, number>();
+  const cancelGuestWait = new Map<string, () => void>();
 
   const persist = (): void => {
     if (!writable) return;
@@ -165,7 +190,8 @@ export function createMessaging(deps: MessagingDeps): Messaging {
   /** Admitted inbound message frames per link, inside the rolling window. */
   const inboundTimes = new Map<string, number[]>();
   /** The last message.refused audit per link: a flood of refusals audits once a window. */
-  const lastRefusalAudit = new Map<string, number>();
+  const lastRefusalAudit = new Map<string, { at: number; suppressed: number; event: AuditEvent }>();
+  const inboundInFlight = new Map<string, Promise<void>>();
 
   /** When each recipient of a message we queued for a peer was queued: it sizes that peer's receipt budget. */
   const sentRecipients = new Map<string, number[]>();
@@ -197,12 +223,41 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     return admitted;
   };
 
-  const auditRefused = (machineId: string, e: Omit<AuditEvent, 'kind' | 'peer'>): void => {
+  const emitRefusalCount = (audit: AuditEvent, count: number) =>
+    deps.audit.record({ ...audit, detail: { ...audit.detail, count } });
+
+  const flushRefusalAudits = (drop: (entry: { at: number; event: AuditEvent }) => boolean) => {
+    for (const [key, entry] of lastRefusalAudit) {
+      if (!drop(entry)) continue;
+      if (entry.suppressed) emitRefusalCount(entry.event, entry.suppressed);
+      lastRefusalAudit.delete(key);
+    }
+  };
+
+  const auditRefused = (
+    link: Pick<MessagingLink, 'machineId' | 'name' | 'linkId'>,
+    event: Omit<AuditEvent, 'kind' | 'peer' | 'peerName'>,
+  ): void => {
+    const audit = {
+      kind: 'message.refused' as const,
+      peer: link.machineId,
+      peerName: link.name,
+      ...event,
+    };
+    if (stopped || !current(link)) {
+      emitRefusalCount(audit, 1);
+      return;
+    }
     const at = deps.now();
-    const last = lastRefusalAudit.get(machineId);
-    if (last !== undefined && at - last < REFUSAL_AUDIT_MS) return;
-    lastRefusalAudit.set(machineId, at);
-    deps.audit.record({ kind: 'message.refused', peer: machineId, ...e });
+    const key = JSON.stringify([link.linkId, event.detail?.reason, event.detail?.direction]);
+    flushRefusalAudits((entry) => at - entry.at >= 2 * REFUSAL_AUDIT_MS);
+    const last = lastRefusalAudit.get(key);
+    if (last && at - last.at < REFUSAL_AUDIT_MS) {
+      last.suppressed += 1;
+      return;
+    }
+    lastRefusalAudit.set(key, { at, suppressed: 0, event: audit });
+    emitRefusalCount(audit, 1 + (last?.suppressed ?? 0));
   };
 
   const markRemote = async (
@@ -214,19 +269,45 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       await mcp?.setRemoteStatus(entry.message.messageId, address, status);
   };
 
+  const waitForBudget = (machineId: string, ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      const finish = () => {
+        cancelGuestWait.delete(machineId);
+        resolve();
+      };
+      const cancel = deps.after(finish, ms);
+      cancelGuestWait.set(machineId, () => {
+        cancel();
+        finish();
+      });
+    });
+
   const flushBatch = async (machineId: string, generation: number): Promise<void> => {
     for (const entry of outbox.batchFor(machineId)) {
+      if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
+      const link = linkOf(machineId);
+      if (!link || !live(link.state)) return;
+      const host = deps.mcp();
+      if (!host) {
+        outbox.onDown(machineId);
+        return;
+      }
+      const queuedLink = host.messageGuestLink(entry.message.messageId, machineId);
+      if (queuedLink === null) {
+        outbox.onDown(machineId);
+        return;
+      }
+      if (queuedLink !== guestId(link)) {
+        if (outbox.ack(machineId, entry.message.messageId)) persist();
+        await markRemote(entry, 'undelivered');
+        continue;
+      }
       const refs = entry.attachmentRefs ?? [];
       const attachments = [...entry.message.attachments];
       if (refs.length > 0) {
-        const mcp = deps.mcp();
-        if (!mcp) {
-          outbox.onDown(machineId);
-          return;
-        }
         let missing = false;
         for (const ref of refs) {
-          const bytes = await mcp.readBlob(ref.sha256);
+          const bytes = await host.readBlob(ref.sha256);
           if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
           if (!bytes) {
             missing = true;
@@ -240,14 +321,26 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         }
         if (missing) {
           for (const address of entry.addresses)
-            await mcp.setRemoteStatus(entry.message.messageId, address, 'undelivered');
+            await host.setRemoteStatus(entry.message.messageId, address, 'undelivered');
           if (outbox.ack(machineId, entry.message.messageId)) persist();
           continue;
         }
       }
+      const frame = { t: 'msg' as const, message: { ...entry.message, attachments } };
+      const bytes = link.trust === 'guest' ? frameSize(frame) : 0;
+      // A full attachment frame can exceed the headroom below the socket's hard limit.
+      let drain = deps.waitWritable(machineId);
+      let delay = bytes ? deps.guestPace(machineId, bytes) : 0;
+      while (drain || delay > 0) {
+        await (drain ?? waitForBudget(machineId, delay));
+        if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
+        drain = deps.waitWritable(machineId);
+        delay = bytes ? deps.guestPace(machineId, bytes) : 0;
+      }
       if (
         stopped ||
         (generations.get(machineId) ?? 0) !== generation ||
+        !current(link) ||
         !live(linkOf(machineId)?.state ?? 'down')
       )
         return;
@@ -257,27 +350,10 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           .some((e) => e.machineId === machineId && e.message.messageId === entry.message.messageId)
       )
         continue;
-      if (deps.send(machineId, { t: 'msg', message: { ...entry.message, attachments } }) === null) {
+      if (deps.send(machineId, frame) === null) {
         outbox.onDown(machineId);
         break;
       }
-      const link = linkOf(machineId);
-      if (link?.trust === 'guest')
-        deps.audit.record({
-          kind: 'message.out',
-          peer: machineId,
-          peerName: link.name,
-          principal: entry.message.from,
-          attachments: attachments.map((a) => ({
-            name: a.name,
-            sha256: sha256Of(Buffer.from(a.data, 'base64')),
-          })),
-          detail: {
-            messageId: entry.message.messageId,
-            to: entry.message.to.join(','),
-            direction: 'out',
-          },
-        });
     }
   };
 
@@ -311,30 +387,41 @@ export function createMessaging(deps: MessagingDeps): Messaging {
   const abandonFlight = (machineId: string): void => {
     generations.set(machineId, (generations.get(machineId) ?? 0) + 1);
     outbox.onDown(machineId);
+    cancelGuestWait.get(machineId)?.();
   };
 
-  const sendReceipt = (machineId: string, frame: Extract<LinkFrame, { t: 'receipt' }>): void => {
+  const guestId = (link: MessagingLink) => (link.trust === 'guest' ? link.linkId : undefined);
+  const current = (link: Pick<MessagingLink, 'machineId' | 'linkId'>): boolean => {
+    const latest = linkOf(link.machineId);
+    return latest !== null && latest.linkId === link.linkId && !TERMINAL.includes(latest.state);
+  };
+
+  const sendReceipt = (machineId: string, frame: Receipt, guestLinkId?: string): void => {
     const link = linkOf(machineId);
-    if (link && live(link.state) && deps.send(machineId, frame) !== null) return;
+    if (!link || guestId(link) !== guestLinkId || !current(link)) return;
+    if (live(link.state) && deps.send(machineId, frame) !== null) return;
     const held = heldReceipts.get(machineId) ?? [];
-    held.push(frame);
+    held.push({ frame, guestLinkId });
     heldReceipts.set(machineId, held);
   };
 
-  /** A peer's receipt: it counts against the link's inbound budget, and only while messaging is on here. */
-  const receipt = async (
-    machineId: string,
-    frame: Extract<LinkFrame, { t: 'receipt' }>,
-  ): Promise<void> => {
-    if (!linkOf(machineId)?.capabilities.messaging) return;
+  const receipt = async (machineId: string, frame: Receipt): Promise<void> => {
+    const link = linkOf(machineId);
+    const mcp = deps.mcp();
+    if (!link?.capabilities.messaging || !current(link) || !mcp) return;
+    if (mcp.messageGuestLink(frame.messageId, machineId) !== guestId(link)) return;
     if (!admitReceipt(machineId)) return;
-    await deps
-      .mcp()
-      ?.setRemoteStatus(frame.messageId, formatAddress(frame.handle, machineId), frame.status);
+    await mcp.setRemoteStatus(
+      frame.messageId,
+      formatAddress(frame.handle, machineId),
+      frame.status,
+    );
   };
 
   const expire = (): void => {
-    const gone = outbox.expire(deps.now());
+    const now = deps.now();
+    flushRefusalAudits((entry) => now - entry.at >= REFUSAL_AUDIT_MS);
+    const gone = outbox.expire(now);
     if (gone.length > 0) {
       for (const e of gone)
         void markRemote(e, 'expired').catch((err: unknown) =>
@@ -342,6 +429,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         );
       persist();
     }
+    for (const link of deps.links()) if (live(link.state)) flush(link.machineId);
     stopExpiry = deps.after(expire, EXPIRE_EVERY_MS);
   };
 
@@ -354,18 +442,20 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       .entries()
       .find((e) => e.machineId === machineId && e.message.messageId === messageId);
     if (!entry) return;
+    const link = linkOf(machineId);
+    if (!link || !current(link)) return;
     const mcp = deps.mcp();
-    if (mcp === null && recipients.some((r) => r.status === 'refused')) return;
+    if (!mcp || mcp.messageGuestLink(messageId, machineId) !== guestId(link)) return;
     // A peer may only speak for the handles this message was addressed to, and each only once:
     // anything else would let one ack write statuses without bound (CON-27 review M2).
     const addressed = new Set(entry.message.to);
     const seen = new Set<string>();
     for (const r of recipients) {
+      if (!current(link)) return;
       if (!addressed.has(r.handle) || seen.has(r.handle)) continue;
       seen.add(r.handle);
-      // A delivered recipient stays queued until its receipt says it was noticed or read.
       if (r.status === 'refused') {
-        await mcp?.setRemoteStatus(messageId, formatAddress(r.handle, machineId), 'undelivered');
+        await mcp.setRemoteStatus(messageId, formatAddress(r.handle, machineId), 'undelivered');
         const peer = linkOf(machineId);
         const refusal = {
           detail: {
@@ -375,111 +465,144 @@ export function createMessaging(deps: MessagingDeps): Messaging {
             direction: 'out',
           },
         };
-        if (peer?.trust === 'guest')
-          deps.audit.record({
-            kind: 'message.refused',
-            peer: machineId,
-            peerName: peer.name,
-            attachments: entry.attachmentRefs,
-            ...refusal,
-          });
-        else auditRefused(machineId, refusal);
+        if (peer) auditRefused(peer, { attachments: entry.attachmentRefs, ...refusal });
       }
     }
-    outbox.ack(machineId, messageId);
-    persist();
+    if (current(link) && outbox.ack(machineId, messageId)) persist();
   };
 
-  const inbound = async (machineId: string, wire: WireMessage): Promise<void> => {
-    const link = linkOf(machineId);
-    const guest = link?.trust === 'guest';
-    const peerName = link?.name && printableName(link.name) ? link.name : machineId;
-    const guestAudit = (reason: string, attachments?: AuditEvent['attachments'], handle?: string) =>
-      deps.audit.record({
-        kind: 'message.refused',
-        peer: machineId,
-        peerName,
-        principal: formatAddress(wire.from, machineId),
-        attachments,
-        detail: { messageId: wire.messageId, reason, direction: 'in', ...(handle && { handle }) },
-      });
-    const refuse = (reason: string, attachments?: AuditEvent['attachments']) => {
-      if (guest) guestAudit(reason, attachments);
-      else
-        auditRefused(machineId, { detail: { messageId: wire.messageId, reason, direction: 'in' } });
-    };
-    // An ack echoes the peer's handles back, so only a sound message with few enough of them may
-    // earn one; anything else is left for the sender's outbox to expire (CON-27 R2a).
-    const ackable = isWireMessageId(wire.messageId) && wire.to.length <= MAX_RECIPIENTS;
-    const refuseAck = (reason: WireRecipientOutcome['reason']) => {
-      if (!ackable) return;
-      deps.send(machineId, {
-        t: 'ack',
-        messageId: wire.messageId,
-        recipients: wire.to.map((handle) => ({
+  const sendMessageAck = (
+    link: MessagingLink,
+    envelope: MessageEnvelope,
+    recipients: WireRecipientOutcome[],
+  ) => {
+    if (current(link))
+      deps.send(link.machineId, { t: 'ack', messageId: envelope.messageId, recipients });
+  };
+
+  const refuseInbound = (
+    link: MessagingLink,
+    envelope: MessageEnvelope,
+    reason: WireRecipientOutcome['reason'],
+    internal: string | null = reason,
+  ): void => {
+    if (ackableMessageEnvelope(envelope) && (internal !== 'malformed' || link.trust === 'guest')) {
+      sendMessageAck(
+        link,
+        envelope,
+        envelope.to.map((handle) => ({
           handle,
-          status: 'refused' as const,
-          reason: guest && reason !== 'rate_limited' ? null : reason,
+          status: 'refused',
+          reason: link.trust === 'guest' ? guestWireReason(reason) : reason,
         })),
-      });
-    };
-    if (!link?.capabilities.messaging) {
-      refuseAck('capability_off');
-      refuse('capability_off');
+      );
+    }
+    auditRefused(link, {
+      principal: link.machineId,
+      detail: { messageId: envelope.messageId, reason: internal, direction: 'in' },
+    });
+  };
+
+  const ackGuestReplay = (link: MessagingLink, envelope: MessageEnvelope, id: string): boolean => {
+    const stored = deps.mcp()?.storedRecipients(id);
+    if (!stored) return false;
+    sendMessageAck(
+      link,
+      envelope,
+      envelope.to.map((handle) => ({
+        handle,
+        status: stored.includes(handle) ? 'delivered' : 'refused',
+        reason: null,
+      })),
+    );
+    return true;
+  };
+
+  const withGuestReplay = async (
+    link: MessagingLink,
+    envelope: MessageEnvelope,
+    messageId: string | undefined,
+    run: () => Promise<void> | undefined,
+  ): Promise<void> => {
+    if (link.trust !== 'guest' || messageId === undefined) return run();
+    if (ackGuestReplay(link, envelope, messageId)) return;
+    const prior = inboundInFlight.get(messageId);
+    if (prior) {
+      await prior;
+      if (!ackGuestReplay(link, envelope, messageId))
+        sendMessageAck(
+          link,
+          envelope,
+          envelope.to.map((handle) => ({ handle, status: 'refused', reason: null })),
+        );
       return;
     }
-    const rateRefuse = () => {
-      refuseAck('rate_limited');
-      refuse('rate_limited');
-    };
-    if (!guest && !admitInbound(machineId)) {
-      rateRefuse();
+    const pending = run();
+    if (!pending) return;
+    inboundInFlight.set(messageId, pending);
+    try {
+      await pending;
+    } finally {
+      inboundInFlight.delete(messageId);
+    }
+  };
+
+  const inboundNamespace = (link: MessagingLink) =>
+    link.trust === 'guest' ? `${link.machineId}:${link.linkId}` : link.machineId;
+  const inboundId = (link: MessagingLink, envelope: MessageEnvelope) =>
+    ackableMessageEnvelope(envelope)
+      ? inboundMessageId(inboundNamespace(link), envelope.messageId)
+      : undefined;
+
+  const deliver = (
+    link: MessagingLink,
+    wire: WireMessage,
+    messageId: string | undefined,
+  ): Promise<void> | undefined => {
+    const { machineId } = link;
+    const guest = link.trust === 'guest';
+    const peerName = printableName(link.name) ? link.name : machineId;
+    const sendAck = (recipients: WireRecipientOutcome[]) => sendMessageAck(link, wire, recipients);
+    const mcp = deps.mcp();
+    const guestLinkId = guestId(link);
+    const namespace = inboundNamespace(link);
+    const admitted = admitInbound(machineId);
+    if (!link.capabilities.messaging) {
+      refuseInbound(link, wire, 'capability_off');
       return;
     }
-    // The ids are the peer's choice; only the local derivation below may name a stored message.
+    if (!admitted) {
+      refuseInbound(link, wire, 'rate_limited');
+      return;
+    }
     if (
-      !isWireMessageId(wire.messageId) ||
+      !messageId ||
       !isWireThreadId(wire.threadId) ||
-      !BARE_HANDLE.test(wire.from) ||
-      wire.to.length > MAX_RECIPIENTS ||
-      wire.to.some((h) => h.includes('@')) ||
+      !isBareHandle(wire.from) ||
       Buffer.byteLength(wire.body, 'utf8') > MAX_BODY_BYTES ||
       wire.subject.length > 200 ||
+      !validSentAt(wire.sentAt) ||
       wire.attachments.some(
         (a) =>
-          !printableName(a.name, MAX_ATTACHMENT_NAME_CHARS) ||
+          !printableName(a.name, ATTACHMENT_NAME_MAX) ||
           a.mime.length > MAX_MIME_CHARS ||
           !MIME.test(a.mime),
       ) ||
       wire.attachments.reduce((n, a) => n + Buffer.byteLength(a.data, 'base64'), 0) >
-        MAX_REMOTE_ATTACHMENT_BYTES
+        MAX_REMOTE_ATTACHMENT_BYTES ||
+      (guest && wire.attachments.some((a) => !validBase64(a.data)))
     ) {
-      refuse('malformed');
+      refuseInbound(link, wire, null, 'malformed');
       return;
     }
-    const mcp = deps.mcp();
     // No ack without the store: the sender keeps the message queued and resends on the next up.
     if (mcp === null) return;
-    const guestLinkId = guest ? (link.linkId ?? machineId) : undefined;
-    const namespace = guestLinkId === undefined ? machineId : `${machineId}:${guestLinkId}`;
-    const messageId = inboundMessageId(namespace, wire.messageId);
-    const alreadyStored = mcp.hasMessage(messageId);
-    if (guest && !alreadyStored && !admitInbound(machineId)) {
-      rateRefuse();
-      return;
-    }
-    if (!guest && alreadyStored) {
-      deps.send(machineId, {
-        t: 'ack',
-        messageId: wire.messageId,
-        recipients: wire.to.map((handle) => ({ handle, status: 'delivered', reason: null })),
-      });
+    if (!guest && mcp.hasMessage(messageId)) {
+      sendAck(wire.to.map((handle) => ({ handle, status: 'delivered', reason: null })));
       return;
     }
     const threadId = inboundThreadId(namespace, wire.threadId, (t) =>
-      guestLinkId === undefined
-        ? mcp.threadExportedTo(t, machineId)
-        : mcp.threadExportedTo(t, machineId, guestLinkId),
+      mcp.threadExportedTo(t, machineId, guestLinkId),
     );
     const record: MessageRecord & { origin: string } = {
       messageId,
@@ -491,7 +614,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       subject: wire.subject,
       kind: wire.kind,
       priority: wire.priority,
-      sentAt: wire.sentAt,
+      sentAt: guest ? new Date(deps.now()).toISOString() : wire.sentAt,
       body: wire.body,
       attachments: [],
       origin: machineId,
@@ -501,61 +624,62 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       mime: a.mime,
       bytes: Buffer.from(a.data, 'base64'),
     }));
-    const attachments = guest
-      ? blobs.map((b) => ({ name: b.name, sha256: sha256Of(b.bytes) }))
-      : undefined;
-    let quotaDenial: string | undefined;
     // Plan decision 12: `you` there counts as the local user only on a drive-enabled own link.
     const framedAsHuman = !guest && wire.from === 'you' && link.capabilities.drive;
     const delivery: GuestDelivery | undefined = guest
       ? {
-          linkId: link.linkId ?? machineId,
+          linkId: link.linkId,
           peerName,
           sender: wire.from === 'you' ? 'person' : 'agent',
-          shared: (sessionId) => deps.guestShare?.(machineId, sessionId),
-          reserve: () => {
-            const result = quota(
-              link.linkId ?? machineId,
+          shared: (sessionId) => deps.guestShare(machineId, sessionId),
+          isCurrent: () => current(link),
+          generation: (sessionId) => deps.guestGeneration(machineId, link.linkId, sessionId),
+          reserve: () =>
+            quota(
+              link.linkId,
               Buffer.byteLength(wire.body, 'utf8') +
                 blobs.reduce((n, b) => n + b.bytes.byteLength, 0),
               blobs.length > 0,
-            );
-            if (typeof result === 'string') quotaDenial = result;
-            return result;
-          },
+            ),
         }
       : undefined;
-    const outcomes = delivery
-      ? await mcp.deliverInbound(record, blobs, false, delivery)
-      : await mcp.deliverInbound(record, blobs, framedAsHuman);
-    const recipients = guest
-      ? outcomes.map((outcome) => ({
-          ...outcome,
-          reason: outcome.reason === 'rate_limited' ? outcome.reason : null,
-        }))
-      : outcomes;
-    deps.send(machineId, { t: 'ack', messageId: wire.messageId, recipients });
-    const delivered = outcomes.filter((o) => o.status === 'delivered').map((o) => o.handle);
-    const audit = {
-      principal: record.from,
-      detail: { messageId: wire.messageId, to: delivered.join(','), direction: 'in' },
-    };
-    if (delivered.length > 0)
-      deps.audit.record({
-        kind: 'message.in',
-        peer: machineId,
-        ...audit,
-        ...(guest && { peerName, attachments }),
-      });
-    if (guest) {
-      for (const outcome of outcomes)
-        if (outcome.status === 'refused')
-          guestAudit(
-            (outcome.reason === 'rate_limited' && quotaDenial) || outcome.reason || 'refused',
+    return mcp
+      .deliverInbound(record, blobs, framedAsHuman, delivery)
+      .then(({ outcomes, attachments, appended }) => {
+        sendAck(outcomes.map(({ handle, status, reason }) => ({ handle, status, reason })));
+        const delivered = outcomes.filter((o) => o.status === 'delivered').map((o) => o.handle);
+        const audit = {
+          principal: record.from,
+          detail: { messageId: wire.messageId, to: delivered.join(','), direction: 'in' },
+        };
+        if (appended && delivered.length > 0)
+          deps.audit.record({
+            kind: 'message.in',
+            peer: machineId,
+            ...audit,
+            peerName,
             attachments,
-            outcome.handle,
-          );
-    } else if (delivered.length === 0) auditRefused(machineId, audit);
+          });
+        for (const outcome of outcomes) {
+          if (outcome.status === 'refused')
+            auditRefused(link, {
+              ...audit,
+              attachments,
+              detail: {
+                ...audit.detail,
+                handle: outcome.handle,
+                reason: outcome.auditReason ?? outcome.reason,
+              },
+            });
+        }
+      });
+  };
+
+  const inbound = async (machineId: string, wire: WireMessage): Promise<void> => {
+    const link = linkOf(machineId);
+    if (link === null) return;
+    const id = inboundId(link, wire);
+    return withGuestReplay(link, wire, id, () => deliver(link, wire, id));
   };
 
   return {
@@ -565,14 +689,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       offLocalStatus =
         deps
           .mcp()
-          ?.onLocalStatus((messageId, handle, status, origin) =>
-            sendReceipt(origin, { t: 'receipt', messageId, handle, status }),
+          ?.onLocalStatus((messageId, handle, status, origin, guestLinkId) =>
+            sendReceipt(origin, { t: 'receipt', messageId, handle, status }, guestLinkId),
           ) ?? null;
     },
     stop() {
       stopped = true;
-      for (const machineId of flushing)
-        generations.set(machineId, (generations.get(machineId) ?? 0) + 1);
+      flushRefusalAudits(() => true);
+      for (const machineId of flushing) abandonFlight(machineId);
       stopExpiry?.();
       stopExpiry = null;
       offLocalStatus?.();
@@ -603,26 +727,38 @@ export function createMessaging(deps: MessagingDeps): Messaging {
               reason: guest ? null : reason,
             })),
           );
-          if (guest)
-            deps.audit.record({
-              kind: 'message.refused',
-              peer: machineId,
-              peerName: link?.name ?? entries[0]?.machine,
+          if (guest) {
+            const subject = link ?? {
+              machineId,
+              name: entries[0].machine,
+              linkId: entries[0].trust === 'guest' ? entries[0].guestLinkId : machineId,
+            };
+            auditRefused(subject, {
               principal: msg.from,
               attachments: msg.attachments,
               detail: { messageId: msg.messageId, reason, direction: 'out' },
             });
+          }
         };
         if (state === 'revoked') refused('peer_revoked');
+        else if (
+          entries.some((entry) =>
+            entry.trust === 'guest'
+              ? link?.trust !== 'guest' || entry.guestLinkId !== link.linkId
+              : link?.trust === 'guest',
+          )
+        )
+          refused('peer_revoked');
         else if (TERMINAL.includes(state)) refused('peer_incompatible');
         else if (link?.peerCapabilities && !link.peerCapabilities.messaging)
           refused('capability_off');
         else {
           const port = deps.mcp();
-          const wireThreadId =
-            link?.trust === 'guest'
-              ? port?.wireThreadFor(msg.threadId, machineId, link.linkId)
-              : port?.wireThreadFor(msg.threadId, machineId);
+          const wireThreadId = port?.wireThreadFor(
+            msg.threadId,
+            machineId,
+            link ? guestId(link) : undefined,
+          );
           const accepted = outbox.enqueue({
             machineId,
             message: {
@@ -658,18 +794,19 @@ export function createMessaging(deps: MessagingDeps): Messaging {
             ...(sentRecipients.get(machineId) ?? []),
             ...entries.map(() => queuedAt),
           ]);
-          persist();
           const reason: RemoteRecipientOutcome['reason'] = live(state) ? null : 'peer_unreachable';
           outcomes.push(
             ...entries.map((e) => ({ address: e.address, status: 'queued' as const, reason })),
           );
-          if (link?.trust !== 'guest')
-            deps.audit.record({
-              kind: 'message.out',
-              peer: machineId,
-              principal: msg.from,
-              detail: { messageId: msg.messageId, to: entries.map((e) => e.handle).join(',') },
-            });
+          deps.audit.record({
+            kind: 'message.out',
+            peer: machineId,
+            peerName: link?.name,
+            principal: msg.from,
+            attachments: msg.attachments,
+            detail: { messageId: msg.messageId, to: entries.map((e) => e.handle).join(',') },
+          });
+          persist();
           if (live(state)) flush(machineId);
         }
       }
@@ -679,7 +816,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       flush(machineId);
       const held = heldReceipts.get(machineId) ?? [];
       heldReceipts.delete(machineId);
-      for (const r of held) sendReceipt(machineId, r);
+      for (const { frame, guestLinkId } of held) sendReceipt(machineId, frame, guestLinkId);
     },
     linkDown(machineId) {
       abandonFlight(machineId);
@@ -689,16 +826,33 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       flush(machineId);
     },
     revoked(machineId) {
-      generations.set(machineId, (generations.get(machineId) ?? 0) + 1);
+      flushRefusalAudits(({ event }) => event.peer === machineId);
+      abandonFlight(machineId);
       const gone = outbox.revoke(machineId);
       heldReceipts.delete(machineId);
+      inboundTimes.delete(machineId);
+      receiptTimes.delete(machineId);
+      sentRecipients.delete(machineId);
       for (const e of gone)
         void markRemote(e, 'undelivered').catch((err: unknown) =>
           deps.log.error('revoke status failed', { message: String(err) }),
         );
       if (gone.length > 0) persist();
     },
+    onMalformedMessage(machineId, envelope) {
+      if (stopped) return;
+      const link = linkOf(machineId);
+      if (link?.trust !== 'guest') return;
+      void withGuestReplay(link, envelope, inboundId(link, envelope), () => {
+        const reason = admitInbound(machineId) ? null : 'rate_limited';
+        refuseInbound(link, envelope, reason, reason ?? 'malformed');
+        return undefined;
+      }).catch((error: unknown) =>
+        deps.log.error('malformed message processing failed', { message: String(error) }),
+      );
+    },
     onFrame(machineId, frame) {
+      if (stopped) return;
       const run =
         frame.t === 'msg'
           ? inbound(machineId, frame.message)

@@ -1,5 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { inviteEndpoints, PAIRING_STATUS, pairingName } from '../guest-links-view-model';
+import { guestNameError, MAX_NAME_CHARS } from '../../src/network/addresses';
+import {
+  canRetryGuestJoin,
+  inviteEndpoints,
+  inviteForwardingPorts,
+  pairingDialogStage,
+  pairingName,
+  pairingStatus,
+} from '../guest-links-view-model';
 import { guestNetworkCall, useNetworkState } from '../network-store';
 import { useFocusTrap } from '../use-focus-trap';
 import { ModalLayer } from './modal-layer';
@@ -29,8 +37,12 @@ export function GuestPairingDialog({
   const doneButton = useRef<HTMLButtonElement>(null);
   const focus = useFocusTrap(dialog);
   const id = useId();
-  const stage = pairing?.state;
+  const stage = pairingDialogStage(pairingId, network?.pairing?.pairingId, network?.pairing?.state);
+  const retryJoin = canRetryGuestJoin(mode, stage);
+  const joinForm = mode === 'join' && (!pairingId || retryJoin);
+  const forwardPorts = inviteForwardingPorts(pairing?.inviteAddresses ?? []);
   const confirming = stage === 'confirm';
+  const nameError = confirming ? guestNameError(peerName) : null;
   const active =
     stage === 'showing-code' || stage === 'connecting' || confirming || stage === 'waiting-peer';
   const remaining = pairing?.expiresAt
@@ -135,18 +147,13 @@ export function GuestPairingDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (busy) return;
-            if (
-              confirming &&
-              pairing?.trust === 'guest' &&
-              pairing.fingerprintWords &&
-              peerName.trim()
-            )
+            if (confirming && pairing?.trust === 'guest' && pairing.fingerprintWords && !nameError)
               void confirmPeer(true);
-            else if (mode === 'join' && !pairingId) void join();
+            else if (joinForm) void join();
             else if (!active) void close();
           }}
         >
-          {mode === 'join' && !pairingId && (
+          {joinForm && (
             <>
               <label htmlFor={`${id}-address`}>Invite address</label>
               <input
@@ -210,8 +217,9 @@ export function GuestPairingDialog({
                 Use the same network or connect through Tailscale. Tailscale node sharing works.
               </p>
               <p>
-                Across the internet, forward ports 47391 and 47392 to this machine. Windows may show
-                a firewall prompt. Public IPv6 is unsupported.
+                {forwardPorts &&
+                  `Across the internet, forward ports ${forwardPorts} to this machine. `}
+                Windows may show a firewall prompt. Public IPv6 is unsupported.
               </p>
             </>
           )}
@@ -239,21 +247,26 @@ export function GuestPairingDialog({
                   </label>
                   <input
                     ref={nameInput}
-                    maxLength={64}
+                    maxLength={MAX_NAME_CHARS}
                     id={`${id}-name`}
                     className="modal__input"
+                    aria-invalid={!!nameError}
+                    aria-describedby={nameError ? `${id}-name-error` : undefined}
                     value={peerName}
                     onChange={(e) => setEditedPeerName(e.target.value)}
                     required
                   />
+                  {nameError && (
+                    <p id={`${id}-name-error`} className="modal__error" role="alert">
+                      {nameError}
+                    </p>
+                  )}
                 </>
               )}
             </>
           )}
           {confirming && pairing?.trust !== 'guest' && (
-            <p role="alert">
-              This invite is for linking your own machines. Ask for a guest invite.
-            </p>
+            <p role="alert">This isn’t a guest invite. Ask for a guest invite.</p>
           )}
           {error && (
             <p className="modal__error" role="alert">
@@ -261,11 +274,11 @@ export function GuestPairingDialog({
             </p>
           )}
           {stage === 'expired' ? (
-            <p role="alert">{PAIRING_STATUS.expired}</p>
+            <p role="alert">{pairingStatus('expired')}</p>
           ) : (
             <p role="status">
               {stage
-                ? PAIRING_STATUS[stage]
+                ? pairingStatus(stage, pairing?.peerName)
                 : busy
                   ? mode === 'invite'
                     ? 'Starting invite…'
@@ -288,10 +301,7 @@ export function GuestPairingDialog({
                   type="submit"
                   className="btn btn--primary"
                   disabled={
-                    busy ||
-                    pairing?.trust !== 'guest' ||
-                    !pairing.fingerprintWords ||
-                    !peerName.trim()
+                    busy || pairing?.trust !== 'guest' || !pairing.fingerprintWords || !!nameError
                   }
                 >
                   Confirm
@@ -308,9 +318,9 @@ export function GuestPairingDialog({
                 >
                   {stage === 'done' ? 'Done' : active || !pairingId ? 'Cancel' : 'Close'}
                 </button>
-                {mode === 'join' && !pairingId && (
+                {joinForm && (
                   <button type="submit" className="btn btn--primary" disabled={busy}>
-                    Join
+                    {retryJoin || error ? 'Retry' : 'Join'}
                   </button>
                 )}
               </>

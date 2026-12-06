@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type LinkStoreIo, openLinkStore } from '../../server/network/link-store';
-import { GUEST_CAPABILITIES, TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
-import type { LinkRecord } from '../../src/network/link-file';
+import { TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 
 const DIR = '/mem/network';
 const FILE = `${DIR}/links.json`;
@@ -27,7 +28,7 @@ function memoryIo(initial: Record<string, string> = {}) {
   return { io, files, writes };
 }
 
-function rec(machineId: string, over: Partial<LinkRecord> = {}): LinkRecord {
+function rec(machineId: string, over: Partial<OwnLinkRecord> = {}): LinkRecord {
   return {
     linkId: `link-${machineId}`,
     machineId,
@@ -96,12 +97,7 @@ describe('link store', () => {
     const opts = { now: () => T0, log: logSpy(), io };
     const store = openLinkStore(FILE, opts);
     const own = rec('m-aaaaaaaa');
-    const guest = rec('m-bbbbbbbb', {
-      trust: 'guest',
-      guestRole: 'joiner',
-      ownerKey: null,
-      capabilities: { ...GUEST_CAPABILITIES },
-    });
+    const guest = guestLinkRecord({ machineId: 'm-bbbbbbbb', guestRole: 'joiner' });
     store.put(own);
     const ownBytes = files.get(FILE);
     store.put(guest);
@@ -118,6 +114,42 @@ describe('link store', () => {
     expect(files.get(FILE)).toBe(ownBytes);
   });
 
+  it('keeps an incoming directory available when guest persistence fails', () => {
+    const { io } = memoryIo();
+    const log = logSpy();
+    let fail = false;
+    const store = openLinkStore(FILE, {
+      now: () => T0,
+      log,
+      io: {
+        ...io,
+        write(name, bytes) {
+          if (fail) throw new Error('disk full');
+          io.write(name, bytes);
+        },
+      },
+    });
+    const guest = guestLinkRecord();
+    store.put(guest);
+    const latest = [{ handle: 'worker', label: 'Current', tasks: true }];
+    fail = true;
+    expect(store.setGuestDirectory(guest.machineId, guest.linkId, latest)).toBe(true);
+    expect(store.get(guest.machineId)).toMatchObject({ guestDirectory: latest });
+    expect(store.flushGuestDirectories()).toBe(false);
+    expect(log.error).toHaveBeenCalledWith('Guest directory could not be persisted', {
+      message: 'Error: disk full',
+    });
+    const newer = [{ handle: 'worker', label: 'Coalesced', tasks: false }];
+    expect(store.setGuestDirectory(guest.machineId, guest.linkId, newer)).toBe(true);
+    expect(store.flushGuestDirectories()).toBe(false);
+    expect(store.get(guest.machineId)).toMatchObject({ guestDirectory: newer });
+    fail = false;
+    expect(store.flushGuestDirectories()).toBe(true);
+    expect(openLinkStore(FILE, { now: () => T0, log, io }).get(guest.machineId)).toMatchObject({
+      guestDirectory: newer,
+    });
+  });
+
   it('scopes missing-peer and writable checks to the trust partition', () => {
     const guestFile = `${DIR}/guest-links.json`;
     const future = JSON.stringify({ version: 999, links: [], tombstones: [] });
@@ -125,10 +157,10 @@ describe('link store', () => {
     const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
     expect(store.status('own')).toEqual({ known: true, writable: true });
     expect(store.status('guest')).toEqual({ known: false, writable: false });
-    expect(store.peerKnown('m-aaaaaaaa')).toBe(false);
+    expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(false);
     expect(store.peerKnown('m-aaaaaaaa', 'guest')).toBeNull();
     store.put(rec('m-aaaaaaaa'));
-    expect(store.peerKnown('m-aaaaaaaa')).toBe(true);
+    expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(true);
     expect(files.get(guestFile)).toBe(future);
   });
 
@@ -383,13 +415,68 @@ it('peerKnown distinguishes authoritative absence from corrupt or newer unknown 
   for (const text of [null, '{bad', '{"version":99}']) {
     const mem = memoryIo(text === null ? {} : { [FILE]: text });
     const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io: mem.io });
-    expect(store.peerKnown('m-aaaaaaaa')).toBe(text === null ? false : null);
+    expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(text === null ? false : null);
     if (store.status('own').writable) {
       store.put(rec('m-aaaaaaaa'));
-      expect(store.peerKnown('m-aaaaaaaa')).toBe(true);
-      expect(store.peerKnown('m-bbbbbbbb')).toBe(false);
+      expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(true);
+      expect(store.peerKnown('m-bbbbbbbb', 'own')).toBe(false);
       store.revoke('m-aaaaaaaa', T0);
-      expect(store.peerKnown('m-aaaaaaaa')).toBe(false);
+      expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(false);
     }
   }
 });
+
+it('rejects a guest partition that contains an owner key', () => {
+  const guestFile = `${DIR}/guest-links.json`;
+  const raw = JSON.stringify({
+    version: 2,
+    links: [{ ...guestLinkRecord(), ownerKey: 'foreign-owner' }],
+    tombstones: [],
+  });
+  const { io, files } = memoryIo({ [guestFile]: raw });
+  const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  expect(store.links()).toEqual([]);
+  expect(files.get(`${DIR}/guest-links.corrupt.json`)).toBe(raw);
+});
+
+it.each([
+  ['own', 'EACCES'],
+  ['guest', 'EIO'],
+] as const)(
+  'keeps the other link partition working when %s cannot be read (%s)',
+  (unreadable, code) => {
+    const { io, files } = memoryIo();
+    const guestFile = `${DIR}/guest-links.json`;
+    const log = logSpy();
+    const options = { now: () => T0, log, io };
+    const original = openLinkStore(FILE, options);
+    const own = rec('m-aaaaaaaa');
+    const guest = guestLinkRecord();
+    original.put(own);
+    original.put(guest);
+    const blocked = unreadable === 'own' ? FILE : guestFile;
+    const available = unreadable === 'own' ? 'guest' : 'own';
+    const before = files.get(blocked);
+    const recovered = openLinkStore(FILE, {
+      ...options,
+      io: {
+        ...io,
+        read(name) {
+          if (name === blocked) throw Object.assign(new Error(code), { code });
+          return io.read(name);
+        },
+      },
+    });
+    expect(recovered.status(unreadable)).toEqual({ known: false, writable: false });
+    expect(recovered.status(available)).toEqual({ known: true, writable: true });
+    const other = available === 'own' ? own : guest;
+    expect(recovered.links()).toEqual([other]);
+    expect(recovered.update(other.machineId, { name: 'Updated' })?.name).toBe('Updated');
+    expect(openLinkStore(FILE, options).get(other.machineId)?.name).toBe('Updated');
+    expect(files.get(blocked)).toBe(before);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('could not be read'), {
+      file: blocked,
+      message: code,
+    });
+  },
+);

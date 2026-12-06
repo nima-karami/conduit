@@ -14,7 +14,7 @@ import {
   OWN_DEFAULT_CAPABILITIES,
   type RequestMirror,
 } from '../../src/contracts/link-protocol';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 
 // Remote requests over the ssh link (CON-42 L4, spec 5.3, plan decisions 1 and the Architecture).
 // B mirrors its open requests only to an inbound ssh controller at protocol minor 3 and applies an
@@ -26,7 +26,7 @@ const CTRL_OLD = 'm-ctrl0002';
 const DIALED = 'm-dial0003';
 const TLS = 'm-tls00004';
 
-const linkRecord = (machineId: string, over: Partial<LinkRecord> = {}): LinkRecord => ({
+const linkRecord = (machineId: string, over: Partial<OwnLinkRecord> = {}): OwnLinkRecord => ({
   linkId: `l-${machineId}`,
   machineId,
   serverKey: 'key',

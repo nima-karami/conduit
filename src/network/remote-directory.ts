@@ -1,7 +1,7 @@
 // Pure: the link manager feeds it snapshots and link states; nothing here does IO or timers.
 // Plan: 2026-11-14-conduit-network-machinery.plan.md, Slice 5 (T5.1).
 
-import type { RemoteEntry, RemoteResolution } from '../conduit-mcp/remote-routing';
+import type { OwnRemoteEntry, RemoteEntry, RemoteResolution } from '../conduit-mcp/remote-routing';
 import type { WaitReading } from '../conduit-mcp/session-waits';
 import type { Handle } from '../conduit-mcp/types';
 import {
@@ -13,24 +13,24 @@ import {
   type MonitorSnapshot,
 } from '../contracts/link-protocol';
 import type { GuestDirectoryRow, GuestSessionDirectoryRow } from '../contracts/network-state';
-import type { LinkTrust } from '../contracts/remote-principal';
 import { displayNames, formatAddress, parseAddress, printableName } from './addresses';
 
-export interface RemoteLinkInfo {
+interface RemoteLinkInfoBase {
   machineId: string;
   name: string;
   state: LinkState;
   peerCapabilities: Capabilities | null;
-  trust?: LinkTrust;
-  linkId?: string;
+  linkId: string;
 }
+
+export type RemoteLinkInfo = RemoteLinkInfoBase &
+  ({ trust: 'own' } | { trust: 'guest'; guestDirectory: GuestSessionDirectoryRow[] });
 
 export interface RemoteDirectory {
   /** Ignored for a machine that has no link, and for a seq not newer than the last applied one. */
   apply(machineId: string, snapshot: MonitorSnapshot): void;
   /** The full current link list. A machine missing from it loses its snapshot. */
   setLinks(links: RemoteLinkInfo[], selfName: string): void;
-  applyGuest(machineId: string, sessions: GuestSessionDirectoryRow[]): void;
   guestRows(machineId: string): GuestDirectoryRow[];
   entries(): RemoteEntry[];
   resolve(
@@ -44,10 +44,9 @@ export interface RemoteDirectory {
 /** A link that has ended for good; its peer's sessions must not be routed to. */
 const TERMINAL: ReadonlySet<LinkState> = new Set(['revoked', 'incompatible', 'identity-changed']);
 
-interface Row {
-  entry: RemoteEntry;
-  session: MonitorSession | null;
-}
+type Row =
+  | { entry: OwnRemoteEntry; session: MonitorSession }
+  | { entry: Extract<RemoteEntry, { trust: 'guest' }> };
 
 type LinkLookup = { link: RemoteLinkInfo } | { hint: string };
 
@@ -98,22 +97,18 @@ export function createRemoteDirectory(
   let links: RemoteLinkInfo[] = [];
   let selfName = '';
   const snapshots = new Map<string, MonitorSnapshot>();
-  const guests = new Map<string, GuestSessionDirectoryRow[]>();
 
   function guestRows(machineId: string): GuestDirectoryRow[] {
-    const link = links.find((l) => l.machineId === machineId && l.trust === 'guest');
-    if (!link || TERMINAL.has(link.state)) return [];
-    return [
-      { handle: 'you', label: shownName(link), kind: 'person' },
-      ...(guests.get(machineId) ?? []).map(({ handle, label, tasks }) => ({
-        handle,
-        label,
-        tasks,
-      })),
-    ];
+    const link = links.find((l) => l.machineId === machineId);
+    if (link?.trust !== 'guest' || TERMINAL.has(link.state)) return [];
+    return [{ handle: 'you', label: shownName(link), kind: 'person' }, ...link.guestDirectory];
   }
 
-  function guestEntry(link: RemoteLinkInfo, handle: string, label: string): RemoteEntry {
+  function guestEntry(
+    link: RemoteLinkInfo,
+    row: GuestDirectoryRow,
+  ): Extract<RemoteEntry, { trust: 'guest' }> {
+    const { handle, label } = row;
     return {
       handle,
       label,
@@ -124,17 +119,7 @@ export function createRemoteDirectory(
       link: linkOf(link.state),
       trust: 'guest',
       guestLinkId: link.linkId,
-      sessionId: handle,
-      openedBy: null,
-      opener: null,
-      agent: '',
-      project: null,
-      home: '',
-      roots: [],
-      presence: 'idle',
-      messaging: 'connected',
-      connectable: true,
-      notices: 'pull',
+      tasks: 'tasks' in row && row.tasks,
     };
   }
 
@@ -146,12 +131,10 @@ export function createRemoteDirectory(
       selfName,
     );
     return links.flatMap((link) => {
-      if (TERMINAL.has(link.state) || link.peerCapabilities?.messaging !== true) return [];
+      if (TERMINAL.has(link.state)) return [];
       if (link.trust === 'guest')
-        return guestRows(link.machineId).map(({ handle, label }) => ({
-          entry: guestEntry(link, handle, label),
-          session: null,
-        }));
+        return guestRows(link.machineId).map((row) => ({ entry: guestEntry(link, row) }));
+      if (link.peerCapabilities?.messaging !== true) return [];
       const snapshot = snapshots.get(link.machineId);
       if (snapshot === undefined) return [];
       const machine = names.get(link.machineId) ?? shownName(link);
@@ -230,10 +213,16 @@ export function createRemoteDirectory(
     if (row === undefined) {
       if (guest) {
         const address = formatAddress(parsed.handle, found.link.machineId);
-        if (found.link.linkId && canReply?.(address, found.link.linkId))
+        if (canReply?.(address, found.link.linkId))
           return {
             kind: 'row',
-            row: { entry: guestEntry(found.link, parsed.handle, parsed.handle), session: null },
+            row: {
+              entry: guestEntry(found.link, {
+                handle: parsed.handle,
+                label: parsed.handle,
+                tasks: false,
+              }),
+            },
           };
         return refused;
       }
@@ -253,28 +242,12 @@ export function createRemoteDirectory(
       snapshots.set(machineId, snapshot);
     },
 
-    applyGuest(machineId, sessions) {
-      if (!links.some((l) => l.machineId === machineId && l.trust === 'guest')) return;
-      guests.set(
-        machineId,
-        sessions.filter((s) => printableName(s.label, 256)),
-      );
-    },
-
     guestRows,
 
     setLinks(next, name) {
-      links = next.map((l) => ({ ...l }));
+      links = next;
       selfName = name;
       const live = new Set(links.map((l) => l.machineId));
-      for (const machineId of guests.keys()) {
-        if (
-          !next.some(
-            (l) => l.machineId === machineId && l.trust === 'guest' && !TERMINAL.has(l.state),
-          )
-        )
-          guests.delete(machineId);
-      }
       for (const machineId of [...snapshots.keys()]) {
         if (!live.has(machineId)) snapshots.delete(machineId);
       }
@@ -294,8 +267,8 @@ export function createRemoteDirectory(
       const found = lookup(address);
       if (found.kind === 'resolution') return null;
       if (found.row.entry.link === 'down') return 'unreachable';
+      if (!('session' in found.row)) return null;
       const { entry, session } = found.row;
-      if (session === null) return null;
       return {
         sessionId: entry.sessionId,
         handle: entry.address,

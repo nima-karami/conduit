@@ -142,7 +142,9 @@ export function createOutbox(initial: OutboxEntry[]): Outbox {
 
 function copyEntry(e: OutboxEntry): OutboxEntry {
   return {
-    ...e,
+    machineId: e.machineId,
+    enqueuedAt: e.enqueuedAt,
+    state: e.state,
     addresses: [...e.addresses],
     ...(e.attachmentRefs ? { attachmentRefs: e.attachmentRefs.map((a) => ({ ...a })) } : {}),
     message: {

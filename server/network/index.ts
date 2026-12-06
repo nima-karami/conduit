@@ -12,12 +12,17 @@ import type {
 import {
   type Capabilities,
   GUEST_CAPABILITIES,
+  GUEST_DIRECTORY_MAX,
   LINK_PROTOCOL,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
   type RequestAnswerBody,
 } from '../../src/contracts/link-protocol';
-import type { GuestShareView, NetworkState } from '../../src/contracts/network-state';
+import type {
+  GuestSessionDirectoryRow,
+  GuestShareView,
+  NetworkState,
+} from '../../src/contracts/network-state';
 import type { RemotePolicyDoc } from '../../src/contracts/remote-policy';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
@@ -26,6 +31,7 @@ import type { AddSshPeerResult, BootstrapResult, SshEndpoint } from '../../src/c
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
 import { readDir, readFile } from '../../src/file-service';
 import { bindableAddresses } from '../../src/network/bind-addresses';
+import { listens } from '../../src/network/link-policy';
 import type { PairingOutcome } from '../../src/network/pairing-protocol';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 import { selfSignedCert } from '../../src/network/self-signed-cert';
@@ -55,7 +61,6 @@ import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
 import { createGitClient } from './git-client';
 import { createGitOps, createGitServe } from './git-serve';
-import { openGuestShares } from './guest-shares';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
 import { createLinkManager, type LinkManager } from './link-manager';
 import { openLinkStore } from './link-store';
@@ -216,9 +221,6 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     h.unref();
     return () => clearTimeout(h);
   };
-  const guestShares = openGuestShares(path.join(deps.dir, 'guest-shares.json'), (error) =>
-    deps.log.error('guest shares could not be read', { message: String(error) }),
-  );
   const store = openLinkStore(path.join(deps.dir, 'links.json'), { now, log: deps.log });
   const fileAudit = openAuditLog(path.join(deps.dir, 'audit.jsonl'), {
     now,
@@ -266,20 +268,19 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       else grantEligibilitySeen.delete(id);
     }
     if (eligibilityChanged) for (const listener of grantEligibilityListeners) listener();
-    directory.setLinks(
-      views.map((v) => ({
-        machineId: v.machineId,
-        name: v.name,
-        state: v.state,
-        peerCapabilities: v.peerCapabilities,
-        linkId: v.linkId,
-        trust: v.trust,
-      })),
-      selfName(),
-    );
+    directory.setLinks(views, selfName());
     for (const v of views) {
       const before = seen.get(v.machineId);
       seen.set(v.machineId, v.state);
+      if (v.trust === 'guest' && v.state === 'identity-changed' && before !== v.state) {
+        try {
+          store.suspendShares(v.machineId);
+        } catch (error) {
+          deps.log.error('guest share suspension could not be recorded', {
+            message: String(error),
+          });
+        }
+      }
       const capsBefore = capsSeen.get(v.machineId);
       const capsNow = capsKey(v.capabilities);
       capsSeen.set(v.machineId, capsNow);
@@ -334,6 +335,30 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
   });
 
+  const GUEST_DIRECTORY_FLUSH_MS = 30_000;
+  let cancelGuestDirectoryFlush: (() => void) | undefined;
+  const scheduleGuestDirectoryFlush = (): void => {
+    cancelGuestDirectoryFlush ??= after(() => {
+      cancelGuestDirectoryFlush = undefined;
+      if (!store.flushGuestDirectories()) scheduleGuestDirectoryFlush();
+    }, GUEST_DIRECTORY_FLUSH_MS);
+  };
+
+  const guestDirectories = createSnapshotCoalescer<{
+    linkId: string;
+    rows: GuestSessionDirectoryRow[];
+  }>({
+    now,
+    after,
+    apply(machineId, { linkId, rows }) {
+      if (!live(manager.view(machineId)?.state)) return;
+      if (store.setGuestDirectory(machineId, linkId, rows)) {
+        scheduleGuestDirectoryFlush();
+        changed();
+      }
+    },
+  });
+
   let listener: LinkListener | null = null;
   let stdioLink: StdioLinkEndpoint | null = null;
   let bound: { host: string; port: number } | null = null;
@@ -376,10 +401,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     now,
     rand: Math.random,
     after,
+    onMalformedMessage: (machineId, envelope) => messaging.onMalformedMessage(machineId, envelope),
     onFrame: (machineId, f) => {
       if (f.t === 'guest.directory') {
-        directory.applyGuest(machineId, f.sessions);
-        changed();
+        const link = store.get(machineId);
+        if (link?.trust === 'guest')
+          guestDirectories.offer(machineId, {
+            linkId: link.linkId,
+            rows: f.sessions,
+          });
       } else if (f.t === 'snapshot' && store.get(machineId)?.trust !== 'guest')
         snapshots.offer(machineId, f.snapshot);
       else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') messaging.onFrame(machineId, f);
@@ -638,14 +668,21 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     newId: () => `pp_${randomBytes(12).toString('hex')}`,
   });
+  const guestGeneration = (machineId: string, linkId: string, sessionId: string) => {
+    const link = store.get(machineId);
+    return link?.trust === 'guest' && link.linkId === linkId
+      ? (link.guestShareGeneration[sessionId] ?? 0)
+      : undefined;
+  };
   const messaging = createMessaging({
     file: path.join(deps.dir, 'outbox.json'),
     guestShare: (machineId, sessionId) => {
       const link = store.get(machineId);
       const view = manager.view(machineId);
       if (link?.trust !== 'guest' || !view || !live(view.state)) return undefined;
-      return guestShares.list(link.linkId).find((s) => s.sessionId === sessionId);
+      return link.shares.find((s) => s.sessionId === sessionId);
     },
+    guestGeneration,
     attachmentFreeBytes: () => {
       const disk = fs.statfsSync(path.join(deps.userData, 'conduit-mcp'));
       return disk.bavail * disk.bsize;
@@ -653,6 +690,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: () => identity.machineId,
     links: linkInfo,
     send: (machineId, frame) => manager.send(machineId, frame),
+    guestPace: (machineId, bytes) => manager.guestPace(machineId, bytes),
+    waitWritable: (machineId) => manager.waitWritable(machineId),
     mcp: () => mcp,
     audit,
     log: deps.log,
@@ -664,14 +703,17 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     guestSessions: (machineId) => {
       const link = store.get(machineId);
       if (link?.trust !== 'guest') return [];
-      const shared = new Map(guestShares.list(link.linkId).map((s) => [s.sessionId, s]));
+      const shared = new Map(link.shares.map((s) => [s.sessionId, s]));
       if (shared.size === 0) return [];
-      return deps.monitor.sessions().flatMap(({ sessionId, handle }) => {
-        const share = shared.get(sessionId);
-        return share && handle !== null && handle !== 'you'
-          ? [{ handle, label: share.label, tasks: share.tasks }]
-          : [];
-      });
+      return deps.monitor
+        .sessions()
+        .flatMap(({ sessionId, handle }) => {
+          const share = shared.get(sessionId);
+          return share && handle !== null && handle !== 'you'
+            ? [{ handle, label: share.label, tasks: share.tasks }]
+            : [];
+        })
+        .slice(0, GUEST_DIRECTORY_MAX);
     },
     links: () =>
       linkInfo().map((l) => ({ ...l, peerMinor: manager.peerMinor(l.machineId) ?? undefined })),
@@ -684,50 +726,45 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     sessionId: string,
   ) => audit.record({ kind, peer: link.machineId, peerName: link.name, detail: { sessionId } });
 
-  const pruneGuestShares = (machineId?: string) => {
-    const { known, writable } = store.status('guest');
-    if (!known || !writable) return;
-    const liveLinks = new Set(
-      store
-        .links()
-        .filter((r) => r.trust === 'guest')
-        .map((r) => r.linkId),
-    );
-    const localSessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));
-    const removed = guestShares.prune(
-      (s) => liveLinks.has(s.linkId) && localSessions.has(s.sessionId),
-    );
-    const link = machineId && manager.view(machineId);
-    if (link) {
-      for (const share of removed)
-        if (share.linkId === link.linkId) auditShare('share.remove', link, share.sessionId);
-    }
+  const pruneShares = (
+    link: { machineId: string; name: string },
+    keep: (share: GuestShareView) => boolean,
+  ): boolean => {
+    const removed = store.pruneShares(link.machineId, keep);
+    for (const share of removed) auditShare('share.remove', link, share.sessionId);
+    return removed.length > 0;
   };
-  manager.onRevoked((machineId) => {
+  const pruneGuestShares = (): boolean => {
+    const { known, writable } = store.status('guest');
+    if (!known || !writable) return false;
+    const sessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));
+    let pruned = false;
+    for (const link of store.links())
+      if (link.trust === 'guest' && pruneShares(link, (s) => sessions.has(s.sessionId)))
+        pruned = true;
+    return pruned;
+  };
+  manager.onRevoked((machineId, revoked) => {
     messaging.revoked(machineId);
     closeIdleListener();
-    try {
-      pruneGuestShares(machineId);
-    } catch (error) {
-      deps.log.error('revoked guest shares could not be pruned', { message: String(error) });
-    }
+    if (revoked.trust === 'guest')
+      for (const share of revoked.shares) auditShare('share.remove', revoked, share.sessionId);
   });
 
   const guestLink = (linkId: string) => {
     const link = store.links().find((r) => r.linkId === linkId && r.trust === 'guest');
-    if (!link) throw new RpcFault('not_found', 'No such guest link');
+    if (link?.trust !== 'guest') throw new RpcFault('not_found', 'No such guest link');
     return link;
   };
   const shareCalls = {
     list(linkId: string) {
-      guestLink(linkId);
-      return guestShares.list(linkId);
+      return guestLink(linkId).shares;
     },
     add(input: Omit<GuestShareView, 'createdAt'>) {
       const link = guestLink(input.linkId);
       if (!deps.monitor.sessions().some((s) => s.sessionId === input.sessionId))
         throw new RpcFault('not_found', 'No such local session');
-      const share = guestShares.add({ ...input, createdAt: new Date(now()).toISOString() });
+      const share = store.addShare({ ...input, createdAt: new Date(now()).toISOString() });
       auditShare('share.add', link, input.sessionId);
       publisher.pushTo(link.machineId);
       changed();
@@ -735,16 +772,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     remove(linkId: string, sessionId: string) {
       const link = guestLink(linkId);
-      if (!guestShares.prune((s) => s.linkId !== linkId || s.sessionId !== sessionId).length)
-        return;
-      auditShare('share.remove', link, sessionId);
+      if (!pruneShares(link, (s) => s.sessionId !== sessionId)) return;
       publisher.pushTo(link.machineId);
       changed();
     },
   };
 
   const networkPort: NetworkPort = {
-    hasPeer: (machineId) => store.peerKnown(machineId),
+    hasPeer: (machineId) => store.peerKnown(machineId, 'own'),
+    guestGeneration,
     grantPeerEligible,
     onGrantPeerEligibilityChange(listener) {
       grantEligibilityListeners.add(listener);
@@ -853,15 +889,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: string,
     serverKey: string,
     trust: LinkTrust,
-  ): 'already-linked' | 'trust-conflict' | null => {
-    if (!store.status(trust).writable || store.conflicts(machineId, serverKey))
-      return 'trust-conflict';
+  ): 'already-linked' | 'trust-conflict' | 'guest-store-unavailable' | null => {
+    if (!store.status(trust).writable)
+      return trust === 'guest' ? 'guest-store-unavailable' : 'trust-conflict';
+    if (store.conflicts(machineId, serverKey)) return 'trust-conflict';
     const saved = store.byServerKey(serverKey);
     if (saved === null) return null;
     if ('tombstone' in saved)
       return (saved.tombstone.trust ?? 'own') === trust ? null : 'trust-conflict';
     if (saved.trust !== trust) return 'trust-conflict';
-    // A confirmed re-pair can restore the same identity and shares after an owner-key change.
+    // An identity-changed pin needs confirmation before it can carry traffic again.
     if (saved.transport === 'tls' && manager.view(machineId)?.state === 'identity-changed')
       return null;
     return 'already-linked';
@@ -907,16 +944,23 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       linkId: outcome.linkId,
       machineId: outcome.peer.machineId,
       serverKey: outcome.peer.serverKey,
-      ownerKey: outcome.peer.ownerKey,
       name: peerName ?? peer.selfName,
-      trust,
-      ...(trust === 'guest' ? { guestRole } : {}),
+      ...(trust === 'guest'
+        ? {
+            trust,
+            guestRole,
+            ownerKey: null,
+            ownerTransfer: null,
+            shares: [],
+            guestDirectory: [],
+            guestShareGeneration: {},
+          }
+        : { trust, ownerKey: peer.ownerKey, ownerTransfer: outcome.ownerTransfer }),
       addresses,
       capabilities: { ...(trust === 'guest' ? GUEST_CAPABILITIES : OWN_DEFAULT_CAPABILITIES) },
       fingerprint: outcome.fingerprint,
       createdAt: new Date(now()).toISOString(),
       cert: outcome.peer.cert,
-      ownerTransfer: outcome.ownerTransfer,
       transport: 'tls',
       ssh: null,
       machine: null,
@@ -970,14 +1014,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: identity.machineId,
     selfName: selfName(),
     listening: listener?.addresses() ?? [],
-    links: manager.views().map((v) => ({
-      ...v,
-      ...(v.trust === 'guest' && {
-        shares: guestShares.list(v.linkId),
-        guestDirectory: directory.guestRows(v.machineId),
-      }),
-      snapshot: directory.snapshotOf(v.machineId),
-    })),
+    links: manager.views().map((v) =>
+      v.trust === 'guest'
+        ? {
+            ...v,
+            guestDirectory: directory.guestRows(v.machineId),
+            snapshot: null,
+          }
+        : { ...v, snapshot: directory.snapshotOf(v.machineId) },
+    ),
     pairing: pairing.view(),
     machines: machines.list(),
   });
@@ -989,8 +1034,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     await l?.close();
   };
 
-  const hasListeningLink = (): boolean =>
-    store.links().some((link) => link.transport === 'tls' && link.guestRole !== 'joiner');
+  const hasListeningLink = (): boolean => store.links().some(listens);
 
   const closeIdleListener = (): void => {
     // An offline peer remains down if revoking the last link takes our listener away.
@@ -1008,6 +1052,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       }
       messaging.start();
       manager.start();
+      changed();
       // A record a crashed run left names an endpoint this run may not own. Drop it before the
       // listen, so a failed listen can never leave a record that sends the bridge to someone else.
       try {
@@ -1080,8 +1125,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         });
       }
       pairing.stop();
-      emitTimer?.();
       snapshots.stop();
+      guestDirectories.stop(true);
+      cancelGuestDirectoryFlush?.();
+      cancelGuestDirectoryFlush = undefined;
+      store.flushGuestDirectories();
+      emitTimer?.();
       relay.stop();
       drive.stop();
       calls.stop();
@@ -1141,21 +1190,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       mcp = port;
     },
     localChanged() {
-      const { known, writable } = store.status('guest');
-      const guests =
-        known && writable ? store.links().filter((link) => link.trust === 'guest') : [];
-      if (guests.length > 0) {
-        try {
-          const sessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));
-          const removed = guestShares.prune((share) => sessions.has(share.sessionId));
-          for (const link of guests) {
-            for (const share of removed.filter((s) => s.linkId === link.linkId))
-              auditShare('share.remove', link, share.sessionId);
-          }
-          if (removed.length > 0) changed();
-        } catch (error) {
-          deps.log.error('closed session shares could not be pruned', { message: String(error) });
-        }
+      try {
+        if (pruneGuestShares()) changed();
+      } catch (error) {
+        deps.log.error('closed session shares could not be pruned', { message: String(error) });
       }
       publisher.changed();
     },

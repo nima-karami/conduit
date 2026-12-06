@@ -6,7 +6,11 @@ import type { PairingMsg } from './pairing-protocol';
 // buffer up to a size it only claims. see plan Technical decisions 7
 const PREFIX_BYTES = 4;
 
-type FrameError = 'too_large' | 'bad_json';
+type FrameError = 'too_large' | 'bad_json' | 'rate_limited';
+
+export function frameSize(frame: LinkFrame): number {
+  return PREFIX_BYTES + Buffer.byteLength(JSON.stringify(frame));
+}
 
 export function encodeFrame(frame: LinkFrame | PairingMsg | BridgePreamble): Buffer {
   const json = Buffer.from(JSON.stringify(frame), 'utf8');
@@ -54,20 +58,31 @@ export class FrameDecoder {
   private expected: number | null = null;
   private failed: FrameError | null = null;
 
-  constructor(maxBytes: number) {
+  constructor(
+    maxBytes: number,
+    private readonly admitBytes?: (size: number) => boolean,
+  ) {
     this.maxBytes = maxBytes;
   }
 
-  push(chunk: Buffer): { frames: unknown[]; error: FrameError | null } {
+  push(
+    chunk: Buffer,
+    limits: { frames?: number; bytes?: number } = {},
+  ): { frames: unknown[]; error: FrameError | null } {
     const frames: unknown[] = [];
     if (this.failed) return { frames, error: this.failed };
-    this.chunks.push(chunk);
-    this.buffered += chunk.length;
-    for (;;) {
+    if (chunk.length > 0) {
+      this.chunks.push(chunk);
+      this.buffered += chunk.length;
+    }
+    while (frames.length < (limits.frames ?? Infinity)) {
       if (this.expected === null) {
         if (this.buffered < PREFIX_BYTES) break;
         const length = this.take(PREFIX_BYTES).readUInt32BE(0);
-        if (length > this.maxBytes) return this.fail('too_large', frames);
+        if (length > Math.min(this.maxBytes, limits.bytes ?? Infinity))
+          return this.fail('too_large', frames);
+        if (this.admitBytes && !this.admitBytes(length + PREFIX_BYTES))
+          return this.fail('rate_limited', frames);
         this.expected = length;
       }
       if (this.buffered < this.expected) break;

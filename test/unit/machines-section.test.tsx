@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type { MachineError, MachineView } from '../../src/contracts/machines';
 import { MachinesSection } from '../../webview/components/machines-section';
 import { MACHINES_STR } from '../../webview/machines-strings';
@@ -72,8 +72,12 @@ const remote = (machineId: string, sessionId: string): RemoteSessionRow => ({
   },
 });
 
+import type { NetworkLinkView } from '../../src/contracts/network-state';
+
 interface Props {
   machines: MachineView[];
+  guestLinks?: NetworkLinkView[];
+  onOpenGuest?: (id: string) => void;
   remoteRows?: RemoteSessionRow[];
   machineErrors?: Map<string, MachineError>;
   onMachineAction?: (action: string, m: MachineView) => void;
@@ -90,6 +94,9 @@ async function render(p: Props) {
     root?.render(
       createElement(MachinesSection, {
         machines: p.machines,
+        guestLinks: p.guestLinks ?? [],
+        onGuestPairing: () => {},
+        onOpenGuest: p.onOpenGuest ?? (() => {}),
         remoteRows: p.remoteRows ?? [],
         machineErrors: p.machineErrors ?? new Map(),
         activeRemoteId: null,
@@ -110,7 +117,57 @@ const buttonIn = (el: Element | null, text: string) =>
   [...(el?.querySelectorAll('button') ?? [])].find((b) => b.textContent === text) ?? null;
 const click = async (el: Element | null) => act(async () => (el as HTMLElement).click());
 
+type GuestProps = Pick<
+  Parameters<typeof MachinesSection>[0],
+  'guestLinks' | 'onGuestPairing' | 'onOpenGuest'
+>;
+expectTypeOf<GuestProps>().toEqualTypeOf<Required<GuestProps>>();
+
 describe('MachinesSection', () => {
+  it('puts guests in the roving machine tree and opens their actual link from the keyboard menu', async () => {
+    const onOpenGuest = vi.fn();
+    const guest: NetworkLinkView = {
+      machineId: 'guest-machine',
+      linkId: 'guest-link',
+      name: 'Sam',
+      trust: 'guest',
+      shares: [],
+      guestDirectory: [],
+      fingerprintWords: null,
+      editToken: '',
+      transport: 'tls',
+      state: 'up',
+      since: '',
+      revokedBy: null,
+      addresses: [],
+      capabilities: { messaging: true, monitor: false, drive: false },
+      peerCapabilities: null,
+      unsupported: [],
+      fingerprint: '',
+      lastActivity: null,
+      snapshot: null,
+    };
+    await render({ machines: [machine({ machine_id: 'm1' })], guestLinks: [guest], onOpenGuest });
+    const tree = document.querySelector('[role="tree"]');
+    const guestRow = tree?.querySelector<HTMLElement>('[role="treeitem"][data-guest-machine]');
+    expect(guestRow?.tabIndex).toBe(0);
+    expect(guestRow?.classList.contains('machine-row')).toBe(true);
+    expect(guestRow?.querySelector('.machine-row-status')?.textContent).toBe('Connected');
+    await act(async () => {
+      guestRow?.focus();
+      guestRow?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(row('m1'));
+    await act(async () => {
+      guestRow?.focus();
+      guestRow?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }),
+      );
+    });
+    await click(document.querySelector('[role="menuitem"]'));
+    expect(onOpenGuest).toHaveBeenCalledWith('guest-link');
+  });
+
   it('shows Retry now for down and Connect for a needs-person error', async () => {
     const onMachineAction = vi.fn();
     const down = machine({ machine_id: 'm1', machine: 'down-box', state: 'down' });

@@ -44,6 +44,9 @@ function setup(seed: OutboxEntry[] = []) {
   const caps = { messaging: true, monitor: true, drive: false, orchestrate: false };
   const link: MessagingLink = {
     machineId: machine,
+    trust: 'own',
+    linkId: 'own-1',
+    name: 'Peer',
     state: 'down',
     capabilities: caps,
     peerCapabilities: caps,
@@ -56,12 +59,16 @@ function setup(seed: OutboxEntry[] = []) {
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
+    messageGuestLink: () => undefined,
+    storedRecipients: vi.fn(() => undefined),
     readBlob: vi.fn(async () => undefined),
     threadExportedTo: vi.fn(() => false),
     wireThreadFor: vi.fn((threadId: string) => threadId),
-    deliverInbound: vi.fn(async (msg: MessageRecord) =>
-      msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
-    ),
+    deliverInbound: vi.fn(async (msg: MessageRecord) => ({
+      appended: true,
+      outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
+      attachments: [],
+    })),
     setRemoteStatus: vi.fn(async () => {}),
     onLocalStatus: (fn) => {
       listener = fn;
@@ -92,12 +99,17 @@ function setup(seed: OutboxEntry[] = []) {
   };
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
+    guestShare: () => undefined,
+    guestGeneration: () => 0,
+    attachmentFreeBytes: () => Infinity,
     machineId: () => 'm-87654321',
     links: () => [link],
     send: (_id, frame) => {
       frames.push(frame);
       return true;
     },
+    guestPace: () => 0,
+    waitWritable: () => undefined,
     mcp: () => mcp,
     audit: { record: (e) => audit.push(e) },
     log: { warn: () => {}, error: () => {} },
@@ -574,7 +586,7 @@ it('ignores a repeated handle in an ack after the first', async () => {
   expect(vi.mocked(h.mcp.setRemoteStatus)).toHaveBeenCalledTimes(1);
 });
 
-it('audits a refused inbound message once per link per minute', () => {
+it('throttles inbound refusal audits and reports the suppressed count at the window boundary', () => {
   const h = setup();
   h.link.capabilities.messaging = false;
   for (let i = 0; i < 5; i++) h.svc.onFrame(machine, frameN(i));
@@ -583,8 +595,9 @@ it('audits a refused inbound message once per link per minute', () => {
   h.svc.onFrame(machine, frameN(5));
   expect(h.audit.filter((e) => e.kind === 'message.refused')).toHaveLength(1);
   h.tick(60_000);
+  expect(h.audit.map((e) => e.detail?.count)).toEqual([1, 5]);
   h.svc.onFrame(machine, frameN(6));
-  expect(h.audit.filter((e) => e.kind === 'message.refused')).toHaveLength(2);
+  expect(h.audit.map((e) => e.detail?.count)).toEqual([1, 5, 1]);
 });
 
 // CON-27 R2c: receipts draw on the same per-link inbound budget as messages, and count only while

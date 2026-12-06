@@ -259,6 +259,19 @@ describe('parseLinkFrame', () => {
     },
   );
 
+  it.each([
+    { selfName: 'x'.repeat(1_000) },
+    { machineId: 'x'.repeat(1_000) },
+    { serverKey: 'x'.repeat(1_000) },
+    { ownerKey: 'x'.repeat(1_000) },
+    { features: ['x'.repeat(1_000)] },
+    { features: Array(128).fill('drive') },
+  ])('rejects oversized hello fields', (patch) => {
+    const frame = { ...SAMPLES.hello, ...patch };
+    expect(parseLinkFrame(frame, true)).toBeNull();
+    expect(parseLinkFrame(frame)).not.toBeNull();
+  });
+
   it('reads a newer hello: extra keys and unknown features are dropped, not fatal', () => {
     expect(
       parseLinkFrame({
@@ -1026,5 +1039,23 @@ describe('policy frames (protocol 1.5)', () => {
   it('rejects a pushed ok that is not a boolean, and a revoke with an extra key', () => {
     expect(parseLinkFrame({ ...SAMPLES['policy.pushed'], ok: 'yes' })).toBeNull();
     expect(parseLinkFrame({ ...SAMPLES['policy.revoke'], extra: true })).toBeNull();
+  });
+});
+
+it('rejects a guest directory above the row budget', () => {
+  const sessions = Array.from({ length: 65 }, (_, i) => ({
+    handle: `agent-${i}`,
+    label: 'Shared',
+    tasks: false,
+  }));
+  expect(parseLinkFrame({ t: 'guest.directory', sessions })).toBeNull();
+});
+
+it('deduplicates guest directory handles before the frame reaches consumers', () => {
+  const first = { handle: 'worker', label: 'First', tasks: true };
+  const second = { handle: 'worker', label: 'Duplicate', tasks: false };
+  expect(parseLinkFrame({ t: 'guest.directory', sessions: [first, second] })).toEqual({
+    t: 'guest.directory',
+    sessions: [first],
   });
 });

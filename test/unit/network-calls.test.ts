@@ -13,14 +13,15 @@ import {
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 
 // B serves a routed call only from an inbound ssh controller link, as that lead's principal (CON-40
 // S2, plan decision 4). The frame names a handle; the machine always comes from the link.
 // A routes a call to a peer it dialed over ssh, and takes its answer back only from that peer (CON-40 S3).
 
 const machine = 'm-12345678';
-const sshController = (over: Partial<LinkRecord> = {}): LinkRecord => ({
+const sshController = (over: Partial<OwnLinkRecord> = {}): OwnLinkRecord => ({
   linkId: 'l-1',
   machineId: machine,
   serverKey: 'key',
@@ -38,7 +39,7 @@ const sshController = (over: Partial<LinkRecord> = {}): LinkRecord => ({
   machine: null,
   ...over,
 });
-const dialedSsh = (over: Partial<LinkRecord> = {}): LinkRecord =>
+const dialedSsh = (over: Partial<OwnLinkRecord> = {}): LinkRecord =>
   sshController({ ssh: { target: 'h', node: 'n', mainJs: 'm', userData: 'u' }, ...over });
 
 const call = (over: Partial<CallFrame> = {}): CallFrame => ({
@@ -774,24 +775,16 @@ it('provides current authenticated inbound principals with cloned capabilities',
 });
 
 it('refuses inbound and outbound guest calls even if the record claims drive', async () => {
-  const link = sshController({
-    transport: 'tls',
-    trust: 'guest',
-    capabilities: { messaging: true, monitor: true, drive: true },
-  });
+  const link = guestLinkRecord({ machineId: machine });
   const { calls, sent, callAsRemote } = setup({ link });
-  expect(calls.inboundPrincipal(machine, 'claude-3')).toMatchObject({
-    trust: 'guest',
-    controller: false,
-    capabilities: { messaging: true, monitor: false, drive: false },
-  });
+  expect(calls.inboundPrincipal(machine, 'claude-3')).toBeNull();
   await calls.serveCall(machine, call());
   expect(sent).toMatchObject([
     { frame: { t: 'call.result', ok: false, error: { code: 'refused' } } },
   ]);
   await expect(
     calls.call(machine, 'list_agents', {}, 'claude-3', new AbortController().signal),
-  ).resolves.toMatchObject({ ok: false, error: { code: 'refused' } });
+  ).resolves.toMatchObject({ ok: false, error: { code: 'peer_unsupported' } });
   expect(callAsRemote).not.toHaveBeenCalled();
   expect(sent).toHaveLength(1);
 });

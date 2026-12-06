@@ -673,7 +673,11 @@ export type HostToWebview =
   // Linked machines (CON-27 machinery; the Machines UI is CON-28).
   | { type: 'network:guestResult'; requestId: number; result: GuestNetworkResult }
   | { type: 'mcp:attachmentsPicked'; requestId: number; result: ComposePickerResult }
-  | { type: 'mcp:attachmentSaved'; requestId: number; outcome: 'saved' | 'cancelled' | 'failed' }
+  | {
+      type: 'mcp:attachmentSaved';
+      requestId: number;
+      outcome: 'saved' | 'cancelled' | 'failed' | 'mark-failed';
+    }
   | { type: 'network:state'; state: NetworkState }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).
@@ -1308,7 +1312,7 @@ export type WebviewToHost =
   | {
       type: 'mcp:compose';
       requestId: number;
-      /** Paths selected by the person, snapshotted by the host before the message crosses a link. */
+      /** Native picker tokens for files snapshotted in this window. */
       attachmentTokens?: string[];
       to: Handle[];
       subject?: string;
@@ -1537,7 +1541,7 @@ export type WebviewToHost =
   | { type: 'term:resize'; sessionId: string; cols: number; rows: number }
   | { type: 'term:dispose'; sessionId: string }
   | (GuestNetworkRequest & { type: 'network:guest'; requestId: number })
-  | { type: 'mcp:attachments:pick'; requestId: number; keep: string[] }
+  | { type: 'mcp:attachments:pick'; requestId: number; keep: string[]; remote: boolean }
   | { type: 'mcp:attachment:save'; requestId: number; messageId: string; attachmentId: string }
   | { type: 'network:get' }
   | {

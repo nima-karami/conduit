@@ -76,6 +76,17 @@ describe('FrameDecoder', () => {
     expect(out.frames).toHaveLength(1);
   });
 
+  it('fails on the over-budget prefix before reading the body and stays closed', () => {
+    const seen: number[] = [];
+    const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES, (bytes) => {
+      seen.push(bytes);
+      return false;
+    });
+    expect(decoder.push(prefix(20))).toEqual({ frames: [], error: 'rate_limited' });
+    expect(decoder.push(encodeFrame(ping))).toEqual({ frames: [], error: 'rate_limited' });
+    expect(seen).toEqual([24]);
+  });
+
   it('reports bad_json for a complete body that is not JSON', () => {
     const d = new FrameDecoder(LINK_FRAME_MAX_BYTES);
     const body = Buffer.from('not json!', 'utf8');

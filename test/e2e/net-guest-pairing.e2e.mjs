@@ -80,7 +80,10 @@ async function run() {
     const [aLink, bLink] = [a, b].map((side, i) => {
       const link = fromNetwork(side, 'guest-links.json').links[0];
       const owner = fromNetwork(side, 'identity.json').ownerKey;
-      assert(link.trust === 'guest' && link.ownerTransfer === null, `${side.label} guest record`);
+      assert(
+        link.trust === 'guest' && link.ownerTransfer === null && link.ownerKey === null,
+        `${side.label} guest record`,
+      );
       assert(owner.privateKey === firstOwners[i].privateKey, `${side.label} owner key changed`);
       return link;
     });
@@ -131,6 +134,7 @@ async function run() {
       return received.some((frame) => frame.t === 'hello');
     });
     const hello = received.find((frame) => frame.t === 'hello');
+    assert(hello.ownerKey === null, 'guest hello contains an owner key');
     writeFrame(socket, {
       t: 'hello',
       protocol: hello.protocol,
@@ -165,26 +169,20 @@ async function run() {
       agentId: 'agent',
       folder: a.work,
     });
-    await eventually('missing refusal replies', () => {
-      if (error) throw error;
-      return (
-        received.some((frame) => frame.t === 'call.result') &&
-        received.some((frame) => frame.t === 'drive.result')
-      );
+    writeFrame(socket, {
+      t: 'guest.directory',
+      sessions: [{ handle: 'guest-check', label: 'Barrier', tasks: false }],
     });
-    const routed = received.find((frame) => frame.t === 'call.result');
-    const drive = received.find((frame) => frame.t === 'drive.result');
+    await eventually('guest directory did not arrive after the rejected frames', async () => {
+      if (error) throw error;
+      const view = await linkView(a.c2, bId);
+      return view.guestDirectory.some((row) => row.handle === 'guest-check');
+    });
     assert(
-      routed.id === 'guest-check' && !routed.ok && routed.error.code === 'refused',
-      'expected routed refusal',
-    );
-    assert(
-      drive.requestId === 'guest-drive' && !drive.ok && drive.error === 'capability_off',
-      'expected drive refusal',
-    );
-    assert(
-      !received.some((frame) => frame.t === 'owner' || frame.t === 'snapshot'),
-      'guest got owner data or a snapshot',
+      !received.some((frame) =>
+        ['owner', 'snapshot', 'call.result', 'drive.result'].includes(frame.t),
+      ),
+      'guest received a privileged frame',
     );
     const actual = await linkView(a.c2, bId);
     assert(

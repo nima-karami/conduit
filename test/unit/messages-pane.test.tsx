@@ -118,6 +118,7 @@ function message(o: Partial<StoredMessage> = {}): StoredMessage {
 function threadView(o: Partial<McpThreadView> = {}, m: Partial<StoredMessage> = {}): McpThreadView {
   return {
     threadId: 't1',
+    guest: false,
     paused: false,
     messages: [{ ...message(m), attachmentsExpired: false }],
     ...o,
@@ -473,6 +474,7 @@ describe('MessagesPane states (spec §8)', () => {
     const api = fakeApi(uiState({ threads: [summary()] }), {
       getThread: vi.fn(async () => ({
         threadId: 't1',
+        guest: false,
         paused: false,
         messages: [
           {
@@ -495,6 +497,7 @@ describe('MessagesPane states (spec §8)', () => {
 
   it('Open attachment shows the view modal', async () => {
     const payload: McpAttachmentPayload = {
+      guest: false,
       name: 'log.txt',
       mime: 'text/plain',
       bytes: 3,

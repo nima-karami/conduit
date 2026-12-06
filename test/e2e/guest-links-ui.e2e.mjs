@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP_VERSION } from './auto-resume-helpers.mjs';
@@ -24,6 +25,30 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WioAAAAASUVORK5CYII=',
   'base64',
 );
+
+async function guestPort() {
+  const listen = (server, port) =>
+    new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => resolve(server.address().port));
+    });
+  const close = (server) => new Promise((resolve) => server.close(() => resolve()));
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const link = createServer();
+    const pairing = createServer();
+    try {
+      const port = await listen(link, 0);
+      if (port === 65535) continue;
+      await listen(pairing, port + 1);
+      return port;
+    } catch (error) {
+      if (error.code !== 'EADDRINUSE') throw error;
+    } finally {
+      await Promise.all([close(link), close(pairing)]);
+    }
+  }
+  throw new Error('No adjacent ephemeral ports available for guest pairing');
+}
 
 function settings(dir) {
   writeFileSync(
@@ -104,8 +129,10 @@ await runScenario(
     try {
       annServer = await connect(userDataDir);
       samServer = await connect(samProfile);
+      const port = await guestPort();
+      const address = `127.0.0.1:${port}`;
       await annServer.call('serverSettings.patch', {
-        patch: { networkBindHost: '127.0.0.1', networkPort: 47391, networkSelfName: 'Ann' },
+        patch: { networkBindHost: '127.0.0.1', networkPort: port, networkSelfName: 'Ann' },
       });
       await samServer.call('serverSettings.patch', { patch: { networkSelfName: 'Sam' } });
       const annId = (await annServer.call('link.list')).machineId;
@@ -114,9 +141,17 @@ await runScenario(
       phase('Invite and join with the address and three words');
       await button(ann, 'Invite someone').click();
       const invite = dialog(ann, 'Invite someone');
-      await invite
+      const inviteAddress = invite
         .getByRole('list', { name: 'Invite addresses' })
-        .getByText('127.0.0.1:47391')
+        .getByText(address);
+      await inviteAddress.waitFor({ timeout });
+      await annServer.call('pairing.start', { trust: 'guest' });
+      await invite.getByText('The invite was cancelled.').waitFor({ timeout });
+      await button(invite, 'Close').click();
+      await button(ann, 'Invite someone').click();
+      await inviteAddress.waitFor({ timeout });
+      await invite
+        .getByText(`forward ports ${port} and ${port + 1}`, { exact: false })
         .waitFor({ timeout });
       await shot(ann, invite, '01-invite');
       const code = await invite.locator('.guest-dialog__code').innerText();
@@ -124,9 +159,18 @@ await runScenario(
       await button(sam, 'Join an invite').click();
       const joinInvite = dialog(sam, 'Join an invite');
       await shot(sam, joinInvite, '02-join');
-      await type(sam, joinInvite.getByLabel('Invite address'), '127.0.0.1:47391');
+      await type(sam, joinInvite.getByLabel('Invite address'), '127.0.0.1:1');
       await type(sam, joinInvite.getByLabel('Three invite words'), code);
       await sam.keyboard.press('Enter');
+      await joinInvite
+        .getByText('Could not reach that address.', { exact: false })
+        .waitFor({ timeout });
+      assert(
+        (await joinInvite.getByLabel('Three invite words').inputValue()) === code,
+        'Retry lost the invite words',
+      );
+      await type(sam, joinInvite.getByLabel('Invite address'), address);
+      await button(joinInvite, 'Retry').click();
 
       phase('Compare the fingerprint and confirm both names');
       await joinInvite.getByText('Ann invited you as a guest.').waitFor({ timeout });
@@ -154,6 +198,13 @@ await runScenario(
         await button(joinInvite, 'Confirm').isEnabled(),
         'joiner must be able to confirm the announced name',
       );
+      await type(sam, joinInvite.getByLabel('Name for Ann'), 'lead');
+      await joinInvite.getByText('Choose a name other than you or lead').waitFor({ timeout });
+      assert(
+        await button(joinInvite, 'Confirm').isDisabled(),
+        'reserved guest names must be refused',
+      );
+      await type(sam, joinInvite.getByLabel('Name for Ann'), 'Ann');
       await button(ann, 'Confirm').click();
       await invite.getByText('Waiting for the other person to confirm…').waitFor({ timeout });
       await shot(ann, invite, '05-waiting');
@@ -164,8 +215,8 @@ await runScenario(
       await button(sam, 'Done').click();
       const annGuest = ann.locator(`[data-guest-machine="${samId}"]`);
       const samGuest = sam.locator(`[data-guest-machine="${annId}"]`);
-      await annGuest.getByText('Up', { exact: true }).waitFor({ timeout });
-      await samGuest.getByText('Up', { exact: true }).waitFor({ timeout });
+      await annGuest.getByText('Connected', { exact: true }).waitFor({ timeout });
+      await samGuest.getByText('Connected', { exact: true }).waitFor({ timeout });
       await shot(ann, annGuest, '07-guest-row');
 
       phase('Share a session from the row menu');
@@ -275,8 +326,15 @@ await runScenario(
 
       await button(preview, 'Close').click();
 
+      if (process.platform === 'win32') {
+        assert(
+          readFileSync(`${saved}:Zone.Identifier`, 'utf8').includes('ZoneId=3'),
+          'guest attachment is missing its Internet-zone marker',
+        );
+      }
+
       phase('Remove the share and guest link from Settings');
-      await annGuest.click();
+      await annGuest.locator('.machine-row__main').click();
       await ann.getByRole('heading', { name: 'Sam · guest' }).waitFor({ timeout });
       const shareEntry = ann
         .locator('.guest-settings__shares li')

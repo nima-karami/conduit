@@ -51,7 +51,12 @@ export interface MessageStore {
   stop(): Promise<void>;
   load(): Promise<Result<void>>;
   available(): boolean;
+  inThread<T>(threadId: string, action: () => Promise<T>): Promise<T>;
   append(msg: MessageRecord, blobs: BlobInput): Promise<Result<void>>;
+  recordGuestGrants(
+    messageId: string,
+    grants: NonNullable<MessageRecord['guestGrants']>,
+  ): Promise<Result<void>>;
   /** origin 'remote': the status came from a peer's receipt, which may repeat itself (CON-27 R2c). */
   setStatus(
     messageId: string,
@@ -143,7 +148,14 @@ function nextRecipient(
 function isLogRecord(v: unknown): v is StoreLogRecord {
   if (typeof v !== 'object' || v === null) return false;
   const r = v as { v?: unknown; t?: unknown };
-  return r.v === 1 && (r.t === 'msg' || r.t === 'rcpt' || r.t === 'allow' || r.t === 'expire');
+  return (
+    r.v === 1 &&
+    (r.t === 'msg' ||
+      r.t === 'guest-grants' ||
+      r.t === 'rcpt' ||
+      r.t === 'allow' ||
+      r.t === 'expire')
+  );
 }
 
 /**
@@ -186,6 +198,10 @@ function parseLog(text: string): {
   return { records, valid, torn, newer };
 }
 
+export function resetsThread(msg: MessageRecord): boolean {
+  return !msg.guestOrigin && (msg.from === HUMAN_HANDLE || msg.originHuman === true);
+}
+
 function applyRecord(s: State, rec: StoreLogRecord): void {
   const seq = s.nextSeq++;
   switch (rec.t) {
@@ -198,8 +214,12 @@ function applyRecord(s: State, rec: StoreLogRecord): void {
         recipients[h] = { status: 'queued', noticeCount: 0, updatedAt: m.sentAt };
       s.messages.set(m.messageId, { ...m, recipients, expired: false });
       s.seqOf.set(m.messageId, seq);
-      if (m.from === HUMAN_HANDLE || m.originHuman === true || m.guestOrigin?.sender === 'person')
-        s.resetSeq.set(m.threadId, seq);
+      if (resetsThread(m)) s.resetSeq.set(m.threadId, seq);
+      return;
+    }
+    case 'guest-grants': {
+      const m = s.messages.get(rec.messageId);
+      if (m) m.guestGrants = rec.grants;
       return;
     }
     case 'rcpt': {
@@ -327,6 +347,7 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
   const listeners = new Set<(change?: StoreChange) => void>();
   let chain: Promise<unknown> = Promise.resolve();
   let stopped = false;
+  const threadWrites = new Map<string, Promise<unknown>>();
 
   // Every StoreIo call runs on this one chain (plan ruling 2); it survives a rejected step.
   function enqueueRaw<T>(fn: () => Promise<T>): Promise<T> {
@@ -396,6 +417,15 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
 
     available: () => isAvailable,
 
+    inThread(threadId, action) {
+      const previous = threadWrites.get(threadId) ?? Promise.resolve();
+      const run = previous.catch(() => undefined).then(action);
+      threadWrites.set(threadId, run);
+      return run.finally(() => {
+        if (threadWrites.get(threadId) === run) threadWrites.delete(threadId);
+      });
+    },
+
     append: (msg, blobs) =>
       enqueue(async () => {
         if (!isAvailable) return unavailable('not loaded');
@@ -405,6 +435,13 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
           return unavailable(e);
         }
         return write({ v: 1, t: 'msg', msg });
+      }),
+
+    recordGuestGrants: (messageId, grants) =>
+      enqueue(async () => {
+        if (!isAvailable) return unavailable('not loaded');
+        if (!state.messages.has(messageId)) return notFound(`message ${messageId}`);
+        return write({ v: 1, t: 'guest-grants', messageId, grants });
       }),
 
     setStatus: (messageId, handle, status, origin = 'local') =>
@@ -500,13 +537,7 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
       const since = state.resetSeq.get(threadId) ?? -1;
       let n = 0;
       for (const m of all()) {
-        if (
-          m.threadId !== threadId ||
-          m.from === HUMAN_HANDLE ||
-          m.originHuman === true ||
-          m.guestOrigin?.sender === 'person'
-        )
-          continue;
+        if (m.threadId !== threadId || resetsThread(m)) continue;
         if ((state.seqOf.get(m.messageId) ?? -1) > since) n += 1;
       }
       return n;

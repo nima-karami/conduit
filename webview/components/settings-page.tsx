@@ -361,7 +361,7 @@ function LinksTab({
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const [selected, setSelected] = useState(initialLinkId ?? null);
   const links = network?.links.filter(visibleLink) ?? [];
-  const link = links.find((item) => item.machineId === selected) ?? links[0];
+  const link = links.find((item) => item.linkId === selected) ?? links[0];
   return (
     <section className="settings-links">
       <h2 ref={linksHeading} tabIndex={-1}>
@@ -374,7 +374,7 @@ function LinksTab({
             className="btn btn--sm"
             aria-pressed={item.machineId === link?.machineId}
             key={item.machineId}
-            onClick={() => setSelected(item.machineId)}
+            onClick={() => setSelected(item.linkId)}
           >
             <bdi>{item.name}</bdi>
             {item.trust === 'guest' && ' · guest'}

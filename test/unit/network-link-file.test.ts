@@ -60,18 +60,24 @@ const sample: LinksFile = { version: 3, links: [link], tombstones: [tombstone(1)
 
 describe('links file', () => {
   it('round-trips links and tombstones', () => {
-    expect(parseLinksFile(serializeLinksFile(sample), NOW)).toEqual({ kind: 'ok', file: sample });
+    expect(parseLinksFile(serializeLinksFile(sample), NOW, 'own')).toEqual({
+      kind: 'ok',
+      file: sample,
+    });
   });
 
   it('round-trips an empty file', () => {
     const empty: LinksFile = { version: 3, links: [], tombstones: [] };
-    expect(parseLinksFile(serializeLinksFile(empty), NOW)).toEqual({ kind: 'ok', file: empty });
+    expect(parseLinksFile(serializeLinksFile(empty), NOW, 'own')).toEqual({
+      kind: 'ok',
+      file: empty,
+    });
   });
 
   // Files written before ssh links existed have no transport; they are TLS links.
   it('links.json without transport parses as tls', () => {
     const { transport: _transport, ssh: _ssh, ...legacy } = link;
-    const parsed = parseLinksFile(JSON.stringify({ ...sample, links: [legacy] }), NOW);
+    const parsed = parseLinksFile(JSON.stringify({ ...sample, links: [legacy] }), NOW, 'own');
     expect(parsed.kind).toBe('ok');
     if (parsed.kind !== 'ok') return;
     expect(parsed.file.links[0]?.transport).toBe('tls');
@@ -89,7 +95,7 @@ describe('links file', () => {
       ssh: null,
     };
     const f: LinksFile = { version: 3, links: [sshLink], tombstones: [] };
-    expect(parseLinksFile(serializeLinksFile(f), NOW)).toEqual({ kind: 'ok', file: f });
+    expect(parseLinksFile(serializeLinksFile(f), NOW, 'own')).toEqual({ kind: 'ok', file: f });
   });
 
   // A server without an owner key has nothing to put here, and only ssh links may say so.
@@ -99,12 +105,12 @@ describe('links file', () => {
       links: [{ ...link, ownerKey: null, transport: 'ssh', ssh: null, cert: '', machine: null }],
       tombstones: [],
     };
-    expect(parseLinksFile(serializeLinksFile(f), NOW)).toEqual({ kind: 'ok', file: f });
+    expect(parseLinksFile(serializeLinksFile(f), NOW, 'own')).toEqual({ kind: 'ok', file: f });
   });
 
   it('a tls record with a null ownerKey is corrupt', () => {
     const bad = { ...link, ownerKey: null, transport: 'tls', ssh: null };
-    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW)).toEqual({
+    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW, 'own')).toEqual({
       kind: 'corrupt',
     });
   });
@@ -112,7 +118,11 @@ describe('links file', () => {
   // Version 2 is what this build writes; a version 1 file (no ssh records) still loads as tls.
   it('a version 1 file loads, and its records are tls', () => {
     const { transport: _t, ssh: _s, machine: _m, ...legacy } = link;
-    const parsed = parseLinksFile(JSON.stringify({ ...sample, version: 1, links: [legacy] }), NOW);
+    const parsed = parseLinksFile(
+      JSON.stringify({ ...sample, version: 1, links: [legacy] }),
+      NOW,
+      'own',
+    );
     expect(parsed).toEqual({ kind: 'ok', file: { ...sample, version: 3 } });
   });
 
@@ -122,6 +132,7 @@ describe('links file', () => {
     const parsed = parseLinksFile(
       JSON.stringify({ version: 2, links: [v2Ssh], tombstones: [] }),
       NOW,
+      'own',
     );
     expect(parsed).toEqual({
       kind: 'ok',
@@ -131,25 +142,25 @@ describe('links file', () => {
 
   it('a version 3 ssh record round-trips its machine metadata', () => {
     const f: LinksFile = { version: 3, links: [sshLink], tombstones: [] };
-    expect(parseLinksFile(serializeLinksFile(f), NOW)).toEqual({ kind: 'ok', file: f });
+    expect(parseLinksFile(serializeLinksFile(f), NOW, 'own')).toEqual({ kind: 'ok', file: f });
   });
 
   it('machine metadata with survivesLogout null (never bootstrapped by us) round-trips', () => {
     const unknown = { ...sshLink, machine: { ...meta, survivesLogout: null } };
     const f: LinksFile = { version: 3, links: [unknown], tombstones: [] };
-    expect(parseLinksFile(serializeLinksFile(f), NOW)).toEqual({ kind: 'ok', file: f });
+    expect(parseLinksFile(serializeLinksFile(f), NOW, 'own')).toEqual({ kind: 'ok', file: f });
   });
 
   it('machine metadata whose survivesLogout is neither a boolean nor null is corrupt', () => {
     const bad = { ...sshLink, machine: { ...meta, survivesLogout: 'yes' } };
     expect(
-      parseLinksFile(JSON.stringify({ version: 3, links: [bad], tombstones: [] }), NOW),
+      parseLinksFile(JSON.stringify({ version: 3, links: [bad], tombstones: [] }), NOW, 'own'),
     ).toEqual({ kind: 'corrupt' });
   });
 
   it('a tls record carrying machine metadata is corrupt', () => {
     const bad = { ...link, machine: meta };
-    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW)).toEqual({
+    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW, 'own')).toEqual({
       kind: 'corrupt',
     });
   });
@@ -157,7 +168,7 @@ describe('links file', () => {
   it('machine metadata with an unknown os is corrupt', () => {
     const bad = { ...sshLink, machine: { ...meta, os: 'darwin' } };
     expect(
-      parseLinksFile(JSON.stringify({ version: 3, links: [bad], tombstones: [] }), NOW),
+      parseLinksFile(JSON.stringify({ version: 3, links: [bad], tombstones: [] }), NOW, 'own'),
     ).toEqual({
       kind: 'corrupt',
     });
@@ -166,7 +177,7 @@ describe('links file', () => {
   it('machine metadata whose agents are not all strings is corrupt', () => {
     const bad = { ...sshLink, machine: { ...meta, agents: ['claude', 3] } };
     expect(
-      parseLinksFile(JSON.stringify({ version: 3, links: [bad], tombstones: [] }), NOW),
+      parseLinksFile(JSON.stringify({ version: 3, links: [bad], tombstones: [] }), NOW, 'own'),
     ).toEqual({
       kind: 'corrupt',
     });
@@ -178,7 +189,7 @@ describe('links file', () => {
       transport: 'tls',
       ssh: { target: 'vm', node: '/usr/bin/node', mainJs: '/m.js', userData: '/u' },
     };
-    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW)).toEqual({
+    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW, 'own')).toEqual({
       kind: 'corrupt',
     });
   });
@@ -189,7 +200,7 @@ describe('links file', () => {
       transport: 'ssh',
       ssh: { target: 'vm', node: '/usr/bin/node', mainJs: '', userData: '/home/u/.conduit' },
     };
-    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW)).toEqual({
+    expect(parseLinksFile(JSON.stringify({ ...sample, links: [bad] }), NOW, 'own')).toEqual({
       kind: 'corrupt',
     });
   });
@@ -199,7 +210,7 @@ describe('links file', () => {
   });
 
   it('a newer version is newer', () => {
-    expect(parseLinksFile(JSON.stringify({ ...sample, version: 4 }), NOW)).toEqual({
+    expect(parseLinksFile(JSON.stringify({ ...sample, version: 4 }), NOW, 'own')).toEqual({
       kind: 'newer',
     });
   });
@@ -223,11 +234,11 @@ describe('links file', () => {
       { ...sample, tombstones: [{ ...tombstone(1), revokedAt: undefined }] },
     ],
   ])('%s is corrupt', (_name, value) => {
-    expect(parseLinksFile(JSON.stringify(value), NOW)).toEqual({ kind: 'corrupt' });
+    expect(parseLinksFile(JSON.stringify(value), NOW, 'own')).toEqual({ kind: 'corrupt' });
   });
 
   it('non-JSON is corrupt', () => {
-    expect(parseLinksFile('[', NOW)).toEqual({ kind: 'corrupt' });
+    expect(parseLinksFile('[', NOW, 'own')).toEqual({ kind: 'corrupt' });
   });
 
   it('drops a tombstone revoked 31 days ago and keeps one revoked 29 days ago', () => {
@@ -236,7 +247,7 @@ describe('links file', () => {
       links: [],
       tombstones: [tombstone(31), { ...tombstone(29), linkId: 'l-recent' }],
     };
-    const parsed = parseLinksFile(JSON.stringify(f), NOW);
+    const parsed = parseLinksFile(JSON.stringify(f), NOW, 'own');
     expect(parsed.kind).toBe('ok');
     if (parsed.kind !== 'ok') return;
     expect(parsed.file.tombstones.map((t) => t.linkId)).toEqual(['l-recent']);

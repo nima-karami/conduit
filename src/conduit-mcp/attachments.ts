@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { homedir } from 'node:os';
 import * as path from 'node:path';
+import { MAX_ATTACHMENTS } from '../contracts/link-protocol';
 import { imageMime, mediaKindForPath } from '../media-kind';
 import { printableName } from '../network/addresses';
 import { isDenied } from '../network/fs-deny';
@@ -11,7 +12,8 @@ import { type Result, toolError } from './types';
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_MESSAGE_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_REMOTE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-export const MAX_ATTACHMENTS = 5;
+export { MAX_ATTACHMENTS } from '../contracts/link-protocol';
+export const ATTACHMENT_NAME_MAX = 200;
 export const TEXT_PAGE_BYTES = 64 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -27,25 +29,55 @@ export interface AttachmentSnapshot {
   data: Uint8Array;
   sha256: string;
 }
-export interface AttachmentFs {
-  /** undefined = missing */
-  stat(p: string): Promise<{ size: number; isFile: boolean } | undefined>;
-  readFile(p: string): Promise<Uint8Array>;
+interface AttachmentStat {
+  size: number;
+  isFile: boolean;
+  nlink: number;
+  dev: number;
+  ino: number;
 }
 
-const MISSING = new Set(['ENOENT', 'ENOTDIR']);
+interface AttachmentFile {
+  stat(): Promise<AttachmentStat>;
+  read(limit: number): Promise<Uint8Array>;
+  close(): Promise<void>;
+}
+
+export interface AttachmentFs {
+  stat(p: string): Promise<AttachmentStat>;
+  open(p: string): Promise<AttachmentFile>;
+}
+
+const statOf = (st: fs.Stats): AttachmentStat => ({
+  size: st.size,
+  isFile: st.isFile(),
+  nlink: st.nlink,
+  dev: st.dev,
+  ino: st.ino,
+});
 
 export const nodeAttachmentFs: AttachmentFs = {
-  async stat(p) {
-    try {
-      const st = await fs.promises.stat(p);
-      return { size: st.size, isFile: st.isFile() };
-    } catch (e) {
-      if (MISSING.has((e as NodeJS.ErrnoException).code ?? '')) return undefined;
-      throw e;
-    }
+  stat: async (p) => statOf(await fs.promises.stat(p)),
+  async open(p) {
+    const file = await fs.promises.open(
+      p,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0),
+    );
+    return {
+      stat: async () => statOf(await file.stat()),
+      async read(limit) {
+        const data = Buffer.alloc(limit);
+        let offset = 0;
+        while (offset < data.length) {
+          const { bytesRead } = await file.read(data, offset, data.length - offset, null);
+          if (bytesRead === 0) break;
+          offset += bytesRead;
+        }
+        return data.subarray(0, offset);
+      },
+      close: () => file.close(),
+    };
   },
-  readFile: async (p) => new Uint8Array(await fs.promises.readFile(p)),
 };
 
 type Fail = { ok: false; error: ReturnType<typeof toolError> };
@@ -82,21 +114,44 @@ export async function snapshotAttachment(
   const root = roots.find((r) => isInsideRoot(abs, r));
   if (root === undefined) return fail('path_outside_roots', `${rawPath} is outside your roots`);
   const real = realPathLeaf(abs);
-  if (!isInsideRoot(real, realPathLeaf(root)))
+  const realRoot = realPathLeaf(root);
+  if (!isInsideRoot(real, realRoot))
     return fail('path_outside_roots', `${rawPath} resolves outside your roots`);
   if (scope === 'guest' && (isDenied(abs) || isDenied(real)))
     return fail('path_unreadable', `${rawPath} is not available for guest attachments`);
-  let data: Uint8Array;
+  const name = path.basename(abs);
+  if (!printableName(name, ATTACHMENT_NAME_MAX))
+    return fail('path_unreadable', 'Invalid attachment name');
   try {
-    const st = await afs.stat(real);
-    if (!st?.isFile) return fail('path_unreadable', `${rawPath} is not a readable file`);
-    if (st.size > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
-    data = await afs.readFile(real);
-  } catch (e) {
-    return fail('path_unreadable', `${rawPath}: ${messageOf(e)}`);
+    const selected = await afs.stat(real);
+    if (!selected.isFile) return fail('path_unreadable', `${rawPath} is not a readable file`);
+    if (selected.size > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
+    const file = await afs.open(real);
+    try {
+      // See conduit-network §6.8 for the attachment confinement residual.
+      const opened = await file.stat();
+      const confined = realPathLeaf(abs);
+      if (
+        !opened.isFile ||
+        opened.dev !== selected.dev ||
+        opened.ino !== selected.ino ||
+        path.relative(real, confined) !== '' ||
+        !isInsideRoot(confined, realRoot)
+      )
+        return fail('path_unreadable', `${rawPath} changed before it could be attached`);
+      if (scope === 'guest' && opened.nlink !== 1)
+        return fail('path_unreadable', `${rawPath} is a multiply linked file`);
+      if (opened.size > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
+      const data = await file.read(opened.size + 1);
+      if (data.byteLength > opened.size)
+        return fail('too_large', `${rawPath} grew while being attached`);
+      return { ok: true, value: snapshotBytes(name, data) };
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    return fail('path_unreadable', `${rawPath}: ${messageOf(error)}`);
   }
-  if (data.byteLength > MAX_ATTACHMENT_BYTES) return fail('too_large', `${rawPath} is over 10 MB`);
-  return { ok: true, value: snapshotBytes(path.basename(abs), data) };
 }
 
 function snapshotBytes(name: string, data: Uint8Array): AttachmentSnapshot {
@@ -115,7 +170,7 @@ export function decodePickedAttachments(raw: unknown): AttachmentSnapshot[] | nu
   for (const file of raw) {
     if (
       typeof file?.name !== 'string' ||
-      !printableName(file.name, 256) ||
+      !printableName(file.name, ATTACHMENT_NAME_MAX) ||
       file.name === '.' ||
       file.name === '..' ||
       /[\\/]/.test(file.name) ||

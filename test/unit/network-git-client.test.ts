@@ -4,13 +4,13 @@ import { handleGitCall } from '../../server/network/c2';
 import { createGitClient, GIT_REQ_MS } from '../../server/network/git-client';
 import type { LinkFrame, LinkState } from '../../src/contracts/link-protocol';
 import { GIT_MIN_MINOR, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/link-protocol';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 
 // A asks a machine it dialed over ssh for git reads (CON-45 G2, plan decision 1). Requests are
 // never re-sent; a drop or a timeout is the caller's to report.
 
 const machine = 'm-12345678';
-const sshInbound = (over: Partial<LinkRecord> = {}): LinkRecord => ({
+const sshInbound = (over: Partial<OwnLinkRecord> = {}): OwnLinkRecord => ({
   linkId: 'l-1',
   machineId: machine,
   serverKey: 'key',
@@ -28,7 +28,7 @@ const sshInbound = (over: Partial<LinkRecord> = {}): LinkRecord => ({
   machine: null,
   ...over,
 });
-const dialed = (over: Partial<LinkRecord> = {}): LinkRecord =>
+const dialed = (over: Partial<OwnLinkRecord> = {}): LinkRecord =>
   sshInbound({ ssh: { target: 'h', node: 'n', mainJs: 'm', userData: 'u' }, ...over });
 
 function setup(opts: {

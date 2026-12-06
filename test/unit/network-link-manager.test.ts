@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import type tls from 'node:tls';
@@ -16,6 +17,7 @@ import type { McpNetworkPort, RemoteEntry } from '../../src/conduit-mcp/remote-r
 import type { MessageRecord } from '../../src/conduit-mcp/types';
 import type { MonitorSession } from '../../src/contracts/link-protocol';
 import {
+  GUEST_FRAME_BUDGET_BYTES,
   type HelloFrame,
   LINK_FEATURES,
   LINK_FRAME_MAX_BYTES,
@@ -26,11 +28,14 @@ import {
   type WireMessage,
 } from '../../src/contracts/link-protocol';
 import type { SshDial, SshEndpoint } from '../../src/contracts/ssh-link';
+import { MAX_NAME_CHARS } from '../../src/network/addresses';
 import { encodeFrame, FrameDecoder } from '../../src/network/frame-codec';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
+import { parseOutboxFile } from '../../src/network/outbox';
 import { linkIdFor } from '../../src/network/pairing-transcript';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 import { selfSignedCert } from '../../src/network/self-signed-cert';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 import { testTempDir } from '../helpers/temp-roots';
 
 const quiet = { debug: () => undefined, warn: () => undefined, error: () => undefined };
@@ -72,6 +77,7 @@ interface Node {
   warns: string[];
   /** Where frames that aren't link control go; messaging wires itself in here. */
   setFrameSink(fn: (machineId: string, frame: LinkFrame) => void): void;
+  setStateSink(fn: () => void): void;
   setReplacementSink(fn: (machineId: string) => void): void;
   /** add() the way the composer does it: store the record, then trust its certificate. */
   link(r: LinkRecord): void;
@@ -81,6 +87,7 @@ interface Node {
   audit: AuditEvent[];
   changes: number;
   reconnects: string[];
+  scheduledDelays: number[];
 }
 
 const refuseSsh: SshDial = () => {
@@ -103,16 +110,21 @@ async function node(
   const ownerKeys: Array<{ publicKey: string; privateKey: string }> = [];
   const warns: string[] = [];
   let frameSink: (machineId: string, frame: LinkFrame) => void = () => undefined;
+  let stateSink = () => {};
   let replacementSink: (machineId: string) => void = () => undefined;
   const n = {
     audit,
     changes: 0,
     ownerKeys,
     reconnects: [] as string[],
+    scheduledDelays: [] as number[],
     store,
     warns,
     setFrameSink: (fn: (machineId: string, frame: LinkFrame) => void) => {
       frameSink = fn;
+    },
+    setStateSink: (fn: () => void) => {
+      stateSink = fn;
     },
     setReplacementSink: (fn: (machineId: string) => void) => {
       replacementSink = fn;
@@ -135,12 +147,15 @@ async function node(
     now: Date.now,
     rand: () => 0.5,
     after: (fn, ms) => {
+      n.scheduledDelays.push(ms);
       const h = setTimeout(fn, ms);
       return () => clearTimeout(h);
     },
+    onMalformedMessage: () => undefined,
     onFrame: (machineId, frame) => frameSink(machineId, frame),
     changed: () => {
       n.changes += 1;
+      stateSink();
     },
     dialTimeoutMs: 2_000,
     onOwnerKey: (pair) => {
@@ -180,7 +195,7 @@ async function node(
   });
 }
 
-function record(of: Node, name: string, overrides: Partial<LinkRecord> = {}): LinkRecord {
+function record(of: Node, name: string, overrides: Partial<OwnLinkRecord> = {}): LinkRecord {
   return {
     linkId: linkIdFor(of.id.serverKeyRaw, Buffer.alloc(32, 1)),
     machineId: of.id.machineId,
@@ -232,6 +247,92 @@ describe('link manager', { timeout: 60_000 }, () => {
     expect(view?.name).toBe('win-box');
     expect(view?.peerCapabilities).toEqual(OWN_DEFAULT_CAPABILITIES);
     expect(view?.unsupported).toEqual([]);
+  });
+
+  it('restricts both directions on authenticated guest connections', async () => {
+    const owner = identity();
+    const ownerKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
+    const a = await node(identity(ownerKey), 'Ann');
+    const b = await node(identity(), 'Sam');
+    a.link(
+      guestLinkRecord({
+        machineId: b.id.machineId,
+        serverKey: b.id.serverKeyRaw.toString('base64'),
+        cert: b.cert,
+      }),
+    );
+    a.manager.start();
+    const { sock } = await dial({
+      address: a.address,
+      cert: b.cert,
+      key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      peerCert: a.cert,
+      peerMachineId: a.id.machineId,
+      expectKeyRaw: a.id.serverKeyRaw,
+      timeoutMs: 5000,
+    });
+    cleanup.push(() => {
+      sock.destroy();
+    });
+    const conn = await openConnection(sock, {
+      hello: { ...helloOf(b), ownerKey: ownerPub(a.id) },
+      now: Date.now,
+      log: quiet,
+    });
+    if ('error' in conn) throw new Error(conn.error);
+    expect(conn.peerHello.ownerKey).toBeNull();
+    expect(conn.peerHello.capabilities).toEqual({ messaging: true, monitor: false, drive: false });
+    const sent: LinkFrame[] = [];
+    conn.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (frame) => sent.push(frame),
+      onClose: () => {},
+    });
+    const inbound: LinkFrame[] = [];
+    a.setFrameSink((_machine, frame) => inbound.push(frame));
+    const snapshot: LinkFrame = {
+      t: 'snapshot',
+      snapshot: {
+        seq: 1,
+        sessions: [],
+        requests: [],
+        youUnread: 0,
+        ownerPresence: 'here',
+        agents: [],
+      },
+    };
+    const directory: LinkFrame = { t: 'guest.directory', sessions: [] };
+    conn.send({
+      t: 'call',
+      id: 'guest-call',
+      tool: 'list_agents',
+      args: {},
+      principal: { handle: 'guest' },
+    });
+    conn.send({ t: 'drive.open', requestId: 'guest-drive', agentId: 'test', folder: '/tmp' });
+    conn.send(snapshot);
+    await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+    const changesBeforeCaps = a.changes;
+    for (let i = 0; i < 10; i++) {
+      conn.send({ t: 'caps', capabilities: { messaging: false, monitor: true, drive: true } });
+    }
+    conn.send(directory);
+    await until(() => inbound.some((frame) => frame.t === 'guest.directory'));
+    expect(inbound).toEqual([directory]);
+    expect(a.changes).toBe(changesBeforeCaps);
+    expect(a.manager.view(b.id.machineId)?.peerCapabilities?.messaging).toBe(true);
+    expect(
+      a.manager.send(b.id.machineId, {
+        t: 'call.result',
+        id: 'guest-call',
+        ok: false,
+        error: { code: 'refused', message: 'Denied', retryable: false },
+      }),
+    ).toBeNull();
+    expect(a.manager.send(b.id.machineId, snapshot)).toBeNull();
+    expect(a.manager.send(b.id.machineId, directory)).toBe(true);
+    await until(() => sent.some((frame) => frame.t === 'guest.directory'));
+    expect(sent).toEqual([directory]);
   });
 
   it('a capability change reaches the peer', async () => {
@@ -721,12 +822,18 @@ function fakeMcp(inbox: string[]): McpNetworkPort {
     localDirectory: () => [],
     // The receiver drops a message it already holds, so a redelivery after a lost ack is harmless.
     hasMessage: (messageId: string) => inbox.includes(messageId),
+    messageGuestLink: () => undefined,
+    storedRecipients: vi.fn(() => undefined),
     readBlob: async () => undefined,
     threadExportedTo: () => false,
     wireThreadFor: (threadId: string) => threadId,
     deliverInbound: async (msg: MessageRecord) => {
       inbox.push(msg.messageId);
-      return msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null }));
+      return {
+        appended: true,
+        outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
+        attachments: [],
+      };
     },
     setRemoteStatus: async () => undefined,
     onLocalStatus: () => () => undefined,
@@ -756,27 +863,39 @@ function fakeMcp(inbox: string[]): McpNetworkPort {
 }
 
 /** Messaging wired to a node the way the network service does: links from the manager, frames back in. */
-function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
-  const dir = testTempDir('ssh-messaging-');
+function messagingOver(
+  n: Node,
+  mcp: McpNetworkPort,
+  file = join(testTempDir('link-messaging-'), 'outbox.json'),
+  after = (fn: () => void, ms: number) => {
+    const h = setTimeout(fn, ms);
+    return () => clearTimeout(h);
+  },
+): Messaging {
   const svc = createMessaging({
-    file: join(dir, 'outbox.json'),
+    file,
+    guestShare: () => undefined,
+    guestGeneration: () => 0,
+    attachmentFreeBytes: () => Infinity,
     machineId: () => n.id.machineId,
     links: () =>
       n.manager.views().map((v) => ({
         machineId: v.machineId,
+        linkId: v.linkId,
+        name: v.name,
+        trust: v.trust,
         state: v.state,
         capabilities: v.capabilities,
         peerCapabilities: v.peerCapabilities,
       })),
     send: (machineId, frame) => n.manager.send(machineId, frame),
+    guestPace: (machineId, bytes) => n.manager.guestPace(machineId, bytes),
+    waitWritable: (machineId) => n.manager.waitWritable(machineId),
     mcp: () => mcp,
     audit: { record: () => undefined },
     log: { warn: () => undefined, error: () => undefined },
     now: Date.now,
-    after: (fn, ms) => {
-      const h = setTimeout(fn, ms);
-      return () => clearTimeout(h);
-    },
+    after,
   });
   n.setFrameSink((machineId, f) => {
     if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') svc.onFrame(machineId, f);
@@ -785,6 +904,312 @@ function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
   cleanup.push(() => svc.stop());
   return svc;
 }
+
+async function guestPair(openerName = 'Ann') {
+  const a = await node(identity(), openerName);
+  const b = await node(identity(), 'Sam');
+  const linkId = 'guest-burst';
+  const recordFor = (peer: Node) => ({
+    linkId,
+    machineId: peer.id.machineId,
+    serverKey: peer.id.serverKeyRaw.toString('base64'),
+    cert: peer.cert,
+  });
+  a.link(guestLinkRecord(recordFor(b)));
+  b.link(guestLinkRecord({ ...recordFor(a), guestRole: 'joiner', addresses: [a.address] }));
+  return { a, b, linkId };
+}
+
+async function dialGuest(a: Node, b: Node) {
+  const { sock } = await dial({
+    address: a.address,
+    cert: b.cert,
+    key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    peerCert: a.cert,
+    peerMachineId: a.id.machineId,
+    expectKeyRaw: a.id.serverKeyRaw,
+    timeoutMs: 5_000,
+  });
+  cleanup.push(() => {
+    sock.destroy();
+  });
+  sock.on('error', () => undefined);
+  return sock;
+}
+
+it('allows only one pending application handshake from the same pinned guest', async () => {
+  const { a, b } = await guestPair('꧁'.repeat(MAX_NAME_CHARS));
+  a.manager.start();
+  const first = await dialGuest(a, b);
+  const gotHello = new Promise<Buffer>((resolve) => first.once('data', resolve));
+  first.resume();
+  const helloBytes = await gotHello;
+  expect(new FrameDecoder(LINK_FRAME_MAX_BYTES).push(helloBytes).frames).toHaveLength(1);
+  expect(helloBytes.length + first.getPeerCertificate().raw.length).toBeLessThan(1024);
+  const second = await dialGuest(a, b);
+  second.resume();
+  await until(() => second.destroyed, 750);
+  expect(first.destroyed).toBe(false);
+  first.write(encodeFrame(helloOf(b)));
+  await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+
+  const third = await dialGuest(a, b);
+  const accepted = await openConnection(third, { hello: helloOf(b), now: Date.now, log: quiet });
+  expect('error' in accepted).toBe(false);
+});
+
+it.each(['fresh add', 'obsolete callback'] as const)(
+  'does not keep an obsolete guest tombstone handshake after %s',
+  async (kind) => {
+    const { a, b } = await guestPair();
+    const old = a.store.get(b.id.machineId);
+    if (!old || old.trust !== 'guest') throw new Error('missing guest pin');
+    a.store.revoke(b.id.machineId, Date.now());
+    a.manager.start();
+    const stale = await dialGuest(a, b);
+    const frames: unknown[] = [];
+    const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES);
+    stale.on('data', (data: Buffer) => frames.push(...decoder.push(data).frames));
+    stale.resume();
+    await until(() => frames.length === 1);
+
+    const fresh = { ...old, linkId: 'fresh-guest-pairing' };
+    if (kind === 'fresh add') {
+      a.link(fresh);
+      const current = await dialGuest(a, b);
+      const conn = await openConnection(current, {
+        hello: helloOf(b),
+        now: Date.now,
+        log: quiet,
+        helloTimeoutMs: 750,
+      });
+      expect('error' in conn).toBe(false);
+      await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+      expect(a.manager.view(b.id.machineId)?.linkId).toBe(fresh.linkId);
+    } else {
+      a.store.put(fresh);
+      stale.write(encodeFrame(helloOf(b)));
+    }
+    await until(() => stale.destroyed, 750);
+    expect(frames).toHaveLength(1);
+  },
+);
+
+it('paces a guest burst above the frame budget without reconnecting', {
+  timeout: 30_000,
+}, async () => {
+  const { a, b, linkId } = await guestPair();
+  const inbox: string[] = [];
+  const small = Buffer.alloc(2_950_000);
+  const large = Buffer.alloc(10 * 1024 * 1024);
+  const sender = fakeMcp([]);
+  vi.spyOn(sender, 'messageGuestLink').mockReturnValue(linkId);
+  vi.spyOn(sender, 'readBlob').mockImplementation(async (sha) =>
+    sha.startsWith('a') ? small : large,
+  );
+  const recipient = fakeMcp(inbox);
+  vi.spyOn(recipient, 'storedRecipients').mockImplementation((id) =>
+    inbox.includes(id) ? ['agent-2'] : undefined,
+  );
+  messagingOver(a, recipient);
+  const outbox = join(testTempDir('guest-burst-'), 'outbox.json');
+  const pending = () => {
+    const parsed = parseOutboxFile(readFileSync(outbox, 'utf8'));
+    if (parsed.kind !== 'ok') throw new Error('could not read the persisted burst queue');
+    return new Set(parsed.entries.map((entry) => entry.message.messageId));
+  };
+  const sent: string[] = [];
+  const send = b.manager.send.bind(b.manager);
+  const watchSend = vi.spyOn(b.manager, 'send').mockImplementation((machineId, frame) => {
+    if (frame.t === 'msg') sent.push(frame.message.messageId);
+    return send(machineId, frame);
+  });
+  cleanup.push(() => {
+    watchSend.mockRestore();
+  });
+  const timers = new Map<() => void, number>();
+  const svc = messagingOver(b, sender, outbox, (fn, ms) => {
+    timers.set(fn, performance.now() + ms);
+    return () => {
+      timers.delete(fn);
+    };
+  });
+  let connections = 0;
+  let wasUp = false;
+  b.setStateSink(() => {
+    const up = b.manager.view(a.id.machineId)?.state === 'up';
+    if (up === wasUp) return;
+    wasUp = up;
+    if (up) {
+      connections += 1;
+      svc.linkUp(a.id.machineId);
+    } else svc.linkDown(a.id.machineId);
+  });
+  a.manager.start();
+  b.manager.start();
+  await until(() => wasUp);
+  const target: RemoteEntry = {
+    trust: 'guest',
+    guestLinkId: linkId,
+    machineId: a.id.machineId,
+    machine: 'Ann',
+    handle: 'agent-2',
+    label: 'Agent',
+    display: 'agent-2@Ann',
+    address: `agent-2@${a.id.machineId}`,
+    link: 'up',
+    tasks: false,
+  };
+  let offset = 0;
+  const realTick = performance.now.bind(performance);
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => realTick() + offset);
+  cleanup.push(() => {
+    clock.mockRestore();
+  });
+  for (const digit of 'abcdefg') {
+    expect(
+      svc.enqueue(
+        {
+          ...wire,
+          messageId: `m_${digit.repeat(16)}`,
+          to: [target.address],
+          attachments: [
+            {
+              attachmentId: 'a1',
+              name: 'test.bin',
+              mime: 'application/octet-stream',
+              sha256: (digit === 'a' ? 'a' : 'b').repeat(64),
+              bytes: digit === 'a' ? small.length : large.length,
+            },
+          ],
+        },
+        [target],
+      )[0]?.status,
+    ).toBe('queued');
+  }
+  await until(() => timers.size === 2 || a.warns.some((msg) => msg.includes('budget')));
+  expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
+  await until(() => inbox.length === 4);
+  const remaining = pending();
+  const acked = new Set(sent.filter((id) => !remaining.has(id)));
+  expect(acked.size).toBeGreaterThan(0);
+  const sentBeforeNextWindow = sent.length;
+  offset += 70_001;
+  for (const [fn, deadline] of [...timers]) {
+    if (performance.now() < deadline) continue;
+    timers.delete(fn);
+    fn();
+  }
+  await until(() => pending().size === 0);
+  expect(sent.slice(sentBeforeNextWindow).some((id) => acked.has(id))).toBe(false);
+  expect(inbox).toHaveLength(7);
+  expect(new Set(inbox).size).toBe(7);
+  expect(connections).toBe(1);
+  expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
+});
+
+it('increases guest reconnect backoff after reconnecting with less than a hello left in the budget', {
+  timeout: 15_000,
+}, async () => {
+  const { a, b } = await guestPair();
+  const received: string[] = [];
+  a.setFrameSink((_peer, frame) => {
+    if (frame.t === 'msg') received.push(frame.message.messageId);
+  });
+  a.manager.start();
+  b.manager.start();
+  await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+  const frame: LinkFrame = {
+    t: 'msg',
+    message: {
+      ...wire,
+      attachments: [
+        {
+          name: 'test.bin',
+          mime: 'application/octet-stream',
+          data: Buffer.alloc(10 * 1024 * 1024).toString('base64'),
+        },
+      ],
+    },
+  };
+  for (let i = 0; i < 4; i++) {
+    b.manager.send(a.id.machineId, frame);
+    await b.manager.waitWritable(a.id.machineId);
+  }
+  const padding: LinkFrame = { t: 'msg', message: { ...wire, body: '' } };
+  const fill =
+    GUEST_FRAME_BUDGET_BYTES - 64 - 4 * encodeFrame(frame).length - encodeFrame(padding).length;
+  padding.message.body = 'a'.repeat(fill);
+  b.manager.send(a.id.machineId, padding);
+  await until(() => received.length === 5, 4_000);
+  expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
+  const next: LinkFrame = { t: 'msg', message: wire };
+  b.manager.send(a.id.machineId, next);
+  await until(
+    () =>
+      a.warns.filter((msg) => msg.includes('budget')).length === 1 &&
+      b.manager.view(a.id.machineId)?.state === 'down',
+  );
+  await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+  b.manager.send(a.id.machineId, next);
+  await until(
+    () =>
+      a.warns.filter((msg) => msg.includes('budget')).length === 2 &&
+      b.manager.view(a.id.machineId)?.state === 'down',
+  );
+  const retries = b.scheduledDelays.filter((ms) => ms !== 0 && ms !== 5000);
+  expect(retries).toEqual([1_000, 2_000]);
+});
+
+it('resends a guest directory only when it changes or the connection is replaced', async () => {
+  const { a, b } = await guestPair();
+  const received: LinkFrame[] = [];
+  b.setFrameSink((_peer, frame) => received.push(frame));
+  a.manager.start();
+  b.manager.start();
+  await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+  const first: LinkFrame = { t: 'guest.directory', sessions: [] };
+  const changed: LinkFrame = {
+    t: 'guest.directory',
+    sessions: [{ handle: 'agent-2', label: 'Agent', tasks: false }],
+  };
+  a.manager.send(b.id.machineId, first);
+  a.manager.send(b.id.machineId, first);
+  a.manager.send(b.id.machineId, changed);
+  a.manager.send(b.id.machineId, changed);
+  await until(() =>
+    received.some((frame) => frame.t === 'guest.directory' && frame.sessions.length > 0),
+  );
+  expect(received).toEqual([first, changed]);
+  await b.manager.stop();
+  await until(() => a.manager.view(b.id.machineId)?.state === 'down');
+  b.manager.start();
+  await until(
+    () =>
+      a.manager.view(b.id.machineId)?.state === 'up' &&
+      b.manager.view(a.id.machineId)?.state === 'up',
+  );
+  a.manager.send(b.id.machineId, changed);
+  await until(() => received.length === 3);
+  expect(received).toEqual([first, changed, changed]);
+});
+
+it('uses the base retry delay after an own-link outage and normal flap', {
+  timeout: 20_000,
+}, async () => {
+  const { a, b, ssh } = await sshPair();
+  expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+  await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+  await b.manager.stop();
+  await until(() => a.scheduledDelays.includes(4_000));
+  b.manager.start();
+  await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+  ssh.dropLast();
+  await until(() => a.manager.view(b.id.machineId)?.state === 'down');
+  expect(a.scheduledDelays.filter((ms) => ms !== 0 && ms !== 5000)).toEqual([
+    1000, 2000, 4000, 1000,
+  ]);
+});
 
 describe('ssh links', { timeout: 60_000 }, () => {
   it('an ssh link to a server with no owner key works', async () => {
@@ -850,13 +1275,7 @@ describe('ssh links', { timeout: 60_000 }, () => {
     );
     if (snapshot === null) throw new Error('B sends nothing to A');
     const directory = createRemoteDirectory();
-    const linkInfo = () =>
-      a.manager.views().map((v) => ({
-        machineId: v.machineId,
-        name: v.name,
-        state: v.state,
-        peerCapabilities: v.peerCapabilities,
-      }));
+    const linkInfo = () => a.manager.views();
     directory.setLinks(linkInfo(), 'linux-box');
     a.setFrameSink((machineId, f) => {
       if (f.t === 'snapshot') directory.apply(machineId, f.snapshot);
@@ -901,7 +1320,11 @@ describe('ssh links', { timeout: 60_000 }, () => {
       proof: forgedProof(b.id, b.id.machineId),
     });
     if ('error' in conn) throw new Error('connection failed');
-    conn.start({ onFrame: (f) => frames.push(f), onClose: () => undefined });
+    conn.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => frames.push(f),
+      onClose: () => undefined,
+    });
     await until(() => frames.some((f) => f.t === 'revoked'));
     expect(a.store.get(b.id.machineId)).toBeNull();
   });
@@ -1032,7 +1455,11 @@ async function acceptForged(target: Node, hello: HelloFrame, proof: HelloProof):
   const conn = await openConnection(x, { hello, now: Date.now, log: quiet, proof });
   if ('error' in conn) return;
   await new Promise<void>((resolve) =>
-    conn.start({ onFrame: () => undefined, onClose: () => resolve() }),
+    conn.start({
+      onMalformedMessage: () => undefined,
+      onFrame: () => undefined,
+      onClose: () => resolve(),
+    }),
   );
 }
 
@@ -1372,6 +1799,7 @@ function clockedManager(dial: SshDial, pingMs?: number) {
     now: clock.now,
     rand: () => 0.5,
     after: (fn, ms) => clock.after(fn, ms),
+    onMalformedMessage: () => undefined,
     onFrame: () => undefined,
     changed: () => undefined,
     onOwnerKey: () => false,
@@ -1683,6 +2111,7 @@ describe('enable and waitUp, from the outside', () => {
           const handle = setTimeout(fn, ms);
           return () => clearTimeout(handle);
         },
+        onMalformedMessage: () => undefined,
         onFrame: () => undefined,
         changed: () => undefined,
         onOwnerKey: () => false,

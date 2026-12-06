@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   displayNames,
   formatAddress,
+  guestNameError,
   parseAddress,
   printableName,
   stripUnprintable,
@@ -158,3 +159,10 @@ describe('stripUnprintable', () => {
     expect(stripUnprintable('Ünïcode \u{1F642} ok')).toBe('Ünïcode \u{1F642} ok');
   });
 });
+
+it.each(['ｙｏｕ', 'ＬＥＡＤ', 'Sam＠home', 'ㅤ', '🚀'])(
+  'rejects an unsafe or invisible guest name %s',
+  (value) => {
+    expect(guestNameError(value)).not.toBeNull();
+  },
+);

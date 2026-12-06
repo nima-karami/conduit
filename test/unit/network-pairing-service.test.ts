@@ -128,6 +128,8 @@ function side(
     identity: () => identity,
     selfName: () => selfName,
     cert: () => cert,
+    joinerAddresses: () => [],
+    linkRefusal: () => null,
     linkAddresses: async () => ['127.0.0.1:47391'],
     openPairingPort: ports.open,
     closePairingPort: ports.close,
@@ -282,6 +284,42 @@ describe('pairing service over its pairing port', () => {
     expect(stateOf(opener)).not.toBe('done');
     expect(opener.audit.some((e) => e.kind === 'pairing.failed')).toBe(true);
     expect(opener.audit.some((e) => e.kind === 'pairing.linked')).toBe(false);
+  });
+
+  it.each([
+    ['already-linked', 'peer-already-linked'],
+    ['guest-store-unavailable', 'peer-guest-store-unavailable'],
+  ] as const)('reports %s to the rejecting side and %s to the peer', async (reason, peerReason) => {
+    const opener = openerSide(makeIdentity('opener', null), 'alpha', { linkRefusal: () => reason });
+    const joiner = side(makeIdentity('joiner', null), 'beta', noPorts);
+    const invite = await opener.svc.start('guest');
+    const address = invite.addresses[0];
+    if (address === undefined) throw new Error('opener listens nowhere');
+    await joiner.svc.join(invite.code.join(' '), address, undefined, 'guest');
+    await until(
+      'peer receives the refusal',
+      () => stateOf(joiner) !== 'connecting' && stateOf(joiner) !== 'confirm',
+    );
+    expect(stateOf(opener)).toBe(reason);
+    expect(stateOf(joiner)).toBe(peerReason);
+    expect(joiner.svc.view()?.peerName).toBe('alpha');
+  });
+
+  it('does not ask for joiner addresses on an own join with an explicit link address', async () => {
+    const opener = openerSide(makeIdentity('opener', null), 'alpha');
+    const joiner = side(makeIdentity('joiner', null), 'beta', noPorts, 2000, {
+      joinerAddresses: () => {
+        throw new Error('unexpected listener address lookup');
+      },
+    });
+    const invite = await startWindow(opener);
+    await joiner.svc.join(invite.code.join(' '), invite.address, '127.0.0.1:47391', 'own');
+    await until(
+      'both can confirm',
+      () => stateOf(opener) === 'confirm' && stateOf(joiner) === 'confirm',
+    );
+    opener.svc.stop();
+    joiner.svc.stop();
   });
 
   it('happy path: both confirm the same fingerprint, then both link with one linkId', async () => {

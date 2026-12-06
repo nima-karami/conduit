@@ -9,7 +9,6 @@ import {
 import {
   BARE_HANDLE,
   CALL_ARGS_MAX_BYTES,
-  GUEST_CAPABILITIES,
   LINK_FRAME_MAX_BYTES,
   type LinkFrame,
   type LinkState,
@@ -171,24 +170,20 @@ export function createCalls(deps: CallsDeps): Calls {
 
   const inboundPrincipal = (machineId: string, handle: string): RemoteCaller | null => {
     const link = deps.linkOf(machineId);
-    if (!BARE_HANDLE.test(handle) || link === null || deps.linkState(machineId) !== 'up')
+    if (!BARE_HANDLE.test(handle) || !isInboundSsh(link) || deps.linkState(machineId) !== 'up')
       return null;
-    const controller = isInboundSsh(link);
-    if (!controller && link.trust !== 'guest') return null;
     return {
       kind: 'remote',
       handle,
       machineId: link.machineId,
       trust: link.trust,
-      controller,
-      capabilities: { ...(link.trust === 'guest' ? GUEST_CAPABILITIES : link.capabilities) },
+      controller: true,
+      capabilities: { ...link.capabilities },
     };
   };
 
   const serveCall = async (machineId: string, frame: CallFrame): Promise<void> => {
     const link = deps.linkOf(machineId);
-    if (link?.trust === 'guest')
-      return refuse(machineId, frame.id, 'guest', 'guest links carry messages only');
     if (link === null || !isInboundSsh(link))
       return refuse(
         machineId,
@@ -292,11 +287,6 @@ export function createCalls(deps: CallsDeps): Calls {
   ): Promise<Result<StructuredOutput>> => {
     const record = deps.linkOf(machineId);
     if (record === null) return Promise.resolve(unreachable('no link to that machine'));
-    if (record.trust === 'guest')
-      return Promise.resolve({
-        ok: false,
-        error: toolError('refused', 'guest links carry messages only'),
-      });
     if (!isDialedSsh(record))
       return Promise.resolve({
         ok: false,

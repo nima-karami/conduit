@@ -2,7 +2,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Duplex, PassThrough } from 'node:stream';
 import type tls from 'node:tls';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Identity, signProof, verifyProof } from '../../server/network/identity';
 import {
   type ConnectionOptions,
@@ -96,7 +96,12 @@ function base(h: HelloFrame, frames: LinkFrame[], closes: string[]): Opts {
 async function openStarted(sock: tls.TLSSocket, o: Opts) {
   const { frames, closes, ...opts } = o;
   const c = await openConnection(sock, opts);
-  if (!('error' in c)) c.start({ onFrame: (f) => frames.push(f), onClose: (w) => closes.push(w) });
+  if (!('error' in c))
+    c.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => frames.push(f),
+      onClose: (w) => closes.push(w),
+    });
   return c;
 }
 
@@ -109,6 +114,135 @@ async function until(check: () => boolean, ms = 3000): Promise<void> {
 }
 
 describe('link connection', () => {
+  it('hands an ackable malformed message envelope to the authenticated link handler', async () => {
+    const { a, b } = await socketPair();
+    const [ca, cb] = await Promise.all([
+      openConnection(a, base(hello('m-aaaaaaaa'), [], [])),
+      openStarted(b, base(hello('m-bbbbbbbb'), [], [])),
+    ]);
+    if ('error' in ca || 'error' in cb) throw new Error('connection failed');
+    conns.push(ca, cb);
+    const refused: unknown[] = [];
+    ca.start({
+      onFrame: () => undefined,
+      onClose: () => undefined,
+      onMalformedMessage: (envelope) => refused.push(envelope),
+    });
+    const json = Buffer.from(
+      JSON.stringify({
+        t: 'msg',
+        message: { messageId: 'm_abcdefghijklmnop', to: ['agent-2'], attachments: false },
+      }),
+    );
+    const prefix = Buffer.alloc(4);
+    prefix.writeUInt32BE(json.length);
+    b.write(Buffer.concat([prefix, json]));
+    await until(() => refused.length > 0, 500);
+    expect(refused).toEqual([{ messageId: 'm_abcdefghijklmnop', to: ['agent-2'] }]);
+  });
+
+  it('accounts for guest control traffic at the socket write boundary', async () => {
+    const { a, b } = await socketPair();
+    const sent: number[] = [];
+    const opts = base(hello('m-aaaaaaaa'), [], []);
+    const [ca, cb] = await Promise.all([
+      openStarted(a, { ...opts, onSent: (bytes) => sent.push(bytes) }),
+      openStarted(b, base(hello('m-bbbbbbbb'), [], [])),
+    ]);
+    if ('error' in ca || 'error' in cb) throw new Error('connection failed');
+    conns.push(ca, cb);
+    const messageId = 'm_abcdefghijklmnop';
+    const frames: LinkFrame[] = [
+      { t: 'guest.directory', sessions: [] },
+      { t: 'ack', messageId, recipients: [{ handle: 'you', status: 'delivered', reason: null }] },
+      { t: 'receipt', messageId, handle: 'you', status: 'read' },
+      { t: 'ping' },
+    ];
+    for (const frame of frames) ca.send(frame);
+    expect(sent).toEqual([opts.hello, ...frames].map((frame) => encodeFrame(frame).length));
+  });
+
+  it.each(['prefix only', 'complete hello'] as const)(
+    'rejects a one-MiB guest hello with too_large (%s)',
+    async (form) => {
+      const { a, b } = await socketPair();
+      b.on('error', () => undefined);
+      const errors: unknown[] = [];
+      const opened = openConnection(a, {
+        ...base(hello('m-aaaaaaaa'), [], []),
+        guest: true,
+        admitBytes: () => false,
+        log: { ...quiet, warn: (_msg, data) => errors.push(data?.error) },
+      });
+      const preface = Buffer.alloc(4);
+      preface.writeUInt32BE(1024 ** 2);
+      b.write(
+        form === 'prefix only'
+          ? preface
+          : encodeFrame({ ...hello('m-bbbbbbbb'), selfName: 'x'.repeat(1024 ** 2) }),
+      );
+      try {
+        await until(() => errors.length > 0, 750);
+        expect(errors).toEqual(['too_large']);
+        expect(await opened).toEqual({ error: 'closed' });
+      } finally {
+        b.destroy();
+      }
+    },
+  );
+
+  it('only charges the application frame when it shares a chunk with the hello', async () => {
+    const { a, b } = await socketPair();
+    const charged: number[] = [];
+    const reasons: string[] = [];
+    const opened = openStarted(a, {
+      ...base(hello('m-aaaaaaaa'), [], reasons),
+      guest: true,
+      admitBytes: (size) => {
+        charged.push(size);
+        return false;
+      },
+    });
+    const application = encodeFrame({
+      t: 'msg',
+      message: {
+        from: 'you',
+        to: ['you'],
+        body: 'a'.repeat(128 * 1024),
+        messageId: 'm_abcdefghijklmnop',
+        threadId: 't_abcdefghijklmnop',
+        kind: 'inform',
+        priority: 'normal',
+        subject: '',
+        sentAt: '2026-01-01T00:00:00Z',
+        attachments: [],
+      },
+    });
+    b.write(Buffer.concat([encodeFrame(hello('m-bbbbbbbb')), application]));
+    const conn = await opened;
+    if ('error' in conn) throw new Error(conn.error);
+    conns.push(conn);
+    await until(() => reasons.length > 0);
+    expect(charged).toEqual([application.length]);
+    expect(reasons).toEqual(['rate_limited']);
+  });
+
+  it('closes an authenticated connection when the next frame exceeds its budget', async () => {
+    const { a, b } = await socketPair();
+    let admit = true;
+    const reasons: string[] = [];
+    const [ca, cb] = await Promise.all([
+      openStarted(a, { ...base(hello('m-aaaaaaaa'), [], reasons), admitBytes: () => admit }),
+      openStarted(b, base(hello('m-bbbbbbbb'), [], [])),
+    ]);
+    if ('error' in ca || 'error' in cb) throw new Error('connection failed');
+    conns.push(ca, cb);
+    admit = false;
+    cb.send({ t: 'view.close', viewId: 'over-budget' });
+    await until(() => reasons.length > 0, 500);
+    expect(reasons).toEqual(['rate_limited']);
+  });
+
   it('exchanges hellos, then delivers frames both ways', async () => {
     const { a, b } = await socketPair();
     const fa: LinkFrame[] = [];
@@ -141,7 +275,11 @@ describe('link connection', () => {
     cb.send({ t: 'view.close', viewId: 'v2' });
     // Give the frames time to land while nobody is listening yet.
     await new Promise((r) => setTimeout(r, 100));
-    ca.start({ onFrame: (f) => fa.push(f), onClose: () => undefined });
+    ca.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => fa.push(f),
+      onClose: () => undefined,
+    });
     expect(fa).toEqual([{ t: 'revoked' }, { t: 'view.close', viewId: 'v2' }]);
   });
 
@@ -208,8 +346,16 @@ describe('link connection', () => {
     conns.push(ca, cb);
     expect(ca.peerHello.machineId).toBe('m-bbbbbbbb');
     expect(cb.peerHello.machineId).toBe('m-aaaaaaaa');
-    ca.start({ onFrame: (f) => fa.push(f), onClose: () => undefined });
-    cb.start({ onFrame: (f) => fb.push(f), onClose: () => undefined });
+    ca.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => fa.push(f),
+      onClose: () => undefined,
+    });
+    cb.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => fb.push(f),
+      onClose: () => undefined,
+    });
     expect(ca.send({ t: 'view.close', viewId: 'v3' })).toBe(true);
     cb.send({ t: 'revoked' });
     await until(() => fa.length === 1 && fb.length === 1);
@@ -272,6 +418,33 @@ class FakeSocket extends EventEmitter {
   resume(): void {}
 }
 
+it.each(['close', 'oversized prefix', 'malformed JSON'] as const)(
+  'clears the hello timer on early %s',
+  async (kind) => {
+    vi.useFakeTimers();
+    try {
+      const sock = new FakeSocket();
+      const pending = openConnection(sock as unknown as tls.TLSSocket, {
+        hello: hello('m-aaaaaaaa'),
+        guest: true,
+        now: () => 0,
+        log: quiet,
+      });
+      expect(vi.getTimerCount()).toBe(1);
+      if (kind === 'close') sock.emit('close');
+      else if (kind === 'oversized prefix') {
+        const prefix = Buffer.alloc(4);
+        prefix.writeUInt32BE(1024 ** 2);
+        sock.emit('data', prefix);
+      } else sock.emit('data', Buffer.from([0, 0, 0, 1, 0x7b]));
+      expect(await pending).toEqual({ error: 'closed' });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 describe('send buffer limits', () => {
   async function fakeLink() {
     const sock = new FakeSocket();
@@ -286,7 +459,11 @@ describe('send buffer limits', () => {
     if ('error' in c) throw new Error('connection failed');
     const frames: LinkFrame[] = [];
     const closes: string[] = [];
-    c.start({ onFrame: (f) => frames.push(f), onClose: (w) => closes.push(w) });
+    c.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => frames.push(f),
+      onClose: (w) => closes.push(w),
+    });
     return { sock, c, closes };
   }
 
@@ -527,7 +704,11 @@ describe('ssh proof of possession (plan F1)', () => {
     const c = await pending;
     if ('error' in c) throw new Error('connection failed');
     conns.push(c);
-    c.start({ onFrame: () => undefined, onClose: (why) => closes.push(why) });
+    c.start({
+      onMalformedMessage: () => undefined,
+      onFrame: () => undefined,
+      onClose: (why) => closes.push(why),
+    });
     await until(() => closes.length > 0);
     expect(closes).toEqual(['bad-proof']);
   });

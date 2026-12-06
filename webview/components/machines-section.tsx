@@ -26,7 +26,7 @@ const FAILED_CODES: ReadonlySet<string> = new Set([
   'install_failed',
 ]);
 
-function toneOf(m: MachineView, err: MachineError | undefined): Tone {
+function toneOf(m: Pick<MachineView, 'state'>, err?: MachineError): Tone {
   if (err?.code === 'ssh_needs_person') return 'needs';
   if (err && FAILED_CODES.has(err.code)) return 'failed';
   switch (m.state) {
@@ -70,13 +70,15 @@ function inlineActions(
 /** Keys of the rows the tree shows, in order: a machine, then its sessions when it is open. */
 const machineKey = (id: string) => `machine:${id}`;
 
+const guestKey = (machineId: string) => `guest:${machineId}`;
+
 /**
  * The Machines band (spec §9.1, §9.2; plan decision 9): its own treeitem tree below the Agents
  * tree. Rows are machines (level 1) with their remote sessions under them (level 2).
  */
 export function MachinesSection({
   machines,
-  guestLinks = [],
+  guestLinks,
   onGuestPairing,
   onOpenGuest,
   remoteRows,
@@ -90,9 +92,9 @@ export function MachinesSection({
   onSetUpAgents,
 }: {
   machines: readonly MachineView[];
-  guestLinks?: readonly NetworkLinkView[];
-  onGuestPairing?: (mode: 'invite' | 'join') => void;
-  onOpenGuest?: (machineId: string) => void;
+  guestLinks: readonly NetworkLinkView[];
+  onGuestPairing: (mode: 'invite' | 'join') => void;
+  onOpenGuest: (linkId: string) => void;
   remoteRows: readonly Row[];
   /** The last error per machine name, from the owner's own connect attempts. */
   machineErrors: ReadonlyMap<string, MachineError>;
@@ -133,15 +135,21 @@ export function MachinesSection({
     });
 
   // Rows as the tree shows them, so the roving tab stop and the arrow keys agree with the DOM.
-  const visibleKeys = machines.flatMap((m) => [
-    machineKey(m.machine_id),
-    ...(isOpen(m) ? (sessionsOf.get(m.machine_id) ?? []).map((r) => r.id) : []),
-  ]);
+  const visibleKeys = [
+    ...guestLinks.map((link) => guestKey(link.machineId)),
+    ...machines.flatMap((m) => [
+      machineKey(m.machine_id),
+      ...(isOpen(m) ? (sessionsOf.get(m.machine_id) ?? []).map((r) => r.id) : []),
+    ]),
+  ];
   const tabKey = focusKey !== null && visibleKeys.includes(focusKey) ? focusKey : visibleKeys[0];
 
   const items = (): HTMLElement[] => [
     ...(treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []),
   ];
+
+  const guestOf = (el: HTMLElement) =>
+    guestLinks.find((link) => link.machineId === el.dataset.guestMachine);
 
   const onTreeKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;
@@ -164,11 +172,29 @@ export function MachinesSection({
     }
     // The menu key and Shift+F10 open the row's menu, which is where its inline action is reachable.
     if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      const guest = guestOf(el);
+      if (guest) {
+        e.preventDefault();
+        setMenu({
+          ...triggerMenu(el.getBoundingClientRect()),
+          keyboard: true,
+          items: guestMenu(guest),
+        });
+        return;
+      }
       const owner = machines.find((x) => x.machine_id === el.dataset.machineId);
       if (!owner) return;
       e.preventDefault();
       openRowMenu(owner, el.getBoundingClientRect(), true);
       return;
+    }
+    if (e.key === 'Enter') {
+      const guest = guestOf(el);
+      if (guest) {
+        e.preventDefault();
+        openGuest(guest);
+        return;
+      }
     }
     const machineId = el.dataset.machineId;
     if (machineId !== undefined) {
@@ -250,7 +276,12 @@ export function MachinesSection({
     e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus();
   };
 
-  const guestActions = onGuestPairing && (
+  const openGuest = (link: NetworkLinkView) => onOpenGuest(link.linkId);
+  const guestMenu = (link: NetworkLinkView): MenuItem[] => [
+    { label: 'Manage guest link', onClick: () => openGuest(link) },
+  ];
+
+  const guestActions = (
     <div className="guest-machine-actions">
       <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('invite')}>
         Invite someone
@@ -298,24 +329,6 @@ export function MachinesSection({
         </div>
       </div>
       {guestActions}
-      {guestLinks.map((link) => (
-        <button
-          type="button"
-          className="guest-machine-row"
-          key={link.machineId}
-          data-guest-machine={link.machineId}
-          title={link.name}
-          onClick={() => onOpenGuest?.(link.machineId)}
-        >
-          <span className="guest-machine-row__name">
-            <bdi>{link.name}</bdi>
-          </span>
-          <span className="guest-machine-row__trust">guest</span>
-          <span className="guest-machine-row__status" aria-live="polite">
-            {guestLinkStatus(link)}
-          </span>
-        </button>
-      ))}
       <div
         ref={treeRef}
         className="machines"
@@ -323,6 +336,57 @@ export function MachinesSection({
         aria-label={MACHINES_STR.machines}
         onKeyDown={onTreeKey}
       >
+        {guestLinks.map((link) => (
+          <div
+            className="machine-row"
+            key={link.machineId}
+            data-guest-machine={link.machineId}
+            title={link.name}
+            role="treeitem"
+            aria-level={1}
+            aria-label={`${link.name}, guest, ${guestLinkStatus(link)}`}
+            tabIndex={guestKey(link.machineId) === tabKey ? 0 : -1}
+            onFocus={(event) => {
+              if (event.target === event.currentTarget) setFocusKey(guestKey(link.machineId));
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setMenu({ x: event.clientX, y: event.clientY, items: guestMenu(link) });
+            }}
+          >
+            <button
+              type="button"
+              className="machine-row__main"
+              tabIndex={-1}
+              onClick={() => openGuest(link)}
+            >
+              <bdi className="machine-row__name">{link.name}</bdi>
+            </button>
+            <span className="machine-row__detail">
+              <span className="machine-row-status" data-tone={toneOf(link)} aria-live="polite">
+                {guestLinkStatus(link)}
+              </span>
+              <span className="machine-row__meta">guest</span>
+            </span>
+            <span className="machine-row__acts">
+              <button
+                type="button"
+                className="iconbtn iconbtn--sm"
+                tabIndex={-1}
+                aria-label={MACHINES_STR.rowMenu(link.name)}
+                onClick={(event) =>
+                  setMenu({
+                    ...triggerMenu(event.currentTarget.getBoundingClientRect()),
+                    keyboard: event.detail === 0,
+                    items: guestMenu(link),
+                  })
+                }
+              >
+                <IconMore size={14} />
+              </button>
+            </span>
+          </div>
+        ))}
         {machines.map((m) => {
           const err = machineErrors.get(m.machine);
           const open = isOpen(m);

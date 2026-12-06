@@ -1,10 +1,11 @@
 import { createPublicKey, timingSafeEqual, X509Certificate } from 'node:crypto';
 import type { LinkTrust } from '../contracts/remote-principal';
-import { printableName } from './addresses';
+import { MAX_NAME_CHARS, printableName } from './addresses';
 import { deriveMachineId } from './identity-file';
 import {
   commitment,
   fingerprint,
+  guestLinkIdFor,
   identityDigest,
   linkIdFor,
   PAIRING_NONCE_BYTES,
@@ -26,8 +27,10 @@ import { rawEd25519 } from './self-signed-cert';
 
 const PAIRING_VERSION = 2;
 const KEY_BYTES = 32;
+
 /** A machine's self-name: pairing and every later hello hold it to this. */
-export const MAX_NAME_CHARS = 64;
+export { MAX_NAME_CHARS } from './addresses';
+
 const MAX_ADDRESSES = 16;
 const MAX_ADDRESS_CHARS = 255;
 const MAX_CERT_CHARS = 4096;
@@ -43,6 +46,8 @@ export type PairingFailReason =
   | 'different-owner'
   | 'trust-conflict'
   | 'already-linked'
+  | 'guest-store-unavailable'
+  | 'wrong-trust'
   | 'expired'
   | 'used'
   | 'incompatible'
@@ -71,7 +76,7 @@ export type PairingInput =
 export interface PairingPeer {
   machineId: string;
   serverKey: string; // base64 raw Ed25519
-  ownerKey: string | null; // base64 DER spki: shared for own links, pinned per peer for guests
+  ownerKey: string | null;
   selfName: string;
   addresses: string[];
   cert: string; // PEM, verified to carry serverKey and to be self-signed by it
@@ -191,7 +196,10 @@ export function joinerStart(
   const nonce = ctx.rand(PAIRING_NONCE_BYTES);
   const state: JoinerState = { role: 'joiner', ctx, code, expectedTrust, ...shared('await-nonce') };
   state.nonceJoiner = nonce;
-  state.sentId = identityOf(ctx.self, null);
+  state.sentId = identityOf(
+    expectedTrust === 'guest' ? { ...ctx.self, ownerKey: null } : ctx.self,
+    null,
+  );
   const key = ctx.self.serverKeyRaw;
   return {
     state,
@@ -265,7 +273,7 @@ function identityOf(
 ): PairingIdentity {
   return {
     machineId: self.machineId,
-    ownerKey: self.ownerKey?.publicKey ?? null,
+    ownerKey: trust === 'guest' ? null : (self.ownerKey?.publicKey ?? null),
     ownerOffer,
     ...(trust === 'guest' ? { trust: 'guest' as const } : {}),
     selfName: self.selfName,
@@ -312,9 +320,21 @@ function linked<S extends AnyState>(
   const id = s.peerId;
   const fp = s.fingerprint;
   const peerKey = s.peerKeyRaw;
-  if (id === null || fp === null || peerKey === null) return fail(s, 'protocol');
+  if (
+    id === null ||
+    fp === null ||
+    peerKey === null ||
+    s.nonceOpener === null ||
+    s.nonceJoiner === null
+  )
+    return fail(s, 'protocol');
   s.phase = 'done';
   const mine = s.ctx.self.serverKeyRaw;
+  const [opener, joiner] = s.role === 'opener' ? [mine, peerKey] : [peerKey, mine];
+  const linkId =
+    s.trust === 'guest'
+      ? guestLinkIdFor(opener, joiner, s.nonceOpener, s.nonceJoiner)
+      : linkIdFor(mine, peerKey);
   return {
     state: s,
     out,
@@ -329,7 +349,7 @@ function linked<S extends AnyState>(
         addresses: id.addresses,
         cert: id.cert,
       },
-      linkId: linkIdFor(mine, peerKey),
+      linkId,
       fingerprint: fp,
       ownerKeyToStore,
       ownerTransfer,
@@ -340,7 +360,7 @@ function linked<S extends AnyState>(
 /** Both accepted: settle the owner key per decision 10; the private half crosses the link later. */
 function settle<S extends AnyState>(s: S, out: PairingMsg[]): StepResult<S> {
   if (!s.selfAccepted || !s.peerAccepted) return { state: s, out };
-  if (s.trust === 'guest') return linked(s, out, s.peerId?.ownerKey ?? null, null, null);
+  if (s.trust === 'guest') return linked(s, out, null, null, null);
   const owners = ownerKeys(s);
   const plan = ownerPlan(owners.opener, owners.joiner);
   if (plan === 'different') return fail(s, 'different-owner');
@@ -376,7 +396,8 @@ function learnPeer<S extends AnyState>(s: S, m: PairingIdentity, out: PairingMsg
     return fail(s, 'protocol');
   s.peerId = m;
   // The inviter's proposal must match the joiner's consent before either sees a confirmation.
-  if (s.role === 'joiner' && s.trust !== s.expectedTrust) return fail(s, 'trust-conflict');
+  if (s.role === 'joiner' && s.trust !== s.expectedTrust)
+    return fail(s, s.expectedTrust === 'guest' ? 'wrong-trust' : 'trust-conflict');
   const mine = s.ctx.self.serverKeyRaw;
   const [pkO, pkJ, idO, idJ] =
     s.role === 'opener' ? [mine, s.peerKeyRaw, s.sentId, m] : [s.peerKeyRaw, mine, m, s.sentId];
@@ -509,6 +530,8 @@ const FAIL_REASONS: readonly PairingFailReason[] = [
   'different-owner',
   'trust-conflict',
   'already-linked',
+  'guest-store-unavailable',
+  'wrong-trust',
   'expired',
   'used',
   'incompatible',

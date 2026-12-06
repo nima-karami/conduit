@@ -1,4 +1,5 @@
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
+import { MAX_NAME_CHARS } from '../network/addresses';
 import type {
   CommitNode,
   DirEntryDTO,
@@ -141,6 +142,9 @@ const ERROR_CODE_MAX = 64;
 const ERROR_MESSAGE_MAX = 1024;
 const ERROR_HINT_MAX = 512;
 export const LINK_FRAME_MAX_BYTES = 16 * 1024 * 1024;
+export const GUEST_HANDSHAKE_MAX_BYTES = 64 * 1024;
+export const GUEST_FRAME_BUDGET_BYTES = 64 * 1024 * 1024;
+export const GUEST_FRAME_WINDOW_MS = 60_000;
 export const LINK_PING_MS = 5_000;
 export const LINK_DEGRADED_MS = 10_000;
 export const LINK_DOWN_MS = 20_000;
@@ -157,6 +161,10 @@ export const OWN_DEFAULT_CAPABILITIES: Capabilities = {
   drive: false,
 };
 /** Guest links expose only the messaging capability even if the peer advertises more. */
+export const GUEST_LABEL_MAX = 256;
+export const GUEST_DIRECTORY_MAX = 64;
+export const MAX_RECIPIENTS = 10;
+export const MAX_ATTACHMENTS = 5;
 export const GUEST_CAPABILITIES: Readonly<Capabilities> = {
   messaging: true,
   monitor: false,
@@ -209,7 +217,7 @@ export type LinkFrame =
   | { t: 'hello.proof'; sig: string }
   | { t: 'ping' }
   | { t: 'pong' }
-  | { t: 'bye'; reason: 'duplicate' | 'revoked' | 'incompatible' | 'shutdown' | 'identity-changed' }
+  | { t: 'bye'; reason: (typeof BYE_REASONS)[number] }
   | { t: 'revoked' }
   /** The owner private key, once, over the first authenticated link (plan decision 10). */
   | { t: 'owner'; publicKey: string; privateKey: string }
@@ -441,11 +449,11 @@ export interface MonitorSnapshot {
  * (unknown `t`, missing or ill-typed field, extra key at any level) is null, so a peer cannot
  * smuggle fields past a typed handler.
  */
-export function parseLinkFrame(raw: unknown): LinkFrame | null {
+export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | null {
   if (!isRec(raw) || typeof raw.t !== 'string') return null;
   switch (raw.t) {
     case 'hello':
-      return parseHello(raw);
+      return parseHello(raw, guestHello);
     case 'hello.proof':
       return frame(raw, 'hello.proof', ['sig'], (r) => isBase64Bytes(r.sig, PROOF_SIG_BYTES))
         ? raw
@@ -490,22 +498,33 @@ export function parseLinkFrame(raw: unknown): LinkFrame | null {
       )
         ? raw
         : null;
-    case 'guest.directory':
-      return frame(raw, 'guest.directory', ['sessions'], (r) =>
-        arrayOf(
-          r.sessions,
-          (v) =>
-            hasKeys(v, ['handle', 'label', 'tasks']) &&
-            typeof v.handle === 'string' &&
-            isPrintableCapped(v.handle, HANDLE_MAX) &&
-            v.handle !== 'you' &&
-            BARE_HANDLE.test(v.handle) &&
-            isPrintableCapped(v.label, 256) &&
-            bool(v.tasks),
-        ),
+    case 'guest.directory': {
+      if (
+        !frame(
+          raw,
+          'guest.directory',
+          ['sessions'],
+          (r) =>
+            Array.isArray(r.sessions) &&
+            r.sessions.length <= GUEST_DIRECTORY_MAX &&
+            arrayOf(
+              r.sessions,
+              (v) =>
+                hasKeys(v, ['handle', 'label', 'tasks']) &&
+                typeof v.handle === 'string' &&
+                isPrintableCapped(v.handle, HANDLE_MAX) &&
+                v.handle !== 'you' &&
+                BARE_HANDLE.test(v.handle) &&
+                isPrintableCapped(v.label, GUEST_LABEL_MAX) &&
+                bool(v.tasks),
+            ),
+        )
       )
-        ? raw
-        : null;
+        return null;
+      const rows = new Map<string, GuestSessionDirectoryRow>();
+      for (const row of raw.sessions) if (!rows.has(row.handle)) rows.set(row.handle, row);
+      return { t: 'guest.directory', sessions: [...rows.values()] };
+    }
     case 'snapshot':
       return frame(raw, 'snapshot', ['snapshot'], (r) => isSnapshot(r.snapshot)) ? raw : null;
     case 'view.open':
@@ -805,6 +824,7 @@ const BYE_REASONS = [
   'incompatible',
   'shutdown',
   'identity-changed',
+  'rate_limited',
 ] as const;
 const RECEIPT_STATUSES = ['noticed', 'read', 'undelivered'] as const;
 const VIEW_END_REASONS = ['exited', 'closed', 'refused', 'resync'] as const;
@@ -865,7 +885,7 @@ function frame<T extends LinkFrame['t']>(
  * receiver must still read the version to show `incompatible` or "doesn't support" instead of
  * dropping the connection. Unknown keys and features are ignored; every other frame stays strict.
  */
-function parseHello(r: Rec): HelloFrame | null {
+function parseHello(r: Rec, guest: boolean): HelloFrame | null {
   const p = r.protocol;
   const caps = r.capabilities;
   const listed: unknown[] | null = Array.isArray(r.features) ? r.features : null;
@@ -892,6 +912,16 @@ function parseHello(r: Rec): HelloFrame | null {
   // A malformed platform or version is dropped, not fatal: the hello still shows the version.
   const platform = parseHelloPlatform(r.platform);
   const version = typeof r.version === 'string' && VERSION_SHAPE.test(r.version) ? r.version : null;
+  if (
+    guest &&
+    (r.machineId.length > 64 ||
+      r.serverKey.length > 128 ||
+      (ownerKey !== null && ownerKey.length > 128) ||
+      r.selfName.length > MAX_NAME_CHARS ||
+      features.length > 32 ||
+      features.some((feature) => feature.length > 64))
+  )
+    return null;
   return {
     t: 'hello',
     protocol: { major: p.major, minor: p.minor },
@@ -959,14 +989,18 @@ function isWireMessage(v: unknown): boolean {
     ]) &&
     str(v.messageId) &&
     str(v.threadId) &&
-    str(v.from) &&
-    arrayOf(v.to, str) &&
+    isBareHandle(v.from) &&
+    Array.isArray(v.to) &&
+    v.to.length <= MAX_RECIPIENTS &&
+    v.to.every(isBareHandle) &&
     str(v.subject) &&
     oneOf(v.kind, MESSAGE_KINDS) &&
     oneOf(v.priority, PRIORITIES) &&
     str(v.sentAt) &&
     str(v.body) &&
-    arrayOf(v.attachments, isAttachment)
+    Array.isArray(v.attachments) &&
+    v.attachments.length <= MAX_ATTACHMENTS &&
+    v.attachments.every(isAttachment)
   );
 }
 
@@ -997,7 +1031,8 @@ function isAttentionFacts(v: unknown): boolean {
  * shown as `handle@machine`, so one with an `@` or a space would pose as another address.
  */
 export const BARE_HANDLE = /^[a-z0-9-]+$/;
-const isBareHandle = (v: unknown): boolean => typeof v === 'string' && BARE_HANDLE.test(v);
+export const isBareHandle = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 64 && BARE_HANDLE.test(v);
 
 const isMachineIdShape = (v: unknown): boolean =>
   typeof v === 'string' && /^m-[0-9a-f]{8}$/.test(v);

@@ -609,6 +609,7 @@ function realManager(dial: SshDial) {
     now: clock.now,
     rand: () => 0.5,
     after: (fn, ms) => clock.after(fn, ms),
+    onMalformedMessage: () => undefined,
     onFrame: () => undefined,
     changed: () => undefined,
     onOwnerKey: () => false,

@@ -5,9 +5,11 @@ import {
   type MessageKind,
   type Priority,
 } from '../../src/conduit-mcp/types';
+import { parseAddress } from '../../src/network/addresses';
 import { canSave } from '../bridge';
 import { MCP_STR } from '../conduit-mcp-strings';
 import { requestHost } from '../host-request';
+import { useNetworkState } from '../network-store';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { SegmentedRadios } from './segmented-radios';
 import { SelectField } from './select-field';
@@ -30,6 +32,7 @@ const KINDS = (['inform', 'request', 'question', 'done'] as const).map((value) =
 type Phase = { t: 'idle' } | { t: 'sending' } | { t: 'failed'; lines: string[] };
 
 export function MessageCompose({ api, targets, replyTo, onDone }: MessageComposeProps) {
+  const network = useNetworkState();
   const [to, setTo] = useState<Handle[]>(() =>
     (replyTo?.to ?? []).filter((h) => h !== HUMAN_HANDLE),
   );
@@ -73,6 +76,10 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
         type: 'mcp:attachments:pick',
         requestId,
         keep: attachments.map((file) => file.token),
+        remote: to.some((handle) => {
+          const machine = parseAddress(handle)?.machine;
+          return !!machine && machine !== network?.machineId;
+        }),
       }),
       ['mcp:attachmentsPicked'],
       300_000,
@@ -86,6 +93,7 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
   const send = async () => {
     if (!canSend) return;
     setPhase({ t: 'sending' });
+    setFileError('');
     const result = await api.send({
       to,
       body,
@@ -95,15 +103,13 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
       ...(threadId ? { threadId } : {}),
       ...(attachments.length ? { attachmentTokens: attachments.map((file) => file.token) } : {}),
     });
-    if (attachments.length) {
-      setAttachments([]);
-      setFileError('Choose the attachments again before retrying.');
-    }
     if (!result) {
       setPhase({ t: 'failed', lines: [MCP_STR.noResponse] });
       return;
     }
     if (!result.ok) {
+      if (attachments.length && result.error.code === 'invalid_args')
+        setFileError(result.error.message);
       setPhase({ t: 'failed', lines: [MCP_STR.refusal[result.error.code]] });
       return;
     }
@@ -115,6 +121,10 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
     if (refused.length < result.value.recipients.length) {
       setTo(refused.map((r) => r.handle));
       setSentThreadId(result.value.thread_id);
+      if (attachments.length) {
+        setAttachments([]);
+        setFileError('Choose the attachments again before retrying.');
+      }
     }
     setPhase({
       t: 'failed',

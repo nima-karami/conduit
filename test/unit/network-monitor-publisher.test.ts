@@ -99,6 +99,7 @@ describe('monitor publisher', () => {
     let fire: (() => void) | null = null;
     const pub = createMonitorPublisher({
       source,
+      guestSessions: () => [],
       links: () => links,
       send: (machineId, frame) => {
         sent.push({ machineId, frame });
@@ -116,9 +117,24 @@ describe('monitor publisher', () => {
 
   it('coalesces changes into one push per live link, with rising seq', () => {
     const { pub, sent, fire } = setup([
-      { machineId: 'm-1', state: 'up', capabilities: caps(true, true, false) },
-      { machineId: 'm-2', state: 'down', capabilities: caps(true, true, false) },
-      { machineId: 'm-3', state: 'degraded', capabilities: caps(false, false, false) },
+      {
+        trust: 'own' as const,
+        machineId: 'm-1',
+        state: 'up',
+        capabilities: caps(true, true, false),
+      },
+      {
+        trust: 'own' as const,
+        machineId: 'm-2',
+        state: 'down',
+        capabilities: caps(true, true, false),
+      },
+      {
+        trust: 'own' as const,
+        machineId: 'm-3',
+        state: 'degraded',
+        capabilities: caps(false, false, false),
+      },
     ]);
     pub.changed();
     pub.changed();
@@ -137,10 +153,28 @@ describe('monitor publisher', () => {
     const sent: Array<{ machineId: string; frame: LinkFrame }> = [];
     const pub = createMonitorPublisher({
       source: opened,
+      guestSessions: () => [],
       links: () => [
-        { machineId: 'm-1', state: 'up', capabilities: caps(true, true, false), peerMinor: 1 },
-        { machineId: 'm-2', state: 'up', capabilities: caps(true, true, false), peerMinor: 2 },
-        { machineId: 'm-3', state: 'up', capabilities: caps(true, true, false) },
+        {
+          trust: 'own' as const,
+          machineId: 'm-1',
+          state: 'up',
+          capabilities: caps(true, true, false),
+          peerMinor: 1,
+        },
+        {
+          trust: 'own' as const,
+          machineId: 'm-2',
+          state: 'up',
+          capabilities: caps(true, true, false),
+          peerMinor: 2,
+        },
+        {
+          trust: 'own' as const,
+          machineId: 'm-3',
+          state: 'up',
+          capabilities: caps(true, true, false),
+        },
       ],
       send: (machineId, frame) => {
         sent.push({ machineId, frame });
@@ -165,7 +199,12 @@ describe('monitor publisher', () => {
 
   it('stop cancels a pending push', () => {
     const { pub, sent, fire } = setup([
-      { machineId: 'm-1', state: 'up', capabilities: caps(true, false, false) },
+      {
+        trust: 'own' as const,
+        machineId: 'm-1',
+        state: 'up',
+        capabilities: caps(true, false, false),
+      },
     ]);
     pub.changed();
     pub.stop();
