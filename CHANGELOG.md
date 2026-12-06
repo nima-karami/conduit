@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.76.0] — 2026-12-06
+
 ### Added
 
 - Guest links: invite someone from the Machines sidebar, share chosen sessions with them, and exchange messages and files both ways in Messages. A guest sees only the sessions you share, under the label you give them, can always get a reply in a conversation they started, and loses access as soon as you remove the share.
