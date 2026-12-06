@@ -215,8 +215,8 @@ await runScenario(
       await button(sam, 'Done').click();
       const annGuest = ann.locator(`[data-guest-machine="${samId}"]`);
       const samGuest = sam.locator(`[data-guest-machine="${annId}"]`);
-      await annGuest.getByText('Up', { exact: true }).waitFor({ timeout });
-      await samGuest.getByText('Up', { exact: true }).waitFor({ timeout });
+      await annGuest.getByText('Connected', { exact: true }).waitFor({ timeout });
+      await samGuest.getByText('Connected', { exact: true }).waitFor({ timeout });
       await shot(ann, annGuest, '07-guest-row');
 
       phase('Share a session from the row menu');
@@ -334,7 +334,7 @@ await runScenario(
       }
 
       phase('Remove the share and guest link from Settings');
-      await annGuest.click();
+      await annGuest.locator('.machine-row__main').click();
       await ann.getByRole('heading', { name: 'Sam · guest' }).waitFor({ timeout });
       const shareEntry = ann
         .locator('.guest-settings__shares li')

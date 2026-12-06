@@ -288,7 +288,7 @@ import { createRemoteFiles } from './remote-files';
 import { createRemotePanes } from './remote-panes';
 import { createRepoTrackerHost } from './repo-tracker-host';
 import { runtimeLayout } from './runtime-layout';
-import { saveMessageAttachment } from './save-message-attachment';
+import { AttachmentMarkError, saveMessageAttachment } from './save-message-attachment';
 import {
   createServerCalls,
   faultCode,
@@ -4112,7 +4112,7 @@ app.whenReady().then(() => {
           break;
         }
         case 'mcp:attachment:save': {
-          let outcome: 'saved' | 'cancelled' | 'failed' = 'failed';
+          let outcome: 'saved' | 'cancelled' | 'failed' | 'mark-failed' = 'failed';
           try {
             const { reply: attachment } = await callServer('mcp.fromRenderer', {
               windowId: senderId,
@@ -4135,6 +4135,7 @@ app.whenReady().then(() => {
               }
             }
           } catch (error) {
+            if (error instanceof AttachmentMarkError) outcome = 'mark-failed';
             log.warn('mcp', 'Could not save attachment', { error: String(error) });
           }
           replyHere({ type: 'mcp:attachmentSaved', requestId: m.requestId, outcome });
@@ -4171,21 +4172,17 @@ app.whenReady().then(() => {
             });
             break;
           }
-          let sent = false;
+          let reply: HostToWebview | undefined;
           try {
             const { files } = reservation;
-            const { reply } = await callServer('mcp.fromRenderer', {
+            ({ reply } = await callServer('mcp.fromRenderer', {
               windowId: senderId,
               message,
               ...(files.length > 0 && { pickedAttachments: files }),
-            });
-            sent =
-              reply?.type === 'mcp:sent' &&
-              reply.result.ok &&
-              reply.result.value.recipients.every((recipient) => recipient.status !== 'refused');
+            }));
             if (reply) replyHere(reply);
           } finally {
-            reservation.finish(sent);
+            reservation.finish(reply?.type === 'mcp:sent' ? reply.result : undefined);
           }
           break;
         }

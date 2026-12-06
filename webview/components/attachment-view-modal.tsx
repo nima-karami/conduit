@@ -36,7 +36,7 @@ export function AttachmentViewModal({
   onClose,
 }: AttachmentViewModalProps) {
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [load, setLoad] = useState<Load>({ t: 'loading' });
   const dialogRef = useRef<HTMLDivElement>(null);
   const { restoreFocus } = useFocusTrap(dialogRef);
@@ -111,7 +111,7 @@ export function AttachmentViewModal({
                 disabled={saving}
                 onClick={async () => {
                   setSaving(true);
-                  setSaveError(false);
+                  setSaveError(null);
                   const reply = await requestHost(
                     (requestId) => ({
                       type: 'mcp:attachment:save',
@@ -122,7 +122,12 @@ export function AttachmentViewModal({
                     ['mcp:attachmentSaved'],
                     300_000,
                   );
-                  setSaveError(!reply || reply.outcome === 'failed');
+                  if (reply?.outcome === 'mark-failed')
+                    setSaveError(
+                      'Couldn’t mark this file as downloaded from the internet, so it wasn’t saved.',
+                    );
+                  else if (!reply || reply.outcome === 'failed')
+                    setSaveError('Could not save this attachment.');
                   setSaving(false);
                 }}
               >
@@ -131,7 +136,7 @@ export function AttachmentViewModal({
             )}
             {saveError && (
               <p className="modal__error" role="alert">
-                Could not save this attachment.
+                {saveError}
               </p>
             )}
           </div>

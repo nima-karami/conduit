@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type { MachineError, MachineView } from '../../src/contracts/machines';
 import { MachinesSection } from '../../webview/components/machines-section';
 import { MACHINES_STR } from '../../webview/machines-strings';
@@ -94,8 +94,9 @@ async function render(p: Props) {
     root?.render(
       createElement(MachinesSection, {
         machines: p.machines,
-        guestLinks: p.guestLinks,
-        onOpenGuest: p.onOpenGuest,
+        guestLinks: p.guestLinks ?? [],
+        onGuestPairing: () => {},
+        onOpenGuest: p.onOpenGuest ?? (() => {}),
         remoteRows: p.remoteRows ?? [],
         machineErrors: p.machineErrors ?? new Map(),
         activeRemoteId: null,
@@ -115,6 +116,12 @@ const row = (id: string) =>
 const buttonIn = (el: Element | null, text: string) =>
   [...(el?.querySelectorAll('button') ?? [])].find((b) => b.textContent === text) ?? null;
 const click = async (el: Element | null) => act(async () => (el as HTMLElement).click());
+
+type GuestProps = Pick<
+  Parameters<typeof MachinesSection>[0],
+  'guestLinks' | 'onGuestPairing' | 'onOpenGuest'
+>;
+expectTypeOf<GuestProps>().toEqualTypeOf<Required<GuestProps>>();
 
 describe('MachinesSection', () => {
   it('puts guests in the roving machine tree and opens their actual link from the keyboard menu', async () => {
@@ -144,6 +151,8 @@ describe('MachinesSection', () => {
     const tree = document.querySelector('[role="tree"]');
     const guestRow = tree?.querySelector<HTMLElement>('[role="treeitem"][data-guest-machine]');
     expect(guestRow?.tabIndex).toBe(0);
+    expect(guestRow?.classList.contains('machine-row')).toBe(true);
+    expect(guestRow?.querySelector('.machine-row-status')?.textContent).toBe('Connected');
     await act(async () => {
       guestRow?.focus();
       guestRow?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));

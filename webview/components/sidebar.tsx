@@ -246,7 +246,7 @@ export function Sidebar({
   machines,
   machineErrors,
   showMachines,
-  guestLinks = [],
+  guestLinks,
   onGuestPairing,
   onOpenGuest,
   activeRemoteId,
@@ -302,9 +302,9 @@ export function Sidebar({
   machineErrors: ReadonlyMap<string, MachineError>;
   /** The Machines band shows with no machine too (its empty state), when the setting is on. */
   showMachines: boolean;
-  guestLinks?: readonly NetworkLinkView[];
-  onGuestPairing?: (mode: 'invite' | 'join') => void;
-  onOpenGuest?: (linkId: string) => void;
+  guestLinks: readonly NetworkLinkView[];
+  onGuestPairing: (mode: 'invite' | 'join') => void;
+  onOpenGuest: (linkId: string) => void;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
   onAddMachine: () => void;

@@ -5811,7 +5811,7 @@ export function App() {
             showMachines={settings.machinesUi}
             guestLinks={guestLinks}
             onGuestPairing={setGuestPairing}
-            onOpenGuest={(id) => openSettingsAt('links', undefined, { linkId: id })}
+            onOpenGuest={(linkId) => openSettingsAt('links', undefined, { linkId })}
             activeRemoteId={activeRemote ? remoteKeyId(activeRemote) : null}
             onSelectRemote={selectRemote}
             onAddMachine={openAddMachine}

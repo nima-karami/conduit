@@ -31,10 +31,27 @@ describe('native compose attachment grants', () => {
     const failed = picker.reserve([token]);
     expect(failed?.files).toEqual([{ name: 'report.bin', base64: 'AP8=' }]);
     expect(picker.reserve([token])).toBeNull();
-    failed?.finish(false);
+    failed?.finish({
+      ok: true,
+      value: {
+        message_id: 'm1',
+        thread_id: 't1',
+        recipients: [{ handle: 'guest', status: 'refused' }],
+      },
+    });
     const delivered = picker.reserve([token]);
     expect(delivered?.files).toEqual([{ name: 'report.bin', base64: 'AP8=' }]);
-    delivered?.finish(true);
+    delivered?.finish({
+      ok: true,
+      value: {
+        message_id: 'm2',
+        thread_id: 't1',
+        recipients: [
+          { handle: 'guest', status: 'queued' },
+          { handle: 'other', status: 'refused' },
+        ],
+      },
+    });
     expect(picker.reserve([token])).toBeNull();
   });
 
