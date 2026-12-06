@@ -60,7 +60,9 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
-    messageGuestLink: vi.fn(() => undefined),
+    messageGuestLink: vi.fn<McpNetworkPort['messageGuestLink']>(() =>
+      guest ? link.linkId : undefined,
+    ),
     storedRecipients: vi.fn(() => undefined),
     readBlob: vi.fn(async () => undefined),
     threadExportedTo: vi.fn(() => exported),
@@ -299,6 +301,32 @@ describe('guest message acknowledgements and audit', () => {
       recipients: [{ handle: 'agent-2', status: 'refused', reason: null }],
     });
     expect(h.mcp.setRemoteStatus).not.toHaveBeenCalled();
+  });
+
+  it('will not flush a preserved queue entry from an earlier guest pairing', async () => {
+    const h = setup(false, true);
+    const local: MessageRecord = { ...wire(), attachments: [] };
+    const recipient = {
+      trust: 'guest',
+      guestLinkId: h.link.linkId,
+      handle: 'agent-2',
+      address: `agent-2@${machine}`,
+      machineId: machine,
+    } as RemoteEntry;
+    vi.mocked(h.mcp.messageGuestLink).mockReturnValue(h.link.linkId);
+    h.link.state = 'down';
+    h.svc.enqueue(local, [recipient]);
+    h.link.linkId = 'new-guest-epoch';
+    h.link.state = 'up';
+    h.svc.linkUp(machine);
+    await vi.waitFor(() =>
+      expect(h.mcp.setRemoteStatus).toHaveBeenCalledWith(
+        local.messageId,
+        recipient.address,
+        'undelivered',
+      ),
+    );
+    expect(h.frames).toEqual([]);
   });
 
   it('prunes an outbox entry whose link is already gone when the server restarts', async () => {

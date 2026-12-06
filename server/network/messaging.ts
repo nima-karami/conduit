@@ -245,17 +245,29 @@ export function createMessaging(deps: MessagingDeps): Messaging {
 
   const flushBatch = async (machineId: string, generation: number): Promise<void> => {
     for (const entry of outbox.batchFor(machineId)) {
+      const link = linkOf(machineId);
+      if (!link || !live(link.state)) return;
+      const host = deps.mcp();
+      if (!host && link.trust === 'guest') {
+        outbox.onDown(machineId);
+        return;
+      }
+      // An unreadable link partition can leave a queue behind until the machine is paired again.
+      if (host && host.messageGuestLink(entry.message.messageId, machineId) !== guestId(link)) {
+        if (outbox.ack(machineId, entry.message.messageId)) persist();
+        await markRemote(entry, 'undelivered');
+        continue;
+      }
       const refs = entry.attachmentRefs ?? [];
       const attachments = [...entry.message.attachments];
       if (refs.length > 0) {
-        const mcp = deps.mcp();
-        if (!mcp) {
+        if (!host) {
           outbox.onDown(machineId);
           return;
         }
         let missing = false;
         for (const ref of refs) {
-          const bytes = await mcp.readBlob(ref.sha256);
+          const bytes = await host.readBlob(ref.sha256);
           if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
           if (!bytes) {
             missing = true;
@@ -269,7 +281,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         }
         if (missing) {
           for (const address of entry.addresses)
-            await mcp.setRemoteStatus(entry.message.messageId, address, 'undelivered');
+            await host.setRemoteStatus(entry.message.messageId, address, 'undelivered');
           if (outbox.ack(machineId, entry.message.messageId)) persist();
           continue;
         }
@@ -277,6 +289,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       if (
         stopped ||
         (generations.get(machineId) ?? 0) !== generation ||
+        !current(link) ||
         !live(linkOf(machineId)?.state ?? 'down')
       )
         return;
