@@ -1037,3 +1037,12 @@ it('rejects a guest directory above the row budget', () => {
   }));
   expect(parseLinkFrame({ t: 'guest.directory', sessions })).toBeNull();
 });
+
+it('deduplicates guest directory handles before the frame reaches consumers', () => {
+  const first = { handle: 'worker', label: 'First', tasks: true };
+  const second = { handle: 'worker', label: 'Duplicate', tasks: false };
+  expect(parseLinkFrame({ t: 'guest.directory', sessions: [first, second] })).toEqual({
+    t: 'guest.directory',
+    sessions: [first],
+  });
+});

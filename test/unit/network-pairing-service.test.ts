@@ -305,6 +305,23 @@ describe('pairing service over its pairing port', () => {
     expect(joiner.svc.view()?.peerName).toBe('alpha');
   });
 
+  it('does not ask for joiner addresses on an own join with an explicit link address', async () => {
+    const opener = openerSide(makeIdentity('opener', null), 'alpha');
+    const joiner = side(makeIdentity('joiner', null), 'beta', noPorts, 2000, {
+      joinerAddresses: () => {
+        throw new Error('unexpected listener address lookup');
+      },
+    });
+    const invite = await startWindow(opener);
+    await joiner.svc.join(invite.code.join(' '), invite.address, '127.0.0.1:47391', 'own');
+    await until(
+      'both can confirm',
+      () => stateOf(opener) === 'confirm' && stateOf(joiner) === 'confirm',
+    );
+    opener.svc.stop();
+    joiner.svc.stop();
+  });
+
   it('happy path: both confirm the same fingerprint, then both link with one linkId', async () => {
     const { opener, joiner } = await rig();
     const w = await startWindow(opener);

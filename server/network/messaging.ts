@@ -433,7 +433,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     const link = linkOf(machineId);
     if (link === null) return;
     const policy = linkPolicy(link);
-    const { guest } = policy;
+    const guest = link.trust === 'guest';
     const peerName = printableName(link.name) ? link.name : machineId;
     const ackable = ackableMessageEnvelope(wire);
     const sendAck = (recipients: WireRecipientOutcome[]) => sendMessageAck(link, wire, recipients);
@@ -572,7 +572,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
   const dropStale = (machineId: string) => {
     const link = linkOf(machineId);
     if (!link) return;
-    const gone = outbox.dropStale(machineId, linkPolicy(link).guest ? link.linkId : undefined);
+    const gone = outbox.dropStale(machineId, link.trust === 'guest' ? link.linkId : undefined);
     if (!gone.length) return;
     persist();
     for (const entry of gone)
@@ -741,7 +741,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     },
     onMalformedMessage(machineId, envelope) {
       const link = linkOf(machineId);
-      if (!link || !linkPolicy(link).guest) return;
+      if (link?.trust !== 'guest') return;
       const admitted = admitInbound(machineId);
       if (ackGuestReplay(link, envelope)) return;
       const reason = admitted ? null : 'rate_limited';

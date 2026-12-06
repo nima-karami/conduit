@@ -32,7 +32,10 @@ export function GuestShareDialog({
   onClose: () => void;
 }) {
   const { link, session, pull } = target;
-  const existing = link.shares?.find((share) => share.sessionId === session.id);
+  const existing =
+    link.trust === 'guest'
+      ? link.shares.find((share) => share.sessionId === session.id)
+      : undefined;
   const [label, setLabel] = useState(existing?.label ?? session.name);
   const [tasks, setTasks] = useState(existing?.tasks ?? true);
   const [pending, setPending] = useState(false);
@@ -144,7 +147,7 @@ export function GuestLinkSettings({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const linkId = link.linkId;
-  const shares = link.shares ?? [];
+  const shares = link.trust === 'guest' ? link.shares : [];
   const chosen = sessions.find((item) => item.id === sessionId);
   const canShare = canShareGuestLink(link);
 

@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { guestQuota } from '../../server/network/guest-quota';
 import { openLinkStore } from '../../server/network/link-store';
-import { GUEST_CAPABILITIES } from '../../src/contracts/link-protocol';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 
 let dir: string;
 beforeEach(() => {
@@ -27,24 +27,7 @@ describe('guest sharing', () => {
     const opts = { now: Date.now, log: { error: () => {} } };
     const store = openLinkStore(file, opts);
     const machineId = 'm-12345678';
-    store.put({
-      machineId,
-      linkId: share.linkId,
-      serverKey: 'guest-key',
-      ownerKey: null,
-      name: 'Sam',
-      trust: 'guest',
-      guestRole: 'opener',
-      addresses: [],
-      capabilities: { ...GUEST_CAPABILITIES },
-      fingerprint: '0000-0000',
-      createdAt: share.createdAt,
-      cert: 'guest-cert',
-      ownerTransfer: null,
-      transport: 'tls',
-      ssh: null,
-      machine: null,
-    });
+    store.put(guestLinkRecord({ machineId, linkId: share.linkId }));
     store.addShare(share);
     store.addShare({ ...share, sessionId: 'session-b' });
     const edited = store.addShare({
@@ -54,14 +37,19 @@ describe('guest sharing', () => {
     });
     expect(edited).toEqual({ ...share, tasks: false });
     const reopened = openLinkStore(file, opts);
-    expect(reopened.get(machineId)?.shares).toEqual([{ ...share, sessionId: 'session-b' }, edited]);
+    const readShares = (value: ReturnType<typeof reopened.get>) =>
+      value?.trust === 'guest' ? value.shares : null;
+    expect(readShares(reopened.get(machineId))).toEqual([
+      { ...share, sessionId: 'session-b' },
+      edited,
+    ]);
     expect(reopened.pruneShares(machineId, (s) => s.sessionId !== 'session-a')).toEqual([edited]);
-    expect(openLinkStore(file, opts).get(machineId)?.shares).toEqual([
+    expect(readShares(openLinkStore(file, opts).get(machineId))).toEqual([
       { ...share, sessionId: 'session-b' },
     ]);
   });
 
-  it('keeps a known guest addressable without a fresh hello and deduplicates projected handles', () => {
+  it('keeps a known guest addressable without a fresh hello', () => {
     const directory = createRemoteDirectory();
     const machineId = 'm-12345678';
     directory.setLinks(
@@ -73,14 +61,11 @@ describe('guest sharing', () => {
           trust: 'guest',
           state: 'down',
           peerCapabilities: null,
+          guestDirectory: [{ handle: 'agent-1', label: 'Primary', tasks: true }],
         },
       ],
       'Ann',
     );
-    directory.applyGuest(machineId, [
-      { handle: 'agent-1', label: 'Primary', tasks: true },
-      { handle: 'agent-1', label: 'Duplicate', tasks: false },
-    ]);
     expect(directory.resolve(`you@${machineId}`)).toMatchObject({
       kind: 'remote',
       entry: { link: 'down' },
@@ -96,15 +81,17 @@ describe('guest sharing', () => {
       linkId: share.linkId,
       trust: 'guest' as const,
       state: 'up' as const,
+      guestDirectory: [],
       peerCapabilities: { messaging: true, drive: false, monitor: false },
     };
     directory.setLinks([link], 'Ann');
     expect(directory.guestRows(link.machineId)).toEqual([
       { handle: 'you', label: 'Sam', kind: 'person' },
     ]);
-    directory.applyGuest(link.machineId, [
-      { handle: 'agent-1', label: 'Image maker', tasks: true },
-    ]);
+    directory.setLinks(
+      [{ ...link, guestDirectory: [{ handle: 'agent-1', label: 'Image maker', tasks: true }] }],
+      'Ann',
+    );
     expect(directory.guestRows(link.machineId)).toEqual([
       { handle: 'you', label: 'Sam', kind: 'person' },
       { handle: 'agent-1', label: 'Image maker', tasks: true },

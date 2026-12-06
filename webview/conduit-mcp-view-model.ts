@@ -66,7 +66,11 @@ export function tabBadge(state: McpUiState): { count: number; urgent: boolean } 
 export function composeTargets(
   sessions: readonly Session[],
   state: McpUiState,
-  links: readonly Pick<NetworkLinkView, 'state' | 'trust' | 'machineId' | 'guestDirectory'>[] = [],
+  links: readonly (Pick<NetworkLinkView, 'state' | 'machineId'> &
+    (
+      | { trust: 'own' }
+      | Pick<Extract<NetworkLinkView, { trust: 'guest' }>, 'trust' | 'guestDirectory'>
+    ))[] = [],
 ): Array<{ handle: Handle; label: string }> {
   const out: Array<{ handle: Handle; label: string }> = [];
   for (const s of sessions) {
@@ -75,8 +79,8 @@ export function composeTargets(
     out.push({ handle, label: s.name });
   }
   for (const link of links) {
-    if (!canShareGuestLink(link)) continue;
-    for (const row of link.guestDirectory ?? []) {
+    if (link.trust !== 'guest' || !canShareGuestLink(link)) continue;
+    for (const row of link.guestDirectory) {
       out.push({ handle: formatAddress(row.handle, link.machineId), label: row.label });
     }
   }

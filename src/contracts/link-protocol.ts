@@ -494,28 +494,33 @@ export function parseLinkFrame(raw: unknown): LinkFrame | null {
       )
         ? raw
         : null;
-    case 'guest.directory':
-      return frame(
-        raw,
-        'guest.directory',
-        ['sessions'],
-        (r) =>
-          Array.isArray(r.sessions) &&
-          r.sessions.length <= GUEST_DIRECTORY_MAX &&
-          arrayOf(
-            r.sessions,
-            (v) =>
-              hasKeys(v, ['handle', 'label', 'tasks']) &&
-              typeof v.handle === 'string' &&
-              isPrintableCapped(v.handle, HANDLE_MAX) &&
-              v.handle !== 'you' &&
-              BARE_HANDLE.test(v.handle) &&
-              isPrintableCapped(v.label, GUEST_LABEL_MAX) &&
-              bool(v.tasks),
-          ),
+    case 'guest.directory': {
+      if (
+        !frame(
+          raw,
+          'guest.directory',
+          ['sessions'],
+          (r) =>
+            Array.isArray(r.sessions) &&
+            r.sessions.length <= GUEST_DIRECTORY_MAX &&
+            arrayOf(
+              r.sessions,
+              (v) =>
+                hasKeys(v, ['handle', 'label', 'tasks']) &&
+                typeof v.handle === 'string' &&
+                isPrintableCapped(v.handle, HANDLE_MAX) &&
+                v.handle !== 'you' &&
+                BARE_HANDLE.test(v.handle) &&
+                isPrintableCapped(v.label, GUEST_LABEL_MAX) &&
+                bool(v.tasks),
+            ),
+        )
       )
-        ? raw
-        : null;
+        return null;
+      const rows = new Map<string, GuestSessionDirectoryRow>();
+      for (const row of raw.sessions) if (!rows.has(row.handle)) rows.set(row.handle, row);
+      return { t: 'guest.directory', sessions: [...rows.values()] };
+    }
     case 'snapshot':
       return frame(raw, 'snapshot', ['snapshot'], (r) => isSnapshot(r.snapshot)) ? raw : null;
     case 'view.open':

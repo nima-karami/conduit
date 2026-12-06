@@ -450,7 +450,8 @@ export function createPairingService(deps: PairingDeps): PairingService {
       if (code === null) throw new Error('bad_code');
       begin(false, expectedTrust);
       // Joiners learn trust from the inviter. Binding before that would open a guest listener.
-      const addresses = expectedTrust === 'guest' ? [] : deps.joinerAddresses();
+      const addresses =
+        expectedTrust === 'own' && linkAddress === undefined ? deps.joinerAddresses() : [];
       const pairingId = deps.newId();
       const p: Pairing = {
         view: {

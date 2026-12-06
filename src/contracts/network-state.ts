@@ -76,17 +76,12 @@ export interface GuestMessageOrigin {
 }
 
 /** One linked machine as C2 reports it (link.list, network.changed). */
-export interface NetworkLinkView {
+export interface NetworkLinkViewBase {
   machineId: string;
   editToken: string;
   name: string;
-  trust: LinkTrust;
   /** The stable identifier used by guest share and removal requests. */
   linkId: string;
-  /** Local sessions shared with this guest. */
-  shares?: GuestShareView[];
-  guestDirectory?: GuestDirectoryRow[];
-  fingerprintWords?: [string, string, string];
   /** How the link reaches the peer: TLS over the link port, or an ssh child's stdio. */
   transport: 'tls' | 'ssh';
   state: LinkState;
@@ -102,6 +97,15 @@ export interface NetworkLinkView {
   /** The peer's last monitor push (Slice 5); null until one arrives. */
   snapshot: MonitorSnapshot | null;
 }
+
+export type NetworkLinkView =
+  | (NetworkLinkViewBase & { trust: 'own' })
+  | (NetworkLinkViewBase & {
+      trust: 'guest';
+      shares: GuestShareView[];
+      guestDirectory: GuestDirectoryRow[];
+      fingerprintWords: [string, string, string] | null;
+    });
 
 export interface NetworkState {
   machineId: string;

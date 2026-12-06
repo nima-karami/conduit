@@ -4,10 +4,11 @@ import * as path from 'node:path';
 import { atomicWriteFileSync } from '../../src/atomic-write';
 import { OWN_DEFAULT_CAPABILITIES, TOMBSTONE_TTL_MS } from '../../src/contracts/link-protocol';
 import type { MachineMeta } from '../../src/contracts/machines';
-import type { GuestShareView } from '../../src/contracts/network-state';
+import type { GuestSessionDirectoryRow, GuestShareView } from '../../src/contracts/network-state';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { SshEndpoint } from '../../src/contracts/ssh-link';
 import {
+  type GuestLinkRecord,
   type LinkRecord,
   type LinksFile,
   parseLinksFile,
@@ -25,11 +26,14 @@ export interface LinkStore {
   links(): LinkRecord[];
   /** Null when this trust partition has no authoritative inventory. */
   peerKnown(machineId: string, trust?: LinkTrust): boolean | null;
+  setGuestDirectory(machineId: string, linkId: string, rows: GuestSessionDirectoryRow[]): boolean;
+  /** False after a failed write so the caller can retry on its flush timer. */
+  flushGuestDirectories(): boolean;
   addShare(share: GuestShareView): GuestShareView;
   pruneShares(
     machineId: string,
     keep: (share: GuestShareView) => boolean,
-    cutoff?: { handle: string; at: string },
+    cutoff?: { handle: string; at: number },
   ): GuestShareView[];
   status(trust: LinkTrust): { known: boolean; writable: boolean };
   get(machineId: string): LinkRecord | null;
@@ -63,17 +67,9 @@ export interface LinkStore {
   update(
     machineId: string,
     patch: Partial<
-      Pick<
-        LinkRecord,
-        | 'addresses'
-        | 'capabilities'
-        | 'name'
-        | 'ownerTransfer'
-        | 'ssh'
-        | 'guestDirectory'
-        | 'guestUnsharedAt'
-      >
-    >,
+      Pick<LinkRecord, 'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh'>
+    > &
+      Partial<Pick<GuestLinkRecord, 'guestShareGeneration'>>,
   ): LinkRecord | null;
   /** Removes the live record and keeps a tombstone for TOMBSTONE_TTL_MS. */
   revoke(machineId: string, at: number): Tombstone | null;
@@ -108,16 +104,26 @@ const defaultIo: LinkStoreIo = {
   },
 };
 
-const copyLink = (r: LinkRecord): LinkRecord => ({
-  ...r,
-  addresses: [...r.addresses],
-  ...(r.shares && { shares: r.shares.map((share) => ({ ...share })) }),
-  ...(r.guestDirectory && { guestDirectory: r.guestDirectory.map((row) => ({ ...row })) }),
-  ...(r.guestUnsharedAt && { guestUnsharedAt: { ...r.guestUnsharedAt } }),
-  capabilities: { ...r.capabilities },
-  ssh: r.ssh === null ? null : { ...r.ssh },
-  machine: r.machine === null ? null : { ...r.machine, agents: [...r.machine.agents] },
-});
+const copyLink = (r: LinkRecord): LinkRecord => {
+  const addresses = [...r.addresses];
+  const capabilities = { ...r.capabilities };
+  return r.trust === 'guest'
+    ? {
+        ...r,
+        addresses,
+        capabilities,
+        shares: r.shares.map((row) => ({ ...row })),
+        guestDirectory: r.guestDirectory.map((row) => ({ ...row })),
+        guestShareGeneration: { ...r.guestShareGeneration },
+      }
+    : {
+        ...r,
+        addresses,
+        capabilities,
+        ssh: r.ssh && { ...r.ssh },
+        machine: r.machine && { ...r.machine, agents: [...r.machine.agents] },
+      };
+};
 
 const copyTombstone = (t: Tombstone): Tombstone => ({ ...t });
 
@@ -184,19 +190,28 @@ export function openLinkStore(
     (tomb) => tomb.trust === 'guest' || !guestIds.has(tomb.machineId),
   );
 
+  let guestDirectoriesDirty = false;
+
+  const writePartition = (trust: LinkTrust, next: typeof state): void => {
+    const { name, version } = fileFor[trust];
+    io.write(
+      name,
+      serializeLinksFile({
+        version,
+        links: next.links.filter((link) => link.trust === trust),
+        tombstones: next.tombstones.filter(
+          (tomb) => (tomb.trust ?? 'own') === trust && isLive(tomb),
+        ),
+      }),
+    );
+    statuses[trust].known = true;
+    if (trust === 'guest') guestDirectoriesDirty = false;
+  };
+
   const commit = (machineId: string, trust: LinkTrust, next: typeof state): void => {
     if (statuses[trust].writable) {
-      const { name, version } = fileFor[trust];
       next.tombstones = next.tombstones.filter(isLive);
-      io.write(
-        name,
-        serializeLinksFile({
-          version,
-          links: next.links.filter((link) => link.trust === trust),
-          tombstones: next.tombstones.filter((tomb) => (tomb.trust ?? 'own') === trust),
-        }),
-      );
-      statuses[trust].known = true;
+      writePartition(trust, next);
     }
     state = next;
     changed(machineId);
@@ -217,25 +232,51 @@ export function openLinkStore(
   };
 
   const writeShares = (
-    link: LinkRecord,
+    link: GuestLinkRecord,
     shares: GuestShareView[],
-    guestUnsharedAt = link.guestUnsharedAt,
+    guestShareGeneration = link.guestShareGeneration,
   ): void => {
     if (!statuses.guest.known || !statuses.guest.writable)
       throw new Error('Guest links are unavailable');
     commit(link.machineId, 'guest', {
       ...state,
       links: state.links.map((row) =>
-        row === link ? copyLink({ ...link, shares, guestUnsharedAt }) : row,
+        row === link ? copyLink({ ...link, shares, guestShareGeneration }) : row,
       ),
     });
   };
 
   return {
+    setGuestDirectory(machineId, linkId, rows) {
+      const link = state.links.find((record) => record.machineId === machineId);
+      if (link?.trust !== 'guest' || link.linkId !== linkId) return false;
+      const previous = link.guestDirectory;
+      if (
+        rows.length === previous.length &&
+        rows.every(({ handle, label, tasks }, i) => {
+          const row = previous[i];
+          return row.handle === handle && row.label === label && row.tasks === tasks;
+        })
+      )
+        return false;
+      link.guestDirectory = rows.map((row) => ({ ...row }));
+      guestDirectoriesDirty = true;
+      return true;
+    },
+    flushGuestDirectories() {
+      if (!guestDirectoriesDirty || !statuses.guest.writable) return true;
+      try {
+        writePartition('guest', state);
+        return true;
+      } catch (error) {
+        opts.log.error('Guest directory could not be persisted', { message: String(error) });
+        return false;
+      }
+    },
     addShare(share) {
       const link = state.links.find((row) => row.trust === 'guest' && row.linkId === share.linkId);
-      if (!link) throw new Error('No such guest link');
-      const shares = link.shares ?? [];
+      if (link?.trust !== 'guest') throw new Error('No such guest link');
+      const shares = link.shares;
       const previous = shares.find((row) => row.sessionId === share.sessionId);
       const saved = { ...share, createdAt: previous?.createdAt ?? share.createdAt };
       writeShares(link, [...shares.filter((row) => row !== previous), saved]);
@@ -243,13 +284,13 @@ export function openLinkStore(
     },
     pruneShares(machineId, keep, cutoff) {
       const link = state.links.find((row) => row.trust === 'guest' && row.machineId === machineId);
-      if (!link?.shares) return [];
+      if (link?.trust !== 'guest') return [];
       const removed = link.shares.filter((row) => !keep({ ...row }));
       if (removed.length > 0)
         writeShares(
           link,
           link.shares.filter((row) => !removed.includes(row)),
-          cutoff && { ...link.guestUnsharedAt, [cutoff.handle]: cutoff.at },
+          cutoff && { ...link.guestShareGeneration, [cutoff.handle]: cutoff.at },
         );
       return removed.map((share) => ({ ...share }));
     },
@@ -329,7 +370,16 @@ export function openLinkStore(
         (patch.capabilities !== undefined || patch.ownerTransfer !== undefined)
       )
         return null;
-      const next = copyLink({ ...found, ...patch });
+      const { guestShareGeneration, ...common } = patch;
+      const next =
+        found.trust === 'guest'
+          ? copyLink({
+              ...found,
+              addresses: common.addresses ?? found.addresses,
+              name: common.name ?? found.name,
+              guestShareGeneration: guestShareGeneration ?? found.guestShareGeneration,
+            })
+          : copyLink({ ...found, ...common });
       commit(machineId, found.trust, {
         ...state,
         links: state.links.map((l) => (l.machineId === machineId ? next : l)),
