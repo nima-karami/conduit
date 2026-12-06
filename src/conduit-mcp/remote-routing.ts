@@ -117,6 +117,7 @@ export type RemoteGrantRevokeResult =
 export interface NetworkPort {
   nativeSupport(machineId: string): boolean;
   hasPeer(machineId: string): boolean | null;
+  guestGeneration(machineId: string, linkId: string, sessionId: string): number | undefined;
   grantPeerEligible(machineId: string): boolean;
   onGrantPeerEligibilityChange(listener: () => void): () => void;
   inboundPrincipal(machineId: string, handle: string): RemoteCaller | null;
@@ -189,8 +190,18 @@ export interface GuestDelivery {
   peerName: string;
   shared(sessionId: string): { tasks: boolean } | undefined;
   sender: GuestMessageOrigin['sender'];
-  unsharedAt(handle: string): number | undefined;
+  isCurrent(): boolean;
+  generation(sessionId: string): number;
   reserve(): GuestReservation;
+}
+
+export interface InboundOutcome extends WireRecipientOutcome {
+  auditReason?: string;
+}
+
+export interface InboundDelivery {
+  outcomes: InboundOutcome[];
+  attachments: MessageRecord['attachments'];
 }
 
 /** Implemented by the mcp host; read by server/network. Slice 6 adds its members here. */
@@ -208,6 +219,7 @@ export interface McpNetworkPort {
   ): Promise<Result<StructuredOutput>>;
   hasMessage(messageId: string): boolean;
   storedRecipients(messageId: string): readonly string[] | undefined;
+  messageGuestLink(messageId: string, machineId: string): string | undefined;
   readBlob(sha256: string): Promise<Uint8Array | undefined>;
   /**
    * Stores a message that arrived over a link for the local handles in msg.to it may reach; one
@@ -219,7 +231,7 @@ export interface McpNetworkPort {
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
     guest?: GuestDelivery,
-  ): Promise<WireRecipientOutcome[]>;
+  ): Promise<InboundDelivery>;
   /** True when the local thread already carried a message to a recipient on that machine. */
   threadExportedTo(threadId: string, machineId: string, guestLinkId?: string): boolean;
   /**
@@ -239,6 +251,7 @@ export interface McpNetworkPort {
       handle: Handle,
       status: 'noticed' | 'read',
       origin: string,
+      guestLinkId?: string,
     ) => void,
   ): () => void;
   youUnread(): number;

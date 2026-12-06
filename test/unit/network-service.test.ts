@@ -271,13 +271,17 @@ async function linkedOverSsh(
   const mcp = (sink: string[]): McpNetworkPort => ({
     localDirectory: () => [],
     hasMessage: () => false,
+    messageGuestLink: () => undefined,
     storedRecipients: vi.fn(() => undefined),
     readBlob: async () => undefined,
     threadExportedTo: () => false,
     wireThreadFor: (threadId: string) => threadId,
     deliverInbound: async (msg) => {
       sink.push(msg.body);
-      return msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null }));
+      return {
+        outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
+        attachments: [],
+      };
     },
     setRemoteStatus: async () => {},
     onLocalStatus: () => () => {},
@@ -396,6 +400,7 @@ async function signedPeer(stream: Duplex, id: Identity, frames: LinkFrame[]) {
   });
   if ('error' in result) throw new Error(`peer handshake: ${result.error}`);
   result.start({
+    onMalformedMessage: () => undefined,
     onFrame: (frame) => frames.push(frame),
     onClose: () => undefined,
   });

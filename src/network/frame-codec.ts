@@ -53,8 +53,12 @@ export class FrameDecoder {
   private buffered = 0;
   private expected: number | null = null;
   private failed: FrameError | null = null;
+  private discard = 0;
 
-  constructor(maxBytes: number) {
+  constructor(
+    maxBytes: number,
+    private readonly admitBytes?: (size: number) => boolean,
+  ) {
     this.maxBytes = maxBytes;
   }
 
@@ -64,10 +68,20 @@ export class FrameDecoder {
     this.chunks.push(chunk);
     this.buffered += chunk.length;
     for (;;) {
+      if (this.discard > 0) {
+        const skip = Math.min(this.discard, this.buffered);
+        this.take(skip, false);
+        this.discard -= skip;
+        if (this.discard > 0) break;
+      }
       if (this.expected === null) {
         if (this.buffered < PREFIX_BYTES) break;
         const length = this.take(PREFIX_BYTES).readUInt32BE(0);
         if (length > this.maxBytes) return this.fail('too_large', frames);
+        if (this.admitBytes && !this.admitBytes(length + PREFIX_BYTES)) {
+          this.discard = length;
+          continue;
+        }
         this.expected = length;
       }
       if (this.buffered < this.expected) break;
@@ -92,23 +106,24 @@ export class FrameDecoder {
   }
 
   /** Removes and returns exactly `n` bytes from the front. The caller checks `buffered` first. */
-  private take(n: number): Buffer {
+  private take(n: number, collect = true): Buffer {
     const parts: Buffer[] = [];
     let need = n;
     while (need > 0) {
       const head = this.chunks[0];
       if (head === undefined) break;
       if (head.length <= need) {
-        parts.push(head);
+        if (collect) parts.push(head);
         need -= head.length;
         this.chunks.shift();
       } else {
-        parts.push(head.subarray(0, need));
+        if (collect) parts.push(head.subarray(0, need));
         this.chunks[0] = head.subarray(need);
         need = 0;
       }
     }
     this.buffered -= n;
+    if (!collect) return Buffer.alloc(0);
     return parts.length === 1 && parts[0] !== undefined ? parts[0] : Buffer.concat(parts, n);
   }
 }

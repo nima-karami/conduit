@@ -139,6 +139,7 @@ async function node(
       const h = setTimeout(fn, ms);
       return () => clearTimeout(h);
     },
+    onMalformedMessage: () => undefined,
     onFrame: (machineId, frame) => frameSink(machineId, frame),
     changed: () => {
       n.changes += 1;
@@ -269,7 +270,11 @@ describe('link manager', { timeout: 60_000 }, () => {
     expect(conn.peerHello.ownerKey).toBeNull();
     expect(conn.peerHello.capabilities).toEqual({ messaging: true, monitor: false, drive: false });
     const sent: LinkFrame[] = [];
-    conn.start({ onFrame: (frame) => sent.push(frame), onClose: () => {} });
+    conn.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (frame) => sent.push(frame),
+      onClose: () => {},
+    });
     const inbound: LinkFrame[] = [];
     a.setFrameSink((_machine, frame) => inbound.push(frame));
     const snapshot: LinkFrame = {
@@ -797,13 +802,17 @@ function fakeMcp(inbox: string[]): McpNetworkPort {
     localDirectory: () => [],
     // The receiver drops a message it already holds, so a redelivery after a lost ack is harmless.
     hasMessage: (messageId: string) => inbox.includes(messageId),
+    messageGuestLink: () => undefined,
     storedRecipients: vi.fn(() => undefined),
     readBlob: async () => undefined,
     threadExportedTo: () => false,
     wireThreadFor: (threadId: string) => threadId,
     deliverInbound: async (msg: MessageRecord) => {
       inbox.push(msg.messageId);
-      return msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null }));
+      return {
+        outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
+        attachments: [],
+      };
     },
     setRemoteStatus: async () => undefined,
     onLocalStatus: () => () => undefined,
@@ -838,7 +847,8 @@ function messagingOver(n: Node, mcp: McpNetworkPort): Messaging {
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
     guestShare: () => undefined,
-    guestCutoff: () => undefined,
+    guestGeneration: () => 0,
+    peerGone: () => false,
     attachmentFreeBytes: () => Infinity,
     machineId: () => n.id.machineId,
     links: () =>
@@ -978,7 +988,11 @@ describe('ssh links', { timeout: 60_000 }, () => {
       proof: forgedProof(b.id, b.id.machineId),
     });
     if ('error' in conn) throw new Error('connection failed');
-    conn.start({ onFrame: (f) => frames.push(f), onClose: () => undefined });
+    conn.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => frames.push(f),
+      onClose: () => undefined,
+    });
     await until(() => frames.some((f) => f.t === 'revoked'));
     expect(a.store.get(b.id.machineId)).toBeNull();
   });
@@ -1109,7 +1123,11 @@ async function acceptForged(target: Node, hello: HelloFrame, proof: HelloProof):
   const conn = await openConnection(x, { hello, now: Date.now, log: quiet, proof });
   if ('error' in conn) return;
   await new Promise<void>((resolve) =>
-    conn.start({ onFrame: () => undefined, onClose: () => resolve() }),
+    conn.start({
+      onMalformedMessage: () => undefined,
+      onFrame: () => undefined,
+      onClose: () => resolve(),
+    }),
   );
 }
 
@@ -1449,6 +1467,7 @@ function clockedManager(dial: SshDial, pingMs?: number) {
     now: clock.now,
     rand: () => 0.5,
     after: (fn, ms) => clock.after(fn, ms),
+    onMalformedMessage: () => undefined,
     onFrame: () => undefined,
     changed: () => undefined,
     onOwnerKey: () => false,
@@ -1760,6 +1779,7 @@ describe('enable and waitUp, from the outside', () => {
           const handle = setTimeout(fn, ms);
           return () => clearTimeout(handle);
         },
+        onMalformedMessage: () => undefined,
         onFrame: () => undefined,
         changed: () => undefined,
         onOwnerKey: () => false,

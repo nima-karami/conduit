@@ -25,7 +25,7 @@ const END_GRACE_MS = 2_000;
 interface ConnectionHandlers {
   onFrame(frame: LinkFrame): void;
   onClose(why: string): void;
-  onMalformedMessage?(message: MessageEnvelope): void;
+  onMalformedMessage(message: MessageEnvelope): void;
 }
 
 type ReceivedFrame = LinkFrame | { t: 'malformed-message'; envelope: MessageEnvelope };
@@ -52,6 +52,7 @@ export interface LinkConnection {
 export interface ConnectionOptions<R = never> {
   hello: HelloFrame;
   now(): number;
+  admitBytes?(size: number): boolean;
   log: NetLog;
   pingMs?: number;
   downMs?: number;
@@ -99,7 +100,7 @@ export function openConnection<R = never>(
   sock: Duplex,
   opts: ConnectionOptions<R>,
 ): Promise<LinkConnection | Refused<R>> {
-  const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES);
+  const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES, opts.admitBytes);
   const every = opts.every ?? realEvery;
   const pingMs = opts.pingMs ?? LINK_PING_MS;
   const downMs = opts.downMs ?? LINK_DOWN_MS;
@@ -114,7 +115,7 @@ export function openConnection<R = never>(
   let closedWhy: string | null = null;
   const deliver = (frame: ReceivedFrame): void => {
     if (!handlers) queued.push(frame);
-    else if (frame.t === 'malformed-message') handlers.onMalformedMessage?.(frame.envelope);
+    else if (frame.t === 'malformed-message') handlers.onMalformedMessage(frame.envelope);
     else handlers.onFrame(frame);
   };
 

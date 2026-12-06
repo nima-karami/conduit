@@ -15,6 +15,7 @@ import {
   serializeLinksFile,
   type Tombstone,
 } from '../../src/network/link-file';
+import { backUpCorrupt } from './corrupt-file';
 
 export interface LinkStoreIo {
   read(path: string): string | null;
@@ -25,16 +26,13 @@ export interface LinkStoreIo {
 export interface LinkStore {
   links(): LinkRecord[];
   /** Null when this trust partition has no authoritative inventory. */
-  peerKnown(machineId: string, trust?: LinkTrust): boolean | null;
+  peerKnown(machineId: string, trust: LinkTrust): boolean | null;
   setGuestDirectory(machineId: string, linkId: string, rows: GuestSessionDirectoryRow[]): boolean;
   /** False after a failed write so the caller can retry on its flush timer. */
   flushGuestDirectories(): boolean;
   addShare(share: GuestShareView): GuestShareView;
-  pruneShares(
-    machineId: string,
-    keep: (share: GuestShareView) => boolean,
-    cutoff?: { handle: string; at: number },
-  ): GuestShareView[];
+  pruneShares(machineId: string, keep: (share: GuestShareView) => boolean): GuestShareView[];
+  suspendShares(machineId: string): void;
   status(trust: LinkTrust): { known: boolean; writable: boolean };
   get(machineId: string): LinkRecord | null;
   revision(machineId: string): number | null;
@@ -152,12 +150,6 @@ export function openLinkStore(
   const revisions = new Map<string, number>();
   const changed = (id: string) => revisions.set(id, ++nextRevision);
 
-  const backUpCorrupt = (name: string): void => {
-    const backup = name.replace(/\.json$/, '.corrupt.json');
-    if (io.read(backup) === null) io.rename(name, backup);
-    opts.log.error(`${path.basename(name)} is corrupt`, { file: name, backup });
-  };
-
   for (const trust of ['own', 'guest'] as const) {
     const { name } = fileFor[trust];
     const text = io.read(name);
@@ -173,7 +165,7 @@ export function openLinkStore(
       });
     } else {
       statuses[trust].known = false;
-      backUpCorrupt(name);
+      backUpCorrupt(name, (file) => io.read(file) !== null, io.rename, opts.log.error);
     }
   }
 
@@ -231,6 +223,11 @@ export function openLinkStore(
     });
   };
 
+  const advanceShareGenerations = (link: GuestLinkRecord, shares: GuestShareView[]) => {
+    const generations = { ...link.guestShareGeneration };
+    for (const { sessionId } of shares) generations[sessionId] = (generations[sessionId] ?? 0) + 1;
+    return generations;
+  };
   const writeShares = (
     link: GuestLinkRecord,
     shares: GuestShareView[],
@@ -282,7 +279,12 @@ export function openLinkStore(
       writeShares(link, [...shares.filter((row) => row !== previous), saved]);
       return saved;
     },
-    pruneShares(machineId, keep, cutoff) {
+    suspendShares(machineId) {
+      const link = state.links.find((row) => row.machineId === machineId);
+      if (link?.trust === 'guest' && link.shares.length)
+        writeShares(link, link.shares, advanceShareGenerations(link, link.shares));
+    },
+    pruneShares(machineId, keep) {
       const link = state.links.find((row) => row.trust === 'guest' && row.machineId === machineId);
       if (link?.trust !== 'guest') return [];
       const removed = link.shares.filter((row) => !keep({ ...row }));
@@ -290,7 +292,7 @@ export function openLinkStore(
         writeShares(
           link,
           link.shares.filter((row) => !removed.includes(row)),
-          cutoff && { ...link.guestShareGeneration, [cutoff.handle]: cutoff.at },
+          advanceShareGenerations(link, removed),
         );
       return removed.map((share) => ({ ...share }));
     },
@@ -300,7 +302,7 @@ export function openLinkStore(
         : null,
     status: (trust) => ({ ...statuses[trust] }),
     links: () => state.links.map(copyLink),
-    peerKnown(machineId, trust = 'own') {
+    peerKnown(machineId, trust) {
       if (state.links.some((link) => link.machineId === machineId && link.trust === trust))
         return true;
       if (

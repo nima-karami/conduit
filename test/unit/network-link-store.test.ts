@@ -157,10 +157,10 @@ describe('link store', () => {
     const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
     expect(store.status('own')).toEqual({ known: true, writable: true });
     expect(store.status('guest')).toEqual({ known: false, writable: false });
-    expect(store.peerKnown('m-aaaaaaaa')).toBe(false);
+    expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(false);
     expect(store.peerKnown('m-aaaaaaaa', 'guest')).toBeNull();
     store.put(rec('m-aaaaaaaa'));
-    expect(store.peerKnown('m-aaaaaaaa')).toBe(true);
+    expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(true);
     expect(files.get(guestFile)).toBe(future);
   });
 
@@ -415,13 +415,13 @@ it('peerKnown distinguishes authoritative absence from corrupt or newer unknown 
   for (const text of [null, '{bad', '{"version":99}']) {
     const mem = memoryIo(text === null ? {} : { [FILE]: text });
     const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io: mem.io });
-    expect(store.peerKnown('m-aaaaaaaa')).toBe(text === null ? false : null);
+    expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(text === null ? false : null);
     if (store.status('own').writable) {
       store.put(rec('m-aaaaaaaa'));
-      expect(store.peerKnown('m-aaaaaaaa')).toBe(true);
-      expect(store.peerKnown('m-bbbbbbbb')).toBe(false);
+      expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(true);
+      expect(store.peerKnown('m-bbbbbbbb', 'own')).toBe(false);
       store.revoke('m-aaaaaaaa', T0);
-      expect(store.peerKnown('m-aaaaaaaa')).toBe(false);
+      expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(false);
     }
   }
 });

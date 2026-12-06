@@ -92,6 +92,7 @@ export interface ToolDeps {
   directory(): DirectoryEntry[];
   /** Peers' sessions, listed after the local ones; never a control target (orchestrate is v1). */
   remote(): RemoteEntry[];
+  guestGeneration(machineId: string, linkId: string, sessionId: string): number | undefined;
   /** Resolves a `to` entry that names a machine (contains '@'). */
   resolve(
     target: string,
@@ -577,6 +578,15 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         return Promise.resolve(
           fail('thread_limit', `thread paused after ${THREAD_AGENT_LIMIT} agent messages`),
         );
+      }
+      const sessionId = caller.sessionId;
+      if (sessionId !== null) {
+        const grants = remote.flatMap((entry) => {
+          if (entry.trust !== 'guest') return [];
+          const generation = deps.guestGeneration(entry.machineId, entry.guestLinkId, sessionId);
+          return generation === undefined ? [] : [[entry.machineId, { sessionId, generation }]];
+        });
+        if (grants.length) msg.guestGrants = Object.fromEntries(grants);
       }
       return deps.store.append(msg, blobs);
     });

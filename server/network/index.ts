@@ -272,6 +272,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     for (const v of views) {
       const before = seen.get(v.machineId);
       seen.set(v.machineId, v.state);
+      if (v.trust === 'guest' && v.state === 'identity-changed' && before !== v.state) {
+        try {
+          store.suspendShares(v.machineId);
+        } catch (error) {
+          deps.log.error('guest share suspension could not be recorded', {
+            message: String(error),
+          });
+        }
+      }
       const capsBefore = capsSeen.get(v.machineId);
       const capsNow = capsKey(v.capabilities);
       capsSeen.set(v.machineId, capsNow);
@@ -659,6 +668,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     newId: () => `pp_${randomBytes(12).toString('hex')}`,
   });
+  const guestGeneration = (machineId: string, sessionId: string, linkId?: string) => {
+    const link = store.get(machineId);
+    return link?.trust === 'guest' && (linkId === undefined || link.linkId === linkId)
+      ? (link.guestShareGeneration[sessionId] ?? 0)
+      : undefined;
+  };
   const messaging = createMessaging({
     file: path.join(deps.dir, 'outbox.json'),
     guestShare: (machineId, sessionId) => {
@@ -667,10 +682,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       if (link?.trust !== 'guest' || !view || !live(view.state)) return undefined;
       return link.shares.find((s) => s.sessionId === sessionId);
     },
-    guestCutoff: (machineId, handle) => {
-      const link = store.get(machineId);
-      return link?.trust === 'guest' ? link.guestShareGeneration[handle] : undefined;
-    },
+    guestGeneration: (machineId, sessionId) => guestGeneration(machineId, sessionId) ?? 0,
+    peerGone: (machineId) =>
+      store.peerKnown(machineId, 'own') === false && store.peerKnown(machineId, 'guest') === false,
     attachmentFreeBytes: () => {
       const disk = fs.statfsSync(path.join(deps.userData, 'conduit-mcp'));
       return disk.bavail * disk.bsize;
@@ -715,9 +729,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const pruneShares = (
     link: { machineId: string; name: string },
     keep: (share: GuestShareView) => boolean,
-    cutoff?: { handle: string; at: number },
   ): boolean => {
-    const removed = store.pruneShares(link.machineId, keep, cutoff);
+    const removed = store.pruneShares(link.machineId, keep);
     for (const share of removed) auditShare('share.remove', link, share.sessionId);
     return removed.length > 0;
   };
@@ -731,11 +744,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         pruned = true;
     return pruned;
   };
-  manager.onRevoked((machineId) => {
+  manager.onRevoked((machineId, revoked) => {
     messaging.revoked(machineId);
     closeIdleListener();
-    const revoked = manager.view(machineId);
-    if (revoked?.trust === 'guest')
+    if (revoked.trust === 'guest')
       for (const share of revoked.shares) auditShare('share.remove', revoked, share.sessionId);
   });
 
@@ -760,16 +772,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     remove(linkId: string, sessionId: string) {
       const link = guestLink(linkId);
-      const handle = deps.monitor.sessions().find((row) => row.sessionId === sessionId)?.handle;
-      const cutoff = handle ? { handle, at: now() } : undefined;
-      if (!pruneShares(link, (s) => s.sessionId !== sessionId, cutoff)) return;
+      if (!pruneShares(link, (s) => s.sessionId !== sessionId)) return;
       publisher.pushTo(link.machineId);
       changed();
     },
   };
 
   const networkPort: NetworkPort = {
-    hasPeer: (machineId) => store.peerKnown(machineId),
+    hasPeer: (machineId) => store.peerKnown(machineId, 'own'),
+    guestGeneration: (machineId, linkId, sessionId) =>
+      guestGeneration(machineId, sessionId, linkId),
     grantPeerEligible,
     onGrantPeerEligibilityChange(listener) {
       grantEligibilityListeners.add(listener);
@@ -1007,7 +1019,6 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       v.trust === 'guest'
         ? {
             ...v,
-            shares: v.state === 'revoked' ? [] : v.shares,
             guestDirectory: directory.guestRows(v.machineId),
             snapshot: null,
           }

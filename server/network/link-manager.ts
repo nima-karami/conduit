@@ -78,7 +78,7 @@ export interface LinkManagerDeps {
   after(fn: () => void, ms: number): () => void;
   /** Every frame that isn't link control: messages, snapshots, views, drive. */
   onFrame(machineId: string, frame: LinkFrame): void;
-  onMalformedMessage?(machineId: string, envelope: MessageEnvelope): void;
+  onMalformedMessage(machineId: string, envelope: MessageEnvelope): void;
   /** Fired on any change a view would show. */
   changed(): void;
   /** The owner private key arrived over this link: verify and store it; false refuses it. */
@@ -151,7 +151,7 @@ export interface LinkManager {
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
   peerMinor(machineId: string): number | null;
   peerHasFeature(machineId: string, feature: LinkFeature): boolean;
-  onRevoked(listener: (machineId: string) => void): () => void;
+  onRevoked(listener: (machineId: string, removed: LinkRecord) => void): () => void;
 }
 
 interface Peer {
@@ -169,6 +169,7 @@ interface Peer {
   lastActivity: number | null;
   /** Why the latest dial ended before its hello; cleared when a dial starts, and when the link is up. */
   lastDialFailure: SshFailure | null;
+  inboundBudget?: { linkId: string; from: number; bytes: number };
 }
 
 const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-changed'];
@@ -177,13 +178,14 @@ const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-cha
 const b64 = (b: Buffer): string => b.toString('base64');
 // A tick this many intervals apart means the process slept: timers fire late, so redial now.
 const WAKE_GAP_FACTOR = 3;
+const GUEST_FRAME_BYTES_PER_MINUTE = 64 * 1024 * 1024;
 /** A record with no ssh endpoint is one the peer dials, never us: we only accept its stream. */
 const sameCapabilities = (x: Capabilities, y: Capabilities): boolean =>
   x.messaging === y.messaging && x.monitor === y.monitor && x.drive === y.drive;
 
 export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   const peers = new Map<string, Peer>();
-  const revokedListeners = new Set<(machineId: string) => void>();
+  const revokedListeners = new Set<(machineId: string, removed: LinkRecord) => void>();
   let stopped = true;
   let cancelTicker: (() => void) | null = null;
 
@@ -205,7 +207,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   };
 
   /** A fresh nonce per connection: the peer's proof is over it, so an old proof cannot be replayed. */
-  const ownHello = (capabilities: Capabilities, guest = false): HelloFrame & { nonce: string } => {
+  const ownHello = (capabilities: Capabilities, guest: boolean): HelloFrame & { nonce: string } => {
     const id = deps.identity();
     return {
       t: 'hello',
@@ -389,6 +391,19 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     await adopt(p, sock, deps.identity().machineId);
   };
 
+  const guestFrameBudget =
+    (p: Peer, linkId: string) =>
+    (size: number): boolean => {
+      if (p.record.linkId !== linkId) return false;
+      const at = deps.now();
+      let window = p.inboundBudget;
+      if (!window || window.linkId !== linkId || at - window.from >= 60_000)
+        p.inboundBudget = window = { linkId, from: at, bytes: 0 };
+      if (window.bytes + size > GUEST_FRAME_BYTES_PER_MINUTE) return false;
+      window.bytes += size;
+      return true;
+    };
+
   /** Hello exchange for a known peer's fresh stream, then the same attach a TLS socket gets. */
   const adopt = async (
     p: Peer,
@@ -405,6 +420,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     // Only an ssh dial (the one that passes `dialed`) proves its key here; TLS proves it in its handshake.
     const opened = await openConnection(sock, {
       hello: ourHello,
+      admitBytes: p.record.trust === 'guest' ? guestFrameBudget(p, p.record.linkId) : undefined,
       now: deps.now,
       log: deps.log,
       pingMs: deps.pingMs,
@@ -626,8 +642,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       onFrame: (f) => onFrame(p, opened, f),
       onClose: () => onClose(p, opened),
       onMalformedMessage: (envelope) => {
-        if (p.conn === opened && !terminal(p) && p.record.trust === 'guest')
-          deps.onMalformedMessage?.(p.record.machineId, envelope);
+        if (p.conn === opened && !terminal(p))
+          deps.onMalformedMessage(p.record.machineId, envelope);
       },
     });
     // A change made during the handshake missed this hello, and any connection it went out on.
@@ -647,7 +663,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     }
     // An ssh controller already has shell access as this user, so drive adds no power (plan CON-41 decision 3).
     const sent = { ...OWN_DEFAULT_CAPABILITIES, drive: true };
-    const ourHello = ownHello(sent);
+    const ourHello = ownHello(sent, false);
     const opened = await openConnection(stream, {
       hello: ourHello,
       now: deps.now,
@@ -695,7 +711,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   const dialSshPeer = async (ssh: SshEndpoint): Promise<AddSshPeerResult> => {
     const dialed = deps.sshDial(ssh);
     const sent = { ...OWN_DEFAULT_CAPABILITIES };
-    const ourHello = ownHello(sent);
+    const ourHello = ownHello(sent, false);
     const opened = await openConnection(dialed.stream, {
       hello: ourHello,
       now: deps.now,
@@ -850,6 +866,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     const conn = p.conn;
     p.conn = null;
     conn?.close('revoked');
+    const removed = deps.store.get(p.record.machineId) ?? p.record;
     deps.store.revoke(p.record.machineId, deps.now());
     event(p, { kind: 'revoked', at: deps.now() });
     deps.audit.record({
@@ -857,7 +874,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       peer: p.record.machineId,
       detail: { by: p.revokedBy ?? 'me' },
     });
-    for (const l of revokedListeners) l(p.record.machineId);
+    for (const l of revokedListeners) l(p.record.machineId, removed);
   };
 
   const tick = (): void => {
@@ -910,7 +927,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       ? {
           ...view,
           trust: 'guest',
-          shares: p.record.shares,
+          shares: p.sm.state === 'revoked' ? [] : p.record.shares,
           guestDirectory: p.record.guestDirectory,
           fingerprintWords: fingerprintWords(p.record.fingerprint),
         }

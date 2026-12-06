@@ -47,6 +47,14 @@ describe('guest sharing', () => {
     expect(readShares(openLinkStore(file, opts).get(machineId))).toEqual([
       { ...share, sessionId: 'session-b' },
     ]);
+    expect(openLinkStore(file, opts).get(machineId)).toMatchObject({
+      guestShareGeneration: { 'session-a': 1 },
+    });
+    reopened.suspendShares(machineId);
+    expect(openLinkStore(file, opts).get(machineId)).toMatchObject({
+      guestShareGeneration: { 'session-a': 1, 'session-b': 1 },
+      shares: [{ sessionId: 'session-b' }],
+    });
   });
 
   it('keeps a known guest addressable without a fresh hello', () => {
@@ -126,6 +134,7 @@ it('persists daily usage, isolates guests and checks free space for attachments'
       file,
       () => free,
       () => now,
+      () => {},
     );
   expect(charge(reopen()('guest-a', gb, true))).toBeNull();
   expect(reopen()('guest-a', 1, false)).toMatchObject({ ok: false, reason: 'daily_bytes' });
@@ -145,6 +154,7 @@ it('backs up corrupt usage and resumes admission with a clean ledger', () => {
     file,
     () => 4 * 1024 ** 3,
     () => 0,
+    () => {},
   );
   expect(charge(approve('guest-a', 10, false))).toBeNull();
   expect(readFileSync(join(dir, 'guest-usage.corrupt.json'), 'utf8')).toBe(corrupt);
@@ -157,6 +167,7 @@ it('reserves space against overlapping inbound writes and releases it when stora
     file,
     () => 2 * gb,
     () => 0,
+    () => {},
   );
   const held = admit('guest-a', gb - 1, false);
   expect(typeof held).toBe('object');

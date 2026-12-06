@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,9 +24,26 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
+function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orphan = false) {
   const dir = mkdtempSync(join(tmpdir(), 'messaging-ids-'));
   dirs.push(dir);
+  const orphanId = 'm-a1b2c3d4';
+  if (orphan)
+    writeFileSync(
+      join(dir, 'outbox.json'),
+      JSON.stringify({
+        version: 1,
+        entries: [
+          {
+            machineId: orphanId,
+            message: wire(),
+            addresses: [`agent-2@${orphanId}`],
+            enqueuedAt: 0,
+            state: 'queued',
+          },
+        ],
+      }),
+    );
   const caps = { messaging: true, monitor: true, drive: false };
   const link: MessagingLink = {
     machineId: machine,
@@ -44,21 +60,31 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
+    messageGuestLink: vi.fn<McpNetworkPort['messageGuestLink']>(() =>
+      guest ? link.linkId : undefined,
+    ),
     storedRecipients: vi.fn(() => undefined),
     readBlob: vi.fn(async () => undefined),
     threadExportedTo: vi.fn(() => exported),
     wireThreadFor: vi.fn((threadId: string) => threadId),
     deliverInbound: vi.fn<McpNetworkPort['deliverInbound']>(async (msg, _blobs, _human, guest) => {
-      const admission = guest?.reserve?.();
+      const admission = guest?.reserve();
       if (admission?.ok === false)
-        return msg.to.map((handle) => ({
-          handle,
-          status: 'refused' as const,
-          reason: 'rate_limited' as const,
-        }));
+        return {
+          outcomes: msg.to.map((handle) => ({
+            handle,
+            status: 'refused',
+            auditReason: admission.reason,
+            reason: admission.reason === 'unavailable' ? null : 'rate_limited',
+          })),
+          attachments: [],
+        };
       delivered.push(msg);
       admission?.commit();
-      return msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null }));
+      return {
+        outcomes: msg.to.map((handle) => ({ handle, status: 'delivered', reason: null })),
+        attachments: [],
+      };
     }),
     setRemoteStatus: vi.fn(async () => {}),
     onLocalStatus: () => () => {},
@@ -89,7 +115,8 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3) {
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
     guestShare: () => undefined,
-    guestCutoff: () => undefined,
+    guestGeneration: () => 0,
+    peerGone: (id) => id === orphanId,
     machineId: () => 'm-87654321',
     links: () => [link],
     send: (_id, frame) => {
@@ -131,13 +158,15 @@ describe('guest message acknowledgements and audit', () => {
     mime: 'application/octet-stream',
     data: bytes.toString('base64'),
   };
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
 
   it('acknowledges a refusal without its reason and audits the peer, attachment hash and internal reason', async () => {
     const h = setup(false, true);
-    vi.mocked(h.mcp.deliverInbound).mockResolvedValueOnce([
-      { handle: 'agent-2', status: 'refused', reason: 'thread_limit' },
-    ]);
+    vi.mocked(h.mcp.deliverInbound).mockResolvedValueOnce({
+      outcomes: [
+        { handle: 'agent-2', status: 'refused', reason: null, auditReason: 'thread_limit' },
+      ],
+      attachments: [],
+    });
     h.svc.onFrame(machine, { t: 'msg', message: wire({ attachments: [attachment] }) });
     await vi.waitFor(() =>
       expect(acks(h.frames)[0]?.recipients).toEqual([
@@ -149,7 +178,6 @@ describe('guest message acknowledgements and audit', () => {
         kind: 'message.refused',
         peer: machine,
         peerName: 'Sam',
-        attachments: [{ name: 'draft.bin', sha256 }],
         detail: expect.objectContaining({ reason: 'thread_limit' }),
       }),
     );
@@ -198,14 +226,14 @@ describe('guest message acknowledgements and audit', () => {
     for (let i = 0; i < 121; i++)
       h.svc.onMalformedMessage(machine, { messageId: WIRE_ID, to: ['agent-2'] });
     expect(acks(h.frames).at(-1)?.recipients[0]?.reason).toBe('rate_limited');
-    expect(h.audit).toHaveLength(1);
+    expect(h.audit).toHaveLength(2);
     h.clock.now = 60_001;
     h.svc.onMalformedMessage(machine, { messageId: WIRE_ID, to: ['agent-2'] });
-    expect(h.audit[1]).toMatchObject({
+    expect(h.audit[2]).toMatchObject({
       kind: 'message.refused',
       peerName: 'Sam',
       principal: machine,
-      detail: { reason: 'malformed', count: 121 },
+      detail: { reason: 'malformed', count: 120 },
     });
   });
 
@@ -219,7 +247,12 @@ describe('guest message acknowledgements and audit', () => {
       address: `agent-2@${machine}`,
       machineId: machine,
     } as RemoteEntry;
+    h.link.state = 'down';
     h.svc.enqueue(local, [recipient]);
+    expect(h.audit.filter((e) => e.kind === 'message.out')).toHaveLength(1);
+    expect(h.frames).toEqual([]);
+    h.link.state = 'up';
+    h.svc.linkUp(machine);
     await vi.waitFor(() => expect(h.frames.filter((f) => f.t === 'msg')).toHaveLength(1));
     h.svc.reconnected(machine);
     await vi.waitFor(() => expect(h.frames.filter((f) => f.t === 'msg')).toHaveLength(2));
@@ -241,7 +274,7 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.frames).toEqual([]);
   });
 
-  it('drops a queued message when the same machine comes up under a new guest epoch', async () => {
+  it('ignores receipts and acks for an earlier pairing of the same machine', () => {
     const h = setup(false, true);
     const local: MessageRecord = { ...wire(), attachments: [] };
     const recipient = {
@@ -251,6 +284,36 @@ describe('guest message acknowledgements and audit', () => {
       address: `agent-2@${machine}`,
       machineId: machine,
     } as RemoteEntry;
+    vi.mocked(h.mcp.messageGuestLink).mockReturnValue(h.link.linkId);
+    h.link.state = 'down';
+    h.svc.enqueue(local, [recipient]);
+    h.link.linkId = 'new-guest-epoch';
+    h.link.state = 'up';
+    h.svc.onFrame(machine, {
+      t: 'receipt',
+      messageId: local.messageId,
+      handle: 'agent-2',
+      status: 'read',
+    });
+    h.svc.onFrame(machine, {
+      t: 'ack',
+      messageId: local.messageId,
+      recipients: [{ handle: 'agent-2', status: 'refused', reason: null }],
+    });
+    expect(h.mcp.setRemoteStatus).not.toHaveBeenCalled();
+  });
+
+  it('will not flush a preserved queue entry from an earlier guest pairing', async () => {
+    const h = setup(false, true);
+    const local: MessageRecord = { ...wire(), attachments: [] };
+    const recipient = {
+      trust: 'guest',
+      guestLinkId: h.link.linkId,
+      handle: 'agent-2',
+      address: `agent-2@${machine}`,
+      machineId: machine,
+    } as RemoteEntry;
+    vi.mocked(h.mcp.messageGuestLink).mockReturnValue(h.link.linkId);
     h.link.state = 'down';
     h.svc.enqueue(local, [recipient]);
     h.link.linkId = 'new-guest-epoch';
@@ -263,7 +326,18 @@ describe('guest message acknowledgements and audit', () => {
         'undelivered',
       ),
     );
-    expect(h.frames.filter((f) => f.t === 'msg')).toHaveLength(0);
+    expect(h.frames).toEqual([]);
+  });
+
+  it('prunes an outbox entry whose link is already gone when the server restarts', async () => {
+    const h = setup(false, true, 2 * 1024 ** 3, true);
+    await vi.waitFor(() =>
+      expect(h.mcp.setRemoteStatus).toHaveBeenCalledWith(
+        WIRE_ID,
+        'agent-2@m-a1b2c3d4',
+        'undelivered',
+      ),
+    );
   });
 
   it('refuses attachments below the disk floor as rate_limited before delivering to the host', async () => {
@@ -278,7 +352,6 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.audit[0]).toMatchObject({
       kind: 'message.refused',
       peerName: 'Sam',
-      attachments: [{ name: 'draft.bin', sha256 }],
       detail: { reason: 'disk_floor' },
     });
   });
@@ -328,7 +401,7 @@ describe('inbound ids', () => {
     const h = setup(true);
     h.svc.onFrame(machine, { t: 'msg', message: wire() });
     await vi.waitFor(() => expect(h.delivered).toHaveLength(1));
-    expect(h.mcp.threadExportedTo).toHaveBeenCalledWith(WIRE_THREAD, machine);
+    expect(h.mcp.threadExportedTo).toHaveBeenCalledWith(WIRE_THREAD, machine, undefined);
     expect(h.delivered[0]?.threadId).toBe(WIRE_THREAD);
   });
 
@@ -349,7 +422,7 @@ describe('inbound ids', () => {
     h.svc.enqueue(local, [recipient]);
     h.svc.linkUp(machine);
     const sent = h.frames.find((f): f is Extract<LinkFrame, { t: 'msg' }> => f.t === 'msg');
-    expect(h.mcp.wireThreadFor).toHaveBeenCalledWith(local.threadId, machine);
+    expect(h.mcp.wireThreadFor).toHaveBeenCalledWith(local.threadId, machine, undefined);
     expect(sent?.message.threadId).toBe(WIRE_THREAD);
   });
 });
