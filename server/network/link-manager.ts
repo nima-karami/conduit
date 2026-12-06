@@ -4,6 +4,8 @@ import type tls from 'node:tls';
 import {
   type Capabilities,
   type Capability,
+  GUEST_FRAME_BUDGET_BYTES,
+  GUEST_FRAME_WINDOW_MS,
   HELLO_NONCE_BYTES,
   type HelloFrame,
   helloPlatform,
@@ -161,6 +163,7 @@ interface Peer {
   conn: LinkConnection | null;
   dialer: string | null;
   attempt: number;
+  connectedAt: number;
   cancelRetry: (() => void) | null;
   dialing: boolean;
   /** An address edit landed during a dial: retry at once when it ends, not after backoff. */
@@ -179,7 +182,7 @@ const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-cha
 const b64 = (b: Buffer): string => b.toString('base64');
 // A tick this many intervals apart means the process slept: timers fire late, so redial now.
 const WAKE_GAP_FACTOR = 3;
-const GUEST_FRAME_BYTES_PER_MINUTE = 64 * 1024 * 1024;
+const STABLE_LINK_MS = 30_000;
 /** A record with no ssh endpoint is one the peer dials, never us: we only accept its stream. */
 const sameCapabilities = (x: Capabilities, y: Capabilities): boolean =>
   x.messaging === y.messaging && x.monitor === y.monitor && x.drive === y.drive;
@@ -315,6 +318,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       conn: null,
       dialer: null,
       attempt: 0,
+      connectedAt: 0,
       cancelRetry: null,
       dialing: false,
       redial: false,
@@ -397,11 +401,11 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     (size: number): boolean => {
       const at = performance.now();
       let window = p.inboundBudget;
-      if (!window || at - window.from >= 60_000) {
+      if (!window || at - window.from >= GUEST_FRAME_WINDOW_MS) {
         window = { from: at, bytes: 0 };
         p.inboundBudget = window;
       }
-      if (window.bytes + size > GUEST_FRAME_BYTES_PER_MINUTE) {
+      if (window.bytes + size > GUEST_FRAME_BUDGET_BYTES) {
         deps.log.warn('Guest frame budget exceeded', {
           peer: p.record.machineId,
           peerName: p.record.name,
@@ -629,7 +633,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     p.cancelRetry = null;
     p.conn = opened;
     p.dialer = dialer;
-    p.attempt = 0;
+    p.connectedAt = performance.now();
     p.lastDialFailure = null;
     p.peerHello = { ...hello, capabilities: policy.advertised(hello.capabilities) };
     p.lastActivity = deps.now();
@@ -858,7 +862,10 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     p.dialer = null;
     if (terminal(p)) return;
     event(p, { kind: 'closed', at: deps.now() });
+    const stable = performance.now() - p.connectedAt >= STABLE_LINK_MS;
+    if (stable) p.attempt = 0;
     scheduleDial(p, false);
+    if (!stable) p.attempt += 1;
   };
 
   const revokedByPeer = (p: Peer): void => {

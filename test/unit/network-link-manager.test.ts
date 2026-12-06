@@ -85,6 +85,7 @@ interface Node {
   audit: AuditEvent[];
   changes: number;
   reconnects: string[];
+  scheduledDelays: number[];
 }
 
 const refuseSsh: SshDial = () => {
@@ -114,6 +115,7 @@ async function node(
     changes: 0,
     ownerKeys,
     reconnects: [] as string[],
+    scheduledDelays: [] as number[],
     store,
     warns,
     setFrameSink: (fn: (machineId: string, frame: LinkFrame) => void) => {
@@ -143,6 +145,7 @@ async function node(
     now: Date.now,
     rand: () => 0.5,
     after: (fn, ms) => {
+      n.scheduledDelays.push(ms);
       const h = setTimeout(fn, ms);
       return () => clearTimeout(h);
     },
@@ -855,6 +858,10 @@ function messagingOver(
   n: Node,
   mcp: McpNetworkPort,
   file = join(testTempDir('link-messaging-'), 'outbox.json'),
+  after = (fn: () => void, ms: number) => {
+    const h = setTimeout(fn, ms);
+    return () => clearTimeout(h);
+  },
 ): Messaging {
   const svc = createMessaging({
     file,
@@ -878,10 +885,7 @@ function messagingOver(
     audit: { record: () => undefined },
     log: { warn: () => undefined, error: () => undefined },
     now: Date.now,
-    after: (fn, ms) => {
-      const h = setTimeout(fn, ms);
-      return () => clearTimeout(h);
-    },
+    after,
   });
   n.setFrameSink((machineId, f) => {
     if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') svc.onFrame(machineId, f);
@@ -891,7 +895,7 @@ function messagingOver(
   return svc;
 }
 
-it('reconnects and resends a guest burst above the frame budget', { timeout: 30_000 }, async () => {
+async function guestPair() {
   const a = await node(identity(), 'Ann');
   const b = await node(identity(), 'Sam');
   const linkId = 'guest-burst';
@@ -903,6 +907,13 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
   });
   a.link(guestLinkRecord(recordFor(b)));
   b.link(guestLinkRecord({ ...recordFor(a), guestRole: 'joiner', addresses: [a.address] }));
+  return { a, b, linkId };
+}
+
+it('paces a guest burst above the frame budget without reconnecting', {
+  timeout: 30_000,
+}, async () => {
+  const { a, b, linkId } = await guestPair();
   const inbox: string[] = [];
   const small = Buffer.alloc(2_950_000);
   const large = Buffer.alloc(10 * 1024 * 1024);
@@ -931,7 +942,13 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
   cleanup.push(() => {
     watchSend.mockRestore();
   });
-  const svc = messagingOver(b, sender, outbox);
+  const timers = new Map<() => void, number>();
+  const svc = messagingOver(b, sender, outbox, (fn, ms) => {
+    timers.set(fn, performance.now() + ms);
+    return () => {
+      timers.delete(fn);
+    };
+  });
   let connections = 0;
   let wasUp = false;
   b.setStateSink(() => {
@@ -985,19 +1002,77 @@ it('reconnects and resends a guest burst above the frame budget', { timeout: 30_
       )[0]?.status,
     ).toBe('queued');
   }
-  await until(() => a.warns.some((msg) => msg.includes('budget')), 10_000);
-  expect(inbox.length).toBeLessThan(7);
+  await until(() => timers.size === 2 || a.warns.some((msg) => msg.includes('budget')));
+  expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
+  await until(() => inbox.length === 5);
   const remaining = pending();
   const acked = new Set(sent.filter((id) => !remaining.has(id)));
   expect(acked.size).toBeGreaterThan(0);
-  const sentBeforeReconnect = sent.length;
+  const sentBeforeNextWindow = sent.length;
   offset += 60_001;
+  for (const [fn, deadline] of [...timers]) {
+    if (performance.now() < deadline) continue;
+    timers.delete(fn);
+    fn();
+  }
   await until(() => pending().size === 0);
-  expect(sent.slice(sentBeforeReconnect).some((id) => acked.has(id))).toBe(false);
+  expect(sent.slice(sentBeforeNextWindow).some((id) => acked.has(id))).toBe(false);
   expect(inbox).toHaveLength(7);
   expect(new Set(inbox).size).toBe(7);
-  expect(connections).toBe(2);
-  expect(a.warns.filter((msg) => msg.includes('budget'))).toHaveLength(1);
+  expect(connections).toBe(1);
+  expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
+});
+
+it('increases guest reconnect backoff on repeated budget closes until the link is stable', {
+  timeout: 15_000,
+}, async () => {
+  const { a, b } = await guestPair();
+  a.manager.start();
+  b.manager.start();
+  await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+  const frame: LinkFrame = {
+    t: 'msg',
+    message: {
+      ...wire,
+      attachments: [
+        {
+          name: 'test.bin',
+          mime: 'application/octet-stream',
+          data: Buffer.alloc(10 * 1024 * 1024).toString('base64'),
+        },
+      ],
+    },
+  };
+  for (let i = 0; i < 5; i++) {
+    b.manager.send(a.id.machineId, frame);
+    await b.manager.waitWritable(a.id.machineId);
+  }
+  await until(
+    () =>
+      a.warns.filter((msg) => msg.includes('budget')).length === 1 &&
+      b.manager.view(a.id.machineId)?.state === 'down',
+  );
+  await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+  b.manager.send(a.id.machineId, frame);
+  await until(
+    () =>
+      a.warns.filter((msg) => msg.includes('budget')).length === 2 &&
+      b.manager.view(a.id.machineId)?.state === 'down',
+  );
+  await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+  const realTick = performance.now.bind(performance);
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => realTick() + 30_001);
+  cleanup.push(() => {
+    clock.mockRestore();
+  });
+  b.manager.send(a.id.machineId, frame);
+  await until(
+    () =>
+      a.warns.filter((msg) => msg.includes('budget')).length === 3 &&
+      b.manager.view(a.id.machineId)?.state === 'down',
+  );
+  const retries = b.scheduledDelays.filter((ms) => ms !== 0 && ms !== 5000);
+  expect(retries).toEqual([1_000, 2_000, 1_000]);
 });
 
 describe('ssh links', { timeout: 60_000 }, () => {

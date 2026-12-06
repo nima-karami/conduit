@@ -141,6 +141,8 @@ const ERROR_CODE_MAX = 64;
 const ERROR_MESSAGE_MAX = 1024;
 const ERROR_HINT_MAX = 512;
 export const LINK_FRAME_MAX_BYTES = 16 * 1024 * 1024;
+export const GUEST_FRAME_BUDGET_BYTES = 64 * 1024 * 1024;
+export const GUEST_FRAME_WINDOW_MS = 60_000;
 export const LINK_PING_MS = 5_000;
 export const LINK_DEGRADED_MS = 10_000;
 export const LINK_DOWN_MS = 20_000;
@@ -974,10 +976,10 @@ function isWireMessage(v: unknown): boolean {
     ]) &&
     str(v.messageId) &&
     str(v.threadId) &&
-    str(v.from) &&
+    isBareHandle(v.from) &&
     Array.isArray(v.to) &&
     v.to.length <= MAX_RECIPIENTS &&
-    v.to.every(str) &&
+    v.to.every(isBareHandle) &&
     str(v.subject) &&
     oneOf(v.kind, MESSAGE_KINDS) &&
     oneOf(v.priority, PRIORITIES) &&
@@ -1016,7 +1018,8 @@ function isAttentionFacts(v: unknown): boolean {
  * shown as `handle@machine`, so one with an `@` or a space would pose as another address.
  */
 export const BARE_HANDLE = /^[a-z0-9-]+$/;
-const isBareHandle = (v: unknown): boolean => typeof v === 'string' && BARE_HANDLE.test(v);
+export const isBareHandle = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 64 && BARE_HANDLE.test(v);
 
 const isMachineIdShape = (v: unknown): boolean =>
   typeof v === 'string' && /^m-[0-9a-f]{8}$/.test(v);

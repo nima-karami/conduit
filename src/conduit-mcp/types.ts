@@ -8,7 +8,13 @@ export type Priority = 'fyi' | 'normal' | 'urgent';
 export type MessageKind = 'inform' | 'request' | 'question' | 'done';
 /** Agent messages per thread before it pauses for the human (spec §2 loop guard). */
 export const THREAD_AGENT_LIMIT = 20;
-export type RecipientStatus = 'queued' | 'noticed' | 'read' | 'undelivered' | 'expired';
+export type RecipientStatus =
+  | 'queued'
+  | 'delivered'
+  | 'noticed'
+  | 'read'
+  | 'undelivered'
+  | 'expired';
 const TOOL_ERROR_CODES = [
   'not_in_session',
   'unknown_session',
@@ -174,6 +180,7 @@ export interface MessageRecord {
 }
 export interface RecipientState {
   status: RecipientStatus;
+  deliveryAcked?: true;
   noticeCount: number;
   updatedAt: string;
 }
@@ -195,7 +202,7 @@ export type StoreLogRecord =
       t: 'rcpt';
       messageId: string;
       handle: Handle;
-      status: 'noticed' | 'read' | 'undelivered' | 'expired';
+      status: Exclude<RecipientStatus, 'queued'>;
       at: string;
     }
   | { v: 1; t: 'allow'; threadId: string; at: string }

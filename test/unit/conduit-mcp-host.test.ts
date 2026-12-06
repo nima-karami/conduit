@@ -9434,6 +9434,65 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     ]);
   });
 
+  it.each(['queued', 'read', 'undelivered', 'expired', 'delivered'] as const)(
+    'requires an acknowledgment before an unshared guest reply from a %s send',
+    async (status) => {
+      const address = 'guest-a@m-0123abcd';
+      let generation = 0;
+      const guest = {
+        linkId: 'link-guest',
+        peerName: 'Sam',
+        sender: 'agent' as const,
+        isCurrent: () => true,
+        reserve: guestReservation,
+        shared: () => (generation === 0 ? { tasks: false } : undefined),
+        generation: () => generation,
+      };
+      const entry = {
+        trust: 'guest' as const,
+        guestLinkId: guest.linkId,
+        machineId: 'm-0123abcd',
+        machine: 'Sam',
+        address,
+        handle: 'guest-a',
+        label: 'Guest',
+        display: 'guest-a@Sam',
+        link: 'up' as const,
+        tasks: false,
+      };
+      const h = harness({
+        network: {
+          ...inboundNetwork(() => null),
+          resolve: () => ({ kind: 'remote', entry }),
+          guestGeneration: () => generation,
+          enqueue: () => [{ address, status: 'queued', reason: null }],
+        },
+      });
+      await h.host.start();
+      await launch(h, 's1');
+      const caller = await ready(h, 's2');
+      settle(h);
+      const before = await caller.call('send_message', { to: [address], body: 'accepted' });
+      expect(before.body).toMatchObject({ recipients: [{ status: 'queued' }] });
+      const threadId = before.body.thread_id as string;
+      generation = 1;
+      const sent = await caller.call('send_message', {
+        to: [address],
+        thread_id: threadId,
+        body: 'after unshare',
+      });
+      expect(sent.body).toMatchObject({ recipients: [{ status: 'queued' }] });
+      const port = h.host.networkPort();
+      if (status !== 'queued') await port.setRemoteStatus(sent.body.message_id, address, status);
+      const response = inbound({ from: address, threadId });
+      expect(await deliverToHost(port, response, [], false, guest)).toEqual(
+        status === 'delivered'
+          ? delivered('fake-2')
+          : [{ handle: 'fake-2', status: 'refused', reason: 'unknown_session' }],
+      );
+    },
+  );
+
   it('restricts an unshared local agent return path to the specific guest handle addressed', async () => {
     const io = failingIo();
     io.fail = false;
@@ -9470,6 +9529,18 @@ describe('createConduitMcpHost — inbound from another machine', () => {
         },
       }) + '\n',
     );
+    for (const messageId of [seed.messageId, 'm_new_write']) {
+      await io.appendLog(
+        JSON.stringify({
+          v: 1,
+          t: 'rcpt',
+          messageId,
+          handle: seed.to[0],
+          status: 'delivered',
+          at: seed.sentAt,
+        }) + '\n',
+      );
+    }
     const h = harness({ storeIo: io });
     await h.host.start();
     await launch(h, 's1');

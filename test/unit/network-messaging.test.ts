@@ -585,7 +585,7 @@ it('ignores a repeated handle in an ack after the first', async () => {
   expect(vi.mocked(h.mcp.setRemoteStatus)).toHaveBeenCalledTimes(1);
 });
 
-it('audits a refused inbound message once per link per minute', () => {
+it('throttles inbound refusal audits and reports the suppressed count at the window boundary', () => {
   const h = setup();
   h.link.capabilities.messaging = false;
   for (let i = 0; i < 5; i++) h.svc.onFrame(machine, frameN(i));
@@ -594,8 +594,9 @@ it('audits a refused inbound message once per link per minute', () => {
   h.svc.onFrame(machine, frameN(5));
   expect(h.audit.filter((e) => e.kind === 'message.refused')).toHaveLength(1);
   h.tick(60_000);
+  expect(h.audit.map((e) => e.detail?.count)).toEqual([1, 5]);
   h.svc.onFrame(machine, frameN(6));
-  expect(h.audit.filter((e) => e.kind === 'message.refused')).toHaveLength(2);
+  expect(h.audit.map((e) => e.detail?.count)).toEqual([1, 5, 1]);
 });
 
 // CON-27 R2c: receipts draw on the same per-link inbound budget as messages, and count only while

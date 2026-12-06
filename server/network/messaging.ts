@@ -14,8 +14,10 @@ import type {
 import { MAX_BODY_BYTES } from '../../src/conduit-mcp/tools';
 import type { MessageRecord } from '../../src/conduit-mcp/types';
 import {
-  BARE_HANDLE,
   type Capabilities,
+  GUEST_FRAME_BUDGET_BYTES,
+  GUEST_FRAME_WINDOW_MS,
+  isBareHandle,
   type LinkFrame,
   type LinkState,
   type WireMessage,
@@ -94,6 +96,7 @@ export interface Messaging {
 }
 
 const EXPIRE_EVERY_MS = 60_000;
+const GUEST_SEND_BUDGET = GUEST_FRAME_BUDGET_BYTES - 1024 * 1024;
 const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-changed'];
 const live = (s: LinkState) => s === 'up' || s === 'degraded';
 /** Message frames one link may deliver a window; past it they are refused unstored (CON-27 M2). */
@@ -168,6 +171,8 @@ export function createMessaging(deps: MessagingDeps): Messaging {
   const flushing = new Set<string>();
   const flushAgain = new Set<string>();
   const generations = new Map<string, number>();
+  const guestFrameHistory = new Map<string, { at: number; bytes: number }[]>();
+  const cancelGuestWait = new Map<string, () => void>();
 
   const persist = (): void => {
     if (!writable) return;
@@ -220,32 +225,41 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     return admitted;
   };
 
+  const emitRefusalCount = (audit: AuditEvent, count: number) =>
+    deps.audit.record({ ...audit, detail: { ...audit.detail, count } });
+
+  const flushRefusalAudits = (drop: (entry: { at: number; event: AuditEvent }) => boolean) => {
+    for (const [key, entry] of lastRefusalAudit) {
+      if (!drop(entry)) continue;
+      if (entry.suppressed) emitRefusalCount(entry.event, entry.suppressed);
+      lastRefusalAudit.delete(key);
+    }
+  };
+
   const auditRefused = (
     link: Pick<MessagingLink, 'machineId' | 'name' | 'linkId'>,
     event: Omit<AuditEvent, 'kind' | 'peer' | 'peerName'>,
   ): void => {
-    const at = deps.now();
-    const key = JSON.stringify([link.linkId, event.detail?.reason, event.detail?.direction]);
-    const emit = (audit: AuditEvent, count: number) =>
-      deps.audit.record({ ...audit, detail: { ...audit.detail, count } });
-    for (const [id, entry] of lastRefusalAudit) {
-      if (at - entry.at < 2 * REFUSAL_AUDIT_MS) continue;
-      if (entry.suppressed) emit(entry.event, entry.suppressed);
-      lastRefusalAudit.delete(id);
-    }
-    const last = lastRefusalAudit.get(key);
-    if (last && at - last.at < REFUSAL_AUDIT_MS) {
-      last.suppressed += 1;
-      return;
-    }
     const audit = {
       kind: 'message.refused' as const,
       peer: link.machineId,
       peerName: link.name,
       ...event,
     };
+    if (stopped || !current(link)) {
+      emitRefusalCount(audit, 1);
+      return;
+    }
+    const at = deps.now();
+    const key = JSON.stringify([link.linkId, event.detail?.reason, event.detail?.direction]);
+    flushRefusalAudits((entry) => at - entry.at >= 2 * REFUSAL_AUDIT_MS);
+    const last = lastRefusalAudit.get(key);
+    if (last && at - last.at < REFUSAL_AUDIT_MS) {
+      last.suppressed += 1;
+      return;
+    }
     lastRefusalAudit.set(key, { at, suppressed: 0, event: audit });
-    emit(audit, 1 + (last?.suppressed ?? 0));
+    emitRefusalCount(audit, 1 + (last?.suppressed ?? 0));
   };
 
   const markRemote = async (
@@ -256,6 +270,34 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     for (const address of entry.addresses)
       await mcp?.setRemoteStatus(entry.message.messageId, address, status);
   };
+
+  const guestPace = (machineId: string, bytes: number): number => {
+    const at = performance.now();
+    const recent = (guestFrameHistory.get(machineId) ?? []).filter(
+      (item) => at - item.at < GUEST_FRAME_WINDOW_MS,
+    );
+    let used = recent.reduce((total, item) => total + item.bytes, 0);
+    guestFrameHistory.set(machineId, recent);
+    for (const item of recent) {
+      if (used + bytes <= GUEST_SEND_BUDGET) break;
+      used -= item.bytes;
+      if (used + bytes <= GUEST_SEND_BUDGET) return Math.ceil(item.at + GUEST_FRAME_WINDOW_MS - at);
+    }
+    return 0;
+  };
+
+  const waitForBudget = (machineId: string, ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      const finish = () => {
+        cancelGuestWait.delete(machineId);
+        resolve();
+      };
+      const cancel = deps.after(finish, ms);
+      cancelGuestWait.set(machineId, () => {
+        cancel();
+        finish();
+      });
+    });
 
   const flushBatch = async (machineId: string, generation: number): Promise<void> => {
     for (const entry of outbox.batchFor(machineId)) {
@@ -301,6 +343,16 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           continue;
         }
       }
+      const frame = { t: 'msg' as const, message: { ...entry.message, attachments } };
+      const bytes = link.trust === 'guest' ? Buffer.byteLength(JSON.stringify(frame)) : 0;
+      if (bytes) {
+        let delay = guestPace(machineId, bytes);
+        while (delay > 0) {
+          await waitForBudget(machineId, delay);
+          if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
+          delay = guestPace(machineId, bytes);
+        }
+      }
       // A valid attachment frame can exceed the headroom below the socket's hard limit.
       let drain = deps.waitWritable(machineId);
       while (drain) {
@@ -321,10 +373,11 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           .some((e) => e.machineId === machineId && e.message.messageId === entry.message.messageId)
       )
         continue;
-      if (deps.send(machineId, { t: 'msg', message: { ...entry.message, attachments } }) === null) {
+      if (deps.send(machineId, frame) === null) {
         outbox.onDown(machineId);
         break;
       }
+      if (bytes) guestFrameHistory.get(machineId)?.push({ at: performance.now(), bytes });
     }
   };
 
@@ -358,10 +411,11 @@ export function createMessaging(deps: MessagingDeps): Messaging {
   const abandonFlight = (machineId: string): void => {
     generations.set(machineId, (generations.get(machineId) ?? 0) + 1);
     outbox.onDown(machineId);
+    cancelGuestWait.get(machineId)?.();
   };
 
   const guestId = (link: MessagingLink) => (link.trust === 'guest' ? link.linkId : undefined);
-  const current = (link: MessagingLink): boolean => {
+  const current = (link: Pick<MessagingLink, 'machineId' | 'linkId'>): boolean => {
     const latest = linkOf(link.machineId);
     return latest !== null && latest.linkId === link.linkId && !TERMINAL.includes(latest.state);
   };
@@ -389,7 +443,9 @@ export function createMessaging(deps: MessagingDeps): Messaging {
   };
 
   const expire = (): void => {
-    const gone = outbox.expire(deps.now());
+    const now = deps.now();
+    flushRefusalAudits((entry) => now - entry.at >= REFUSAL_AUDIT_MS);
+    const gone = outbox.expire(now);
     if (gone.length > 0) {
       for (const e of gone)
         void markRemote(e, 'expired').catch((err: unknown) =>
@@ -422,8 +478,9 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       if (!current(link)) return;
       if (!addressed.has(r.handle) || seen.has(r.handle)) continue;
       seen.add(r.handle);
-      // A delivered recipient stays queued until its receipt says it was noticed or read.
-      if (r.status === 'refused') {
+      if (r.status === 'delivered' && link.trust === 'guest') {
+        await mcp.setRemoteStatus(messageId, formatAddress(r.handle, machineId), 'delivered');
+      } else if (r.status === 'refused') {
         await mcp.setRemoteStatus(messageId, formatAddress(r.handle, machineId), 'undelivered');
         const peer = linkOf(machineId);
         const refusal = {
@@ -547,7 +604,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     if (
       !messageId ||
       !isWireThreadId(wire.threadId) ||
-      !BARE_HANDLE.test(wire.from) ||
+      !isBareHandle(wire.from) ||
       Buffer.byteLength(wire.body, 'utf8') > MAX_BODY_BYTES ||
       wire.subject.length > 200 ||
       !validSentAt(wire.sentAt) ||
@@ -664,8 +721,8 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     },
     stop() {
       stopped = true;
-      for (const machineId of flushing)
-        generations.set(machineId, (generations.get(machineId) ?? 0) + 1);
+      flushRefusalAudits(() => true);
+      for (const machineId of flushing) abandonFlight(machineId);
       stopExpiry?.();
       stopExpiry = null;
       offLocalStatus?.();
@@ -795,7 +852,9 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       flush(machineId);
     },
     revoked(machineId) {
-      generations.set(machineId, (generations.get(machineId) ?? 0) + 1);
+      flushRefusalAudits(({ event }) => event.peer === machineId);
+      abandonFlight(machineId);
+      guestFrameHistory.delete(machineId);
       const gone = outbox.revoke(machineId);
       heldReceipts.delete(machineId);
       inboundTimes.delete(machineId);
@@ -808,6 +867,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       if (gone.length > 0) persist();
     },
     onMalformedMessage(machineId, envelope) {
+      if (stopped) return;
       const link = linkOf(machineId);
       if (link?.trust !== 'guest') return;
       void withGuestReplay(link, envelope, inboundId(link, envelope), () => {
@@ -819,6 +879,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       );
     },
     onFrame(machineId, frame) {
+      if (stopped) return;
       const run =
         frame.t === 'msg'
           ? inbound(machineId, frame.message)

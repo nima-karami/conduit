@@ -1021,10 +1021,14 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         entry &&
         previous.some((m) => {
           const grant = m.guestGrants?.[msg.origin];
+          const receipt = m.recipients[msg.from];
           return (
             m.guestLinks?.[msg.origin] === guest.linkId &&
             m.from === to &&
-            m.to.includes(msg.from) &&
+            receipt?.deliveryAcked === true &&
+            receipt.status !== 'undelivered' &&
+            receipt.status !== 'expired' &&
+            !m.expired &&
             grant?.sessionId === entry.sessionId &&
             grant.generation === generation
           );
@@ -5717,7 +5721,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       setRemoteStatus: async (messageId, address, status) => {
         // 'queued' is the state a remote recipient starts in, so there is nothing to record.
         if (status === 'queued') return;
-        const r = await store.setStatus(messageId, address, status, 'remote');
+        const apply = () => store.setStatus(messageId, address, status, 'remote');
+        const outbound = status === 'delivered' ? store.get(messageId) : undefined;
+        // An inbound reply reads the same thread under this lock.
+        const r = await (outbound ? store.inThread(outbound.threadId, apply) : apply());
         if (!r.ok) {
           // A peer can name a message we never sent as often as it likes, so this is not a warning.
           if (r.error.code === 'not_found') {

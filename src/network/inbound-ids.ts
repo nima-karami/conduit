@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BARE_HANDLE, MAX_RECIPIENTS } from '../contracts/link-protocol';
+import { isBareHandle, MAX_RECIPIENTS } from '../contracts/link-protocol';
 
 // Message and thread ids that arrive over a link are a peer's choice. They never enter the local
 // id namespace as they are: a peer must not collide with a local message (and have it acked as
@@ -58,8 +58,6 @@ export function ackableMessageEnvelope(raw: unknown): raw is MessageEnvelope {
     'to' in raw &&
     Array.isArray(raw.to) &&
     raw.to.length <= MAX_RECIPIENTS &&
-    raw.to.every(
-      (handle) => typeof handle === 'string' && handle.length <= 64 && BARE_HANDLE.test(handle),
-    )
+    raw.to.every(isBareHandle)
   );
 }

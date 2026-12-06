@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,11 @@ import { createMessaging, type MessagingLink } from '../../server/network/messag
 import type { McpNetworkPort, RemoteEntry } from '../../src/conduit-mcp/remote-routing';
 import { frameBody } from '../../src/conduit-mcp/tools';
 import type { MessageRecord } from '../../src/conduit-mcp/types';
-import type { LinkFrame, WireMessage } from '../../src/contracts/link-protocol';
+import {
+  type LinkFrame,
+  parseLinkFrame,
+  type WireMessage,
+} from '../../src/contracts/link-protocol';
 import { ID_FORMAT, inboundMessageId, inboundThreadId } from '../../src/network/inbound-ids';
 
 // CON-27 security review B1: a peer's message and thread ids never enter the local namespace as
@@ -289,6 +293,31 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.frames).toEqual([]);
   });
 
+  it('writes a guest delivery ack before clearing the persisted outbox entry', async () => {
+    const h = setup(false, true);
+    const address = `agent-2@${machine}`;
+    const recipient = {
+      trust: 'guest',
+      guestLinkId: h.link.linkId,
+      handle: 'agent-2',
+      address,
+      machineId: machine,
+    } as RemoteEntry;
+    h.svc.enqueue({ ...wire(), attachments: [] }, [recipient]);
+    const file = join(h.dir, 'outbox.json');
+    const write = Promise.withResolvers<void>();
+    vi.mocked(h.mcp.setRemoteStatus).mockReturnValueOnce(write.promise);
+    h.svc.onFrame(machine, {
+      t: 'ack',
+      messageId: WIRE_ID,
+      recipients: [{ handle: 'agent-2', status: 'delivered', reason: null }],
+    });
+    expect(h.mcp.setRemoteStatus).toHaveBeenCalledWith(WIRE_ID, address, 'delivered');
+    expect(JSON.parse(readFileSync(file, 'utf8')).entries).toHaveLength(1);
+    write.resolve();
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).entries).toEqual([]));
+  });
+
   it('ignores receipts and acks for an earlier pairing of the same machine', () => {
     const h = setup(false, true);
     const local: MessageRecord = { ...wire(), attachments: [] };
@@ -364,6 +393,33 @@ describe('guest message acknowledgements and audit', () => {
     vi.mocked(h.mcp.messageGuestLink).mockReturnValue(h.link.linkId);
     h.tick();
     await vi.waitFor(() => expect(h.frames.some((frame) => frame.t === 'msg')).toBe(true));
+  });
+
+  it.each(['a'.repeat(65), 'not a handle'])('masks an invalid guest sender %s', (from) => {
+    const h = setup(false, true);
+    const message = wire({ from });
+    expect(parseLinkFrame({ t: 'msg', message })).toBeNull();
+    h.svc.onMalformedMessage(machine, message);
+    expect(acks(h.frames)[0]?.recipients[0]).toEqual({
+      handle: 'agent-2',
+      status: 'refused',
+      reason: null,
+    });
+    expect(h.mcp.deliverInbound).not.toHaveBeenCalled();
+  });
+
+  it.each(['tick', 'stop', 'revoke'] as const)('flushes the refusal audit tail on %s', (where) => {
+    const h = setup(false, true);
+    const envelope = { messageId: WIRE_ID, to: ['agent-2'] };
+    h.svc.onMalformedMessage(machine, envelope);
+    h.svc.onMalformedMessage(machine, envelope);
+    expect(h.audit).toHaveLength(1);
+    if (where === 'tick') {
+      h.clock.now += 60_001;
+      h.tick();
+    } else if (where === 'stop') h.svc.stop();
+    else h.svc.revoked(machine);
+    expect(h.audit.map((event) => event.detail?.count)).toEqual([1, 1]);
   });
 
   it('rejects malformed guest times and stores the local receive time', async () => {
