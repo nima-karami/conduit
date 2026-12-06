@@ -1046,7 +1046,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       }
       if ('tombstone' in found) {
         // A revoked peer only ever learns that it was revoked; no other frame is read or sent.
-        const machineId = found.tombstone.machineId;
+        const { machineId, serverKey, linkId, revokedAt } = found.tombstone;
         void openPinned(sock, machineId, found.tombstone.trust === 'guest', {
           hello: ownHello(
             { messaging: false, monitor: false, drive: false },
@@ -1056,6 +1056,17 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           log: deps.log,
         }).then((c) => {
           if (c === null || 'error' in c) return;
+          const current = deps.store.byServerKey(serverKey);
+          if (
+            current === null ||
+            !('tombstone' in current) ||
+            current.tombstone.machineId !== machineId ||
+            current.tombstone.linkId !== linkId ||
+            current.tombstone.revokedAt !== revokedAt
+          ) {
+            c.close('obsolete-tombstone');
+            return;
+          }
           c.send({ t: 'revoked' });
           c.close('revoked');
           deps.log.debug('link: told a revoked peer', { peer: machineId });
@@ -1070,6 +1081,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     },
     add(record) {
       deps.store.put(record);
+      if (record.trust === 'guest') cancelGuestHandshake(record.machineId);
       const p = ensurePeer(record);
       p.revokedBy = null;
       if (terminal(p)) p.sm = initialLinkState(deps.now());

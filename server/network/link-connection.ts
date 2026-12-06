@@ -139,6 +139,7 @@ export function openConnection<R = never>(
     const finish = (why: string, graceful = false): void => {
       if (closed) return;
       closed = true;
+      clearTimeout(helloTimer);
       cancelTicker?.();
       if (graceful) {
         sock.end();
@@ -153,7 +154,6 @@ export function openConnection<R = never>(
     };
     /** A refusal before the link is up: the caller learns why, then the socket goes. */
     const refuse = (result: Refused<R>, why: string, graceful: boolean): void => {
-      clearTimeout(helloTimer);
       awaitingProof = false;
       settle(result);
       finish(why, graceful);

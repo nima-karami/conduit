@@ -920,43 +920,80 @@ async function guestPair(openerName = 'Ann') {
   return { a, b, linkId };
 }
 
+async function dialGuest(a: Node, b: Node) {
+  const { sock } = await dial({
+    address: a.address,
+    cert: b.cert,
+    key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    peerCert: a.cert,
+    peerMachineId: a.id.machineId,
+    expectKeyRaw: a.id.serverKeyRaw,
+    timeoutMs: 5_000,
+  });
+  cleanup.push(() => {
+    sock.destroy();
+  });
+  sock.on('error', () => undefined);
+  return sock;
+}
+
 it('allows only one pending application handshake from the same pinned guest', async () => {
   const { a, b } = await guestPair('꧁'.repeat(MAX_NAME_CHARS));
   a.manager.start();
-  const dialGuest = async () => {
-    const { sock } = await dial({
-      address: a.address,
-      cert: b.cert,
-      key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
-      peerCert: a.cert,
-      peerMachineId: a.id.machineId,
-      expectKeyRaw: a.id.serverKeyRaw,
-      timeoutMs: 5_000,
-    });
-    cleanup.push(() => {
-      sock.destroy();
-    });
-    return sock;
-  };
-
-  const first = await dialGuest();
+  const first = await dialGuest(a, b);
   const gotHello = new Promise<Buffer>((resolve) => first.once('data', resolve));
   first.resume();
   const helloBytes = await gotHello;
   expect(new FrameDecoder(LINK_FRAME_MAX_BYTES).push(helloBytes).frames).toHaveLength(1);
   expect(helloBytes.length + first.getPeerCertificate().raw.length).toBeLessThan(1024);
-  const second = await dialGuest();
-  second.on('error', () => undefined);
+  const second = await dialGuest(a, b);
   second.resume();
   await until(() => second.destroyed, 750);
   expect(first.destroyed).toBe(false);
   first.write(encodeFrame(helloOf(b)));
   await until(() => a.manager.view(b.id.machineId)?.state === 'up');
 
-  const third = await dialGuest();
+  const third = await dialGuest(a, b);
   const accepted = await openConnection(third, { hello: helloOf(b), now: Date.now, log: quiet });
   expect('error' in accepted).toBe(false);
 });
+
+it.each(['fresh add', 'obsolete callback'] as const)(
+  'does not keep an obsolete guest tombstone handshake after %s',
+  async (kind) => {
+    const { a, b } = await guestPair();
+    const old = a.store.get(b.id.machineId);
+    if (!old || old.trust !== 'guest') throw new Error('missing guest pin');
+    a.store.revoke(b.id.machineId, Date.now());
+    a.manager.start();
+    const stale = await dialGuest(a, b);
+    const frames: unknown[] = [];
+    const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES);
+    stale.on('data', (data: Buffer) => frames.push(...decoder.push(data).frames));
+    stale.resume();
+    await until(() => frames.length === 1);
+
+    const fresh = { ...old, linkId: 'fresh-guest-pairing' };
+    if (kind === 'fresh add') {
+      a.link(fresh);
+      const current = await dialGuest(a, b);
+      const conn = await openConnection(current, {
+        hello: helloOf(b),
+        now: Date.now,
+        log: quiet,
+        helloTimeoutMs: 750,
+      });
+      expect('error' in conn).toBe(false);
+      await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+      expect(a.manager.view(b.id.machineId)?.linkId).toBe(fresh.linkId);
+    } else {
+      a.store.put(fresh);
+      stale.write(encodeFrame(helloOf(b)));
+    }
+    await until(() => stale.destroyed, 750);
+    expect(frames).toHaveLength(1);
+  },
+);
 
 it('paces a guest burst above the frame budget without reconnecting', {
   timeout: 30_000,

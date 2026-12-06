@@ -2,7 +2,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Duplex, PassThrough } from 'node:stream';
 import type tls from 'node:tls';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Identity, signProof, verifyProof } from '../../server/network/identity';
 import {
   type ConnectionOptions,
@@ -417,6 +417,33 @@ class FakeSocket extends EventEmitter {
   }
   resume(): void {}
 }
+
+it.each(['close', 'oversized prefix', 'malformed JSON'] as const)(
+  'clears the hello timer on early %s',
+  async (kind) => {
+    vi.useFakeTimers();
+    try {
+      const sock = new FakeSocket();
+      const pending = openConnection(sock as unknown as tls.TLSSocket, {
+        hello: hello('m-aaaaaaaa'),
+        guest: true,
+        now: () => 0,
+        log: quiet,
+      });
+      expect(vi.getTimerCount()).toBe(1);
+      if (kind === 'close') sock.emit('close');
+      else if (kind === 'oversized prefix') {
+        const prefix = Buffer.alloc(4);
+        prefix.writeUInt32BE(1024 ** 2);
+        sock.emit('data', prefix);
+      } else sock.emit('data', Buffer.from([0, 0, 0, 1, 0x7b]));
+      expect(await pending).toEqual({ error: 'closed' });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 describe('send buffer limits', () => {
   async function fakeLink() {
