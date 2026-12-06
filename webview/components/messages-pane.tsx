@@ -280,7 +280,7 @@ function MessagesView({
     );
   }
 
-  const targets = composeTargets(sessions, state, network?.links);
+  const targets = composeTargets(sessions, state, network?.links ?? []);
 
   if (view.t === 'compose') {
     const back = view.back;

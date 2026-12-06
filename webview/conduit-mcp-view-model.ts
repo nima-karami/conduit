@@ -70,7 +70,7 @@ export function composeTargets(
     (
       | { trust: 'own' }
       | Pick<Extract<NetworkLinkView, { trust: 'guest' }>, 'trust' | 'guestDirectory'>
-    ))[] = [],
+    ))[],
 ): Array<{ handle: Handle; label: string }> {
   const out: Array<{ handle: Handle; label: string }> = [];
   for (const s of sessions) {

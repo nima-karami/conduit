@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { THREAD_AGENT_LIMIT } from '../../src/conduit-mcp/types';
 import type { McpGateState, McpThreadSummary, McpUiState } from '../../src/conduit-mcp/ui-types';
 import { emptyPolicyUi } from '../../src/conduit-mcp/ui-types';
@@ -164,11 +164,13 @@ describe('tabBadge', () => {
   });
 });
 
+expectTypeOf<Parameters<typeof composeTargets>['length']>().toEqualTypeOf<3>();
+
 describe('composeTargets', () => {
   it('excludes sessions without a handle and keeps rail order', () => {
     const sessions = [session('s1', 'api'), session('s2', 'shell'), session('s3', 'web')];
     const st = state({ sessions: { s3: badge('codex-2'), s1: badge('claude-1') } });
-    expect(composeTargets(sessions, st)).toEqual([
+    expect(composeTargets(sessions, st, [])).toEqual([
       { handle: 'claude-1', label: 'api' },
       { handle: 'codex-2', label: 'web' },
     ]);

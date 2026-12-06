@@ -59,7 +59,7 @@ async function readSelection(selected: string, budget: number, totalLimit: numbe
   }
 }
 
-export function createComposeAttachmentPicker(now = Date.now) {
+export function createComposeAttachmentPicker(now = () => performance.now()) {
   const tokens = new Map<string, Snapshot>();
   let selecting = false;
   let reserved = false;

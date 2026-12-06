@@ -78,7 +78,7 @@ const guestKey = (machineId: string) => `guest:${machineId}`;
  */
 export function MachinesSection({
   machines,
-  guestLinks = [],
+  guestLinks,
   onGuestPairing,
   onOpenGuest,
   remoteRows,
@@ -92,9 +92,9 @@ export function MachinesSection({
   onSetUpAgents,
 }: {
   machines: readonly MachineView[];
-  guestLinks?: readonly NetworkLinkView[];
-  onGuestPairing?: (mode: 'invite' | 'join') => void;
-  onOpenGuest?: (linkId: string) => void;
+  guestLinks: readonly NetworkLinkView[];
+  onGuestPairing: (mode: 'invite' | 'join') => void;
+  onOpenGuest: (linkId: string) => void;
   remoteRows: readonly Row[];
   /** The last error per machine name, from the owner's own connect attempts. */
   machineErrors: ReadonlyMap<string, MachineError>;
@@ -276,12 +276,12 @@ export function MachinesSection({
     e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus();
   };
 
-  const openGuest = (link: NetworkLinkView) => onOpenGuest?.(link.linkId);
+  const openGuest = (link: NetworkLinkView) => onOpenGuest(link.linkId);
   const guestMenu = (link: NetworkLinkView): MenuItem[] => [
     { label: 'Manage guest link', onClick: () => openGuest(link) },
   ];
 
-  const guestActions = onGuestPairing && (
+  const guestActions = (
     <div className="guest-machine-actions">
       <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('invite')}>
         Invite someone
