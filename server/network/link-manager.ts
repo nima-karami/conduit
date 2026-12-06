@@ -169,7 +169,7 @@ interface Peer {
   lastActivity: number | null;
   /** Why the latest dial ended before its hello; cleared when a dial starts, and when the link is up. */
   lastDialFailure: SshFailure | null;
-  inboundBudget?: { linkId: string; from: number; bytes: number };
+  inboundBudget?: { from: number; bytes: number };
 }
 
 const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-changed'];
@@ -392,14 +392,21 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   };
 
   const guestFrameBudget =
-    (p: Peer, linkId: string) =>
+    (p: Peer) =>
     (size: number): boolean => {
-      if (p.record.linkId !== linkId) return false;
-      const at = deps.now();
+      const at = performance.now();
       let window = p.inboundBudget;
-      if (!window || window.linkId !== linkId || at - window.from >= 60_000)
-        p.inboundBudget = window = { linkId, from: at, bytes: 0 };
-      if (window.bytes + size > GUEST_FRAME_BYTES_PER_MINUTE) return false;
+      if (!window || at - window.from >= 60_000) {
+        window = { from: at, bytes: 0 };
+        p.inboundBudget = window;
+      }
+      if (window.bytes + size > GUEST_FRAME_BYTES_PER_MINUTE) {
+        deps.log.warn('Guest frame budget exceeded', {
+          peer: p.record.machineId,
+          peerName: p.record.name,
+        });
+        return false;
+      }
       window.bytes += size;
       return true;
     };
@@ -420,7 +427,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     // Only an ssh dial (the one that passes `dialed`) proves its key here; TLS proves it in its handshake.
     const opened = await openConnection(sock, {
       hello: ourHello,
-      admitBytes: p.record.trust === 'guest' ? guestFrameBudget(p, p.record.linkId) : undefined,
+      admitBytes: p.record.trust === 'guest' ? guestFrameBudget(p) : undefined,
       now: deps.now,
       log: deps.log,
       pingMs: deps.pingMs,
@@ -839,8 +846,6 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           p.record = deps.store.update(p.record.machineId, { ownerTransfer: null }) ?? p.record;
         return;
       default:
-        // Forward requests with explicit refusal replies to their handlers. No privileged
-        // response, monitor update or permission frame from a guest reaches the application.
         if (!linkPolicy(p.record).admits(f.t)) return;
         deps.onFrame(p.record.machineId, f);
     }

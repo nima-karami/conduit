@@ -141,6 +141,22 @@ describe('link connection', () => {
     expect(refused).toEqual([{ messageId: 'm_abcdefghijklmnop', to: ['agent-2'] }]);
   });
 
+  it('closes an authenticated connection when the next frame exceeds its budget', async () => {
+    const { a, b } = await socketPair();
+    let admit = true;
+    const reasons: string[] = [];
+    const [ca, cb] = await Promise.all([
+      openStarted(a, { ...base(hello('m-aaaaaaaa'), [], reasons), admitBytes: () => admit }),
+      openStarted(b, base(hello('m-bbbbbbbb'), [], [])),
+    ]);
+    if ('error' in ca || 'error' in cb) throw new Error('connection failed');
+    conns.push(ca, cb);
+    admit = false;
+    cb.send({ t: 'view.close', viewId: 'over-budget' });
+    await until(() => reasons.length > 0, 500);
+    expect(reasons).toEqual(['rate_limited']);
+  });
+
   it('exchanges hellos, then delivers frames both ways', async () => {
     const { a, b } = await socketPair();
     const fa: LinkFrame[] = [];

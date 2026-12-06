@@ -278,7 +278,7 @@ export function openConnection<R = never>(
         else if (frame.t !== 'pong') deliver(frame);
       }
       if (error !== null) {
-        opts.log.warn('link: framing error', { error });
+        if (error !== 'rate_limited') opts.log.warn('link: framing error', { error });
         finish(error);
       }
     });

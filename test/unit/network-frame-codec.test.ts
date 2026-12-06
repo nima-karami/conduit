@@ -76,22 +76,15 @@ describe('FrameDecoder', () => {
     expect(out.frames).toHaveLength(1);
   });
 
-  it('discards a frame over the link budget before attempting to parse its body', () => {
-    const body = Buffer.from('not json!', 'utf8');
+  it('fails on the over-budget prefix before reading the body and stays closed', () => {
     const seen: number[] = [];
-    const d = new FrameDecoder(LINK_FRAME_MAX_BYTES, (bytes) => {
+    const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES, (bytes) => {
       seen.push(bytes);
-      return seen.length > 1;
+      return false;
     });
-    expect(d.push(Buffer.concat([prefix(body.length), body.subarray(0, 2)]))).toEqual({
-      frames: [],
-      error: null,
-    });
-    expect(d.push(Buffer.concat([body.subarray(2), encodeFrame(ping)]))).toEqual({
-      frames: [ping],
-      error: null,
-    });
-    expect(seen).toEqual([body.length + 4, encodeFrame(ping).length]);
+    expect(decoder.push(prefix(20))).toEqual({ frames: [], error: 'rate_limited' });
+    expect(decoder.push(encodeFrame(ping))).toEqual({ frames: [], error: 'rate_limited' });
+    expect(seen).toEqual([24]);
   });
 
   it('reports bad_json for a complete body that is not JSON', () => {
