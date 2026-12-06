@@ -326,6 +326,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
   });
 
+  const GUEST_DIRECTORY_FLUSH_MS = 30_000;
+  let cancelGuestDirectoryFlush: (() => void) | undefined;
+  const scheduleGuestDirectoryFlush = (): void => {
+    cancelGuestDirectoryFlush ??= after(() => {
+      cancelGuestDirectoryFlush = undefined;
+      if (!store.flushGuestDirectories()) scheduleGuestDirectoryFlush();
+    }, GUEST_DIRECTORY_FLUSH_MS);
+  };
+
   const guestDirectories = createSnapshotCoalescer<{
     linkId: string;
     rows: GuestSessionDirectoryRow[];
@@ -333,12 +342,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     now,
     after,
     apply(machineId, { linkId, rows }) {
-      const link = store.get(machineId);
-      if (link?.trust !== 'guest' || link.linkId !== linkId) return;
       if (!live(manager.view(machineId)?.state)) return;
-      if (JSON.stringify(link.guestDirectory) === JSON.stringify(rows)) return;
-      store.update(machineId, { guestDirectory: rows });
-      changed();
+      if (store.setGuestDirectory(machineId, linkId, rows)) {
+        scheduleGuestDirectoryFlush();
+        changed();
+      }
     },
   });
 
@@ -1107,9 +1115,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         });
       }
       pairing.stop();
-      emitTimer?.();
       snapshots.stop();
-      guestDirectories.stop();
+      guestDirectories.stop(true);
+      cancelGuestDirectoryFlush?.();
+      cancelGuestDirectoryFlush = undefined;
+      store.flushGuestDirectories();
+      emitTimer?.();
       relay.stop();
       drive.stop();
       calls.stop();

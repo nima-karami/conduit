@@ -114,6 +114,42 @@ describe('link store', () => {
     expect(files.get(FILE)).toBe(ownBytes);
   });
 
+  it('keeps an incoming directory available when guest persistence fails', () => {
+    const { io } = memoryIo();
+    const log = logSpy();
+    let fail = false;
+    const store = openLinkStore(FILE, {
+      now: () => T0,
+      log,
+      io: {
+        ...io,
+        write(name, bytes) {
+          if (fail) throw new Error('disk full');
+          io.write(name, bytes);
+        },
+      },
+    });
+    const guest = guestLinkRecord();
+    store.put(guest);
+    const latest = [{ handle: 'worker', label: 'Current', tasks: true }];
+    fail = true;
+    expect(store.setGuestDirectory(guest.machineId, guest.linkId, latest)).toBe(true);
+    expect(store.get(guest.machineId)).toMatchObject({ guestDirectory: latest });
+    expect(store.flushGuestDirectories()).toBe(false);
+    expect(log.error).toHaveBeenCalledWith('Guest directory could not be persisted', {
+      message: 'Error: disk full',
+    });
+    const newer = [{ handle: 'worker', label: 'Coalesced', tasks: false }];
+    expect(store.setGuestDirectory(guest.machineId, guest.linkId, newer)).toBe(true);
+    expect(store.flushGuestDirectories()).toBe(false);
+    expect(store.get(guest.machineId)).toMatchObject({ guestDirectory: newer });
+    fail = false;
+    expect(store.flushGuestDirectories()).toBe(true);
+    expect(openLinkStore(FILE, { now: () => T0, log, io }).get(guest.machineId)).toMatchObject({
+      guestDirectory: newer,
+    });
+  });
+
   it('scopes missing-peer and writable checks to the trust partition', () => {
     const guestFile = `${DIR}/guest-links.json`;
     const future = JSON.stringify({ version: 999, links: [], tombstones: [] });
@@ -388,4 +424,17 @@ it('peerKnown distinguishes authoritative absence from corrupt or newer unknown 
       expect(store.peerKnown('m-aaaaaaaa')).toBe(false);
     }
   }
+});
+
+it('rejects a guest partition that contains an owner key', () => {
+  const guestFile = `${DIR}/guest-links.json`;
+  const raw = JSON.stringify({
+    version: 2,
+    links: [{ ...guestLinkRecord(), ownerKey: 'foreign-owner' }],
+    tombstones: [],
+  });
+  const { io, files } = memoryIo({ [guestFile]: raw });
+  const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  expect(store.links()).toEqual([]);
+  expect(files.get(`${DIR}/guest-links.corrupt.json`)).toBe(raw);
 });

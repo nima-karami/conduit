@@ -3,7 +3,7 @@ import type { MonitorSnapshot } from '../../src/contracts/link-protocol';
 export interface SnapshotCoalescer<T = MonitorSnapshot> {
   /** A snapshot arrived from a peer: applied now, or once the peer's window has passed. */
   offer(machineId: string, snapshot: T): void;
-  stop(): void;
+  stop(flush?: boolean): void;
 }
 
 export interface SnapshotCoalescerDeps<T = MonitorSnapshot> {
@@ -56,8 +56,12 @@ export function createSnapshotCoalescer<T = MonitorSnapshot>(
         applyNow(machineId, slot);
       }, wait);
     },
-    stop() {
-      for (const slot of slots.values()) slot.cancel?.();
+    stop(flush = false) {
+      for (const [machineId, slot] of slots) {
+        if (!slot.cancel) continue;
+        slot.cancel();
+        if (flush) applyNow(machineId, slot);
+      }
       slots.clear();
     },
   };

@@ -67,9 +67,11 @@ export function stripUnprintable(s: string): string {
 }
 
 export function guestNameError(value: string): string | null {
-  const name = value.trim();
+  const name = value.normalize('NFKC').trim();
   if (!name) return 'Enter a guest name';
   if (!printableName(value)) return `Use a printable name of at most ${MAX_NAME_CHARS} characters`;
+  if (!/[\p{L}\p{N}]/u.test(name.replace(/\p{Default_Ignorable_Code_Point}/gu, '')))
+    return 'Guest names need a visible letter or digit';
   if (name.includes('@')) return 'Guest names cannot contain @';
   if (/^(you|lead)$/i.test(name)) return 'Choose a name other than you or lead';
   return null;
