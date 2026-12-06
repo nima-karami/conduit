@@ -141,6 +141,27 @@ describe('link connection', () => {
     expect(refused).toEqual([{ messageId: 'm_abcdefghijklmnop', to: ['agent-2'] }]);
   });
 
+  it('accounts for guest control traffic at the socket write boundary', async () => {
+    const { a, b } = await socketPair();
+    const sent: number[] = [];
+    const opts = base(hello('m-aaaaaaaa'), [], []);
+    const [ca, cb] = await Promise.all([
+      openStarted(a, { ...opts, onSent: (bytes) => sent.push(bytes) }),
+      openStarted(b, base(hello('m-bbbbbbbb'), [], [])),
+    ]);
+    if ('error' in ca || 'error' in cb) throw new Error('connection failed');
+    conns.push(ca, cb);
+    const messageId = 'm_abcdefghijklmnop';
+    const frames: LinkFrame[] = [
+      { t: 'guest.directory', sessions: [] },
+      { t: 'ack', messageId, recipients: [{ handle: 'you', status: 'delivered', reason: null }] },
+      { t: 'receipt', messageId, handle: 'you', status: 'read' },
+      { t: 'ping' },
+    ];
+    for (const frame of frames) ca.send(frame);
+    expect(sent).toEqual([opts.hello, ...frames].map((frame) => encodeFrame(frame).length));
+  });
+
   it('closes an authenticated connection when the next frame exceeds its budget', async () => {
     const { a, b } = await socketPair();
     let admit = true;

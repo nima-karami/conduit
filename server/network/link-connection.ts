@@ -54,6 +54,7 @@ export interface ConnectionOptions<R = never> {
   hello: HelloFrame;
   now(): number;
   admitBytes?(size: number): boolean;
+  onSent?(size: number): void;
   log: NetLog;
   pingMs?: number;
   downMs?: number;
@@ -167,6 +168,7 @@ export function openConnection<R = never>(
         return false;
       }
       sock.write(bytes);
+      opts.onSent?.(bytes.length);
       return sock.writableLength <= SEND_BUFFER_MAX;
     };
     const helloTimer = setTimeout(() => finish('timeout'), opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS);
@@ -290,8 +292,11 @@ export function openConnection<R = never>(
         if (frame.t === 'ping') write({ t: 'pong' });
         else if (frame.t !== 'pong') deliver(frame);
       }
-      if (error !== null) {
-        if (error !== 'rate_limited') opts.log.warn('link: framing error', { error });
+      if (error === 'rate_limited') {
+        if (peerHello !== null && !awaitingProof) write({ t: 'bye', reason: 'rate_limited' });
+        finish(error, true);
+      } else if (error !== null) {
+        opts.log.warn('link: framing error', { error });
         finish(error);
       }
     });

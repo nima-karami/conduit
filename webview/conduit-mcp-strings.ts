@@ -285,7 +285,6 @@ export const MCP_STR = {
   urgentBadge: (n: number) => countNoun(n, 'urgent message', 'urgent messages'),
   status: {
     queued: 'Queued',
-    delivered: 'Delivered',
     noticed: 'Noticed',
     read: 'Read',
     undelivered: 'Undelivered',

@@ -690,6 +690,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: () => identity.machineId,
     links: linkInfo,
     send: (machineId, frame) => manager.send(machineId, frame),
+    guestPace: (machineId, bytes) => manager.guestPace(machineId, bytes),
     waitWritable: (machineId) => manager.waitWritable(machineId),
     mcp: () => mcp,
     audit,

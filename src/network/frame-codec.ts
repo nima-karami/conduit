@@ -8,6 +8,10 @@ const PREFIX_BYTES = 4;
 
 type FrameError = 'too_large' | 'bad_json' | 'rate_limited';
 
+export function frameSize(frame: LinkFrame): number {
+  return PREFIX_BYTES + Buffer.byteLength(JSON.stringify(frame));
+}
+
 export function encodeFrame(frame: LinkFrame | PairingMsg | BridgePreamble): Buffer {
   const json = Buffer.from(JSON.stringify(frame), 'utf8');
   if (json.length > LINK_FRAME_MAX_BYTES) {

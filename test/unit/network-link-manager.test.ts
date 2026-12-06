@@ -880,6 +880,7 @@ function messagingOver(
         peerCapabilities: v.peerCapabilities,
       })),
     send: (machineId, frame) => n.manager.send(machineId, frame),
+    guestPace: (machineId, bytes) => n.manager.guestPace(machineId, bytes),
     waitWritable: (machineId) => n.manager.waitWritable(machineId),
     mcp: () => mcp,
     audit: { record: () => undefined },
@@ -1004,12 +1005,12 @@ it('paces a guest burst above the frame budget without reconnecting', {
   }
   await until(() => timers.size === 2 || a.warns.some((msg) => msg.includes('budget')));
   expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
-  await until(() => inbox.length === 5);
+  await until(() => inbox.length === 4);
   const remaining = pending();
   const acked = new Set(sent.filter((id) => !remaining.has(id)));
   expect(acked.size).toBeGreaterThan(0);
   const sentBeforeNextWindow = sent.length;
-  offset += 60_001;
+  offset += 70_001;
   for (const [fn, deadline] of [...timers]) {
     if (performance.now() < deadline) continue;
     timers.delete(fn);
@@ -1023,7 +1024,7 @@ it('paces a guest burst above the frame budget without reconnecting', {
   expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
 });
 
-it('increases guest reconnect backoff on repeated budget closes until the link is stable', {
+it('increases guest reconnect backoff only on repeated guest budget closes', {
   timeout: 15_000,
 }, async () => {
   const { a, b } = await guestPair();
@@ -1059,20 +1060,58 @@ it('increases guest reconnect backoff on repeated budget closes until the link i
       a.warns.filter((msg) => msg.includes('budget')).length === 2 &&
       b.manager.view(a.id.machineId)?.state === 'down',
   );
+  const retries = b.scheduledDelays.filter((ms) => ms !== 0 && ms !== 5000);
+  expect(retries).toEqual([1_000, 2_000]);
+});
+
+it('resends a guest directory only when it changes or the connection is replaced', async () => {
+  const { a, b } = await guestPair();
+  const received: LinkFrame[] = [];
+  b.setFrameSink((_peer, frame) => received.push(frame));
+  a.manager.start();
+  b.manager.start();
   await until(() => b.manager.view(a.id.machineId)?.state === 'up');
-  const realTick = performance.now.bind(performance);
-  const clock = vi.spyOn(performance, 'now').mockImplementation(() => realTick() + 30_001);
-  cleanup.push(() => {
-    clock.mockRestore();
-  });
-  b.manager.send(a.id.machineId, frame);
+  const first: LinkFrame = { t: 'guest.directory', sessions: [] };
+  const changed: LinkFrame = {
+    t: 'guest.directory',
+    sessions: [{ handle: 'agent-2', label: 'Agent', tasks: false }],
+  };
+  a.manager.send(b.id.machineId, first);
+  a.manager.send(b.id.machineId, first);
+  a.manager.send(b.id.machineId, changed);
+  a.manager.send(b.id.machineId, changed);
+  await until(() =>
+    received.some((frame) => frame.t === 'guest.directory' && frame.sessions.length > 0),
+  );
+  expect(received).toEqual([first, changed]);
+  await b.manager.stop();
+  await until(() => a.manager.view(b.id.machineId)?.state === 'down');
+  b.manager.start();
   await until(
     () =>
-      a.warns.filter((msg) => msg.includes('budget')).length === 3 &&
-      b.manager.view(a.id.machineId)?.state === 'down',
+      a.manager.view(b.id.machineId)?.state === 'up' &&
+      b.manager.view(a.id.machineId)?.state === 'up',
   );
-  const retries = b.scheduledDelays.filter((ms) => ms !== 0 && ms !== 5000);
-  expect(retries).toEqual([1_000, 2_000, 1_000]);
+  a.manager.send(b.id.machineId, changed);
+  await until(() => received.length === 3);
+  expect(received).toEqual([first, changed, changed]);
+});
+
+it('uses the base retry delay after an own-link outage and normal flap', {
+  timeout: 20_000,
+}, async () => {
+  const { a, b, ssh } = await sshPair();
+  expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+  await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+  await b.manager.stop();
+  await until(() => a.scheduledDelays.includes(4_000));
+  b.manager.start();
+  await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+  ssh.dropLast();
+  await until(() => a.manager.view(b.id.machineId)?.state === 'down');
+  expect(a.scheduledDelays.filter((ms) => ms !== 0 && ms !== 5000)).toEqual([
+    1000, 2000, 4000, 1000,
+  ]);
 });
 
 describe('ssh links', { timeout: 60_000 }, () => {

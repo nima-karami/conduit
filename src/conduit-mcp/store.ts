@@ -39,7 +39,7 @@ export interface RetentionResult {
   tombstoned: number;
   blobsDeleted: number;
 }
-type RcptStatus = Exclude<RecipientState['status'], 'queued'>;
+type RcptStatus = 'noticed' | 'read' | 'undelivered' | 'expired';
 /** What a recipient-status record changed; sent to listeners that take the argument. */
 interface StoreChange {
   messageId: string;
@@ -128,15 +128,6 @@ function nextRecipient(
   at: string,
   origin: 'local' | 'remote',
 ): RecipientState | undefined {
-  if (status === 'delivered') {
-    if (cur.deliveryAcked || cur.status === 'undelivered' || cur.status === 'expired') return;
-    return {
-      ...cur,
-      deliveryAcked: true,
-      status: cur.status === 'queued' ? 'delivered' : cur.status,
-      updatedAt: at,
-    };
-  }
   if (cur.status === 'read' || cur.status === 'expired') return undefined;
   if (status === 'read') return { ...cur, status: 'read', updatedAt: at };
   // Expiry is per recipient for a remote one whose link never acked (plan T6.3); not a sender-side undo.
@@ -148,7 +139,7 @@ function nextRecipient(
     if (cur.status === 'undelivered') return undefined;
     // A peer repeats its notice on every poll; only a notice made here counts toward escalation.
     if (origin === 'remote' && cur.status === 'noticed') return undefined;
-    return { ...cur, status: 'noticed', noticeCount: cur.noticeCount + 1, updatedAt: at };
+    return { status: 'noticed', noticeCount: cur.noticeCount + 1, updatedAt: at };
   }
   if (cur.status === 'undelivered') return undefined;
   return { ...cur, status: 'undelivered', updatedAt: at };
@@ -275,7 +266,6 @@ function recipientRecords(m: StoredMessage): StoreLogRecord[] {
   const out: StoreLogRecord[] = [];
   for (const [handle, r] of Object.entries(m.recipients)) {
     const base = { v: 1, t: 'rcpt', messageId: m.messageId, handle, at: r.updatedAt } as const;
-    if (r.deliveryAcked) out.push({ ...base, status: 'delivered' });
     for (let i = 0; i < r.noticeCount; i++) out.push({ ...base, status: 'noticed' });
     if (r.status === 'read' || r.status === 'undelivered' || r.status === 'expired')
       out.push({ ...base, status: r.status });

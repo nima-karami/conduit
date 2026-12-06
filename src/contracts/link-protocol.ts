@@ -215,7 +215,7 @@ export type LinkFrame =
   | { t: 'hello.proof'; sig: string }
   | { t: 'ping' }
   | { t: 'pong' }
-  | { t: 'bye'; reason: 'duplicate' | 'revoked' | 'incompatible' | 'shutdown' | 'identity-changed' }
+  | { t: 'bye'; reason: (typeof BYE_REASONS)[number] }
   | { t: 'revoked' }
   /** The owner private key, once, over the first authenticated link (plan decision 10). */
   | { t: 'owner'; publicKey: string; privateKey: string }
@@ -822,6 +822,7 @@ const BYE_REASONS = [
   'incompatible',
   'shutdown',
   'identity-changed',
+  'rate_limited',
 ] as const;
 const RECEIPT_STATUSES = ['noticed', 'read', 'undelivered'] as const;
 const VIEW_END_REASONS = ['exited', 'closed', 'refused', 'resync'] as const;

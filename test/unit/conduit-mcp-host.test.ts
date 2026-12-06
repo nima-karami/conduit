@@ -9434,8 +9434,8 @@ describe('createConduitMcpHost — inbound from another machine', () => {
     ]);
   });
 
-  it.each(['queued', 'read', 'undelivered', 'expired', 'delivered'] as const)(
-    'requires an acknowledgment before an unshared guest reply from a %s send',
+  it.each(['queued', 'undelivered', 'expired'] as const)(
+    'opens a guest return path when the send was queued, even if later %s',
     async (status) => {
       const address = 'guest-a@m-0123abcd';
       let generation = 0;
@@ -9485,11 +9485,7 @@ describe('createConduitMcpHost — inbound from another machine', () => {
       const port = h.host.networkPort();
       if (status !== 'queued') await port.setRemoteStatus(sent.body.message_id, address, status);
       const response = inbound({ from: address, threadId });
-      expect(await deliverToHost(port, response, [], false, guest)).toEqual(
-        status === 'delivered'
-          ? delivered('fake-2')
-          : [{ handle: 'fake-2', status: 'refused', reason: 'unknown_session' }],
-      );
+      expect(await deliverToHost(port, response, [], false, guest)).toEqual(delivered('fake-2'));
     },
   );
 
@@ -9529,18 +9525,6 @@ describe('createConduitMcpHost — inbound from another machine', () => {
         },
       }) + '\n',
     );
-    for (const messageId of [seed.messageId, 'm_new_write']) {
-      await io.appendLog(
-        JSON.stringify({
-          v: 1,
-          t: 'rcpt',
-          messageId,
-          handle: seed.to[0],
-          status: 'delivered',
-          at: seed.sentAt,
-        }) + '\n',
-      );
-    }
     const h = harness({ storeIo: io });
     await h.host.start();
     await launch(h, 's1');

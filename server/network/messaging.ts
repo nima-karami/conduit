@@ -15,8 +15,6 @@ import { MAX_BODY_BYTES } from '../../src/conduit-mcp/tools';
 import type { MessageRecord } from '../../src/conduit-mcp/types';
 import {
   type Capabilities,
-  GUEST_FRAME_BUDGET_BYTES,
-  GUEST_FRAME_WINDOW_MS,
   isBareHandle,
   type LinkFrame,
   type LinkState,
@@ -25,6 +23,7 @@ import {
 } from '../../src/contracts/link-protocol';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import { formatAddress, printableName } from '../../src/network/addresses';
+import { frameSize } from '../../src/network/frame-codec';
 import {
   ackableMessageEnvelope,
   inboundMessageId,
@@ -67,6 +66,7 @@ export interface MessagingDeps {
   links(): MessagingLink[];
   send(machineId: string, frame: LinkFrame): boolean | null;
   waitWritable(machineId: string): Promise<void> | undefined;
+  guestPace(machineId: string, bytes: number): number;
   mcp(): McpNetworkPort | null;
   guestShare(machineId: string, sessionId: string): { tasks: boolean } | undefined;
   guestGeneration(machineId: string, linkId: string, sessionId: string): number | undefined;
@@ -96,7 +96,6 @@ export interface Messaging {
 }
 
 const EXPIRE_EVERY_MS = 60_000;
-const GUEST_SEND_BUDGET = GUEST_FRAME_BUDGET_BYTES - 1024 * 1024;
 const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-changed'];
 const live = (s: LinkState) => s === 'up' || s === 'degraded';
 /** Message frames one link may deliver a window; past it they are refused unstored (CON-27 M2). */
@@ -171,7 +170,6 @@ export function createMessaging(deps: MessagingDeps): Messaging {
   const flushing = new Set<string>();
   const flushAgain = new Set<string>();
   const generations = new Map<string, number>();
-  const guestFrameHistory = new Map<string, { at: number; bytes: number }[]>();
   const cancelGuestWait = new Map<string, () => void>();
 
   const persist = (): void => {
@@ -271,21 +269,6 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       await mcp?.setRemoteStatus(entry.message.messageId, address, status);
   };
 
-  const guestPace = (machineId: string, bytes: number): number => {
-    const at = performance.now();
-    const recent = (guestFrameHistory.get(machineId) ?? []).filter(
-      (item) => at - item.at < GUEST_FRAME_WINDOW_MS,
-    );
-    let used = recent.reduce((total, item) => total + item.bytes, 0);
-    guestFrameHistory.set(machineId, recent);
-    for (const item of recent) {
-      if (used + bytes <= GUEST_SEND_BUDGET) break;
-      used -= item.bytes;
-      if (used + bytes <= GUEST_SEND_BUDGET) return Math.ceil(item.at + GUEST_FRAME_WINDOW_MS - at);
-    }
-    return 0;
-  };
-
   const waitForBudget = (machineId: string, ms: number): Promise<void> =>
     new Promise((resolve) => {
       const finish = () => {
@@ -344,21 +327,15 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         }
       }
       const frame = { t: 'msg' as const, message: { ...entry.message, attachments } };
-      const bytes = link.trust === 'guest' ? Buffer.byteLength(JSON.stringify(frame)) : 0;
-      if (bytes) {
-        let delay = guestPace(machineId, bytes);
-        while (delay > 0) {
-          await waitForBudget(machineId, delay);
-          if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
-          delay = guestPace(machineId, bytes);
-        }
-      }
-      // A valid attachment frame can exceed the headroom below the socket's hard limit.
+      const bytes = link.trust === 'guest' ? frameSize(frame) : 0;
+      // A full attachment frame can exceed the headroom below the socket's hard limit.
       let drain = deps.waitWritable(machineId);
-      while (drain) {
-        await drain;
+      let delay = bytes ? deps.guestPace(machineId, bytes) : 0;
+      while (drain || delay > 0) {
+        await (drain ?? waitForBudget(machineId, delay));
         if (stopped || (generations.get(machineId) ?? 0) !== generation) return;
         drain = deps.waitWritable(machineId);
+        delay = bytes ? deps.guestPace(machineId, bytes) : 0;
       }
       if (
         stopped ||
@@ -377,7 +354,6 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         outbox.onDown(machineId);
         break;
       }
-      if (bytes) guestFrameHistory.get(machineId)?.push({ at: performance.now(), bytes });
     }
   };
 
@@ -478,9 +454,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       if (!current(link)) return;
       if (!addressed.has(r.handle) || seen.has(r.handle)) continue;
       seen.add(r.handle);
-      if (r.status === 'delivered' && link.trust === 'guest') {
-        await mcp.setRemoteStatus(messageId, formatAddress(r.handle, machineId), 'delivered');
-      } else if (r.status === 'refused') {
+      if (r.status === 'refused') {
         await mcp.setRemoteStatus(messageId, formatAddress(r.handle, machineId), 'undelivered');
         const peer = linkOf(machineId);
         const refusal = {
@@ -854,7 +828,6 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     revoked(machineId) {
       flushRefusalAudits(({ event }) => event.peer === machineId);
       abandonFlight(machineId);
-      guestFrameHistory.delete(machineId);
       const gone = outbox.revoke(machineId);
       heldReceipts.delete(machineId);
       inboundTimes.delete(machineId);

@@ -40,6 +40,7 @@ import {
 import { fingerprintWords } from '../../src/network/pairing-code';
 import { MAX_NAME_CHARS } from '../../src/network/pairing-protocol';
 import type { AuditSink } from './audit-log';
+import { createGuestPacer } from './guest-pacing';
 import { type Identity, signProof, verifyProof } from './identity';
 import {
   type ConnectionError,
@@ -149,6 +150,7 @@ export interface LinkManager {
   /** Null when the link isn't up; otherwise whether the socket still has room. */
   send(machineId: string, frame: LinkFrame): boolean | null;
   waitWritable(machineId: string): Promise<void> | undefined;
+  guestPace(machineId: string, bytes: number): number;
   views(): LinkView[];
   view(machineId: string): LinkView | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
@@ -163,7 +165,9 @@ interface Peer {
   conn: LinkConnection | null;
   dialer: string | null;
   attempt: number;
-  connectedAt: number;
+  rateLimitAttempts: number;
+  outboundBudget?: ReturnType<typeof createGuestPacer>;
+  lastGuestDirectory?: string;
   cancelRetry: (() => void) | null;
   dialing: boolean;
   /** An address edit landed during a dial: retry at once when it ends, not after backoff. */
@@ -182,7 +186,6 @@ const TERMINAL: readonly LinkState[] = ['revoked', 'incompatible', 'identity-cha
 const b64 = (b: Buffer): string => b.toString('base64');
 // A tick this many intervals apart means the process slept: timers fire late, so redial now.
 const WAKE_GAP_FACTOR = 3;
-const STABLE_LINK_MS = 30_000;
 /** A record with no ssh endpoint is one the peer dials, never us: we only accept its stream. */
 const sameCapabilities = (x: Capabilities, y: Capabilities): boolean =>
   x.messaging === y.messaging && x.monitor === y.monitor && x.drive === y.drive;
@@ -318,7 +321,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       conn: null,
       dialer: null,
       attempt: 0,
-      connectedAt: 0,
+      rateLimitAttempts: 0,
+      outboundBudget: record.trust === 'guest' ? createGuestPacer() : undefined,
       cancelRetry: null,
       dialing: false,
       redial: false,
@@ -433,6 +437,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     const opened = await openConnection(sock, {
       hello: ourHello,
       admitBytes: p.record.trust === 'guest' ? guestFrameBudget(p) : undefined,
+      onSent: p.outboundBudget?.record,
       now: deps.now,
       log: deps.log,
       pingMs: deps.pingMs,
@@ -633,7 +638,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     p.cancelRetry = null;
     p.conn = opened;
     p.dialer = dialer;
-    p.connectedAt = performance.now();
+    p.attempt = 0;
+    p.lastGuestDirectory = undefined;
     p.lastDialFailure = null;
     p.peerHello = { ...hello, capabilities: policy.advertised(hello.capabilities) };
     p.lastActivity = deps.now();
@@ -652,7 +658,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     event(p, { kind: 'up', at: deps.now() });
     opened.start({
       onFrame: (f) => onFrame(p, opened, f),
-      onClose: () => onClose(p, opened),
+      onClose: (why) => onClose(p, opened, why),
       onMalformedMessage: (envelope) => {
         if (p.conn === opened && !terminal(p))
           deps.onMalformedMessage(p.record.machineId, envelope);
@@ -856,16 +862,19 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     }
   };
 
-  const onClose = (p: Peer, conn: LinkConnection): void => {
+  const onClose = (p: Peer, conn: LinkConnection, why: string): void => {
     if (p.conn !== conn) return;
     p.conn = null;
     p.dialer = null;
     if (terminal(p)) return;
     event(p, { kind: 'closed', at: deps.now() });
-    const stable = performance.now() - p.connectedAt >= STABLE_LINK_MS;
-    if (stable) p.attempt = 0;
+    if (p.record.trust === 'guest' && why === 'rate_limited') {
+      p.attempt = p.rateLimitAttempts;
+      p.rateLimitAttempts += 1;
+    } else {
+      p.rateLimitAttempts = 0;
+    }
     scheduleDial(p, false);
-    if (!stable) p.attempt += 1;
   };
 
   const revokedByPeer = (p: Peer): void => {
@@ -1154,8 +1163,15 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       const p = peerOf(machineId);
       if (!p?.conn || terminal(p)) return null;
       if (!linkPolicy(p.record).admits(frame.t)) return null;
-      return p.conn.send(frame);
+      if (frame.t !== 'guest.directory') return p.conn.send(frame);
+      const directory = JSON.stringify(frame.sessions);
+      if (directory === p.lastGuestDirectory) return true;
+      const conn = p.conn;
+      const accepted = conn.send(frame);
+      if (p.conn === conn) p.lastGuestDirectory = directory;
+      return accepted;
     },
+    guestPace: (machineId, bytes) => peerOf(machineId)?.outboundBudget?.delay(bytes) ?? 0,
     waitWritable: (machineId) => peerOf(machineId)?.conn?.waitWritable(),
     views: () => [...peers.values()].map(viewOf),
     peerMinor: (machineId) => peerOf(machineId)?.peerHello?.protocol.minor ?? null,

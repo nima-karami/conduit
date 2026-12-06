@@ -130,6 +130,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
       frames.push(frame);
       return true;
     },
+    guestPace: () => 0,
     waitWritable: () => undefined,
     mcp: () => mcp,
     audit: {
@@ -293,7 +294,7 @@ describe('guest message acknowledgements and audit', () => {
     expect(h.frames).toEqual([]);
   });
 
-  it('writes a guest delivery ack before clearing the persisted outbox entry', async () => {
+  it('clears the guest outbox entry on delivery without writing a recipient status', async () => {
     const h = setup(false, true);
     const address = `agent-2@${machine}`;
     const recipient = {
@@ -305,16 +306,12 @@ describe('guest message acknowledgements and audit', () => {
     } as RemoteEntry;
     h.svc.enqueue({ ...wire(), attachments: [] }, [recipient]);
     const file = join(h.dir, 'outbox.json');
-    const write = Promise.withResolvers<void>();
-    vi.mocked(h.mcp.setRemoteStatus).mockReturnValueOnce(write.promise);
     h.svc.onFrame(machine, {
       t: 'ack',
       messageId: WIRE_ID,
       recipients: [{ handle: 'agent-2', status: 'delivered', reason: null }],
     });
-    expect(h.mcp.setRemoteStatus).toHaveBeenCalledWith(WIRE_ID, address, 'delivered');
-    expect(JSON.parse(readFileSync(file, 'utf8')).entries).toHaveLength(1);
-    write.resolve();
+    expect(h.mcp.setRemoteStatus).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).entries).toEqual([]));
   });
 
