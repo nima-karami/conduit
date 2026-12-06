@@ -547,7 +547,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
       address: string;
       /** The link endpoint at the host the joiner actually dialed. */
       linkAddress?: string;
-      /** The trust the joiner consents to. Existing callers default to own. */
+      /** Defaults to own. */
       expectedTrust?: LinkTrust;
     };
     result: { pairingId: string };

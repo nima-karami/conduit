@@ -162,6 +162,7 @@ export interface MessageRecord {
   guestOrigin?: GuestMessageOrigin;
   /** Pairing ids for guest participants, indexed by machine id. */
   guestLinks?: Record<string, string>;
+  guestGrants?: Record<string, { sessionId: string; generation: number }>;
   /** For a message addressed to multiple local recipients with different task grants. */
   guestTasksByRecipient?: Record<Handle, boolean>;
   /** The origin's own message id, when it arrived over a link (the local id is derived from it). */

@@ -122,6 +122,7 @@ async function harness(over: Partial<ToolDeps> = {}) {
     onThreadLimit: (t, by) => limits.push([t, by]),
     warn: () => {},
     humanPresence: () => 'here',
+    guestGeneration: () => undefined,
     remote: () => [],
     resolve: (t) =>
       t.includes('@')

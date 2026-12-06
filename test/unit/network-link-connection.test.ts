@@ -96,7 +96,12 @@ function base(h: HelloFrame, frames: LinkFrame[], closes: string[]): Opts {
 async function openStarted(sock: tls.TLSSocket, o: Opts) {
   const { frames, closes, ...opts } = o;
   const c = await openConnection(sock, opts);
-  if (!('error' in c)) c.start({ onFrame: (f) => frames.push(f), onClose: (w) => closes.push(w) });
+  if (!('error' in c))
+    c.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => frames.push(f),
+      onClose: (w) => closes.push(w),
+    });
   return c;
 }
 
@@ -168,7 +173,11 @@ describe('link connection', () => {
     cb.send({ t: 'view.close', viewId: 'v2' });
     // Give the frames time to land while nobody is listening yet.
     await new Promise((r) => setTimeout(r, 100));
-    ca.start({ onFrame: (f) => fa.push(f), onClose: () => undefined });
+    ca.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => fa.push(f),
+      onClose: () => undefined,
+    });
     expect(fa).toEqual([{ t: 'revoked' }, { t: 'view.close', viewId: 'v2' }]);
   });
 
@@ -235,8 +244,16 @@ describe('link connection', () => {
     conns.push(ca, cb);
     expect(ca.peerHello.machineId).toBe('m-bbbbbbbb');
     expect(cb.peerHello.machineId).toBe('m-aaaaaaaa');
-    ca.start({ onFrame: (f) => fa.push(f), onClose: () => undefined });
-    cb.start({ onFrame: (f) => fb.push(f), onClose: () => undefined });
+    ca.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => fa.push(f),
+      onClose: () => undefined,
+    });
+    cb.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => fb.push(f),
+      onClose: () => undefined,
+    });
     expect(ca.send({ t: 'view.close', viewId: 'v3' })).toBe(true);
     cb.send({ t: 'revoked' });
     await until(() => fa.length === 1 && fb.length === 1);
@@ -313,7 +330,11 @@ describe('send buffer limits', () => {
     if ('error' in c) throw new Error('connection failed');
     const frames: LinkFrame[] = [];
     const closes: string[] = [];
-    c.start({ onFrame: (f) => frames.push(f), onClose: (w) => closes.push(w) });
+    c.start({
+      onMalformedMessage: () => undefined,
+      onFrame: (f) => frames.push(f),
+      onClose: (w) => closes.push(w),
+    });
     return { sock, c, closes };
   }
 
@@ -554,7 +575,11 @@ describe('ssh proof of possession (plan F1)', () => {
     const c = await pending;
     if ('error' in c) throw new Error('connection failed');
     conns.push(c);
-    c.start({ onFrame: () => undefined, onClose: (why) => closes.push(why) });
+    c.start({
+      onMalformedMessage: () => undefined,
+      onFrame: () => undefined,
+      onClose: (why) => closes.push(why),
+    });
     await until(() => closes.length > 0);
     expect(closes).toEqual(['bad-proof']);
   });

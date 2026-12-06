@@ -38,16 +38,27 @@ const sender = () => ({ home, roots: [other] });
 const sha = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
 const code = (r: Awaited<ReturnType<typeof snapshotAttachment>>) => (r.ok ? 'ok' : r.error.code);
 
-function spyFs(over: Partial<AttachmentFs> = {}) {
+function spyFs(
+  over: {
+    stat?: (path: string) => Promise<{ size: number; isFile: boolean }>;
+    readFile?: (path: string) => Promise<Uint8Array>;
+  } = {},
+) {
   const seen: Array<[string, string]> = [];
   const f: AttachmentFs = {
     stat: async (p) => {
       seen.push(['stat', p]);
-      return over.stat ? over.stat(p) : nodeAttachmentFs.stat(p);
+      return { ...(await nodeAttachmentFs.stat(p)), ...(await over.stat?.(p)) };
     },
-    readFile: async (p) => {
-      seen.push(['readFile', p]);
-      return over.readFile ? over.readFile(p) : nodeAttachmentFs.readFile(p);
+    open: async (p) => {
+      const file = await nodeAttachmentFs.open(p);
+      return {
+        ...file,
+        read: async (limit) => {
+          seen.push(['readFile', p]);
+          return over.readFile ? over.readFile(p) : file.read(limit);
+        },
+      };
     },
   };
   return { f, seen };
@@ -146,6 +157,23 @@ describe('snapshotAttachment', () => {
     const guest = await snapshotAttachment({ home, roots: [] }, link, undefined, 'guest');
     expect(code(guest)).toBe('path_unreadable');
     expect(code(await snapshotAttachment({ home, roots: [] }, link))).toBe('ok');
+  });
+
+  it('refuses a path replaced between lookup and opening the attachment descriptor', async () => {
+    const candidate = path.join(home, 'replace-me.txt');
+    fs.writeFileSync(candidate, 'selected');
+    const afs: AttachmentFs = {
+      ...nodeAttachmentFs,
+      stat: async (file) => {
+        const first = await nodeAttachmentFs.stat(file);
+        fs.renameSync(file, file + '.original');
+        fs.writeFileSync(file, 'replacement');
+        return first;
+      },
+    };
+    expect(code(await snapshotAttachment({ home, roots: [] }, candidate, afs, 'guest'))).toBe(
+      'path_unreadable',
+    );
   });
 
   it('a missing file → path_unreadable', async () => {

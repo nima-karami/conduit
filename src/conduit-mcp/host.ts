@@ -24,6 +24,7 @@ import type { HostPlatform } from '../lsp-binary';
 import { mcpLaunchWiring, mcpServerCommand } from '../mcp-launch';
 import { prepareNativeLaunch } from '../native-launch';
 import { parseAddress } from '../network/addresses';
+import { linkPolicy } from '../network/link-policy';
 import type { HostToWebview, WebviewToHost } from '../protocol';
 import type { SubmitOutcome } from '../pty-writer';
 import { readCappedBytes } from '../read-capped';
@@ -136,7 +137,7 @@ import {
   type RemoteRequestRef,
   unreachableRemote,
 } from './remote-requests';
-import type { GuestDelivery } from './remote-routing';
+import type { GuestDelivery, InboundDelivery, InboundOutcome } from './remote-routing';
 import {
   isKnownMachine,
   isRoutedCall,
@@ -959,17 +960,34 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   // Rate and in-flight dedupe are per sending handle and per message id. A resend of a stored id
   // acks without a second append (plan decision 8), and one that races its first copy waits for it.
   const inboundSends = new Map<string, number[]>();
-  const inboundInFlight = new Map<string, Promise<WireRecipientOutcome[]>>();
+  const inboundInFlight = new Map<string, Promise<InboundDelivery>>();
+  const refuse = (
+    handle: string,
+    reason: WireRecipientOutcome['reason'],
+    guest: GuestDelivery | undefined,
+    auditReason?: string,
+  ): InboundOutcome => ({
+    handle,
+    status: 'refused',
+    reason: guest ? linkPolicy({ trust: 'guest' }).wireReason(reason) : reason,
+    auditReason: auditReason ?? reason ?? undefined,
+  });
   const refuseAll = (
     to: string[],
     reason: WireRecipientOutcome['reason'],
-  ): WireRecipientOutcome[] => to.map((handle) => ({ handle, status: 'refused', reason }));
+    guest?: GuestDelivery,
+    auditReason?: string,
+  ): InboundDelivery => ({
+    outcomes: to.map((handle) => refuse(handle, reason, guest, auditReason)),
+    attachments: [],
+  });
   const storeInbound = async (
     msg: MessageRecord & { origin: string },
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
     guest?: GuestDelivery,
-  ): Promise<WireRecipientOutcome[]> => {
+  ): Promise<InboundDelivery> => {
+    if (guest && !guest.isCurrent()) return refuseAll(msg.to, null, guest, 'peer_revoked');
     const t = now();
     // A handle leaves the map once its window is empty; the sender's handle is peer-chosen and
     // rotates, so a key kept past its window would grow the map without bound.
@@ -979,8 +997,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       else inboundSends.set(handle, live);
     }
     const sends = inboundSends.get(msg.from) ?? [];
-    const originHuman =
-      framedAsHuman || (guest?.sender === 'person' && msg.to.includes(HUMAN_HANDLE));
+    const originHuman = !guest && framedAsHuman;
     const previous = guest ? store.thread(msg.threadId) : [];
     const paused = !originHuman && store.agentCountSinceHuman(msg.threadId) >= THREAD_AGENT_LIMIT;
     if (!guest && paused) {
@@ -989,35 +1006,39 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     }
     if (!guest && sends.length >= RATE_LIMIT_PER_MIN) return refuseAll(msg.to, 'rate_limited');
     const byHandle = new Map(directory().map((e) => [e.handle, e]));
-    const outcomes: WireRecipientOutcome[] = [];
+    const outcomes: InboundOutcome[] = [];
     const deliveredTo = new Set<string>();
     const taskGrants: Array<[string, boolean]> = [];
     for (const to of msg.to) {
       const parsed = parseAddress(to);
       const entry = parsed === null ? undefined : byHandle.get(parsed.handle);
       const share = entry && guest?.shared(entry.sessionId);
-      const cutoff = guest?.unsharedAt(to) ?? Number.NEGATIVE_INFINITY;
+      const generation = entry && guest?.generation(entry.sessionId);
       const returnPath =
         guest &&
-        previous.some(
-          (m) =>
+        entry &&
+        previous.some((m) => {
+          const grant = m.guestGrants?.[msg.origin];
+          return (
             m.guestLinks?.[msg.origin] === guest.linkId &&
             m.from === to &&
             m.to.includes(msg.from) &&
-            Date.parse(m.sentAt) > cutoff,
-        );
+            grant?.sessionId === entry.sessionId &&
+            grant.generation === generation
+          );
+        });
       const guestToPerson = guest !== undefined && to === HUMAN_HANDLE;
       if (guest && !guestToPerson && !share && !returnPath) {
-        outcomes.push({ handle: to, status: 'refused', reason: 'unknown_session' });
+        outcomes.push(refuse(to, 'unknown_session', guest));
       } else if (guestToPerson) {
         deliveredTo.add(to);
         outcomes.push({ handle: to, status: 'delivered', reason: null });
       } else if (guest && paused) {
-        outcomes.push({ handle: to, status: 'refused', reason: 'thread_limit' });
+        outcomes.push(refuse(to, 'thread_limit', guest));
       } else if (parsed === null || entry === undefined) {
-        outcomes.push({ handle: to, status: 'refused', reason: 'unknown_session' });
+        outcomes.push(refuse(to, 'unknown_session', guest));
       } else if (entry.messaging === 'unavailable' && !entry.connectable) {
-        outcomes.push({ handle: to, status: 'refused', reason: 'not_messageable' });
+        outcomes.push(refuse(to, 'not_messageable', guest));
       } else {
         deliveredTo.add(parsed.handle);
         if (guest) taskGrants.push([parsed.handle, share?.tasks ?? false]);
@@ -1025,10 +1046,25 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       }
     }
     if (deliveredTo.size === 0) {
-      if (guest && outcomes.some((o) => o.reason === 'thread_limit'))
+      if (guest && outcomes.some((o) => o.auditReason === 'thread_limit'))
         threadLimitHit(msg.threadId, msg.from);
-      return outcomes;
+      return { outcomes, attachments: [] };
     }
+    const reservation = guest?.reserve();
+    if (reservation?.ok === false)
+      return {
+        outcomes: outcomes.map((o) =>
+          o.status === 'delivered'
+            ? refuse(
+                o.handle,
+                reservation.reason === 'unavailable' ? null : 'rate_limited',
+                guest,
+                reservation.reason,
+              )
+            : o,
+        ),
+        attachments: [],
+      };
     // The sender's attachment metadata is not trusted: the hashes are taken from the bytes here.
     const written = attachmentRecords(
       blobs.map((b) => ({
@@ -1064,17 +1100,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       record.guestTasksByRecipient = Object.fromEntries(taskGrants);
       record.guestLinks = { [msg.origin]: guest.linkId };
     }
-    const reservation = guest?.reserve();
-    if (reservation?.ok === false)
-      return outcomes.map((o) =>
-        o.status === 'delivered'
-          ? {
-              ...o,
-              status: 'refused',
-              reason: reservation.reason === 'unavailable' ? 'messaging_off' : 'rate_limited',
-            }
-          : o,
-      );
     const appended = await store
       .append(record, written.blobs)
       .then((result) => {
@@ -1093,26 +1118,27 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     sends.push(t);
     inboundSends.set(msg.from, sends);
     storedFollowUp(record);
-    return outcomes;
+    return { outcomes, attachments: record.attachments };
   };
   const deliverInbound = (
     msg: MessageRecord & { origin: string },
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
     guest?: GuestDelivery,
-  ): Promise<WireRecipientOutcome[]> => {
+  ): Promise<InboundDelivery> => {
     const existing = store.get(msg.messageId);
     if ((!guest || !existing) && !deps.domain.messagingOn())
-      return Promise.resolve(refuseAll(msg.to, 'messaging_off'));
+      return Promise.resolve(refuseAll(msg.to, 'messaging_off', guest));
     if (existing) {
-      return Promise.resolve(
-        msg.to.map(
-          (handle): WireRecipientOutcome =>
+      return Promise.resolve({
+        outcomes: msg.to.map(
+          (handle): InboundOutcome =>
             !guest || existing.to.includes(handle)
               ? { handle, status: 'delivered', reason: null }
-              : { handle, status: 'refused', reason: 'unknown_session' },
+              : refuse(handle, 'unknown_session', guest),
         ),
-      );
+        attachments: [],
+      });
     }
     const inFlight = inboundInFlight.get(msg.messageId);
     if (inFlight !== undefined)
@@ -1132,6 +1158,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     store,
     directory,
     remote: () => deps.network?.remoteEntries() ?? [],
+    guestGeneration: (machineId, linkId, sessionId) =>
+      deps.network?.guestGeneration(machineId, linkId, sessionId),
     resolve: (t, canReply) => deps.network?.resolve(t, canReply) ?? localResolve(t),
     enqueueRemote: (msg, entries) =>
       deps.network?.enqueue(msg, entries) ??
@@ -5659,6 +5687,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         requestService.applyRemoteAnswer(requestId, answer, answerId, machineId),
       hasMessage: (id) => store.has(id),
       storedRecipients: (id) => store.get(id)?.to,
+      messageGuestLink: (id, machineId) => store.get(id)?.guestLinks?.[machineId],
       readBlob: (sha256) => store.readBlob(sha256),
       // A thread is exported to a machine once a message in it went there (to its recipient) or
       // came from there; only then may the machine know the thread by a wire id (CON-27 B1).
@@ -5709,6 +5738,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             change.handle,
             change.status,
             record.origin,
+            record.guestLinks?.[record.origin],
           );
         }),
       youUnread: () => uiState().youUnread,

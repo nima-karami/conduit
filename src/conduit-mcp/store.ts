@@ -188,11 +188,7 @@ function parseLog(text: string): {
 }
 
 function resetsThread(msg: MessageRecord): boolean {
-  return (
-    msg.from === HUMAN_HANDLE ||
-    msg.originHuman === true ||
-    (msg.guestOrigin?.sender === 'person' && msg.to.includes(HUMAN_HANDLE))
-  );
+  return !msg.guestOrigin && (msg.from === HUMAN_HANDLE || msg.originHuman === true);
 }
 
 function applyRecord(s: State, rec: StoreLogRecord): void {

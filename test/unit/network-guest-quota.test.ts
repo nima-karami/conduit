@@ -27,6 +27,7 @@ it('opens a new allowance on local midnight rather than UTC midnight', () => {
     join(dir, 'usage.json'),
     () => 2 * GB,
     () => at,
+    () => {},
   );
   expect(charge(admit('link-1', GB, false))).toBeNull();
   at = new Date(2026, 11, 5, 20).getTime();
@@ -35,15 +36,19 @@ it('opens a new allowance on local midnight rather than UTC midnight', () => {
   expect(charge(admit('link-1', GB, false))).toBeNull();
 });
 
-it('does not reopen the allowance when the system clock moves back a day', () => {
-  let at = new Date(2026, 11, 6, 12).getTime();
+it('returns to the previous local-day allowance when the clock moves back', () => {
+  let at = new Date(2026, 11, 5, 12).getTime();
   const admit = guestQuota(
     join(dir, 'usage.json'),
     () => 2 * GB,
     () => at,
+    () => {},
   );
+  expect(charge(admit('link-1', 10, false))).toBeNull();
+  at = new Date(2026, 11, 6, 12).getTime();
   expect(charge(admit('link-1', GB, false))).toBeNull();
   at = new Date(2026, 11, 5, 12).getTime();
+  expect(charge(admit('link-1', GB - 10, false))).toBeNull();
   expect(charge(admit('link-1', 1, false))).toBe('daily_bytes');
 });
 
@@ -62,5 +67,5 @@ it('retries persisting the accumulated allowance on the next commit after a writ
   expect(error).toHaveBeenCalledOnce();
   rmSync(file, { recursive: true });
   expect(charge(admit('link-1', 5, false))).toBeNull();
-  expect(JSON.parse(readFileSync(file, 'utf8')).usage).toEqual({ 'link-1': 15 });
+  expect(Object.values(JSON.parse(readFileSync(file, 'utf8')))).toEqual([{ 'link-1': 15 }]);
 });

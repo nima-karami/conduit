@@ -52,7 +52,6 @@ export interface GuestShareView {
   sessionId: string;
   label: string;
   tasks: boolean;
-  /** ISO-8601 UTC. */
   createdAt: string;
 }
 

@@ -86,6 +86,7 @@ function portWith(over: Partial<NetworkPort>): NetworkPort {
   return {
     grantPeerEligible: () => false,
     onGrantPeerEligibilityChange: () => () => undefined,
+    guestGeneration: () => undefined,
     hasPeer: () => null,
     inboundPrincipal: () => null,
     remoteEntries: unused,

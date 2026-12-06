@@ -59,13 +59,15 @@ function setup(seed: OutboxEntry[] = []) {
   const mcp: McpNetworkPort = {
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
+    messageGuestLink: () => undefined,
     storedRecipients: vi.fn(() => undefined),
     readBlob: vi.fn(async () => undefined),
     threadExportedTo: vi.fn(() => false),
     wireThreadFor: vi.fn((threadId: string) => threadId),
-    deliverInbound: vi.fn(async (msg: MessageRecord) =>
-      msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
-    ),
+    deliverInbound: vi.fn(async (msg: MessageRecord) => ({
+      outcomes: msg.to.map((handle) => ({ handle, status: 'delivered' as const, reason: null })),
+      attachments: [],
+    })),
     setRemoteStatus: vi.fn(async () => {}),
     onLocalStatus: (fn) => {
       listener = fn;
@@ -97,7 +99,8 @@ function setup(seed: OutboxEntry[] = []) {
   const svc = createMessaging({
     file: join(dir, 'outbox.json'),
     guestShare: () => undefined,
-    guestCutoff: () => undefined,
+    guestGeneration: () => 0,
+    peerGone: () => false,
     attachmentFreeBytes: () => Infinity,
     machineId: () => 'm-87654321',
     links: () => [link],
