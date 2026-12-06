@@ -17,6 +17,7 @@ import type { McpNetworkPort, RemoteEntry } from '../../src/conduit-mcp/remote-r
 import type { MessageRecord } from '../../src/conduit-mcp/types';
 import type { MonitorSession } from '../../src/contracts/link-protocol';
 import {
+  GUEST_FRAME_BUDGET_BYTES,
   type HelloFrame,
   LINK_FEATURES,
   LINK_FRAME_MAX_BYTES,
@@ -309,9 +310,16 @@ describe('link manager', { timeout: 60_000 }, () => {
     });
     conn.send({ t: 'drive.open', requestId: 'guest-drive', agentId: 'test', folder: '/tmp' });
     conn.send(snapshot);
+    await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+    const changesBeforeCaps = a.changes;
+    for (let i = 0; i < 10; i++) {
+      conn.send({ t: 'caps', capabilities: { messaging: false, monitor: true, drive: true } });
+    }
     conn.send(directory);
     await until(() => inbound.some((frame) => frame.t === 'guest.directory'));
     expect(inbound).toEqual([directory]);
+    expect(a.changes).toBe(changesBeforeCaps);
+    expect(a.manager.view(b.id.machineId)?.peerCapabilities?.messaging).toBe(true);
     expect(
       a.manager.send(b.id.machineId, {
         t: 'call.result',
@@ -1024,10 +1032,14 @@ it('paces a guest burst above the frame budget without reconnecting', {
   expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
 });
 
-it('increases guest reconnect backoff only on repeated guest budget closes', {
+it('increases guest reconnect backoff after reconnecting with less than a hello left in the budget', {
   timeout: 15_000,
 }, async () => {
   const { a, b } = await guestPair();
+  const received: string[] = [];
+  a.setFrameSink((_peer, frame) => {
+    if (frame.t === 'msg') received.push(frame.message.messageId);
+  });
   a.manager.start();
   b.manager.start();
   await until(() => b.manager.view(a.id.machineId)?.state === 'up');
@@ -1044,17 +1056,26 @@ it('increases guest reconnect backoff only on repeated guest budget closes', {
       ],
     },
   };
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 4; i++) {
     b.manager.send(a.id.machineId, frame);
     await b.manager.waitWritable(a.id.machineId);
   }
+  const padding: LinkFrame = { t: 'msg', message: { ...wire, body: '' } };
+  const fill =
+    GUEST_FRAME_BUDGET_BYTES - 64 - 4 * encodeFrame(frame).length - encodeFrame(padding).length;
+  padding.message.body = 'a'.repeat(fill);
+  b.manager.send(a.id.machineId, padding);
+  await until(() => received.length === 5, 4_000);
+  expect(a.warns.filter((msg) => msg.includes('budget'))).toEqual([]);
+  const next: LinkFrame = { t: 'msg', message: wire };
+  b.manager.send(a.id.machineId, next);
   await until(
     () =>
       a.warns.filter((msg) => msg.includes('budget')).length === 1 &&
       b.manager.view(a.id.machineId)?.state === 'down',
   );
   await until(() => b.manager.view(a.id.machineId)?.state === 'up');
-  b.manager.send(a.id.machineId, frame);
+  b.manager.send(a.id.machineId, next);
   await until(
     () =>
       a.warns.filter((msg) => msg.includes('budget')).length === 2 &&

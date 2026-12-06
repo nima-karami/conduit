@@ -65,12 +65,14 @@ export class FrameDecoder {
     this.maxBytes = maxBytes;
   }
 
-  push(chunk: Buffer): { frames: unknown[]; error: FrameError | null } {
+  push(chunk: Buffer, maxFrames = Infinity): { frames: unknown[]; error: FrameError | null } {
     const frames: unknown[] = [];
     if (this.failed) return { frames, error: this.failed };
-    this.chunks.push(chunk);
-    this.buffered += chunk.length;
-    for (;;) {
+    if (chunk.length > 0) {
+      this.chunks.push(chunk);
+      this.buffered += chunk.length;
+    }
+    while (frames.length < maxFrames) {
       if (this.expected === null) {
         if (this.buffered < PREFIX_BYTES) break;
         const length = this.take(PREFIX_BYTES).readUInt32BE(0);

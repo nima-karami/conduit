@@ -21,6 +21,7 @@ const SEND_BUFFER_MAX = 4 * 1024 * 1024;
 const SEND_BUFFER_HARD_MAX = 16 * 1024 * 1024;
 const HELLO_TIMEOUT_MS = 10_000;
 const END_GRACE_MS = 2_000;
+const EMPTY = Buffer.alloc(0);
 
 interface ConnectionHandlers {
   onFrame(frame: LinkFrame): void;
@@ -102,7 +103,6 @@ export function openConnection<R = never>(
   sock: Duplex,
   opts: ConnectionOptions<R>,
 ): Promise<LinkConnection | Refused<R>> {
-  const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES, opts.admitBytes);
   const every = opts.every ?? realEvery;
   const pingMs = opts.pingMs ?? LINK_PING_MS;
   const downMs = opts.downMs ?? LINK_DOWN_MS;
@@ -113,6 +113,11 @@ export function openConnection<R = never>(
   // An ssh link sits here between the peer's hello and its proof: nothing but the proof may arrive.
   let awaitingProof = false;
   let handlers: ConnectionHandlers | null = null;
+  const handshaking = () => peerHello === null || awaitingProof;
+  const decoder = new FrameDecoder(
+    LINK_FRAME_MAX_BYTES,
+    (size) => handshaking() || (opts.admitBytes?.(size) ?? true),
+  );
   const queued: ReceivedFrame[] = [];
   let closedWhy: string | null = null;
   const deliver = (frame: ReceivedFrame): void => {
@@ -251,53 +256,64 @@ export function openConnection<R = never>(
       goLive(hello);
     };
 
-    sock.on('data', (chunk: Buffer) => {
-      lastFrameAt = opts.now();
-      const { frames, error } = decoder.push(chunk);
-      for (const raw of frames) {
-        if (closed) return;
-        const frame = parseLinkFrame(raw);
-        if (peerHello === null) {
-          onHello(frame);
-          continue;
-        }
-        if (awaitingProof) {
-          onProof(frame, peerHello);
-          continue;
-        }
-        if (frame?.t === 'hello.proof') {
-          // Only an ssh handshake asks for a proof; a TLS peer that sends one is out of protocol.
-          opts.log.warn('link: unexpected hello.proof', { peer: peerHello.machineId });
-          finish('bad-proof');
+    const receive = (raw: unknown) => {
+      const frame = parseLinkFrame(raw);
+      if (peerHello === null) {
+        onHello(frame);
+        return;
+      }
+      if (awaitingProof) {
+        onProof(frame, peerHello);
+        return;
+      }
+      if (frame?.t === 'hello.proof') {
+        // Only an ssh handshake asks for a proof; a TLS peer that sends one is out of protocol.
+        opts.log.warn('link: unexpected hello.proof', { peer: peerHello.machineId });
+        finish('bad-proof');
+        return;
+      }
+      if (frame === null) {
+        if (
+          raw &&
+          typeof raw === 'object' &&
+          't' in raw &&
+          raw.t === 'msg' &&
+          'message' in raw &&
+          ackableMessageEnvelope(raw.message)
+        ) {
+          const { messageId, to } = raw.message;
+          deliver({ t: 'malformed-message', envelope: { messageId, to } });
           return;
         }
-        if (frame === null) {
-          if (
-            raw &&
-            typeof raw === 'object' &&
-            't' in raw &&
-            raw.t === 'msg' &&
-            'message' in raw &&
-            ackableMessageEnvelope(raw.message)
-          ) {
-            const { messageId, to } = raw.message;
-            deliver({ t: 'malformed-message', envelope: { messageId, to } });
-            continue;
-          }
-          // A frame this version doesn't know: a newer minor peer may send one; skipping keeps
-          // the link up, and the features exchanged in hello stop it relying on the reply.
-          opts.log.debug('link: unknown frame ignored', {});
-          continue;
-        }
-        if (frame.t === 'ping') write({ t: 'pong' });
-        else if (frame.t !== 'pong') deliver(frame);
+        // A frame this version doesn't know: a newer minor peer may send one; skipping keeps
+        // the link up, and the features exchanged in hello stop it relying on the reply.
+        opts.log.debug('link: unknown frame ignored', {});
+        return;
       }
-      if (error === 'rate_limited') {
-        if (peerHello !== null && !awaitingProof) write({ t: 'bye', reason: 'rate_limited' });
-        finish(error, true);
-      } else if (error !== null) {
-        opts.log.warn('link: framing error', { error });
-        finish(error);
+      if (frame.t === 'ping') write({ t: 'pong' });
+      else if (frame.t !== 'pong') deliver(frame);
+    };
+
+    sock.on('data', (chunk: Buffer) => {
+      lastFrameAt = opts.now();
+      let input = chunk;
+      while (!closed) {
+        const handshake = handshaking();
+        // A hello and the first application frame can share a socket chunk.
+        const { frames, error } = decoder.push(input, handshake ? 1 : Infinity);
+        for (const raw of frames) {
+          if (closed) return;
+          receive(raw);
+        }
+        if (error === 'rate_limited') {
+          write({ t: 'bye', reason: 'rate_limited' });
+          finish(error, true);
+        } else if (error !== null) {
+          opts.log.warn('link: framing error', { error });
+          finish(error);
+        }
+        if (!handshake || frames.length === 0) return;
+        input = EMPTY;
       }
     });
     sock.on('close', () => finish('closed'));

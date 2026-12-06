@@ -162,6 +162,27 @@ describe('link connection', () => {
     expect(sent).toEqual([opts.hello, ...frames].map((frame) => encodeFrame(frame).length));
   });
 
+  it('only charges the application frame when it shares a chunk with the hello', async () => {
+    const { a, b } = await socketPair();
+    const charged: number[] = [];
+    const reasons: string[] = [];
+    const opened = openStarted(a, {
+      ...base(hello('m-aaaaaaaa'), [], reasons),
+      admitBytes: (size) => {
+        charged.push(size);
+        return false;
+      },
+    });
+    const application = encodeFrame({ t: 'ping' });
+    b.write(Buffer.concat([encodeFrame(hello('m-bbbbbbbb')), application]));
+    const conn = await opened;
+    if ('error' in conn) throw new Error(conn.error);
+    conns.push(conn);
+    await until(() => reasons.length > 0);
+    expect(charged).toEqual([application.length]);
+    expect(reasons).toEqual(['rate_limited']);
+  });
+
   it('closes an authenticated connection when the next frame exceeds its budget', async () => {
     const { a, b } = await socketPair();
     let admit = true;

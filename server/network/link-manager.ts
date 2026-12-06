@@ -821,6 +821,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   const onFrame = (p: Peer, conn: LinkConnection, f: LinkFrame): void => {
     // Frames from a connection that lost a duplicate race, or arrive after revoke, are dropped.
     if (p.conn !== conn || terminal(p)) return;
+    if (f.t === 'caps' && !linkPolicy(p.record).admits(f.t)) return;
     p.lastActivity = deps.now();
     if (p.sm.state === 'degraded') event(p, { kind: 'frame', at: deps.now() });
     if ((f.t === 'owner' || f.t === 'owner.ack') && p.record.transport === 'ssh') {
