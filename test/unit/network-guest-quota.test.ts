@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -68,4 +68,21 @@ it('retries persisting the accumulated allowance on the next commit after a writ
   rmSync(file, { recursive: true });
   expect(charge(admit('link-1', 5, false))).toBeNull();
   expect(Object.values(JSON.parse(readFileSync(file, 'utf8')))).toEqual([{ 'link-1': 15 }]);
+});
+
+it('backs up an unsupported quota layout instead of reading it as usage', () => {
+  const file = join(dir, 'usage.json');
+  const at = new Date(2026, 11, 5, 12).getTime();
+  const raw = JSON.stringify({ day: '2026-12-05', usage: { 'link-1': GB } });
+  writeFileSync(file, raw);
+  const log = vi.fn();
+  const admit = guestQuota(
+    file,
+    () => 2 * GB,
+    () => at,
+    log,
+  );
+  expect(charge(admit('link-1', 1, false))).toBeNull();
+  expect(log).toHaveBeenCalledOnce();
+  expect(readFileSync(join(dir, 'usage.corrupt.json'), 'utf8')).toBe(raw);
 });

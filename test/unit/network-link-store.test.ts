@@ -438,3 +438,45 @@ it('rejects a guest partition that contains an owner key', () => {
   expect(store.links()).toEqual([]);
   expect(files.get(`${DIR}/guest-links.corrupt.json`)).toBe(raw);
 });
+
+it.each([
+  ['own', 'EACCES'],
+  ['guest', 'EIO'],
+] as const)(
+  'keeps the other link partition working when %s cannot be read (%s)',
+  (unreadable, code) => {
+    const { io, files } = memoryIo();
+    const guestFile = `${DIR}/guest-links.json`;
+    const log = logSpy();
+    const options = { now: () => T0, log, io };
+    const original = openLinkStore(FILE, options);
+    const own = rec('m-aaaaaaaa');
+    const guest = guestLinkRecord();
+    original.put(own);
+    original.put(guest);
+    const blocked = unreadable === 'own' ? FILE : guestFile;
+    const available = unreadable === 'own' ? 'guest' : 'own';
+    const before = files.get(blocked);
+    const recovered = openLinkStore(FILE, {
+      ...options,
+      io: {
+        ...io,
+        read(name) {
+          if (name === blocked) throw Object.assign(new Error(code), { code });
+          return io.read(name);
+        },
+      },
+    });
+    expect(recovered.status(unreadable)).toEqual({ known: false, writable: false });
+    expect(recovered.status(available)).toEqual({ known: true, writable: true });
+    const other = available === 'own' ? own : guest;
+    expect(recovered.links()).toEqual([other]);
+    expect(recovered.update(other.machineId, { name: 'Updated' })?.name).toBe('Updated');
+    expect(openLinkStore(FILE, options).get(other.machineId)?.name).toBe('Updated');
+    expect(files.get(blocked)).toBe(before);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('could not be read'), {
+      file: blocked,
+      message: code,
+    });
+  },
+);

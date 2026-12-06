@@ -66,8 +66,7 @@ export interface LinkStore {
     machineId: string,
     patch: Partial<
       Pick<LinkRecord, 'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh'>
-    > &
-      Partial<Pick<GuestLinkRecord, 'guestShareGeneration'>>,
+    >,
   ): LinkRecord | null;
   /** Removes the live record and keeps a tombstone for TOMBSTONE_TTL_MS. */
   revoke(machineId: string, at: number): Tombstone | null;
@@ -152,20 +151,28 @@ export function openLinkStore(
 
   for (const trust of ['own', 'guest'] as const) {
     const { name } = fileFor[trust];
-    const text = io.read(name);
-    if (text === null) continue;
-    const parsed = parseLinksFile(text, opts.now(), trust);
-    if (parsed.kind === 'ok') {
-      state.links.push(...parsed.file.links);
-      state.tombstones.push(...parsed.file.tombstones);
-    } else if (parsed.kind === 'newer') {
+    try {
+      const text = io.read(name);
+      if (text === null) continue;
+      const parsed = parseLinksFile(text, opts.now(), trust);
+      if (parsed.kind === 'ok') {
+        state.links.push(...parsed.file.links);
+        state.tombstones.push(...parsed.file.tombstones);
+      } else if (parsed.kind === 'newer') {
+        statuses[trust] = { writable: false, known: false };
+        opts.log.error(`${path.basename(name)} is from a newer version; running read-only`, {
+          file: name,
+        });
+      } else {
+        statuses[trust].known = false;
+        backUpCorrupt(name, (file) => io.read(file) !== null, io.rename, opts.log.error);
+      }
+    } catch (error) {
       statuses[trust] = { writable: false, known: false };
-      opts.log.error(`${path.basename(name)} is from a newer version; running read-only`, {
+      opts.log.error(`${path.basename(name)} could not be read; running read-only`, {
         file: name,
+        message: error instanceof Error ? error.message : String(error),
       });
-    } else {
-      statuses[trust].known = false;
-      backUpCorrupt(name, (file) => io.read(file) !== null, io.rename, opts.log.error);
     }
   }
 
@@ -372,16 +379,14 @@ export function openLinkStore(
         (patch.capabilities !== undefined || patch.ownerTransfer !== undefined)
       )
         return null;
-      const { guestShareGeneration, ...common } = patch;
       const next =
         found.trust === 'guest'
           ? copyLink({
               ...found,
-              addresses: common.addresses ?? found.addresses,
-              name: common.name ?? found.name,
-              guestShareGeneration: guestShareGeneration ?? found.guestShareGeneration,
+              addresses: patch.addresses ?? found.addresses,
+              name: patch.name ?? found.name,
             })
-          : copyLink({ ...found, ...common });
+          : copyLink({ ...found, ...patch });
       commit(machineId, found.trust, {
         ...state,
         links: state.links.map((l) => (l.machineId === machineId ? next : l)),

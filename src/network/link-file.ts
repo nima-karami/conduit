@@ -244,7 +244,7 @@ const isTombstone = (v: unknown): v is Tombstone =>
 export function parseLinksFile(
   text: string,
   now: number,
-  trust: LinkTrust = 'own',
+  trust: LinkTrust,
 ): { kind: 'ok'; file: LinksFile } | { kind: 'newer' } | { kind: 'corrupt' } {
   let raw: unknown;
   try {

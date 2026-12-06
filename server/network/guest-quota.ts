@@ -30,10 +30,13 @@ function readUsage(file: string, log: (error: unknown) => void): Usage {
     if (!(error instanceof SyntaxError)) throw error;
   }
   if (record(raw)) {
-    if (typeof raw.day === 'string' && validDay(raw.day) && validUsage(raw.usage))
-      return { [raw.day]: raw.usage };
+    const entries: [string, Record<string, number>][] = [];
     const rows = Object.entries(raw);
-    if (rows.every(([day, usage]) => validDay(day) && validUsage(usage))) return raw as Usage;
+    for (const [day, usage] of rows) {
+      if (!validDay(day) || !validUsage(usage)) break;
+      entries.push([day, usage]);
+    }
+    if (entries.length === rows.length) return Object.fromEntries(entries);
   }
   backUpCorrupt(file, fs.existsSync, fs.renameSync, (message, detail) =>
     log(new Error(`${message} (${detail.backup})`)),
