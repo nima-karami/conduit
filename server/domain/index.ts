@@ -1473,7 +1473,7 @@ export function createDomain(deps: DomainDeps): Domain {
     };
   }
 
-  async function prepareOpen(rawHome: string, roots: unknown, projectId: unknown) {
+  async function prepareOpen(rawHome: string, roots: unknown) {
     const home = await probeDeps.longName(rawHome);
     try {
       realKeys.set(folderKey(home), folderKey(await probeDeps.realpath(home)));
@@ -1481,12 +1481,7 @@ export function createDomain(deps: DomainDeps): Domain {
       // Gone again after the stat: its key stays lexical-only, like a folder first seen missing.
     }
     const initial = await sessionOps.resolveInitialRoots(home, roots);
-    return {
-      home,
-      initial,
-      projectId:
-        typeof projectId === 'string' && projectStore.has(projectId) ? projectId : undefined,
-    };
+    return { home, initial };
   }
 
   interface CreateInput {
@@ -1510,7 +1505,9 @@ export function createDomain(deps: DomainDeps): Domain {
   ): Promise<{ sessionId: string; droppedRoots: DroppedRoot[] } | { error: string }> {
     const def = effectiveDef({ agentId: i.agentId, command: i.command }, registry);
     if (!def) return { error: 'unknown_agent' };
-    const { home, initial, projectId } = await prepareOpen(i.home, i.roots, i.projectId);
+    const { home, initial } = await prepareOpen(i.home, i.roots);
+    const projectId =
+      typeof i.projectId === 'string' && projectStore.has(i.projectId) ? i.projectId : undefined;
     const c = roleBriefs.beginCreate({ def, request: i.brief, dialog: true });
     if (!c.ok) return { error: c.error };
     let id: string;
