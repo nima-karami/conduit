@@ -1796,7 +1796,7 @@ export function createDomain(deps: DomainDeps): Domain {
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
       case 'setProject':
-        return op(sessionOps.setProject(id, m.projectId ?? undefined));
+        return op(sessionOps.setProject(id, m.projectId));
       default:
         throw new RpcFault('invalid', 'Unknown mutation');
     }
