@@ -1838,7 +1838,13 @@ app.whenReady().then(() => {
         type: 'session:opResult',
         requestId: m.requestId,
         ok: r.ok,
-        ...(r.ok ? {} : { reason: r.reason, ...(r.gains ? { gains: r.gains } : {}) }),
+        ...(r.ok
+          ? {}
+          : {
+              reason: r.reason,
+              ...(r.gains ? { gains: r.gains } : {}),
+              ...(r.message ? { message: r.message } : {}),
+            }),
       });
     } else if (!r.ok) {
       log.info('session', `${m.type} refused`, { reason: r.reason });
@@ -2835,15 +2841,20 @@ app.whenReady().then(() => {
             await callServer('sessions.dismissScope', { sessionId: m.sessionId });
           break;
         case 'session:setProject':
-          replyOp(
-            replyHere,
-            m,
-            await mutateSession(m.sessionId, {
-              op: 'setProject',
-              projectId: m.projectId,
-              confirmedGains: m.confirmedGains,
-            }),
-          );
+          try {
+            replyOp(
+              replyHere,
+              m,
+              await mutateSession(m.sessionId, {
+                op: 'setProject',
+                projectId: m.projectId,
+                confirmedGains: m.confirmedGains,
+              }),
+            );
+          } catch (error) {
+            if (!(error instanceof ServerCallError) || error.kind !== 'unavailable') throw error;
+            replyOp(replyHere, m, { ok: false, message: error.message });
+          }
           break;
         case 'project:create': {
           if (typeof m.requestId !== 'number' || typeof m.name !== 'string') {
@@ -4303,7 +4314,13 @@ app.whenReady().then(() => {
             replyHere({
               type: 'network:guestResult',
               requestId,
-              result: { ok: false, message },
+              result: {
+                ok: false,
+                message,
+                ...(error instanceof ServerCallError && error.kind === 'needs_confirmation'
+                  ? { reason: 'needs_confirmation' }
+                  : {}),
+              },
             });
           }
           break;

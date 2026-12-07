@@ -41,8 +41,47 @@ describe('reviewed guest access', () => {
     expect(boot.access.generation(boot.guest(), 'worker')).toBeUndefined();
     expect(boot.access.share(boot.guest(), 'worker')).toBeUndefined();
     h.failWrites(false);
-    boot.access.reconcile();
+    h.runRetry();
     expect(boot.access.generation(boot.guest(), 'worker')).toBe(1);
+  });
+
+  it('does not retry a pending write on routine changes', () => {
+    const h = guestAccessFixture();
+    h.local.push(session('second', 'shared'));
+    h.access.reconcile();
+    h.local[0] = session('worker', 'other');
+    h.failWrites(true);
+    const before = h.writeCount();
+    h.access.reconcile();
+    expect(h.writeCount()).toBe(before + 1);
+    h.local[1] = session('second', 'other');
+    h.access.reconcile();
+    h.access.reconcile();
+    expect(h.writeCount()).toBe(before + 1);
+    expect(h.access.generation(h.guest(), 'second')).toBeUndefined();
+    expect(h.access.generation(h.guest(), 'worker')).toBeUndefined();
+    h.failWrites(false);
+    h.runRetry();
+    expect(h.writeCount()).toBe(before + 2);
+    expect(h.access.generation(h.guest(), 'worker')).toBe(1);
+    expect(h.access.generation(h.guest(), 'second')).toBe(1);
+  });
+
+  it('returns success without writing when an empty space already has No access', () => {
+    const h = guestAccessFixture();
+    const before = h.writeCount();
+    h.access.setSpaceLevel(h.guest(), 'other', 'none', false);
+    h.access.setSpaceLevel(h.guest(), 'shared', 'tasks', false);
+    expect(h.writeCount()).toBe(before);
+  });
+
+  it('clears individually granted rows when a partially shared space is set to No access', () => {
+    const h = guestAccessFixture();
+    h.local.push(session('direct', 'other'));
+    h.access.setSessionLevel(h.guest(), 'direct', 'message');
+    h.access.setSpaceLevel(h.guest(), 'other', 'none', false);
+    expect(h.guest().shares).toEqual([]);
+    expect(h.access.generation(h.guest(), 'direct')).toBe(1);
   });
 
   it('retains grants when space inventory is unknown and prunes known deletions', () => {

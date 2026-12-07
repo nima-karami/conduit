@@ -34,7 +34,6 @@ import { readDir, readFile } from '../../src/file-service';
 import { bindableAddresses } from '../../src/network/bind-addresses';
 import type { GuestLinkRecord } from '../../src/network/link-file';
 import { listens } from '../../src/network/link-policy';
-import { backoffMs } from '../../src/network/link-state';
 import type { PairingOutcome } from '../../src/network/pairing-protocol';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 import { selfSignedCert } from '../../src/network/self-signed-cert';
@@ -191,7 +190,11 @@ export interface NetworkService {
   setMcp(port: McpNetworkPort): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
-  moveGains(sessionId: string, spaceId: string): MoveAccessGain[];
+  projectMoveRefusal(
+    sessionId: string,
+    spaceId: string,
+    confirmed: string[],
+  ): MoveAccessGain[] | null;
   /** Answers a request of a machine I dialed over ssh (CON-42); never re-sent. */
   answerRemoteRequest(
     machineId: string,
@@ -668,21 +671,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     newId: () => `pp_${randomBytes(12).toString('hex')}`,
   });
-  let cancelGuestAccessRetry: (() => void) | undefined;
-  let guestAccessRetryAttempt = 0;
-  function reconcileGuestAccess(deletedSpaceId?: string): boolean {
-    const reconciled = guestAccess.reconcile(deletedSpaceId);
-    if (guestAccessRetryAttempt > 0 && !guestAccess.waitingForRetry()) {
-      cancelGuestAccessRetry?.();
-      cancelGuestAccessRetry = undefined;
-      guestAccessRetryAttempt = 0;
-      deps.log.info('Guest access changes saved after retry');
-    }
-    return reconciled;
-  }
-
+  const activeGuestLinks = () =>
+    store.links().filter((link): link is GuestLinkRecord => {
+      if (link.trust !== 'guest') return false;
+      const state = manager.view(link.machineId)?.state;
+      return state !== 'identity-changed' && state !== 'revoked';
+    });
   function localChanged(deletedSpaceId?: string): void {
-    if (reconcileGuestAccess(deletedSpaceId)) changed();
+    if (guestAccess.reconcile(deletedSpaceId)) changed();
     publisher.changed();
   }
 
@@ -691,21 +687,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     monitor: deps.monitor,
     audit,
     now,
+    after,
+    log: deps.log,
+    activeGuestLinks,
     changed(machineId) {
-      publisher.pushTo(machineId);
+      if (machineId !== undefined) publisher.pushTo(machineId);
+      else publisher.changed();
       changed();
-    },
-    logError(error) {
-      if (guestAccessRetryAttempt === 0)
-        deps.log.error('Guest access could not be reconciled', { message: String(error) });
-    },
-    retry() {
-      if (cancelGuestAccessRetry) return;
-      const delay = backoffMs(guestAccessRetryAttempt++, () => 0.5);
-      cancelGuestAccessRetry = after(() => {
-        cancelGuestAccessRetry = undefined;
-        localChanged();
-      }, delay);
     },
   });
   const guestGeneration = (machineId: string, linkId: string, sessionId: string) => {
@@ -756,18 +744,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   });
 
   const guestLink = (linkId: string) => {
-    const link = store.links().find((r) => r.linkId === linkId && r.trust === 'guest');
-    if (link?.trust !== 'guest') throw new RpcFault('not_found', 'No such guest link');
-    if (manager.view(link.machineId)?.state === 'identity-changed')
-      throw new RpcFault('unavailable', 'Guest access is suspended');
+    const link = activeGuestLinks().find((record) => record.linkId === linkId);
+    if (!link) throw new RpcFault('not_found', 'No active guest link');
     return link;
   };
   const shareCalls = {
     setSessionLevel(linkId: string, sessionId: string, level: GuestSessionLevel) {
       guestAccess.setSessionLevel(guestLink(linkId), sessionId, level);
     },
-    setSpaceLevel(linkId: string, spaceId: string, level: GuestAccessLevel) {
-      guestAccess.setSpaceLevel(guestLink(linkId), spaceId, level);
+    setSpaceLevel(linkId: string, spaceId: string, level: GuestAccessLevel, confirmed: boolean) {
+      guestAccess.setSpaceLevel(guestLink(linkId), spaceId, level, confirmed);
     },
     setLabel(linkId: string, sessionId: string, label: string | null) {
       guestAccess.setLabel(guestLink(linkId), sessionId, label);
@@ -1048,7 +1034,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
   return {
     async start() {
-      reconcileGuestAccess();
+      guestAccess.reconcile();
       messaging.start();
       manager.start();
       changed();
@@ -1129,8 +1115,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       cancelGuestDirectoryFlush?.();
       cancelGuestDirectoryFlush = undefined;
       store.flushGuestDirectories();
-      cancelGuestAccessRetry?.();
-      cancelGuestAccessRetry = undefined;
+      guestAccess.stop();
       emitTimer?.();
       relay.stop();
       drive.stop();
@@ -1192,15 +1177,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       mcp = port;
     },
     localChanged,
-    moveGains(sessionId, spaceId) {
-      const links = store
-        .links()
-        .filter(
-          (link): link is GuestLinkRecord =>
-            link.trust === 'guest' && manager.view(link.machineId)?.state !== 'identity-changed',
-        );
-      return guestAccess.moveGains(sessionId, spaceId, links);
-    },
+    projectMoveRefusal: guestAccess.projectMoveRefusal,
     answerRemoteRequest: (machineId, requestId, answer) =>
       requests.answerRemote(machineId, requestId, answer),
   };

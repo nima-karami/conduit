@@ -200,6 +200,8 @@ it('preserves legacy guest rows while limiting new session rows to 64', async ()
 });
 
 it('refuses persisted guest return paths when startup reconciliation throws', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  cleanup.push(() => vi.useRealTimers());
   let reads = 0;
   const { net } = server('Ann', undefined, {
     get sessions() {
@@ -219,6 +221,8 @@ it('refuses persisted guest return paths when startup reconciliation throws', as
   await net.start();
   expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBeUndefined();
   net.localChanged();
+  expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1000);
   expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBe(1);
 });
 
@@ -745,7 +749,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       }),
     ).rejects.toMatchObject({
       kind: 'unavailable',
-      message: 'You have an invite waiting. Cancel it to join this one.',
+      message: 'You have an invite waiting. Cancel it first.',
     });
     expect(net.state().pendingInvite?.pairingId).toBe(invite.pairingId);
     expect(await call(net, 'pairing.start', { trust: 'guest' })).toMatchObject({

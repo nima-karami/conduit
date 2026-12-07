@@ -563,7 +563,10 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
   };
   const rpcResult = async <T>(services: Services, method: string, params: unknown): Promise<T> => {
     const a = await answer(services, method, params);
-    if (!('result' in a)) throw new Error(`${method} failed: ${JSON.stringify(a)}`);
+    if (!('result' in a)) {
+      if (a.error instanceof Error) throw a.error;
+      throw new Error(`${method} failed: ${JSON.stringify(a)}`);
+    }
     return a.result as T;
   };
   const jsonlFile = (file: string): Array<Record<string, unknown>> => {
@@ -632,6 +635,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
         linkId,
         spaceId: projectId,
         level: 'message',
+        confirmed: true,
       });
     const stale = await linkState();
     expect(stale).not.toHaveProperty('moveAccessGains');
@@ -655,6 +659,83 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     expect(await move(['second', 'first'])).toEqual({ ok: true });
   });
 
+  it('asks for whole-space confirmation against the current grant from another window', async () => {
+    const dir = dirFor();
+    openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+      guestLinkRecord({ guestRole: 'joiner' }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id: spaceId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+      name: 'Work',
+    });
+    const set = (level: string, confirmed: boolean) =>
+      rpcResult(h.services, 'shares.setSpaceLevel', {
+        linkId: 'guest-fixture',
+        spaceId,
+        level,
+        confirmed,
+      });
+    const state = () => rpcResult<NetworkState>(h.services, 'link.list', {});
+    await set('tasks', true);
+    expect((await state()).links[0]).toMatchObject({
+      access: { spaceLevels: { [spaceId]: 'tasks' } },
+    });
+    await set('none', false);
+    await expect(set('message', false)).rejects.toMatchObject({ kind: 'needs_confirmation' });
+    expect((await state()).links[0]).toMatchObject({ access: { spaceLevels: {} } });
+    await set('message', true);
+    expect((await state()).links[0]).toMatchObject({
+      access: { spaceLevels: { [spaceId]: 'message' } },
+    });
+  });
+
+  it.each(['newer', 'unreadable'])(
+    'pauses moves into spaces while the saved guest rules are %s',
+    async (condition) => {
+      const dir = dirFor();
+      fs.mkdirSync(path.join(dir, 'network'), { recursive: true });
+      const guestFile = path.join(dir, 'network', 'guest-links.json');
+      if (condition === 'unreadable') fs.mkdirSync(guestFile);
+      else fs.writeFileSync(guestFile, '{"version":999,"links":[],"tombstones":[]}');
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+        name: 'Work',
+      });
+      const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+        agentId: SHELL.id,
+        home: dir,
+      });
+      await expect(
+        rpcResult(h.services, 'sessions.mutate', {
+          sessionId,
+          mutation: { op: 'setProject', projectId, confirmedGains: [] },
+        }),
+      ).rejects.toMatchObject({
+        kind: 'unavailable',
+        message: expect.stringContaining("Links data couldn't be read"),
+      });
+      expect(
+        h.services.core.snapshot().sessions.find(({ id }) => id === sessionId)?.projectId,
+      ).toBeUndefined();
+    },
+  );
+
+  it('keeps a space when clearing sessions cannot be committed', async () => {
+    const dir = dirFor();
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id } = await rpcResult<{ id: string }>(h.services, 'projects.create', { name: 'Work' });
+    const sessionsFile = path.join(dir, 'sessions.json');
+    fs.rmSync(sessionsFile, { force: true });
+    fs.mkdirSync(sessionsFile);
+    await expect(rpcResult(h.services, 'projects.delete', { id })).rejects.toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(h.services.core.snapshot().stores.projects).toMatchObject([{ id }]);
+  });
+
   it('grants a space created after loading a corrupt projects file', async () => {
     const dir = dirFor();
     fs.writeFileSync(path.join(dir, 'projects.json'), '{corrupt');
@@ -669,6 +750,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
         linkId: 'guest-fixture',
         spaceId: id,
         level: 'message',
+        confirmed: true,
       }),
     ).resolves.toEqual({});
   });
@@ -696,7 +778,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     },
   );
 
-  it('keeps a deleted folder space gone after restarting with stale session and guest files', async () => {
+  it('keeps a deleted folder space gone after restarting with the committed sessions and a stale guest file', async () => {
     const dir = dirFor();
     const id = `p-${createHash('sha1').update(folderKey(dir)).digest('hex').slice(0, 12)}`;
     const projectFile = path.join(dir, 'projects.json');
@@ -730,12 +812,11 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     const first = await harness({}, dir);
     await first.services.core.start();
     await rpcResult(first.services, 'projects.delete', { id });
-    expect(JSON.parse(fs.readFileSync(projectFile, 'utf8'))).toMatchObject({
-      projects: [],
-      deletedProjectIds: [id],
-    });
+    expect(JSON.parse(fs.readFileSync(projectFile, 'utf8'))).toMatchObject({ projects: [] });
+    const committedSessions = fs.readFileSync(sessionsFile, 'utf8');
+    expect(committedSessions).not.toContain(id);
     await first.services.close();
-    fs.writeFileSync(sessionsFile, staleSessions);
+    fs.writeFileSync(sessionsFile, committedSessions);
     fs.writeFileSync(guestFile, staleGuestFile);
     const restarted = await harness({}, dir);
     await restarted.services.core.start();

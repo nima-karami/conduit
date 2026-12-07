@@ -3,12 +3,11 @@ import { normalizeProjectName } from './project-name';
 import type { Project } from './types';
 
 const VERSION = 1;
-export const DELETED_PROJECT_MAX = 4096;
 const UNTITLED = 'Untitled project';
 
 export type ProjectsLoad =
   | { kind: 'absent' }
-  | { kind: 'ok'; projects: Project[]; deletedProjectIds?: string[] }
+  | { kind: 'ok'; projects: Project[] }
   | { kind: 'corrupt' }
   | { kind: 'future'; version: number }
   | { kind: 'unreadable'; code: string };
@@ -25,24 +24,12 @@ export function parseProjects(read: FileRead): ProjectsLoad {
     return { kind: 'corrupt' };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'corrupt' };
-  const { version, projects, deletedProjectIds } = parsed as {
-    version?: unknown;
-    projects?: unknown;
-    deletedProjectIds?: unknown;
-  };
+  const { version, projects } = parsed as { version?: unknown; projects?: unknown };
   if (typeof version !== 'number' || Number.isNaN(version)) return { kind: 'corrupt' };
   if (version > VERSION) return { kind: 'future', version };
   if (version !== VERSION || !Array.isArray(projects)) return { kind: 'corrupt' };
 
-  if (
-    deletedProjectIds !== undefined &&
-    (!Array.isArray(deletedProjectIds) ||
-      deletedProjectIds.length > DELETED_PROJECT_MAX ||
-      !deletedProjectIds.every((id: unknown) => typeof id === 'string' && id !== '') ||
-      new Set(deletedProjectIds).size !== deletedProjectIds.length)
-  )
-    return { kind: 'corrupt' };
-  const seen = new Set<string>(deletedProjectIds);
+  const seen = new Set<string>();
   const kept: Project[] = [];
   for (const entry of projects) {
     if (!entry || typeof entry !== 'object') continue;
@@ -57,22 +44,11 @@ export function parseProjects(read: FileRead): ProjectsLoad {
     });
   }
   kept.sort(byOrder);
-  return {
-    kind: 'ok',
-    projects: kept.map((p, i) => ({ ...p, order: i })),
-    ...(deletedProjectIds ? { deletedProjectIds } : {}),
-  };
+  return { kind: 'ok', projects: kept.map((p, i) => ({ ...p, order: i })) };
 }
 
-export function serializeProjects(
-  projects: readonly Project[],
-  deletedProjectIds: readonly string[] = [],
-): string {
-  return JSON.stringify({
-    version: VERSION,
-    projects,
-    ...(deletedProjectIds.length > 0 ? { deletedProjectIds } : {}),
-  });
+export function serializeProjects(projects: readonly Project[]): string {
+  return JSON.stringify({ version: VERSION, projects });
 }
 
 export class ProjectStore {

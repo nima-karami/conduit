@@ -29,21 +29,6 @@ const parsed = (sessions: Session[], legacyIds: string[] = []): SessionsParse =>
 const ok = (projects: Project[]): ProjectsLoad => ({ kind: 'ok', projects });
 
 describe('buildStartupModel', () => {
-  it('clears an explicitly deleted folder-derived space without recreating it', () => {
-    const home = '/work/project';
-    const deleted = pid(home);
-    const model = buildStartupModel({
-      sessions: parsed(
-        [sess('old', home, { projectId: deleted }), sess('legacy', home)],
-        ['legacy'],
-      ),
-      projects: { kind: 'ok', projects: [], deletedProjectIds: [deleted] },
-    });
-    expect(model.projects).toEqual([]);
-    expect(model.sessions.map(({ projectId }) => projectId)).toEqual([undefined, undefined]);
-    expect(model.writeSessions).toBe(true);
-  });
-
   it('C:\\r\\a ×2 and c:/r/b/ legacy → 2 projects a, b in first-seen order', () => {
     const m = buildStartupModel({
       sessions: parsed(

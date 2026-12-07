@@ -673,7 +673,12 @@ async function runTheme(theme, sceneNames, repo) {
         .then((h) => h.jsonValue());
       await page.evaluate(
         ({ sid, pid }) =>
-          window.agentDeck.post({ type: 'session:setProject', sessionId: sid, projectId: pid }),
+          window.agentDeck.post({
+            type: 'session:setProject',
+            confirmedGains: [],
+            sessionId: sid,
+            projectId: pid,
+          }),
         { sid: sessionId, pid: projectId },
       );
       await sleep(500);

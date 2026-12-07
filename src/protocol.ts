@@ -965,6 +965,7 @@ export type HostToWebview =
       ok: boolean;
       reason?: SessionOpReason;
       gains?: MoveAccessGain[];
+      message?: string;
     }
   | {
       type: 'session:locateResult';

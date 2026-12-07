@@ -15,6 +15,7 @@ import {
   GUEST_SPACE_GRANT_MAX,
 } from '../../src/network/guest-access';
 import type { GuestLinkRecord } from '../../src/network/link-file';
+import { backoffMs } from '../../src/network/link-state';
 import { realPathLeaf } from '../../src/path-guard';
 import type { MoveAccessGain } from '../../src/protocol';
 import { RpcFault } from '../transport/pipe';
@@ -71,9 +72,13 @@ export function createGuestAccess(deps: {
   monitor: MonitorSource;
   audit: AuditSink;
   now(): number;
-  changed(machineId: string): void;
-  logError(error: unknown): void;
-  retry(): void;
+  changed(machineId?: string): void;
+  after(fn: () => void, ms: number): () => void;
+  log: {
+    info(message: string): void;
+    error(message: string, details: { message: string }): void;
+  };
+  activeGuestLinks(): GuestLinkRecord[];
 }) {
   const { store, monitor } = deps;
   const sessions = () => new Map(monitor.sessions().map((s) => [s.sessionId, s]));
@@ -83,6 +88,21 @@ export function createGuestAccess(deps: {
   // pending and refuse those return paths until the same generations are committed.
   const pending = new Map<string, Set<string>>();
   const deletedSpaces = new Set<string>();
+
+  let attempt = 0;
+  let cancelRetry: (() => void) | undefined;
+  function writeFailed(error: unknown): void {
+    if (attempt === 0)
+      deps.log.error('Guest access could not be reconciled', { message: String(error) });
+    if (cancelRetry) return;
+    cancelRetry = deps.after(
+      () => {
+        cancelRetry = undefined;
+        if (reconcile()) deps.changed();
+      },
+      backoffMs(attempt++, () => 0.5),
+    );
+  }
 
   function audit(
     kind: 'share.add' | 'share.remove',
@@ -103,6 +123,7 @@ export function createGuestAccess(deps: {
     next: Rules,
     current: LocalSessions,
     localChange = false,
+    allowWrite = true,
   ): boolean {
     const active = new Set<string>();
     for (const [id, session] of current) {
@@ -111,11 +132,19 @@ export function createGuestAccess(deps: {
     const saved = new Set(link.guestEffectiveSessionIds);
     const unshared = new Set([...saved].filter((id) => !active.has(id)));
     const added = [...active].filter((id) => !saved.has(id));
-    const invalidate = new Set([...(pending.get(link.linkId) ?? []), ...unshared]);
+    const previousPending = pending.get(link.linkId);
+    const invalidate = new Set([...(previousPending ?? []), ...unshared]);
     const changed = !sameRules(link, next);
+    if (!localChange && !changed) return false;
     const needsWrite =
       changed || invalidate.size > 0 || added.length > 0 || pending.has(link.linkId);
     if (needsWrite) {
+      if (!localChange && (blocked || previousPending))
+        throw new RpcFault('unavailable', 'Saved guest access is waiting to be reconciled');
+      if (!allowWrite) {
+        pending.set(link.linkId, invalidate);
+        return invalidate.size > (previousPending?.size ?? 0);
+      }
       try {
         store.setGuestAccess(
           link.machineId,
@@ -128,8 +157,7 @@ export function createGuestAccess(deps: {
       } catch (error) {
         if (!localChange) throw error;
         pending.set(link.linkId, invalidate);
-        deps.logError(error);
-        deps.retry();
+        writeFailed(error);
         return true;
       }
     }
@@ -146,8 +174,12 @@ export function createGuestAccess(deps: {
     if (row.level === 'none' && !hasSpaceGrant(link.spaceGrants, session?.spaceId ?? null))
       row = { ...row, level: 'inherit' };
     const old = link.shares.find(({ sessionId }) => sessionId === row.sessionId);
-    const shares = link.shares.filter(({ sessionId }) => sessionId !== row.sessionId);
-    if (row.level !== 'inherit' || row.label !== null) shares.push(row);
+    const keep = row.level !== 'inherit' || row.label !== null;
+    const shares =
+      old && keep
+        ? link.shares.map((item) => (item === old ? row : item))
+        : link.shares.filter(({ sessionId }) => sessionId !== row.sessionId);
+    if (!old && keep) shares.push(row);
     if (shares.length > GUEST_SESSION_FILE_MAX)
       throw new RpcFault(
         'unavailable',
@@ -161,8 +193,7 @@ export function createGuestAccess(deps: {
       shares.filter(isGrant).length > GUEST_SESSION_ROW_MAX
     )
       throw new RpcFault('unavailable', 'This guest has too many session access rows');
-    edit(link, next, current);
-    deps.changed(link.machineId);
+    if (edit(link, next, current)) deps.changed(link.machineId);
   }
 
   function requireSession(current: LocalSessions, sessionId: string) {
@@ -175,6 +206,52 @@ export function createGuestAccess(deps: {
       link.guestEffectiveSessionIds.includes(sessionId) &&
       !pending.get(link.linkId)?.has(sessionId)
     );
+  }
+
+  function reconcile(deletedSpaceId?: string) {
+    if (deletedSpaceId !== undefined) deletedSpaces.add(deletedSpaceId);
+    try {
+      if (!store.status('guest').known) return false;
+      const allowWrite = cancelRetry === undefined;
+      const current = sessions();
+      const { ids: spaces, complete } = monitor.spaceIds();
+      const links = store.links().filter((link) => link.trust === 'guest');
+      const remaining = new Set(links.map(({ linkId }) => linkId));
+      for (const linkId of pending.keys()) if (!remaining.has(linkId)) pending.delete(linkId);
+
+      let changed = blocked || previousSessions?.size !== current.size;
+      for (const [id, session] of current) {
+        const previous = previousSessions?.get(id);
+        changed ||=
+          !previous || previous.spaceId !== session.spaceId || previous.home !== session.home;
+      }
+      for (const link of links) {
+        const spaceGrants = link.spaceGrants.filter(
+          ({ spaceId }) => !deletedSpaces.has(spaceId) && (!complete || spaces.has(spaceId)),
+        );
+        const shares = link.shares.flatMap((row) => {
+          const session = current.get(row.sessionId);
+          if (!session) return [];
+          if (row.level !== 'none' || hasSpaceGrant(spaceGrants, session.spaceId)) return [row];
+          return row.label === null ? [] : [{ ...row, level: 'inherit' as const }];
+        });
+        changed = edit(link, { shares, spaceGrants }, current, true, allowWrite) || changed;
+      }
+      previousSessions = current;
+      if (allowWrite) {
+        blocked = false;
+        if (pending.size === 0) {
+          deletedSpaces.clear();
+          if (attempt > 0) deps.log.info('Guest access changes saved after retry');
+          attempt = 0;
+        }
+      }
+      return changed;
+    } catch (error) {
+      blocked = true;
+      writeFailed(error);
+      return true;
+    }
   }
 
   return {
@@ -206,21 +283,32 @@ export function createGuestAccess(deps: {
       }
       return byLinkId;
     },
-    moveGains(
+    projectMoveRefusal(
       sessionId: string,
       spaceId: string,
-      links: readonly GuestLinkRecord[],
-    ): MoveAccessGain[] {
+      confirmed: readonly string[],
+    ): MoveAccessGain[] | null {
       const current = sessions().get(sessionId);
-      if (!current || current.spaceId === spaceId) return [];
+      if (!current || current.spaceId === spaceId) return null;
+      if (!store.status('guest').known)
+        throw new RpcFault(
+          'unavailable',
+          "Links data couldn't be read, so moving sessions into spaces is paused.",
+        );
       const destination = { ...current, spaceId };
-      return links
+      const gains = deps
+        .activeGuestLinks()
         .filter(
           (link) =>
             effective(link, current).level === 'none' &&
             effective(link, destination).level !== 'none',
         )
         .map(({ linkId, name }) => ({ linkId, name }));
+      const accepted = new Set(confirmed);
+      return gains.length > 0 &&
+        (accepted.size !== gains.length || gains.some(({ linkId }) => !accepted.has(linkId)))
+        ? gains
+        : null;
     },
     directory(link: GuestLinkRecord) {
       if (blocked) return [];
@@ -252,47 +340,10 @@ export function createGuestAccess(deps: {
         ? link.guestShareGeneration[sessionId]
         : 0;
     },
-    reconcile(deletedSpaceId?: string) {
-      if (deletedSpaceId !== undefined) deletedSpaces.add(deletedSpaceId);
-      try {
-        if (!store.status('guest').known) return false;
-        const current = sessions();
-        const { ids: spaces, complete } = monitor.spaceIds();
-        const links = store.links().filter((link) => link.trust === 'guest');
-        const remaining = new Set(links.map(({ linkId }) => linkId));
-        for (const linkId of pending.keys()) if (!remaining.has(linkId)) pending.delete(linkId);
-
-        let changed = blocked || previousSessions?.size !== current.size;
-        for (const [id, session] of current) {
-          const previous = previousSessions?.get(id);
-          changed ||=
-            !previous || previous.spaceId !== session.spaceId || previous.home !== session.home;
-        }
-        for (const link of links) {
-          const spaceGrants = link.spaceGrants.filter(
-            ({ spaceId }) => !deletedSpaces.has(spaceId) && (!complete || spaces.has(spaceId)),
-          );
-          const shares = link.shares.flatMap((row) => {
-            const session = current.get(row.sessionId);
-            if (!session) return [];
-            if (row.level !== 'none' || hasSpaceGrant(spaceGrants, session.spaceId)) return [row];
-            return row.label === null ? [] : [{ ...row, level: 'inherit' as const }];
-          });
-          changed = edit(link, { shares, spaceGrants }, current, true) || changed;
-        }
-        previousSessions = current;
-        blocked = false;
-        if (pending.size === 0) deletedSpaces.clear();
-        return changed;
-      } catch (error) {
-        blocked = true;
-        deps.logError(error);
-        deps.retry();
-        return true;
-      }
-    },
-    waitingForRetry() {
-      return blocked || pending.size > 0;
+    reconcile,
+    stop() {
+      cancelRetry?.();
+      cancelRetry = undefined;
     },
     suspend(link: GuestLinkRecord) {
       const current = sessions();
@@ -327,26 +378,38 @@ export function createGuestAccess(deps: {
       const row = link.shares.find((s) => s.sessionId === sessionId);
       updateRow(link, current, { sessionId, level: row?.level ?? 'inherit', label });
     },
-    setSpaceLevel(link: GuestLinkRecord, spaceId: string, level: GuestAccessLevel) {
+    setSpaceLevel(
+      link: GuestLinkRecord,
+      spaceId: string,
+      level: GuestAccessLevel,
+      confirmed: boolean,
+    ) {
+      const previous = link.spaceGrants.find((grant) => grant.spaceId === spaceId);
+      const previousLevel = previous ? (previous.tasks ? 'tasks' : 'message') : 'none';
+      if (level !== 'none' && !monitor.spaceIds().ids.has(spaceId))
+        throw new RpcFault('not_found', 'No such space');
+      if (levelRank[level] > levelRank[previousLevel] && !confirmed)
+        throw new RpcFault('needs_confirmation', 'Confirm the increase in space access first');
+
       const current = sessions();
-      const spaceGrants = link.spaceGrants.filter((s) => s.spaceId !== spaceId);
       const shares =
         level === 'none'
           ? link.shares.filter(({ sessionId }) => current.get(sessionId)?.spaceId !== spaceId)
           : link.shares;
-      if (level !== 'none') {
-        if (!monitor.spaceIds().ids.has(spaceId)) throw new RpcFault('not_found', 'No such space');
-        if (spaceGrants.length >= GUEST_SPACE_GRANT_MAX)
-          throw new RpcFault('unavailable', 'This guest has too many space grants');
-        const previous = link.spaceGrants.find((grant) => grant.spaceId === spaceId);
-        spaceGrants.push({
-          spaceId,
-          tasks: level === 'tasks',
-          createdAt: previous?.createdAt ?? new Date(deps.now()).toISOString(),
-        });
-      }
-      edit(link, { shares, spaceGrants }, current);
-      deps.changed(link.machineId);
+      const updated = {
+        spaceId,
+        tasks: level === 'tasks',
+        createdAt: previous?.createdAt ?? new Date(deps.now()).toISOString(),
+      };
+      const spaceGrants =
+        level === 'none'
+          ? link.spaceGrants.filter((grant) => grant !== previous)
+          : previous
+            ? link.spaceGrants.map((grant) => (grant === previous ? updated : grant))
+            : [...link.spaceGrants, updated];
+      if (spaceGrants.length > GUEST_SPACE_GRANT_MAX)
+        throw new RpcFault('unavailable', 'This guest has too many space grants');
+      if (edit(link, { shares, spaceGrants }, current)) deps.changed(link.machineId);
     },
   };
 }

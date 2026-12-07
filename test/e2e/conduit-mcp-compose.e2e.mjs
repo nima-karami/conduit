@@ -189,11 +189,21 @@ await runScenario(
     const scopeProject = await createProject(page, 'Conduit Space');
     await page.evaluate(
       ({ sid, pid }) =>
-        window.agentDeck.post({ type: 'session:setProject', sessionId: sid, projectId: pid }),
+        window.agentDeck.post({
+          type: 'session:setProject',
+          confirmedGains: [],
+          sessionId: sid,
+          projectId: pid,
+        }),
       { sid: a.sessionId, pid: scopeProject },
     );
     await page.evaluate((sid) => {
-      window.agentDeck.post({ type: 'session:setProject', sessionId: sid, projectId: null });
+      window.agentDeck.post({
+        type: 'session:setProject',
+        confirmedGains: [],
+        sessionId: sid,
+        projectId: null,
+      });
     }, b.sessionId);
     await page.waitForFunction(
       ({ aId, bId, pid }) => {

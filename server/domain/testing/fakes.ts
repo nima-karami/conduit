@@ -323,7 +323,7 @@ export function harness(opts: HarnessOptions = {}) {
       await domain.domain.closeSession(id, {});
     },
     projectDeleted: () => {},
-    projectMoveGains: () => [],
+    projectMoveRefusal: () => null,
     emit: <E extends ServerEvent>(type: E, data: ServerEvents[E]) => {
       events.push({ type, data });
     },

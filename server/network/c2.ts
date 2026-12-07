@@ -70,7 +70,12 @@ export interface NetworkCallDeps {
   link: { renameGuest(linkId: string, name: string): void };
   shares: {
     setSessionLevel(linkId: string, sessionId: string, level: GuestSessionLevel): void;
-    setSpaceLevel(linkId: string, spaceId: string, level: GuestAccessLevel): void;
+    setSpaceLevel(
+      linkId: string,
+      spaceId: string,
+      level: GuestAccessLevel,
+      confirmed: boolean,
+    ): void;
     setLabel(linkId: string, sessionId: string, label: string | null): void;
   };
   peer?: object;
@@ -206,9 +211,11 @@ export function handleNetworkCall(
       return Promise.resolve({});
     }
     case 'shares.setSpaceLevel': {
-      const { level } = p;
+      const { level, confirmed } = p;
       if (!isAccessLevel(level)) throw new RpcFault('invalid', 'Expected a space access level');
-      d.shares.setSpaceLevel(str(p, 'linkId'), str(p, 'spaceId'), level);
+      if (typeof confirmed !== 'boolean')
+        throw new RpcFault('invalid', 'Expected confirmation status');
+      d.shares.setSpaceLevel(str(p, 'linkId'), str(p, 'spaceId'), level, confirmed);
       return Promise.resolve({});
     }
     case 'shares.setLabel': {

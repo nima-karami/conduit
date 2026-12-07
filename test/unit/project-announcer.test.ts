@@ -195,6 +195,13 @@ describe('projectAnnouncer — moves', () => {
     expect(announcer.getSnapshot()).toBe("Couldn't move api fix");
   });
 
+  it('announces why moves are paused when Links data cannot be read', async () => {
+    announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
+    const message = "Links data couldn't be read, so moving sessions into spaces is paused.";
+    await settle({ type: 'session:opResult', requestId: 1, ok: false, message });
+    expect(announcer.getSnapshot()).toBe(message);
+  });
+
   it('server-unavailable uses the shared banner retry message', async () => {
     announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
     await settle({

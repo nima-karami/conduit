@@ -129,7 +129,12 @@ try {
   assert(projectId, 'createProject returned no id');
   await page.evaluate(
     ({ sid, pid }) =>
-      window.agentDeck.post({ type: 'session:setProject', sessionId: sid, projectId: pid }),
+      window.agentDeck.post({
+        type: 'session:setProject',
+        confirmedGains: [],
+        sessionId: sid,
+        projectId: pid,
+      }),
     { sid: sid1, pid: projectId },
   );
   await page.waitForFunction(

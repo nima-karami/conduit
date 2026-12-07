@@ -76,11 +76,12 @@ export const projectAnnouncer = {
         return;
       }
       announce(
-        reply.reason === 'server-unavailable'
-          ? SERVICE_UNAVAILABLE_COPY
-          : reply.ok
-            ? `Moved ${text.session} to ${text.target}`
-            : `Couldn't move ${text.session}`,
+        reply.message ??
+          (reply.reason === 'server-unavailable'
+            ? SERVICE_UNAVAILABLE_COPY
+            : reply.ok
+              ? `Moved ${text.session} to ${text.target}`
+              : `Couldn't move ${text.session}`),
       );
     };
     void attempt([]);

@@ -389,7 +389,13 @@ const PHASES = [
           'state.projects has the new project',
         );
         const assigned = await post(
-          { type: 'session:setProject', sessionId: newSid, projectId: project.id, requestId: 6 },
+          {
+            type: 'session:setProject',
+            confirmedGains: [],
+            sessionId: newSid,
+            projectId: project.id,
+            requestId: 6,
+          },
           ['session:opResult'],
         );
         assert(assigned.ok === true, `setProject ok (got ${JSON.stringify(assigned)})`);

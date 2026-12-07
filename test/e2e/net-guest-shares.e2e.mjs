@@ -259,7 +259,8 @@ async function run() {
     phase('follow space membership and refuse replies after each access removal');
     const linkId = annLink.linkId;
     const { id: spaceId } = await a.c2.call('projects.create', { name: 'Shared work' });
-    const setSpace = (level) => a.c2.call('shares.setSpaceLevel', { linkId, spaceId, level });
+    const setSpace = (level) =>
+      a.c2.call('shares.setSpaceLevel', { linkId, spaceId, level, confirmed: true });
     const setSession = (level, sessionId = ann.sessionId) =>
       a.c2.call('shares.setSessionLevel', { linkId, sessionId, level });
     const mutate = async (mutation) => {
