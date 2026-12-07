@@ -174,7 +174,7 @@ await runScenario(
       const blockedJoin = dialog(ann, 'Join an invite');
       await blockedJoin
         .getByRole('alert')
-        .getByText('You have an invite waiting. Cancel it to join this one.')
+        .getByText('You have an invite waiting. Cancel it first.')
         .waitFor({ timeout });
       await shot(ann, blockedJoin, '00-invite-blocks-join');
       await button(blockedJoin, 'Cancel invite').click();

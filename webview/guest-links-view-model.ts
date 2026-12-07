@@ -48,7 +48,7 @@ export function visibleLink(link: Pick<NetworkLinkView, 'trust' | 'state' | 'rev
 type PairingStatus = PairingViewState | 'invite-pending';
 
 const PAIRING_STATUS: Record<PairingStatus, string> = {
-  'invite-pending': 'You have an invite waiting. Cancel it to join this one.',
+  'invite-pending': 'You have an invite waiting. Cancel it first.',
   'showing-code': 'Waiting for your guest to join…',
   connecting: 'Connecting…',
   confirm: '',
