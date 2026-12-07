@@ -8,7 +8,9 @@ import type { Project, Session } from '../../src/types';
 import type { ConfirmState } from '../../webview/components/confirm-dialog';
 import { accessItems, GuestAccess } from '../../webview/components/guest-access';
 
-const call = vi.fn(async (_request: GuestNetworkRequest) => ({ ok: true }));
+const call = vi.fn(
+  async (_request: GuestNetworkRequest): Promise<GuestNetworkResult> => ({ ok: true }),
+);
 
 it('pins an unchanged displayed name when there is no stored alias', async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -117,7 +119,7 @@ it.each([
           <GuestAccess
             link={{ linkId: 'link', name: 'Sam' }}
             access={{
-              sessionRows: [{ sessionId: session.id, level: 'message' }],
+              sessionRows: [{ sessionId: session.id, level: 'message', label: null }],
               spaceLevels: shown === 'tasks' ? { [space.id]: shown } : {},
               effectiveLevels: { [session.id]: 'message' },
               guestAttachmentsBlockedAtHome: {},
