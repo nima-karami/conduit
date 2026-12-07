@@ -90,8 +90,8 @@ async function render(el: ReturnType<typeof createElement>) {
 }
 
 const TARGETS = [
-  { handle: 'claude-1', label: 'api fix' },
-  { handle: 'codex-2', label: 'web' },
+  { handle: 'claude-1', label: 'api fix', group: 'This computer' },
+  { handle: 'codex-2', label: 'web', group: 'This computer' },
 ];
 
 function q<T extends Element>(sel: string): T {
@@ -125,7 +125,7 @@ async function key(el: Element, k: string, init: KeyboardEventInit = {}) {
 
 function recipient(handle: string): HTMLInputElement {
   const label = [...document.body.querySelectorAll('.mcpmsg-compose__recipient')].find((l) =>
-    l.textContent?.includes(handle),
+    l.textContent?.includes(TARGETS.find((target) => target.handle === handle)?.label ?? handle),
   );
   const box = label?.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!box) throw new Error(`no recipient ${handle}`);

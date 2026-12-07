@@ -171,8 +171,8 @@ describe('composeTargets', () => {
     const sessions = [session('s1', 'api'), session('s2', 'shell'), session('s3', 'web')];
     const st = state({ sessions: { s3: badge('codex-2'), s1: badge('claude-1') } });
     expect(composeTargets(sessions, st, [])).toEqual([
-      { handle: 'claude-1', label: 'api' },
-      { handle: 'codex-2', label: 'web' },
+      { handle: 'claude-1', label: 'api', group: 'This computer' },
+      { handle: 'codex-2', label: 'web', group: 'This computer' },
     ]);
   });
 
@@ -195,8 +195,8 @@ describe('composeTargets', () => {
         { ...live, machineId: 'm-45678901', trust: 'own' },
       ]),
     ).toEqual([
-      { handle: 'claude-7@m-12345678', label: 'Image maker' },
-      { handle: 'you@m-12345678', label: 'Ann' },
+      { handle: 'claude-7@m-12345678', label: 'Image maker', group: 'Ann · guest' },
+      { handle: 'you@m-12345678', label: 'Ann (the person)', group: 'Ann · guest' },
     ]);
   });
 });

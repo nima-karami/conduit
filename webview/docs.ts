@@ -48,7 +48,8 @@ export type DocKind =
   | 'web'
   | 'git-history'
   | 'commit-diff'
-  | 'request';
+  | 'request'
+  | 'connection';
 
 // What the singleton Review tab is scoped to: the live working tree (default), one commit's
 // diff (vs. its first parent), or a comparison of two refs (base...head — spec
@@ -305,6 +306,7 @@ function initialTitle(kind: DocKind, path: string, diffScope?: DiffTabScope): st
   if (kind === 'review') return REVIEW_DOC_TITLE;
   if (kind === 'git-history' || kind === 'remote-history') return GIT_HISTORY_DOC_TITLE;
   // The kind alone is known at open time, so the title is generic; the tab names the request.
+  if (kind === 'connection') return 'Connection';
   if (kind === 'request') return REQ_STR.reqTab.title;
   if (kind === 'web') return displayTitleForUrl(path);
   if (kind === 'commit-diff') {
@@ -966,7 +968,8 @@ export function toPersistedDocs(state: DocsState): PersistedDoc[] {
         const d = byId.get(tab.id);
         // A request is server state: a restored tab would point at a request that may be gone.
         // A remote doc's content lives on its machine: restoring it would read a local path.
-        if (!d || d.kind === 'request' || isRemoteKind(d.kind)) return [];
+        if (!d || d.kind === 'request' || d.kind === 'connection' || isRemoteKind(d.kind))
+          return [];
         if (d.kind === 'commit-diff' && parseCommitDiffPath(d.path).file === '') return [];
         return [
           {

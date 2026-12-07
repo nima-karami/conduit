@@ -18,8 +18,6 @@ import {
   type SpaceRowModel,
 } from '../../src/agent-tree';
 import type { McpNotConnected, McpSessionBadge } from '../../src/conduit-mcp/ui-types';
-import type { MachineError, MachineView } from '../../src/contracts/machines';
-import type { NetworkLinkView } from '../../src/contracts/network-state';
 import { type Rect, triggerMenu } from '../../src/menu-position';
 import { normalizeProjectName, renamedProjectName } from '../../src/project-name';
 import {
@@ -42,7 +40,6 @@ import { agentRowTooltip } from '../card-fields';
 import { MCP_STR } from '../conduit-mcp-strings';
 import { requestHost } from '../host-request';
 import { IconBoard, IconPencil, IconPlus, IconSearch, IconSettings, IconTrash } from '../icons';
-import { MACHINES_STR } from '../machines-strings';
 import { cardMcpStatus } from '../mcp-card-status';
 import { type MoveGrip, panelMoveDragProps } from '../panel-move-grip';
 import { projectAnnouncer } from '../project-announcer';
@@ -63,7 +60,6 @@ import { buildAgentsPaneMenu } from '../sort-filter-menu';
 import type { ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 import { EmptyState } from './empty-state';
-import { type MachineAction, MachinesSection } from './machines-section';
 import {
   AgentGroupHeader,
   type MenuAt,
@@ -243,18 +239,10 @@ export function Sidebar({
   onConfirm,
   sessionsLoaded = true,
   remoteRows,
-  machines,
-  machineErrors,
-  showMachines,
-  guestLinks,
-  onGuestPairing,
-  onOpenGuest,
+  linksPanel,
   activeRemoteId,
   onSelectRemote,
-  onAddMachine,
-  onMachineAction,
-  onRenameMachine,
-  onSetUpAgents,
+  onMoveSession = projectAnnouncer.moveSession,
 }: {
   /** This window's sessions; the tree orders them, so the incoming order is not used. */
   sessions: Session[];
@@ -298,20 +286,10 @@ export function Sidebar({
   moveGrip?: MoveGrip;
   /** Remote sessions over ssh links, each with its lead's local id (plan decision 6). */
   remoteRows: readonly RemoteRow[];
-  machines: readonly MachineView[];
-  machineErrors: ReadonlyMap<string, MachineError>;
-  /** The Machines band shows with no machine too (its empty state), when the setting is on. */
-  showMachines: boolean;
-  guestLinks: readonly NetworkLinkView[];
-  onGuestPairing: (mode: 'invite' | 'join') => void;
-  onOpenGuest: (linkId: string) => void;
+  linksPanel: React.ReactNode;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
-  onAddMachine: () => void;
-  onMachineAction: (action: MachineAction, machine: MachineView) => void;
-  /** The Rename field's result: the owner's new name for a machine (the menu's Rename). */
-  onRenameMachine: (machine: MachineView, name: string) => void;
-  onSetUpAgents: (machine: MachineView) => void;
+  onMoveSession?: typeof projectAnnouncer.moveSession;
 }) {
   const tree = useSidebarTreeState();
   const { ui, runtime, askSessionIds, bindings, updateUi, reportVisibleIds } = tree;
@@ -513,7 +491,7 @@ export function Sidebar({
         e.preventDefault();
         const s = accepts();
         if (s)
-          projectAnnouncer.moveSession(s.id, row.projectId, {
+          onMoveSession(s.id, row.projectId, {
             session: s.name,
             target: spaceName(row),
           });
@@ -1302,27 +1280,7 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Its own region, beside the Agents scroller rather than inside it, so its band header lines
-          up with Spaces and Agents and a long agent list never pushes it out of reach. */}
-      {(showMachines || machines.length > 0 || guestLinks.length > 0) && (
-        <section className="sidebar__machines" aria-label={MACHINES_STR.machines}>
-          <MachinesSection
-            machines={machines}
-            guestLinks={guestLinks}
-            onGuestPairing={onGuestPairing}
-            onOpenGuest={onOpenGuest}
-            remoteRows={remoteRows}
-            machineErrors={machineErrors}
-            activeRemoteId={activeRemoteId}
-            onSelectRemote={onSelectRemote}
-            onAddMachine={onAddMachine}
-            onMachineAction={onMachineAction}
-            onRenameMachine={onRenameMachine}
-            onSetUpAgents={onSetUpAgents}
-            onConfirm={onConfirm}
-          />
-        </section>
-      )}
+      {linksPanel}
 
       <div className="sidebar__foot">
         <button

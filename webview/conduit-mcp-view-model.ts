@@ -3,7 +3,7 @@
 import { type Handle, HUMAN_HANDLE, THREAD_AGENT_LIMIT } from '../src/conduit-mcp/types';
 import type { McpThreadSummary, McpUiState } from '../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../src/contracts/network-state';
-import { formatAddress } from '../src/network/addresses';
+import { formatAddress, parseAddress } from '../src/network/addresses';
 import type { Session } from '../src/types';
 import { MCP_STR } from './conduit-mcp-strings';
 import { canShareGuestLink } from './guest-links-view-model';
@@ -30,8 +30,11 @@ export function threadTitle(t: McpThreadSummary): string {
 }
 
 /** Unread and priority are in the name, never colour alone (§9, §10). */
-export function threadAccessibleName(t: McpThreadSummary): string {
-  const parts = [threadTitle(t), t.participants.join(', ')];
+export function threadAccessibleName(
+  t: McpThreadSummary,
+  nameOf: (handle: Handle) => string = (handle) => handle,
+): string {
+  const parts = [threadTitle(t), t.participants.map(nameOf).join(', ')];
   if (t.unreadForYou) parts.push(MCP_STR.a11y.unread);
   if (t.topPriority === 'urgent') parts.push(MCP_STR.a11y.urgent);
   if (t.paused) parts.push(MCP_STR.a11y.paused(THREAD_AGENT_LIMIT));
@@ -62,26 +65,72 @@ export function tabBadge(state: McpUiState): { count: number; urgent: boolean } 
   return { count: state.youUnread, urgent: state.youUrgent > 0 };
 }
 
-/** Local sessions in rail order, followed by the guest directory. */
+export interface ComposeTarget {
+  handle: Handle;
+  label: string;
+  group: string;
+}
+
+type RecipientLink = Pick<NetworkLinkView, 'state' | 'machineId'> &
+  Partial<Pick<NetworkLinkView, 'name' | 'snapshot' | 'capabilities'>> &
+  (
+    | { trust: 'own' }
+    | Pick<Extract<NetworkLinkView, { trust: 'guest' }>, 'trust' | 'guestDirectory'>
+  );
+
+export function recipientName(handle: Handle, links: readonly RecipientLink[]): string {
+  const address = parseAddress(handle);
+  if (!address?.machine) return handle;
+  const link = links.find((item) => item.machineId === address.machine);
+  if (!link) return address.handle === HUMAN_HANDLE ? 'Former connection' : address.handle;
+  const name = link.name ?? 'Connection';
+  if (link.trust === 'guest') {
+    const row = link.guestDirectory.find((item) => item.handle === address.handle);
+    if (address.handle === HUMAN_HANDLE) return `${link.name ?? row?.label ?? name} (the person)`;
+    return row?.label ?? `${name} · ${address.handle}`;
+  }
+  return (
+    link.snapshot?.sessions.find((item) => item.handle === address.handle)?.label ??
+    `${name} · ${address.handle}`
+  );
+}
+
 export function composeTargets(
   sessions: readonly Session[],
   state: McpUiState,
-  links: readonly (Pick<NetworkLinkView, 'state' | 'machineId'> &
-    (
-      | { trust: 'own' }
-      | Pick<Extract<NetworkLinkView, { trust: 'guest' }>, 'trust' | 'guestDirectory'>
-    ))[],
-): Array<{ handle: Handle; label: string }> {
-  const out: Array<{ handle: Handle; label: string }> = [];
-  for (const s of sessions) {
-    const handle = state.sessions[s.id]?.handle;
+  links: readonly RecipientLink[],
+): ComposeTarget[] {
+  const out: ComposeTarget[] = [];
+  for (const session of sessions) {
+    const handle = state.sessions[session.id]?.handle;
     if (!handle || handle === HUMAN_HANDLE) continue;
-    out.push({ handle, label: s.name });
+    out.push({ handle, label: session.name, group: 'This computer' });
   }
   for (const link of links) {
-    if (link.trust !== 'guest' || !canShareGuestLink(link)) continue;
-    for (const row of link.guestDirectory) {
-      out.push({ handle: formatAddress(row.handle, link.machineId), label: row.label });
+    if (link.trust === 'guest' && canShareGuestLink(link)) {
+      const name =
+        link.name ?? link.guestDirectory.find((item) => 'kind' in item)?.label ?? 'Connection';
+      for (const row of link.guestDirectory) {
+        out.push({
+          handle: formatAddress(row.handle, link.machineId),
+          label: 'kind' in row ? `${name} (the person)` : row.label,
+          group: `${name} · guest`,
+        });
+      }
+    } else if (
+      link.trust === 'own' &&
+      link.capabilities?.messaging &&
+      (link.state === 'up' || link.state === 'degraded')
+    ) {
+      for (const session of link.snapshot?.sessions ?? []) {
+        if (session.handle && session.messageable) {
+          out.push({
+            handle: formatAddress(session.handle, link.machineId),
+            label: session.label,
+            group: `${link.name ?? 'Connection'} · my machine`,
+          });
+        }
+      }
     }
   }
   return out;

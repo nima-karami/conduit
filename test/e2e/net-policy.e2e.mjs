@@ -540,6 +540,13 @@ async function run() {
     const remoteName = (await machineRow(a, bId)).name;
     const links = page.locator('.settings-links');
     await links.getByRole('button', { name: remoteName, exact: true }).click();
+    const linkPage = page.locator('.link-page');
+    await linkPage.getByRole('heading', { name: remoteName, exact: true }).waitFor();
+    await linkPage
+      .getByRole('heading', { name: 'Rules and activity' })
+      .locator('..')
+      .getByRole('button', { name: 'Open', exact: true })
+      .click();
     const remoteEditor = links.getByRole('region', {
       name: `${remoteName} permissions`,
       exact: true,

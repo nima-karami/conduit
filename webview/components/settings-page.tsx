@@ -42,7 +42,6 @@ import { CHROME_STR } from '../chrome-strings';
 import { AGENT_SETUP_STR, MCP_STR, type McpTabId } from '../conduit-mcp-strings';
 import { visibleLink } from '../guest-links-view-model';
 import { IconCheck, IconChevron, IconDownload, IconRefreshCw } from '../icons';
-import { MACHINES_STR } from '../machines-strings';
 import { useNetworkState } from '../network-store';
 import { useSettings } from '../settings';
 import { DEFAULT_CUSTOM, validateShader } from '../shader-source';
@@ -53,7 +52,6 @@ import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
 import { AgentSetupGroup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
-import { GuestLinkSettings } from './guest-sharing';
 import { McpProjectEntries } from './mcp-project-entries';
 import { type BackHandler, McpSection } from './mcp-section';
 import { OwnMachinePermissions } from './own-machine-permissions';
@@ -65,6 +63,7 @@ import { SelectField } from './select-field';
 import { AgentRowPreview } from './session-card';
 import type { OpenSessionActivity } from './session-permissions-details';
 import { ShortcutsTab } from './shortcuts-tab';
+import { Toggle } from './toggle';
 import type { UpdateStatus } from './update-card';
 
 export type SettingsTab =
@@ -96,7 +95,7 @@ export function SettingsPage({
   initialMcpTab = 'settings',
   initialAgentKey,
   initialLinkId,
-  onGuestPairing,
+  onOpenConnection,
   onOpenSessionActivity,
   onRelaunchPermissionSession,
   navSeq = 0,
@@ -113,13 +112,11 @@ export function SettingsPage({
   permissionSessions,
   activityExceptionSeed,
   onActivityExceptionSeedConsumed,
-  onAddMachine,
   onOpenRequest,
 }: {
   agents: AgentDefinition[];
   initialLinkId?: string;
-  onGuestPairing?: (mode: 'invite' | 'join') => void;
-  onAddMachine?: () => void;
+  onOpenConnection?: (id: string) => void;
   onOpenRequest?: (id: string) => void;
   initialTab?: Tab;
   /** Opens About with the release-notes sub-page (What's new, status bar, About button). */
@@ -311,9 +308,7 @@ export function SettingsPage({
             <LinksTab
               key={navSeq}
               initialLinkId={initialLinkId}
-              onGuestPairing={onGuestPairing}
-              sessions={permissionSessions ?? []}
-              onAddMachine={onAddMachine}
+              onOpenConnection={onOpenConnection}
               onOpenRequest={onOpenRequest}
               onOpenActivity={
                 onOpenActivity ? (machineId) => onOpenActivity({ machineId }) : undefined
@@ -342,76 +337,41 @@ export function SettingsPage({
 }
 
 function LinksTab({
-  onAddMachine,
   initialLinkId,
-  onGuestPairing,
-  sessions,
+  onOpenConnection,
   onOpenRequest,
   onOpenActivity,
 }: {
-  onAddMachine?: () => void;
   initialLinkId?: string;
-  onGuestPairing?: (mode: 'invite' | 'join') => void;
-  sessions: readonly Session[];
+  onOpenConnection?: (id: string) => void;
   onOpenRequest?: (id: string) => void;
   onOpenActivity?: (machineId: string) => void;
 }) {
   const network = useNetworkState();
   const mcp = useConduitMcp();
-  const linksHeading = useRef<HTMLHeadingElement>(null);
-  const [selected, setSelected] = useState(initialLinkId ?? null);
   const links = network?.links.filter(visibleLink) ?? [];
-  const link = links.find((item) => item.linkId === selected) ?? links[0];
+  const link =
+    links.find((item) => item.linkId === initialLinkId && item.trust === 'own') ??
+    links.find((item) => item.trust === 'own');
   return (
     <section className="settings-links">
-      <h2 ref={linksHeading} tabIndex={-1}>
-        Links
-      </h2>
+      <h2>Links</h2>
       <div className="policycli__bar">
         {links.map((item) => (
           <button
             type="button"
             className="btn btn--sm"
-            aria-pressed={item.machineId === link?.machineId}
-            key={item.machineId}
-            onClick={() => setSelected(item.linkId)}
+            key={item.linkId}
+            onClick={() =>
+              onOpenConnection?.(item.trust === 'guest' ? item.linkId : item.machineId)
+            }
           >
             <bdi>{item.name}</bdi>
-            {item.trust === 'guest' && ' · guest'}
           </button>
         ))}
-        {onGuestPairing && (
-          <>
-            <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('invite')}>
-              Invite someone
-            </button>
-            <button type="button" className="btn btn--sm" onClick={() => onGuestPairing('join')}>
-              Join an invite
-            </button>
-          </>
-        )}
-        {onAddMachine && (
-          <button type="button" className="btn btn--sm" onClick={onAddMachine}>
-            Add machine…
-          </button>
-        )}
       </div>
-      {!network ? (
-        <p>Loading links…</p>
-      ) : !link ? (
-        <p>No linked machines yet.</p>
-      ) : link.trust === 'guest' ? (
-        <GuestLinkSettings
-          key={link.machineId}
-          link={link}
-          sessions={sessions}
-          mcp={mcp.state}
-          onRemoved={() => {
-            setSelected(null);
-            linksHeading.current?.focus();
-          }}
-        />
-      ) : (
+      {links.length === 0 && <p>{network ? 'No connections yet.' : 'Loading links…'}</p>}
+      {network && link && (
         <OwnMachinePermissions
           key={link.machineId}
           link={link}
@@ -1072,37 +1032,6 @@ function Slider({
   );
 }
 
-function Toggle({
-  value,
-  onChange,
-  ariaLabel,
-  labelledBy,
-  describedBy,
-  disabled,
-}: {
-  value: boolean;
-  onChange: (v: boolean) => void;
-  ariaLabel?: string;
-  labelledBy?: string;
-  describedBy?: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      className={`toggle ${value ? 'toggle--on' : ''}`}
-      role="switch"
-      aria-checked={value}
-      aria-label={ariaLabel}
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      onClick={() => onChange(!value)}
-    >
-      <span className="toggle__knob" />
-    </button>
-  );
-}
-
 function McpTab({
   agentSetup,
   settings,
@@ -1369,12 +1298,6 @@ function General({
       <SetGroup title="Accessibility">
         <Section title="Reduce motion" desc="Disable the animated background and other motion">
           <Toggle value={settings.reduceMotion} onChange={(v) => update({ reduceMotion: v })} />
-        </Section>
-      </SetGroup>
-
-      <SetGroup title={MACHINES_STR.machines}>
-        <Section title={MACHINES_STR.settingTitle} desc={MACHINES_STR.settingDesc}>
-          <Toggle value={settings.machinesUi} onChange={(v) => update({ machinesUi: v })} />
         </Section>
       </SetGroup>
 

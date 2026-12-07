@@ -42,6 +42,7 @@ import { isHtmlDocPath } from '../src/media-kind';
 import { type Rect, triggerMenu } from '../src/menu-position';
 import { unreadMessagesOutsideScope } from '../src/messages-scope';
 import type { ApplyResult } from '../src/nav-history';
+import { formatAddress } from '../src/network/addresses';
 import { type NewSessionPrefill, projectForNewSession } from '../src/new-session-seed';
 import type { OsOpenPicker } from '../src/os-open';
 import { resolveOwningSession } from '../src/owning-session';
@@ -147,14 +148,13 @@ import {
 } from './components/context-menu';
 import { DirtyCloseDialog } from './components/dirty-close-dialog';
 import { ErrorBoundary } from './components/error-boundary';
+import { accessItems } from './components/guest-access';
 import { GuestPairingDialog } from './components/guest-pairing-dialog';
-import {
-  GuestShareDialog,
-  type GuestShareTarget,
-  guestShareTarget,
-} from './components/guest-sharing';
 import { IconPickerModal } from './components/icon-picker-modal';
+import { LinkPage, machineActionLabel, machineStateAction } from './components/link-page';
+import { type Connection, LinksPanel } from './components/links-panel';
 import { NativeImpactNotice } from './components/native-impact-notice';
+import { NewLinkDialog } from './components/new-link-dialog';
 import { NewSessionModal } from './components/new-session-modal';
 import { type DockHandlers, PanelFrame } from './components/panel-frame';
 import { PermissionStoreNotice } from './components/permission-store-notice';
@@ -332,11 +332,12 @@ import { setMentionSink } from './mention-bus';
 import { useMonacoNavKeybindings } from './monaco-nav-keybindings';
 import { registerConduitEditorOpener } from './monaco-opener';
 import { lastCursor, liveCursor, revealInNavEditor, setCursorJumpSink } from './nav-editors';
-import { useNetworkState } from './network-store';
+import { guestNetworkCall, useNetworkState } from './network-store';
 import { createPaneQueue } from './pane-queue';
 import { buildPanelToggleItems, type HideablePanel, paletteCommandTitle } from './panel-visibility';
 import { probePathExists } from './path-probe';
 import { planExternalChanges } from './plan-store';
+import { projectAnnouncer } from './project-announcer';
 import { clearReveal, fileUri, peekReveal, setDefinitionOpener, setReveal } from './project-index';
 import { createQuitResponder } from './quit-responder';
 import { quitStopFailureDialog } from './quit-stop-dialog';
@@ -629,7 +630,10 @@ export function App() {
   const newAgentRef = useRef<() => void>(() => openNewSession());
 
   const [guestPairing, setGuestPairing] = useState<'invite' | 'join' | null>(null);
-  const [guestShare, setGuestShare] = useState<GuestShareTarget | null>(null);
+  const [resumeInviteId, setResumeInviteId] = useState<string>();
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [renameConnectionId, setRenameConnectionId] = useState<string>();
+  const [connectionError, setConnectionError] = useState<{ id: string; message: string }>();
   const [settingsLinkId, setSettingsLinkId] = useState<string | undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityExceptionSeed, setActivityExceptionSeed] =
@@ -1347,8 +1351,8 @@ export function App() {
   );
   // The Messages tab lives in the Explorer panel: it opens first, as openGlobalSearch does.
   const openMessages = useCallback(
-    (filterHandle: Handle | null, threadId?: string) =>
-      runInPane('messages', (pane) => pane.showMessages(filterHandle, threadId), true),
+    (filterHandle: Handle | null, threadId?: string, to?: Handle) =>
+      runInPane('messages', (pane) => pane.showMessages(filterHandle, threadId, to), true),
     [runInPane],
   );
 
@@ -2418,9 +2422,48 @@ export function App() {
   const machineErrors = useMachineErrors();
   const machines = network?.machines ?? NO_MACHINES;
   const guestLinks = useMemo(
-    () => network?.links.filter((link) => link.trust === 'guest' && visibleLink(link)) ?? [],
+    () => network?.links.filter((link) => link.trust === 'guest').filter(visibleLink) ?? [],
     [network],
   );
+  const connections = useMemo<Connection[]>(
+    () => [
+      ...guestLinks.map(
+        (link): Connection => ({ kind: 'person', id: link.linkId, name: link.name, link }),
+      ),
+      ...machines.map(
+        (machine): Connection => ({
+          kind: 'machine',
+          id: machine.machine_id,
+          name: machine.machine,
+          machine,
+          error: machineErrors.get(machine.machine),
+        }),
+      ),
+    ],
+    [guestLinks, machines, machineErrors],
+  );
+  const openConnection = useCallback((connection: Connection) => {
+    const path = connection.id;
+    const id = `connection:${path}`;
+    const existing = docsRef.current.find((doc) => doc.id === id);
+    const owner = existing?.sessionId || activeIdRef.current || '';
+    if (existing && existing.sessionId !== (activeIdRef.current ?? ''))
+      setActiveId(existing.sessionId || undefined);
+    setActiveRemote(null);
+    setCenterView('editor');
+    dispatchDocs({
+      type: 'open',
+      kind: 'connection',
+      path,
+      sessionId: existing?.sessionId ?? owner,
+      shown: existing?.sessionId ?? owner,
+    });
+    dispatchDocs({ type: 'setTitle', id, title: connection.name });
+  }, []);
+  const openPairing = (mode: 'invite' | 'join', resumeId?: string) => {
+    setResumeInviteId(resumeId);
+    setGuestPairing(mode);
+  };
   const remoteRows = useMemo(
     () => (network ? remoteSessionRows(network, sessions) : []),
     [network, sessions],
@@ -2483,6 +2526,131 @@ export function App() {
   const onRenameMachine = useCallback((m: MachineView, name: string) => {
     void renameMachine(m.machine_id, name).then(toastMachineFailure);
   }, []);
+  const moveSessionToSpace: typeof projectAnnouncer.moveSession = (sessionId, projectId, text) => {
+    const apply = () => projectAnnouncer.moveSession(sessionId, projectId, text);
+    const guests = projectId
+      ? guestLinks.filter(
+          (link) =>
+            canShareGuestLink(link) &&
+            link.access.spaceGrants.some((grant) => grant.spaceId === projectId),
+        )
+      : [];
+    if (guests.length === 0) {
+      apply();
+      return;
+    }
+    const names = new Intl.ListFormat().format(guests.map((link) => link.name));
+    showConfirm({
+      title: `Move to “${text.target}”?`,
+      message: `${names} will be able to message it.`,
+      confirmLabel: 'Move',
+      focusCancel: true,
+      onConfirm: apply,
+    });
+  };
+  const removeConnection = (connection: Connection) => {
+    const { id, name, kind } = connection;
+    const close = () => dispatchDocs({ type: 'close', id: `connection:${id}` });
+    const remove = async () => {
+      setConnectionError(undefined);
+      if (kind === 'machine') {
+        const result = await removeMachine(id);
+        if (result.ok) close();
+        else toastMachineFailure(result);
+        return;
+      }
+      const result = await guestNetworkCall({ method: 'link.remove', params: { linkId: id } });
+      if (result.ok) close();
+      else {
+        setConnectionError({ id, message: result.message });
+        openConnection(connection);
+      }
+    };
+    if (kind === 'person' && connection.link.revokedBy === 'peer') {
+      void remove();
+      return;
+    }
+    showConfirm({
+      title: kind === 'person' ? `Remove ${name}?` : MACHINES_STR.removeTitle(name),
+      message:
+        kind === 'person'
+          ? `${name} loses all access now. Unsent messages are marked not delivered.`
+          : MACHINES_STR.removeBody,
+      confirmLabel: kind === 'person' ? `Remove ${name}` : MACHINES_STR.remove,
+      focusCancel: true,
+      danger: true,
+      onConfirm: () => void remove(),
+    });
+  };
+  const renameConnection = async (connection: Connection, draft: string | null) => {
+    setRenameConnectionId(undefined);
+    const name = draft?.trim();
+    if (!name || name === connection.name) return;
+    setConnectionError(undefined);
+    if (connection.kind === 'machine') {
+      onRenameMachine(connection.machine, name);
+      return;
+    }
+    const result = await guestNetworkCall({
+      method: 'link.renameGuest',
+      params: { linkId: connection.id, name },
+    });
+    if (!result.ok) setConnectionError({ id: connection.id, message: result.message });
+  };
+  const connectionMenu = (connection: Connection, includeOpen = true): MenuItem[] => {
+    const { name, kind } = connection;
+    const items: MenuItem[] = includeOpen
+      ? [{ label: 'Open', onClick: () => openConnection(connection) }]
+      : [];
+    const rename = {
+      label: 'Rename',
+      onClick: () => {
+        openConnection(connection);
+        setRenameConnectionId(connection.id);
+      },
+    };
+    if (kind === 'person') {
+      const revoked = connection.link.revokedBy === 'peer';
+      if (includeOpen && !revoked)
+        items.push({
+          label: 'Message',
+          disabled: !canShareGuestLink(connection.link),
+          onClick: () =>
+            openMessages(null, undefined, formatAddress('you', connection.link.machineId)),
+        });
+      if (!revoked) items.push(rename);
+      items.push({
+        label: revoked ? `Forget ${name}` : `Remove ${name}…`,
+        separatorBefore: !revoked,
+        danger: true,
+        onClick: () => removeConnection(connection),
+      });
+    } else {
+      const machine = connection.machine;
+      const action = machineStateAction(connection);
+      if (includeOpen && action)
+        items.push({
+          label: machineActionLabel(action),
+          onClick: () => onMachineAction(action, machine),
+        });
+      items.push(
+        {
+          label: MACHINES_STR.disconnect,
+          disabled: machine.state === 'disabled',
+          onClick: () => onMachineAction('disconnect', machine),
+        },
+        { label: MACHINES_STR.setUpAgents, onClick: () => onSetUpAgents(machine) },
+        rename,
+        {
+          label: 'Remove…',
+          separatorBefore: true,
+          danger: true,
+          onClick: () => removeConnection(connection),
+        },
+      );
+    }
+    return items;
+  };
   const goToTerminal = useCallback((sessionId: string) => {
     activateSessionTerminal(sessionId, {
       select: setActiveId,
@@ -4063,10 +4231,23 @@ export function App() {
           ),
       },
     });
-    const shareItems = guestLinks.filter(canShareGuestLink).map((link) => ({
-      label: `Share with ${link.name}…`,
-      onClick: () => setGuestShare(guestShareTarget(link, s, mcp.state)),
-    }));
+    const shareItems = guestLinks.filter(canShareGuestLink).map(
+      (link): MenuEntry => ({
+        label: `Access for ${link.name}`,
+        submenu: () =>
+          accessItems(link.access.effectiveLevels[s.id] ?? 'none', async (level) => {
+            const result = await guestNetworkCall({
+              method: 'shares.setSessionLevel',
+              params: { linkId: link.linkId, sessionId: s.id, level },
+            });
+            if (!result.ok) {
+              const connection = connections.find((item) => item.id === link.linkId);
+              if (connection) openConnection(connection);
+              setConnectionError({ id: link.linkId, message: result.message });
+            }
+          }),
+      }),
+    );
     showMenu([...shareItems, ...items]);
   };
   const onSessionContextMenu = (e: React.MouseEvent, s: Session, scope: RowMenuScope) => {
@@ -4898,6 +5079,15 @@ export function App() {
   // The palette reaches every machine action the rows offer (spec 9.2).
   const machineCommands: PaletteEntry[] = useMemo(
     () => [
+      { id: 'cmd:connect', title: 'New link…', group: 'Commands', run: () => setConnectOpen(true) },
+      ...connections.map(
+        (connection): PaletteEntry => ({
+          id: `cmd:openConnection:${connection.id}`,
+          title: `Open ${connection.name}`,
+          group: 'Commands',
+          run: () => openConnection(connection),
+        }),
+      ),
       {
         id: 'cmd:addMachine',
         title: MACHINES_STR.paletteAdd,
@@ -4931,7 +5121,7 @@ export function App() {
               },
       ),
     ],
-    [machines, openAddMachine, onMachineAction, onSetUpAgents],
+    [machines, connections, openConnection, openAddMachine, onMachineAction, onSetUpAgents],
   );
   const commandItems: PaletteEntry[] = useMemo(() => {
     // Show each command's bound key combo for discoverability, resolved through the same
@@ -5734,6 +5924,61 @@ export function App() {
               onReviewCommit={(sha, subject, repoRoot, sessionId) =>
                 openReviewForCommit(sha, sessionId, subject, repoRoot, undefined, true)
               }
+              renderConnection={(doc) => {
+                const connection = connections.find((item) => item.id === doc.path);
+                if (!connection) return null;
+                const ownLink = network?.links.find(
+                  (link) => link.trust === 'own' && link.machineId === connection.id,
+                );
+                return (
+                  <LinkPage
+                    key={doc.id}
+                    connection={connection}
+                    sessions={hostSessions}
+                    spaces={state?.projects ?? []}
+                    mcp={mcp.state ?? null}
+                    ownLink={ownLink}
+                    remoteRows={remoteRows.filter((row) => row.key.machineId === connection.id)}
+                    menuItems={connectionMenu(connection, false)}
+                    onTitle={(title) => {
+                      if (doc.title !== title)
+                        dispatchDocs({ type: 'setTitle', id: doc.id, title });
+                    }}
+                    onConfirm={showConfirm}
+                    onMachineAction={(action) => {
+                      if (connection.kind === 'machine')
+                        onMachineAction(action, connection.machine);
+                    }}
+                    onOpenRemote={selectRemote}
+                    onMessage={(handle) => {
+                      if (connection.kind === 'person')
+                        openMessages(
+                          null,
+                          undefined,
+                          formatAddress(handle, connection.link.machineId),
+                        );
+                    }}
+                    requestCount={
+                      openRequests.filter(
+                        (request) => request.origin === connection.id && request.remote,
+                      ).length
+                    }
+                    onRequest={() => {
+                      const request = openRequests.find(
+                        (item) => item.origin === connection.id && item.remote,
+                      );
+                      if (request) openRequest(request.id);
+                    }}
+                    onRules={() => openSettingsAt('links', undefined, { linkId: ownLink?.linkId })}
+                    onRemove={() => removeConnection(connection)}
+                    renaming={renameConnectionId === connection.id}
+                    onRename={(draft) => void renameConnection(connection, draft)}
+                    error={
+                      connectionError?.id === connection.id ? connectionError.message : undefined
+                    }
+                  />
+                );
+              }}
               onDocTitle={(id, title) => dispatchDocs({ type: 'setTitle', id, title })}
               paneTab={rightTab}
               explorerCollapsed={settings.explorerCollapsed}
@@ -5806,18 +6051,21 @@ export function App() {
             renamingId={renamingId}
             onSetRenaming={(id) => setRenamingId(id ?? undefined)}
             remoteRows={remoteRows}
-            machines={machines}
-            machineErrors={machineErrors}
-            showMachines={settings.machinesUi}
-            guestLinks={guestLinks}
-            onGuestPairing={setGuestPairing}
-            onOpenGuest={(linkId) => openSettingsAt('links', undefined, { linkId })}
+            linksPanel={
+              <LinksPanel
+                connections={connections}
+                pending={(network?.pendingPairings ?? []).filter(
+                  (item) => item.role === 'opener' && item.trust === 'guest',
+                )}
+                onAdd={() => setConnectOpen(true)}
+                onOpen={openConnection}
+                onResume={(id) => openPairing('invite', id)}
+                getMenu={connectionMenu}
+              />
+            }
             activeRemoteId={activeRemote ? remoteKeyId(activeRemote) : null}
             onSelectRemote={selectRemote}
-            onAddMachine={openAddMachine}
-            onMachineAction={onMachineAction}
-            onRenameMachine={onRenameMachine}
-            onSetUpAgents={onSetUpAgents}
+            onMoveSession={moveSessionToSpace}
             onSessionDragEnd={(sessionId, screenX, screenY) => {
               const drop = () => post({ type: 'session:dragEnd', sessionId, screenX, screenY });
               const own = {
@@ -6202,9 +6450,11 @@ export function App() {
                   agentKey: pointKey({ kind: 'session', sessionId: id }),
                 });
               }}
-              onAddMachine={() => {
+              onOpenConnection={(id) => {
+                const connection = connections.find((item) => item.id === id);
+                if (!connection) return;
                 closeSettings();
-                openAddMachine();
+                openConnection(connection);
               }}
               onOpenRequest={(id) => {
                 closeSettings();
@@ -6216,7 +6466,6 @@ export function App() {
               initialMcpTab={settingsMcpTab}
               initialAgentKey={settingsAgentKey}
               initialLinkId={settingsLinkId}
-              onGuestPairing={setGuestPairing}
               onOpenSessionActivity={openSessionActivity}
               onRelaunchPermissionSession={relaunchPermissionSession}
               navSeq={settingsSeq}
@@ -6264,23 +6513,33 @@ export function App() {
               onClose={() => setCenterView('editor')}
             />
           )}
-          {guestPairing && (
-            <GuestPairingDialog
-              mode={guestPairing}
-              onClose={() => setGuestPairing(null)}
-              onLinked={(machineId) => {
-                setGuestPairing(null);
-                if (!machineId) return;
-                requestAnimationFrame(() => {
-                  document
-                    .querySelector<HTMLElement>(`[data-guest-machine="${CSS.escape(machineId)}"]`)
-                    ?.focus();
-                });
+          {connectOpen && (
+            <NewLinkDialog
+              onClose={() => setConnectOpen(false)}
+              onChoose={(choice) => {
+                setConnectOpen(false);
+                if (choice === 'machine') openAddMachine();
+                else
+                  openPairing(
+                    choice,
+                    choice === 'invite' ? network?.pendingPairings[0]?.pairingId : undefined,
+                  );
               }}
             />
           )}
-          {guestShare && (
-            <GuestShareDialog target={guestShare} onClose={() => setGuestShare(null)} />
+          {guestPairing && (
+            <GuestPairingDialog
+              mode={guestPairing}
+              resumeId={resumeInviteId}
+              onClose={() => setGuestPairing(null)}
+              onLinked={(machineId) => {
+                setGuestPairing(null);
+                const connection = connections.find(
+                  (item) => item.kind === 'person' && item.link.machineId === machineId,
+                );
+                if (connection) openConnection(connection);
+              }}
+            />
           )}
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
           {modal?.kind === 'dirty' && <DirtyCloseDialog key={modal.key} {...modal.props} />}
@@ -6297,6 +6556,7 @@ export function App() {
               session={sessions.find((x) => x.id === movePicker.sessionId)}
               projects={state?.projects ?? []}
               at={movePicker.at}
+              onMoveSession={moveSessionToSpace}
               onClose={closeMovePicker}
             />
           )}
@@ -6320,7 +6580,25 @@ export function App() {
               onSubmit={async (target) => {
                 const r = await connectMachine(target);
                 // Spec F1: after a machine is added, the owner chooses full or light mode.
-                if (r.ok && r.value) setSetupMachineId(r.value.machine_id);
+                if (r.ok && r.value) {
+                  const machine = r.value;
+                  setSetupMachineId(machine.machine_id);
+                  setActiveRemote(null);
+                  setCenterView('editor');
+                  const owner = activeIdRef.current ?? '';
+                  dispatchDocs({
+                    type: 'open',
+                    kind: 'connection',
+                    path: machine.machine_id,
+                    sessionId: owner,
+                    shown: owner,
+                  });
+                  dispatchDocs({
+                    type: 'setTitle',
+                    id: `connection:${machine.machine_id}`,
+                    title: machine.machine,
+                  });
+                }
                 return r;
               }}
               onOpenNeedsPerson={(target) => {

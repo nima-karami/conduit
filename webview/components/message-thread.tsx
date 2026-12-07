@@ -6,7 +6,6 @@ import {
   THREAD_AGENT_LIMIT,
 } from '../../src/conduit-mcp/types';
 import type { McpThreadMessage, McpThreadView } from '../../src/conduit-mcp/ui-types';
-import { parseAddress } from '../../src/network/addresses';
 import { MCP_STR } from '../conduit-mcp-strings';
 import { IconDoc, IconWarning } from '../icons';
 import { openRequest } from '../request-open';
@@ -19,6 +18,7 @@ import { ContextMenu, type MenuState } from './context-menu';
 export interface MessageThreadProps {
   api: ConduitMcpApi;
   threadId: string;
+  nameOf?: (handle: Handle) => string;
   onReply(r: { threadId: string; to: Handle[] }): void;
 }
 
@@ -31,7 +31,12 @@ const unreadForYou = (m: McpThreadMessage) => {
 };
 
 /** Thread view (spec §8 Thread, §9): a `log` of `article`s, each with its per-recipient states. */
-export function MessageThread({ api, threadId, onReply }: MessageThreadProps) {
+export function MessageThread({
+  api,
+  threadId,
+  onReply,
+  nameOf = (handle) => handle,
+}: MessageThreadProps) {
   const [view, setView] = useState<McpThreadView | null | undefined>(undefined);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [opened, setOpened] = useState<{ messageId: string; att: AttachmentRecord } | null>(null);
@@ -103,7 +108,7 @@ export function MessageThread({ api, threadId, onReply }: MessageThreadProps) {
             className={`mcpmsg-msg${m.priority === 'urgent' ? ' mcpmsg-msg--urgent' : ''}`}
             // Spec §9: Tab follows messages.
             tabIndex={0}
-            aria-label={`${MCP_STR.from(m.guestOrigin?.peerName ?? m.from)} ${MCP_STR.to(m.to)}, ${MCP_STR.kind[m.kind]}, ${MCP_STR.priority[m.priority]}`}
+            aria-label={`${MCP_STR.from(m.guestOrigin?.peerName ?? nameOf(m.from))} ${MCP_STR.to(m.to.map(nameOf))}, ${MCP_STR.kind[m.kind]}, ${MCP_STR.priority[m.priority]}`}
             onContextMenu={(e) => {
               e.preventDefault();
               setMenu({
@@ -128,18 +133,16 @@ export function MessageThread({ api, threadId, onReply }: MessageThreadProps) {
                   {m.guestOrigin ? (
                     <>
                       <bdi>{m.guestOrigin.peerName}</bdi>{' '}
-                      {m.guestOrigin.sender === 'person'
-                        ? '(a guest person)'
-                        : `(guest agent ${parseAddress(m.from)?.handle ?? m.from})`}
+                      {m.guestOrigin.sender === 'person' ? '(a guest person)' : '(guest agent)'}
                     </>
                   ) : (
-                    m.from
+                    nameOf(m.from)
                   )}
                 </span>
                 <span className="mcpmsg-msg__arrow" aria-hidden>
                   →
                 </span>
-                <span className="mcpmsg-msg__to">{m.to.join(', ')}</span>
+                <span className="mcpmsg-msg__to">{m.to.map(nameOf).join(', ')}</span>
               </span>
               <span className="mcpmsg-chip">{MCP_STR.kind[m.kind]}</span>
               {m.priority !== 'normal' && (

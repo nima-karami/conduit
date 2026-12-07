@@ -17,6 +17,7 @@ import {
   showRightView,
 } from './harness.mjs';
 import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
+import { moveViaPicker } from './sidebar-tree-helpers.mjs';
 
 const scenario = 'guest-links-ui';
 const timeout = 20_000;
@@ -53,7 +54,7 @@ async function guestPort() {
 function settings(dir) {
   writeFileSync(
     join(dir, 'settings.json'),
-    JSON.stringify({ version: 1, settings: { machinesUi: true, conduitMcp: true } }),
+    JSON.stringify({ version: 1, settings: { conduitMcp: true } }),
   );
 }
 
@@ -138,39 +139,68 @@ await runScenario(
       const annId = (await annServer.call('link.list')).machineId;
       const samId = (await samServer.call('link.list')).machineId;
 
-      phase('Invite and join with the address and three words');
-      await button(ann, 'Invite someone').click();
+      phase('Open Links tools and keep the copied invite running');
+      const links = ann.getByRole('region', { name: 'Links', exact: true });
+      await shot(ann, links, '00-links');
+      const search = button(links, 'Search links');
+      await search.click();
+      await ann.keyboard.type('missing');
+      await links.getByText('No links match “missing”').waitFor({ timeout });
+      await ann.keyboard.press('Escape');
+      assert(
+        await search.evaluate((el) => document.activeElement === el),
+        'search did not regain focus',
+      );
+      await button(links, 'Links view').click();
+      const viewMenu = ann.getByRole('menu', { name: 'Links view' });
+      await shot(ann, viewMenu, '00-view-menu');
+      await viewMenu.getByRole('menuitemradio', { name: 'Name', exact: true }).click();
+      await viewMenu.getByRole('menuitemradio', { name: 'People', exact: true }).click();
+      await button(viewMenu, 'Reset').click();
+      await ann.keyboard.press('Escape');
+
+      const openNewLink = async (page, choice) => {
+        await button(page, 'Add link').click();
+        const choose = dialog(page, 'New link');
+        await shot(page, choose, `00-new-link-${choice}`);
+        await choose.getByRole('button', { name: new RegExp(choice) }).click();
+      };
+      await openNewLink(ann, 'Invite someone');
       const invite = dialog(ann, 'Invite someone');
-      const inviteAddress = invite
-        .getByRole('list', { name: 'Invite addresses' })
-        .getByText(address);
-      await inviteAddress.waitFor({ timeout });
-      await annServer.call('pairing.start', { trust: 'guest' });
-      await invite.getByText('The invite was cancelled.').waitFor({ timeout });
-      await button(invite, 'Close').click();
-      await button(ann, 'Invite someone').click();
-      await inviteAddress.waitFor({ timeout });
+      const inviteText = invite.locator('pre.guest-dialog__code');
+      await inviteText.waitFor({ timeout });
+      assert((await inviteText.innerText()).includes(address), 'missing the advertised address');
+      const codeBlock = await inviteText.innerText();
+      await invite.getByText('Trouble connecting?').click();
       await invite
         .getByText(`forward ports ${port} and ${port + 1}`, { exact: false })
         .waitFor({ timeout });
       await shot(ann, invite, '01-invite');
-      const code = await invite.locator('.guest-dialog__code').innerText();
+      await button(invite, 'Copy invite').click();
+      await button(invite, 'Copied').waitFor({ timeout });
+      await ann.keyboard.press('Escape');
+      await invite.waitFor({ state: 'hidden', timeout });
+      const waiting = links.getByRole('treeitem', { name: /Invite waiting/ });
+      await shot(ann, waiting, '01-pending');
+      await waiting.press('Enter');
+      assert((await inviteText.innerText()) === codeBlock, 'reopening changed the invite');
 
-      await button(sam, 'Join an invite').click();
+      await openNewLink(sam, 'I have an invite');
       const joinInvite = dialog(sam, 'Join an invite');
       await shot(sam, joinInvite, '02-join');
-      await type(sam, joinInvite.getByLabel('Invite address'), '127.0.0.1:1');
-      await type(sam, joinInvite.getByLabel('Three invite words'), code);
-      await sam.keyboard.press('Enter');
+      const paste = joinInvite.getByLabel('Paste the invite they sent you');
+      await paste.click();
+      await sam.keyboard.type('missing code');
+      await button(joinInvite, 'Join').click();
       await joinInvite
-        .getByText('Could not reach that address.', { exact: false })
+        .getByRole('alert')
+        .getByText('That doesn’t look like a Conduit invite.', { exact: false })
         .waitFor({ timeout });
-      assert(
-        (await joinInvite.getByLabel('Three invite words').inputValue()) === code,
-        'Retry lost the invite words',
-      );
-      await type(sam, joinInvite.getByLabel('Invite address'), address);
-      await button(joinInvite, 'Retry').click();
+      await paste.click();
+      await sam.keyboard.press('ControlOrMeta+a');
+      await sam.keyboard.press('ControlOrMeta+v');
+      await joinInvite.getByText(`Found ${address}`, { exact: false }).waitFor({ timeout });
+      await button(joinInvite, 'Join').click();
 
       phase('Compare the fingerprint and confirm both names');
       await joinInvite.getByText('Ann invited you as a guest.').waitFor({ timeout });
@@ -213,51 +243,115 @@ await runScenario(
       await shot(sam, joinInvite.getByText('Guest link connected.'), '06-confirmed');
       await button(ann, 'Done').click();
       await button(sam, 'Done').click();
-      const annGuest = ann.locator(`[data-guest-machine="${samId}"]`);
-      const samGuest = sam.locator(`[data-guest-machine="${annId}"]`);
-      await annGuest.getByText('Connected', { exact: true }).waitFor({ timeout });
-      await samGuest.getByText('Connected', { exact: true }).waitFor({ timeout });
+      const annGuest = links.getByRole('treeitem', { name: 'Sam, connected' });
+      const samGuest = sam.getByRole('treeitem', { name: 'Ann, connected' });
+      const annPage = ann.locator('.link-page');
+      const samPage = sam.locator('.link-page');
       await shot(ann, annGuest, '07-guest-row');
+      await visibleAndOnscreen(ann, ann.getByRole('tab', { name: /Sam/ }));
+      await visibleAndOnscreen(sam, sam.getByRole('tab', { name: /Ann/ }));
+      await annGuest.hover();
+      await button(annGuest, 'Sam actions').click();
+      await shot(ann, ann.getByRole('menu'), '07-hover-menu');
+      await ann.keyboard.press('Escape');
+      await annGuest.click({ button: 'right' });
+      await shot(ann, ann.getByRole('menu'), '07-context-menu');
+      await ann.keyboard.press('Escape');
+      await annGuest.press('Shift+F10');
+      await shot(ann, ann.getByRole('menu'), '07-keyboard-menu');
+      await ann.keyboard.press('Enter');
+      await annPage.getByRole('heading', { name: 'Sam', exact: true }).waitFor({ timeout });
 
-      phase('Share a session from the row menu');
+      phase('Set session access from the keyboard submenu and rename it for Sam');
       const work = join(userDataDir, 'work');
       mkdirSync(work, { recursive: true });
       writeFileSync(join(work, 'reply.png'), png);
       await tapMcp(ann);
       const agent = await openFake(ann, work);
-      const card = ann.locator(`[data-agent-tree] .session[data-sessionid="${agent.sessionId}"]`);
-      const cardBox = await visibleAndOnscreen(ann, card);
-      await ann.mouse.click(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2, {
-        button: 'right',
+      const { ok: named } = await annServer.call('sessions.mutate', {
+        sessionId: agent.sessionId,
+        mutation: { op: 'rename', name: 'Ann agent' },
       });
-      const shareMenu = ann.getByRole('menuitem', { name: 'Share with Sam…', exact: true });
-      await shot(ann, shareMenu, '08-share-menu');
-      await shareMenu.click();
-      const share = dialog(ann, 'Share with Sam');
+      assert(named, 'could not name the session');
+      const card = ann.locator(`[data-agent-tree] .session[data-sessionid="${agent.sessionId}"]`);
+      await visibleAndOnscreen(ann, card);
+      await card.press('Shift+F10');
+      const accessMenu = ann.getByRole('menuitem', { name: 'Access for Sam', exact: true });
+      await shot(ann, accessMenu, '08-access-submenu-parent');
+      await accessMenu.click();
+      const canMessage = ann.getByRole('menuitemradio', { name: /^Can message/ });
+      await shot(ann, canMessage, '08-access-submenu');
+      await canMessage.click();
+
+      await annGuest.click();
+      await button(annPage, 'Access to Ann agent: Can message').waitFor({ timeout });
+      await button(annPage, 'Actions for Ann agent').click();
+      const rename = ann.getByRole('menuitem', { name: 'Rename for Sam…' });
+      await shot(ann, rename, '09-rename-menu');
+      await rename.click();
+      const label = annPage.getByRole('textbox', { name: 'Rename for Sam' });
+      await type(ann, label, 'Image maker');
+      await ann.keyboard.press('Enter');
+      await samPage.getByText('Image maker', { exact: true }).waitFor({ timeout });
+
+      phase('Confirm whole-space access and follow later sessions and moves');
+      const { id: spaceId } = await annServer.call('projects.create', { name: 'Shared work' });
+      const spaceControl = button(annPage, 'Access to Shared work: No access');
+      await spaceControl.press('Enter');
+      await shot(ann, ann.getByRole('menu'), '09-space-menu');
+      await ann.keyboard.press('ArrowDown');
+      await ann.keyboard.press('Enter');
+      const grant = ann.getByRole('alertdialog', {
+        name: 'Give Sam the whole “Shared work” space?',
+      });
+      await shot(ann, grant, '09-space-confirm');
       assert(
-        (await share.getByLabel('Session label').inputValue()).length > 0,
-        'missing default label',
+        await button(grant, 'Cancel').evaluate((el) => document.activeElement === el),
+        'Cancel did not receive focus',
       );
-      assert(
-        await share.getByRole('checkbox', { name: 'Sam may give this session tasks' }).isChecked(),
-        'tasks must default on',
-      );
-      await share
-        .getByText('The agent can still paste text', { exact: false })
+      await ann.keyboard.press('Enter');
+      await spaceControl.click();
+      await canMessage.click();
+      await button(grant, 'Give access').click();
+      await annPage
+        .getByText('whole space, new sessions too', { exact: true })
         .waitFor({ timeout });
-      await type(ann, share.getByLabel('Session label'), 'Image maker');
-      await shot(ann, share, '09-share-dialog');
-      await button(ann, 'Share').click();
-      await share.waitFor({ state: 'hidden', timeout });
+
+      const late = await openFake(ann, work, { projectId: spaceId });
+      assert(
+        (
+          await annServer.call('sessions.mutate', {
+            sessionId: late.sessionId,
+            mutation: { op: 'rename', name: 'Late agent' },
+          })
+        ).ok,
+        'could not name the late session',
+      );
+      await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
+      await moveViaPicker(ann, agent.sessionId, 'Shared work');
+      const move = ann.getByRole('alertdialog', { name: 'Move to “Shared work”?' });
+      await shot(ann, move, '09-move-confirm');
+      await button(move, 'Move').click();
+
+      await annGuest.click();
+      const lateLevel = button(annPage, 'Access to Late agent: Can message');
+      await lateLevel.click();
+      const none = ann.getByRole('menuitemradio', { name: 'No access', exact: true });
+      await shot(ann, none, '09-session-menu');
+      await none.click();
+      await samPage.getByText('Late agent', { exact: true }).waitFor({ state: 'hidden', timeout });
+      await button(annPage, 'Access to Late agent: No access').click();
+      await ann.getByRole('menuitemradio', { name: 'Same as space' }).click();
+      await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
+      await moveViaPicker(ann, late.sessionId, 'No space');
+      await samPage.getByText('Late agent', { exact: true }).waitFor({ state: 'hidden', timeout });
 
       phase('Compose as Sam, pick a binary file, and save the reply');
       await showRightView(sam, 'messages');
       await button(sam, 'New message').click();
       const compose = sam.getByRole('form', { name: 'New message' });
-      await compose
-        .locator('.mcpmsg-compose__recipient', { hasText: `you@${annId}` })
-        .getByText('Ann', { exact: true })
-        .waitFor({ timeout });
+      await compose.getByText('Ann (the person)', { exact: true }).waitFor({ timeout });
+      assert(!(await compose.innerText()).includes(annId), 'compose displayed the raw machine id');
       await compose.locator('.mcpmsg-compose__recipient', { hasText: 'Image maker' }).click();
       await type(sam, compose.getByLabel('Subject'), 'Guest attachment round trip');
       await type(sam, compose.getByLabel('Message', { exact: true }), 'Please send a PNG back');
@@ -333,22 +427,28 @@ await runScenario(
         );
       }
 
-      phase('Remove the share and guest link from Settings');
-      await annGuest.locator('.machine-row__main').click();
-      await ann.getByRole('heading', { name: 'Sam · guest' }).waitFor({ timeout });
-      const shareEntry = ann
-        .locator('.guest-settings__shares li')
-        .filter({ hasText: 'Image maker' });
-      await shot(ann, shareEntry, '12-share-list');
-      await button(ann, 'Remove share Image maker').click();
-      await ann.getByText('No sessions shared.', { exact: true }).waitFor({ timeout });
-      await button(ann, 'Remove Sam').click();
+      phase('Remove session access and revoke the link from its page');
+      await annGuest.click();
+      await button(annPage, 'Access to Ann agent: Can message').click();
+      await ann.getByRole('menuitemradio', { name: 'No access', exact: true }).click();
+      await samPage.getByText('Image maker', { exact: true }).waitFor({ state: 'hidden', timeout });
+      await button(annPage, 'Actions for Sam').click();
+      const removeMenu = ann.getByRole('menuitem', { name: 'Remove Sam…' });
+      await shot(ann, removeMenu, '12-remove-menu');
+      await removeMenu.click();
       const confirmation = ann.getByRole('alertdialog', { name: 'Remove Sam?' });
       await shot(ann, confirmation, '13-remove-confirmation');
       await button(confirmation, 'Remove Sam').click();
-      await ann.getByText('No linked machines yet.', { exact: true }).waitFor({ timeout });
-      await samGuest.getByText('Revoked by peer', { exact: true }).waitFor({ timeout });
-      await shot(sam, samGuest, '14-revoked-by-peer');
+      await annGuest.waitFor({ state: 'hidden', timeout });
+      await samGuest.waitFor({ state: 'hidden', timeout });
+      const removed = sam.getByRole('treeitem', { name: 'Ann removed this connection' });
+      await shot(sam, removed, '14-revoked-by-peer');
+      await removed.press('Enter');
+      await samPage
+        .getByText('Ann removed this connection.', { exact: false })
+        .waitFor({ timeout });
+      await button(samPage, 'Forget Ann').click();
+      await removed.waitFor({ state: 'hidden', timeout });
       log('Two profiles paired, transferred both payloads, and removed guest access');
     } finally {
       annServer?.close();
