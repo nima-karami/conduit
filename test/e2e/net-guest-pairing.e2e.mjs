@@ -52,8 +52,7 @@ async function run() {
     const linkAddress = await linkProxy.listen();
     const joined = await b.c2.call('pairing.join', {
       code: invite.code.join(' '),
-      address: pairingAddress,
-      linkAddress,
+      addresses: [{ pairingAddress, linkAddress }],
       expectedTrust: 'guest',
     });
     await eventually('guest pairing never offered confirmation on both sides', async () =>

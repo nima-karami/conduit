@@ -23,6 +23,7 @@ export function guestLinkRecord(overrides: Partial<GuestLinkRecord> = {}): Guest
     spaceGrants: [],
     guestDirectory: [],
     guestShareGeneration: {},
+    guestEffectiveSessionIds: [],
     ...overrides,
   };
 }

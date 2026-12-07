@@ -271,6 +271,7 @@ export function createServices(o: ServicesOptions) {
     attention,
     typing: rt.typing,
     emit,
+    projectDeleted: (id) => network?.localChanged(id),
     stopping: o.stopping,
     installState: (cli) => m().installState(cli),
     detectShells: o.detectShells ?? detectShells,
@@ -451,7 +452,7 @@ export function createServices(o: ServicesOptions) {
           },
           monitor: {
             sessions: () => monitorSessions(),
-            spaceIds: () => new Set(domain.snapshot().stores.projects.map(({ id }) => id)),
+            spaceIds: domain.projectIds,
             requests: () => mcp?.networkPort().requestsSummary() ?? [],
             youUnread: () => mcp?.networkPort().youUnread() ?? 0,
             ownerPresence: () => mcp?.networkPort().ownerPresence() ?? 'here',

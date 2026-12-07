@@ -40,7 +40,6 @@ import {
   LINK_FEATURES,
   LINK_PROTOCOL,
   type LinkFrame,
-  type MonitorSession,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
@@ -94,6 +93,7 @@ it.each([
 function monitoredSession(sessionId: string, home: string): LocalMonitorSession {
   return {
     sessionId,
+    spaceId: null,
     handle: sessionId,
     label: sessionId,
     agent: 'claude',
@@ -142,7 +142,11 @@ it('preserves legacy guest rows while limiting new session rows to 64', async ()
   const sessions = Array.from({ length: 101 }, (_, i) =>
     monitoredSession(`session-${i}`, homedir()),
   );
-  const { spaceGrants: _spaceGrants, ...legacy } = guestLinkRecord({ guestRole: 'joiner' });
+  const {
+    spaceGrants: _spaceGrants,
+    guestEffectiveSessionIds: _effective,
+    ...legacy
+  } = guestLinkRecord({ guestRole: 'joiner' });
   const { linkId } = legacy;
   const shares = sessions.slice(0, 100).map(({ sessionId }) => ({
     linkId,
@@ -168,7 +172,7 @@ it('preserves legacy guest rows while limiting new session rows to 64', async ()
   expect(net.state().links[0]).toMatchObject({ trust: 'guest' });
   const rows = () => {
     const link = net.state().links[0];
-    return link?.trust === 'guest' ? link.access.sessionRows : [];
+    return link?.trust === 'guest' ? (link.access?.sessionRows ?? []) : [];
   };
   expect(rows()).toHaveLength(100);
   const setLevel = (sessionId: string) =>
@@ -179,15 +183,18 @@ it('preserves legacy guest rows while limiting new session rows to 64', async ()
   );
   expect(reopened?.trust === 'guest' && reopened.shares).toHaveLength(100);
   await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
-  await call(net, 'shares.remove', { linkId, sessionId: 'session-0' });
+  const turnOff = async (sessionId: string) => {
+    await call(net, 'shares.setLabel', { linkId, sessionId, label: null });
+    await call(net, 'shares.setSessionLevel', { linkId, level: 'none', sessionId });
+  };
+  await turnOff('session-0');
   await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
-  for (const { sessionId } of shares.slice(1, 36))
-    await call(net, 'shares.remove', { linkId, sessionId });
-  expect(rows()).toHaveLength(64);
+  for (const { sessionId } of shares.slice(1, 36)) await turnOff(sessionId);
+  expect(rows().filter(({ level }) => level === 'tasks' || level === 'message')).toHaveLength(64);
   await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
-  await call(net, 'shares.remove', { linkId, sessionId: 'session-36' });
+  await turnOff('session-36');
   await setLevel('session-100');
-  expect(rows()).toHaveLength(64);
+  expect(rows().filter(({ level }) => level === 'tasks' || level === 'message')).toHaveLength(64);
 });
 
 it('restores a sleeping guest’s last directory on server startup', async () => {
@@ -631,13 +638,22 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await net.start();
     const invite = await call<{ pairingId: string }>(net, 'pairing.start', { trust: 'guest' });
     expect(net.state().listening).not.toHaveLength(0);
-    expect(net.state().pendingPairings).toEqual([net.state().pairing]);
+    expect(net.state().pendingInvite).toEqual(net.state().pairing);
+    const inviteView = net.state().pendingInvite;
+    await expect(
+      call(net, 'pairing.join', {
+        code: inviteView?.code?.join(' '),
+        addresses: inviteView?.inviteAddresses,
+        expectedTrust: 'guest',
+      }),
+    ).rejects.toMatchObject({ kind: 'invite_pending' });
+    expect(net.state().pendingInvite?.pairingId).toBe(invite.pairingId);
     expect(await call(net, 'pairing.start', { trust: 'guest' })).toMatchObject({
       pairingId: invite.pairingId,
     });
     await call(net, 'pairing.cancel', { pairingId: invite.pairingId });
     expect(net.state().listening).toEqual([]);
-    expect(net.state().pendingPairings).toEqual([]);
+    expect(net.state().pendingInvite).toBeNull();
   });
 
   it.each([
@@ -649,12 +665,16 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       const { net: opener } = server('opener');
       const { net: joiner } = server('joiner');
       await Promise.all([opener.start(), joiner.start()]);
-      const invite = await call<{ code: string[]; addresses: string[] }>(opener, 'pairing.start', {
-        trust: offered,
-      });
+      const invite = await call<{ code: string[]; inviteAddresses: InviteAddress[] }>(
+        opener,
+        'pairing.start',
+        {
+          trust: offered,
+        },
+      );
       const { pairingId } = await call<{ pairingId: string }>(joiner, 'pairing.join', {
         code: invite.code.join(' '),
-        address: invite.addresses[0],
+        addresses: invite.inviteAddresses,
         expectedTrust: expected,
       });
       await until(() => joiner.state().pairing?.state !== 'connecting');
@@ -771,16 +791,16 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const tapped: AuditEvent[] = [];
     b.net.setAuditTap({ record: (e) => tapped.push(e) });
     await b.net.start();
-    const started = await call<{ pairingId: string; code: string[]; addresses: string[] }>(
-      a.net,
-      'pairing.start',
-    );
+    const started = await call<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(a.net, 'pairing.start');
     const joined = await call<{ pairingId: string }>(b.net, 'pairing.join', {
       code: started.code.join(' '),
-      address: started.addresses[0],
+      addresses: started.inviteAddresses,
     });
-    await until(() => a.net.state().pairing?.state !== 'connecting');
-    expect(a.net.state().pairing?.state).toBe('confirm');
+    await until(() => a.net.state().pairing?.state === 'confirm');
     await until(() => b.net.state().pairing?.state === 'confirm');
     expect(a.net.state().pairing?.fingerprint).toBe(b.net.state().pairing?.fingerprint);
     await call(a.net, 'pairing.confirm', { pairingId: started.pairingId });
@@ -877,11 +897,17 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
 
   it('rejects bad parameters at the boundary', async () => {
     const a = server('net-a');
-    await expect(call(a.net, 'pairing.join', { code: 'x', address: 'nope' })).rejects.toThrow(
-      'Expected host:port',
-    );
     await expect(
-      call(a.net, 'pairing.join', { code: 'not three words', address: '127.0.0.1:1' }),
+      call(a.net, 'pairing.join', {
+        code: 'x',
+        addresses: [{ pairingAddress: 'nope', linkAddress: 'nope' }],
+      }),
+    ).rejects.toThrow('Expected host:port');
+    await expect(
+      call(a.net, 'pairing.join', {
+        code: 'not three words',
+        addresses: [{ pairingAddress: '127.0.0.1:1', linkAddress: '127.0.0.1:2' }],
+      }),
     ).rejects.toThrow('three pairing words');
     await expect(call(a.net, 'link.revoke', { machineId: 'm-00000000' })).rejects.toThrow(
       'No link',
@@ -908,13 +934,14 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const b = server('net-b');
     await a.net.start();
     await b.net.start();
-    const started = await call<{ pairingId: string; code: string[]; addresses: string[] }>(
-      a.net,
-      'pairing.start',
-    );
+    const started = await call<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(a.net, 'pairing.start');
     const joined = await call<{ pairingId: string }>(b.net, 'pairing.join', {
       code: started.code.join(' '),
-      address: started.addresses[0],
+      addresses: started.inviteAddresses,
     });
     await until(() => b.net.state().pairing?.state === 'confirm');
     await call(a.net, 'pairing.confirm', { pairingId: started.pairingId });
@@ -1267,7 +1294,8 @@ describe('a linked machine seen from the owner side', () => {
     'removing a linked machine ends a remote view it had open, as exited',
     async () => {
       const emitted: Array<{ type: string; data: unknown; peer: object }> = [];
-      const session: MonitorSession = {
+      const session: LocalMonitorSession = {
+        spaceId: null,
         sessionId: 'sid-on-b',
         handle: 'claude-b',
         label: 'claude-b',

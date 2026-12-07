@@ -20,6 +20,14 @@ describe('guest invites', () => {
     });
   });
 
+  it('keeps a wrapped pairing endpoint with its link address', () => {
+    const invite = formatGuestInvite(addresses, ['able', 'apple', 'art']);
+    expect(parseGuestInvite(invite.replace(' (', '\n('))).toEqual({
+      addresses,
+      code: 'able apple art',
+    });
+  });
+
   it('requires exactly three pairing words', () => {
     expect(parseGuestInvite('Conduit invite\nlocalhost:47390\nable apple')).toBeNull();
     expect(parseGuestInvite('Conduit invite\nlocalhost:47390\nable apple art soon')).toBeNull();

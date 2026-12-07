@@ -4272,8 +4272,6 @@ app.whenReady().then(() => {
               case 'pairing.confirm':
               case 'pairing.decline':
               case 'pairing.cancel':
-              case 'shares.add':
-              case 'shares.remove':
               case 'shares.setSessionLevel':
               case 'shares.setSpaceLevel':
               case 'shares.setLabel':
@@ -4301,7 +4299,13 @@ app.whenReady().then(() => {
             replyHere({
               type: 'network:guestResult',
               requestId,
-              result: { ok: false, message },
+              result: {
+                ok: false,
+                message,
+                ...(error instanceof ServerCallError && error.kind === 'invite_pending'
+                  ? { reason: 'invite_pending' }
+                  : {}),
+              },
             });
           }
           break;

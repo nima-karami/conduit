@@ -61,7 +61,7 @@ import { dial, type NetLog } from './listener';
 type OwnLinkView = Omit<Extract<NetworkLinkView, { trust: 'own' }>, 'snapshot'>;
 type GuestLinkView = Omit<
   Extract<NetworkLinkView, { trust: 'guest' }>,
-  'snapshot' | 'guestDirectory' | 'access' | 'shares'
+  'snapshot' | 'guestDirectory' | 'access'
 > & {
   guestDirectory: GuestSessionDirectoryRow[];
 };

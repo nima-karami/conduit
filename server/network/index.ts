@@ -21,7 +21,7 @@ import type {
   GuestAccessLevel,
   GuestSessionDirectoryRow,
   GuestSessionLevel,
-  GuestShareView,
+  InviteAddress,
   NetworkState,
 } from '../../src/contracts/network-state';
 import type { RemotePolicyDoc } from '../../src/contracts/remote-policy';
@@ -32,6 +32,7 @@ import type { AddSshPeerResult, BootstrapResult, SshEndpoint } from '../../src/c
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
 import { readDir, readFile } from '../../src/file-service';
 import { bindableAddresses } from '../../src/network/bind-addresses';
+import type { GuestLinkRecord } from '../../src/network/link-file';
 import { listens } from '../../src/network/link-policy';
 import type { PairingOutcome } from '../../src/network/pairing-protocol';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
@@ -66,14 +67,7 @@ import { createGuestAccess } from './guest-access';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
 import { createLinkManager, type LinkManager } from './link-manager';
 import { openLinkStore } from './link-store';
-import {
-  formatHostPort,
-  type LinkListener,
-  listenLinks,
-  listenPairing,
-  type NetLog,
-  parseHostPort,
-} from './listener';
+import { type LinkListener, listenLinks, listenPairing, type NetLog } from './listener';
 import { createMachines, type Machines } from './machines';
 import { createMessaging } from './messaging';
 import { createMonitorPublisher, type MonitorSource } from './monitor-publisher';
@@ -194,7 +188,7 @@ export interface NetworkService {
   /** The MCP host's side, set once it exists (the host is built after the network). */
   setMcp(port: McpNetworkPort): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
-  localChanged(): void;
+  localChanged(deletedSpaceId?: string): void;
   /** Answers a request of a machine I dialed over ssh (CON-42); never re-sent. */
   answerRemoteRequest(
     machineId: string,
@@ -671,6 +665,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     newId: () => `pp_${randomBytes(12).toString('hex')}`,
   });
+  let cancelGuestAccessRetry: (() => void) | undefined;
+  function localChanged(deletedSpaceId?: string): void {
+    if (guestAccess.reconcile(deletedSpaceId)) changed();
+    publisher.changed();
+  }
+
   const guestAccess = createGuestAccess({
     store,
     monitor: deps.monitor,
@@ -682,6 +682,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     logError(error) {
       deps.log.error('Guest access changes could not be saved', { message: String(error) });
+    },
+    retry() {
+      cancelGuestAccessRetry ??= after(() => {
+        cancelGuestAccessRetry = undefined;
+        localChanged();
+      }, 1_000);
     },
   });
   const guestGeneration = (machineId: string, linkId: string, sessionId: string) => {
@@ -739,15 +745,6 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     return link;
   };
   const shareCalls = {
-    list(linkId: string) {
-      return guestAccess.shareViews(guestLink(linkId));
-    },
-    add(input: Omit<GuestShareView, 'createdAt'>) {
-      return guestAccess.addLegacy(guestLink(input.linkId), input);
-    },
-    remove(linkId: string, sessionId: string) {
-      guestAccess.removeLegacy(guestLink(linkId), sessionId);
-    },
     setSessionLevel(linkId: string, sessionId: string, level: GuestSessionLevel) {
       guestAccess.setSessionLevel(guestLink(linkId), sessionId, level);
     },
@@ -757,6 +754,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     setLabel(linkId: string, sessionId: string, label: string | null) {
       guestAccess.setLabel(guestLink(linkId), sessionId, label);
     },
+  };
+  const linkCalls = {
     renameGuest(linkId: string, name: string) {
       const link = guestLink(linkId);
       if (!store.update(link.machineId, { name }))
@@ -893,19 +892,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
   const onLinked = (
     outcome: Extract<PairingOutcome, { kind: 'linked' }>,
-    endpoint: { pairingAddress: string; linkAddress?: string } | null,
+    endpoint: InviteAddress | null,
     peerName: string | null,
   ): boolean => {
     const { peer, trust } = outcome;
     if (linkRefusal(peer.machineId, peer.serverKey, trust) !== null) return false;
-    const dialedHost = endpoint && parseHostPort(endpoint.pairingAddress)?.host;
-    const advertisedPort = peer.addresses
-      .map(parseHostPort)
-      .find((address) => address !== null)?.port;
-    const dialedLink =
-      endpoint?.linkAddress ??
-      (dialedHost && advertisedPort ? formatHostPort(dialedHost, advertisedPort) : null);
-    if (trust === 'guest' && endpoint !== null && !dialedLink) return false;
+    const dialedLink = endpoint?.linkAddress;
     if (outcome.ownerKeyToStore) {
       identity = setOwnerKey(deps.dir, identity, {
         publicKey: createPublicKey({
@@ -942,6 +934,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
             spaceGrants: [],
             guestDirectory: [],
             guestShareGeneration: {},
+            guestEffectiveSessionIds: [],
           }
         : { trust, ownerKey: peer.ownerKey, ownerTransfer: outcome.ownerTransfer }),
       addresses,
@@ -966,15 +959,6 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     selfName,
     cert: () => tlsPair.cert,
     linkAddresses: ensureListening,
-    joinerAddresses: () => {
-      if (listener) return listener.addresses();
-      const { networkBindHost, networkPort } = deps.settings();
-      return networkPort === 0
-        ? []
-        : bindableAddresses((deps.interfaces ?? os.networkInterfaces)(), networkBindHost).map(
-            (host) => formatHostPort(host, networkPort),
-          );
-    },
     openPairingPort,
     closePairingPort,
     linkRefusal,
@@ -998,26 +982,40 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     newId: () => `p_${randomBytes(8).toString('hex')}`,
   });
 
-  const state = (): NetworkState => ({
-    machineId: identity.machineId,
-    selfName: selfName(),
-    listening: listener?.addresses() ?? [],
-    links: manager.views().map((v) => {
-      if (v.trust === 'own') return { ...v, snapshot: directory.snapshotOf(v.machineId) };
-      const record = v.state === 'revoked' ? null : store.get(v.machineId);
-      const link = record?.trust === 'guest' ? record : null;
-      return {
-        ...v,
-        shares: link ? guestAccess.shareViews(link) : [],
-        access: guestAccess.view(link),
-        guestDirectory: directory.guestRows(v.machineId),
-        snapshot: null,
-      };
-    }),
-    pairing: pairing.view(),
-    pendingPairings: pairing.pending(),
-    machines: machines.list(),
-  });
+  const state = (): NetworkState => {
+    const views = manager.views();
+    const guests: GuestLinkRecord[] = [];
+    const suspended = new Set<string>();
+    for (const view of views) {
+      if (view.trust !== 'guest' || view.state === 'revoked') continue;
+      const link = store.get(view.machineId);
+      if (link?.trust === 'guest') guests.push(link);
+      if (view.state === 'identity-changed') suspended.add(view.linkId);
+    }
+    const { byLinkId, moveAccessGains } = guestAccess.views(
+      guests,
+      (link) => !suspended.has(link.linkId),
+    );
+    return {
+      machineId: identity.machineId,
+      selfName: selfName(),
+      listening: listener?.addresses() ?? [],
+      links: views.map((v) =>
+        v.trust === 'own'
+          ? { ...v, snapshot: directory.snapshotOf(v.machineId) }
+          : {
+              ...v,
+              access: byLinkId.get(v.linkId) ?? null,
+              guestDirectory: directory.guestRows(v.machineId),
+              snapshot: null,
+            },
+      ),
+      pairing: pairing.view(),
+      pendingInvite: pairing.pending(),
+      moveAccessGains,
+      machines: machines.list(),
+    };
+  };
 
   const closeListener = async (): Promise<void> => {
     const l = listener;
@@ -1122,6 +1120,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       cancelGuestDirectoryFlush?.();
       cancelGuestDirectoryFlush = undefined;
       store.flushGuestDirectories();
+      cancelGuestAccessRetry?.();
+      cancelGuestAccessRetry = undefined;
       emitTimer?.();
       relay.stop();
       drive.stop();
@@ -1153,6 +1153,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         fs: fsClient,
         git: gitClient,
         shares: shareCalls,
+        link: linkCalls,
         peer,
       }),
     disconnected: (peer) => {
@@ -1181,14 +1182,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     setMcp(port) {
       mcp = port;
     },
-    localChanged() {
-      try {
-        if (guestAccess.reconcile()) changed();
-      } catch (error) {
-        deps.log.error('Guest access could not be reconciled', { message: String(error) });
-      }
-      publisher.changed();
-    },
+    localChanged,
     answerRemoteRequest: (machineId, requestId, answer) =>
       requests.answerRemote(machineId, requestId, answer),
   };

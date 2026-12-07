@@ -65,7 +65,7 @@ async function run() {
     ];
     await b.c2.call('pairing.join', {
       code: wrongCode.join(' '),
-      address: retry.addresses[0],
+      addresses: retry.inviteAddresses,
     });
     await eventually('wrong-code on both sides', async () => {
       const [sa, sb] = [await pairingState(a), await pairingState(b)];

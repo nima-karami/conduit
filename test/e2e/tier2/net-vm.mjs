@@ -127,7 +127,12 @@ async function run() {
     const pairPort = opened.addresses[0].slice(opened.addresses[0].lastIndexOf(':') + 1);
     const joined = await b.call('pairing.join', {
       code: opened.code.join(' '),
-      address: `${HOST_FROM_GUEST}:${pairPort}`,
+      addresses: [
+        {
+          pairingAddress: `${HOST_FROM_GUEST}:${pairPort}`,
+          linkAddress: `${HOST_FROM_GUEST}:${A_PORT}`,
+        },
+      ],
     });
     await eventually('both sides at confirm', async () => {
       const [sa, sb] = await Promise.all([a.c2.call('link.list', {}), b.call('link.list', {})]);

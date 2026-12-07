@@ -165,6 +165,7 @@ export interface DomainDeps {
   attention: AttentionStatusRead;
   typing: TypingPort;
   emit: ServerEventSink;
+  projectDeleted?(id: string): void;
   /** ServerLifecycle.stopping (D32): MCP opens refuse with `server_stopping`. */
   stopping(): boolean;
   /** W5's install module (DomainPort.installState). */
@@ -202,6 +203,7 @@ export interface Domain {
   /** An app connected: agents.json is re-read (the server outlives app launches) and stores re-emitted if it changed. */
   reloadAgents(): void;
   snapshot(): DomainSnapshot;
+  projectIds(): ReadonlySet<string> | null;
   settings(): ServerSettings;
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
@@ -380,10 +382,8 @@ export function createDomain(deps: DomainDeps): Domain {
   const sessionsWritable = sessionsDisk.kind !== 'newer';
   if (!sessionsWritable)
     log.warn('persist', 'sessions.json has a newer version; writes blocked this run');
-  const startup = buildStartupModel({
-    sessions: sessionsDisk,
-    projects: parseProjects(readFileState(file('projects.json'))),
-  });
+  const projectsDisk = parseProjects(readFileState(file('projects.json')));
+  const startup = buildStartupModel({ sessions: sessionsDisk, projects: projectsDisk });
   for (const warning of startup.warnings) log.warn('persist', warning);
   for (const backup of startup.backups) {
     const to = file(backup.to);
@@ -395,6 +395,7 @@ export function createDomain(deps: DomainDeps): Domain {
     }
   }
   let projectsWritable = startup.projectsWritable;
+  let projectsKnown = projectsDisk.kind === 'ok' || projectsDisk.kind === 'absent';
   let projectsDirty = startup.writeProjects;
   const projectStore = new ProjectStore(
     startup.projects,
@@ -1808,6 +1809,7 @@ export function createDomain(deps: DomainDeps): Domain {
     const load = parseProjects(readFileState(file('projects.json')));
     if (load.kind !== 'ok' && load.kind !== 'absent') return false;
     projectsWritable = true;
+    projectsKnown = true;
     projectStore.replaceAll(load.kind === 'ok' ? load.projects : []);
     return true;
   };
@@ -1895,7 +1897,10 @@ export function createDomain(deps: DomainDeps): Domain {
     'projects.delete': (p) => {
       if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
       const id = str(p, 'id');
-      if (projectStore.delete(id)) mgr.clearProject(id);
+      if (projectStore.delete(id)) {
+        deps.projectDeleted?.(id);
+        mgr.clearProject(id);
+      }
       return {};
     },
     'projects.reorder': (p) => {
@@ -2113,6 +2118,7 @@ export function createDomain(deps: DomainDeps): Domain {
     adopted,
     presence: (windows) => folders.presence(windows),
     reloadAgents,
+    projectIds: () => (projectsKnown ? new Set(projectStore.list().map(({ id }) => id)) : null),
     resized: (id, size) => {
       if (mgr.get(id)) requestedSizes.set(id, size);
     },

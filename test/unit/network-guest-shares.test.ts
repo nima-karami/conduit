@@ -31,11 +31,11 @@ describe('guest sharing', () => {
     store.put(guestLinkRecord({ machineId, linkId: share.linkId }));
     const row = { sessionId: 'session-a', level: 'message' as const, label: null };
     const grant = { spaceId: 'space-a', tasks: true, createdAt: share.createdAt };
-    store.setGuestAccess(machineId, [row], [grant], []);
+    store.setGuestAccess(machineId, [row], [grant], ['session-a'], []);
     const reopened = openLinkStore(file, opts);
     expect(reopened.get(machineId)).toMatchObject({ shares: [row], spaceGrants: [grant] });
 
-    reopened.setGuestAccess(machineId, [], [], ['session-a', 'session-b']);
+    reopened.setGuestAccess(machineId, [], [], [], ['session-a', 'session-b']);
     expect(openLinkStore(file, opts).get(machineId)).toMatchObject({
       shares: [],
       spaceGrants: [],
@@ -44,7 +44,11 @@ describe('guest sharing', () => {
   });
 
   it('migrates v0.76 session grants with their labels and generations', () => {
-    const { spaceGrants: _spaceGrants, ...legacy } = guestLinkRecord({ linkId: share.linkId });
+    const {
+      spaceGrants: _spaceGrants,
+      guestEffectiveSessionIds: _effective,
+      ...legacy
+    } = guestLinkRecord({ linkId: share.linkId });
     const text = JSON.stringify({
       version: 2,
       links: [{ ...legacy, shares: [share], guestShareGeneration: { 'session-a': 2 } }],

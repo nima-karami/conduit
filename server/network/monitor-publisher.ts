@@ -15,11 +15,11 @@ import { linkPolicy } from '../../src/network/link-policy';
 // gets follows what *I* enable on its link (NET §4.1): session rows for messaging or monitor,
 // asks/unread/presence for monitor, the agent list for drive. Nothing for neither.
 
-export type LocalMonitorSession = MonitorSession & { spaceId?: string };
+export type LocalMonitorSession = MonitorSession & { spaceId: string | null };
 
 export interface MonitorSource {
   sessions(): LocalMonitorSession[];
-  spaceIds?(): ReadonlySet<string>;
+  spaceIds(): ReadonlySet<string> | null;
   requests(): MonitorSnapshot['requests'];
   youUnread(): number;
   ownerPresence(): 'here' | 'away';
@@ -46,7 +46,7 @@ export function monitorRows(
     const entry = bySession.get(session.id);
     return {
       sessionId: session.id,
-      ...(session.projectId === undefined ? {} : { spaceId: session.projectId }),
+      spaceId: session.projectId ?? null,
       handle: entry?.handle ?? null,
       label: session.name,
       agent: entry?.agent ?? session.agentId,

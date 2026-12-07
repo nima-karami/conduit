@@ -5,15 +5,18 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerAttention } from '../../server/attention';
 import { compose } from '../../server/compose';
+import { openLinkStore } from '../../server/network/link-store';
 import { createServices, type Services, type ServicesOptions } from '../../server/services';
 import { type Peer, PipeTransport, type RpcAnswer } from '../../server/transport/pipe';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
+import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { ServerEvent, ServerEvents, SessionView } from '../../src/contracts/server-protocol';
 import type { InstanceNames } from '../../src/contracts/session-identity';
 import { NodeHcClient } from '../../src/hc-client';
 import { FakeHc } from '../../src/hc-client/testing/fake-hc';
 import { instanceNames } from '../../src/instance-names';
 import type { AgentDefinition } from '../../src/types';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 import { onLines, writeJsonLine } from '../helpers/line-socket';
 import { allowPeerReset } from '../helpers/peer-socket';
 import { testTempDir } from '../helpers/temp-roots';
@@ -589,6 +592,27 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     return states.at(-1);
   };
 
+  it.each([1, 999])(
+    'only prunes a missing space when projects version %s is known',
+    async (version) => {
+      const dir = dirFor();
+      fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify({ version, projects: [] }));
+      openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+        guestLinkRecord({
+          guestRole: 'joiner',
+          spaceGrants: [{ spaceId: 'missing', tasks: false, createdAt: new Date().toISOString() }],
+        }),
+      );
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const state = await rpcResult<NetworkState>(h.services, 'link.list', {});
+      const link = state.links[0];
+      expect(link?.trust === 'guest' && link.access?.spaceLevels).toEqual(
+        version === 1 ? {} : { missing: 'message' },
+      );
+    },
+  );
+
   it('a NET audit event reaches audit.jsonl and an Activity note', async () => {
     const h = await harness({}, dirFor());
     await h.services.core.start();
@@ -616,14 +640,14 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     await a.services.core.start();
     await b.services.core.start();
     const peerRevoked = vi.spyOn(a.services.mcp, 'peerRevoked');
-    const started = await rpcResult<{ pairingId: string; code: string[]; addresses: string[] }>(
-      a.services,
-      'pairing.start',
-      {},
-    );
+    const started = await rpcResult<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(a.services, 'pairing.start', {});
     const joined = await rpcResult<{ pairingId: string }>(b.services, 'pairing.join', {
       code: started.code.join(' '),
-      address: started.addresses[0],
+      addresses: started.inviteAddresses,
     });
     await eventually(() => lastNetState(a.sent)?.pairing?.state === 'confirm');
     await rpcResult(a.services, 'pairing.confirm', { pairingId: started.pairingId });

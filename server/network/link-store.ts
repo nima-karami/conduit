@@ -37,6 +37,7 @@ export interface LinkStore {
     machineId: string,
     shares: GuestSessionAccessRow[],
     spaceGrants: GuestSpaceGrant[],
+    guestEffectiveSessionIds: string[],
     unshared: Iterable<string>,
   ): void;
   status(trust: LinkTrust): { known: boolean; writable: boolean };
@@ -119,6 +120,7 @@ const copyLink = (r: LinkRecord): LinkRecord => {
         spaceGrants: r.spaceGrants.map((row) => ({ ...row })),
         guestDirectory: r.guestDirectory.map((row) => ({ ...row })),
         guestShareGeneration: { ...r.guestShareGeneration },
+        guestEffectiveSessionIds: [...r.guestEffectiveSessionIds],
       }
     : {
         ...r,
@@ -146,7 +148,7 @@ export function openLinkStore(
   const fileFor = {
     own: { name: file, version: 3 },
     guest: { name: path.join(path.dirname(file), 'guest-links.json'), version: 3 },
-  } as const satisfies Record<LinkTrust, { name: string; version: 2 | 3 }>;
+  } as const satisfies Record<LinkTrust, { name: string; version: 3 }>;
   const statuses = {
     own: { writable: true, known: true },
     guest: { writable: true, known: true },
@@ -264,7 +266,7 @@ export function openLinkStore(
         return false;
       }
     },
-    setGuestAccess(machineId, shares, spaceGrants, unshared) {
+    setGuestAccess(machineId, shares, spaceGrants, guestEffectiveSessionIds, unshared) {
       const link = state.links.find((row) => row.machineId === machineId);
       if (link?.trust !== 'guest' || !statuses.guest.known || !statuses.guest.writable)
         throw new Error('Guest links are unavailable');
@@ -275,7 +277,15 @@ export function openLinkStore(
       commit(machineId, 'guest', {
         ...state,
         links: state.links.map((row) =>
-          row === link ? copyLink({ ...link, shares, spaceGrants, guestShareGeneration }) : row,
+          row === link
+            ? copyLink({
+                ...link,
+                shares,
+                spaceGrants,
+                guestShareGeneration,
+                guestEffectiveSessionIds,
+              })
+            : row,
         ),
       });
     },

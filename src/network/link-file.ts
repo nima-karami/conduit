@@ -51,6 +51,7 @@ export interface GuestLinkRecord extends LinkRecordBase {
   spaceGrants: GuestSpaceGrant[];
   guestDirectory: GuestSessionDirectoryRow[];
   guestShareGeneration: Record<string, number>;
+  guestEffectiveSessionIds: string[];
 }
 
 export type LinkRecord = OwnLinkRecord | GuestLinkRecord;
@@ -66,7 +67,7 @@ export interface Tombstone {
 }
 
 export interface LinksFile {
-  version: 2 | 3;
+  version: 3;
   links: LinkRecord[];
   tombstones: Tombstone[];
 }
@@ -168,6 +169,12 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
         ? []
         : null
       : parseSpaceGrants(v.spaceGrants);
+    const effectiveIds =
+      v.guestEffectiveSessionIds === undefined
+        ? shares
+            ?.filter(({ level }) => level === 'message' || level === 'tasks')
+            .map(({ sessionId }) => sessionId)
+        : stringList(v.guestEffectiveSessionIds);
     const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory });
     if (
       v.transport !== 'tls' ||
@@ -178,6 +185,9 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
       (guestRole !== 'opener' && guestRole !== 'joiner') ||
       shares === null ||
       spaceGrants === null ||
+      !effectiveIds ||
+      effectiveIds.some((id) => id.length === 0) ||
+      new Set(effectiveIds).size !== effectiveIds.length ||
       directory?.t !== 'guest.directory' ||
       !isGuestShareGeneration(guestShareGeneration)
     )
@@ -196,6 +206,7 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
       spaceGrants,
       guestDirectory: directory.sessions,
       guestShareGeneration,
+      guestEffectiveSessionIds: effectiveIds,
     };
   }
 

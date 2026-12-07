@@ -74,13 +74,16 @@ async function run() {
     );
 
     phase('share Ann’s agent and exchange PNG files with Sam’s unshared agent');
-    const { share } = await a.c2.call('shares.add', {
+    await a.c2.call('shares.setLabel', {
       linkId: annLink.linkId,
       sessionId: ann.sessionId,
       label: 'Image maker',
-      tasks: true,
     });
-    assert(share.tasks, 'the task permission did not persist');
+    await a.c2.call('shares.setSessionLevel', {
+      linkId: annLink.linkId,
+      sessionId: ann.sessionId,
+      level: 'tasks',
+    });
     await eventually('shared address', async () => {
       const state = await linkView(b.c2, aId);
       return state.guestDirectory?.some((r) => r.label === 'Image maker');
@@ -209,7 +212,11 @@ async function run() {
     assert(directAtSam.to.join() === 'you', JSON.stringify(directAtSam));
 
     phase('remove the share and revoke the guest link');
-    await a.c2.call('shares.remove', { linkId: annLink.linkId, sessionId: ann.sessionId });
+    await a.c2.call('shares.setSessionLevel', {
+      linkId: annLink.linkId,
+      sessionId: ann.sessionId,
+      level: 'none',
+    });
     await eventually('directory withdrawal', async () => {
       const state = await linkView(b.c2, aId);
       return state.guestDirectory?.length === 1;
@@ -376,7 +383,7 @@ async function run() {
     await refusesOldReply('space set to No access', () => setSpace('none'));
     const cleared = (await linkView(a.c2, bId)).access;
     assert(
-      cleared.sessionRows.length === 0 && cleared.spaceGrants.length === 0,
+      cleared.sessionRows.length === 0 && Object.keys(cleared.spaceLevels).length === 0,
       'turning off the space left a session row or grant behind',
     );
     await setSpace('message');

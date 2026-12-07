@@ -45,7 +45,13 @@ export function parseGuestInvite(input: string): ParsedGuestInvite | null {
     .map((line) => line.replace(/^[\s>“‘"']+|[\s”’"']+$/g, ''))
     .filter(Boolean);
   const header = lines.findIndex((line) => /^conduit invite$/i.test(line));
-  const body = lines.slice(header + 1);
+  const body: string[] = [];
+  for (const line of lines.slice(header + 1)) {
+    const previous = body.at(-1);
+    const joined = `${previous} ${line}`;
+    if (previous && line.startsWith('(') && inviteAddress(joined)) body[body.length - 1] = joined;
+    else body.push(line);
+  }
   const firstAddress = body.findIndex((line) => inviteAddress(line) !== null);
   if (firstAddress < 0) return null;
 
