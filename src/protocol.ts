@@ -1703,6 +1703,10 @@ type GuestNetworkMethod =
   | 'pairing.cancel'
   | 'shares.add'
   | 'shares.remove'
+  | 'shares.setSessionLevel'
+  | 'shares.setSpaceLevel'
+  | 'shares.setLabel'
+  | 'link.renameGuest'
   | 'link.remove';
 
 export type GuestNetworkRequest = {

@@ -50,7 +50,13 @@ import type {
   DisconnectMachineResult,
   MachineMode,
 } from './machines';
-import type { GuestShareView, InviteAddress, NetworkState } from './network-state';
+import type {
+  GuestAccessLevel,
+  GuestSessionLevel,
+  GuestShareView,
+  InviteAddress,
+  NetworkState,
+} from './network-state';
 import type { LinkTrust } from './remote-principal';
 import type { Job, LimitEpisode, SessionAutoResume } from './scheduler';
 import type { SessionRuntime } from './session-identity';
@@ -541,15 +547,10 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     };
   };
   'pairing.join': {
-    params: {
-      code: string;
-      /** The pairing endpoint. */
-      address: string;
-      /** The link endpoint at the host the joiner actually dialed. */
-      linkAddress?: string;
-      /** Defaults to own. */
-      expectedTrust?: LinkTrust;
-    };
+    params: { code: string; expectedTrust?: LinkTrust } & (
+      | { address: string; linkAddress?: string }
+      | { addresses: InviteAddress[] }
+    );
     result: { pairingId: string };
   };
   /** Both sides confirm the fingerprint. A guest confirmation includes a local name for the peer. */
@@ -571,6 +572,19 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   };
   /** Stop sharing a local session with a guest. */
   'shares.remove': { params: { linkId: string; sessionId: string }; result: Empty };
+  'shares.setSessionLevel': {
+    params: { linkId: string; sessionId: string; level: GuestSessionLevel };
+    result: Empty;
+  };
+  'shares.setSpaceLevel': {
+    params: { linkId: string; spaceId: string; level: GuestAccessLevel };
+    result: Empty;
+  };
+  'shares.setLabel': {
+    params: { linkId: string; sessionId: string; label: string | null };
+    result: Empty;
+  };
+  'link.renameGuest': { params: { linkId: string; name: string }; result: Empty };
   'link.revoke': { params: { machineId: string }; result: Record<string, never> };
   /** The owner's needs-person pane: a visible ssh terminal on the dialer's control dir (spec 4.2). */
   'machines.openNeedsPerson': { params: { target: string }; result: { sessionId: string } };

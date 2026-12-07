@@ -46,6 +46,27 @@ export interface NetworkPairingView {
   peerMachineId: string | null;
 }
 
+export type GuestAccessLevel = 'none' | 'message' | 'tasks';
+export type GuestSessionLevel = GuestAccessLevel | 'inherit';
+
+export interface GuestSessionAccessRow {
+  sessionId: string;
+  level: GuestSessionLevel;
+  label: string | null;
+}
+
+export interface GuestSpaceGrant {
+  spaceId: string;
+  tasks: boolean;
+  createdAt: string;
+}
+
+export interface GuestAccessView {
+  sessionRows: GuestSessionAccessRow[];
+  spaceGrants: GuestSpaceGrant[];
+  effectiveLevels: Record<string, GuestAccessLevel>;
+}
+
 /** The local owner's durable grant of messaging access to a specific guest. */
 export interface GuestShareView {
   linkId: string;
@@ -102,6 +123,7 @@ export type NetworkLinkView =
   | (NetworkLinkViewBase & {
       trust: 'guest';
       shares: GuestShareView[];
+      access?: GuestAccessView;
       guestDirectory: GuestDirectoryRow[];
       fingerprintWords: [string, string, string] | null;
     });
@@ -112,6 +134,7 @@ export interface NetworkState {
   listening: string[];
   links: NetworkLinkView[];
   pairing: NetworkPairingView | null;
+  pendingPairings?: NetworkPairingView[];
   /** Added ssh machines (the slice 4 registry), for the Machines UI. */
   machines: MachineView[];
 }

@@ -4274,6 +4274,10 @@ app.whenReady().then(() => {
               case 'pairing.cancel':
               case 'shares.add':
               case 'shares.remove':
+              case 'shares.setSessionLevel':
+              case 'shares.setSpaceLevel':
+              case 'shares.setLabel':
+              case 'link.renameGuest':
               case 'link.remove':
                 await callServer(method, params);
                 replyHere({
