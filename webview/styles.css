@@ -2849,6 +2849,12 @@ body.resizing .panel__resize::after {
   opacity: 1;
   pointer-events: auto;
 }
+.links-list__no-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
 .connection-row--empty {
   border-style: dashed;
   border-color: var(--border-2);
@@ -2867,6 +2873,8 @@ body.resizing .panel__resize::after {
 }
 .connection-tile[data-kind="person"] {
   border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .connection-status {
   display: inline-flex;
@@ -2956,8 +2964,7 @@ body.resizing .panel__resize::after {
 }
 .link-page__header,
 .link-page__line,
-.link-page__banner,
-.connection-access__session-row {
+.link-page__banner {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2968,16 +2975,41 @@ body.resizing .panel__resize::after {
 .link-page__banner p {
   margin: 0;
 }
+.link-page__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.link-page__header h1 {
+  font-size: calc(17px * var(--font-scale));
+}
 .link-page__header .connection-tile {
   width: 36px;
   height: 36px;
 }
 .link-page__banner {
   justify-content: space-between;
+  flex-wrap: wrap;
   margin-block-start: 14px;
-  padding: 10px;
-  background: var(--raise);
+  padding: 10px 12px;
+  border: 1px solid var(--border-2);
+  border-inline-start: 3px solid var(--text-dim);
   border-radius: var(--r-sm);
+  background: var(--state-hover-bg);
+}
+.link-page__banner[data-tone="needs"] {
+  border-inline-start-color: var(--amber);
+}
+.link-page__banner[data-tone="failed"] {
+  border-inline-start-color: var(--red);
+}
+.link-page__line[data-readonly] {
+  color: var(--text-dim);
+}
+.link-page__line[data-readonly] .toggle {
+  opacity: 0.65;
+  cursor: default;
 }
 .link-page__section {
   display: grid;
@@ -2997,42 +3029,104 @@ body.resizing .panel__resize::after {
   min-height: 30px;
 }
 .connection-access__space {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-2);
   border-radius: var(--r-sm);
 }
-.connection-access__space summary {
-  cursor: pointer;
-  min-height: 26px;
-  padding-block: 4px;
-}
-.connection-access__space summary small {
-  margin-inline-start: 6px;
-}
-.connection-access__sessions {
+.connection-access__group-head,
+.connection-access__session-row {
   display: grid;
-  gap: 5px;
-  padding-inline-start: 12px;
+  grid-template-columns: minmax(0, 1fr) auto 26px;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 3px 8px;
+}
+.disclosure__summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  list-style: none;
+  cursor: pointer;
+}
+.disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure__chevron {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+.disclosure[open] > .disclosure__summary > .disclosure__chevron {
+  transform: rotate(90deg);
+}
+
+.connection-access__group-head .disclosure__summary {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+}
+.connection-access__group-head .disclosure__summary small {
+  margin-inline-start: 6px;
+  font-weight: 400;
+}
+.connection-access__space[data-open] .disclosure__chevron {
+  transform: rotate(90deg);
+}
+.connection-access__sessions:not(:empty) {
+  border-block-start: 1px solid var(--border);
 }
 .connection-access__session-row {
-  min-height: 30px;
-  flex-wrap: wrap;
+  padding-inline-start: 24px;
 }
-.connection-access__name {
+.connection-access__session + .connection-access__session {
+  border-block-start: 1px solid var(--border);
+}
+.connection-access__name,
+.connection-access__rename label {
   display: flex;
-  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 8px;
 }
-.connection-access__rename,
-.connection-access__rename label {
-  display: grid;
+.connection-access__name[data-private] {
+  color: var(--text-dim);
+}
+.connection-access__rename input {
+  flex: 1 1 11ch;
+  min-width: 0;
+  padding-block: 4px;
+}
+.access-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  padding: 3px 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(11px * var(--font-scale));
+  cursor: pointer;
+}
+.access-level[data-granted] {
+  border-color: var(--state-edge);
+  background: var(--raise);
+  color: var(--text);
+}
+.access-level:hover:enabled {
+  background: var(--state-hover-bg);
+}
+.access-level:active:enabled {
+  background: var(--state-press-bg);
+}
+.access-level:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* The Add machine dialog reuses .modal; these only lay out its own parts. */
@@ -3075,39 +3169,57 @@ body.resizing .panel__resize::after {
 }
 
 .guest-dialog__code {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
-
-.guest-dialog__code code {
-  padding: 6px 8px;
-  background: var(--raise);
+.guest-dialog__code code,
+pre.guest-dialog__code {
+  padding: 12px 14px;
+  border: 1px solid var(--border-2);
   border-radius: var(--r-sm);
+  background: var(--panel);
+  overflow-wrap: anywhere;
 }
-
+.guest-dialog__code code {
+  text-align: center;
+  font-size: calc(16px * var(--font-scale));
+}
 pre.guest-dialog__code {
   display: block;
-  overflow-wrap: anywhere;
   white-space: pre-wrap;
   margin: 0;
-  padding: 8px;
-  border-radius: var(--r-sm);
-  background: var(--raise);
+  border-color: var(--accent);
+  border-style: dashed;
+}
+.guest-dialog__invite-actions {
+  display: grid;
 }
 .guest-dialog__steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
   color: var(--text-dim);
+  font-size: calc(11px * var(--font-scale));
 }
-.guest-dialog__steps [aria-current="step"] {
+.guest-dialog__steps li {
+  border-block-start: 2px solid var(--border-2);
+  padding-block-start: 5px;
+}
+.guest-dialog__steps [data-reached] {
+  border-block-start-color: var(--accent);
   color: var(--text);
-  font-weight: 600;
+}
+.guest-dialog .disclosure__summary {
+  color: var(--text-dim);
+}
+
+.guest-dialog .modal__actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 /* ---------- the agent setup dialog (spec §9.1, §9.2) ----------
@@ -18149,6 +18261,25 @@ button.toggle--on .toggle__knob {
 }
 .needs-permission > p {
   margin: 6px 0;
+}
+
+.settings-links__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-links__list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-links__row {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: start;
+  border-color: var(--border);
 }
 
 .settings-links h2 {

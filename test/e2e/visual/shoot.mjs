@@ -39,7 +39,7 @@ import {
   runCommand,
   showRightView,
 } from '../harness.mjs';
-import { startServer } from '../net-helpers.mjs';
+import { startAgent, startServer } from '../net-helpers.mjs';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -753,6 +753,29 @@ async function captureMachine(page, host, visual, sshFault) {
       machine.getByRole('heading', { name, exact: true }),
       'NX2_1_7-machine-online',
     );
+    const sshDrive = machine.getByRole('switch', { name: 'Type into its sessions' });
+    assert(
+      (await sshDrive.isChecked()) && (await sshDrive.isDisabled()),
+      'SSH drive must read the peer grant and be read-only',
+    );
+
+    const remoteAgent = await startAgent(peer);
+    peer.c2.notify('term.input', {
+      sessionId: remoteAgent.sessionId,
+      generation: remoteAgent.generation,
+      data: `call request_input ${JSON.stringify({ kind: 'confirm', title: 'Ship the draft?', wait_s: 60 })}\r`,
+    });
+    await visual(
+      page,
+      machine.getByRole('button', { name: '1 pending request', exact: true }),
+      'machine-rules-badge',
+    );
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = page.getByRole('region', { name: 'Settings' });
+    await settings.getByRole('button', { name: 'Links', exact: true }).click();
+    await visual(page, settings.locator('.settings-links'), 'settings-links');
+    await settings.locator('.settings-page__back').click();
+    await row.click();
     await peer.stop();
     await visual(
       page,
@@ -768,6 +791,14 @@ async function captureMachine(page, host, visual, sshFault) {
         page,
         links.getByRole('treeitem', { name: /^Studio PC needs you:/ }),
         'panel-machine-needs-you',
+      );
+      await host.call('machines.disconnect', { machine: added.machineId });
+      writeFileSync(sshFault, 'visual-older-peer');
+      await machine.getByRole('button', { name: 'Connect', exact: true }).click();
+      await visual(
+        page,
+        links.getByRole('treeitem', { name: `${name}, needs a Conduit update`, exact: true }),
+        'panel-machine-update',
       );
     } finally {
       rmSync(sshFault, { force: true });
@@ -819,21 +850,13 @@ async function captureLinks(theme, sceneNames) {
   const dest = join(outDir, theme || 'default');
   mkdirSync(dest, { recursive: true });
   const userDataDir = guestLinksProfile(theme);
-  const clockFile = join(userDataDir, 'expire-invite');
   const sshFault = join(userDataDir, 'fake-ssh-failure');
-  const timerFixture = JSON.stringify(
-    join(REPO, 'test', 'e2e', 'fixtures', 'visual-invite-clock.cjs'),
-  );
   const { app, page, cleanup } = await launchApp({
     userDataDir,
     openFolder: false,
     env: {
       CONDUIT_E2E: '1',
       ...isolatedHome(userDataDir).env,
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require=${timerFixture}`]
-        .filter(Boolean)
-        .join(' '),
-      CONDUIT_VISUAL_INVITE_CLOCK: clockFile,
       CONDUIT_SSH_PATH: process.execPath,
       FAKE_SSH_FAIL_FILE: sshFault,
       CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([
@@ -842,6 +865,8 @@ async function captureLinks(theme, sceneNames) {
     },
   });
   const captured = new Set();
+  const finishedSelection = Symbol();
+  const captureAll = sceneNames.includes('links-all');
   const prepare = (electronApp) =>
     electronApp.evaluate(
       ({ BrowserWindow }, size) => {
@@ -852,7 +877,7 @@ async function captureLinks(theme, sceneNames) {
       { width, height },
     );
   const capture = async (page, electronApp, name) => {
-    if (!sceneNames.includes('links-all') && !sceneNames.includes(name)) return;
+    if (!captureAll && !sceneNames.includes(name)) return;
     await page.evaluate(async () => {
       const animations = document.getAnimations().filter((animation) => {
         const timing = animation.effect?.getComputedTiming();
@@ -866,13 +891,16 @@ async function captureLinks(theme, sceneNames) {
     writeFileSync(join(dest, `${name}.png`), Buffer.from(png, 'base64'));
     captured.add(name);
     console.log(`  ${theme}/${name}.png`);
+    if (!captureAll && sceneNames.every((scene) => captured.has(scene))) throw finishedSelection;
   };
   const machineOnly = sceneNames.every((name) =>
     [
       'links-machine-row-menu',
+      'links-machine-rules-badge',
       'links-NX2_1_7-machine-online',
       'links-NXS3_03-machine-offline',
       'links-panel-machine-needs-you',
+      'links-panel-machine-update',
     ].includes(name),
   );
   try {
@@ -899,7 +927,6 @@ async function captureLinks(theme, sceneNames) {
           theme,
           withMachine: (target, host, visual) => captureMachine(target, host, visual, sshFault),
           withOffline: captureOfflineGuest,
-          expireInvite: () => writeFileSync(clockFile, ''),
           prepare,
           capture,
         },
@@ -909,6 +936,8 @@ async function captureLinks(theme, sceneNames) {
       if (name !== 'links-all' && !captured.has(name))
         throw new Error(`Unknown Links scene: ${name}`);
     }
+  } catch (error) {
+    if (error !== finishedSelection) throw error;
   } finally {
     await cleanup();
   }

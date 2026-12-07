@@ -133,7 +133,7 @@ describe('projectAnnouncer — moves', () => {
   it('!ok → "Couldn\'t move api fix"', async () => {
     announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
     await settle({ type: 'session:opResult', requestId: 1, ok: false, reason: 'unknown-session' });
-    expect(announcer.getSnapshot()).toBe("Couldn't move api fix");
+    expect(announcer.getSnapshot()).toBe("Couldn't move api fix. The session is no longer open.");
   });
 
   it('announces why moves are paused when Links data cannot be read', async () => {

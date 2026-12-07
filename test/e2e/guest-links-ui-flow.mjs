@@ -113,7 +113,7 @@ export function guestLinksProfile(theme) {
 
 export async function driveGuestLinks(
   { app: annApp, page: ann, userDataDir, log },
-  { theme, capture, prepare, withMachine, withOffline, expireInvite } = {},
+  { theme, capture, prepare, withMachine, withOffline } = {},
 ) {
   const seen = new Set();
   let samApp;
@@ -266,6 +266,14 @@ export async function driveGuestLinks(
       await visual(sam, button(joinInvite, 'Retry'), 'NXS1_06-join-unreachable-retry');
       await button(joinInvite, 'Close').click();
       await openNewLink(sam, 'I have an invite');
+      const lines = copiedInvite.split(/\r?\n/);
+      lines[2] =
+        lines[2] === 'abandon ability able' ? 'ability able abandon' : 'abandon ability able';
+      await type(sam, paste, lines.join('\n'));
+      await button(joinInvite, 'Join').click();
+      await visual(sam, joinInvite.getByText('The invite words did not match.'), 'invite-failed');
+      await button(joinInvite, 'Close').click();
+      await openNewLink(sam, 'I have an invite');
     }
     await paste.click();
     await sam.keyboard.press('ControlOrMeta+a');
@@ -371,6 +379,21 @@ export async function driveGuestLinks(
       await annGuest.click();
       const noAccess = button(annPage, 'Access to Ann agent: No access');
       await visual(ann, noAccess, 'NX2_1_1-person-no-access');
+      const hintHome = join(userDataDir, 'home');
+      const hintSpace = await annServer.call('projects.create', { name: 'Workspace' });
+      const hintedSession = await openSession(ann, {
+        path: hintHome,
+        agentId: process.platform === 'win32' ? 'shell:cmd' : 'shell:bash',
+        projectId: hintSpace.id,
+      });
+      await annGuest.click();
+      await visual(
+        ann,
+        annPage.getByText('Reads messages only when it checks'),
+        'person-row-hints',
+      );
+      await annServer.call('sessions.remove', { sessionId: hintedSession });
+      await annGuest.click();
       await noAccess.click();
       await visual(ann, ann.getByRole('menu'), 'NX2_1_2-person-level-menu');
       await ann.keyboard.press('Escape');
@@ -398,6 +421,13 @@ export async function driveGuestLinks(
     await ann.keyboard.press('Enter');
     await samPage.getByText('Image maker', { exact: true }).waitFor({ timeout });
     await visual(sam, samPage.getByText('Image maker', { exact: true }), 'NX2_1_6-person-from');
+    if (capture) {
+      await button(annPage, 'Access to Ann agent: Can message').click();
+      await ann.getByRole('menuitemradio', { name: /^Can give tasks/ }).click();
+      await visual(sam, samPage.getByText('takes tasks', { exact: true }), 'person-takes-tasks');
+      await button(annPage, 'Access to Ann agent: Can give tasks').click();
+      await canMessage.click();
+    }
 
     phase('Confirm whole-space access and follow later sessions and moves');
     const { id: spaceId } = await annServer.call('projects.create', { name: 'Shared work' });
@@ -558,12 +588,6 @@ export async function driveGuestLinks(
     }
 
     if (capture) {
-      await button(ann, 'Settings').click();
-      const settingsPage = ann.getByRole('region', { name: 'Settings' });
-      await button(settingsPage, 'Links').click();
-      await visual(ann, settingsPage.locator('.settings-links'), 'settings-links');
-      await settingsPage.locator('.settings-page__back').click();
-      await annGuest.click();
       await withMachine?.(ann, annServer, visual);
       await annGuest.click();
       await withOffline?.(ann, samProfile, visual);
@@ -596,15 +620,6 @@ export async function driveGuestLinks(
     await button(samPage, 'Forget Ann').click();
 
     await removed.waitFor({ state: 'hidden', timeout });
-    if (expireInvite) {
-      expireInvite();
-      await openNewLink(ann, 'Invite someone');
-      await visual(
-        ann,
-        invite.getByRole('alert').filter({ hasText: 'This invite has expired.' }),
-        'invite-expired',
-      );
-    }
     log('Two profiles paired, transferred both payloads, and removed guest access');
   } finally {
     annServer?.close();

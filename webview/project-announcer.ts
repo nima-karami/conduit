@@ -76,7 +76,13 @@ export const projectAnnouncer = {
         return;
       }
       if (reply.ok) announce(`Moved ${text.session} to ${text.target}`);
-      else announceRefusal(reply, `Couldn't move ${text.session}`);
+      else
+        announceRefusal(
+          reply,
+          reply.reason === 'unknown-session'
+            ? `Couldn't move ${text.session}. The session is no longer open.`
+            : `Couldn't move ${text.session}`,
+        );
     };
     void attempt([]);
   },

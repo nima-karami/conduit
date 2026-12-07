@@ -30,6 +30,14 @@ export function connectionStatus(connection: Connection) {
     };
   }
   const since = connection.kind === 'person' ? connection.link.since : connection.machine.last_seen;
+  return linkStatus(name, state, since);
+}
+
+export function linkStatus(
+  name: string,
+  state: NetworkLinkView['state'] | MachineView['state'],
+  since?: string | null,
+) {
   switch (state) {
     case 'up':
       return { word: '', tone: 'up', label: `${name}, connected` };
@@ -257,9 +265,6 @@ export function LinksPanel({
             >
               <ConnectionTile kind={kind} name={name} />
               <bdi className="connection-row__name">{name}</bdi>
-              <span className="connection-status" data-tone={status.tone}>
-                {status.word}
-              </span>
               <button
                 type="button"
                 className="iconbtn iconbtn--sm connection-row__menu"
@@ -274,6 +279,9 @@ export function LinksPanel({
               >
                 <IconMore size={14} />
               </button>
+              <span className="connection-status" data-tone={status.tone}>
+                {status.word}
+              </span>
             </div>
           );
         })}
@@ -299,8 +307,8 @@ export function LinksPanel({
         )}
         {ids.length === 0 &&
           (query ? (
-            <div className="spaces__hint">
-              No links match “{query}”
+            <div className="spaces__hint links-list__no-match">
+              <span>No links match “{query}”</span>
               <button type="button" className="btn btn--sm" onClick={() => setQuery('')}>
                 Clear filter
               </button>

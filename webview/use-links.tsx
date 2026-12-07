@@ -15,7 +15,7 @@ import type { Connection, MachineAction } from './components/links-panel';
 import { NewLinkDialog } from './components/new-link-dialog';
 import type { DocsAction, OpenDoc } from './docs';
 import { canShareGuestLink, visibleLink } from './guest-links-view-model';
-import { IconPlus } from './icons';
+import { IconPlug, IconPlus } from './icons';
 import {
   connectMachine,
   disconnectMachine,
@@ -332,6 +332,7 @@ export function useLinks({
       return [
         {
           label: `Access for ${link.name}`,
+          icon: <IconPlug size={14} />,
           disabled: accessPending.has(link.linkId),
           submenu: () =>
             accessItems(

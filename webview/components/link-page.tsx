@@ -67,6 +67,7 @@ function MachineCapabilities({ link }: { link: NetworkLinkView }) {
           : 'The capability could not be changed.',
       );
   };
+  const sshDrive = link.peerCapabilities?.drive;
   const capabilities: Capability[] = ['messaging', 'monitor', 'drive'];
   return (
     <section className="link-page__section">
@@ -74,17 +75,22 @@ function MachineCapabilities({ link }: { link: NetworkLinkView }) {
       {capabilities.map((capability) => {
         const ssh = capability === 'drive' && link.transport === 'ssh';
         return (
-          <div
-            key={capability}
-            className="link-page__line"
-            title={ssh ? 'Granted by your SSH login' : undefined}
-          >
+          <div key={capability} className="link-page__line" data-readonly={ssh ? '' : undefined}>
             <span>
-              {capabilityLabels[capability]} {ssh && <small>Granted by your SSH login</small>}
+              {capabilityLabels[capability]}{' '}
+              {ssh && (
+                <small>
+                  {sshDrive
+                    ? 'Granted by your SSH login'
+                    : sshDrive === false
+                      ? 'Not granted by your SSH login'
+                      : 'SSH access is unknown while offline'}
+                </small>
+              )}
             </span>
             <Toggle
               ariaLabel={capabilityLabels[capability]}
-              value={link.capabilities[capability]}
+              value={ssh ? sshDrive === true : link.capabilities[capability]}
               disabled={busy || ssh}
               onChange={() => void change(capability)}
             />
@@ -208,13 +214,15 @@ export function LinkPage({
             </h1>
           )}
           <span className="connection-status" data-tone={status.tone}>
-            {state === 'up'
-              ? 'Online'
-              : state === 'down'
-                ? offline
-                : revoked
-                  ? 'Removed'
-                  : status.word}
+            {machineError?.code === 'ssh_needs_person'
+              ? 'Needs you'
+              : state === 'up'
+                ? 'Online'
+                : state === 'down'
+                  ? offline
+                  : revoked
+                    ? 'Removed'
+                    : status.word}
           </span>
         </div>
         {kind === 'person' && (
@@ -250,7 +258,7 @@ export function LinkPage({
         </button>
       </header>
       {banner && (
-        <div className="link-page__banner">
+        <div className="link-page__banner" data-tone={status.tone}>
           <p role="status">{banner}</p>
           {kind === 'person' && state === 'incompatible' && (
             <button type="button" className="btn btn--sm" onClick={() => void copyFix()}>
@@ -345,7 +353,7 @@ export function LinkPage({
               <button
                 type="button"
                 className="btn btn--sm"
-                aria-label={`${requestCount} pending requests`}
+                aria-label={`${requestCount} pending ${requestCount === 1 ? 'request' : 'requests'}`}
                 onClick={onRequest}
               >
                 {requestCount}

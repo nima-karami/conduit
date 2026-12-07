@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import { GUEST_LABEL_MAX } from '../../src/contracts/link-protocol';
 import type {
@@ -11,7 +11,7 @@ import { triggerMenu } from '../../src/menu-position';
 import type { GuestNetworkRequest, GuestNetworkResult } from '../../src/protocol';
 import { type SpacesView, viewSpaceRows } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
-import { IconMore } from '../icons';
+import { IconChevron, IconChevronDown, IconMore } from '../icons';
 import type { ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 
@@ -70,7 +70,8 @@ function LevelControl({
       <button
         ref={trigger}
         type="button"
-        className="btn btn--sm"
+        className="access-level"
+        data-granted={level !== 'none' ? '' : undefined}
         aria-haspopup="menu"
         aria-expanded={!!menu}
         aria-label={`Access to ${name}: ${labels[level]}`}
@@ -88,9 +89,43 @@ function LevelControl({
         }
       >
         {labels[level]}
+        <IconChevronDown size={12} />
       </button>
       {menu && <ContextMenu menu={menu} triggerRef={trigger} onClose={() => setMenu(null)} />}
     </>
+  );
+}
+
+function AccessGroup({
+  label,
+  levelControl,
+  children,
+}: {
+  label: ReactNode;
+  levelControl?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(true);
+  const id = useId();
+  return (
+    <div className="connection-access__space" data-open={open ? '' : undefined}>
+      <div className="connection-access__group-head">
+        <button
+          type="button"
+          className="disclosure__summary"
+          aria-controls={id}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <IconChevron size={13} className="disclosure__chevron" />
+          <span>{label}</span>
+        </button>
+        {levelControl}
+      </div>
+      <div id={id} hidden={!open} className="connection-access__sessions">
+        {open && children}
+      </div>
+    </div>
   );
 }
 
@@ -144,6 +179,7 @@ export function GuestAccess({
         A shared agent can send <bdi>{name}</bdi> anything it can read.
       </p>
       {groups.map((group) => {
+        if (!group.id && group.sessions.length === 0) return null;
         const level = group.id ? (access.spaceLevels[group.id] ?? 'none') : 'none';
         const grant = level !== 'none';
         const count = group.sessions.filter(
@@ -167,46 +203,47 @@ export function GuestAccess({
             onConfirm: () => void apply(true),
           });
         };
+        const summary = grant
+          ? 'whole space, new sessions too'
+          : count > 0 && count < group.sessions.length
+            ? `${count} of ${group.sessions.length}`
+            : '';
         return (
-          <div key={group.id ?? ''} className="connection-access__group">
-            <div className="connection-access__space">
-              <details open>
-                <summary>
-                  {group.name}{' '}
-                  <small>
-                    {grant
-                      ? 'whole space, new sessions too'
-                      : `${count} of ${group.sessions.length}`}
-                  </small>
-                </summary>
-                <div className="connection-access__sessions">
-                  {group.sessions.map((session) => (
-                    <SessionAccessRow
-                      key={session.id}
-                      session={session}
-                      name={name}
-                      linkId={linkId}
-                      choice={sessionChoice(access, session.id, group.id ?? undefined)}
-                      pullOnly={
-                        !mcp?.sessions[session.id] || mcp.sessions[session.id].gate === 'pull-only'
-                      }
-                      filesBlocked={access.guestAttachmentsBlockedAtHome[session.id] === true}
-                      disabled={disabled}
-                      run={run}
-                    />
-                  ))}
-                </div>
-              </details>
-              {group.id && (
+          <AccessGroup
+            key={group.id ?? ''}
+            label={
+              <>
+                {group.name}
+                {summary && <small>{summary}</small>}
+              </>
+            }
+            levelControl={
+              group.id && (
                 <LevelControl
                   name={group.name}
                   level={level}
                   disabled={disabled}
                   choices={accessItems(level, setSpace)}
                 />
-              )}
-            </div>
-          </div>
+              )
+            }
+          >
+            {group.sessions.map((session) => (
+              <SessionAccessRow
+                key={session.id}
+                session={session}
+                name={name}
+                linkId={linkId}
+                choice={sessionChoice(access, session.id, group.id ?? undefined)}
+                pullOnly={
+                  !mcp?.sessions[session.id] || mcp.sessions[session.id].gate === 'pull-only'
+                }
+                filesBlocked={access.guestAttachmentsBlockedAtHome[session.id] === true}
+                disabled={disabled}
+                run={run}
+              />
+            ))}
+          </AccessGroup>
         );
       })}
     </section>
@@ -234,7 +271,7 @@ function SessionAccessRow({
 }) {
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const { row, spaceLevel, effective, inherited, current } = choice;
+  const { row, effective, inherited, current } = choice;
   const rename = { label: `Rename for ${name}…`, onClick: () => setRenaming(true) };
   return (
     <div className="connection-access__session">
@@ -246,13 +283,59 @@ function SessionAccessRow({
           setMenu({ x: e.clientX, y: e.clientY, items: [rename] });
         }}
       >
-        <div className="connection-access__name">
-          <bdi>{session.name}</bdi>
-          {row?.label && <small>as “{row.label}”</small>}
-          {pullOnly && <small>Reads messages only when it checks</small>}
-          {filesBlocked && <small>Can’t send files: opened in your home folder</small>}
-        </div>
-        {inherited && <small>{current === 'inherit' ? labels[spaceLevel] : 'set here'}</small>}
+        {renaming ? (
+          <form
+            className="connection-access__rename"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const label = String(new FormData(e.currentTarget).get('label') ?? '').trim() || null;
+              if (
+                label === (row?.label ?? null) ||
+                (
+                  await run({
+                    method: 'shares.setLabel',
+                    params: { linkId, sessionId: session.id, label },
+                  })
+                ).ok
+              )
+                setRenaming(false);
+            }}
+          >
+            <label>
+              <span>
+                Rename for <bdi>{name}</bdi>
+              </span>
+              <input
+                className="modal__input"
+                name="label"
+                autoFocus
+                maxLength={GUEST_LABEL_MAX}
+                defaultValue={row?.label ?? session.name}
+                disabled={disabled}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setRenaming(false);
+                  }
+                }}
+              />
+            </label>
+            <small>
+              Only <bdi>{name}</bdi> sees this.
+            </small>
+          </form>
+        ) : (
+          <div
+            className="connection-access__name"
+            data-private={effective === 'none' ? '' : undefined}
+          >
+            <bdi>{session.name}</bdi>
+            {row?.label && <small>as “{row.label}”</small>}
+            {pullOnly && <small>Reads messages only when it checks</small>}
+            {inherited && current !== 'inherit' && <small>Set here</small>}
+            {filesBlocked && <small>Can’t send files: opened in your home folder</small>}
+          </div>
+        )}
         <LevelControl
           name={session.name}
           level={effective}
@@ -285,46 +368,6 @@ function SessionAccessRow({
           <IconMore size={14} />
         </button>
       </div>
-      {renaming && (
-        <form
-          className="connection-access__rename"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const label = String(new FormData(e.currentTarget).get('label') ?? '').trim() || null;
-            if (
-              label === (row?.label ?? null) ||
-              (
-                await run({
-                  method: 'shares.setLabel',
-                  params: { linkId, sessionId: session.id, label },
-                })
-              ).ok
-            )
-              setRenaming(false);
-          }}
-        >
-          <label>
-            Rename for <bdi>{name}</bdi>
-            <input
-              className="modal__input"
-              name="label"
-              autoFocus
-              maxLength={GUEST_LABEL_MAX}
-              defaultValue={row?.label ?? session.name}
-              disabled={disabled}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.stopPropagation();
-                  setRenaming(false);
-                }
-              }}
-            />
-          </label>
-          <small>
-            Only <bdi>{name}</bdi> sees this.
-          </small>
-        </form>
-      )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );
