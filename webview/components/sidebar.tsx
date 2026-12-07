@@ -1154,7 +1154,7 @@ export function Sidebar({
         )}
       </div>
 
-      <div className="panel-head">
+      <div className="panel-head sidebar__section-start">
         <span className="panel-title">{SIDEBAR_STR.agents}</span>
         {liveCount > 0 && <span className="sidebar__live">{SIDEBAR_STR.live(liveCount)}</span>}
         <div className="panel-head__actions">
@@ -1278,7 +1278,7 @@ export function Sidebar({
 
       {linksPanel}
 
-      <div className="sidebar__foot">
+      <div className="sidebar__foot sidebar__section-start">
         <button
           type="button"
           className="footbtn"
