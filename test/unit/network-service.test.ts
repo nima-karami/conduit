@@ -111,10 +111,11 @@ it('refuses guest pairing when the corrupt guest partition could not be backed u
     expectedTrust: 'guest',
   });
   await until(() => {
-    const state = joiner.net.state().pairing?.state;
-    return state !== undefined && state !== 'connecting';
+    const state = opener.net.state().pairing?.state;
+    return state === 'confirm' || state === 'guest-store-unavailable';
   });
   expect(opener.net.state().pairing?.state).toBe('guest-store-unavailable');
+  await until(() => joiner.net.state().pairing?.state === 'peer-guest-store-unavailable');
   expect(joiner.net.state().pairing?.state).toBe('peer-guest-store-unavailable');
   expect(readFileSync(join(opener.dir, 'guest-links.json'), 'utf8')).toBe('{broken');
   expect(readFileSync(join(opener.dir, 'guest-links.corrupt.json'), 'utf8')).toBe('{older');
