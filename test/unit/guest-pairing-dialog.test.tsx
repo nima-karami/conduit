@@ -128,3 +128,50 @@ it('follows the early pairing id through compare words after the request timeout
     vi.useRealTimers();
   }
 });
+
+it.each([
+  {
+    paste: 'Incomplete invite',
+    message: 'Paste the whole message.',
+    submit: 'Join',
+  },
+  {
+    paste: 'Conduit invite\nlocalhost:47390\nable apple art',
+    message: 'Could not reach the other person.',
+    submit: 'Retry',
+  },
+])('offers $submit after a failed submission', async ({ paste, message, submit }) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  fixture.state = { pendingInvite: null, pairing: null };
+  fixture.call.mockReset().mockResolvedValueOnce({ ok: false, message });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(<GuestPairingDialog mode="join" onClose={vi.fn()} onLinked={vi.fn()} />),
+    );
+    const dialog = document.querySelector('[role="dialog"]');
+    const textarea = dialog?.querySelector('textarea');
+    expect(textarea).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+        textarea,
+        paste,
+      );
+      textarea?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () =>
+      dialog
+        ?.querySelector('form')
+        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    );
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(message);
+    expect(dialog?.querySelector('button[type="submit"]')?.textContent).toBe(submit);
+    expect(fixture.call).toHaveBeenCalledTimes(submit === 'Retry' ? 1 : 0);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

@@ -8,8 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
-- New link shows left-aligned titles and descriptions in every theme. Person and machine pages use the light document surface in Aero.
-- Settings and the machine page agree on the SSH Drive grant. Sessions that inherit access show where it comes from.
+- Updated New link, pairing, person and machine pages, and Settings › Links to match their design. Settings and the machine page show the correct Drive permission, remote sessions show the configured agent name when available, and refusals explain why.
 
 ## [0.77.0] — 2026-12-07
 

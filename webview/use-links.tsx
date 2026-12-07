@@ -40,6 +40,7 @@ function toastMachineFailure(r: MachineActionResult): void {
 }
 
 export function useLinks({
+  appVersion,
   docs,
   dispatchDocs,
   shownSession,
@@ -48,6 +49,7 @@ export function useLinks({
   selectAgent,
   onMessage,
 }: {
+  appVersion?: string;
   docs: readonly OpenDoc[];
   dispatchDocs: (action: DocsAction) => void;
   shownSession: () => string;
@@ -146,7 +148,7 @@ export function useLinks({
   const onMachineAction = useCallback(
     (action: MachineAction, m: MachineView) => {
       if (action === 'copyFix') {
-        void navigator.clipboard?.writeText(MACHINES_STR.fixLine(m));
+        void navigator.clipboard?.writeText(MACHINES_STR.fixLine(m, appVersion));
         return;
       }
       if (action === 'disconnect') {
@@ -161,7 +163,7 @@ export function useLinks({
       // Connect and Retry: a failure is kept on the row by the machines store, not toasted.
       void connectMachine(m.machine);
     },
-    [machineErrors, openNeedsPersonPane],
+    [appVersion, machineErrors, openNeedsPersonPane],
   );
   const onSetUpAgents = useCallback((m: MachineView) => setSetupMachineId(m.machine_id), []);
   const moveSessionToSpace: MoveSession = (sessionId, projectId, text) =>

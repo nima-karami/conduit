@@ -32,27 +32,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isolatedHome, until } from '../conduit-mcp-helpers.mjs';
-import {
-  connectLinksHost,
-  driveGuestLinks,
-  guestLinksProfile,
-  guestPort,
-} from '../guest-links-ui-flow.mjs';
-import {
-  assert,
-  captureHiddenWindow,
-  closeApp,
-  launchApp,
-  openChangesTab,
-  openHistory,
-  openReview,
-  profileDir,
-  REPO,
-  runCommand,
-  showRightView,
-} from '../harness.mjs';
-import { startAgent, startServer } from '../net-helpers.mjs';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -69,6 +48,41 @@ const outDir = flag('out', join(HERE, '..', '..', '..', '.shots'));
 const themeArg = flag('theme', '');
 const [width, height] = flag('size', '1320x820').split('x').map(Number);
 const wanted = argv.filter((a) => !a.startsWith('--'));
+
+const OFFLINE_SCENES = new Set(['links-all', 'links-panel-slow', 'links-person-offline-banner']);
+if (process.platform !== 'win32' && wanted.length === 0) {
+  console.log('[shoot] SKIP: select Links scenes explicitly for headless captures');
+  process.exit(0);
+}
+const requestedLinks = wanted.filter((scene) => scene.startsWith('links-'));
+if (process.platform !== 'linux' && requestedLinks.some((name) => OFFLINE_SCENES.has(name))) {
+  throw new Error('Guest slow and offline Links scenes require Linux');
+}
+
+const [
+  { isolatedHome, until },
+  { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
+  harness,
+  { startAgent, startServer },
+] = await Promise.all([
+  import('../conduit-mcp-helpers.mjs'),
+  import('../guest-links-ui-flow.mjs'),
+  import('../harness.mjs'),
+  import('../net-helpers.mjs'),
+]);
+const {
+  assert,
+  captureHiddenWindow,
+  closeApp,
+  launchApp,
+  openChangesTab,
+  openHistory,
+  openReview,
+  profileDir,
+  REPO,
+  runCommand,
+  showRightView,
+} = harness;
 
 // ── scene registry ───────────────────────────────────────────────────────────
 
@@ -775,6 +789,21 @@ async function captureMachine(page, host, visual, sshFault) {
       (await sshDrive.isChecked()) && (await sshDrive.isDisabled()),
       'SSH drive must read the peer grant and be read-only',
     );
+    const disabledStyle = await sshDrive.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        cursor: style.cursor,
+        opacity: style.opacity,
+        disabledOpacity: style.getPropertyValue('--state-disabled-o').trim(),
+      };
+    });
+    assert(
+      disabledStyle.cursor === 'default' &&
+        Number(disabledStyle.opacity) === Number(disabledStyle.disabledOpacity) &&
+        Number(disabledStyle.opacity) < 1,
+      `disabled Switch must use the shared disabled style: ${JSON.stringify(disabledStyle)}`,
+    );
+    await visual(page, sshDrive, 'machine-disabled-toggle');
 
     const remoteAgent = await startAgent(peer);
     peer.c2.notify('term.input', {
@@ -795,6 +824,7 @@ async function captureMachine(page, host, visual, sshFault) {
       (await drive.getAttribute('aria-pressed')) === 'true' && (await drive.isDisabled()),
       'Settings must show the same read-only SSH drive grant as the machine page',
     );
+    await settings.getByText('Fake MCP', { exact: true }).waitFor({ state: 'visible' });
     await visual(page, settings.locator('.settings-links'), 'settings-links');
     await settings.locator('.settings-page__back').click();
     await row.click();
@@ -940,7 +970,7 @@ async function capturePersonIdentity(page, host, visual, profile) {
 }
 
 async function captureOfflineGuest(page, profile, visual) {
-  if (process.platform !== 'linux') return;
+  assert(process.platform === 'linux', 'Guest offline captures require Linux');
   const entrypoint = join(REPO, 'out', 'server', 'main.js');
   const pids = readdirSync('/proc')
     .filter((entry) => /^\d+$/.test(entry))
@@ -1035,6 +1065,7 @@ async function captureLinks(theme, sceneNames) {
       'links-machine-rules-badge',
       'links-settings-links',
       'links-NX2_1_7-machine-online',
+      'links-machine-disabled-toggle',
       'links-NXS3_03-machine-offline',
       'links-panel-machine-needs-you',
       'links-panel-machine-update',
@@ -1096,7 +1127,9 @@ async function captureLinks(theme, sceneNames) {
         {
           theme,
           withMachine: (target, host, visual) => captureMachine(target, host, visual, sshFault),
-          withOffline: captureOfflineGuest,
+          withOffline: sceneNames.some((name) => OFFLINE_SCENES.has(name))
+            ? captureOfflineGuest
+            : undefined,
           prepare,
           capture,
         },
@@ -1129,7 +1162,6 @@ async function captureLinks(theme, sceneNames) {
 
 // ── main ─────────────────────────────────────────────────────────────────────
 
-const requestedLinks = wanted.filter((scene) => scene.startsWith('links-'));
 const scenes = wanted.length
   ? wanted.filter((scene) => !scene.startsWith('links-'))
   : ['empty', ...Object.keys(SCENES)];

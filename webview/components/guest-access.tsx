@@ -112,7 +112,7 @@ function AccessGroup({
       <div className="connection-access__group-head">
         <button
           type="button"
-          className="disclosure__summary"
+          className="connection-access__group-toggle"
           aria-controls={id}
           aria-expanded={open}
           onClick={() => setOpen(!open)}

@@ -49,7 +49,7 @@ export function monitorRows(
       spaceId: session.projectId ?? null,
       handle: entry?.handle ?? null,
       label: session.name,
-      agent: entry?.agent ?? session.agentId,
+      agent: session.agentId,
       presence:
         entry?.presence ??
         (session.status === 'running' ? (session.busy ? 'busy' : 'idle') : 'exited'),

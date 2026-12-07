@@ -10,7 +10,7 @@ import { IconMore } from '../icons';
 import { ownCapabilityValue, sshDriveHint } from '../link-capabilities';
 import { clock, MACHINES_STR } from '../machines-strings';
 import { setLinkCapability } from '../network-store';
-import type { RemoteKey, RemoteSessionRow } from '../remote-sessions';
+import { type RemoteKey, type RemoteSessionRow, remoteAgentLabel } from '../remote-sessions';
 import type { ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 import { GuestAccess } from './guest-access';
@@ -101,6 +101,7 @@ export function MachineCapabilities({ link }: { link: NetworkLinkView }) {
 
 export function LinkPage({
   connection,
+  appVersion,
   sessions,
   spaces,
   spaceSort,
@@ -123,6 +124,7 @@ export function LinkPage({
   error,
 }: {
   connection: Connection;
+  appVersion?: string;
   sessions: readonly Session[];
   spaces: readonly Project[];
   spaceSort: SpacesView['sort'];
@@ -157,7 +159,7 @@ export function LinkPage({
   const action = kind === 'machine' ? machineStateAction(connection) : null;
   const fix =
     kind === 'machine'
-      ? MACHINES_STR.fixLine(connection.machine)
+      ? MACHINES_STR.fixLine(connection.machine, appVersion)
       : `Update Conduit here and on ${name}’s computer to the same version.`;
   const machineError = kind === 'machine' ? connection.error : undefined;
   const copyFix = async () => {
@@ -326,7 +328,8 @@ export function LinkPage({
               remoteRows.map((row) => (
                 <div className="link-page__line" key={row.id}>
                   <span>
-                    <bdi>{row.session.label}</bdi> <small>{row.session.agent}</small>
+                    <bdi>{row.session.label}</bdi>{' '}
+                    <small>{remoteAgentLabel(row.session.agent, ownLink?.snapshot?.agents)}</small>
                   </span>
                   <button
                     type="button"

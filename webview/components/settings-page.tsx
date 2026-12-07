@@ -370,10 +370,10 @@ function LinksTab({
             machine?.last_seen ?? item.since,
           );
           return (
-            <li key={item.linkId}>
+            <li key={item.linkId} className="settings-links__item">
               <button
                 type="button"
-                className="space settings-links__row"
+                className="settings-links__row"
                 aria-label={status.label}
                 onClick={() => {
                   if (item.trust === 'guest') onOpenConnection(item.linkId);
@@ -383,9 +383,6 @@ function LinksTab({
               >
                 <ConnectionTile kind={item.trust === 'guest' ? 'person' : 'machine'} name={name} />
                 <bdi className="connection-row__name">{name}</bdi>
-                <span className="connection-status" data-tone={status.tone}>
-                  {status.word || 'online'}
-                </span>
               </button>
               {item.trust === 'own' && (
                 <button
@@ -398,6 +395,9 @@ function LinksTab({
                   Rules
                 </button>
               )}
+              <span className="connection-status" data-tone={status.tone}>
+                {status.word || 'online'}
+              </span>
             </li>
           );
         })}

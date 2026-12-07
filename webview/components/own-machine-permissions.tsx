@@ -4,6 +4,7 @@ import type { RemotePolicyUi } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import { ownCapabilityValue, sshDriveHint } from '../link-capabilities';
 import { setLinkCapability } from '../network-store';
+import { remoteAgentLabel } from '../remote-sessions';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { linkStatus } from './links-panel';
 
@@ -166,7 +167,8 @@ export function OwnMachinePermissions({
           <ul>
             {link.snapshot.sessions.map((session) => (
               <li key={session.sessionId} className="settings-links__detail-row">
-                <bdi>{session.label}</bdi> <small>{session.agent}</small>
+                <bdi>{session.label}</bdi>{' '}
+                <small>{remoteAgentLabel(session.agent, link.snapshot?.agents)}</small>
               </li>
             ))}
           </ul>
@@ -302,7 +304,11 @@ export function OwnMachinePermissions({
         </div>
       )}
       {onOpenActivity && (
-        <button type="button" className="btn btn--sm" onClick={onOpenActivity}>
+        <button
+          type="button"
+          className="btn btn--sm settings-links__activity"
+          onClick={onOpenActivity}
+        >
           Activity involving {link.name}
         </button>
       )}
