@@ -87,6 +87,13 @@ const fail = (code: Parameters<typeof toolError>[0], message: string): Fail => (
 });
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+export function guestAttachmentsBlockedAtHome(
+  sessionHome: string,
+  realUserHome = realPathLeaf(homedir()),
+): boolean {
+  return path.relative(realUserHome, realPathLeaf(sessionHome)) === '';
+}
+
 /**
  * Snapshot at send time, confined to the sender's roots. The order is fixed (plan Contracts,
  * attachments.ts) and the bytes come from the realpath that was checked (ADR 0005).
@@ -102,7 +109,7 @@ export async function snapshotAttachment(
   if (scope === 'guest') {
     const userHome = homedir();
     const realUserHome = realPathLeaf(userHome);
-    if (path.relative(realUserHome, realPathLeaf(sender.home)) === '')
+    if (guestAttachmentsBlockedAtHome(sender.home, realUserHome))
       return fail(
         'path_outside_roots',
         'Sessions opened in the OS home directory cannot attach files to guest messages',
