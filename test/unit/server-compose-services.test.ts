@@ -564,7 +564,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
   const rpcResult = async <T>(services: Services, method: string, params: unknown): Promise<T> => {
     const a = await answer(services, method, params);
     if (!('result' in a)) {
-      if (a.error instanceof Error) throw a.error;
+      if ('error' in a && a.error instanceof Error) throw a.error;
       throw new Error(`${method} failed: ${JSON.stringify(a)}`);
     }
     return a.result as T;

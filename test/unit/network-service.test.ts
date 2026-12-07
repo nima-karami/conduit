@@ -201,7 +201,9 @@ it('preserves legacy guest rows while limiting new session rows to 64', async ()
 
 it('refuses persisted guest return paths when startup reconciliation throws', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  cleanup.push(() => vi.useRealTimers());
+  cleanup.push(() => {
+    vi.useRealTimers();
+  });
   let reads = 0;
   const { net } = server('Ann', undefined, {
     get sessions() {
