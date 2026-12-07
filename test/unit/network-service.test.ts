@@ -92,6 +92,34 @@ it.each([
   expect(readFileSync(join(dir, file), 'utf8')).toBe(raw);
 });
 
+it('refuses guest pairing when the corrupt guest partition could not be backed up', async () => {
+  const opener = server('Ann', undefined, {
+    beforeCreate(dir) {
+      writeFileSync(join(dir, 'guest-links.json'), '{broken');
+      writeFileSync(join(dir, 'guest-links.corrupt.json'), '{older');
+    },
+  });
+  const joiner = server('Sam');
+  await Promise.all([opener.net.start(), joiner.net.start()]);
+  const invite = await call<{
+    code: string[];
+    inviteAddresses: InviteAddress[];
+  }>(opener.net, 'pairing.start', { trust: 'guest' });
+  await call(joiner.net, 'pairing.join', {
+    code: invite.code.join(' '),
+    addresses: invite.inviteAddresses,
+    expectedTrust: 'guest',
+  });
+  await until(() => {
+    const state = joiner.net.state().pairing?.state;
+    return state !== undefined && state !== 'connecting';
+  });
+  expect(opener.net.state().pairing?.state).toBe('guest-store-unavailable');
+  expect(joiner.net.state().pairing?.state).toBe('peer-guest-store-unavailable');
+  expect(readFileSync(join(opener.dir, 'guest-links.json'), 'utf8')).toBe('{broken');
+  expect(readFileSync(join(opener.dir, 'guest-links.corrupt.json'), 'utf8')).toBe('{older');
+});
+
 function monitoredSession(sessionId: string, home: string): LocalMonitorSession {
   return {
     sessionId,

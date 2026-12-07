@@ -87,6 +87,7 @@ import { CwdScanner } from '../../src/osc-cwd';
 import { isInsideAnyRealRoot } from '../../src/path-guard';
 import { userRootsOf } from '../../src/path-link-roots';
 import { parseSessions, serializeSessions } from '../../src/persistence';
+import { PROJECT_DELETE_ERRORS } from '../../src/project-delete-errors';
 import { ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
 import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../../src/role-brief-host';
@@ -1928,22 +1929,16 @@ export function createDomain(deps: DomainDeps): Domain {
       );
       // A folder-derived project could be restored from stale membership on the next launch.
       if (!sessionsWriteAllowed() || !writeSync('sessions.json', serializeSessions(sessions)))
-        throw new RpcFault('unavailable', 'Could not save sessions before deleting the space');
+        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.saveSessions);
       const remaining = projectStore
         .list()
         .filter((project) => project.id !== id)
         .map((project, order) => ({ ...project, order }));
       if (!writeSync('projects.json', serializeProjects(remaining))) {
         if (writeSync('sessions.json', serializeSessions(originalSessions)))
-          throw new RpcFault(
-            'unavailable',
-            'Could not delete the space. Its sessions stayed in the space.',
-          );
+          throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.restored);
         mgr.clearProject(id);
-        throw new RpcFault(
-          'unavailable',
-          'Space deletion partly completed. Its sessions left the space. The space still exists.',
-        );
+        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.partial);
       }
       mgr.clearProject(id);
       projectStore.delete(id);

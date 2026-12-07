@@ -1,4 +1,4 @@
-import { existsSync, promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
+import fs, { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { atomicWriteFileSync } from '../src/atomic-write';
@@ -275,9 +275,15 @@ export function createServices(o: ServicesOptions) {
     projectDeleted: (id) => network?.localChanged(id),
     projectMoveRefusal: (sessionId, spaceId, confirmed) => {
       if (network) return network.projectMoveRefusal(sessionId, spaceId, confirmed);
-      return existsSync(path.join(networkDir, 'guest-links.json'))
-        ? { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE }
-        : null;
+      try {
+        fs.statSync(path.join(networkDir, 'guest-links.json'));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      }
+      return {
+        reason: 'links-unavailable',
+        message: LINKS_MOVE_UNAVAILABLE_MESSAGE,
+      };
     },
     stopping: o.stopping,
     installState: (cli) => m().installState(cli),

@@ -295,9 +295,7 @@ export function createGuestAccess(deps: {
       if (!status.known)
         return {
           reason: 'links-unavailable',
-          message: status.writable
-            ? `${LINKS_MOVE_UNAVAILABLE_MESSAGE} Check guest-links.json and its corrupt backup.`
-            : LINKS_MOVE_UNAVAILABLE_MESSAGE,
+          message: `${LINKS_MOVE_UNAVAILABLE_MESSAGE} Check guest-links.json and its corrupt backup.`,
         };
       const destination = { ...current, spaceId };
       const gains = deps

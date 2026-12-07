@@ -280,6 +280,7 @@ import {
   rootTokenFor,
 } from './preview-protocol';
 import { defaultTreeKillDeps } from './process-tree';
+import { projectDeleteFailure } from './project-delete-result';
 import { ProjectWatcher } from './project-watcher';
 import { ProposalWatcher } from './proposal-watcher';
 import { stopAgentsBeforeQuit } from './quit-stop';
@@ -2877,13 +2878,11 @@ app.whenReady().then(() => {
             await callServer('projects.delete', { id: m.id });
             replyOp(replyHere, m, { ok: true });
           } catch (error) {
-            log.warn('project', 'project:delete failed', { id: m.id, err: String(error) });
-            replyOp(replyHere, m, {
-              ok: false,
-              reason: 'delete-failed',
-              message:
-                error instanceof ServerCallError ? error.message : 'Could not delete the space.',
+            log.warn('project', 'project:delete failed', {
+              id: m.id,
+              err: String(error),
             });
+            replyOp(replyHere, m, projectDeleteFailure(error));
           }
           break;
         case 'project:reorder':

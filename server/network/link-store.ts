@@ -180,6 +180,7 @@ export function openLinkStore(
           opts.log.error,
         );
         statuses[trust].known = trust === 'guest' && backedUp;
+        if (trust === 'guest' && !backedUp) statuses.guest.writable = false;
       }
     } catch (error) {
       statuses[trust] = { writable: false, known: false };
@@ -221,7 +222,15 @@ export function openLinkStore(
     if (trust === 'guest') guestDirectoriesDirty = false;
   };
 
+  const requireGuestWritable = (): void => {
+    if (!statuses.guest.writable)
+      throw new Error(
+        'Guest links are unavailable. Check guest-links.json and its corrupt backup.',
+      );
+  };
+
   const commit = (machineId: string, trust: LinkTrust, next: typeof state): void => {
+    if (trust === 'guest') requireGuestWritable();
     if (statuses[trust].writable) {
       next.tombstones = next.tombstones.filter(isLive);
       writePartition(trust, next);
@@ -247,7 +256,8 @@ export function openLinkStore(
   return {
     setGuestDirectory(machineId, linkId, rows) {
       const link = state.links.find((record) => record.machineId === machineId);
-      if (link?.trust !== 'guest' || link.linkId !== linkId) return false;
+      if (!statuses.guest.writable || link?.trust !== 'guest' || link.linkId !== linkId)
+        return false;
       const previous = link.guestDirectory;
       if (
         rows.length === previous.length &&
@@ -262,19 +272,22 @@ export function openLinkStore(
       return true;
     },
     flushGuestDirectories() {
-      if (!guestDirectoriesDirty || !statuses.guest.writable) return true;
+      if (!guestDirectoriesDirty) return true;
+      if (!statuses.guest.writable) return false;
       try {
         writePartition('guest', state);
         return true;
       } catch (error) {
-        opts.log.error('Guest directory could not be persisted', { message: String(error) });
+        opts.log.error('Guest directory could not be persisted', {
+          message: String(error),
+        });
         return false;
       }
     },
     setGuestAccess(machineId, shares, spaceGrants, guestEffectiveSessionIds, unshared) {
       const link = state.links.find((row) => row.machineId === machineId);
-      if (link?.trust !== 'guest' || !statuses.guest.known || !statuses.guest.writable)
-        throw new Error('Guest links are unavailable');
+      requireGuestWritable();
+      if (link?.trust !== 'guest') throw new Error('Guest links are unavailable');
       const generations = new Map(Object.entries(link.guestShareGeneration));
       for (const sessionId of unshared)
         generations.set(sessionId, (generations.get(sessionId) ?? 0) + 1);

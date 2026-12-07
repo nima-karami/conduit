@@ -439,6 +439,13 @@ it.each([false, true])(
     expect(store.status('guest').known).toBe(!backupExists);
     expect(files.get(backup)).toBe(backupExists ? '{older' : '{broken');
     expect(files.has(file)).toBe(backupExists);
+    if (backupExists) {
+      expect(store.status('guest').writable).toBe(false);
+      expect(() => store.put(guestLinkRecord())).toThrow('guest-links.json');
+      expect(store.links()).toEqual([]);
+      expect(files.get(file)).toBe('{broken');
+      expect(files.get(backup)).toBe('{older');
+    }
   },
 );
 

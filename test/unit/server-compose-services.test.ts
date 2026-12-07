@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import * as fs from 'node:fs';
+import fs from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -757,33 +757,51 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     },
   );
 
-  it('blocks moving into a space while networking is off and guest rules exist', async () => {
-    const dir = dirFor();
-    const networkDir = path.join(dir, 'network');
-    const identity = path.join(networkDir, 'identity.json');
-    loadIdentity(networkDir);
-    const readOnlyIdentity = JSON.parse(fs.readFileSync(identity, 'utf8'));
-    fs.writeFileSync(identity, JSON.stringify({ ...readOnlyIdentity, version: 999 }));
-    fs.writeFileSync(
-      path.join(networkDir, 'guest-links.json'),
-      '{"version":999,"links":[],"tombstones":[]}',
-    );
-    const h = await harness({}, dir);
-    await h.services.core.start();
-    const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
-      name: 'Work',
-    });
-    const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
-      agentId: SHELL.id,
-      home: dir,
-    });
-    expect(
-      await rpcResult(h.services, 'sessions.mutate', {
-        sessionId,
-        mutation: { op: 'setProject', projectId, confirmedGains: [] },
-      }),
-    ).toMatchObject({ ok: false, reason: 'links-unavailable' });
-  });
+  it.each(['present', 'absent', 'permission error'])(
+    'checks saved guest rules with networking off and file %s',
+    async (condition) => {
+      const dir = dirFor();
+      const networkDir = path.join(dir, 'network');
+      const identity = path.join(networkDir, 'identity.json');
+      loadIdentity(networkDir);
+      const readOnlyIdentity = JSON.parse(fs.readFileSync(identity, 'utf8'));
+      fs.writeFileSync(identity, JSON.stringify({ ...readOnlyIdentity, version: 999 }));
+      const guestFile = path.join(networkDir, 'guest-links.json');
+      if (condition === 'present')
+        fs.writeFileSync(guestFile, '{"version":999,"links":[],"tombstones":[]}');
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+        name: 'Work',
+      });
+      const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+        agentId: SHELL.id,
+        home: dir,
+      });
+      const realStat = fs.statSync;
+      const spy = vi.spyOn(fs, 'statSync').mockImplementation((...args) => {
+        if (args[0] === guestFile && condition === 'permission error')
+          throw Object.assign(new Error('permission denied'), {
+            code: 'EACCES',
+          });
+        return realStat(...args);
+      });
+      try {
+        const result = await rpcResult(h.services, 'sessions.mutate', {
+          sessionId,
+          mutation: { op: 'setProject', projectId, confirmedGains: [] },
+        });
+        if (condition === 'absent') expect(result).toEqual({ ok: true });
+        else
+          expect(result).toMatchObject({
+            ok: false,
+            reason: 'links-unavailable',
+          });
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 
   it.each([false, true])(
     'reports the correct state after project persistence fails (rollback fails: %s)',
@@ -931,13 +949,34 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
       const staleGuestFile = fs.readFileSync(guestFile, 'utf8');
       const first = await harness({}, dir);
       await first.services.core.start();
-      await rpcResult(first.services, 'projects.delete', { id });
-      expect(JSON.parse(fs.readFileSync(projectFile, 'utf8'))).toMatchObject({ projects: [] });
-      const committedSessions = fs.readFileSync(sessionsFile, 'utf8');
-      expect(committedSessions).not.toContain(id);
+      const realWrite = atomicWrite.atomicWriteFileSync;
+      const beforeProjectCommit: { projects?: string; sessions?: string } = {};
+      const spy = vi
+        .spyOn(atomicWrite, 'atomicWriteFileSync')
+        .mockImplementation((file, ...args) => {
+          if (file === projectFile) {
+            beforeProjectCommit.projects = fs.readFileSync(projectFile, 'utf8');
+            beforeProjectCommit.sessions = fs.readFileSync(sessionsFile, 'utf8');
+          }
+          return realWrite(file, ...args);
+        });
+      try {
+        await rpcResult(first.services, 'projects.delete', { id });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(JSON.parse(fs.readFileSync(projectFile, 'utf8'))).toMatchObject({
+        projects: [],
+      });
+      expect(beforeProjectCommit.projects).toBe(preDeleteProjects);
+      const { sessions: sessionsAtCommit } = beforeProjectCommit;
+      if (sessionsAtCommit === undefined) throw new Error('Project commit was not observed');
+      expect(sessionsAtCommit).not.toContain(id);
       await first.services.close();
-      fs.writeFileSync(sessionsFile, committedSessions);
-      if (betweenWrites) fs.writeFileSync(projectFile, preDeleteProjects);
+      if (betweenWrites) {
+        fs.writeFileSync(projectFile, preDeleteProjects);
+        fs.writeFileSync(sessionsFile, sessionsAtCommit);
+      }
       fs.writeFileSync(guestFile, staleGuestFile);
       const restarted = await harness({}, dir);
       await restarted.services.core.start();
