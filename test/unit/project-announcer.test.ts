@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
+import type { ConfirmState } from '../../webview/components/confirm-dialog';
 
 type Reply = Extract<HostToWebview, { type: 'session:opResult' }> | null;
 const pending: {
@@ -130,24 +131,58 @@ describe('projectAnnouncer — moves', () => {
   const TEXT = { session: 'api fix', target: 'RMB pipeline' };
 
   it('moveSession sends session:setProject {sessionId, projectId, requestId} awaiting session:opResult', () => {
-    announcer.moveSession('s1', 'p-1', TEXT);
+    announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
     expect(pending).toHaveLength(1);
     expect(pending[0].send(7)).toEqual({
       type: 'session:setProject',
       sessionId: 's1',
       projectId: 'p-1',
+      confirmedGains: [],
       requestId: 7,
     });
     expect(pending[0].types).toEqual(['session:opResult']);
     expect(pending[0].timeoutMs).toBe(10_000);
-    announcer.moveSession('s1', null, TEXT);
+    announcer.moveSession('s1', null, TEXT, vi.fn());
     expect(pending[1].send(8)).toMatchObject({ projectId: null });
+  });
+
+  it('waits for commit-time consent and asks again when the host reports a different set', async () => {
+    const confirm = vi.fn<(state: ConfirmState) => void>();
+    announcer.moveSession('s1', 'p-1', TEXT, confirm);
+    expect(pending[0].send(1)).toMatchObject({ confirmedGains: [] });
+    await settle({
+      type: 'session:opResult',
+      requestId: 1,
+      ok: false,
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'link-sam', name: 'Sam' }],
+    });
+    expect(announcer.getSnapshot()).toBe('');
+    expect(pending).toHaveLength(1);
+    expect(confirm.mock.calls[0][0].message).toBe('Sam will be able to message it.');
+    confirm.mock.calls[0][0].onConfirm();
+    expect(pending[1].send(2)).toMatchObject({ confirmedGains: ['link-sam'] });
+    pending[1].resolve({
+      type: 'session:opResult',
+      requestId: 2,
+      ok: false,
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'link-jo', name: 'Jo' }],
+    });
+    await Promise.resolve();
+    expect(announcer.getSnapshot()).toBe('');
+    expect(confirm.mock.calls[1][0].message).toBe('Jo will be able to message it.');
+    confirm.mock.calls[1][0].onConfirm();
+    expect(pending[2].send(3)).toMatchObject({ confirmedGains: ['link-jo'] });
+    pending[2].resolve({ type: 'session:opResult', requestId: 3, ok: true });
+    await Promise.resolve();
+    expect(announcer.getSnapshot()).toBe('Moved api fix to RMB pipeline');
   });
 
   it('ok reply → "Moved api fix to RMB pipeline"', async () => {
     const cb = vi.fn();
     announcer.subscribe(cb);
-    announcer.moveSession('s1', 'p-1', TEXT);
+    announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
     expect(announcer.getSnapshot()).toBe('');
     await settle({ type: 'session:opResult', requestId: 1, ok: true });
     expect(announcer.getSnapshot()).toBe('Moved api fix to RMB pipeline');
@@ -155,13 +190,13 @@ describe('projectAnnouncer — moves', () => {
   });
 
   it('!ok → "Couldn\'t move api fix"', async () => {
-    announcer.moveSession('s1', 'p-1', TEXT);
+    announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
     await settle({ type: 'session:opResult', requestId: 1, ok: false, reason: 'unknown-session' });
     expect(announcer.getSnapshot()).toBe("Couldn't move api fix");
   });
 
   it('server-unavailable uses the shared banner retry message', async () => {
-    announcer.moveSession('s1', 'p-1', TEXT);
+    announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
     await settle({
       type: 'session:opResult',
       requestId: 1,
@@ -176,7 +211,7 @@ describe('projectAnnouncer — moves', () => {
   it('null (timeout) → no announcement', async () => {
     const cb = vi.fn();
     announcer.subscribe(cb);
-    announcer.moveSession('s1', 'p-1', TEXT);
+    announcer.moveSession('s1', 'p-1', TEXT, vi.fn());
     await settle(null);
     expect(announcer.getSnapshot()).toBe('');
     expect(cb).not.toHaveBeenCalled();

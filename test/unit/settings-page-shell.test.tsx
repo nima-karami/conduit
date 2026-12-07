@@ -30,7 +30,12 @@ async function mount(onClose: () => void) {
   await act(async () =>
     root?.render(
       <SettingsProvider>
-        <SettingsPage agents={[]} onClose={onClose} onSetChangesView={() => {}} />
+        <SettingsPage
+          onOpenConnection={() => {}}
+          agents={[]}
+          onClose={onClose}
+          onSetChangesView={() => {}}
+        />
       </SettingsProvider>,
     ),
   );

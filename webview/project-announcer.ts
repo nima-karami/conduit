@@ -1,4 +1,5 @@
 import type { Project } from '../src/types';
+import type { ConfirmState } from './components/confirm-dialog';
 import { requestHost } from './host-request';
 import { SERVICE_UNAVAILABLE_COPY } from './server-unavailable';
 
@@ -19,6 +20,9 @@ function announce(text: string): void {
   snapshot = snapshot === text ? text + ZWSP : text;
   for (const cb of listeners) cb();
 }
+
+type MoveText = { session: string; target: string };
+export type MoveSession = (sessionId: string, projectId: string | null, text: MoveText) => void;
 
 export const projectAnnouncer = {
   /** Pending until the id leaves `state.projects`: the delete is host-owned, not optimistic. */
@@ -43,14 +47,34 @@ export const projectAnnouncer = {
   moveSession(
     sessionId: string,
     projectId: string | null,
-    text: { session: string; target: string },
+    text: MoveText,
+    showConfirm: (state: ConfirmState) => void,
   ): void {
-    void requestHost(
-      (requestId) => ({ type: 'session:setProject', sessionId, projectId, requestId }),
-      ['session:opResult'],
-      10_000,
-    ).then((reply) => {
+    const attempt = async (confirmedGains: string[]) => {
+      const reply = await requestHost(
+        (requestId) => ({
+          type: 'session:setProject',
+          sessionId,
+          projectId,
+          requestId,
+          confirmedGains,
+        }),
+        ['session:opResult'],
+        10_000,
+      );
       if (!reply) return;
+      if (reply.reason === 'needs_confirmation' && reply.gains?.length) {
+        const names = new Intl.ListFormat().format(reply.gains.map((gain) => gain.name));
+        const ids = reply.gains.map((gain) => gain.linkId);
+        showConfirm({
+          title: `Move to “${text.target}”?`,
+          message: `${names} will be able to message it.`,
+          confirmLabel: 'Move',
+          focusCancel: true,
+          onConfirm: () => void attempt(ids),
+        });
+        return;
+      }
       announce(
         reply.reason === 'server-unavailable'
           ? SERVICE_UNAVAILABLE_COPY
@@ -58,7 +82,8 @@ export const projectAnnouncer = {
             ? `Moved ${text.session} to ${text.target}`
             : `Couldn't move ${text.session}`,
       );
-    });
+    };
+    void attempt([]);
   },
   subscribe(cb: () => void): () => void {
     listeners.add(cb);

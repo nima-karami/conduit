@@ -9,7 +9,7 @@ import {
 import type { Project, Session } from '../../src/types';
 import { requestHost } from '../host-request';
 import { IconCheck } from '../icons';
-import type { projectAnnouncer } from '../project-announcer';
+import type { MoveSession } from '../project-announcer';
 import { Popover } from './popover';
 
 const NAME_HINT = '1–80 characters';
@@ -26,7 +26,7 @@ export function ProjectPicker({
   projects: Project[];
   at: { x: number; y: number };
   onClose: () => void;
-  onMoveSession: typeof projectAnnouncer.moveSession;
+  onMoveSession: MoveSession;
 }) {
   const baseId = useId();
   const [filter, setFilter] = useState('');

@@ -84,7 +84,6 @@ function state(links: NetworkLinkView[], machines: MachineView[] = []): NetworkS
     links,
     pairing: null,
     pendingInvite: null,
-    moveAccessGains: {},
     machines,
   };
 }

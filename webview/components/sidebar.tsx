@@ -42,7 +42,7 @@ import { requestHost } from '../host-request';
 import { IconBoard, IconPencil, IconPlus, IconSearch, IconSettings, IconTrash } from '../icons';
 import { cardMcpStatus } from '../mcp-card-status';
 import { type MoveGrip, panelMoveDragProps } from '../panel-move-grip';
-import { projectAnnouncer } from '../project-announcer';
+import { type MoveSession, projectAnnouncer } from '../project-announcer';
 import type { RemoteKey, RemoteSessionRow as RemoteRow } from '../remote-sessions';
 import {
   applyRowClick,
@@ -289,7 +289,7 @@ export function Sidebar({
   linksPanel: React.ReactNode;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
-  onMoveSession: typeof projectAnnouncer.moveSession;
+  onMoveSession: MoveSession;
 }) {
   const tree = useSidebarTreeState();
   const { ui, runtime, askSessionIds, bindings, updateUi, reportVisibleIds } = tree;
