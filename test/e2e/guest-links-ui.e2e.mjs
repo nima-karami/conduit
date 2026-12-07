@@ -156,7 +156,7 @@ await runScenario(
       await shot(ann, viewMenu, '00-view-menu');
       await viewMenu.getByRole('menuitemradio', { name: 'Name', exact: true }).click();
       await viewMenu.getByRole('menuitemradio', { name: 'People', exact: true }).click();
-      await button(viewMenu, 'Reset').click();
+      await viewMenu.getByRole('menuitem', { name: 'Reset', exact: true }).click();
       await ann.keyboard.press('Escape');
 
       const openNewLink = async (page, choice) => {
