@@ -63,18 +63,9 @@ export interface GuestSpaceGrant {
 
 export interface GuestAccessView {
   sessionRows: GuestSessionAccessRow[];
-  spaceGrants: GuestSpaceGrant[];
+  spaceLevels: Record<string, GuestAccessLevel>;
   effectiveLevels: Record<string, GuestAccessLevel>;
   guestAttachmentsBlockedAtHome: Record<string, boolean>;
-}
-
-/** The local owner's durable grant of messaging access to a specific guest. */
-export interface GuestShareView {
-  linkId: string;
-  sessionId: string;
-  label: string;
-  tasks: boolean;
-  createdAt: string;
 }
 
 /** The only session metadata a guest may see. */
@@ -123,8 +114,7 @@ export type NetworkLinkView =
   | (NetworkLinkViewBase & { trust: 'own' })
   | (NetworkLinkViewBase & {
       trust: 'guest';
-      shares: GuestShareView[];
-      access: GuestAccessView;
+      access: GuestAccessView | null;
       guestDirectory: GuestDirectoryRow[];
       fingerprintWords: [string, string, string] | null;
     });
@@ -135,7 +125,9 @@ export interface NetworkState {
   listening: string[];
   links: NetworkLinkView[];
   pairing: NetworkPairingView | null;
-  pendingPairings: NetworkPairingView[];
+  pendingInvite: NetworkPairingView | null;
+  /** Newly authorized guest names, keyed first by session id and then destination space id. */
+  moveAccessGains: Record<string, Record<string, string[]>>;
   /** Added ssh machines (the slice 4 registry), for the Machines UI. */
   machines: MachineView[];
 }

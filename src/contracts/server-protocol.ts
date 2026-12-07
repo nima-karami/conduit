@@ -53,7 +53,6 @@ import type {
 import type {
   GuestAccessLevel,
   GuestSessionLevel,
-  GuestShareView,
   InviteAddress,
   NetworkState,
 } from './network-state';
@@ -547,10 +546,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     };
   };
   'pairing.join': {
-    params: { code: string; expectedTrust?: LinkTrust } & (
-      | { address: string; linkAddress?: string }
-      | { addresses: InviteAddress[] }
-    );
+    params: { code: string; addresses: InviteAddress[]; expectedTrust?: LinkTrust };
     result: { pairingId: string };
   };
   /** Both sides confirm the fingerprint. A guest confirmation includes a local name for the peer. */
@@ -563,15 +559,6 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'link.sshBootstrap': { params: { target: string }; result: BootstrapResult };
   /** Revoke a guest link and remove its local shares. */
   'link.remove': { params: { linkId: string }; result: Empty };
-  /** List the sessions the local owner has shared with one guest. */
-  'shares.list': { params: { linkId: string }; result: { shares: GuestShareView[] } };
-  /** Share a local session with a guest under the owner's chosen display label. */
-  'shares.add': {
-    params: { linkId: string; sessionId: string; label: string; tasks: boolean };
-    result: { share: GuestShareView };
-  };
-  /** Stop sharing a local session with a guest. */
-  'shares.remove': { params: { linkId: string; sessionId: string }; result: Empty };
   'shares.setSessionLevel': {
     params: { linkId: string; sessionId: string; level: GuestSessionLevel };
     result: Empty;
@@ -806,6 +793,7 @@ export type ServerErrorKind =
   | 'peer_unreachable'
   | 'peer_revoked'
   | 'capability_off'
+  | 'invite_pending'
   | 'pairing_failed'
   // A remote file request (plan CON-43): the peer is too old to serve it, or the answer exceeds a frame.
   | 'peer_incompatible'

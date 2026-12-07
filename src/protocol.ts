@@ -1701,8 +1701,6 @@ type GuestNetworkMethod =
   | 'pairing.confirm'
   | 'pairing.decline'
   | 'pairing.cancel'
-  | 'shares.add'
-  | 'shares.remove'
   | 'shares.setSessionLevel'
   | 'shares.setSpaceLevel'
   | 'shares.setLabel'
@@ -1713,7 +1711,9 @@ export type GuestNetworkRequest = {
   [M in GuestNetworkMethod]: { method: M; params: ServerMethods[M]['params'] };
 }[GuestNetworkMethod];
 
-export type GuestNetworkResult = { ok: false; message: string } | { ok: true; pairingId?: string };
+export type GuestNetworkResult =
+  | { ok: false; message: string; reason?: 'invite_pending' }
+  | { ok: true; pairingId?: string };
 
 export type ComposePickerResult =
   | { ok: true; files: Array<{ token: string; name: string }> }
