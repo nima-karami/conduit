@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - New link shows left-aligned titles and descriptions in every theme. Person and machine pages use the light document surface in Aero.
+- Settings and the machine page agree on the SSH Drive grant. Sessions that inherit access show where it comes from.
 
 ## [0.77.0] — 2026-12-07
 

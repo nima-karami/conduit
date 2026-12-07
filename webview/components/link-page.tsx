@@ -7,6 +7,7 @@ import type { GuestNetworkRequest, GuestNetworkResult } from '../../src/protocol
 import type { SpacesView } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconMore } from '../icons';
+import { ownCapabilityValue, sshDriveHint } from '../link-capabilities';
 import { clock, MACHINES_STR } from '../machines-strings';
 import { setLinkCapability } from '../network-store';
 import type { RemoteKey, RemoteSessionRow } from '../remote-sessions';
@@ -47,7 +48,7 @@ const capabilityLabels: Record<Capability, string> = {
   drive: 'Type into its sessions',
 };
 
-function MachineCapabilities({ link }: { link: NetworkLinkView }) {
+export function MachineCapabilities({ link }: { link: NetworkLinkView }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const change = async (capability: Capability) => {
@@ -67,30 +68,22 @@ function MachineCapabilities({ link }: { link: NetworkLinkView }) {
           : 'The capability could not be changed.',
       );
   };
-  const sshDrive = link.peerCapabilities?.drive;
+  const sshController = link.transport === 'ssh';
   const capabilities: Capability[] = ['messaging', 'monitor', 'drive'];
   return (
     <section className="link-page__section">
       <h2>Agents here may</h2>
       {capabilities.map((capability) => {
-        const ssh = capability === 'drive' && link.transport === 'ssh';
+        const ssh = capability === 'drive' && sshController;
+        const value = ownCapabilityValue(link, capability, sshController);
         return (
           <div key={capability} className="link-page__line" data-readonly={ssh ? '' : undefined}>
             <span>
-              {capabilityLabels[capability]}{' '}
-              {ssh && (
-                <small>
-                  {sshDrive
-                    ? 'Granted by your SSH login'
-                    : sshDrive === false
-                      ? 'Not granted by your SSH login'
-                      : 'SSH access is unknown while offline'}
-                </small>
-              )}
+              {capabilityLabels[capability]} {ssh && <small>{sshDriveHint(value)}</small>}
             </span>
             <Toggle
               ariaLabel={capabilityLabels[capability]}
-              value={ssh ? sshDrive === true : link.capabilities[capability]}
+              value={value === true}
               disabled={busy || ssh}
               onChange={() => void change(capability)}
             />
@@ -222,7 +215,7 @@ export function LinkPage({
                   ? offline
                   : revoked
                     ? 'Removed'
-                    : status.word}
+                    : status.word.charAt(0).toUpperCase() + status.word.slice(1)}
           </span>
         </div>
         {kind === 'person' && (
@@ -349,19 +342,21 @@ export function LinkPage({
           {ownLink && <MachineCapabilities link={ownLink} />}
           <section className="link-page__section link-page__line">
             <h2>Rules and activity</h2>
-            {requestCount > 0 && (
-              <button
-                type="button"
-                className="btn btn--sm"
-                aria-label={`${requestCount} pending ${requestCount === 1 ? 'request' : 'requests'}`}
-                onClick={onRequest}
-              >
-                {requestCount}
+            <div className="link-page__rules-actions">
+              {requestCount > 0 && (
+                <button
+                  type="button"
+                  className="link-page__request-badge"
+                  aria-label={`${requestCount} pending ${requestCount === 1 ? 'request' : 'requests'}`}
+                  onClick={onRequest}
+                >
+                  {requestCount}
+                </button>
+              )}
+              <button type="button" className="btn btn--sm" onClick={onRules} disabled={!ownLink}>
+                Open
               </button>
-            )}
-            <button type="button" className="btn btn--sm" onClick={onRules} disabled={!ownLink}>
-              Open
-            </button>
+            </div>
           </section>
         </>
       )}

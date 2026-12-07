@@ -790,6 +790,11 @@ async function captureMachine(page, host, visual, sshFault) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Settings' });
     await settings.getByRole('button', { name: 'Links', exact: true }).click();
+    const drive = settings.getByRole('button', { name: 'drive for Studio PC', exact: true });
+    assert(
+      (await drive.getAttribute('aria-pressed')) === 'true' && (await drive.isDisabled()),
+      'Settings must show the same read-only SSH drive grant as the machine page',
+    );
     await visual(page, settings.locator('.settings-links'), 'settings-links');
     await settings.locator('.settings-page__back').click();
     await row.click();
@@ -831,11 +836,21 @@ async function captureMachineUpdate(page, host, visual, sshFault) {
       update.error?.code === 'peer_incompatible',
       `expected an update refusal: ${JSON.stringify(update)}`,
     );
+    const row = page.getByRole('treeitem', {
+      name: `${name}, needs a Conduit update`,
+      exact: true,
+    });
+    await row.click();
+    const machine = page.locator('.link-page');
+    await machine
+      .getByRole('button', { name: 'Copy fix', exact: true })
+      .waitFor({ state: 'visible' });
     await visual(
       page,
-      page.getByRole('treeitem', { name: `${name}, needs a Conduit update`, exact: true }),
-      'panel-machine-update',
+      machine.getByText('Needs a Conduit update.', { exact: false }),
+      'machine-update-page',
     );
+    await visual(page, row, 'panel-machine-update');
   } finally {
     rmSync(sshFault, { force: true });
     await peer.stop();
@@ -857,10 +872,15 @@ async function captureMachineIdentity(page, host, visual) {
       changed.error?.code === 'identity-changed',
       `expected a changed identity: ${JSON.stringify(changed)}`,
     );
+    const row = page.getByRole('treeitem', { name: `${name}, its identity changed`, exact: true });
+    await visual(page, row, 'panel-machine-identity-changed');
+    await row.click();
     await visual(
       page,
-      page.getByRole('treeitem', { name: `${name}, its identity changed`, exact: true }),
-      'panel-machine-identity-changed',
+      page
+        .locator('.link-page')
+        .getByText(`Conduit on ${name} has a new identity.`, { exact: false }),
+      'machine-identity-changed-page',
     );
   } finally {
     await replacement?.stop();
@@ -1013,11 +1033,14 @@ async function captureLinks(theme, sceneNames) {
     [
       'links-machine-row-menu',
       'links-machine-rules-badge',
+      'links-settings-links',
       'links-NX2_1_7-machine-online',
       'links-NXS3_03-machine-offline',
       'links-panel-machine-needs-you',
       'links-panel-machine-update',
+      'links-machine-update-page',
       'links-panel-machine-identity-changed',
+      'links-machine-identity-changed-page',
       'links-person-identity-changed-banner',
     ].includes(name),
   );
@@ -1028,24 +1051,37 @@ async function captureLinks(theme, sceneNames) {
       try {
         const visual = async (target, anchor, name) => {
           await anchor.waitFor({ state: 'visible' });
-          await capture(target, app, `links-${name}`);
+          if (sceneNames.includes(`links-${name}`)) await capture(target, app, `links-${name}`);
         };
         if (
           sceneNames.some(
             (name) =>
               ![
                 'links-panel-machine-update',
+                'links-machine-update-page',
                 'links-panel-machine-identity-changed',
+                'links-machine-identity-changed-page',
                 'links-person-identity-changed-banner',
               ].includes(name),
           )
         ) {
           await captureMachine(page, host, visual, sshFault);
         }
-        if (sceneNames.includes('links-panel-machine-update')) {
+        if (
+          sceneNames.some((name) =>
+            ['links-panel-machine-update', 'links-machine-update-page'].includes(name),
+          )
+        ) {
           await captureMachineUpdate(page, host, visual, sshFault);
         }
-        if (sceneNames.includes('links-panel-machine-identity-changed')) {
+        if (
+          sceneNames.some((name) =>
+            [
+              'links-panel-machine-identity-changed',
+              'links-machine-identity-changed-page',
+            ].includes(name),
+          )
+        ) {
           await captureMachineIdentity(page, host, visual);
         }
         if (sceneNames.includes('links-person-identity-changed-banner')) {

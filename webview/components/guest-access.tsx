@@ -13,7 +13,7 @@ import { type SpacesView, viewSpaceRows } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconChevron, IconChevronDown, IconMore } from '../icons';
 import type { ConfirmState } from './confirm-dialog';
-import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
+import { ContextMenu, type MenuEntry, type MenuItem, type MenuState } from './context-menu';
 
 const levels: readonly GuestAccessLevel[] = ['none', 'message', 'tasks'];
 const labels: Record<GuestSessionLevel, string> = {
@@ -273,6 +273,20 @@ function SessionAccessRow({
   const [menu, setMenu] = useState<MenuState | null>(null);
   const { row, effective, inherited, current } = choice;
   const rename = { label: `Rename for ${name}…`, onClick: () => setRenaming(true) };
+  const choices = accessItems(
+    current,
+    (level) => {
+      void run({
+        method: 'shares.setSessionLevel',
+        params: { linkId, sessionId: session.id, level },
+      });
+    },
+    inherited,
+  );
+  const actions: MenuEntry[] =
+    current === 'inherit'
+      ? [{ label: `Access to ${session.name}`, submenu: () => choices }, rename]
+      : [rename];
   return (
     <div className="connection-access__session">
       <div
@@ -280,7 +294,7 @@ function SessionAccessRow({
         onContextMenu={(e) => {
           if (disabled) return;
           e.preventDefault();
-          setMenu({ x: e.clientX, y: e.clientY, items: [rename] });
+          setMenu({ x: e.clientX, y: e.clientY, items: actions });
         }}
       >
         {renaming ? (
@@ -336,21 +350,16 @@ function SessionAccessRow({
             {filesBlocked && <small>Can’t send files: opened in your home folder</small>}
           </div>
         )}
-        <LevelControl
-          name={session.name}
-          level={effective}
-          disabled={disabled}
-          choices={accessItems(
-            current,
-            (level) => {
-              void run({
-                method: 'shares.setSessionLevel',
-                params: { linkId, sessionId: session.id, level },
-              });
-            },
-            inherited,
-          )}
-        />
+        {current === 'inherit' ? (
+          <small className="connection-access__inherited">{labels[effective]} · from space</small>
+        ) : (
+          <LevelControl
+            name={session.name}
+            level={effective}
+            disabled={disabled}
+            choices={choices}
+          />
+        )}
         <button
           type="button"
           className="iconbtn iconbtn--sm"
@@ -361,7 +370,7 @@ function SessionAccessRow({
             setMenu({
               ...triggerMenu(e.currentTarget.getBoundingClientRect()),
               keyboard: e.detail === 0,
-              items: [rename],
+              items: actions,
             })
           }
         >

@@ -404,26 +404,21 @@ function LinksTab({
       </ul>
       {links.length === 0 && <p>{network ? 'No connections yet.' : 'Loading links…'}</p>}
       {network && link && (
-        <>
-          <h3>
-            <bdi>{link.name}</bdi>
-          </h3>
-          <OwnMachinePermissions
-            key={link.machineId}
-            link={link}
-            remote={
-              mcp.state?.policy.machines.find((machine) => machine.machineId === link.machineId) ??
-              null
-            }
-            mcp={mcp}
-            onOpenRequest={onOpenRequest}
-            onOpenActivity={onOpenActivity ? () => onOpenActivity(link.machineId) : undefined}
-            sshController={
-              link.transport === 'ssh' &&
-              network.machines.some((machine) => machine.machine_id === link.machineId)
-            }
-          />
-        </>
+        <OwnMachinePermissions
+          key={link.machineId}
+          link={link}
+          remote={
+            mcp.state?.policy.machines.find((machine) => machine.machineId === link.machineId) ??
+            null
+          }
+          mcp={mcp}
+          onOpenRequest={onOpenRequest}
+          onOpenActivity={onOpenActivity ? () => onOpenActivity(link.machineId) : undefined}
+          sshController={
+            link.transport === 'ssh' &&
+            network.machines.some((machine) => machine.machine_id === link.machineId)
+          }
+        />
       )}
     </section>
   );

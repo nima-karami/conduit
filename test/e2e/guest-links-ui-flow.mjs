@@ -449,6 +449,24 @@ export async function driveGuestLinks(
 
     phase('Confirm whole-space access and follow later sessions and moves');
     const { id: spaceId } = await annServer.call('projects.create', { name: 'Shared work' });
+    if (capture) {
+      const partial = [];
+      for (const name of ['Sketch', 'Draft', 'Outline', 'Notes', 'Archive']) {
+        const { sessionId } = await openFake(ann, work, { projectId: spaceId });
+        partial.push(sessionId);
+        await annServer.call('sessions.mutate', {
+          sessionId,
+          mutation: { op: 'rename', name },
+        });
+      }
+      await annGuest.click();
+      for (const name of ['Sketch', 'Draft']) {
+        await button(annPage, `Access to ${name}: No access`).click();
+        await canMessage.click();
+      }
+      await visual(ann, annPage.getByText('2 of 5', { exact: true }), 'person-partial-space');
+      for (const sessionId of partial) await annServer.call('sessions.remove', { sessionId });
+    }
     const spaceControl = button(annPage, 'Access to Shared work: No access');
     await spaceControl.press('Enter');
     await shot(ann, ann.getByRole('menu'), '09-space-menu');
@@ -481,9 +499,11 @@ export async function driveGuestLinks(
     );
     await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
     await annGuest.click();
-    const lateLevel = button(annPage, 'Access to Late agent: Can message');
-    await visual(ann, lateLevel, 'NX2_1_5-person-space-granted');
-    await lateLevel.click();
+    const inherited = annPage.getByText('Can message · from space', { exact: true });
+    await shot(ann, inherited, '09-inherited-access');
+    await visual(ann, inherited, 'NX2_1_5-person-space-granted');
+    await button(annPage, 'Actions for Late agent').click();
+    await ann.getByRole('menuitem', { name: 'Access to Late agent', exact: true }).click();
     const none = ann.getByRole('menuitemradio', { name: 'No access', exact: true });
     await shot(ann, none, '09-session-menu');
     await none.click();
