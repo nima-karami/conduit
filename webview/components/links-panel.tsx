@@ -9,21 +9,15 @@ import {
   type LinksView,
 } from '../../src/sidebar-view';
 import { IconMore, IconPlus, IconSearch } from '../icons';
-import { MACHINES_STR } from '../machines-strings';
+import { clock, MACHINES_STR } from '../machines-strings';
 import type { ViewMenuModel } from '../sidebar-view-menu';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 import { ViewMenu } from './view-menu';
 
-export type MachineAction = 'connect' | 'retry' | 'disconnect' | 'remove' | 'copyFix';
+export type MachineAction = 'connect' | 'retry' | 'disconnect' | 'copyFix';
 export type Connection =
   | { kind: 'person'; id: string; name: string; link: NetworkLinkView & { trust: 'guest' } }
   | { kind: 'machine'; id: string; name: string; machine: MachineView; error?: MachineError };
-
-export function linkOfflineSince(since: string | null): string {
-  return since
-    ? `Offline since ${new Date(since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-    : 'Offline';
-}
 
 export function connectionStatus(connection: Connection) {
   const { name } = connection;
@@ -45,7 +39,7 @@ export function connectionStatus(connection: Connection) {
       return {
         word: 'offline',
         tone: 'offline',
-        label: `${name}, ${linkOfflineSince(since).replace(/^Offline/, 'offline')}`,
+        label: `${name}, offline${since ? ` since ${clock(since)}` : ''}`,
       };
     case 'disabled':
       return { word: 'disconnected', tone: 'offline', label: `${name}, disconnected` };
@@ -96,10 +90,10 @@ export function LinksPanel({
   connections: readonly Connection[];
   view: LinksView;
   onChangeView: (next: LinksView) => void;
-  pending: readonly NetworkPairingView[];
+  pending: NetworkPairingView | null;
   onAdd: () => void;
   onOpen: (connection: Connection) => void;
-  onResume: (pairingId: string) => void;
+  onResume: () => void;
   getMenu: (connection: Connection) => MenuItem[];
 }) {
   const id = useId();
@@ -152,8 +146,9 @@ export function LinksPanel({
         (sort === 'online' ? Number(b.status.tone === 'up') - Number(a.status.tone === 'up') : 0) ||
         a.name.localeCompare(b.name),
     );
-  const invites = show !== 'machines' && matches('Invite') ? pending : [];
-  const ids = [...rows.map((row) => row.id), ...invites.map((invite) => invite.pairingId)];
+  const invite = show !== 'machines' && matches('Invite') ? pending : null;
+  const ids = rows.map((row) => row.id);
+  if (invite) ids.push(invite.pairingId);
   const tabId = focusId && ids.includes(focusId) ? focusId : ids[0];
 
   return (
@@ -282,7 +277,7 @@ export function LinksPanel({
             </div>
           );
         })}
-        {invites.map((invite) => (
+        {invite && (
           <button
             type="button"
             className="space connection-row"
@@ -290,7 +285,7 @@ export function LinksPanel({
             key={invite.pairingId}
             tabIndex={tabId === invite.pairingId ? 0 : -1}
             onFocus={() => setFocusId(invite.pairingId)}
-            onClick={() => onResume(invite.pairingId)}
+            onClick={onResume}
           >
             <ConnectionTile kind="invite" name="Invite" />
             <span className="connection-row__name">Invite</span>
@@ -301,7 +296,7 @@ export function LinksPanel({
               {invite.state === 'showing-code' ? 'waiting' : 'compare words'}
             </span>
           </button>
-        ))}
+        )}
         {ids.length === 0 &&
           (query ? (
             <div className="spaces__hint">

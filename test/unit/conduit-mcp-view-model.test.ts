@@ -109,11 +109,14 @@ describe('visibleThreads', () => {
 
 describe('threadAccessibleName', () => {
   it('says "unread" and "urgent" in words', () => {
-    const name = threadAccessibleName(thread({ unreadForYou: true, topPriority: 'urgent' }));
+    const name = threadAccessibleName(
+      thread({ unreadForYou: true, topPriority: 'urgent' }),
+      (handle) => handle,
+    );
     expect(name).toContain('Build fix');
     expect(name).toContain('unread');
     expect(name).toContain('urgent');
-    expect(threadAccessibleName(thread())).not.toMatch(/unread|urgent/);
+    expect(threadAccessibleName(thread(), (handle) => handle)).not.toMatch(/unread|urgent/);
   });
 
   it('takes its words from MCP_STR.a11y, never by lower-casing a visible string', () => {
@@ -125,6 +128,7 @@ describe('threadAccessibleName', () => {
     try {
       const name = threadAccessibleName(
         thread({ unreadForYou: true, topPriority: 'urgent', paused: true }),
+        (handle) => handle,
       );
       expect(name).toBe('Build fix, claude-1, codex-2, NEU, DRINGEND, PAUSIERT');
       expect(paused).toHaveBeenCalledWith(THREAD_AGENT_LIMIT);
@@ -179,6 +183,9 @@ describe('composeTargets', () => {
   it('uses the guest directory for shared sessions and persons, with stable addresses', () => {
     const guest = {
       machineId: 'm-12345678',
+      name: 'Ann',
+      snapshot: null,
+      capabilities: { messaging: true, monitor: false, drive: false },
       state: 'up',
       trust: 'guest',
       guestDirectory: [

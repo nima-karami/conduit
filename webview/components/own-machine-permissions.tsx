@@ -109,9 +109,6 @@ export function OwnMachinePermissions({
   };
   return (
     <section aria-label={`${link.name} permissions`}>
-      <h3>
-        {link.name} <small>own machine</small>
-      </h3>
       <p>{link.state === 'up' ? 'Connected' : 'Not connected'}</p>
       <h4>What crosses this link</h4>
       <dl>

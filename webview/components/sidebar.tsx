@@ -242,7 +242,7 @@ export function Sidebar({
   linksPanel,
   activeRemoteId,
   onSelectRemote,
-  onMoveSession = projectAnnouncer.moveSession,
+  onMoveSession,
 }: {
   /** This window's sessions; the tree orders them, so the incoming order is not used. */
   sessions: Session[];
@@ -289,7 +289,7 @@ export function Sidebar({
   linksPanel: React.ReactNode;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
-  onMoveSession?: typeof projectAnnouncer.moveSession;
+  onMoveSession: typeof projectAnnouncer.moveSession;
 }) {
   const tree = useSidebarTreeState();
   const { ui, runtime, askSessionIds, bindings, updateUi, reportVisibleIds } = tree;

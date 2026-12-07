@@ -5,18 +5,6 @@ import type {
 } from '../src/contracts/network-state';
 import { parseHostPort } from '../src/network/host-port';
 
-import { MACHINES_STR } from './machines-strings';
-
-export function inviteEndpoints(input: string) {
-  const linkAddress = input.trim();
-  const endpoint = parseHostPort(linkAddress);
-  if (!endpoint || endpoint.port === 65535 || /\s/.test(endpoint.host)) return null;
-  return {
-    address: `${linkAddress.slice(0, linkAddress.lastIndexOf(':') + 1)}${endpoint.port + 1}`,
-    linkAddress,
-  };
-}
-
 export function inviteForwardingPorts(addresses: readonly InviteAddress[]): string | null {
   const address = addresses[0];
   if (!address) return null;
@@ -29,9 +17,11 @@ export function pairingDialogStage(
   pairingId: string,
   currentId: string | undefined,
   currentStage: PairingViewState | undefined,
+  observedId: string | undefined,
 ): PairingViewState | undefined {
   if (!pairingId) return undefined;
-  return currentId === pairingId ? currentStage : 'cancelled';
+  if (currentId === pairingId) return currentStage;
+  return observedId === pairingId ? 'cancelled' : 'connecting';
 }
 
 export function canRetryGuestJoin(mode: 'invite' | 'join', stage: PairingViewState | undefined) {
@@ -55,15 +45,10 @@ export function visibleLink(link: Pick<NetworkLinkView, 'trust' | 'state' | 'rev
   return link.trust !== 'guest' || link.state !== 'revoked' || link.revokedBy !== 'me';
 }
 
-export function guestLinkStatus(
-  link: Pick<NetworkLinkView, 'state' | 'since' | 'revokedBy'>,
-): string {
-  if (link.state === 'down') return `Down since ${new Date(link.since).toLocaleString()}`;
-  if (link.state === 'revoked' && link.revokedBy === 'peer') return 'Revoked by peer';
-  return MACHINES_STR.state(link.state);
-}
+type PairingStatus = PairingViewState | 'invite-pending';
 
-const PAIRING_STATUS: Record<PairingViewState, string> = {
+const PAIRING_STATUS: Record<PairingStatus, string> = {
+  'invite-pending': 'You have an invite waiting. Cancel it to join this one.',
   'showing-code': 'Waiting for your guest to join…',
   connecting: 'Connecting…',
   confirm: '',
@@ -90,7 +75,7 @@ const PAIRING_STATUS: Record<PairingViewState, string> = {
   cancelled: 'The invite was cancelled.',
 };
 
-export function pairingStatus(stage: PairingViewState, peerName?: string | null): string {
+export function pairingStatus(stage: PairingStatus, peerName?: string | null): string {
   if (peerName) {
     if (stage === 'already-linked') return `Remove ${peerName} first, then retry.`;
     if (stage === 'peer-already-linked')

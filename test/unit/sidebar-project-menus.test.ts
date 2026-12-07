@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { DEFAULT_AGENTS_VIEW, DEFAULT_SPACES_VIEW } from '../../src/sidebar-view
 import type { Project, Session } from '../../src/types';
 import type { ConfirmState } from '../../webview/components/confirm-dialog';
 import { Sidebar } from '../../webview/components/sidebar';
+import { projectAnnouncer } from '../../webview/project-announcer';
 import { SidebarTreeProvider } from '../../webview/sidebar-tree-state';
 
 const posted = vi.hoisted((): WebviewToHost[] => []);
@@ -121,6 +123,7 @@ async function render(
           onSetRenaming: noop,
           remoteRows: [],
           linksPanel: null,
+          onMoveSession: projectAnnouncer.moveSession,
           activeRemoteId: null,
           onSelectRemote: noop,
         }),

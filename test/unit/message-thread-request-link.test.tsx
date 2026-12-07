@@ -165,7 +165,14 @@ async function render(api: ConduitMcpApi) {
   const r = createRoot(host);
   root = r;
   await act(async () => {
-    r.render(createElement(MessageThread, { api, threadId: 't1', onReply: vi.fn() }));
+    r.render(
+      createElement(MessageThread, {
+        api,
+        threadId: 't1',
+        onReply: vi.fn(),
+        nameOf: (handle: string) => handle,
+      }),
+    );
   });
 }
 

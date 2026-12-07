@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { NetworkLinkView } from '../../src/contracts/network-state';
 import {
   canRetryGuestJoin,
   canShareGuestLink,
-  guestLinkStatus,
-  inviteEndpoints,
   inviteForwardingPorts,
   pairingDialogStage,
   pairingName,
@@ -44,39 +41,16 @@ describe('guest links view model', () => {
     expect(inviteForwardingPorts([])).toBeNull();
   });
 
+  it('shows connecting while the early join id awaits its first matching state', () => {
+    expect(pairingDialogStage('new-join', 'previous', 'done', undefined)).toBe('connecting');
+    expect(pairingDialogStage('new-join', 'new-join', 'confirm', undefined)).toBe('confirm');
+  });
+
   it('keeps a replaced invite visible as cancelled and allows a failed join to retry', () => {
-    expect(pairingDialogStage('first', 'second', 'showing-code')).toBe('cancelled');
+    expect(pairingDialogStage('first', 'second', 'showing-code', 'first')).toBe('cancelled');
     expect(canRetryGuestJoin('join', 'wrong-code')).toBe(true);
     expect(canRetryGuestJoin('invite', 'cancelled')).toBe(false);
     expect(canRetryGuestJoin('join', 'done')).toBe(false);
-  });
-
-  it('derives the pairing endpoint and preserves the dialed link endpoint', () => {
-    expect(inviteEndpoints('  relay.example:47391  ')).toEqual({
-      address: 'relay.example:47392',
-      linkAddress: 'relay.example:47391',
-    });
-    expect(inviteEndpoints('[fd7a::1234]:47391')).toEqual({
-      address: '[fd7a::1234]:47392',
-      linkAddress: '[fd7a::1234]:47391',
-    });
-  });
-
-  it.each(['relay.example', 'bad host:100', '1.2.3.4:0', '1.2.3.4:65535', 'fd7a::1234:47391'])(
-    'rejects an unusable invite endpoint %s',
-    (value) => expect(inviteEndpoints(value)).toBeNull(),
-  );
-
-  it('distinguishes peer revocation from a connection that went down', () => {
-    const base: Pick<NetworkLinkView, 'state' | 'since' | 'revokedBy'> = {
-      state: 'revoked',
-      since: '2026-12-05T12:00:00Z',
-      revokedBy: 'peer',
-    };
-    expect(guestLinkStatus(base)).toBe('Revoked by peer');
-    expect(guestLinkStatus({ ...base, state: 'down', revokedBy: null })).toBe(
-      `Down since ${new Date(base.since).toLocaleString()}`,
-    );
   });
 
   it('hides a guest removed here and keeps the peer-revoked status visible', () => {

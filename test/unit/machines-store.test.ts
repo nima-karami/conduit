@@ -129,7 +129,8 @@ describe('machines-store', () => {
       listening: [],
       links: [],
       pairing: null,
-      pendingPairings: [],
+      pendingInvite: null,
+      moveAccessGains: {},
       machines: [
         {
           machine: 'bee',
