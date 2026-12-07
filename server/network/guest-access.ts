@@ -21,7 +21,7 @@ import { realPathLeaf } from '../../src/path-guard';
 import type { ProjectMoveRefusal } from '../../src/protocol';
 import { RpcFault } from '../transport/pipe';
 import type { AuditSink } from './audit-log';
-import type { LinkStore } from './link-store';
+import { GUEST_LINK_BACKUP_HINT, type LinkStore } from './link-store';
 import type { LocalMonitorSession, MonitorSource } from './monitor-publisher';
 
 type Rules = Pick<GuestLinkRecord, 'shares' | 'spaceGrants'>;
@@ -295,7 +295,10 @@ export function createGuestAccess(deps: {
       if (!status.known)
         return {
           reason: 'links-unavailable',
-          message: `${LINKS_MOVE_UNAVAILABLE_MESSAGE} Check guest-links.json and its corrupt backup.`,
+          message:
+            status.reason === 'corrupt-not-backed-up'
+              ? `${LINKS_MOVE_UNAVAILABLE_MESSAGE} ${GUEST_LINK_BACKUP_HINT}`
+              : LINKS_MOVE_UNAVAILABLE_MESSAGE,
         };
       const destination = { ...current, spaceId };
       const gains = deps

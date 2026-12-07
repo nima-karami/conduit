@@ -26,6 +26,14 @@ export interface LinkStoreIo {
   rename(from: string, to: string): void;
 }
 
+type LinkPartitionStatus = {
+  known: boolean;
+  writable: boolean;
+  reason?: 'newer' | 'unreadable' | 'corrupt-not-backed-up';
+};
+
+export const GUEST_LINK_BACKUP_HINT = 'Check guest-links.json and its corrupt backup.';
+
 export interface LinkStore {
   links(): LinkRecord[];
   /** Null when this trust partition has no authoritative inventory. */
@@ -40,7 +48,7 @@ export interface LinkStore {
     guestEffectiveSessionIds: string[],
     unshared: Iterable<string>,
   ): void;
-  status(trust: LinkTrust): { known: boolean; writable: boolean };
+  status(trust: LinkTrust): LinkPartitionStatus;
   get(machineId: string): LinkRecord | null;
   revision(machineId: string): number | null;
   /** A live link first, else an unexpired tombstone, else null. */
@@ -149,7 +157,7 @@ export function openLinkStore(
     own: { name: file, version: 3 },
     guest: { name: path.join(path.dirname(file), 'guest-links.json'), version: 3 },
   } as const satisfies Record<LinkTrust, { name: string; version: 3 }>;
-  const statuses = {
+  const statuses: Record<LinkTrust, LinkPartitionStatus> = {
     own: { writable: true, known: true },
     guest: { writable: true, known: true },
   };
@@ -168,7 +176,7 @@ export function openLinkStore(
         state.links.push(...parsed.file.links);
         state.tombstones.push(...parsed.file.tombstones);
       } else if (parsed.kind === 'newer') {
-        statuses[trust] = { writable: false, known: false };
+        statuses[trust] = { writable: false, known: false, reason: 'newer' };
         opts.log.error(`${path.basename(name)} is from a newer version; running read-only`, {
           file: name,
         });
@@ -180,10 +188,11 @@ export function openLinkStore(
           opts.log.error,
         );
         statuses[trust].known = trust === 'guest' && backedUp;
-        if (trust === 'guest' && !backedUp) statuses.guest.writable = false;
+        if (trust === 'guest' && !backedUp)
+          statuses.guest = { writable: false, known: false, reason: 'corrupt-not-backed-up' };
       }
     } catch (error) {
-      statuses[trust] = { writable: false, known: false };
+      statuses[trust] = { writable: false, known: false, reason: 'unreadable' };
       opts.log.error(`${path.basename(name)} could not be read; running read-only`, {
         file: name,
         message: error instanceof Error ? error.message : String(error),
@@ -225,7 +234,9 @@ export function openLinkStore(
   const requireGuestWritable = (): void => {
     if (!statuses.guest.writable)
       throw new Error(
-        'Guest links are unavailable. Check guest-links.json and its corrupt backup.',
+        statuses.guest.reason === 'corrupt-not-backed-up'
+          ? `Guest links are unavailable. ${GUEST_LINK_BACKUP_HINT}`
+          : 'Guest links are unavailable',
       );
   };
 

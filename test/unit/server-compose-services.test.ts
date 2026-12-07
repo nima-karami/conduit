@@ -12,7 +12,11 @@ import { createServices, type Services, type ServicesOptions } from '../../serve
 import { type Peer, PipeTransport, type RpcAnswer } from '../../server/transport/pipe';
 import * as atomicWrite from '../../src/atomic-write';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
-import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
+import {
+  type InviteAddress,
+  LINKS_MOVE_UNAVAILABLE_MESSAGE,
+  type NetworkState,
+} from '../../src/contracts/network-state';
 import type { ServerEvent, ServerEvents, SessionView } from '../../src/contracts/server-protocol';
 import type { InstanceNames } from '../../src/contracts/session-identity';
 import { folderKey } from '../../src/folder-key';
@@ -717,7 +721,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
       ).toMatchObject({
         ok: false,
         reason: 'links-unavailable',
-        message: expect.stringContaining("Links data couldn't be read"),
+        message: LINKS_MOVE_UNAVAILABLE_MESSAGE,
       });
       expect(
         h.services.core.snapshot().sessions.find(({ id }) => id === sessionId)?.projectId,
@@ -751,7 +755,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
         expect(result).toMatchObject({
           ok: false,
           reason: 'links-unavailable',
-          message: expect.stringContaining('guest-links.json'),
+          message: `${LINKS_MOVE_UNAVAILABLE_MESSAGE} Check guest-links.json and its corrupt backup.`,
         });
       else expect(result).toEqual({ ok: true });
     },
