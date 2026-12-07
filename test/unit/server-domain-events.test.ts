@@ -330,6 +330,26 @@ describe('server domain: internal subscribers on C1 data', () => {
     expect(h.domain.domain.bracketedPaste(id)).toBe(false);
   });
 
+  it('moves a session out of its space through C2', async () => {
+    const h = harness();
+    await h.call('projects.create', { name: 'Work', requestId: 1 });
+    const projectId = h.domain.snapshot().stores.projects.find((p) => p.name === 'Work')?.id;
+    expect(projectId).toEqual(expect.any(String));
+    const id = await live(h);
+    await h.call('sessions.mutate', {
+      sessionId: id,
+      mutation: { op: 'setProject', projectId, confirmedGains: [] },
+    });
+    expect(viewOf(h, id)?.projectId).toBe(projectId);
+    expect(
+      await h.call('sessions.mutate', {
+        sessionId: id,
+        mutation: { op: 'setProject', projectId: null, confirmedGains: [] },
+      }),
+    ).toEqual({ ok: true });
+    expect(viewOf(h, id)?.projectId).toBeUndefined();
+  });
+
   it('tracks bracketed paste for runAddDir and notes the paste as a draft before writing', async () => {
     const h = harness();
     const extra = join(h.userData, 'extra');

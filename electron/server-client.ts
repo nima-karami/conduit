@@ -71,6 +71,7 @@ const SERVER_ERROR_KINDS: readonly ServerErrorKind[] = [
   'peer_revoked',
   'capability_off',
   'pairing_failed',
+  'needs_confirmation',
   'peer_incompatible',
   'too_large',
 ];

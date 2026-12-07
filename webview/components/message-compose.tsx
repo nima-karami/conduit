@@ -8,6 +8,7 @@ import {
 import { parseAddress } from '../../src/network/addresses';
 import { canSave } from '../bridge';
 import { MCP_STR } from '../conduit-mcp-strings';
+import { type ComposeTarget, recipientName } from '../conduit-mcp-view-model';
 import { requestHost } from '../host-request';
 import { useNetworkState } from '../network-store';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
@@ -16,7 +17,8 @@ import { SelectField } from './select-field';
 
 export interface MessageComposeProps {
   api: ConduitMcpApi;
-  targets: Array<{ handle: Handle; label: string }>;
+  targets: ComposeTarget[];
+  initialRecipient?: Handle;
   replyTo: { threadId: string; to: Handle[] } | null;
   onDone(): void;
 }
@@ -31,10 +33,16 @@ const KINDS = (['inform', 'request', 'question', 'done'] as const).map((value) =
 
 type Phase = { t: 'idle' } | { t: 'sending' } | { t: 'failed'; lines: string[] };
 
-export function MessageCompose({ api, targets, replyTo, onDone }: MessageComposeProps) {
+export function MessageCompose({
+  api,
+  targets,
+  replyTo,
+  initialRecipient,
+  onDone,
+}: MessageComposeProps) {
   const network = useNetworkState();
   const [to, setTo] = useState<Handle[]>(() =>
-    (replyTo?.to ?? []).filter((h) => h !== HUMAN_HANDLE),
+    (replyTo?.to ?? (initialRecipient ? [initialRecipient] : [])).filter((h) => h !== HUMAN_HANDLE),
   );
   const [attachments, setAttachments] = useState<Array<{ token: string; name: string }>>([]);
   const [picking, setPicking] = useState(false);
@@ -64,7 +72,11 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
     ...targets,
     ...to
       .filter((h) => !targets.some((t) => t.handle === h))
-      .map((handle) => ({ handle, label: '' })),
+      .map((handle) => ({
+        handle,
+        label: recipientName(handle, network?.links ?? []),
+        group: 'Thread recipients',
+      })),
   ];
   const canSend = !picking && phase.t !== 'sending' && to.length > 0 && body.trim().length > 0;
 
@@ -129,7 +141,10 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
     setPhase({
       t: 'failed',
       lines: refused.map((r) =>
-        MCP_STR.refused(r.handle, r.reason ? MCP_STR.refusal[r.reason] : MCP_STR.sendFailed),
+        MCP_STR.refused(
+          recipientName(r.handle, network?.links ?? []),
+          r.reason ? MCP_STR.refusal[r.reason] : MCP_STR.sendFailed,
+        ),
       ),
     });
   };
@@ -159,25 +174,29 @@ export function MessageCompose({ api, targets, replyTo, onDone }: MessageCompose
         {rows.length === 0 ? (
           <p className="mcpmsg-compose__none">{MCP_STR.noRecipients}</p>
         ) : (
-          rows.map((t, i) => (
-            <label key={t.handle} className="mcpmsg-compose__recipient">
-              <input
-                ref={i === 0 ? firstRecipientRef : undefined}
-                type="checkbox"
-                checked={to.includes(t.handle)}
-                onChange={(e) =>
-                  setTo((cur) =>
-                    e.target.checked ? [...cur, t.handle] : cur.filter((h) => h !== t.handle),
-                  )
-                }
-              />
-              <span className="mcpmsg-compose__handle">{t.handle}</span>
-              {t.label && (
-                <span className="mcpmsg-compose__sublabel">
-                  <bdi>{t.label}</bdi>
-                </span>
-              )}
-            </label>
+          [...new Set(rows.map((row) => row.group))].map((group) => (
+            <div key={group} className="mcpmsg-compose__group">
+              <p>{group}</p>
+              {rows
+                .filter((row) => row.group === group)
+                .map((row) => (
+                  <label key={row.handle} className="mcpmsg-compose__recipient">
+                    <input
+                      ref={row === rows[0] ? firstRecipientRef : undefined}
+                      type="checkbox"
+                      checked={to.includes(row.handle)}
+                      onChange={(e) =>
+                        setTo((cur) =>
+                          e.target.checked
+                            ? [...cur, row.handle]
+                            : cur.filter((h) => h !== row.handle),
+                        )
+                      }
+                    />
+                    <bdi>{row.label}</bdi>
+                  </label>
+                ))}
+            </div>
           ))
         )}
       </fieldset>

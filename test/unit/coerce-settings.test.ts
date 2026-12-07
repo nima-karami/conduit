@@ -648,6 +648,7 @@ describe('coerceSettings — sidebar panel views', () => {
       kinds: [],
     });
     expect(r.sidebarSpacesView).toEqual({ sort: 'manual', hideEmpty: false });
+    expect(r.sidebarLinksView).toEqual({ sort: 'online', show: 'everyone' });
   });
 
   it('survive a restart: serialize then restore', () => {
@@ -661,6 +662,7 @@ describe('coerceSettings — sidebar panel views', () => {
         kinds: ['claude', 'cursor'],
       },
       sidebarSpacesView: { sort: 'recent', hideEmpty: true },
+      sidebarLinksView: { sort: 'name', show: 'machines' },
     });
     expect(restoreSettings(blob)).toMatchObject({
       sidebarAgentsView: {
@@ -670,13 +672,21 @@ describe('coerceSettings — sidebar panel views', () => {
         kinds: ['claude', 'cursor'],
       },
       sidebarSpacesView: { sort: 'recent', hideEmpty: true },
+      sidebarLinksView: { sort: 'name', show: 'machines' },
     });
   });
 
   it('a malformed stored view falls back field by field', () => {
-    const r = coerce({ sidebarAgentsView: { sort: 3, group: 'space' }, sidebarSpacesView: 'x' });
+    const r = coerce({
+      sidebarAgentsView: { sort: 3, group: 'space' },
+      sidebarSpacesView: 'x',
+      sidebarLinksView: { sort: null, show: 'people' },
+      machinesUi: true,
+    });
     expect(r.sidebarAgentsView).toMatchObject({ sort: 'recent', group: 'space' });
     expect(r.sidebarSpacesView).toEqual(DEFAULT_SETTINGS.sidebarSpacesView);
+    expect(r.sidebarLinksView).toEqual({ sort: 'online', show: 'people' });
+    expect(r).not.toHaveProperty('machinesUi');
   });
 });
 

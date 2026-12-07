@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { guestQuota } from '../../server/network/guest-quota';
 import { openLinkStore } from '../../server/network/link-store';
+import { parseLinksFile } from '../../src/network/link-file';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 import { guestLinkRecord } from '../helpers/guest-link-record';
 
@@ -22,39 +23,73 @@ const share = {
 };
 
 describe('guest sharing', () => {
-  it('persists each link’s shares and removes them by session without affecting another session', () => {
+  it('stores row, space grant and causal generation changes atomically', () => {
     const file = join(dir, 'links.json');
     const opts = { now: Date.now, log: { error: () => {} } };
     const store = openLinkStore(file, opts);
     const machineId = 'm-12345678';
     store.put(guestLinkRecord({ machineId, linkId: share.linkId }));
-    store.addShare(share);
-    store.addShare({ ...share, sessionId: 'session-b' });
-    const edited = store.addShare({
-      ...share,
-      tasks: false,
-      createdAt: '2026-12-06T00:00:00.000Z',
-    });
-    expect(edited).toEqual({ ...share, tasks: false });
+    const row = { sessionId: 'session-a', level: 'message' as const, label: null };
+    const grant = { spaceId: 'space-a', tasks: true, createdAt: share.createdAt };
+    store.setGuestAccess(machineId, [row], [grant], ['session-a'], []);
     const reopened = openLinkStore(file, opts);
-    const readShares = (value: ReturnType<typeof reopened.get>) =>
-      value?.trust === 'guest' ? value.shares : null;
-    expect(readShares(reopened.get(machineId))).toEqual([
-      { ...share, sessionId: 'session-b' },
-      edited,
-    ]);
-    expect(reopened.pruneShares(machineId, (s) => s.sessionId !== 'session-a')).toEqual([edited]);
-    expect(readShares(openLinkStore(file, opts).get(machineId))).toEqual([
-      { ...share, sessionId: 'session-b' },
-    ]);
+    expect(reopened.get(machineId)).toMatchObject({ shares: [row], spaceGrants: [grant] });
+
+    reopened.setGuestAccess(machineId, [], [], [], ['session-a', 'session-b']);
     expect(openLinkStore(file, opts).get(machineId)).toMatchObject({
-      guestShareGeneration: { 'session-a': 1 },
-    });
-    reopened.suspendShares(machineId);
-    expect(openLinkStore(file, opts).get(machineId)).toMatchObject({
+      shares: [],
+      spaceGrants: [],
       guestShareGeneration: { 'session-a': 1, 'session-b': 1 },
-      shares: [{ sessionId: 'session-b' }],
     });
+  });
+
+  it('migrates v0.76 session grants with their labels and generations', () => {
+    const {
+      spaceGrants: _spaceGrants,
+      guestEffectiveSessionIds: _effective,
+      ...legacy
+    } = guestLinkRecord({ linkId: share.linkId });
+    const text = JSON.stringify({
+      version: 2,
+      links: [{ ...legacy, shares: [share], guestShareGeneration: { 'session-a': 2 } }],
+      tombstones: [],
+    });
+    expect(parseLinksFile(text, Date.now(), 'guest')).toMatchObject({
+      kind: 'ok',
+      file: {
+        version: 3,
+        links: [
+          {
+            shares: [{ sessionId: share.sessionId, level: 'tasks', label: share.label }],
+            spaceGrants: [],
+            guestShareGeneration: { 'session-a': 2 },
+          },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    { spaceGrants: [{ spaceId: 's', tasks: 'true', createdAt: share.createdAt }] },
+    { spaceGrants: [{ spaceId: 's', tasks: false, createdAt: share.createdAt, unknown: true }] },
+    { shares: [{ sessionId: 's', level: 'tasks', label: null, tasks: true }] },
+    { shares: [{ sessionId: 's', level: 'inherit', label: null }] },
+    { shares: [{ sessionId: 's', level: 'message', label: 'a\nb' }] },
+  ])('rejects malformed guest access records %j', (patch) => {
+    const text = JSON.stringify({
+      version: 3,
+      links: [{ ...guestLinkRecord(), ...patch }],
+      tombstones: [],
+    });
+    expect(parseLinksFile(text, Date.now(), 'guest')).toEqual({ kind: 'corrupt' });
+  });
+
+  it('requires a bounded, unique effective session list in v3', () => {
+    const { guestEffectiveSessionIds: _effective, ...guest } = guestLinkRecord();
+    for (const link of [guest, { ...guest, guestEffectiveSessionIds: ['same', 'same'] }]) {
+      const text = JSON.stringify({ version: 3, links: [link], tombstones: [] });
+      expect(parseLinksFile(text, Date.now(), 'guest')).toEqual({ kind: 'corrupt' });
+    }
   });
 
   it('keeps a known guest addressable without a fresh hello', () => {

@@ -259,7 +259,12 @@ try {
         const off = window.agentDeck.subscribe((m) => {
           if (m.type === 'project:created' && m.requestId === 71) {
             window.agentDeck.post({ type: 'session:addRoot', sessionId: id, path: root });
-            window.agentDeck.post({ type: 'session:setProject', sessionId: id, projectId: m.id });
+            window.agentDeck.post({
+              type: 'session:setProject',
+              confirmedGains: [],
+              sessionId: id,
+              projectId: m.id,
+            });
           }
           const cur = m.type === 'state' ? (m.sessions || []).find((s) => s.id === id) : null;
           if (cur?.projectId && cur.roots.includes(root)) {

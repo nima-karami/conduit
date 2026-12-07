@@ -66,6 +66,7 @@ function Workbench({
       )}
       {settings && (
         <SettingsPage
+          onOpenConnection={() => {}}
           agents={[]}
           initialTab={settings.tab}
           initialAboutReleaseNotes={settings.releaseNotes}

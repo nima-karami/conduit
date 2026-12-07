@@ -14,9 +14,6 @@ vi.mock('../../webview/host-request', () => ({
   requestHost: (send: (id: number) => WebviewToHost) =>
     new Promise<Reply>((resolve) => requests.push({ send, resolve })),
 }));
-vi.mock('../../webview/project-announcer', () => ({
-  projectAnnouncer: { moveSession: (...a: unknown[]) => moveSession(...a) },
-}));
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -65,6 +62,7 @@ async function render(session: Session | null = S, projects = PROJECTS) {
   await act(async () =>
     root?.render(
       createElement(ProjectPicker, {
+        onMoveSession: moveSession,
         session: session ?? undefined,
         projects,
         at: { x: 5, y: 5 },

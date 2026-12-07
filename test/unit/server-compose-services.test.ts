@@ -1,19 +1,32 @@
-import * as fs from 'node:fs';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerAttention } from '../../server/attention';
 import { compose } from '../../server/compose';
+import { loadIdentity } from '../../server/network/identity';
+import { openLinkStore } from '../../server/network/link-store';
 import { createServices, type Services, type ServicesOptions } from '../../server/services';
 import { type Peer, PipeTransport, type RpcAnswer } from '../../server/transport/pipe';
+import * as atomicWrite from '../../src/atomic-write';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
+import {
+  type InviteAddress,
+  LINKS_MOVE_UNAVAILABLE_MESSAGE,
+  type NetworkState,
+} from '../../src/contracts/network-state';
 import type { ServerEvent, ServerEvents, SessionView } from '../../src/contracts/server-protocol';
 import type { InstanceNames } from '../../src/contracts/session-identity';
+import { folderKey } from '../../src/folder-key';
 import { NodeHcClient } from '../../src/hc-client';
 import { FakeHc } from '../../src/hc-client/testing/fake-hc';
 import { instanceNames } from '../../src/instance-names';
+import { serializeSessions } from '../../src/persistence';
+import { serializeProjects } from '../../src/project-store';
 import type { AgentDefinition } from '../../src/types';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 import { onLines, writeJsonLine } from '../helpers/line-socket';
 import { allowPeerReset } from '../helpers/peer-socket';
 import { testTempDir } from '../helpers/temp-roots';
@@ -556,7 +569,10 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
   };
   const rpcResult = async <T>(services: Services, method: string, params: unknown): Promise<T> => {
     const a = await answer(services, method, params);
-    if (!('result' in a)) throw new Error(`${method} failed: ${JSON.stringify(a)}`);
+    if (!('result' in a)) {
+      if ('error' in a && a.error instanceof Error) throw a.error;
+      throw new Error(`${method} failed: ${JSON.stringify(a)}`);
+    }
     return a.result as T;
   };
   const jsonlFile = (file: string): Array<Record<string, unknown>> => {
@@ -589,6 +605,400 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     return states.at(-1);
   };
 
+  it('confirms moves against current guest gains, including requests from a stale window', async () => {
+    const dir = dirFor();
+    const store = openLinkStore(path.join(dir, 'network', 'links.json'), {
+      now: Date.now,
+      log: noLog,
+    });
+    store.put(guestLinkRecord({ guestRole: 'joiner', linkId: 'first', name: 'Sam' }));
+    store.put(
+      guestLinkRecord({
+        guestRole: 'joiner',
+        machineId: 'm-11223344',
+        serverKey: 'second',
+        linkId: 'second',
+        name: 'Lee',
+      }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+      name: 'Work',
+    });
+    const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+      agentId: SHELL.id,
+      home: dir,
+    });
+    const move = (confirmedGains: string[]) =>
+      rpcResult(h.services, 'sessions.mutate', {
+        sessionId,
+        mutation: { op: 'setProject', projectId, confirmedGains },
+      });
+    const linkState = () => rpcResult<NetworkState>(h.services, 'link.list', {});
+    const grant = (linkId: string) =>
+      rpcResult(h.services, 'shares.setSpaceLevel', {
+        linkId,
+        spaceId: projectId,
+        level: 'message',
+        confirmed: true,
+      });
+    const stale = await linkState();
+    expect(stale).not.toHaveProperty('moveAccessGains');
+    await grant('first');
+    expect(await move([])).toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'first', name: 'Sam' }],
+    });
+    await grant('second');
+    expect(await move(['first'])).toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+      gains: expect.arrayContaining([
+        { linkId: 'first', name: 'Sam' },
+        { linkId: 'second', name: 'Lee' },
+      ]),
+    });
+    const current = h.services.core.snapshot();
+    expect(current.sessions.find(({ id }) => id === sessionId)?.projectId).toBeUndefined();
+    expect(await move(['second', 'first'])).toEqual({ ok: true });
+  });
+
+  it('asks for whole-space confirmation against the current grant from another window', async () => {
+    const dir = dirFor();
+    openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+      guestLinkRecord({ guestRole: 'joiner' }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id: spaceId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+      name: 'Work',
+    });
+    const set = (level: string, confirmed: boolean) =>
+      rpcResult(h.services, 'shares.setSpaceLevel', {
+        linkId: 'guest-fixture',
+        spaceId,
+        level,
+        confirmed,
+      });
+    const state = () => rpcResult<NetworkState>(h.services, 'link.list', {});
+    await set('tasks', true);
+    expect((await state()).links[0]).toMatchObject({
+      access: { spaceLevels: { [spaceId]: 'tasks' } },
+    });
+    await set('none', false);
+    await expect(set('message', false)).rejects.toMatchObject({ kind: 'needs_confirmation' });
+    expect((await state()).links[0]).toMatchObject({ access: { spaceLevels: {} } });
+    await set('message', true);
+    expect((await state()).links[0]).toMatchObject({
+      access: { spaceLevels: { [spaceId]: 'message' } },
+    });
+  });
+
+  it.each(['newer', 'unreadable'])(
+    'pauses moves into spaces while the saved guest rules are %s',
+    async (condition) => {
+      const dir = dirFor();
+      fs.mkdirSync(path.join(dir, 'network'), { recursive: true });
+      const guestFile = path.join(dir, 'network', 'guest-links.json');
+      if (condition === 'unreadable') fs.mkdirSync(guestFile);
+      else fs.writeFileSync(guestFile, '{"version":999,"links":[],"tombstones":[]}');
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+        name: 'Work',
+      });
+      const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+        agentId: SHELL.id,
+        home: dir,
+      });
+      expect(
+        await rpcResult(h.services, 'sessions.mutate', {
+          sessionId,
+          mutation: { op: 'setProject', projectId, confirmedGains: [] },
+        }),
+      ).toMatchObject({
+        ok: false,
+        reason: 'links-unavailable',
+        message: LINKS_MOVE_UNAVAILABLE_MESSAGE,
+      });
+      expect(
+        h.services.core.snapshot().sessions.find(({ id }) => id === sessionId)?.projectId,
+      ).toBeUndefined();
+    },
+  );
+
+  it.each([false, true])(
+    'only pauses moves when a corrupt guest file could not be backed up (%s)',
+    async (backupExists) => {
+      const dir = dirFor();
+      const networkDir = path.join(dir, 'network');
+      fs.mkdirSync(networkDir, { recursive: true });
+      fs.writeFileSync(path.join(networkDir, 'guest-links.json'), '{broken');
+      if (backupExists)
+        fs.writeFileSync(path.join(networkDir, 'guest-links.corrupt.json'), '{older');
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+        name: 'Work',
+      });
+      const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+        agentId: SHELL.id,
+        home: dir,
+      });
+      const result = await rpcResult(h.services, 'sessions.mutate', {
+        sessionId,
+        mutation: { op: 'setProject', projectId, confirmedGains: [] },
+      });
+      if (backupExists)
+        expect(result).toMatchObject({
+          ok: false,
+          reason: 'links-unavailable',
+          message: `${LINKS_MOVE_UNAVAILABLE_MESSAGE} Check guest-links.json and its corrupt backup.`,
+        });
+      else expect(result).toEqual({ ok: true });
+    },
+  );
+
+  it.each(['present', 'absent', 'permission error'])(
+    'checks saved guest rules with networking off and file %s',
+    async (condition) => {
+      const dir = dirFor();
+      const networkDir = path.join(dir, 'network');
+      const identity = path.join(networkDir, 'identity.json');
+      loadIdentity(networkDir);
+      const readOnlyIdentity = JSON.parse(fs.readFileSync(identity, 'utf8'));
+      fs.writeFileSync(identity, JSON.stringify({ ...readOnlyIdentity, version: 999 }));
+      const guestFile = path.join(networkDir, 'guest-links.json');
+      if (condition === 'present')
+        fs.writeFileSync(guestFile, '{"version":999,"links":[],"tombstones":[]}');
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+        name: 'Work',
+      });
+      const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+        agentId: SHELL.id,
+        home: dir,
+      });
+      const realStat = fs.statSync;
+      const spy = vi.spyOn(fs, 'statSync').mockImplementation((...args) => {
+        if (args[0] === guestFile && condition === 'permission error')
+          throw Object.assign(new Error('permission denied'), {
+            code: 'EACCES',
+          });
+        return realStat(...args);
+      });
+      try {
+        const result = await rpcResult(h.services, 'sessions.mutate', {
+          sessionId,
+          mutation: { op: 'setProject', projectId, confirmedGains: [] },
+        });
+        if (condition === 'absent') expect(result).toEqual({ ok: true });
+        else
+          expect(result).toMatchObject({
+            ok: false,
+            reason: 'links-unavailable',
+          });
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'reports the correct state after project persistence fails (rollback fails: %s)',
+    async (rollbackFails) => {
+      const dir = dirFor();
+      const projectsFile = path.join(dir, 'projects.json');
+      const sessionsFile = path.join(dir, 'sessions.json');
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const { id } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+        name: 'Work',
+      });
+      const { sessionId: workerId } = await rpcResult<{ sessionId: string }>(
+        h.services,
+        'sessions.create',
+        { agentId: SHELL.id, home: dir, projectId: id },
+      );
+      fs.writeFileSync(projectsFile, serializeProjects([{ id, name: 'Work', order: 0 }]));
+      fs.writeFileSync(sessionsFile, serializeSessions(h.services.core.snapshot().sessions));
+      const realWrite = atomicWrite.atomicWriteFileSync;
+      let projectWriteFailed = false;
+      const spy = vi
+        .spyOn(atomicWrite, 'atomicWriteFileSync')
+        .mockImplementation((file, data, ...options) => {
+          if (file === projectsFile) {
+            projectWriteFailed = true;
+            throw new Error('project disk unavailable');
+          }
+          if (projectWriteFailed && rollbackFails && file === sessionsFile)
+            throw new Error('rollback unavailable');
+          return realWrite(file, data, ...options);
+        });
+      try {
+        const reply = await answer(h.services, 'projects.delete', { id });
+        expect(reply).toMatchObject({
+          error: {
+            kind: 'unavailable',
+            message: rollbackFails
+              ? 'Space deletion partly completed. Its sessions left the space. The space still exists.'
+              : 'Could not delete the space. Its sessions stayed in the space.',
+          },
+        });
+        expect(h.services.core.snapshot().stores.projects).toMatchObject([{ id }]);
+        const expectedMembership = rollbackFails ? undefined : id;
+        expect(
+          h.services.core.snapshot().sessions.find(({ id }) => id === workerId)?.projectId,
+        ).toBe(expectedMembership);
+        expect(fs.readFileSync(sessionsFile, 'utf8').includes(id)).toBe(!rollbackFails);
+        expect(fs.readFileSync(projectsFile, 'utf8')).toContain(id);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it('keeps a space when clearing sessions cannot be committed', async () => {
+    const dir = dirFor();
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id } = await rpcResult<{ id: string }>(h.services, 'projects.create', { name: 'Work' });
+    const sessionsFile = path.join(dir, 'sessions.json');
+    fs.rmSync(sessionsFile, { force: true });
+    fs.mkdirSync(sessionsFile);
+    await expect(rpcResult(h.services, 'projects.delete', { id })).rejects.toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(h.services.core.snapshot().stores.projects).toMatchObject([{ id }]);
+  });
+
+  it('grants a space created after loading a corrupt projects file', async () => {
+    const dir = dirFor();
+    fs.writeFileSync(path.join(dir, 'projects.json'), '{corrupt');
+    openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+      guestLinkRecord({ guestRole: 'joiner' }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id } = await rpcResult<{ id: string }>(h.services, 'projects.create', { name: 'New' });
+    await expect(
+      rpcResult(h.services, 'shares.setSpaceLevel', {
+        linkId: 'guest-fixture',
+        spaceId: id,
+        level: 'message',
+        confirmed: true,
+      }),
+    ).resolves.toEqual({});
+  });
+
+  it.each([1, 999, 'unreadable'])(
+    'only prunes a missing space when projects version %s is known',
+    async (version) => {
+      const dir = dirFor();
+      const projectFile = path.join(dir, 'projects.json');
+      if (version === 'unreadable') fs.mkdirSync(projectFile);
+      else fs.writeFileSync(projectFile, JSON.stringify({ version, projects: [] }));
+      openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+        guestLinkRecord({
+          guestRole: 'joiner',
+          spaceGrants: [{ spaceId: 'missing', tasks: false, createdAt: new Date().toISOString() }],
+        }),
+      );
+      const h = await harness({}, dir);
+      await h.services.core.start();
+      const state = await rpcResult<NetworkState>(h.services, 'link.list', {});
+      const link = state.links[0];
+      expect(link?.trust === 'guest' && link.access?.spaceLevels).toEqual(
+        version === 1 ? {} : { missing: 'message' },
+      );
+    },
+  );
+
+  it.each([false, true])(
+    'restarts safely with committed memberships and a stale guest file (crash between writes: %s)',
+    async (betweenWrites) => {
+      const dir = dirFor();
+      const id = `p-${createHash('sha1').update(folderKey(dir)).digest('hex').slice(0, 12)}`;
+      const projectFile = path.join(dir, 'projects.json');
+      const sessionsFile = path.join(dir, 'sessions.json');
+      const linksFile = path.join(dir, 'network', 'links.json');
+      const guestFile = path.join(dir, 'network', 'guest-links.json');
+      const preDeleteProjects = serializeProjects([{ id, name: 'Work', order: 0 }]);
+      fs.writeFileSync(projectFile, preDeleteProjects);
+      const staleSessions = serializeSessions([
+        {
+          id: 'worker',
+          name: 'Worker',
+          agentId: SHELL.id,
+          home: dir,
+          roots: [],
+          projectId: id,
+          status: 'stale',
+          createdAt: 1,
+          lastActiveAt: 1,
+        },
+      ]);
+      fs.writeFileSync(sessionsFile, staleSessions);
+      const store = openLinkStore(linksFile, { now: Date.now, log: noLog });
+      store.put(
+        guestLinkRecord({
+          guestRole: 'joiner',
+          spaceGrants: [{ spaceId: id, tasks: false, createdAt: new Date().toISOString() }],
+          guestEffectiveSessionIds: ['worker'],
+        }),
+      );
+      const staleGuestFile = fs.readFileSync(guestFile, 'utf8');
+      const first = await harness({}, dir);
+      await first.services.core.start();
+      const realWrite = atomicWrite.atomicWriteFileSync;
+      const beforeProjectCommit: { projects?: string; sessions?: string } = {};
+      const spy = vi
+        .spyOn(atomicWrite, 'atomicWriteFileSync')
+        .mockImplementation((file, ...args) => {
+          if (file === projectFile) {
+            beforeProjectCommit.projects = fs.readFileSync(projectFile, 'utf8');
+            beforeProjectCommit.sessions = fs.readFileSync(sessionsFile, 'utf8');
+          }
+          return realWrite(file, ...args);
+        });
+      try {
+        await rpcResult(first.services, 'projects.delete', { id });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(JSON.parse(fs.readFileSync(projectFile, 'utf8'))).toMatchObject({
+        projects: [],
+      });
+      expect(beforeProjectCommit.projects).toBe(preDeleteProjects);
+      const { sessions: sessionsAtCommit } = beforeProjectCommit;
+      if (sessionsAtCommit === undefined) throw new Error('Project commit was not observed');
+      expect(sessionsAtCommit).not.toContain(id);
+      await first.services.close();
+      if (betweenWrites) {
+        fs.writeFileSync(projectFile, preDeleteProjects);
+        fs.writeFileSync(sessionsFile, sessionsAtCommit);
+      }
+      fs.writeFileSync(guestFile, staleGuestFile);
+      const restarted = await harness({}, dir);
+      await restarted.services.core.start();
+      expect(
+        restarted.services.core.snapshot().stores.projects.map((project) => project.id),
+      ).toEqual(betweenWrites ? [id] : []);
+      expect(
+        restarted.services.core.snapshot().sessions.find(({ id }) => id === 'worker')?.projectId,
+      ).toBeUndefined();
+      const guest = openLinkStore(linksFile, { now: Date.now, log: noLog }).get('m-aabbccdd');
+      expect(guest).toMatchObject({
+        guestEffectiveSessionIds: [],
+        guestShareGeneration: { worker: 1 },
+        spaceGrants: betweenWrites ? [expect.objectContaining({ spaceId: id })] : [],
+      });
+    },
+  );
+
   it('a NET audit event reaches audit.jsonl and an Activity note', async () => {
     const h = await harness({}, dirFor());
     await h.services.core.start();
@@ -616,14 +1026,14 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     await a.services.core.start();
     await b.services.core.start();
     const peerRevoked = vi.spyOn(a.services.mcp, 'peerRevoked');
-    const started = await rpcResult<{ pairingId: string; code: string[]; addresses: string[] }>(
-      a.services,
-      'pairing.start',
-      {},
-    );
+    const started = await rpcResult<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(a.services, 'pairing.start', {});
     const joined = await rpcResult<{ pairingId: string }>(b.services, 'pairing.join', {
       code: started.code.join(' '),
-      address: started.addresses[0],
+      addresses: started.inviteAddresses,
     });
     await eventually(() => lastNetState(a.sent)?.pairing?.state === 'confirm');
     await rpcResult(a.services, 'pairing.confirm', { pairingId: started.pairingId });

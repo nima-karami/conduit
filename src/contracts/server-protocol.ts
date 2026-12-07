@@ -50,7 +50,12 @@ import type {
   DisconnectMachineResult,
   MachineMode,
 } from './machines';
-import type { GuestShareView, InviteAddress, NetworkState } from './network-state';
+import type {
+  GuestAccessLevel,
+  GuestSessionLevel,
+  InviteAddress,
+  NetworkState,
+} from './network-state';
 import type { LinkTrust } from './remote-principal';
 import type { Job, LimitEpisode, SessionAutoResume } from './scheduler';
 import type { SessionRuntime } from './session-identity';
@@ -240,7 +245,7 @@ export type SessionMutation =
   | { op: 'addRoot'; path: string }
   | { op: 'removeRoot'; path: string }
   | { op: 'replaceRoot'; from: string; to: string }
-  | { op: 'setProject'; projectId: string | null };
+  | { op: 'setProject'; projectId: string | null; confirmedGains: string[] };
 
 export interface ServerSnapshot {
   seq: number;
@@ -491,7 +496,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'projects.create': { params: Msg<'project:create'>; result: Reply<'project:created'> };
   /** Failures are RPC errors, as for projects.delete and projects.reorder. */
   'projects.rename': { params: Msg<'project:rename'>; result: Empty };
-  'projects.delete': { params: Msg<'project:delete'>; result: Empty };
+  'projects.delete': { params: { id: string }; result: Empty };
   'projects.reorder': { params: Msg<'project:reorder'>; result: Empty };
   'launchers.rescan': { params: Empty; result: Empty };
   'launchers.addCustom': { params: Msg<'launcher:addCustom'>; result: Reply<'launcher:added'> };
@@ -541,15 +546,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     };
   };
   'pairing.join': {
-    params: {
-      code: string;
-      /** The pairing endpoint. */
-      address: string;
-      /** The link endpoint at the host the joiner actually dialed. */
-      linkAddress?: string;
-      /** Defaults to own. */
-      expectedTrust?: LinkTrust;
-    };
+    params: { code: string; addresses: InviteAddress[]; expectedTrust?: LinkTrust };
     result: { pairingId: string };
   };
   /** Both sides confirm the fingerprint. A guest confirmation includes a local name for the peer. */
@@ -562,15 +559,19 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'link.sshBootstrap': { params: { target: string }; result: BootstrapResult };
   /** Revoke a guest link and remove its local shares. */
   'link.remove': { params: { linkId: string }; result: Empty };
-  /** List the sessions the local owner has shared with one guest. */
-  'shares.list': { params: { linkId: string }; result: { shares: GuestShareView[] } };
-  /** Share a local session with a guest under the owner's chosen display label. */
-  'shares.add': {
-    params: { linkId: string; sessionId: string; label: string; tasks?: boolean };
-    result: { share: GuestShareView };
+  'shares.setSessionLevel': {
+    params: { linkId: string; sessionId: string; level: GuestSessionLevel };
+    result: Empty;
   };
-  /** Stop sharing a local session with a guest. */
-  'shares.remove': { params: { linkId: string; sessionId: string }; result: Empty };
+  'shares.setSpaceLevel': {
+    params: { linkId: string; spaceId: string; level: GuestAccessLevel; confirmed: boolean };
+    result: Empty;
+  };
+  'shares.setLabel': {
+    params: { linkId: string; sessionId: string; label: string | null };
+    result: Empty;
+  };
+  'link.renameGuest': { params: { linkId: string; name: string }; result: Empty };
   'link.revoke': { params: { machineId: string }; result: Record<string, never> };
   /** The owner's needs-person pane: a visible ssh terminal on the dialer's control dir (spec 4.2). */
   'machines.openNeedsPerson': { params: { target: string }; result: { sessionId: string } };
@@ -792,6 +793,7 @@ export type ServerErrorKind =
   | 'peer_unreachable'
   | 'peer_revoked'
   | 'capability_off'
+  | 'needs_confirmation'
   | 'pairing_failed'
   // A remote file request (plan CON-43): the peer is too old to serve it, or the answer exceeds a frame.
   | 'peer_incompatible'

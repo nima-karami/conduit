@@ -109,11 +109,14 @@ describe('visibleThreads', () => {
 
 describe('threadAccessibleName', () => {
   it('says "unread" and "urgent" in words', () => {
-    const name = threadAccessibleName(thread({ unreadForYou: true, topPriority: 'urgent' }));
+    const name = threadAccessibleName(
+      thread({ unreadForYou: true, topPriority: 'urgent' }),
+      (handle) => handle,
+    );
     expect(name).toContain('Build fix');
     expect(name).toContain('unread');
     expect(name).toContain('urgent');
-    expect(threadAccessibleName(thread())).not.toMatch(/unread|urgent/);
+    expect(threadAccessibleName(thread(), (handle) => handle)).not.toMatch(/unread|urgent/);
   });
 
   it('takes its words from MCP_STR.a11y, never by lower-casing a visible string', () => {
@@ -125,6 +128,7 @@ describe('threadAccessibleName', () => {
     try {
       const name = threadAccessibleName(
         thread({ unreadForYou: true, topPriority: 'urgent', paused: true }),
+        (handle) => handle,
       );
       expect(name).toBe('Build fix, claude-1, codex-2, NEU, DRINGEND, PAUSIERT');
       expect(paused).toHaveBeenCalledWith(THREAD_AGENT_LIMIT);
@@ -171,14 +175,17 @@ describe('composeTargets', () => {
     const sessions = [session('s1', 'api'), session('s2', 'shell'), session('s3', 'web')];
     const st = state({ sessions: { s3: badge('codex-2'), s1: badge('claude-1') } });
     expect(composeTargets(sessions, st, [])).toEqual([
-      { handle: 'claude-1', label: 'api' },
-      { handle: 'codex-2', label: 'web' },
+      { handle: 'claude-1', label: 'api', group: 'This computer' },
+      { handle: 'codex-2', label: 'web', group: 'This computer' },
     ]);
   });
 
   it('uses the guest directory for shared sessions and persons, with stable addresses', () => {
     const guest = {
       machineId: 'm-12345678',
+      name: 'Ann',
+      snapshot: null,
+      capabilities: { messaging: true, monitor: false, drive: false },
       state: 'up',
       trust: 'guest',
       guestDirectory: [
@@ -195,8 +202,8 @@ describe('composeTargets', () => {
         { ...live, machineId: 'm-45678901', trust: 'own' },
       ]),
     ).toEqual([
-      { handle: 'claude-7@m-12345678', label: 'Image maker' },
-      { handle: 'you@m-12345678', label: 'Ann' },
+      { handle: 'claude-7@m-12345678', label: 'Image maker', group: 'Ann · guest' },
+      { handle: 'you@m-12345678', label: 'Ann (the person)', group: 'Ann · guest' },
     ]);
   });
 });

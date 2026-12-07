@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   createMonitorPublisher,
+  type LocalMonitorSession,
   type MonitorSource,
   monitorRows,
   type PublisherLink,
   snapshotFor,
 } from '../../server/network/monitor-publisher';
 import type { DirectoryEntry } from '../../src/conduit-mcp/tools';
-import type { Capabilities, LinkFrame, MonitorSession } from '../../src/contracts/link-protocol';
+import type { Capabilities, LinkFrame } from '../../src/contracts/link-protocol';
 import type { SessionView } from '../../src/contracts/server-protocol';
 
-const session: MonitorSession = {
+const session: LocalMonitorSession = {
+  spaceId: null,
   sessionId: 's1',
   handle: 'claude-1',
   label: 'Claude',
@@ -27,6 +29,7 @@ const session: MonitorSession = {
   status: 'running',
 };
 const source: MonitorSource = {
+  spaceIds: () => ({ ids: new Set(), complete: true }),
   sessions: () => [session],
   requests: () => [
     {
@@ -52,16 +55,17 @@ describe('snapshotFor', () => {
     expect(snapshotFor(caps(false, false, true), source, 1)).toBeNull();
   });
   it('messaging only: handled session rows, stripped of home, roots, attention and asks', () => {
-    const handleless: MonitorSession = { ...session, sessionId: 's2', handle: null };
+    const handleless: LocalMonitorSession = { ...session, sessionId: 's2', handle: null };
     const messagingOnly: MonitorSource = {
       ...source,
       sessions: () => [session, handleless],
     };
+    const { spaceId: _spaceId, ...wireSession } = session;
     expect(snapshotFor(caps(true, false, false), messagingOnly, 1)).toEqual({
       seq: 1,
       sessions: [
         {
-          ...session,
+          ...wireSession,
           home: '',
           roots: [],
           attention: { attentionReason: null, completions: 0 },

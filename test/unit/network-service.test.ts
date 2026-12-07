@@ -23,10 +23,12 @@ import {
   signProof,
   verifyProof,
 } from '../../server/network/identity';
-import { createNetwork, type NetworkService } from '../../server/network/index';
+import { createNetwork, type NetworkDeps, type NetworkService } from '../../server/network/index';
 import { openConnection } from '../../server/network/link-connection';
+import * as linkManager from '../../server/network/link-manager';
 import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
+import type { LocalMonitorSession } from '../../server/network/monitor-publisher';
 import * as sshDialer from '../../server/network/ssh-dialer';
 import { RpcFault } from '../../server/transport/pipe';
 import { CONNECT_BUDGET_MS } from '../../src/conduit-mcp/machine-tools';
@@ -39,7 +41,6 @@ import {
   LINK_FEATURES,
   LINK_PROTOCOL,
   type LinkFrame,
-  type MonitorSession,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
@@ -71,7 +72,9 @@ interface ServerOpts {
   beforeCreate?(dir: string): void;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
-  sessions?: MonitorSession[];
+  sessions?: LocalMonitorSession[];
+  log?: NetworkDeps['log'];
+  spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
@@ -87,6 +90,243 @@ it.each([
   });
   await net.start();
   expect(readFileSync(join(dir, file), 'utf8')).toBe(raw);
+});
+
+it('refuses guest pairing when the corrupt guest partition could not be backed up', async () => {
+  const opener = server('Ann', undefined, {
+    beforeCreate(dir) {
+      writeFileSync(join(dir, 'guest-links.json'), '{broken');
+      writeFileSync(join(dir, 'guest-links.corrupt.json'), '{older');
+    },
+  });
+  const joiner = server('Sam');
+  await Promise.all([opener.net.start(), joiner.net.start()]);
+  const invite = await call<{
+    code: string[];
+    inviteAddresses: InviteAddress[];
+  }>(opener.net, 'pairing.start', { trust: 'guest' });
+  await call(joiner.net, 'pairing.join', {
+    code: invite.code.join(' '),
+    addresses: invite.inviteAddresses,
+    expectedTrust: 'guest',
+  });
+  await until(() => {
+    const state = opener.net.state().pairing?.state;
+    return state === 'confirm' || state === 'guest-store-unavailable';
+  });
+  expect(opener.net.state().pairing?.state).toBe('guest-store-unavailable');
+  await until(() => joiner.net.state().pairing?.state === 'peer-guest-store-unavailable');
+  expect(joiner.net.state().pairing?.state).toBe('peer-guest-store-unavailable');
+  expect(readFileSync(join(opener.dir, 'guest-links.json'), 'utf8')).toBe('{broken');
+  expect(readFileSync(join(opener.dir, 'guest-links.corrupt.json'), 'utf8')).toBe('{older');
+});
+
+function monitoredSession(sessionId: string, home: string): LocalMonitorSession {
+  return {
+    sessionId,
+    spaceId: null,
+    handle: sessionId,
+    label: sessionId,
+    agent: 'claude',
+    presence: 'idle',
+    messaging: 'connected',
+    messageable: true,
+    notices: 'typed',
+    home,
+    roots: [],
+    attention: { attentionReason: null, completions: 0 },
+    completions: 0,
+    limit: null,
+    status: 'running',
+  };
+}
+
+it('reports the same OS-home restriction as the guest attachment sender', async () => {
+  const homeSession = monitoredSession('home-session', homedir());
+  const sessions = [homeSession];
+  const { net, dir } = server('Ann', undefined, {
+    sessions,
+    beforeCreate(networkDir) {
+      openLinkStore(join(networkDir, 'links.json'), { now: Date.now, log: quiet }).put(
+        guestLinkRecord({ guestRole: 'joiner' }),
+      );
+    },
+  });
+  sessions.push(monitoredSession('project-session', dir));
+  await net.start();
+  expect(net.state().links[0]).toMatchObject({
+    access: {
+      guestAttachmentsBlockedAtHome: { 'home-session': true, 'project-session': false },
+    },
+  });
+  const { linkId } = net.state().links[0];
+  await expect(
+    call(net, 'shares.setLabel', {
+      linkId,
+      sessionId: homeSession.sessionId,
+      label: '\nUnprintable label',
+    }),
+  ).rejects.toMatchObject({ kind: 'invalid' });
+});
+
+it('preserves legacy guest rows while limiting new session rows to 64', async () => {
+  const sessions = Array.from({ length: 101 }, (_, i) =>
+    monitoredSession(`session-${i}`, homedir()),
+  );
+  const {
+    spaceGrants: _spaceGrants,
+    guestEffectiveSessionIds: _effective,
+    ...legacy
+  } = guestLinkRecord({ guestRole: 'joiner' });
+  const { linkId } = legacy;
+  const shares = sessions.slice(0, 100).map(({ sessionId }) => ({
+    linkId,
+    sessionId,
+    createdAt: legacy.createdAt,
+    label: sessionId,
+    tasks: false,
+  }));
+  const { net, dir } = server('Ann', undefined, {
+    sessions,
+    beforeCreate(networkDir) {
+      writeFileSync(
+        join(networkDir, 'guest-links.json'),
+        JSON.stringify({
+          version: 2,
+          links: [{ ...legacy, shares }],
+          tombstones: [],
+        }),
+      );
+    },
+  });
+  await net.start();
+  expect(net.state().links[0]).toMatchObject({ trust: 'guest' });
+  const rows = () => {
+    const link = net.state().links[0];
+    return link?.trust === 'guest' ? (link.access?.sessionRows ?? []) : [];
+  };
+  expect(rows()).toHaveLength(100);
+  const setLevel = (sessionId: string) =>
+    call(net, 'shares.setSessionLevel', { linkId, sessionId, level: 'tasks' });
+  await setLevel('session-0');
+  const reopened = openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).get(
+    legacy.machineId,
+  );
+  expect(reopened?.trust === 'guest' && reopened.shares).toHaveLength(100);
+  await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
+  const turnOff = async (sessionId: string) => {
+    await call(net, 'shares.setLabel', { linkId, sessionId, label: null });
+    await call(net, 'shares.setSessionLevel', { linkId, level: 'none', sessionId });
+  };
+  await turnOff('session-0');
+  await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
+  for (const { sessionId } of shares.slice(1, 36)) await turnOff(sessionId);
+  expect(rows().filter(({ level }) => level === 'tasks' || level === 'message')).toHaveLength(64);
+  await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
+  await turnOff('session-36');
+  await setLevel('session-100');
+  expect(rows().filter(({ level }) => level === 'tasks' || level === 'message')).toHaveLength(64);
+});
+
+it('refuses persisted guest return paths when startup reconciliation throws', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  cleanup.push(() => {
+    vi.useRealTimers();
+  });
+  let reads = 0;
+  const { net } = server('Ann', undefined, {
+    get sessions() {
+      if (reads++ === 0) throw new Error('monitor unavailable at startup');
+      return [];
+    },
+    beforeCreate(dir) {
+      openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).put(
+        guestLinkRecord({
+          guestRole: 'joiner',
+          shares: [{ sessionId: 'worker', level: 'message', label: null }],
+          guestEffectiveSessionIds: ['worker'],
+        }),
+      );
+    },
+  });
+  await net.start();
+  expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBeUndefined();
+  net.localChanged();
+  expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBe(1);
+});
+
+it('reconciles persisted generations before starting link admission', async () => {
+  const order: number[] = [];
+  const create = linkManager.createLinkManager;
+  let beforeAdmission: () => void = () => {};
+  const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+    const manager = create(deps);
+    return {
+      ...manager,
+      start() {
+        beforeAdmission();
+        manager.start();
+      },
+    };
+  });
+  try {
+    const { net } = server('Ann', undefined, {
+      beforeCreate(dir) {
+        openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).put(
+          guestLinkRecord({
+            guestRole: 'joiner',
+            shares: [{ sessionId: 'worker', level: 'message', label: null }],
+            guestEffectiveSessionIds: ['worker'],
+          }),
+        );
+      },
+    });
+    beforeAdmission = () => {
+      order.push(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker') ?? -1);
+    };
+    await net.start();
+    expect(order).toEqual([1]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it('backs off guest reconciliation failures and logs only the first failure and recovery', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const error = vi.fn();
+  const info = vi.fn();
+  let broken = true;
+  let reads = 0;
+  try {
+    const { net } = server('Ann', undefined, {
+      log: { ...quiet, error, info },
+      get sessions() {
+        if (broken) {
+          reads++;
+          throw new Error('monitor unavailable');
+        }
+        return [];
+      },
+    });
+    await net.start();
+    expect(reads).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads).toBe(3);
+    expect(
+      error.mock.calls.filter(([text]) => text === 'Guest access could not be reconciled'),
+    ).toHaveLength(1);
+    broken = false;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(info).toHaveBeenCalledWith('Guest access changes saved after retry');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('restores a sleeping guest’s last directory on server startup', async () => {
@@ -149,7 +389,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     readSshConfig: opts.sshConfig ?? (() => null),
     sessionRoots: () => null,
     emit: (s) => states.push(s),
-    log: { ...quiet, info: () => undefined },
+    log: opts.log ?? { ...quiet, info: () => undefined },
     observe: opts.observe ?? (async () => null),
     emitTo: opts.emitTo ?? (() => {}),
     openCommandSession: async (command, folder) => {
@@ -203,6 +443,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     },
     monitor: {
       sessions: () => opts.sessions ?? [],
+      spaceIds: () => ({ ids: opts.spaceIds ?? new Set(), complete: true }),
       requests: () => [],
       youUnread: () => 0,
       ownerPresence: () => 'here',
@@ -529,8 +770,25 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await net.start();
     const invite = await call<{ pairingId: string }>(net, 'pairing.start', { trust: 'guest' });
     expect(net.state().listening).not.toHaveLength(0);
+    expect(net.state().pendingInvite).toEqual(net.state().pairing);
+    const inviteView = net.state().pendingInvite;
+    await expect(
+      call(net, 'pairing.join', {
+        code: inviteView?.code?.join(' '),
+        addresses: inviteView?.inviteAddresses,
+        expectedTrust: 'guest',
+      }),
+    ).rejects.toMatchObject({
+      kind: 'unavailable',
+      message: 'You have an invite waiting. Cancel it first.',
+    });
+    expect(net.state().pendingInvite?.pairingId).toBe(invite.pairingId);
+    expect(await call(net, 'pairing.start', { trust: 'guest' })).toMatchObject({
+      pairingId: invite.pairingId,
+    });
     await call(net, 'pairing.cancel', { pairingId: invite.pairingId });
     expect(net.state().listening).toEqual([]);
+    expect(net.state().pendingInvite).toBeNull();
   });
 
   it.each([
@@ -542,12 +800,16 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       const { net: opener } = server('opener');
       const { net: joiner } = server('joiner');
       await Promise.all([opener.start(), joiner.start()]);
-      const invite = await call<{ code: string[]; addresses: string[] }>(opener, 'pairing.start', {
-        trust: offered,
-      });
+      const invite = await call<{ code: string[]; inviteAddresses: InviteAddress[] }>(
+        opener,
+        'pairing.start',
+        {
+          trust: offered,
+        },
+      );
       const { pairingId } = await call<{ pairingId: string }>(joiner, 'pairing.join', {
         code: invite.code.join(' '),
-        address: invite.addresses[0],
+        addresses: invite.inviteAddresses,
         expectedTrust: expected,
       });
       await until(() => joiner.state().pairing?.state !== 'connecting');
@@ -574,8 +836,10 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const joinInvite = (invite: Awaited<ReturnType<typeof start>>) =>
       call<{ pairingId: string }>(b.net, 'pairing.join', {
         code: invite.code.join(' '),
-        address: invite.inviteAddresses[0]?.pairingAddress,
-        linkAddress: invite.inviteAddresses[0]?.linkAddress,
+        addresses: [
+          { pairingAddress: '127.0.0.1:1', linkAddress: '127.0.0.1:2' },
+          ...invite.inviteAddresses,
+        ],
         expectedTrust: 'guest',
       });
     const invite = await start();
@@ -629,8 +893,20 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await until(() => [a, b].every((side) => side.net.state().pairing?.state === 'already-linked'));
     expect(a.net.state().links[0]?.name).toBe('Sam');
     const firstLinkId = a.net.state().links[0]?.linkId;
+    for (const name of ['you', 'Sam@home', 'Lead', '\u200b']) {
+      await expect(
+        call(a.net, 'link.renameGuest', { linkId: firstLinkId, name }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+    }
+    await call(a.net, 'link.renameGuest', { linkId: firstLinkId, name: ' Ｓａｍ Ｔｗｏ ' });
+    expect(a.net.state().links[0]?.name).toBe('Sam Two');
+    expect(b.net.state().links[0]?.name).toBe('Ann');
     await call(a.net, 'link.remove', { linkId: firstLinkId });
     await until(() => b.net.state().links[0]?.revokedBy === 'peer');
+    await call(b.net, 'link.remove', { linkId: firstLinkId });
+    expect(b.net.state().links).toEqual([]);
+    expect(readFileSync(join(b.dir, 'guest-links.json'), 'utf8')).toContain(String(firstLinkId));
+    expect(readFileSync(join(a.dir, 'guest-links.json'), 'utf8')).toContain(String(firstLinkId));
     expect(a.net.state().listening).toEqual([]);
     const secondInvite = await start();
     const secondJoin = await joinInvite(secondInvite);
@@ -650,16 +926,16 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const tapped: AuditEvent[] = [];
     b.net.setAuditTap({ record: (e) => tapped.push(e) });
     await b.net.start();
-    const started = await call<{ pairingId: string; code: string[]; addresses: string[] }>(
-      a.net,
-      'pairing.start',
-    );
+    const started = await call<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(a.net, 'pairing.start');
     const joined = await call<{ pairingId: string }>(b.net, 'pairing.join', {
       code: started.code.join(' '),
-      address: started.addresses[0],
+      addresses: started.inviteAddresses,
     });
-    await until(() => a.net.state().pairing?.state !== 'connecting');
-    expect(a.net.state().pairing?.state).toBe('confirm');
+    await until(() => a.net.state().pairing?.state === 'confirm');
     await until(() => b.net.state().pairing?.state === 'confirm');
     expect(a.net.state().pairing?.fingerprint).toBe(b.net.state().pairing?.fingerprint);
     await call(a.net, 'pairing.confirm', { pairingId: started.pairingId });
@@ -756,11 +1032,17 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
 
   it('rejects bad parameters at the boundary', async () => {
     const a = server('net-a');
-    await expect(call(a.net, 'pairing.join', { code: 'x', address: 'nope' })).rejects.toThrow(
-      'Expected host:port',
-    );
     await expect(
-      call(a.net, 'pairing.join', { code: 'not three words', address: '127.0.0.1:1' }),
+      call(a.net, 'pairing.join', {
+        code: 'x',
+        addresses: [{ pairingAddress: 'nope', linkAddress: 'nope' }],
+      }),
+    ).rejects.toThrow('Expected host:port');
+    await expect(
+      call(a.net, 'pairing.join', {
+        code: 'not three words',
+        addresses: [{ pairingAddress: '127.0.0.1:1', linkAddress: '127.0.0.1:2' }],
+      }),
     ).rejects.toThrow('three pairing words');
     await expect(call(a.net, 'link.revoke', { machineId: 'm-00000000' })).rejects.toThrow(
       'No link',
@@ -787,13 +1069,14 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const b = server('net-b');
     await a.net.start();
     await b.net.start();
-    const started = await call<{ pairingId: string; code: string[]; addresses: string[] }>(
-      a.net,
-      'pairing.start',
-    );
+    const started = await call<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(a.net, 'pairing.start');
     const joined = await call<{ pairingId: string }>(b.net, 'pairing.join', {
       code: started.code.join(' '),
-      address: started.addresses[0],
+      addresses: started.inviteAddresses,
     });
     await until(() => b.net.state().pairing?.state === 'confirm');
     await call(a.net, 'pairing.confirm', { pairingId: started.pairingId });
@@ -1146,7 +1429,8 @@ describe('a linked machine seen from the owner side', () => {
     'removing a linked machine ends a remote view it had open, as exited',
     async () => {
       const emitted: Array<{ type: string; data: unknown; peer: object }> = [];
-      const session: MonitorSession = {
+      const session: LocalMonitorSession = {
+        spaceId: null,
         sessionId: 'sid-on-b',
         handle: 'claude-b',
         label: 'claude-b',

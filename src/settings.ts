@@ -12,9 +12,12 @@ import { normalizeMessage } from './message-text';
 import {
   type AgentsView,
   coerceAgentsView,
+  coerceLinksView,
   coerceSpacesView,
   DEFAULT_AGENTS_VIEW,
+  DEFAULT_LINKS_VIEW,
   DEFAULT_SPACES_VIEW,
+  type LinksView,
   type SpacesView,
 } from './sidebar-view';
 
@@ -133,6 +136,7 @@ export interface AppSettings {
   // window, unlike the per-window selection and folds (sidebar-state.ts).
   sidebarAgentsView: AgentsView;
   sidebarSpacesView: SpacesView;
+  sidebarLinksView: LinksView;
   // behaviour
   shortcuts: Record<string, string>; // actionId -> combo override (defaults used when absent)
   askOsOpen: boolean;
@@ -141,9 +145,6 @@ export interface AppSettings {
   autoSwitchSession: boolean;
   confirmCloseRunning: boolean;
   reduceMotion: boolean;
-  // Shows the Machines section before any machine is added; it stands in for the spec's network
-  // flag, which never existed (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md decision 13).
-  machinesUi: boolean;
   wordWrap: boolean; // soft-wrap long lines in the code editor (Alt+Z toggles)
   // Minimap in the code editor. Default ON as of spec 2026-08-27-review-supercharge §5, which
   // deliberately reverses spec 2026-06-11-minimap: the change marks in the minimap are half
@@ -257,6 +258,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   collapsedProjects: [],
   sidebarAgentsView: DEFAULT_AGENTS_VIEW,
   sidebarSpacesView: DEFAULT_SPACES_VIEW,
+  sidebarLinksView: DEFAULT_LINKS_VIEW,
   shortcuts: {},
   askOsOpen: true,
   defaultAgentId: '',
@@ -264,7 +266,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSwitchSession: true,
   confirmCloseRunning: true,
   reduceMotion: false,
-  machinesUi: false,
   wordWrap: false,
   editorMinimap: true,
   editorChangeMarkers: true,
@@ -533,6 +534,7 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     collapsedProjects: strArr(payload.collapsedProjects).filter((k) => !/[\\/]/.test(k)),
     sidebarAgentsView: coerceAgentsView(payload.sidebarAgentsView),
     sidebarSpacesView: coerceSpacesView(payload.sidebarSpacesView),
+    sidebarLinksView: coerceLinksView(payload.sidebarLinksView),
     shortcuts: strMap(payload.shortcuts),
     askOsOpen: bool(payload.askOsOpen, DEFAULT_SETTINGS.askOsOpen),
     defaultAgentId: strOr(payload.defaultAgentId, DEFAULT_SETTINGS.defaultAgentId),
@@ -540,7 +542,6 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     autoSwitchSession: bool(payload.autoSwitchSession, DEFAULT_SETTINGS.autoSwitchSession),
     confirmCloseRunning: bool(payload.confirmCloseRunning, DEFAULT_SETTINGS.confirmCloseRunning),
     reduceMotion: bool(payload.reduceMotion, DEFAULT_SETTINGS.reduceMotion),
-    machinesUi: bool(payload.machinesUi, DEFAULT_SETTINGS.machinesUi),
     wordWrap: bool(payload.wordWrap, DEFAULT_SETTINGS.wordWrap),
     editorMinimap: bool(payload.editorMinimap, DEFAULT_SETTINGS.editorMinimap),
     editorChangeMarkers: bool(payload.editorChangeMarkers, DEFAULT_SETTINGS.editorChangeMarkers),

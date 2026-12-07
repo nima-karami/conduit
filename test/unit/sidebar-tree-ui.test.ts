@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import {
 } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { Sidebar } from '../../webview/components/sidebar';
+import { projectAnnouncer } from '../../webview/project-announcer';
 import type { RemoteKey, RemoteSessionRow } from '../../webview/remote-sessions';
 import { remoteKeyId } from '../../webview/remote-sessions';
 import type { RowMenuScope } from '../../webview/sidebar-selection';
@@ -168,18 +170,11 @@ async function render(s: Setup) {
         onRowMenu: s.onRowMenu,
         sessionsLoaded: s.sessionsLoaded,
         remoteRows,
-        machines: [],
-        machineErrors: new Map(),
-        showMachines: false,
-        guestLinks: [],
-        onGuestPairing: () => {},
-        onOpenGuest: () => {},
+        linksPanel: null,
+        onMoveSession: (id, projectId, text) =>
+          projectAnnouncer.moveSession(id, projectId, text, () => {}),
         activeRemoteId: s.activeRemoteId ?? null,
         onSelectRemote: s.onSelectRemote ?? (() => {}),
-        onAddMachine: () => {},
-        onMachineAction: () => {},
-        onRenameMachine: () => {},
-        onSetUpAgents: () => {},
       }),
     );
   }

@@ -280,6 +280,7 @@ import {
   rootTokenFor,
 } from './preview-protocol';
 import { defaultTreeKillDeps } from './process-tree';
+import { projectDeleteFailure } from './project-delete-result';
 import { ProjectWatcher } from './project-watcher';
 import { ProposalWatcher } from './proposal-watcher';
 import { stopAgentsBeforeQuit } from './quit-stop';
@@ -1838,7 +1839,13 @@ app.whenReady().then(() => {
         type: 'session:opResult',
         requestId: m.requestId,
         ok: r.ok,
-        ...(r.ok ? {} : { reason: r.reason }),
+        ...(r.ok
+          ? {}
+          : {
+              reason: r.reason,
+              ...(r.gains ? { gains: r.gains } : {}),
+              ...(r.message ? { message: r.message } : {}),
+            }),
       });
     } else if (!r.ok) {
       log.info('session', `${m.type} refused`, { reason: r.reason });
@@ -2838,7 +2845,11 @@ app.whenReady().then(() => {
           replyOp(
             replyHere,
             m,
-            await mutateSession(m.sessionId, { op: 'setProject', projectId: m.projectId }),
+            await mutateSession(m.sessionId, {
+              op: 'setProject',
+              projectId: m.projectId,
+              confirmedGains: m.confirmedGains,
+            }),
           );
           break;
         case 'project:create': {
@@ -2862,9 +2873,17 @@ app.whenReady().then(() => {
           );
           break;
         case 'project:delete':
-          await callServer('projects.delete', { id: m.id }).catch((err: unknown) =>
-            log.warn('project', 'project:delete failed', { id: m.id, err: String(err) }),
-          );
+          if (typeof m.requestId !== 'number') break;
+          try {
+            await callServer('projects.delete', { id: m.id });
+            replyOp(replyHere, m, { ok: true });
+          } catch (error) {
+            log.warn('project', 'project:delete failed', {
+              id: m.id,
+              err: String(error),
+            });
+            replyOp(replyHere, m, projectDeleteFailure(error));
+          }
           break;
         case 'project:reorder':
           await callServer('projects.reorder', { ids: m.ids }).catch((err: unknown) =>
@@ -4272,8 +4291,10 @@ app.whenReady().then(() => {
               case 'pairing.confirm':
               case 'pairing.decline':
               case 'pairing.cancel':
-              case 'shares.add':
-              case 'shares.remove':
+              case 'shares.setSessionLevel':
+              case 'shares.setSpaceLevel':
+              case 'shares.setLabel':
+              case 'link.renameGuest':
               case 'link.remove':
                 await callServer(method, params);
                 replyHere({
@@ -4297,7 +4318,13 @@ app.whenReady().then(() => {
             replyHere({
               type: 'network:guestResult',
               requestId,
-              result: { ok: false, message },
+              result: {
+                ok: false,
+                message,
+                ...(error instanceof ServerCallError && error.kind === 'needs_confirmation'
+                  ? { reason: 'needs_confirmation' }
+                  : {}),
+              },
             });
           }
           break;

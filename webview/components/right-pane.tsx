@@ -34,13 +34,14 @@ export interface RightPaneHandle {
   /** Switch to the Files tab and reveal+highlight `path` in the tree. */
   revealInTree(path: string): void;
   /** Switch to Messages, filtered to one handle and/or opened on a thread (card menu, chip). */
-  showMessages(filterHandle: Handle | null, threadId?: string): void;
+  showMessages(filterHandle: Handle | null, threadId?: string, to?: Handle): void;
 }
 
 /** Where the Messages tab lands; `seq` remounts the pane so a repeat jump re-applies. */
 interface MessagesNav {
   threadId: string | null;
   seq: number;
+  to?: Handle;
 }
 
 export function RightPane({
@@ -181,9 +182,9 @@ export function RightPane({
         // FilesView may have just mounted (was on Changes) — reveal next frame.
         requestAnimationFrame(() => filesPaneRef.current?.revealInTree(path));
       },
-      showMessages(filterHandle, threadId) {
+      showMessages(filterHandle, threadId, to) {
         onMessagesFilterHandleChange(filterHandle);
-        setMessagesNav((cur) => ({ threadId: threadId ?? null, seq: cur.seq + 1 }));
+        setMessagesNav((cur) => ({ threadId: threadId ?? null, to, seq: cur.seq + 1 }));
       },
     }),
     [onMessagesFilterHandleChange],
@@ -226,6 +227,7 @@ export function RightPane({
           onFilterHandleChange={onMessagesFilterHandleChange}
           onOpenSettings={onOpenSettings}
           initialThreadId={messagesNav.threadId}
+          initialRecipient={messagesNav.to}
         />
       ) : tab === 'changes' ? (
         remote ? (

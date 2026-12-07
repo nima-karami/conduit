@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { act, type ComponentProps, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,11 +7,15 @@ import type { AgentCli, McpInstallStatus } from '../../src/conduit-mcp/install-t
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type { PolicyUiState } from '../../src/conduit-mcp/policy-types';
 import type { SetupPlan, SetupStatus } from '../../src/conduit-mcp/setup-types';
+import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
 import type { WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
 import { SettingsPage } from '../../webview/components/settings-page';
 import { AGENT_SETUP_STR as A, MCP_STR } from '../../webview/conduit-mcp-strings';
 import { SettingsProvider } from '../../webview/settings';
+
+const linksState = vi.hoisted(() => ({ current: null as NetworkState | null }));
+vi.mock('../../webview/network-store', () => ({ useNetworkState: () => linksState.current }));
 
 const S = MCP_STR.install;
 const status = (project: boolean): McpInstallStatus => ({
@@ -67,17 +72,21 @@ vi.mock('../../webview/components/permissions-roles', () => ({
 vi.mock('../../webview/use-conduit-mcp', () => ({
   useConduitMcp: () => ({
     state: {
+      requests: { open: [] },
       policy: {
-        editToken: 'v1',
-        saveError: null,
-        backupWarning: null,
-        profiles: [...BUILT_IN_PROFILES],
-        assignments: [],
-        sessions: {},
-        grants: [],
-        legacy: { global: {}, byCli: {}, sessions: {} },
-        readOnly: false,
-      } satisfies PolicyUiState,
+        ...({
+          editToken: 'v1',
+          saveError: null,
+          backupWarning: null,
+          profiles: [...BUILT_IN_PROFILES],
+          assignments: [],
+          sessions: {},
+          grants: [],
+          legacy: { global: {}, byCli: {}, sessions: {} },
+          readOnly: false,
+        } satisfies PolicyUiState),
+        machines: [],
+      },
     },
   }),
 }));
@@ -142,6 +151,7 @@ async function render(
     root?.render(
       <SettingsProvider>
         <SettingsPage
+          onOpenConnection={() => {}}
           agents={[]}
           initialTab={o.tab ?? 'mcp'}
           projectPath={o.projectPath ?? null}
@@ -452,4 +462,47 @@ describe('Settings → MCP tab', () => {
     expect(settingSwitch(MCP_STR.settingsToggle)).toBeNull();
     expect(groupTitles()).not.toContain(MCP_STR.settingsTitle);
   });
+});
+
+it('selects rules for a different own link without leaving Settings', async () => {
+  const onOpenConnection = vi.fn();
+  const own = (name: string): NetworkLinkView => ({
+    machineId: name,
+    linkId: name,
+    name,
+    trust: 'own',
+    transport: 'tls',
+    state: 'up',
+    editToken: '',
+    since: '',
+    revokedBy: null,
+    addresses: [],
+    capabilities: { messaging: true, monitor: false, drive: false },
+    peerCapabilities: null,
+    unsupported: [],
+    fingerprint: '',
+    lastActivity: null,
+    snapshot: null,
+  });
+  linksState.current = {
+    machineId: 'self',
+    selfName: 'Self',
+    links: [own('First'), own('Second')],
+    listening: [],
+    machines: [],
+    pairing: null,
+    pendingInvite: null,
+  };
+  try {
+    await mount({ page: { initialTab: 'links', onOpenConnection } });
+    const second = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Second',
+    );
+    expect(second).toBeDefined();
+    await act(async () => second?.click());
+    expect(host.querySelector('[aria-label="Second permissions"]')).not.toBeNull();
+    expect(onOpenConnection).not.toHaveBeenCalled();
+  } finally {
+    linksState.current = null;
+  }
 });

@@ -322,6 +322,8 @@ export function harness(opts: HarnessOptions = {}) {
       calls.push(`closeWhenDone:${id}`);
       await domain.domain.closeSession(id, {});
     },
+    projectDeleted: () => {},
+    projectMoveRefusal: () => null,
     emit: <E extends ServerEvent>(type: E, data: ServerEvents[E]) => {
       events.push({ type, data });
     },

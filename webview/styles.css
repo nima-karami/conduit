@@ -2507,9 +2507,7 @@ body.resizing .panel__resize::after {
    parent's box never contains its children, a click on a row is always that row, and a row
    changing group keeps its node. Depth
    indents the select button; connectors are drawn per row from the same three lengths. */
-/* The tree lengths are shared by the Agents and Machines trees, so a sub-row indents the same. */
-.agents,
-.machines {
+.agents {
   --agent-pad: 8px;
   --agent-step: 22px;
   --agent-stem: 7px;
@@ -2817,130 +2815,202 @@ body.resizing .panel__resize::after {
   white-space: nowrap;
 }
 
-/* A region of its own under the Agents scroller: it shrinks and scrolls before it takes more than
-   half the sidebar from the agent list, the heart of the window (UX.md §1). */
-.sidebar__machines {
+/* See Connections UX §2 and §4. */
+.sidebar__links {
   flex: 0 1 auto;
-  min-height: 0;
-  max-height: 50%;
+  min-height: min(68px, 33%);
+  max-height: 33%;
   display: flex;
   flex-direction: column;
 }
-.machines {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+.links-list {
   min-height: 0;
   overflow-y: auto;
   padding: var(--density-sidebar-scroll-pad);
 }
-.machine-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "main acts"
-    "detail detail";
-  align-items: center;
-  column-gap: 6px;
-  row-gap: 2px;
-  box-sizing: border-box;
-  min-height: var(--density-agent-row-h);
-  padding: 4px 8px 4px var(--agent-pad);
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  color: var(--text);
+.connection-row {
+  position: relative;
 }
-.machine-row:hover {
-  background: var(--state-hover-bg);
-}
-.machine-row__main {
-  grid-area: main;
+.connection-row__name,
+.link-page__identity {
+  flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: calc(12.5px * var(--font-scale));
-  font-weight: 500;
-  text-align: start;
-  cursor: pointer;
 }
-.machine-row__name {
-  min-width: 0;
+.connection-row__name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.machine-row__acts {
-  grid-area: acts;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.connection-row__menu {
+  opacity: 0;
+  pointer-events: none;
 }
-.machine-row__detail {
-  grid-area: detail;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  font-size: calc(11px * var(--font-scale));
+.connection-row:is(:hover, :focus-within) .connection-row__menu {
+  opacity: 1;
+  pointer-events: auto;
+}
+.connection-row--empty {
+  border-style: dashed;
+  border-color: var(--border-2);
   color: var(--text-dim);
 }
-.machine-row__meta {
-  white-space: nowrap;
+.connection-tile {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  color: var(--text);
+  font-size: calc(12px * var(--font-scale));
 }
-.machine-row__note {
-  color: var(--text-dim);
+.connection-tile[data-kind="person"] {
+  border-radius: 50%;
 }
-.machine-row-status {
+.connection-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--text);
+  color: var(--text-dim);
+  font-size: calc(11px * var(--font-scale));
   white-space: nowrap;
 }
-/* Words carry the state; the mark carries it again in shape, so colour is never the only cue.
-   Needs-person is the attention ink, failure is the danger ink, offline and pending are dim. */
-.machine-row-status::before {
+.connection-status::after {
   content: "";
-  flex: 0 0 auto;
   width: 8px;
   height: 8px;
   box-sizing: border-box;
-  border-radius: var(--r-badge);
+  border: 1px solid currentColor;
+  border-radius: 50%;
 }
-.machine-row-status[data-tone="up"]::before {
+.connection-status[data-tone="up"]::after {
+  border-color: var(--green);
   background: var(--green);
 }
-.machine-row-status[data-tone="needs"] {
-  color: color-mix(in srgb, var(--amber) 70%, var(--text));
-}
-.machine-row-status[data-tone="needs"]::before {
+.connection-status[data-tone="needs"]::after {
+  border-color: var(--amber);
   background: var(--amber);
-  box-shadow: var(--glow-attention);
 }
-.machine-row-status[data-tone="failed"] {
-  color: color-mix(in srgb, var(--red) 70%, var(--text));
-}
-.machine-row-status[data-tone="failed"]::before {
-  background: var(--red);
+.connection-status[data-tone="failed"]::after {
+  border: 0;
   border-radius: 0;
+  background: var(--red);
 }
-.machine-row-status[data-tone="offline"] {
+.connection-status[data-tone="offline"]::after {
+  border-style: dashed;
+}
+.new-link-dialog__choices {
+  display: grid;
+  gap: 8px;
+}
+.new-link-dialog__choices :is(p, h3) {
+  margin: 0;
+}
+.new-link-dialog__choices h3 {
+  margin-block-start: 8px;
+  color: var(--text-dim);
+  font-size: inherit;
+}
+.new-link-dialog__choices .btn {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 10px;
+  text-align: start;
+  white-space: normal;
+}
+.new-link-dialog__choices .btn span {
   color: var(--text-dim);
 }
-.machine-row-status[data-tone="offline"]::before {
-  border: 1.5px dashed var(--text-dim);
-  background: transparent;
+.link-page {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: clamp(12px, 4vw, 36px);
 }
-.machine-row-status[data-tone="pending"]::before {
-  border: 1.5px solid var(--text-dim);
-  background: transparent;
+.link-page__header,
+.link-page__line,
+.link-page__banner,
+.connection-access__session-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.link-page__header h1,
+.link-page__section h2,
+.link-page__section p,
+.link-page__banner p {
+  margin: 0;
+}
+.link-page__header .connection-tile {
+  width: 36px;
+  height: 36px;
+}
+.link-page__banner {
+  justify-content: space-between;
+  margin-block-start: 14px;
+  padding: 10px;
+  background: var(--raise);
+  border-radius: var(--r-sm);
+}
+.link-page__section {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 20px;
+}
+.link-page__section h2 {
+  font-size: calc(14px * var(--font-scale));
+}
+.link-page__section p,
+.link-page small {
+  color: var(--text-dim);
+}
+.link-page__line {
+  display: flex;
+  justify-content: space-between;
+  min-height: 30px;
+}
+.connection-access__space {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.connection-access__space summary {
+  cursor: pointer;
+  min-height: 26px;
+  padding-block: 4px;
+}
+.connection-access__space summary small {
+  margin-inline-start: 6px;
+}
+.connection-access__sessions {
+  display: grid;
+  gap: 5px;
+  padding-inline-start: 12px;
+}
+.connection-access__session-row {
+  min-height: 30px;
+  flex-wrap: wrap;
+}
+.connection-access__name {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.connection-access__rename,
+.connection-access__rename label {
+  display: grid;
+  gap: 4px;
 }
 
 /* The Add machine dialog reuses .modal; these only lay out its own parts. */
@@ -2973,25 +3043,16 @@ body.resizing .panel__resize::after {
   color: var(--text-dim);
 }
 
-.guest-machine-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-inline: 8px;
-}
-
 .guest-dialog__body {
   overflow-y: auto;
 }
 
 .guest-dialog p,
-.guest-dialog ul,
-.guest-settings p {
+.guest-dialog ul {
   margin: 0;
 }
 
-.guest-dialog__code,
-.guest-dialog__check {
+.guest-dialog__code {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3002,6 +3063,29 @@ body.resizing .panel__resize::after {
   padding: 6px 8px;
   background: var(--raise);
   border-radius: var(--r-sm);
+}
+
+pre.guest-dialog__code {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  background: var(--raise);
+}
+.guest-dialog__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-dim);
+}
+.guest-dialog__steps [aria-current="step"] {
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* ---------- the agent setup dialog (spec §9.1, §9.2) ----------
@@ -15562,16 +15646,13 @@ button.toggle--on .toggle__knob {
   min-width: 0;
   cursor: pointer;
 }
-.mcpmsg-compose__handle {
-  font-family: var(--font-mono);
-  font-size: calc(11.5px * var(--font-scale));
+.mcpmsg-compose__group {
+  display: grid;
+  gap: 4px;
 }
-.mcpmsg-compose__sublabel {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-faint);
+.mcpmsg-compose__group p {
+  margin: 4px 0 0;
+  color: var(--text-dim);
 }
 .mcpmsg-compose__none {
   margin: 0;
@@ -18213,26 +18294,6 @@ button.toggle--on .toggle__knob {
   border: 1px solid var(--border);
   border-radius: var(--r-ctl);
   font: inherit;
-}
-
-.guest-settings {
-  display: grid;
-  gap: 8px;
-}
-
-.guest-settings__shares {
-  display: grid;
-  gap: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.guest-settings__shares li {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
 }
 
 /* ═════════ interaction state vocabulary ══════════════════════════════════════

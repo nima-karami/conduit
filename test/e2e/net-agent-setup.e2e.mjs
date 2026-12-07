@@ -98,19 +98,16 @@ async function run(page, userDataDir, log) {
       const bName = aState.machines.find((m) => m.machine_id === bId)?.machine;
       assert(typeof bName === 'string', `no machine name for ${bId} in link.list`);
 
-      const machineRow = page.locator(`.machines .machine-row[data-machine-id="${bId}"]`);
+      const machineRow = page.getByRole('treeitem', { name: `${bName}, connected`, exact: true });
       await machineRow.waitFor({ state: 'visible', timeout: 10_000 });
-      await machineRow.locator('.machine-row-status', { hasText: /^Connected$/ }).waitFor({
-        state: 'visible',
-        timeout: 10_000,
-      });
       // The fake ssh reports the probed CLIs, so the mode starts at the host's full default.
       assert(
         (await machineMode(appC2, bId)) === 'full',
         `B's mode after add: ${await machineMode(appC2, bId)}`,
       );
 
-      await page.locator(`button[aria-label="${bName} actions"]`).click();
+      await machineRow.hover();
+      await machineRow.getByRole('button', { name: `${bName} actions`, exact: true }).click();
       await page.locator('.ctxmenu__item', { hasText: /^Set up agents$/ }).click();
       const dialog = page.locator('.agent-setup[role="dialog"]');
       await dialog.waitFor({ state: 'visible', timeout: 5_000 });
@@ -124,13 +121,12 @@ async function run(page, userDataDir, log) {
       await shot(page, '1', 'setup-full', dialog);
       log(`setup dialog for "${bName}" opened in Full ✓`);
 
-      phase('2. Light: the host reads mode light, the row says Light, the checklist is gone');
+      phase('2. Light: the host reads mode light and the checklist is gone');
       await mode.getByRole('radio', { name: 'Light' }).click();
       assert(
         await pollUntil(async () => (await machineMode(appC2, bId)) === 'light', 10_000, 250),
         `B's mode never became light within 10 s: ${await machineMode(appC2, bId)}`,
       );
-      await machineRow.filter({ hasText: 'Light' }).waitFor({ state: 'visible', timeout: 10_000 });
       assert(
         await pollUntil(
           async () => (await dialog.locator('.agent-setup__list').count()) === 0,
@@ -140,7 +136,7 @@ async function run(page, userDataDir, log) {
         'the agent checklist is still shown in Light mode',
       );
       await shot(page, '2', 'setup-light', dialog);
-      log('mode light in link.list, row reads Light, checklist gone ✓');
+      log('mode light in link.list, checklist gone ✓');
 
       phase('3. Full again: the host reads mode full and the checklist returns');
       await mode.getByRole('radio', { name: 'Full' }).click();

@@ -138,6 +138,7 @@ export function CenterPane({
   onRetargetHistory,
   onReviewCommit,
   onDocTitle,
+  renderConnection,
   onOpenWeb,
   flashTab,
   paneTab,
@@ -241,6 +242,7 @@ export function CenterPane({
    * the code-viewer blame lens (which also passes the file's repo root + owning session so the
    * commit is looked up in that repo, not the pinned one). */
   onReviewCommit?: (sha: string, subject: string, repoRoot?: string, sessionId?: string) => void;
+  renderConnection: (doc: OpenDoc) => ReactNode;
   /** A web tab adopted the live page <title>; update its tab label. */
   onDocTitle?: (id: string, title: string) => void;
   /** A middle-click on a link inside a web tab's page (host-routed, spec 2026-09-22 S14). */
@@ -409,6 +411,8 @@ export function CenterPane({
         onOpenCommitFile={onOpenCommitFile}
         onReviewCommit={onReviewCommit}
       />
+    ) : doc.kind === 'connection' ? (
+      renderConnection(doc)
     ) : doc.kind === 'request' ? (
       <RequestTab
         requestId={requestIdOfPath(doc.path) ?? ''}

@@ -65,6 +65,21 @@ function screenText(result) {
 
 /** Numbered screenshots when CONDUIT_E2E_SHOTS names a directory; nothing otherwise. */
 async function shot(page, n, name, locator) {
+  if (locator) {
+    await locator.waitFor({ state: 'visible', timeout: WAIT_MS });
+    const [box, viewport] = await Promise.all([
+      locator.boundingBox(),
+      page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
+    ]);
+    assert(
+      box &&
+        box.x >= 0 &&
+        box.y >= 0 &&
+        box.x + box.width <= viewport.width + 1 &&
+        box.y + box.height <= viewport.height + 1,
+      `off-screen ${name}: ${JSON.stringify(box)}`,
+    );
+  }
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   const target = locator ?? page;
@@ -109,12 +124,8 @@ async function run(page, userDataDir, log) {
       const bName = aState.machines.find((m) => m.machine_id === bId)?.machine;
       assert(typeof bName === 'string', `no machine name for ${bId} in link.list`);
 
-      const machineRow = page.locator(`.machines .machine-row[data-machine-id="${bId}"]`);
+      const machineRow = page.getByRole('treeitem', { name: `${bName}, connected`, exact: true });
       await machineRow.waitFor({ state: 'visible', timeout: 10_000 });
-      await machineRow.locator('.machine-row-status', { hasText: /^Connected$/ }).waitFor({
-        state: 'visible',
-        timeout: 10_000,
-      });
       await shot(page, '1', 'machines', page.locator('aside.sidebar'));
       log(`machine row "${bName}" Connected ✓`);
 
@@ -137,7 +148,7 @@ async function run(page, userDataDir, log) {
       const remoteId = opened.session_id;
       const address = opened.handle;
 
-      // The row is drawn twice: under its lead here, and under its machine in the Machines tree.
+      // The remote session remains under its lead in the Agents tree.
       const remoteRow = page
         .getByRole('tree', { name: 'Agents' })
         .locator('.remote-session')
@@ -172,7 +183,31 @@ async function run(page, userDataDir, log) {
       await page.evaluate(() => {
         window.__terms = {};
       });
-      await remoteRow.locator('.session__select').click();
+      await machineRow.click();
+      const machinePage = page.locator('.link-page');
+      await machinePage.getByRole('heading', { name: bName }).waitFor();
+      const monitor = machinePage.getByRole('switch', { name: 'Watch its sessions' });
+      const wasMonitored = await monitor.getAttribute('aria-checked');
+      await monitor.click();
+      await pollUntil(
+        async () => (await monitor.getAttribute('aria-checked')) !== wasMonitored,
+        WAIT_MS,
+        100,
+      );
+      await monitor.press('Space');
+      assert(
+        await pollUntil(
+          async () => (await monitor.getAttribute('aria-checked')) === wasMonitored,
+          WAIT_MS,
+          100,
+        ),
+        'watch switch did not restore',
+      );
+      const openSession = machinePage
+        .getByRole('heading', { name: 'Sessions', exact: true })
+        .locator('..')
+        .getByRole('button', { name: 'Open', exact: true });
+      await openSession.click({ timeout: WAIT_MS });
       const pane = page.locator('.remote-pane');
       await pane.locator('.xterm').waitFor({ state: 'visible', timeout: WAIT_MS });
       const paneKey = `remote:${bId}:${remoteId}`;
@@ -221,22 +256,27 @@ async function run(page, userDataDir, log) {
       );
       log(`marker ${marker} on B's screen ✓, drive.start for A ✓`);
 
-      phase('4b. the Add machine dialog opens from the Machines header and closes on Escape');
-      await page.locator('.panel-head__actions button[aria-label="Add machine"]').click();
-      const dialog = page.locator('[role="dialog"]');
-      await dialog.first().waitFor({ state: 'visible', timeout: 5_000 });
-      await shot(page, '4b', 'add-dialog', dialog.first());
+      phase('4b. New link opens Add machine and Escape closes it');
+      await page.getByRole('button', { name: 'Add link' }).click();
+      const newLink = page.getByRole('dialog', { name: 'New link' });
+      await shot(page, '4b', 'new-link', newLink);
+      await newLink.getByRole('button', { name: /^Add a machine over SSH/ }).press('Enter');
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor({ state: 'visible', timeout: 5_000 });
+      await shot(page, '4b', 'add-dialog', dialog);
       await page.keyboard.press('Escape');
-      await dialog.first().waitFor({ state: 'detached', timeout: 5_000 });
-      log('add dialog opened and closed ✓');
+      await dialog.waitFor({ state: 'detached', timeout: 5_000 });
 
       phase('5. Disconnect from the row menu; B keeps its session running');
-      await page.locator(`button[aria-label="${bName} actions"]`).click();
-      await page.locator('.ctxmenu__item', { hasText: /^Disconnect$/ }).click();
-      await machineRow
-        .locator('.machine-row-status', { hasText: /^Disconnected$/ })
-        .waitFor({ state: 'visible', timeout: 10_000 });
-      await shot(page, '5', 'disconnected', page.locator('aside.sidebar'));
+      await machineRow.press('Shift+F10');
+      await shot(page, '5', 'row-menu', page.getByRole('menu'));
+      await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+      const disconnected = page.getByRole('treeitem', {
+        name: `${bName}, disconnected`,
+        exact: true,
+      });
+      await disconnected.waitFor({ state: 'visible', timeout: 10_000 });
+      await shot(page, '5', 'disconnected', disconnected);
       const bSnap = await b.c2.call('events.subscribe', {});
       const stillRunning = bSnap.sessions?.find((s) => s.id === remoteId);
       assert(

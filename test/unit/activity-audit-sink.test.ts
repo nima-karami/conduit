@@ -70,6 +70,18 @@ describe('activityAuditSink', () => {
     expect(wire).not.toContain('beta@m-7');
   });
 
+  it('marks space-derived guest access in Activity', () => {
+    const fake = fakeNotes();
+    activityAuditSink(fake.write).record({
+      kind: 'share.add',
+      peer: 'm-7',
+      detail: { sessionId: 'worker', via: 'space' },
+    });
+    expect(fake.notes).toEqual([
+      { action: 'share.add', machineId: 'm-7', handle: null, via: 'space' },
+    ]);
+  });
+
   it('maps every audit kind to its own action, so no kind collapses into another', () => {
     const kinds: AuditKind[] = [
       'pairing.linked',

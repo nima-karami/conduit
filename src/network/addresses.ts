@@ -66,10 +66,15 @@ export function stripUnprintable(s: string): string {
   return s.replace(new RegExp(UNPRINTABLE.source, 'gu'), '');
 }
 
+export function normalizeGuestName(value: string): string {
+  return value.normalize('NFKC').trim();
+}
+
 export function guestNameError(value: string): string | null {
-  const name = value.normalize('NFKC').trim();
+  const name = normalizeGuestName(value);
   if (!name) return 'Enter a guest name';
-  if (!printableName(value)) return `Use a printable name of at most ${MAX_NAME_CHARS} characters`;
+  if (!printableName(value) || !printableName(name))
+    return `Use a printable name of at most ${MAX_NAME_CHARS} characters`;
   if (!/[\p{L}\p{N}]/u.test(name.replace(/\p{Default_Ignorable_Code_Point}/gu, '')))
     return 'Guest names need a visible letter or digit';
   if (name.includes('@')) return 'Guest names cannot contain @';

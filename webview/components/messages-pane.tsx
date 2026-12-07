@@ -11,6 +11,7 @@ import { MCP_STR } from '../conduit-mcp-strings';
 import {
   composeTargets,
   newMessageCount,
+  recipientName,
   threadAccessibleName,
   threadTitle,
   visibleThreads,
@@ -32,6 +33,7 @@ export interface MessagesPaneProps {
   onFilterHandleChange(handle: Handle | null): void;
   onOpenSettings(): void;
   initialThreadId: string | null;
+  initialRecipient?: Handle;
   selection: SpaceSelection;
   spaceName: string | null;
   selectedAgentHandle: Handle | null;
@@ -46,7 +48,7 @@ const STAMP = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyl
 type View =
   | { t: 'list' }
   | { t: 'thread'; threadId: string }
-  | { t: 'compose'; replyTo: { threadId: string; to: Handle[] } | null; back: View };
+  | { t: 'compose'; replyTo: { threadId: string; to: Handle[] } | null; to?: Handle; back: View };
 
 /**
  * The polite live region's text: new-message counts, throttled (§10). A repeat of the text on
@@ -93,10 +95,12 @@ function ThreadRow({
   onOpen,
   onHover,
   onMenu,
+  nameOf,
 }: {
   t: McpThreadSummary;
   id: string;
   active: boolean;
+  nameOf: (handle: Handle) => string;
   onOpen(): void;
   onHover(): void;
   onMenu(e: React.MouseEvent): void;
@@ -107,7 +111,7 @@ function ThreadRow({
       id={id}
       role="option"
       aria-selected={active}
-      aria-label={threadAccessibleName(t)}
+      aria-label={threadAccessibleName(t, nameOf)}
       className={`mcpmsg-row${active ? ' mcpmsg-row--active' : ''}${
         t.unreadForYou ? ' mcpmsg-row--unread' : ''
       }`}
@@ -118,7 +122,7 @@ function ThreadRow({
       <span className="mcpmsg-row__dot" aria-hidden />
       <span className="mcpmsg-row__main">
         <span className="mcpmsg-row__title">{threadTitle(t)}</span>
-        <span className="mcpmsg-row__who">{t.participants.join(', ')}</span>
+        <span className="mcpmsg-row__who">{t.participants.map(nameOf).join(', ')}</span>
       </span>
       <span className="mcpmsg-row__side">
         {t.topPriority === 'urgent' && (
@@ -201,6 +205,7 @@ function MessagesView({
   onFilterHandleChange,
   onOpenSettings,
   initialThreadId,
+  initialRecipient,
   selection,
   spaceName,
   selectedAgentHandle,
@@ -208,7 +213,11 @@ function MessagesView({
   const { state } = api;
   const network = useNetworkState();
   const [view, setView] = useState<View>(() =>
-    initialThreadId ? { t: 'thread', threadId: initialThreadId } : { t: 'list' },
+    initialThreadId
+      ? { t: 'thread', threadId: initialThreadId }
+      : initialRecipient
+        ? { t: 'compose', replyTo: null, to: initialRecipient, back: { t: 'list' } }
+        : { t: 'list' },
   );
   const [unreadOnly, setUnreadOnly] = useState(false);
   // By id, not index: a thread arriving above the active one must not move the selection.
@@ -281,6 +290,9 @@ function MessagesView({
   }
 
   const targets = composeTargets(sessions, state, network?.links ?? []);
+  const labels = new Map(targets.map((target) => [target.handle, target.label]));
+  const nameOf = (handle: Handle) =>
+    labels.get(handle) ?? recipientName(handle, network?.links ?? []);
 
   if (view.t === 'compose') {
     const back = view.back;
@@ -289,6 +301,7 @@ function MessagesView({
         api={api}
         targets={targets}
         replyTo={view.replyTo}
+        initialRecipient={view.to}
         onDone={() => {
           if (back.t === 'list') focusNext.current = 'new-message';
           setView(back);
@@ -324,6 +337,7 @@ function MessagesView({
           <MessageThread
             api={api}
             threadId={view.threadId}
+            nameOf={nameOf}
             onReply={(replyTo) => setView({ t: 'compose', replyTo, back: view })}
           />
         </div>
@@ -484,6 +498,7 @@ function MessagesView({
       >
         {threads.map((t, i) => (
           <ThreadRow
+            nameOf={nameOf}
             key={t.threadId}
             t={t}
             id={optionId(i)}

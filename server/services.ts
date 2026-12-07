@@ -1,4 +1,4 @@
-import { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
+import fs, { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { atomicWriteFileSync } from '../src/atomic-write';
@@ -9,7 +9,7 @@ import { CLI_BINARIES } from '../src/conduit-mcp/install-types';
 import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
-import type { MonitorSession } from '../src/contracts/link-protocol';
+import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
 import type {
   ServerAttentionSnapshot,
   ServerEventSink,
@@ -194,7 +194,11 @@ export function createServices(o: ServicesOptions) {
       void network?.settingsChanged();
     }
     // A peer's monitor view follows local sessions, asks and unread counts.
-    if (type === 'ui.post') network?.localChanged();
+    if (
+      type === 'ui.post' ||
+      (type === 'data.changed' && 'store' in data && data.store === 'projects')
+    )
+      network?.localChanged();
   };
 
   const rt = createRuntimeServices({
@@ -268,6 +272,19 @@ export function createServices(o: ServicesOptions) {
     attention,
     typing: rt.typing,
     emit,
+    projectDeleted: (id) => network?.localChanged(id),
+    projectMoveRefusal: (sessionId, spaceId, confirmed) => {
+      if (network) return network.projectMoveRefusal(sessionId, spaceId, confirmed);
+      try {
+        fs.statSync(path.join(networkDir, 'guest-links.json'));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      }
+      return {
+        reason: 'links-unavailable',
+        message: LINKS_MOVE_UNAVAILABLE_MESSAGE,
+      };
+    },
     stopping: o.stopping,
     installState: (cli) => m().installState(cli),
     detectShells: o.detectShells ?? detectShells,
@@ -448,6 +465,7 @@ export function createServices(o: ServicesOptions) {
           },
           monitor: {
             sessions: () => monitorSessions(),
+            spaceIds: domain.projectIds,
             requests: () => mcp?.networkPort().requestsSummary() ?? [],
             youUnread: () => mcp?.networkPort().youUnread() ?? 0,
             ownerPresence: () => mcp?.networkPort().ownerPresence() ?? 'here',
@@ -457,7 +475,7 @@ export function createServices(o: ServicesOptions) {
         });
 
   /** Local sessions with a handle, joined with their attention facts, as a peer sees them. */
-  const monitorSessions = (): MonitorSession[] =>
+  const monitorSessions = () =>
     monitorRows(domain.snapshot().sessions, mcp?.networkPort().localDirectory() ?? []);
 
   const agentRuntime = agentRuntimePaths(o.userData);

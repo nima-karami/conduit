@@ -52,6 +52,7 @@ describe('network-store', () => {
       listening: [],
       links: [],
       pairing: null,
+      pendingInvite: null,
       machines: [],
     };
     await act(async () => {

@@ -68,7 +68,7 @@ import type {
   DisconnectMachineResult,
   MachineView,
 } from '../../src/contracts/machines';
-import type { NetworkState } from '../../src/contracts/network-state';
+import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { RemoteCaller } from '../../src/contracts/remote-principal';
 import type {
   McpHostDeps,
@@ -88,6 +88,7 @@ import type { HostToWebview } from '../../src/protocol';
 import { createPtyWriter } from '../../src/pty-writer';
 import { COMMAND_AGENT_ID, commandDef } from '../../src/session-command';
 import type { AgentDefinition, Session, SessionCommand, SpawnSpec } from '../../src/types';
+import { guestAccessFixture, monitoredGuestSession } from '../helpers/guest-access-fixture';
 import { testTempDir } from '../helpers/temp-roots';
 import { testEndpoint } from '../helpers/test-endpoint';
 
@@ -202,7 +203,8 @@ function grantNetworkServer(
       a: opts.policySink ?? (() => null),
     },
     monitor: {
-      sessions: () => opts.sessions ?? [],
+      sessions: () => (opts.sessions ?? []).map((session) => ({ ...session, spaceId: null })),
+      spaceIds: () => ({ ids: new Set(), complete: true }),
       requests: () => [],
       youUnread: () => 0,
       ownerPresence: () => 'here',
@@ -7735,11 +7737,11 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
       const started = await call<{
         pairingId: string;
         code: string[];
-        addresses: string[];
+        inviteAddresses: InviteAddress[];
       }>(a.net, 'pairing.start');
       const joined = await call<{ pairingId: string }>(b.net, 'pairing.join', {
         code: started.code.join(' '),
-        address: started.addresses[0],
+        addresses: started.inviteAddresses,
       });
       await until(
         () =>
@@ -9433,6 +9435,69 @@ describe('createConduitMcpHost — inbound from another machine', () => {
       { handle: 'fake-2', status: 'refused', reason: 'unknown_session' },
     ]);
   });
+
+  it.each(['move', 'delete'] as const)(
+    'refuses a reply after access restarts following a failed %s write',
+    async (change) => {
+      const access = guestAccessFixture('s2');
+      const link = access.guest();
+      const address = `guest-a@${link.machineId}`;
+      const entry = {
+        trust: 'guest' as const,
+        guestLinkId: link.linkId,
+        machineId: link.machineId,
+        machine: link.name,
+        address,
+        handle: 'guest-a',
+        label: 'Guest',
+        display: 'guest-a@Sam',
+        link: 'up' as const,
+        tasks: false,
+      };
+      const h = harness({
+        network: {
+          ...inboundNetwork(() => null),
+          resolve: () => ({ kind: 'remote', entry }),
+          guestGeneration: (_machineId, _linkId, id) =>
+            access.access.generation(access.guest(), id),
+          enqueue: () => [{ address, status: 'queued', reason: null }],
+        },
+      });
+      await h.host.start();
+      await launch(h, 's1');
+      const caller = await ready(h, 's2');
+      settle(h);
+      const before = await caller.call('send_message', {
+        to: [address],
+        body: 'before access changed',
+      });
+      expect(before.body).toMatchObject({ recipients: [{ status: 'queued' }] });
+      const threadId = before.body.thread_id as string;
+      access.failWrites(true);
+      if (change === 'move') access.local[0] = monitoredGuestSession('s2', 'other');
+      else {
+        access.local[0] = monitoredGuestSession('s2', null);
+        access.spaces(new Set(['other']));
+      }
+      access.access.reconcile();
+      access.failWrites(false);
+      const restored = access.start();
+      restored.access.reconcile();
+      const guest = {
+        linkId: link.linkId,
+        peerName: link.name,
+        sender: 'agent' as const,
+        isCurrent: () => true,
+        reserve: guestReservation,
+        shared: (id: string) => restored.access.share(restored.guest(), id),
+        generation: (id: string) => restored.access.generation(restored.guest(), id),
+      };
+      const response = { ...inbound({ from: address, threadId }), origin: link.machineId };
+      expect(await deliverToHost(h.host.networkPort(), response, [], false, guest)).toEqual([
+        { handle: 'fake-2', status: 'refused', reason: 'unknown_session' },
+      ]);
+    },
+  );
 
   it.each(['queued', 'undelivered', 'expired'] as const)(
     'opens a guest return path when the send was queued, even if later %s',

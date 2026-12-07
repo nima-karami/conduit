@@ -156,7 +156,8 @@ describe('link store', () => {
     const { io, files } = memoryIo({ [guestFile]: future });
     const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
     expect(store.status('own')).toEqual({ known: true, writable: true });
-    expect(store.status('guest')).toEqual({ known: false, writable: false });
+    expect(store.status('guest')).toEqual({ known: false, writable: false, reason: 'newer' });
+    expect(() => store.put(guestLinkRecord())).toThrow(/^Guest links are unavailable$/);
     expect(store.peerKnown('m-aaaaaaaa', 'own')).toBe(false);
     expect(store.peerKnown('m-aaaaaaaa', 'guest')).toBeNull();
     store.put(rec('m-aaaaaaaa'));
@@ -426,6 +427,32 @@ it('peerKnown distinguishes authoritative absence from corrupt or newer unknown 
   }
 });
 
+it.each([false, true])(
+  'a corrupt guest partition is known only after a fresh backup (%s)',
+  (backupExists) => {
+    const file = `${DIR}/guest-links.json`;
+    const backup = `${DIR}/guest-links.corrupt.json`;
+    const { io, files } = memoryIo({
+      [file]: '{broken',
+      ...(backupExists ? { [backup]: '{older' } : {}),
+    });
+    const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+    expect(store.status('guest').known).toBe(!backupExists);
+    expect(files.get(backup)).toBe(backupExists ? '{older' : '{broken');
+    expect(files.has(file)).toBe(backupExists);
+    if (backupExists) {
+      expect(store.status('guest').writable).toBe(false);
+      expect(store.status('guest').reason).toBe('corrupt-not-backed-up');
+      expect(() => store.put(guestLinkRecord())).toThrow(
+        'Guest links are unavailable. Check guest-links.json and its corrupt backup.',
+      );
+      expect(store.links()).toEqual([]);
+      expect(files.get(file)).toBe('{broken');
+      expect(files.get(backup)).toBe('{older');
+    }
+  },
+);
+
 it('rejects a guest partition that contains an owner key', () => {
   const guestFile = `${DIR}/guest-links.json`;
   const raw = JSON.stringify({
@@ -467,7 +494,13 @@ it.each([
         },
       },
     });
-    expect(recovered.status(unreadable)).toEqual({ known: false, writable: false });
+    expect(recovered.status(unreadable)).toEqual({
+      known: false,
+      writable: false,
+      reason: 'unreadable',
+    });
+    if (unreadable === 'guest')
+      expect(() => recovered.put(guest)).toThrow(/^Guest links are unavailable$/);
     expect(recovered.status(available)).toEqual({ known: true, writable: true });
     const other = available === 'own' ? own : guest;
     expect(recovered.links()).toEqual([other]);

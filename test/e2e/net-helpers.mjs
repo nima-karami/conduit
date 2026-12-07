@@ -327,11 +327,9 @@ export async function linkView(c2, machineId) {
  */
 export async function pairServers(a, b, { guest = false } = {}) {
   const opened = await a.c2.call('pairing.start', guest ? { trust: 'guest' } : {});
-  const invite = opened.inviteAddresses?.[0];
   const joined = await b.c2.call('pairing.join', {
     code: opened.code.join(' '),
-    address: invite?.pairingAddress ?? opened.addresses[0],
-    ...(invite && { linkAddress: invite.linkAddress }),
+    addresses: opened.inviteAddresses,
     ...(guest && { expectedTrust: 'guest' }),
   });
   const aId = (await networkState(a)).machineId;

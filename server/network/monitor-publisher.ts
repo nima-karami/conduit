@@ -15,8 +15,11 @@ import { linkPolicy } from '../../src/network/link-policy';
 // gets follows what *I* enable on its link (NET §4.1): session rows for messaging or monitor,
 // asks/unread/presence for monitor, the agent list for drive. Nothing for neither.
 
+export type LocalMonitorSession = MonitorSession & { spaceId: string | null };
+
 export interface MonitorSource {
-  sessions(): MonitorSession[];
+  sessions(): LocalMonitorSession[];
+  spaceIds(): { ids: ReadonlySet<string>; complete: boolean };
   requests(): MonitorSnapshot['requests'];
   youUnread(): number;
   ownerPresence(): 'here' | 'away';
@@ -37,12 +40,13 @@ function openerOf(
 export function monitorRows(
   sessions: SessionView[],
   directory: DirectoryEntry[],
-): MonitorSession[] {
+): LocalMonitorSession[] {
   const bySession = new Map(directory.map((entry) => [entry.sessionId, entry]));
   return sessions.map((session) => {
     const entry = bySession.get(session.id);
     return {
       sessionId: session.id,
+      spaceId: session.projectId ?? null,
       handle: entry?.handle ?? null,
       label: session.name,
       agent: entry?.agent ?? session.agentId,
@@ -112,12 +116,12 @@ export function snapshotFor(
   seq: number,
 ): MonitorSnapshot | null {
   if (!caps.messaging && !caps.monitor) return null;
+  const sessions = source.sessions().map(({ spaceId: _spaceId, ...session }) => session);
   if (!caps.monitor) {
     // A messaging-only peer gets the addressing it needs and nothing about the rest of my work.
     return {
       seq,
-      sessions: source
-        .sessions()
+      sessions: sessions
         .filter((s) => s.handle !== null)
         .map((s) => ({
           ...s,
@@ -137,7 +141,7 @@ export function snapshotFor(
   }
   return {
     seq,
-    sessions: source.sessions(),
+    sessions,
     requests: source.requests(),
     youUnread: source.youUnread(),
     ownerPresence: source.ownerPresence(),

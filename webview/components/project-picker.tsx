@@ -9,7 +9,7 @@ import {
 import type { Project, Session } from '../../src/types';
 import { requestHost } from '../host-request';
 import { IconCheck } from '../icons';
-import { projectAnnouncer } from '../project-announcer';
+import type { MoveSession } from '../project-announcer';
 import { Popover } from './popover';
 
 const NAME_HINT = '1–80 characters';
@@ -20,11 +20,13 @@ export function ProjectPicker({
   projects,
   at,
   onClose,
+  onMoveSession,
 }: {
   session: Session | undefined;
   projects: Project[];
   at: { x: number; y: number };
   onClose: () => void;
+  onMoveSession: MoveSession;
 }) {
   const baseId = useId();
   const [filter, setFilter] = useState('');
@@ -59,7 +61,7 @@ export function ProjectPicker({
 
   const pick = (row: PickerRow) => {
     if (!row.current) {
-      projectAnnouncer.moveSession(session.id, row.key === STANDALONE_KEY ? null : row.key, {
+      onMoveSession(session.id, row.key === STANDALONE_KEY ? null : row.key, {
         session: session.name,
         target: row.label,
       });
@@ -98,7 +100,7 @@ export function ProjectPicker({
     busyRef.current = false;
     setBusy(false);
     if (reply?.type === 'project:created') {
-      projectAnnouncer.moveSession(session.id, reply.id, { session: session.name, target: name });
+      onMoveSession(session.id, reply.id, { session: session.name, target: name });
       onClose();
     } else if (reply?.type === 'project:opResult') {
       setHint(reply.reason === 'invalid-name' ? NAME_HINT : "Couldn't create space");

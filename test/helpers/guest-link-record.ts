@@ -20,8 +20,10 @@ export function guestLinkRecord(overrides: Partial<GuestLinkRecord> = {}): Guest
     ssh: null,
     machine: null,
     shares: [],
+    spaceGrants: [],
     guestDirectory: [],
     guestShareGeneration: {},
+    guestEffectiveSessionIds: [],
     ...overrides,
   };
 }

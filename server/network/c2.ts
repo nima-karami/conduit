@@ -10,9 +10,14 @@ import {
   SHA256_HEX,
 } from '../../src/contracts/link-protocol';
 import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
-import type { GuestShareView, NetworkState } from '../../src/contracts/network-state';
+import type {
+  GuestAccessLevel,
+  GuestSessionLevel,
+  NetworkState,
+} from '../../src/contracts/network-state';
 import type { BootstrapResult } from '../../src/contracts/ssh-link';
-import { printableName } from '../../src/network/addresses';
+import { guestNameError, normalizeGuestName, printableName } from '../../src/network/addresses';
+import { GUEST_INVITE_MAX_ADDRESSES } from '../../src/network/guest-invite';
 import { isSshTarget } from '../../src/network/ssh-argv';
 import { RpcFault } from '../transport/pipe';
 import { DRIVE_INPUT_MAX_BYTES, type Drive } from './drive';
@@ -37,6 +42,8 @@ const utf8 = new TextEncoder();
 const GIT_SHA = /^[0-9a-f]{7,40}$/;
 const GIT_LOG_MAX = 500;
 const MAX_DIMENSION = 10_000;
+const isAccessLevel = (v: unknown): v is GuestAccessLevel =>
+  v === 'none' || v === 'message' || v === 'tasks';
 const isMachineMode = (v: unknown): v is MachineMode => v === 'full' || v === 'light';
 const isDimension = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_DIMENSION;
@@ -60,10 +67,16 @@ export interface NetworkCallDeps {
   git: GitClient;
   /** The Host aliases in the user's ssh config, for the Add dialog's list. */
   sshHosts(): string[];
+  link: { renameGuest(linkId: string, name: string): void };
   shares: {
-    list(linkId: string): GuestShareView[];
-    add(input: Omit<GuestShareView, 'createdAt'>): GuestShareView;
-    remove(linkId: string, sessionId: string): void;
+    setSessionLevel(linkId: string, sessionId: string, level: GuestSessionLevel): void;
+    setSpaceLevel(
+      linkId: string,
+      spaceId: string,
+      level: GuestAccessLevel,
+      confirmed: boolean,
+    ): void;
+    setLabel(linkId: string, sessionId: string, label: string | null): void;
   };
   peer?: object;
 }
@@ -85,6 +98,12 @@ function known(ok: boolean, machineId: string): void {
   if (!ok) throw new RpcFault('not_found', `No link to ${machineId}`);
 }
 
+function pairingFault(error: Error): never {
+  if (error.message === 'bad_code')
+    throw new RpcFault('invalid', 'That code is not three pairing words');
+  throw new RpcFault('unavailable', error.message);
+}
+
 export function handleNetworkCall(
   method: string,
   raw: unknown,
@@ -95,27 +114,28 @@ export function handleNetworkCall(
     case 'pairing.start': {
       const trust = p.trust ?? 'own';
       if (trust !== 'own' && trust !== 'guest') throw new RpcFault('invalid', 'Expected trust');
-      return d.pairing.start(trust).catch((err: Error) => {
-        throw new RpcFault('unavailable', err.message);
-      });
+      return d.pairing.start(trust).catch(pairingFault);
     }
     case 'pairing.join': {
       const code = str(p, 'code', 200);
-      const address = str(p, 'address');
-      const endpoint = parseHostPort(address);
-      if (endpoint === null) throw new RpcFault('invalid', 'Expected host:port');
-      const linkAddress = p.linkAddress === undefined ? undefined : str(p, 'linkAddress');
-      if (linkAddress !== undefined && parseHostPort(linkAddress)?.host !== endpoint.host)
-        throw new RpcFault('invalid', 'Expected a link endpoint on the pairing host');
+      const input = p.addresses;
+      if (!Array.isArray(input) || input.length === 0 || input.length > GUEST_INVITE_MAX_ADDRESSES)
+        throw new RpcFault('invalid', 'Expected invite addresses');
+      const endpoints = input.map((item: unknown) => {
+        const row = paramsOf(item);
+        const pairingAddress = str(row, 'pairingAddress');
+        const endpoint = parseHostPort(pairingAddress);
+        if (endpoint === null || /\s/.test(endpoint.host))
+          throw new RpcFault('invalid', 'Expected host:port');
+        const linkAddress = str(row, 'linkAddress');
+        if (parseHostPort(linkAddress)?.host !== endpoint.host)
+          throw new RpcFault('invalid', 'Expected a link endpoint on the pairing host');
+        return { pairingAddress, linkAddress };
+      });
       const expectedTrust = p.expectedTrust === undefined ? 'own' : p.expectedTrust;
       if (expectedTrust !== 'own' && expectedTrust !== 'guest')
         throw new RpcFault('invalid', 'Expected own or guest trust');
-      return d.pairing.join(code, address, linkAddress, expectedTrust).catch((err: Error) => {
-        throw new RpcFault(
-          err.message === 'bad_code' ? 'invalid' : 'unavailable',
-          err.message === 'bad_code' ? 'That code is not three pairing words' : err.message,
-        );
-      });
+      return d.pairing.join(code, endpoints, expectedTrust).catch(pairingFault);
     }
     case 'pairing.confirm': {
       const pairingId = str(p, 'pairingId');
@@ -183,25 +203,36 @@ export function handleNetworkCall(
       if (!isSshTarget(target)) throw new RpcFault('invalid', 'Expected an ssh target');
       return d.openNeedsPerson(target).then((sessionId) => ({ sessionId }));
     }
-    case 'shares.list': {
-      return Promise.resolve({ shares: d.shares.list(str(p, 'linkId')) });
+    case 'shares.setSessionLevel': {
+      const { level } = p;
+      if (level !== 'inherit' && !isAccessLevel(level))
+        throw new RpcFault('invalid', 'Expected a session access level');
+      d.shares.setSessionLevel(str(p, 'linkId'), str(p, 'sessionId'), level);
+      return Promise.resolve({});
     }
-    case 'shares.add': {
-      const label = str(p, 'label');
-      if (!printableName(label, GUEST_LABEL_MAX))
+    case 'shares.setSpaceLevel': {
+      const { level, confirmed } = p;
+      if (!isAccessLevel(level)) throw new RpcFault('invalid', 'Expected a space access level');
+      if (typeof confirmed !== 'boolean')
+        throw new RpcFault('invalid', 'Expected confirmation status');
+      d.shares.setSpaceLevel(str(p, 'linkId'), str(p, 'spaceId'), level, confirmed);
+      return Promise.resolve({});
+    }
+    case 'shares.setLabel': {
+      const { label } = p;
+      if (label !== null && typeof label !== 'string')
+        throw new RpcFault('invalid', 'Expected a label');
+      const cleaned = label?.trim() ? label : null;
+      if (cleaned !== null && !printableName(cleaned, GUEST_LABEL_MAX))
         throw new RpcFault('invalid', 'Expected a printable label');
-      if (p.tasks !== undefined && typeof p.tasks !== 'boolean')
-        throw new RpcFault('invalid', 'Expected tasks');
-      const share = d.shares.add({
-        linkId: str(p, 'linkId'),
-        sessionId: str(p, 'sessionId'),
-        label,
-        tasks: p.tasks ?? true,
-      });
-      return Promise.resolve({ share });
+      d.shares.setLabel(str(p, 'linkId'), str(p, 'sessionId'), cleaned);
+      return Promise.resolve({});
     }
-    case 'shares.remove': {
-      d.shares.remove(str(p, 'linkId'), str(p, 'sessionId'));
+    case 'link.renameGuest': {
+      const name = str(p, 'name');
+      const error = guestNameError(name);
+      if (error) throw new RpcFault('invalid', error);
+      d.link.renameGuest(str(p, 'linkId'), normalizeGuestName(name));
       return Promise.resolve({});
     }
     case 'link.remove': {

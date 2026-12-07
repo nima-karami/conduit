@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { DEFAULT_AGENTS_VIEW, DEFAULT_SPACES_VIEW } from '../../src/sidebar-view
 import type { Project, Session } from '../../src/types';
 import type { ConfirmState } from '../../webview/components/confirm-dialog';
 import { Sidebar } from '../../webview/components/sidebar';
+import { projectAnnouncer } from '../../webview/project-announcer';
 import { SidebarTreeProvider } from '../../webview/sidebar-tree-state';
 
 const posted = vi.hoisted((): WebviewToHost[] => []);
@@ -120,18 +122,11 @@ async function render(
           mcpEnabled: false,
           onSetRenaming: noop,
           remoteRows: [],
-          machines: [],
-          machineErrors: new Map(),
-          showMachines: false,
-          guestLinks: [],
-          onGuestPairing: () => {},
-          onOpenGuest: () => {},
+          linksPanel: null,
+          onMoveSession: (id, projectId, text) =>
+            projectAnnouncer.moveSession(id, projectId, text, () => {}),
           activeRemoteId: null,
           onSelectRemote: noop,
-          onAddMachine: noop,
-          onMachineAction: noop,
-          onRenameMachine: noop,
-          onSetUpAgents: noop,
         }),
       ),
     );
@@ -178,7 +173,7 @@ describe('Sidebar: Space menus', () => {
     expect(confirm?.confirmLabel).toBe('Delete space');
     expect(confirm?.danger).toBe(true);
     await act(async () => confirm?.onConfirm());
-    expect(posted).toContainEqual({ type: 'project:delete', id: 'p-a' });
+    expect(requests).toContainEqual({ type: 'project:delete', id: 'p-a', requestId: 7 });
   });
 
   it('Rename… opens the inline input; Enter posts the rename', async () => {
@@ -243,7 +238,13 @@ describe('Sidebar: drag a row onto a Space', () => {
     expect(space('p-b').className).toContain('space--drop');
     await drag(space('p-b'), 'drop');
     expect(requests).toEqual([
-      { type: 'session:setProject', sessionId: 's1', projectId: 'p-b', requestId: 7 },
+      {
+        type: 'session:setProject',
+        sessionId: 's1',
+        projectId: 'p-b',
+        requestId: 7,
+        confirmedGains: [],
+      },
     ]);
     expect(space('p-b').className).not.toContain('space--drop');
   });
@@ -254,7 +255,13 @@ describe('Sidebar: drag a row onto a Space', () => {
     await drag(space('no-space'), 'dragover');
     await drag(space('no-space'), 'drop');
     expect(requests).toEqual([
-      { type: 'session:setProject', sessionId: 's2', projectId: null, requestId: 7 },
+      {
+        type: 'session:setProject',
+        sessionId: 's2',
+        projectId: null,
+        requestId: 7,
+        confirmedGains: [],
+      },
     ]);
   });
 });

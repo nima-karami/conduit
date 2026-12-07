@@ -87,8 +87,9 @@ import { CwdScanner } from '../../src/osc-cwd';
 import { isInsideAnyRealRoot } from '../../src/path-guard';
 import { userRootsOf } from '../../src/path-link-roots';
 import { parseSessions, serializeSessions } from '../../src/persistence';
+import { PROJECT_DELETE_ERRORS } from '../../src/project-delete-errors';
 import { ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
-import type { TermGeometry } from '../../src/protocol';
+import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../../src/role-brief-host';
 import { Scheduler, toTimedMessage } from '../../src/scheduler';
 import {
@@ -165,6 +166,12 @@ export interface DomainDeps {
   attention: AttentionStatusRead;
   typing: TypingPort;
   emit: ServerEventSink;
+  projectDeleted(id: string): void;
+  projectMoveRefusal(
+    sessionId: string,
+    spaceId: string,
+    confirmed: string[],
+  ): ProjectMoveRefusal | null;
   /** ServerLifecycle.stopping (D32): MCP opens refuse with `server_stopping`. */
   stopping(): boolean;
   /** W5's install module (DomainPort.installState). */
@@ -202,6 +209,7 @@ export interface Domain {
   /** An app connected: agents.json is re-read (the server outlives app launches) and stores re-emitted if it changed. */
   reloadAgents(): void;
   snapshot(): DomainSnapshot;
+  projectIds(): { ids: ReadonlySet<string>; complete: boolean };
   settings(): ServerSettings;
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
@@ -380,10 +388,8 @@ export function createDomain(deps: DomainDeps): Domain {
   const sessionsWritable = sessionsDisk.kind !== 'newer';
   if (!sessionsWritable)
     log.warn('persist', 'sessions.json has a newer version; writes blocked this run');
-  const startup = buildStartupModel({
-    sessions: sessionsDisk,
-    projects: parseProjects(readFileState(file('projects.json'))),
-  });
+  const projectsDisk = parseProjects(readFileState(file('projects.json')));
+  const startup = buildStartupModel({ sessions: sessionsDisk, projects: projectsDisk });
   for (const warning of startup.warnings) log.warn('persist', warning);
   for (const backup of startup.backups) {
     const to = file(backup.to);
@@ -395,6 +401,7 @@ export function createDomain(deps: DomainDeps): Domain {
     }
   }
   let projectsWritable = startup.projectsWritable;
+  let projectsKnown = projectsDisk.kind === 'ok' || projectsDisk.kind === 'absent';
   let projectsDirty = startup.writeProjects;
   const projectStore = new ProjectStore(
     startup.projects,
@@ -448,8 +455,10 @@ export function createDomain(deps: DomainDeps): Domain {
   function writeSync(name: string, text: string) {
     try {
       atomicWriteFileSync(file(name), text);
+      return true;
     } catch (e) {
       log.error('persist', `${name} write failed: ${String(e)}`);
+      return false;
     }
   }
   function writeAsync(name: string, text: string) {
@@ -526,7 +535,10 @@ export function createDomain(deps: DomainDeps): Domain {
       setTimeout(() => {
         persistTimers.delete(what);
         const text = writers[what]();
-        if (text !== null) writeAsync(fileOf[what], text);
+        if (text === null) return;
+        // An older write cannot replace a synchronously committed space deletion.
+        if (what === 'projects') writeSync(fileOf[what], text);
+        else writeAsync(fileOf[what], text);
       }, PERSIST_COALESCE_MS),
     );
   };
@@ -1462,7 +1474,7 @@ export function createDomain(deps: DomainDeps): Domain {
     };
   }
 
-  async function prepareOpen(rawHome: string, roots: unknown, projectId: unknown) {
+  async function prepareOpen(rawHome: string, roots: unknown) {
     const home = await probeDeps.longName(rawHome);
     try {
       realKeys.set(folderKey(home), folderKey(await probeDeps.realpath(home)));
@@ -1470,12 +1482,7 @@ export function createDomain(deps: DomainDeps): Domain {
       // Gone again after the stat: its key stays lexical-only, like a folder first seen missing.
     }
     const initial = await sessionOps.resolveInitialRoots(home, roots);
-    return {
-      home,
-      initial,
-      projectId:
-        typeof projectId === 'string' && projectStore.has(projectId) ? projectId : undefined,
-    };
+    return { home, initial };
   }
 
   interface CreateInput {
@@ -1499,7 +1506,9 @@ export function createDomain(deps: DomainDeps): Domain {
   ): Promise<{ sessionId: string; droppedRoots: DroppedRoot[] } | { error: string }> {
     const def = effectiveDef({ agentId: i.agentId, command: i.command }, registry);
     if (!def) return { error: 'unknown_agent' };
-    const { home, initial, projectId } = await prepareOpen(i.home, i.roots, i.projectId);
+    const { home, initial } = await prepareOpen(i.home, i.roots);
+    const projectId =
+      typeof i.projectId === 'string' && projectStore.has(i.projectId) ? i.projectId : undefined;
     const c = roleBriefs.beginCreate({ def, request: i.brief, dialog: true });
     if (!c.ok) return { error: c.error };
     let id: string;
@@ -1795,8 +1804,23 @@ export function createDomain(deps: DomainDeps): Domain {
         if (typeof m.from !== 'string' || typeof m.to !== 'string')
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
-      case 'setProject':
-        return op(sessionOps.setProject(id, m.projectId ?? undefined));
+      case 'setProject': {
+        const { projectId, confirmedGains } = m;
+        if (
+          !Array.isArray(confirmedGains) ||
+          !confirmedGains.every((value: unknown) => typeof value === 'string')
+        )
+          throw new RpcFault('invalid', 'Expected confirmed guest link ids');
+        if (
+          typeof projectId === 'string' &&
+          projectStore.has(projectId) &&
+          mgr.get(id)?.projectId !== projectId
+        ) {
+          const refusal = deps.projectMoveRefusal(id, projectId, confirmedGains);
+          if (refusal) return { ok: false, ...refusal };
+        }
+        return op(sessionOps.setProject(id, projectId));
+      }
       default:
         throw new RpcFault('invalid', 'Unknown mutation');
     }
@@ -1808,6 +1832,7 @@ export function createDomain(deps: DomainDeps): Domain {
     const load = parseProjects(readFileState(file('projects.json')));
     if (load.kind !== 'ok' && load.kind !== 'absent') return false;
     projectsWritable = true;
+    projectsKnown = true;
     projectStore.replaceAll(load.kind === 'ok' ? load.projects : []);
     return true;
   };
@@ -1892,10 +1917,32 @@ export function createDomain(deps: DomainDeps): Domain {
       if (!projectStore.rename(str(p, 'id'), p.name)) throw new RpcFault('invalid', 'invalid-name');
       return {};
     },
-    'projects.delete': (p) => {
-      if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
+    'projects.delete': async (p) => {
       const id = str(p, 'id');
-      if (projectStore.delete(id)) mgr.clearProject(id);
+      // An older coalesced sessions write must land before the membership removal.
+      while (pendingWrites.size > 0) await Promise.all(pendingWrites);
+      if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
+      if (!projectStore.has(id)) return {};
+      const originalSessions = persistedSessions();
+      const sessions = originalSessions.map((session) =>
+        session.projectId === id ? { ...session, projectId: undefined } : session,
+      );
+      // A folder-derived project could be restored from stale membership on the next launch.
+      if (!sessionsWriteAllowed() || !writeSync('sessions.json', serializeSessions(sessions)))
+        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.saveSessions);
+      const remaining = projectStore
+        .list()
+        .filter((project) => project.id !== id)
+        .map((project, order) => ({ ...project, order }));
+      if (!writeSync('projects.json', serializeProjects(remaining))) {
+        if (writeSync('sessions.json', serializeSessions(originalSessions)))
+          throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.restored);
+        mgr.clearProject(id);
+        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.partial);
+      }
+      mgr.clearProject(id);
+      projectStore.delete(id);
+      deps.projectDeleted(id);
       return {};
     },
     'projects.reorder': (p) => {
@@ -2113,6 +2160,10 @@ export function createDomain(deps: DomainDeps): Domain {
     adopted,
     presence: (windows) => folders.presence(windows),
     reloadAgents,
+    projectIds: () => ({
+      ids: new Set(projectStore.list().map(({ id }) => id)),
+      complete: projectsKnown,
+    }),
     resized: (id, size) => {
       if (mgr.get(id)) requestedSizes.set(id, size);
     },

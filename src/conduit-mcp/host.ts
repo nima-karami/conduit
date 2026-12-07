@@ -306,6 +306,7 @@ export interface ActivityNote {
   action: string;
   machineId: string | null;
   handle: string | null;
+  via?: 'space';
 }
 
 export interface ConduitMcpHost extends LaunchPort, DraftPort {
@@ -5635,6 +5636,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         principal: { handle: note.handle, sessionId: null, machineId: note.machineId },
         cli: null,
         action: note.action,
+        ...(note.via ? { via: note.via } : {}),
         target: null,
         summary: null,
         decision: null,

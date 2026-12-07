@@ -5,8 +5,10 @@ export function backUpCorrupt(
   exists: (file: string) => boolean,
   rename: (from: string, to: string) => void,
   warn: (message: string, detail: { file: string; backup: string }) => void,
-): void {
+): boolean {
   const backup = file.replace(/\.json$/, '.corrupt.json');
-  if (!exists(backup)) rename(file, backup);
+  const backedUp = !exists(backup);
+  if (backedUp) rename(file, backup);
   warn(`${path.basename(file)} is corrupt`, { file, backup });
+  return backedUp;
 }

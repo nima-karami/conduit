@@ -1274,7 +1274,8 @@ describe('ssh links', { timeout: 60_000 }, () => {
     const snapshot = snapshotFor(
       caps,
       {
-        sessions: () => [session],
+        sessions: () => [{ ...session, spaceId: null }],
+        spaceIds: () => ({ ids: new Set(), complete: true }),
         requests: () => [],
         youUnread: () => 0,
         ownerPresence: () => 'here',

@@ -44,6 +44,16 @@ export const SPACES_SORTS: readonly SpacesSort[] = ['manual', 'name', 'recent'];
 
 export const DEFAULT_SPACES_VIEW: SpacesView = { sort: 'manual', hideEmpty: false };
 
+export const LINK_SORTS = ['online', 'name'] as const;
+export const LINK_FILTERS = ['everyone', 'people', 'machines'] as const;
+
+export interface LinksView {
+  sort: (typeof LINK_SORTS)[number];
+  show: (typeof LINK_FILTERS)[number];
+}
+
+export const DEFAULT_LINKS_VIEW: LinksView = { sort: 'online', show: 'everyone' };
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], def: T): T =>
@@ -73,6 +83,15 @@ export function coerceSpacesView(value: unknown): SpacesView {
   return {
     sort: oneOf(value.sort, SPACES_SORTS, d.sort),
     hideEmpty: flag(value.hideEmpty, d.hideEmpty),
+  };
+}
+
+export function coerceLinksView(value: unknown): LinksView {
+  const defaults = DEFAULT_LINKS_VIEW;
+  if (!isRecord(value)) return { ...defaults };
+  return {
+    sort: oneOf(value.sort, LINK_SORTS, defaults.sort),
+    show: oneOf(value.show, LINK_FILTERS, defaults.show),
   };
 }
 
