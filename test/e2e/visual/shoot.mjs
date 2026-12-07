@@ -78,6 +78,7 @@ const {
   openChangesTab,
   openHistory,
   openReview,
+  openSession,
   profileDir,
   REPO,
   runCommand,
@@ -762,6 +763,72 @@ function openVisualMachine(host, peer, target) {
   });
 }
 
+async function captureSidebarSections(page, host, visual, profile) {
+  const path = join(profile, 'workspace');
+  mkdirSync(path, { recursive: true });
+  const { id: projectId } = await host.call('projects.create', { name: 'Shared work' });
+  const sessionId = await openSession(page, { path, projectId });
+  const renamed = await host.call('sessions.mutate', {
+    sessionId,
+    mutation: { op: 'rename', name: 'Draft review' },
+  });
+  assert(renamed.ok, 'could not name the sidebar fixture session');
+  const sidebar = page.locator('aside.sidebar');
+  await sidebar.getByText('Draft review', { exact: true }).waitFor({ state: 'visible' });
+  const peers = [];
+  try {
+    for (const [target, name] of [
+      ['studio', 'Studio PC'],
+      ['archive', 'Archive workstation'],
+    ]) {
+      const peer = await startServer(`links-sidebar-${target}`);
+      peers.push(peer);
+      const added = await openVisualMachine(host, peer, target);
+      assert(added?.ok, `could not add ${name} to the sidebar fixture`);
+      await host.call('machines.rename', { machineId: added.machineId, name });
+      await sidebar.getByRole('treeitem', { name: `${name}, connected`, exact: true }).waitFor();
+    }
+    const captureSections = async (anchor, name) => {
+      const rules = await anchor.evaluate((element) =>
+        [...element.querySelectorAll(':scope > .sidebar__section-start')].map((section) => {
+          const next = getComputedStyle(section);
+          const previous = getComputedStyle(section.previousElementSibling);
+          return [
+            next.borderBlockStartWidth,
+            next.borderBlockStartStyle,
+            next.borderBlockStartColor,
+            previous.borderBlockEndWidth,
+          ];
+        }),
+      );
+      assert(
+        rules.length === 3 &&
+          rules.every(
+            ([width, style, color, previousWidth]) =>
+              width === '1px' &&
+              style === 'solid' &&
+              color === rules[0][2] &&
+              previousWidth === '0px',
+          ),
+        `sidebar dividers must have one shared style: ${JSON.stringify(rules)}`,
+      );
+      await visual(page, anchor, name);
+    };
+    await captureSections(sidebar, 'sidebar-sections');
+    await sidebar.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = page.getByRole('region', { name: 'Settings' });
+    await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await settings.getByRole('button', { name: 'Compact', exact: true }).click();
+    await settings.locator('.settings-page__back').click();
+    await captureSections(
+      page.locator('html[data-density="compact"] aside.sidebar'),
+      'sidebar-sections-compact',
+    );
+  } finally {
+    for (const peer of peers) await peer.stop();
+  }
+}
+
 async function captureMachine(page, host, visual, sshFault) {
   const peer = await startServer('links-visual-machine');
   try {
@@ -1061,6 +1128,8 @@ async function captureLinks(theme, sceneNames) {
   };
   const machineOnly = sceneNames.every((name) =>
     [
+      'links-sidebar-sections',
+      'links-sidebar-sections-compact',
       'links-machine-row-menu',
       'links-machine-rules-badge',
       'links-settings-links',
@@ -1088,6 +1157,8 @@ async function captureLinks(theme, sceneNames) {
           sceneNames.some(
             (name) =>
               ![
+                'links-sidebar-sections',
+                'links-sidebar-sections-compact',
                 'links-panel-machine-update',
                 'links-machine-update-page',
                 'links-panel-machine-identity-changed',
@@ -1118,6 +1189,14 @@ async function captureLinks(theme, sceneNames) {
         if (sceneNames.includes('links-person-identity-changed-banner')) {
           await capturePersonIdentity(page, host, visual, userDataDir);
         }
+        if (
+          sceneNames.some(
+            (name) =>
+              name === 'links-sidebar-sections' || name === 'links-sidebar-sections-compact',
+          )
+        ) {
+          await captureSidebarSections(page, host, visual, userDataDir);
+        }
       } finally {
         host.close();
       }
@@ -1144,6 +1223,7 @@ async function captureLinks(theme, sceneNames) {
           await captureMachineIdentity(page, host, visual);
           await captureMachineUpdate(page, host, visual, sshFault);
           await capturePersonIdentity(page, host, visual, userDataDir);
+          await captureSidebarSections(page, host, visual, userDataDir);
         } finally {
           host.close();
         }

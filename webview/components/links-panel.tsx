@@ -160,7 +160,7 @@ export function LinksPanel({
   const tabId = focusId && ids.includes(focusId) ? focusId : ids[0];
 
   return (
-    <section className="sidebar__links" aria-labelledby={id}>
+    <section className="sidebar__links sidebar__section-start" aria-labelledby={id}>
       <div className="panel-head">
         <span className="panel-title" id={id}>
           Links

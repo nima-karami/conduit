@@ -1541,6 +1541,9 @@ body.resizing .panel__resize::after {
   height: 100%;
   width: 100%;
 }
+.sidebar__section-start {
+  border-block-start: 1px solid var(--border);
+}
 /* Shared muted panel title label (Sessions, Explorer, etc.). Case and tracking come from
    the type axis, so Aero reads "Sessions" and Neon shouts it — the same string either way
    (token contract, --label-case / --label-track). */
@@ -1569,8 +1572,7 @@ body.resizing .panel__resize::after {
 }
 
 /* A side panel's title band (Spaces, Agents, the right panel's view). In a barless panel the top
-   band IS the bar and its drag surface, between the same two lines as the editor tabs. The
-   sidebar's dividers belong to its Spaces list (.spaces); a panel without one rules its own. */
+   band IS the bar and its drag surface, between the same two lines as the editor tabs. */
 .panel-head {
   display: flex;
   align-items: center;
@@ -2410,7 +2412,6 @@ body.resizing .panel__resize::after {
   max-height: 40%;
   overflow-y: auto;
   padding: 6px 8px 8px;
-  border-block: 1px solid var(--border);
 }
 .space {
   --space-hue: var(--text-dim);
@@ -8099,7 +8100,6 @@ body.gh-resizing {
 
 /* ---------- sidebar footer + static customizations ---------- */
 .sidebar__foot {
-  border-top: 1px solid var(--border);
   padding: 8px;
   background: var(--panel);
 }
