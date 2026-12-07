@@ -1731,7 +1731,9 @@ export type GuestNetworkRequest = {
   [M in GuestNetworkMethod]: { method: M; params: ServerMethods[M]['params'] };
 }[GuestNetworkMethod];
 
-export type GuestNetworkResult = { ok: false; message: string } | { ok: true; pairingId?: string };
+export type GuestNetworkResult =
+  | { ok: false; message: string; reason?: 'needs_confirmation' }
+  | { ok: true; pairingId?: string };
 
 export type ComposePickerResult =
   | { ok: true; files: Array<{ token: string; name: string }> }

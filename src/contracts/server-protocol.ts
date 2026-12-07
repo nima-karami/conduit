@@ -564,7 +564,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     result: Empty;
   };
   'shares.setSpaceLevel': {
-    params: { linkId: string; spaceId: string; level: GuestAccessLevel };
+    params: { linkId: string; spaceId: string; level: GuestAccessLevel; confirmed: boolean };
     result: Empty;
   };
   'shares.setLabel': {
@@ -793,6 +793,7 @@ export type ServerErrorKind =
   | 'peer_unreachable'
   | 'peer_revoked'
   | 'capability_off'
+  | 'needs_confirmation'
   | 'pairing_failed'
   // A remote file request (plan CON-43): the peer is too old to serve it, or the answer exceeds a frame.
   | 'peer_incompatible'
