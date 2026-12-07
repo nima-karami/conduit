@@ -245,7 +245,7 @@ export type SessionMutation =
   | { op: 'addRoot'; path: string }
   | { op: 'removeRoot'; path: string }
   | { op: 'replaceRoot'; from: string; to: string }
-  | { op: 'setProject'; projectId: string | null };
+  | { op: 'setProject'; projectId: string | null; confirmedGains: string[] };
 
 export interface ServerSnapshot {
   seq: number;
@@ -793,7 +793,6 @@ export type ServerErrorKind =
   | 'peer_unreachable'
   | 'peer_revoked'
   | 'capability_off'
-  | 'invite_pending'
   | 'pairing_failed'
   // A remote file request (plan CON-43): the peer is too old to serve it, or the answer exceeds a frame.
   | 'peer_incompatible'

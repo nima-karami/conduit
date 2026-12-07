@@ -126,8 +126,6 @@ export interface NetworkState {
   links: NetworkLinkView[];
   pairing: NetworkPairingView | null;
   pendingInvite: NetworkPairingView | null;
-  /** Newly authorized guest names, keyed first by session id and then destination space id. */
-  moveAccessGains: Record<string, Record<string, string[]>>;
   /** Added ssh machines (the slice 4 registry), for the Machines UI. */
   machines: MachineView[];
 }

@@ -471,7 +471,15 @@ export interface AboutInfo {
   e2e: boolean;
 }
 
-export type SessionOpReason = FolderSessionOpReason | 'server-unavailable' | 'invalid-name';
+export type SessionOpReason =
+  | FolderSessionOpReason
+  | 'server-unavailable'
+  | 'invalid-name'
+  | 'needs_confirmation';
+export interface MoveAccessGain {
+  linkId: string;
+  name: string;
+}
 export type LocateReason = SessionOpReason | 'cancelled';
 
 // ServerLifecycleState minus `hello`, kept here because the renderer can't import electron/
@@ -951,7 +959,13 @@ export type HostToWebview =
   // renderer re-reads git changes + the file tree without waiting for a window focus.
   // See electron/project-watcher.ts.
   | { type: 'fsChanged'; root: string; folders: string[] }
-  | { type: 'session:opResult'; requestId: number; ok: boolean; reason?: SessionOpReason }
+  | {
+      type: 'session:opResult';
+      requestId: number;
+      ok: boolean;
+      reason?: SessionOpReason;
+      gains?: MoveAccessGain[];
+    }
   | {
       type: 'session:locateResult';
       requestId: number;
@@ -1215,7 +1229,13 @@ export type WebviewToHost =
       expectedGeneration?: number | null;
     }
   | { type: 'session:dismissAgentScope'; sessionId: string }
-  | { type: 'session:setProject'; sessionId: string; projectId: string | null; requestId?: number }
+  | {
+      type: 'session:setProject';
+      sessionId: string;
+      projectId: string | null;
+      confirmedGains: string[];
+      requestId?: number;
+    }
   | { type: 'project:create'; name: string; requestId: number }
   | { type: 'project:rename'; id: string; name: string }
   | { type: 'project:delete'; id: string }
@@ -1711,9 +1731,7 @@ export type GuestNetworkRequest = {
   [M in GuestNetworkMethod]: { method: M; params: ServerMethods[M]['params'] };
 }[GuestNetworkMethod];
 
-export type GuestNetworkResult =
-  | { ok: false; message: string; reason?: 'invite_pending' }
-  | { ok: true; pairingId?: string };
+export type GuestNetworkResult = { ok: false; message: string } | { ok: true; pairingId?: string };
 
 export type ComposePickerResult =
   | { ok: true; files: Array<{ token: string; name: string }> }
