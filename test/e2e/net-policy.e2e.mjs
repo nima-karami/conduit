@@ -539,7 +539,8 @@ async function run() {
       .click();
     const remoteName = (await machineRow(a, bId)).name;
     const links = page.locator('.settings-links');
-    await links.getByRole('button', { name: remoteName, exact: true }).click();
+    const rulesButton = links.getByRole('button', { name: `Rules for ${remoteName}`, exact: true });
+    await rulesButton.click();
     const remoteEditor = links.getByRole('region', {
       name: `${remoteName} permissions`,
       exact: true,
@@ -748,7 +749,7 @@ async function run() {
             .count()) === 0,
         'successful explicit action retained its inline failure',
       );
-      await links.getByRole('button', { name: remoteName, exact: true }).scrollIntoViewIfNeeded();
+      await rulesButton.scrollIntoViewIfNeeded();
       await page.screenshot({
         path: join(evidence, `remote-editor-runtime-${action}-recovered.png`),
       });
