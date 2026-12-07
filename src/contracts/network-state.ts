@@ -65,6 +65,7 @@ export interface GuestAccessView {
   sessionRows: GuestSessionAccessRow[];
   spaceGrants: GuestSpaceGrant[];
   effectiveLevels: Record<string, GuestAccessLevel>;
+  guestAttachmentsBlockedAtHome: Record<string, boolean>;
 }
 
 /** The local owner's durable grant of messaging access to a specific guest. */

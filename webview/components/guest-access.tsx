@@ -200,6 +200,9 @@ export function GuestAccess({
                             {(!badge || badge.gate === 'pull-only') && (
                               <small>Reads messages only when it checks</small>
                             )}
+                            {access.guestAttachmentsBlockedAtHome[session.id] && (
+                              <small>Can’t send files: opened in your home folder</small>
+                            )}
                           </div>
                           {grant && <small>{explicit ? 'set here' : labels[level]}</small>}
                           <LevelControl

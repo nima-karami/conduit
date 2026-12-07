@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { until } from './conduit-mcp-helpers.mjs';
+import { FAKE_AGENT_ID, until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase } from './harness.mjs';
 import { callTool, linkView, pairServers, startAgent, startServerPair } from './net-helpers.mjs';
+import { assignProfileCas } from './permissions-policy-helpers.mjs';
 
 const log = makeLog('net-guest-shares');
 const PNG = Buffer.from(
@@ -271,8 +272,28 @@ async function run() {
     await setLabel('');
     await eventually('cleared alias follows latest name', () => guestRow('Ann latest name'));
 
+    const lead = await assignProfileCas(
+      a.c2,
+      { kind: 'session', sessionId: ann.sessionId },
+      'lead',
+      {
+        claimSessions: true,
+      },
+    );
+    assert(lead.reply?.result?.ok, JSON.stringify(lead));
+    await a.c2.call('ui.presence', {
+      windows: [
+        {
+          windowId: 1,
+          focused: true,
+          ready: true,
+          visibleSessionIds: [ann.sessionId],
+          ownedSessionIds: [ann.sessionId],
+        },
+      ],
+    });
     const child = await callTool(a, ann, 'open_session', {
-      agent: 'Fake MCP',
+      agent: FAKE_AGENT_ID,
       path: a.work,
       focus: false,
     });

@@ -1,3 +1,4 @@
+import { guestAttachmentsBlockedAtHome } from '../../src/conduit-mcp/attachments';
 import { GUEST_DIRECTORY_MAX, GUEST_LABEL_MAX } from '../../src/contracts/link-protocol';
 import type {
   GuestAccessLevel,
@@ -110,7 +111,7 @@ export function createGuestAccess(deps: {
     for (const sessionId of removed)
       audit('share.remove', link, sessionId, effective(link, before.get(sessionId)).viaSpace);
     for (const { sessionId, viaSpace } of added) audit('share.add', link, sessionId, viaSpace);
-    return changed || viewChanged || added.length > 0;
+    return changed || viewChanged || invalidate.size > 0 || added.length > 0;
   }
 
   function updateRow(link: GuestLinkRecord, current: LocalSessions, row: GuestSessionAccessRow) {
@@ -145,11 +146,15 @@ export function createGuestAccess(deps: {
 
   return {
     view(link: GuestLinkRecord | null): GuestAccessView {
+      const local = [...sessions()];
       return {
+        guestAttachmentsBlockedAtHome: Object.fromEntries(
+          local.map(([id, session]) => [id, guestAttachmentsBlockedAtHome(session.home)]),
+        ),
         sessionRows: link?.shares ?? [],
         spaceGrants: link?.spaceGrants ?? [],
         effectiveLevels: Object.fromEntries(
-          [...sessions()].map(([id, session]) => [
+          local.map(([id, session]) => [
             id,
             link && !pending.get(link.linkId)?.has(id) ? effective(link, session).level : 'none',
           ]),

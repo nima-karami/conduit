@@ -91,6 +91,41 @@ it.each([
   expect(readFileSync(join(dir, file), 'utf8')).toBe(raw);
 });
 
+it('reports the same OS-home restriction as the guest attachment sender', async () => {
+  const homeSession: LocalMonitorSession = {
+    sessionId: 'home-session',
+    handle: 'home-session',
+    label: 'Home session',
+    agent: 'claude',
+    presence: 'idle',
+    messaging: 'connected',
+    messageable: true,
+    notices: 'typed',
+    home: homedir(),
+    roots: [],
+    attention: { attentionReason: null, completions: 0 },
+    completions: 0,
+    limit: null,
+    status: 'running',
+  };
+  const sessions = [homeSession];
+  const { net, dir } = server('Ann', undefined, {
+    sessions,
+    beforeCreate(networkDir) {
+      openLinkStore(join(networkDir, 'links.json'), { now: Date.now, log: quiet }).put(
+        guestLinkRecord({ guestRole: 'joiner' }),
+      );
+    },
+  });
+  sessions.push({ ...homeSession, sessionId: 'project-session', home: dir });
+  await net.start();
+  expect(net.state().links[0]).toMatchObject({
+    access: {
+      guestAttachmentsBlockedAtHome: { 'home-session': true, 'project-session': false },
+    },
+  });
+});
+
 it('restores a sleeping guest’s last directory on server startup', async () => {
   const machineId = 'm-aabbccdd';
   const { net } = server('Ann', undefined, {
