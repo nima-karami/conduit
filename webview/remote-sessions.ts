@@ -1,7 +1,7 @@
 // Remote sessions as the sidebar shows them: rows read from each ssh link's monitor snapshot,
 // never local Sessions (plan CON-41 decisions 6–7).
 
-import type { MonitorSession } from '../src/contracts/link-protocol';
+import type { MonitorSession, MonitorSnapshot } from '../src/contracts/link-protocol';
 import type { MachineState } from '../src/contracts/machines';
 import type { NetworkState } from '../src/contracts/network-state';
 import { folderKey } from '../src/folder-key';
@@ -37,6 +37,10 @@ export function remoteFolders(row: RemoteSessionRow): string[] {
     out.push(p);
   }
   return out;
+}
+
+export function remoteAgentLabel(agentId: string, agents?: MonitorSnapshot['agents']): string {
+  return agents?.find(({ id }) => id === agentId)?.label ?? agentId;
 }
 
 export function remoteSessionRows(

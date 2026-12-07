@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MonitorSession, MonitorSnapshot } from '../../src/contracts/link-protocol';
 import type { MachineView } from '../../src/contracts/machines';
 import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
-import { remoteSessionRows } from '../../webview/remote-sessions';
+import { remoteAgentLabel, remoteSessionRows } from '../../webview/remote-sessions';
 
 const LOCAL = 'm-00000001';
 const B = 'm-0000000b';
@@ -147,4 +147,11 @@ describe('remoteSessionRows', () => {
     expect(rows[2].machineName).toBe('zeta');
     expect(rows[2].machineState).toBe('down');
   });
+});
+
+it('uses the remote agent catalog label and falls back to the session agent ID', () => {
+  const catalog = [{ id: 'agent-config', label: 'Studio assistant' }];
+  expect(remoteAgentLabel('agent-config', catalog)).toBe('Studio assistant');
+  expect(remoteAgentLabel('unlisted-agent', catalog)).toBe('unlisted-agent');
+  expect(remoteAgentLabel('agent-config')).toBe('agent-config');
 });

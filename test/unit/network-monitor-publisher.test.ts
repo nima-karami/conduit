@@ -304,3 +304,11 @@ it('includes non-MCP sessions in the monitor snapshot without granting messaging
     },
   ]);
 });
+
+it('publishes the configured agent ID so a session can resolve its catalog label', () => {
+  const rows = monitorRows(
+    [{ ...viewOf('s-studio'), agentId: 'studio-assistant' }],
+    [dirEntry({ handle: 'claude-1', sessionId: 's-studio', agent: 'claude' })],
+  );
+  expect(rows[0]?.agent).toBe('studio-assistant');
+});

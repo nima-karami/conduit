@@ -4,6 +4,7 @@
  *   node test/e2e/visual/shoot.mjs                       # every scene, current default theme
  *   node test/e2e/visual/shoot.mjs --theme=neon review   # one scene, one theme
  *   node test/e2e/visual/shoot.mjs --theme=all workspace review
+ *   node test/e2e/visual/shoot.mjs --theme=all --size=1440x900 links-all
  *   node test/e2e/visual/shoot.mjs --out=C:/tmp/shots --size=1320x820
  *
  * Shots default to 1320×820 — the design frames' native size, so a capture and
@@ -19,21 +20,18 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isolatedHome } from '../conduit-mcp-helpers.mjs';
-import {
-  closeApp,
-  launchApp,
-  openChangesTab,
-  openHistory,
-  openReview,
-  profileDir,
-  runCommand,
-  showRightView,
-} from '../harness.mjs';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -50,6 +48,41 @@ const outDir = flag('out', join(HERE, '..', '..', '..', '.shots'));
 const themeArg = flag('theme', '');
 const [width, height] = flag('size', '1320x820').split('x').map(Number);
 const wanted = argv.filter((a) => !a.startsWith('--'));
+
+const OFFLINE_SCENES = new Set(['links-all', 'links-panel-slow', 'links-person-offline-banner']);
+if (process.platform !== 'win32' && wanted.length === 0) {
+  console.log('[shoot] SKIP: select Links scenes explicitly for headless captures');
+  process.exit(0);
+}
+const requestedLinks = wanted.filter((scene) => scene.startsWith('links-'));
+if (process.platform !== 'linux' && requestedLinks.some((name) => OFFLINE_SCENES.has(name))) {
+  throw new Error('Guest slow and offline Links scenes require Linux');
+}
+
+const [
+  { isolatedHome, until },
+  { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
+  harness,
+  { startAgent, startServer },
+] = await Promise.all([
+  import('../conduit-mcp-helpers.mjs'),
+  import('../guest-links-ui-flow.mjs'),
+  import('../harness.mjs'),
+  import('../net-helpers.mjs'),
+]);
+const {
+  assert,
+  captureHiddenWindow,
+  closeApp,
+  launchApp,
+  openChangesTab,
+  openHistory,
+  openReview,
+  profileDir,
+  REPO,
+  runCommand,
+  showRightView,
+} = harness;
 
 // ── scene registry ───────────────────────────────────────────────────────────
 
@@ -718,18 +751,443 @@ async function runTheme(theme, sceneNames, repo) {
   }
 }
 
-// ── main ─────────────────────────────────────────────────────────────────────
-
-if (process.platform !== 'win32') {
-  console.log('[shoot] SKIP — Windows-only (the app ships Windows-only today)');
-  process.exit(0);
+function openVisualMachine(host, peer, target) {
+  return host.call('link.sshAdd', {
+    ssh: {
+      target,
+      node: process.execPath,
+      mainJs: join(REPO, 'out', 'server', 'main.js'),
+      userData: peer.userData,
+    },
+  });
 }
 
-const scenes = wanted.length ? wanted : ['empty', ...Object.keys(SCENES)];
+async function captureMachine(page, host, visual, sshFault) {
+  const peer = await startServer('links-visual-machine');
+  try {
+    const name = 'Studio PC';
+    await peer.c2.call('serverSettings.patch', { patch: { networkSelfName: name } });
+    const added = await openVisualMachine(host, peer, 'fake');
+    assert(added?.ok, `could not add the local SSH fixture: ${JSON.stringify(added)}`);
+    await host.call('machines.rename', { machineId: added.machineId, name });
+    const links = page.getByRole('region', { name: 'Links', exact: true });
+    const row = links.getByRole('treeitem', { name: `${name}, connected`, exact: true });
+    await visual(page, row, 'NX2_0_3-panel-machine-and-person');
+    await row.click({ button: 'right' });
+    const menu = page.getByRole('menu');
+    await visual(page, menu, 'machine-row-menu');
+    await page.keyboard.press('Escape');
+    await row.click();
+    const machine = page.locator('.link-page');
+    await visual(
+      page,
+      machine.getByRole('heading', { name, exact: true }),
+      'NX2_1_7-machine-online',
+    );
+    const sshDrive = machine.getByRole('switch', { name: 'Type into its sessions' });
+    assert(
+      (await sshDrive.isChecked()) && (await sshDrive.isDisabled()),
+      'SSH drive must read the peer grant and be read-only',
+    );
+    const disabledStyle = await sshDrive.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        cursor: style.cursor,
+        opacity: style.opacity,
+        disabledOpacity: style.getPropertyValue('--state-disabled-o').trim(),
+      };
+    });
+    assert(
+      disabledStyle.cursor === 'default' &&
+        Number(disabledStyle.opacity) === Number(disabledStyle.disabledOpacity) &&
+        Number(disabledStyle.opacity) < 1,
+      `disabled Switch must use the shared disabled style: ${JSON.stringify(disabledStyle)}`,
+    );
+    await visual(page, sshDrive, 'machine-disabled-toggle');
+
+    const remoteAgent = await startAgent(peer);
+    peer.c2.notify('term.input', {
+      sessionId: remoteAgent.sessionId,
+      generation: remoteAgent.generation,
+      data: `call request_input ${JSON.stringify({ kind: 'confirm', title: 'Ship the draft?', wait_s: 60 })}\r`,
+    });
+    await visual(
+      page,
+      machine.getByRole('button', { name: '1 pending request', exact: true }),
+      'machine-rules-badge',
+    );
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = page.getByRole('region', { name: 'Settings' });
+    await settings.getByRole('button', { name: 'Links', exact: true }).click();
+    const drive = settings.getByRole('button', { name: 'drive for Studio PC', exact: true });
+    assert(
+      (await drive.getAttribute('aria-pressed')) === 'true' && (await drive.isDisabled()),
+      'Settings must show the same read-only SSH drive grant as the machine page',
+    );
+    await settings.getByText('Fake MCP', { exact: true }).waitFor({ state: 'visible' });
+    await visual(page, settings.locator('.settings-links'), 'settings-links');
+    await settings.locator('.settings-page__back').click();
+    await row.click();
+    await peer.stop();
+    await visual(
+      page,
+      machine.getByText(`Can’t reach ${name}`, { exact: false }),
+      'NXS3_03-machine-offline',
+    );
+    await links.getByRole('treeitem', { name: /^Studio PC, offline/ }).click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+    writeFileSync(sshFault, 'Host key verification failed.');
+    try {
+      await machine.getByRole('button', { name: 'Connect', exact: true }).click();
+      await visual(
+        page,
+        links.getByRole('treeitem', { name: /^Studio PC needs you:/ }),
+        'panel-machine-needs-you',
+      );
+    } finally {
+      rmSync(sshFault, { force: true });
+    }
+  } finally {
+    await peer.stop();
+  }
+}
+
+async function captureMachineUpdate(page, host, visual, sshFault) {
+  const peer = await startServer('links-visual-update');
+  try {
+    const added = await openVisualMachine(host, peer, 'visual-update');
+    assert(added?.ok, 'could not add the version-check fixture');
+    const name = 'Archive workstation';
+    await host.call('machines.rename', { machineId: added.machineId, name });
+    await host.call('machines.disconnect', { machine: added.machineId });
+    writeFileSync(sshFault, 'visual-older-peer');
+    const update = await host.call('machines.connect', { machine: added.machineId });
+    assert(
+      update.error?.code === 'peer_incompatible',
+      `expected an update refusal: ${JSON.stringify(update)}`,
+    );
+    const row = page.getByRole('treeitem', {
+      name: `${name}, needs a Conduit update`,
+      exact: true,
+    });
+    await row.click();
+    const machine = page.locator('.link-page');
+    await machine
+      .getByRole('button', { name: 'Copy fix', exact: true })
+      .waitFor({ state: 'visible' });
+    await visual(
+      page,
+      machine.getByText('Needs a Conduit update.', { exact: false }),
+      'machine-update-page',
+    );
+    await visual(page, row, 'panel-machine-update');
+  } finally {
+    rmSync(sshFault, { force: true });
+    await peer.stop();
+  }
+}
+
+async function captureMachineIdentity(page, host, visual) {
+  const peer = await startServer('links-visual-before-reinstall');
+  let replacement;
+  try {
+    const target = 'visual-reinstall';
+    const added = await openVisualMachine(host, peer, target);
+    assert(added?.ok, 'could not pin the pre-reinstall fixture');
+    const name = 'Reinstalled PC';
+    await host.call('machines.rename', { machineId: added.machineId, name });
+    replacement = await startServer('links-visual-after-reinstall');
+    const changed = await openVisualMachine(host, replacement, target);
+    assert(
+      changed.error?.code === 'identity-changed',
+      `expected a changed identity: ${JSON.stringify(changed)}`,
+    );
+    const row = page.getByRole('treeitem', { name: `${name}, its identity changed`, exact: true });
+    await visual(page, row, 'panel-machine-identity-changed');
+    await row.press('Enter');
+    await visual(
+      page,
+      page
+        .locator('.link-page')
+        .getByText(`Conduit on ${name} has a new identity.`, { exact: false }),
+      'machine-identity-changed-page',
+    );
+  } finally {
+    await replacement?.stop();
+    await peer.stop();
+  }
+}
+
+async function capturePersonIdentity(page, host, visual, profile) {
+  const faultFile = join(profile, 'guest-identity-break');
+  const peerFixture = JSON.stringify(
+    join(REPO, 'test', 'e2e', 'fixtures', 'visual-guest-peer.cjs'),
+  );
+  const peer = await startServer('links-visual-guest-identity', {
+    serverEnv: {
+      CONDUIT_VISUAL_GUEST_IDENTITY_BREAK: faultFile,
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require=${peerFixture}`]
+        .filter(Boolean)
+        .join(' '),
+    },
+  });
+  try {
+    const name = 'Jordan';
+    const port = await guestPort();
+    await host.call('serverSettings.patch', {
+      patch: { networkBindHost: '127.0.0.1', networkPort: port },
+    });
+    await peer.c2.call('serverSettings.patch', { patch: { networkSelfName: name } });
+    const invite = await host.call('pairing.start', { trust: 'guest' });
+    const joiner = await peer.c2.call('pairing.join', {
+      code: invite.code.join(' '),
+      addresses: invite.inviteAddresses,
+      expectedTrust: 'guest',
+    });
+    assert(
+      await until(async () => {
+        const states = await Promise.all([host.call('link.list'), peer.c2.call('link.list')]);
+        return states.every((state) => state.pairing?.state === 'confirm');
+      }, 20_000),
+      'both profiles must agree before inducing a guest identity change',
+    );
+    await host.call('pairing.confirm', { pairingId: invite.pairingId, peerName: name });
+    await peer.c2.call('pairing.confirm', { pairingId: joiner.pairingId, peerName: 'Ann' });
+    const row = page.getByRole('treeitem', { name: `${name}, connected`, exact: true });
+    await row.click();
+    writeFileSync(faultFile, '');
+    await visual(
+      page,
+      page
+        .locator('.link-page__banner')
+        .filter({ hasText: 'identity changed, so access is suspended' }),
+      'person-identity-changed-banner',
+    );
+  } finally {
+    await peer.stop();
+    rmSync(faultFile, { force: true });
+  }
+}
+
+async function captureOfflineGuest(page, profile, visual) {
+  assert(process.platform === 'linux', 'Guest offline captures require Linux');
+  const entrypoint = join(REPO, 'out', 'server', 'main.js');
+  const pids = readdirSync('/proc')
+    .filter((entry) => /^\d+$/.test(entry))
+    .filter((pid) => {
+      try {
+        const args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+        const profileArg = args.indexOf('--user-data');
+        return args[1] === entrypoint && profileArg > 0 && args[profileArg + 1] === profile;
+      } catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'ESRCH' || error.code === 'EACCES')
+          return false;
+        throw error;
+      }
+    });
+  assert(pids.length === 1, 'expected exactly one server in the disposable guest profile');
+  const pid = Number(pids[0]);
+  process.kill(pid, 'SIGSTOP');
+  try {
+    await visual(
+      page,
+      page.getByRole('treeitem', { name: 'Sam, slow connection', exact: true }),
+      'panel-slow',
+    );
+    await visual(
+      page,
+      page.locator('.link-page__banner').filter({ hasText: 'Messages wait' }),
+      'person-offline-banner',
+    );
+  } finally {
+    process.kill(pid, 'SIGCONT');
+  }
+  await page
+    .getByRole('treeitem', { name: 'Sam, connected', exact: true })
+    .waitFor({ timeout: 30_000 });
+}
+
+async function captureLinks(theme, sceneNames) {
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  const userDataDir = guestLinksProfile(theme);
+  const sshFault = join(userDataDir, 'fake-ssh-failure');
+  const { app, page, cleanup } = await launchApp({
+    userDataDir,
+    openFolder: false,
+    env: {
+      CONDUIT_E2E: '1',
+      ...isolatedHome(userDataDir).env,
+      CONDUIT_SSH_PATH: process.execPath,
+      FAKE_SSH_FAIL_FILE: sshFault,
+      CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([
+        join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs'),
+      ]),
+    },
+  });
+  const captured = new Set();
+  const finishedSelection = Symbol();
+  const captureAll = sceneNames.includes('links-all');
+  const prepare = (electronApp) =>
+    electronApp.evaluate(
+      ({ BrowserWindow }, size) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
+        window.setContentSize(size.width, size.height);
+      },
+      { width, height },
+    );
+  const capture = async (page, electronApp, name) => {
+    if (!captureAll && !sceneNames.includes(name)) return;
+    const path = join(dest, `${name}.png`);
+    if (argv.includes('--skip-existing') && existsSync(path)) {
+      captured.add(name);
+      return;
+    }
+    await page.evaluate(async () => {
+      const animations = document.getAnimations().filter((animation) => {
+        const timing = animation.effect?.getComputedTiming();
+        return timing && Number.isFinite(timing.endTime);
+      });
+      await Promise.allSettled(animations.map((animation) => animation.finished));
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const png = await captureHiddenWindow(electronApp);
+    assert(png, `hidden window returned no pixels for ${name}`);
+    writeFileSync(path, Buffer.from(png, 'base64'));
+    captured.add(name);
+    console.log(`  ${theme}/${name}.png`);
+    if (!captureAll && sceneNames.every((scene) => captured.has(scene))) throw finishedSelection;
+  };
+  const machineOnly = sceneNames.every((name) =>
+    [
+      'links-machine-row-menu',
+      'links-machine-rules-badge',
+      'links-settings-links',
+      'links-NX2_1_7-machine-online',
+      'links-machine-disabled-toggle',
+      'links-NXS3_03-machine-offline',
+      'links-panel-machine-needs-you',
+      'links-panel-machine-update',
+      'links-machine-update-page',
+      'links-panel-machine-identity-changed',
+      'links-machine-identity-changed-page',
+      'links-person-identity-changed-banner',
+    ].includes(name),
+  );
+  try {
+    if (machineOnly) {
+      await prepare(app);
+      const host = await connectLinksHost(userDataDir);
+      try {
+        const visual = async (target, anchor, name) => {
+          await anchor.waitFor({ state: 'visible' });
+          if (sceneNames.includes(`links-${name}`)) await capture(target, app, `links-${name}`);
+        };
+        if (
+          sceneNames.some(
+            (name) =>
+              ![
+                'links-panel-machine-update',
+                'links-machine-update-page',
+                'links-panel-machine-identity-changed',
+                'links-machine-identity-changed-page',
+                'links-person-identity-changed-banner',
+              ].includes(name),
+          )
+        ) {
+          await captureMachine(page, host, visual, sshFault);
+        }
+        if (
+          sceneNames.some((name) =>
+            ['links-panel-machine-update', 'links-machine-update-page'].includes(name),
+          )
+        ) {
+          await captureMachineUpdate(page, host, visual, sshFault);
+        }
+        if (
+          sceneNames.some((name) =>
+            [
+              'links-panel-machine-identity-changed',
+              'links-machine-identity-changed-page',
+            ].includes(name),
+          )
+        ) {
+          await captureMachineIdentity(page, host, visual);
+        }
+        if (sceneNames.includes('links-person-identity-changed-banner')) {
+          await capturePersonIdentity(page, host, visual, userDataDir);
+        }
+      } finally {
+        host.close();
+      }
+    } else {
+      await driveGuestLinks(
+        { app, page, userDataDir, log: console.log },
+        {
+          theme,
+          withMachine: (target, host, visual) => captureMachine(target, host, visual, sshFault),
+          withOffline: sceneNames.some((name) => OFFLINE_SCENES.has(name))
+            ? captureOfflineGuest
+            : undefined,
+          prepare,
+          capture,
+        },
+      );
+      if (captureAll) {
+        const host = await connectLinksHost(userDataDir);
+        try {
+          const visual = async (target, anchor, name) => {
+            await anchor.waitFor({ state: 'visible' });
+            await capture(target, app, `links-${name}`);
+          };
+          await captureMachineIdentity(page, host, visual);
+          await captureMachineUpdate(page, host, visual, sshFault);
+          await capturePersonIdentity(page, host, visual, userDataDir);
+        } finally {
+          host.close();
+        }
+      }
+    }
+    for (const name of sceneNames) {
+      if (name !== 'links-all' && !captured.has(name))
+        throw new Error(`Unknown Links scene: ${name}`);
+    }
+  } catch (error) {
+    if (error !== finishedSelection) throw error;
+  } finally {
+    await cleanup();
+  }
+}
+
+// ── main ─────────────────────────────────────────────────────────────────────
+
+const scenes = wanted.length
+  ? wanted.filter((scene) => !scene.startsWith('links-'))
+  : ['empty', ...Object.keys(SCENES)];
+if (process.platform !== 'win32' && scenes.length) {
+  throw new Error('On Linux, select the Links scenes explicitly to use headless Electron');
+}
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];
 
-console.log(`[shoot] ${scenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`);
-const repo = ensureFixtureRepo();
-console.log(`[shoot] fixture: ${repo}`);
-for (const t of themes) await runTheme(t, scenes, repo);
+console.log(
+  `[shoot] ${scenes.length + requestedLinks.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
+);
+if (requestedLinks.length) {
+  const errors = [];
+  for (const theme of themes) {
+    try {
+      await captureLinks(theme, requestedLinks);
+    } catch (error) {
+      errors.push(error);
+      console.error(`[shoot] ${theme || 'default'} Links failed`, error);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
+}
+if (scenes.length) {
+  const repo = ensureFixtureRepo();
+  console.log(`[shoot] fixture: ${repo}`);
+  for (const theme of themes) await runTheme(theme, scenes, repo);
+}
 console.log('[shoot] done');

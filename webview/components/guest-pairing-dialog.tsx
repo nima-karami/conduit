@@ -10,6 +10,7 @@ import {
 } from '../guest-links-view-model';
 import { guestNetworkCall, useNetworkState } from '../network-store';
 import { useFocusTrap } from '../use-focus-trap';
+import { Disclosure } from './disclosure';
 import { ModalLayer } from './modal-layer';
 
 export function GuestPairingDialog({
@@ -82,6 +83,8 @@ export function GuestPairingDialog({
   useEffect(() => {
     if (stage === 'done') doneButton.current?.focus();
   }, [stage]);
+
+  const stepIndex = stage === 'done' ? 2 : confirming || stage === 'waiting-peer' ? 1 : 0;
 
   const close = () => {
     focus.restoreFocus();
@@ -176,14 +179,15 @@ export function GuestPairingDialog({
           }}
         >
           <ol className="guest-dialog__steps" aria-label="Invite steps">
-            {['Send the invite', 'Compare words', 'Choose access'].map((step, index) => (
+            {[
+              mode === 'join' ? 'Paste the invite' : 'Send the invite',
+              'Compare words',
+              'Choose access',
+            ].map((step, index) => (
               <li
                 key={step}
-                aria-current={
-                  (stage === 'done' ? 2 : confirming || stage === 'waiting-peer' ? 1 : 0) === index
-                    ? 'step'
-                    : undefined
-                }
+                aria-current={stepIndex === index ? 'step' : undefined}
+                data-reached={index <= stepIndex ? '' : undefined}
               >
                 {index + 1} · {step}
               </li>
@@ -204,11 +208,13 @@ export function GuestPairingDialog({
                   setError('');
                 }}
               />
-              <p>
-                {parsed
-                  ? `Found ${parsed.addresses[0]?.linkAddress} and the words “${parsed.code}”.`
-                  : 'One message holds the address and the three words.'}
-              </p>
+              {!error && (
+                <p>
+                  {parsed
+                    ? `Found ${parsed.addresses[0]?.linkAddress} and the words “${parsed.code}”.`
+                    : 'One message holds the address and the three words.'}
+                </p>
+              )}
             </>
           )}
           {stage === 'showing-code' &&
@@ -221,10 +227,10 @@ export function GuestPairingDialog({
                   <pre className="guest-dialog__code">
                     {invite.split('\n').slice(0, 3).join('\n')}
                   </pre>
-                  <div>
+                  <div className="guest-dialog__invite-actions">
                     <button
                       type="button"
-                      className="btn btn--sm"
+                      className="btn btn--primary"
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(invite);
@@ -244,8 +250,7 @@ export function GuestPairingDialog({
                       : 'Less than a minute left. '}
                     You both need the same network or Tailscale.
                   </p>
-                  <details>
-                    <summary>Trouble connecting?</summary>
+                  <Disclosure label="Trouble connecting?">
                     <ul aria-label="Invite addresses">
                       {addresses.map(({ linkAddress }) => (
                         <li key={linkAddress}>
@@ -258,7 +263,7 @@ export function GuestPairingDialog({
                         `Across the internet, forward ports ${forwardPorts} to this machine. `}
                       Windows may show a firewall prompt. Public IPv6 is unsupported.
                     </p>
-                  </details>
+                  </Disclosure>
                 </>
               );
             })()}
@@ -368,7 +373,9 @@ export function GuestPairingDialog({
                 <button
                   ref={doneButton}
                   type="button"
-                  className={mode === 'invite' && active ? 'btn btn--primary' : 'btn'}
+                  className={
+                    stage === 'done' || (mode === 'invite' && active) ? 'btn btn--primary' : 'btn'
+                  }
                   disabled={busy}
                   onClick={() => {
                     if (mode === 'invite' || !active) close();
@@ -389,7 +396,7 @@ export function GuestPairingDialog({
                     className="btn btn--primary"
                     disabled={busy || inviteWaiting}
                   >
-                    {retryJoin || error ? 'Retry' : 'Join'}
+                    {retryJoin || (error && parsed) ? 'Retry' : 'Join'}
                   </button>
                 )}
               </>

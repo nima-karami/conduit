@@ -2424,6 +2424,7 @@ export function App() {
     changeGuestAccess,
     accessPending,
   } = useLinks({
+    appVersion: state?.about?.version,
     docs: docState.docs,
     dispatchDocs,
     shownSession: shownLinkSession,
@@ -5660,6 +5661,7 @@ export function App() {
                   <LinkPage
                     key={doc.id}
                     connection={connection}
+                    appVersion={state?.about?.version}
                     sessions={hostSessions}
                     spaces={state?.projects ?? []}
                     spaceSort={settings.sidebarSpacesView.sort}

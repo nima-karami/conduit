@@ -52,6 +52,7 @@ import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
 import { AgentSetupGroup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
+import { ConnectionTile, linkStatus } from './links-panel';
 import { McpProjectEntries } from './mcp-project-entries';
 import { type BackHandler, McpSection } from './mcp-section';
 import { OwnMachinePermissions } from './own-machine-permissions';
@@ -357,44 +358,67 @@ function LinksTab({
   return (
     <section className="settings-links">
       <h2>Links</h2>
-      <div className="policycli__bar">
-        {links.map((item) => (
-          <button
-            type="button"
-            className="btn btn--sm"
-            key={item.linkId}
-            aria-pressed={item.trust === 'own' ? item.linkId === link?.linkId : undefined}
-            onClick={() => {
-              if (item.trust === 'own') setSelectedLinkId(item.linkId);
-              else onOpenConnection(item.linkId);
-            }}
-          >
-            <bdi>{item.name}</bdi>
-          </button>
-        ))}
-      </div>
+      <ul className="settings-links__list">
+        {links.map((item) => {
+          const machine = network?.machines.find(
+            (candidate) => candidate.machine_id === item.machineId,
+          );
+          const name = machine?.machine ?? item.name;
+          const status = linkStatus(
+            name,
+            machine?.state ?? item.state,
+            machine?.last_seen ?? item.since,
+          );
+          return (
+            <li key={item.linkId} className="settings-links__item">
+              <button
+                type="button"
+                className="settings-links__row"
+                aria-label={status.label}
+                onClick={() => {
+                  if (item.trust === 'guest') onOpenConnection(item.linkId);
+                  else if (machine) onOpenConnection(item.machineId);
+                  else setSelectedLinkId(item.linkId);
+                }}
+              >
+                <ConnectionTile kind={item.trust === 'guest' ? 'person' : 'machine'} name={name} />
+                <bdi className="connection-row__name">{name}</bdi>
+              </button>
+              {item.trust === 'own' && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  aria-pressed={item.linkId === link?.linkId}
+                  aria-label={`Rules for ${name}`}
+                  onClick={() => setSelectedLinkId(item.linkId)}
+                >
+                  Rules
+                </button>
+              )}
+              <span className="connection-status" data-tone={status.tone}>
+                {status.word || 'online'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
       {links.length === 0 && <p>{network ? 'No connections yet.' : 'Loading links…'}</p>}
       {network && link && (
-        <>
-          <h3>
-            <bdi>{link.name}</bdi>
-          </h3>
-          <OwnMachinePermissions
-            key={link.machineId}
-            link={link}
-            remote={
-              mcp.state?.policy.machines.find((machine) => machine.machineId === link.machineId) ??
-              null
-            }
-            mcp={mcp}
-            onOpenRequest={onOpenRequest}
-            onOpenActivity={onOpenActivity ? () => onOpenActivity(link.machineId) : undefined}
-            sshController={
-              link.transport === 'ssh' &&
-              network.machines.some((machine) => machine.machine_id === link.machineId)
-            }
-          />
-        </>
+        <OwnMachinePermissions
+          key={link.machineId}
+          link={link}
+          remote={
+            mcp.state?.policy.machines.find((machine) => machine.machineId === link.machineId) ??
+            null
+          }
+          mcp={mcp}
+          onOpenRequest={onOpenRequest}
+          onOpenActivity={onOpenActivity ? () => onOpenActivity(link.machineId) : undefined}
+          sshController={
+            link.transport === 'ssh' &&
+            network.machines.some((machine) => machine.machine_id === link.machineId)
+          }
+        />
       )}
     </section>
   );

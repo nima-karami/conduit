@@ -495,9 +495,7 @@ it('selects rules for a different own link without leaving Settings', async () =
   };
   try {
     await mount({ page: { initialTab: 'links', onOpenConnection } });
-    const second = [...host.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Second',
-    );
+    const second = host.querySelector<HTMLButtonElement>('button[aria-label="Rules for Second"]');
     expect(second).toBeDefined();
     await act(async () => second?.click());
     expect(host.querySelector('[aria-label="Second permissions"]')).not.toBeNull();

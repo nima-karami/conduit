@@ -7,9 +7,10 @@ import type { GuestNetworkRequest, GuestNetworkResult } from '../../src/protocol
 import type { SpacesView } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconMore } from '../icons';
+import { ownCapabilityValue, sshDriveHint } from '../link-capabilities';
 import { clock, MACHINES_STR } from '../machines-strings';
 import { setLinkCapability } from '../network-store';
-import type { RemoteKey, RemoteSessionRow } from '../remote-sessions';
+import { type RemoteKey, type RemoteSessionRow, remoteAgentLabel } from '../remote-sessions';
 import type { ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 import { GuestAccess } from './guest-access';
@@ -47,7 +48,7 @@ const capabilityLabels: Record<Capability, string> = {
   drive: 'Type into its sessions',
 };
 
-function MachineCapabilities({ link }: { link: NetworkLinkView }) {
+export function MachineCapabilities({ link }: { link: NetworkLinkView }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const change = async (capability: Capability) => {
@@ -67,24 +68,22 @@ function MachineCapabilities({ link }: { link: NetworkLinkView }) {
           : 'The capability could not be changed.',
       );
   };
+  const sshController = link.transport === 'ssh';
   const capabilities: Capability[] = ['messaging', 'monitor', 'drive'];
   return (
     <section className="link-page__section">
       <h2>Agents here may</h2>
       {capabilities.map((capability) => {
-        const ssh = capability === 'drive' && link.transport === 'ssh';
+        const ssh = capability === 'drive' && sshController;
+        const value = ownCapabilityValue(link, capability, sshController);
         return (
-          <div
-            key={capability}
-            className="link-page__line"
-            title={ssh ? 'Granted by your SSH login' : undefined}
-          >
+          <div key={capability} className="link-page__line" data-readonly={ssh ? '' : undefined}>
             <span>
-              {capabilityLabels[capability]} {ssh && <small>Granted by your SSH login</small>}
+              {capabilityLabels[capability]} {ssh && <small>{sshDriveHint(value)}</small>}
             </span>
             <Toggle
               ariaLabel={capabilityLabels[capability]}
-              value={link.capabilities[capability]}
+              value={value === true}
               disabled={busy || ssh}
               onChange={() => void change(capability)}
             />
@@ -102,6 +101,7 @@ function MachineCapabilities({ link }: { link: NetworkLinkView }) {
 
 export function LinkPage({
   connection,
+  appVersion,
   sessions,
   spaces,
   spaceSort,
@@ -124,6 +124,7 @@ export function LinkPage({
   error,
 }: {
   connection: Connection;
+  appVersion?: string;
   sessions: readonly Session[];
   spaces: readonly Project[];
   spaceSort: SpacesView['sort'];
@@ -158,7 +159,7 @@ export function LinkPage({
   const action = kind === 'machine' ? machineStateAction(connection) : null;
   const fix =
     kind === 'machine'
-      ? MACHINES_STR.fixLine(connection.machine)
+      ? MACHINES_STR.fixLine(connection.machine, appVersion)
       : `Update Conduit here and on ${name}’s computer to the same version.`;
   const machineError = kind === 'machine' ? connection.error : undefined;
   const copyFix = async () => {
@@ -196,7 +197,7 @@ export function LinkPage({
       : null;
 
   return (
-    <article className="link-page">
+    <article className="link-page docpage">
       <header className="link-page__header">
         <ConnectionTile kind={kind} name={name} />
         <div className="link-page__identity">
@@ -208,13 +209,15 @@ export function LinkPage({
             </h1>
           )}
           <span className="connection-status" data-tone={status.tone}>
-            {state === 'up'
-              ? 'Online'
-              : state === 'down'
-                ? offline
-                : revoked
-                  ? 'Removed'
-                  : status.word}
+            {machineError?.code === 'ssh_needs_person'
+              ? 'Needs you'
+              : state === 'up'
+                ? 'Online'
+                : state === 'down'
+                  ? offline
+                  : revoked
+                    ? 'Removed'
+                    : status.word.charAt(0).toUpperCase() + status.word.slice(1)}
           </span>
         </div>
         {kind === 'person' && (
@@ -250,7 +253,7 @@ export function LinkPage({
         </button>
       </header>
       {banner && (
-        <div className="link-page__banner">
+        <div className="link-page__banner" data-tone={status.tone}>
           <p role="status">{banner}</p>
           {kind === 'person' && state === 'incompatible' && (
             <button type="button" className="btn btn--sm" onClick={() => void copyFix()}>
@@ -325,7 +328,8 @@ export function LinkPage({
               remoteRows.map((row) => (
                 <div className="link-page__line" key={row.id}>
                   <span>
-                    <bdi>{row.session.label}</bdi> <small>{row.session.agent}</small>
+                    <bdi>{row.session.label}</bdi>{' '}
+                    <small>{remoteAgentLabel(row.session.agent, ownLink?.snapshot?.agents)}</small>
                   </span>
                   <button
                     type="button"
@@ -341,19 +345,21 @@ export function LinkPage({
           {ownLink && <MachineCapabilities link={ownLink} />}
           <section className="link-page__section link-page__line">
             <h2>Rules and activity</h2>
-            {requestCount > 0 && (
-              <button
-                type="button"
-                className="btn btn--sm"
-                aria-label={`${requestCount} pending requests`}
-                onClick={onRequest}
-              >
-                {requestCount}
+            <div className="link-page__rules-actions">
+              {requestCount > 0 && (
+                <button
+                  type="button"
+                  className="link-page__request-badge"
+                  aria-label={`${requestCount} pending ${requestCount === 1 ? 'request' : 'requests'}`}
+                  onClick={onRequest}
+                >
+                  {requestCount}
+                </button>
+              )}
+              <button type="button" className="btn btn--sm" onClick={onRules} disabled={!ownLink}>
+                Open
               </button>
-            )}
-            <button type="button" className="btn btn--sm" onClick={onRules} disabled={!ownLink}>
-              Open
-            </button>
+            </div>
           </section>
         </>
       )}

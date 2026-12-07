@@ -7,7 +7,15 @@ import {
   pathWith,
   tapMcp,
 } from './conduit-mcp-helpers.mjs';
-import { assert, openSession, pollUntil, profileDir, runScenario, typeLine } from './harness.mjs';
+import {
+  assert,
+  captureHiddenWindow,
+  openSession,
+  pollUntil,
+  profileDir,
+  runScenario,
+  typeLine,
+} from './harness.mjs';
 
 const SHOTS = process.env.CONDUIT_E2E_SHOTS;
 
@@ -21,14 +29,7 @@ async function capture(app, page, name) {
     await Promise.allSettled(animations.map((animation) => animation.finished));
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
-  const png = await app.evaluate(async ({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
-    if (!window) return null;
-    // A hidden window's first read can return the compositor's previous frame.
-    await window.webContents.capturePage(undefined, { stayHidden: true });
-    const image = await window.webContents.capturePage(undefined, { stayHidden: true });
-    return image?.isEmpty() === false ? image.toPNG().toString('base64') : null;
-  });
+  const png = await captureHiddenWindow(app);
   assert(png, `captured ${name} from the hidden window`);
   writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(png, 'base64'));
 }

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { RemotePolicyUi } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
+import { MachineCapabilities } from '../../webview/components/link-page';
 import { OwnMachinePermissions } from '../../webview/components/own-machine-permissions';
 import type { ConduitMcpApi } from '../../webview/use-conduit-mcp';
 
@@ -87,3 +88,49 @@ it('sends the displayed link token and reports a conflict', async () => {
   await act(async () => root.unmount());
   request.mockRestore();
 });
+
+it.each([
+  { grant: true, label: 'On' },
+  { grant: false, label: 'Off' },
+  { grant: null, label: 'Unknown' },
+])(
+  'shows the same SSH Drive grant in Settings and on the machine page ($label)',
+  async ({ grant, label }) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const link = {
+      machineId: 'm-1',
+      name: 'Studio',
+      state: 'up',
+      transport: 'ssh',
+      capabilities: { messaging: true, monitor: false, drive: grant !== true },
+      peerCapabilities: grant === null ? null : { messaging: true, monitor: false, drive: grant },
+    } as NetworkLinkView;
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <>
+            <OwnMachinePermissions
+              link={link}
+              remote={null}
+              mcp={{} as ConduitMcpApi}
+              sshController
+            />
+            <MachineCapabilities link={link} />
+          </>,
+        ),
+      );
+      const settings = host.querySelector<HTMLButtonElement>('[aria-label="drive for Studio"]');
+      const page = host.querySelector<HTMLButtonElement>('[aria-label="Type into its sessions"]');
+      expect(settings?.textContent).toBe(label);
+      expect(settings?.disabled).toBe(true);
+      expect(page?.disabled).toBe(true);
+      expect(page?.getAttribute('aria-checked')).toBe(String(grant === true));
+      expect(settings?.getAttribute('aria-pressed')).toBe(grant === null ? null : String(grant));
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);

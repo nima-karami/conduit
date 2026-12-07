@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Updated New link, pairing, person and machine pages, and Settings › Links to match their design. Settings and the machine page show the correct Drive permission, remote sessions show the configured agent name when available, and refusals explain why.
+
 ## [0.77.0] — 2026-12-07
 
 ### Changed

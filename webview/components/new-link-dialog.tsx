@@ -1,5 +1,6 @@
 import { Fragment, useId, useRef } from 'react';
 import { useFocusTrap } from '../use-focus-trap';
+import { ChoiceRow } from './choice-row';
 import { ModalLayer } from './modal-layer';
 
 const choices = [
@@ -39,31 +40,36 @@ export function NewLinkDialog({
 
   return (
     <ModalLayer onDismiss={close}>
-      <div ref={ref} className="modal machine-dialog" role="dialog" aria-modal aria-labelledby={id}>
+      <div
+        ref={ref}
+        className="modal new-link-dialog"
+        role="dialog"
+        aria-modal
+        aria-labelledby={id}
+      >
         <div className="modal__head">
           <span className="modal__title modal__title--compact" id={id}>
             New link
           </span>
+          <p className="new-link-dialog__intro">
+            Work with another computer, or with another person.
+          </p>
         </div>
         <div className="modal__body new-link-dialog__choices">
-          <p>Work with another computer, or with another person.</p>
           {choices.map((group) => (
             <Fragment key={group.title}>
               <h3>{group.title}</h3>
               {group.items.map((item) => (
-                <button
+                <ChoiceRow
                   key={item.id}
-                  type="button"
-                  className="btn"
+                  title={item.title}
+                  description={item.details}
                   autoFocus={item.id === 'machine'}
                   onClick={() => {
                     restoreFocus();
                     onChoose(item.id);
                   }}
-                >
-                  <strong>{item.title}</strong>
-                  <span>{item.details}</span>
-                </button>
+                />
               ))}
             </Fragment>
           ))}
