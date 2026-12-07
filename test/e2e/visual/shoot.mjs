@@ -874,7 +874,7 @@ async function captureMachineIdentity(page, host, visual) {
     );
     const row = page.getByRole('treeitem', { name: `${name}, its identity changed`, exact: true });
     await visual(page, row, 'panel-machine-identity-changed');
-    await row.click();
+    await row.press('Enter');
     await visual(
       page,
       page
