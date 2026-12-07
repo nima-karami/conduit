@@ -1,37 +1,20 @@
-// User-facing strings for the Machines section, the Add machine dialog and remote panes: one place
+// User-facing strings for Links, the Add machine dialog and remote panes: one place
 // for the future i18n seam (docs/specs/2026-11-16-remote-ssh.md §9.3), in SIDEBAR_STR's style.
 
 import type { Presence } from '../src/conduit-mcp/types';
 import type { MachineError, MachineErrorCode, MachineState } from '../src/contracts/machines';
 import type { SshNeedsPersonReason } from '../src/contracts/ssh-link';
 
-const plural = new Intl.PluralRules(undefined);
-const number = new Intl.NumberFormat(undefined);
 const time = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',
 });
 
-function count(n: number, one: string, many: string): string {
-  return `${number.format(n)} ${plural.select(n) === 'one' ? one : many}`;
-}
-
 /** An ISO time as local hours and minutes; an unparseable value is shown as it came. */
-function clock(iso: string): string {
+export function clock(iso: string): string {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? iso : time.format(t);
 }
-
-const STATE: Record<MachineState, string> = {
-  connecting: 'Connecting…',
-  up: 'Connected',
-  degraded: 'Slow connection',
-  down: 'Offline',
-  incompatible: 'Needs a Conduit update',
-  'identity-changed': 'Its identity changed',
-  revoked: 'Removed',
-  disabled: 'Disconnected',
-};
 
 const ERROR: Record<MachineErrorCode, string> = {
   machine_unknown: 'Conduit doesn’t know that machine.',
@@ -109,16 +92,6 @@ const PANE_ERROR: Record<string, string> = {
 };
 
 export const MACHINES_STR = {
-  machines: 'Machines',
-  addMachine: 'Add machine',
-  emptyTitle: 'Add a machine',
-  emptyHint: 'Run agents on your other computers over SSH.',
-  settingTitle: 'Show Machines in the sidebar',
-  settingDesc:
-    'Add other computers over SSH and watch their agents here. Shown anyway once a machine is added',
-  state: (s: MachineState) => STATE[s],
-  offlineSince: (iso: string | null) =>
-    iso ? `Offline since ${clock(iso)} · retrying` : 'Offline · retrying',
   needsYou: (name: string, reason: string) =>
     `${name} needs you: ${isNeedsReason(reason) ? NEEDS[reason] : 'answer an ssh prompt'}`,
   error: (code: MachineErrorCode) => ERROR[code],
@@ -130,18 +103,10 @@ export const MACHINES_STR = {
     typeof e.detail.reason === 'string' && Object.hasOwn(LOCAL_REASON, e.detail.reason)
       ? LOCAL_REASON[e.detail.reason]
       : ERROR[e.code],
-  sessions: (n: number) => count(n, 'session', 'sessions'),
-  os: (os: string | null) =>
-    os === 'linux' ? 'Linux' : os === 'windows' ? 'Windows' : 'Unknown OS',
-  mode: (m: 'full' | 'light' | null) => (m === 'light' ? 'Light' : m === 'full' ? 'Full' : ''),
-  /** The machine row's accessible name: state is words, never colour alone (§9.3). */
-  rowLabel: (o: { name: string; status: string; sessions: number }) =>
-    `${o.name}, ${o.status}, ${count(o.sessions, 'session', 'sessions')}`,
   // Row actions (§9.1, §9.2).
   connect: 'Connect',
   retryNow: 'Retry now',
   disconnect: 'Disconnect',
-  rename: 'Rename',
   remove: 'Remove',
   copyFix: 'Copy fix',
   /** The one line Copy fix puts on the clipboard for a machine that can't link (§9.1). */
@@ -151,13 +116,10 @@ export const MACHINES_STR = {
       : m.state === 'identity-changed'
         ? `Conduit on ${m.machine} has a new identity. If you reinstalled it, remove ${m.machine} here and add it again.`
         : `ssh ${m.machine}`,
-  reconfirm: 'Re-confirm',
   removeTitle: (name: string) => `Remove ${name}?`,
   removeBody:
     'Conduit forgets this machine here. Sessions running on it keep running, and you can add it again.',
   rowMenu: (name: string) => `${name} actions`,
-  renameLabel: 'Machine name',
-  renameHint: '1–64 characters',
   // Palette.
   paletteAdd: 'Add machine…',
   paletteConnect: (name: string) => `Connect ${name}`,

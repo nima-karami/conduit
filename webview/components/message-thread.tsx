@@ -18,7 +18,7 @@ import { ContextMenu, type MenuState } from './context-menu';
 export interface MessageThreadProps {
   api: ConduitMcpApi;
   threadId: string;
-  nameOf?: (handle: Handle) => string;
+  nameOf: (handle: Handle) => string;
   onReply(r: { threadId: string; to: Handle[] }): void;
 }
 
@@ -31,12 +31,7 @@ const unreadForYou = (m: McpThreadMessage) => {
 };
 
 /** Thread view (spec §8 Thread, §9): a `log` of `article`s, each with its per-recipient states. */
-export function MessageThread({
-  api,
-  threadId,
-  onReply,
-  nameOf = (handle) => handle,
-}: MessageThreadProps) {
+export function MessageThread({ api, threadId, onReply, nameOf }: MessageThreadProps) {
   const [view, setView] = useState<McpThreadView | null | undefined>(undefined);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [opened, setOpened] = useState<{ messageId: string; att: AttachmentRecord } | null>(null);

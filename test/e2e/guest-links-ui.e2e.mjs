@@ -169,9 +169,18 @@ await runScenario(
       const inviteText = invite.locator('pre.guest-dialog__code');
       const waiting = links.getByRole('treeitem', { name: /Invite waiting/ });
       await inviteText.waitFor({ timeout });
-      await button(invite, 'Cancel invite').click();
-      await invite.waitFor({ state: 'hidden', timeout });
+      await button(invite, 'Close, keep waiting').click();
+      await openNewLink(ann, 'I have an invite');
+      const blockedJoin = dialog(ann, 'Join an invite');
+      await blockedJoin
+        .getByRole('alert')
+        .getByText('You have an invite waiting. Cancel it to join this one.')
+        .waitFor({ timeout });
+      await shot(ann, blockedJoin, '00-invite-blocks-join');
+      await button(blockedJoin, 'Cancel invite').click();
       await waiting.waitFor({ state: 'hidden', timeout });
+      await ann.keyboard.press('Escape');
+      await blockedJoin.waitFor({ state: 'hidden', timeout });
       await openNewLink(ann, 'Invite someone');
       await inviteText.waitFor({ timeout });
       assert((await inviteText.innerText()).includes(address), 'missing the advertised address');
@@ -340,11 +349,6 @@ await runScenario(
         'could not name the late session',
       );
       await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
-      await moveViaPicker(ann, agent.sessionId, 'Shared work');
-      const move = ann.getByRole('alertdialog', { name: 'Move to “Shared work”?' });
-      await shot(ann, move, '09-move-confirm');
-      await button(move, 'Move').click();
-
       await annGuest.click();
       const lateLevel = button(annPage, 'Access to Late agent: Can message');
       await lateLevel.click();
@@ -357,6 +361,12 @@ await runScenario(
       await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
       await moveViaPicker(ann, late.sessionId, 'No space');
       await samPage.getByText('Late agent', { exact: true }).waitFor({ state: 'hidden', timeout });
+
+      await moveViaPicker(ann, late.sessionId, 'Shared work');
+      const move = ann.getByRole('alertdialog', { name: 'Move to “Shared work”?' });
+      await shot(ann, move, '09-move-confirm');
+      await button(move, 'Move').click();
+      await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
 
       phase('Compose as Sam, pick a binary file, and save the reply');
       await showRightView(sam, 'messages');

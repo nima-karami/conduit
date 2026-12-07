@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import type { Capability } from '../../src/contracts/remote-principal';
 import { triggerMenu } from '../../src/menu-position';
+import type { GuestNetworkRequest } from '../../src/protocol';
 import type { SpacesView } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconMore } from '../icons';
-import { MACHINES_STR } from '../machines-strings';
+import { clock, MACHINES_STR } from '../machines-strings';
 import { setLinkCapability } from '../network-store';
 import type { RemoteKey, RemoteSessionRow } from '../remote-sessions';
 import type { ConfirmState } from './confirm-dialog';
@@ -16,7 +17,6 @@ import {
   type Connection,
   ConnectionTile,
   connectionStatus,
-  linkOfflineSince,
   type MachineAction,
 } from './links-panel';
 import { RenameInput } from './session-card';
@@ -38,7 +38,6 @@ export function machineActionLabel(action: MachineAction): string {
     retry: MACHINES_STR.retryNow,
     copyFix: MACHINES_STR.copyFix,
     disconnect: MACHINES_STR.disconnect,
-    remove: MACHINES_STR.remove,
   }[action];
 }
 
@@ -110,7 +109,8 @@ export function LinkPage({
   ownLink,
   remoteRows,
   menuItems,
-  onTitle,
+  accessPending,
+  onAccessChange,
   onConfirm,
   onMachineAction,
   onOpenRemote,
@@ -131,7 +131,8 @@ export function LinkPage({
   ownLink?: NetworkLinkView;
   remoteRows: readonly RemoteSessionRow[];
   menuItems: MenuItem[];
-  onTitle: (title: string) => void;
+  accessPending: boolean;
+  onAccessChange: (request: GuestNetworkRequest) => Promise<boolean>;
   onConfirm: (state: ConfirmState) => void;
   onMachineAction: (action: MachineAction) => void;
   onOpenRemote: (key: RemoteKey) => void;
@@ -147,11 +148,11 @@ export function LinkPage({
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [clipboardError, setClipboardError] = useState('');
   const { name, kind } = connection;
-  useEffect(() => onTitle(name), [name, onTitle]);
   const status = connectionStatus(connection);
   const state = kind === 'person' ? connection.link.state : connection.machine.state;
   const offlineSince = kind === 'person' ? connection.link.since : connection.machine.last_seen;
-  const offline = linkOfflineSince(offlineSince);
+  const since = offlineSince ? ` since ${clock(offlineSince)}` : '';
+  const offline = `Offline${since}`;
   const revoked = state === 'revoked';
   const identityChanged = state === 'identity-changed';
   const action = kind === 'machine' ? machineStateAction(connection) : null;
@@ -175,7 +176,7 @@ export function LinkPage({
     banner =
       kind === 'person'
         ? `${offline}. Messages wait and arrive when ${name} is back. You can still change access.`
-        : `Can’t reach ${name}${offlineSince ? offline.replace(/^Offline/, '') : ''}. Its sessions keep running there. Messages wait and arrive once. Typing is paused and never replayed.`;
+        : `Can’t reach ${name}${since}. Its sessions keep running there. Messages wait and arrive once. Typing is paused and never replayed.`;
   if (state === 'disabled') banner = 'Disconnected.';
   if (state === 'incompatible') banner = `Needs a Conduit update. ${fix}`;
   if (identityChanged)
@@ -257,7 +258,12 @@ export function LinkPage({
             </button>
           )}
           {(revoked || identityChanged) && (
-            <button type="button" className="btn btn--sm" onClick={onRemove}>
+            <button
+              type="button"
+              className="btn btn--sm"
+              disabled={accessPending}
+              onClick={onRemove}
+            >
               {revoked ? `Forget ${name}` : `Remove ${name}`}
             </button>
           )}
@@ -268,15 +274,17 @@ export function LinkPage({
           {error || fault || clipboardError}
         </p>
       )}
-      {kind === 'person' && !revoked && (
+      {kind === 'person' && connection.link.access && (
         <>
           <GuestAccess
             link={connection.link}
+            access={connection.link.access}
+            run={onAccessChange}
             sessions={sessions}
             spaces={spaces}
             spaceSort={spaceSort}
             mcp={mcp}
-            disabled={identityChanged || state === 'incompatible'}
+            disabled={accessPending || identityChanged || state === 'incompatible'}
             onConfirm={onConfirm}
           />
           <section className="link-page__section">

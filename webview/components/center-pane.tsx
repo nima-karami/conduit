@@ -242,8 +242,8 @@ export function CenterPane({
    * the code-viewer blame lens (which also passes the file's repo root + owning session so the
    * commit is looked up in that repo, not the pinned one). */
   onReviewCommit?: (sha: string, subject: string, repoRoot?: string, sessionId?: string) => void;
-  /** A web tab adopted the live page <title>; update its tab label. */
   renderConnection: (doc: OpenDoc) => ReactNode;
+  /** A web tab adopted the live page <title>; update its tab label. */
   onDocTitle?: (id: string, title: string) => void;
   /** A middle-click on a link inside a web tab's page (host-routed, spec 2026-09-22 S14). */
   onOpenWeb?: (url: string, targetSessionId: string, mode: OpenMode) => void;

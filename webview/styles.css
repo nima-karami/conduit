@@ -2507,9 +2507,7 @@ body.resizing .panel__resize::after {
    parent's box never contains its children, a click on a row is always that row, and a row
    changing group keeps its node. Depth
    indents the select button; connectors are drawn per row from the same three lengths. */
-/* The tree lengths are shared by the Agents and Machines trees, so a sub-row indents the same. */
-.agents,
-.machines {
+.agents {
   --agent-pad: 8px;
   --agent-step: 22px;
   --agent-stem: 7px;
@@ -3043,13 +3041,6 @@ body.resizing .panel__resize::after {
   min-height: 1.2em;
   font-size: calc(11.5px * var(--font-scale));
   color: var(--text-dim);
-}
-
-.guest-machine-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-inline: 8px;
 }
 
 .guest-dialog__body {

@@ -305,8 +305,8 @@ const titleOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || p
 function initialTitle(kind: DocKind, path: string, diffScope?: DiffTabScope): string {
   if (kind === 'review') return REVIEW_DOC_TITLE;
   if (kind === 'git-history' || kind === 'remote-history') return GIT_HISTORY_DOC_TITLE;
-  // The kind alone is known at open time, so the title is generic; the tab names the request.
   if (kind === 'connection') return 'Connection';
+  // The kind alone is known at open time, so the title is generic; the tab names the request.
   if (kind === 'request') return REQ_STR.reqTab.title;
   if (kind === 'web') return displayTitleForUrl(path);
   if (kind === 'commit-diff') {
@@ -966,7 +966,7 @@ export function toPersistedDocs(state: DocsState): PersistedDoc[] {
     return layout.groups.flatMap((group, i) =>
       group.tabs.flatMap((tab): PersistedDoc[] => {
         const d = byId.get(tab.id);
-        // A request is server state: a restored tab would point at a request that may be gone.
+        // Requests and connections may disappear while the window is closed.
         // A remote doc's content lives on its machine: restoring it would read a local path.
         if (!d || d.kind === 'request' || d.kind === 'connection' || isRemoteKind(d.kind))
           return [];

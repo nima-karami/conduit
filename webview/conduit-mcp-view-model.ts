@@ -32,7 +32,7 @@ export function threadTitle(t: McpThreadSummary): string {
 /** Unread and priority are in the name, never colour alone (§9, §10). */
 export function threadAccessibleName(
   t: McpThreadSummary,
-  nameOf: (handle: Handle) => string = (handle) => handle,
+  nameOf: (handle: Handle) => string,
 ): string {
   const parts = [threadTitle(t), t.participants.map(nameOf).join(', ')];
   if (t.unreadForYou) parts.push(MCP_STR.a11y.unread);
@@ -72,7 +72,7 @@ export interface ComposeTarget {
 }
 
 type RecipientLink = Pick<NetworkLinkView, 'state' | 'machineId'> &
-  Partial<Pick<NetworkLinkView, 'name' | 'snapshot' | 'capabilities'>> &
+  Pick<NetworkLinkView, 'name' | 'snapshot' | 'capabilities'> &
   (
     | { trust: 'own' }
     | Pick<Extract<NetworkLinkView, { trust: 'guest' }>, 'trust' | 'guestDirectory'>
@@ -83,10 +83,10 @@ export function recipientName(handle: Handle, links: readonly RecipientLink[]): 
   if (!address?.machine) return handle;
   const link = links.find((item) => item.machineId === address.machine);
   if (!link) return address.handle === HUMAN_HANDLE ? 'Former connection' : address.handle;
-  const name = link.name ?? 'Connection';
+  const { name } = link;
   if (link.trust === 'guest') {
     const row = link.guestDirectory.find((item) => item.handle === address.handle);
-    if (address.handle === HUMAN_HANDLE) return `${link.name ?? row?.label ?? name} (the person)`;
+    if (address.handle === HUMAN_HANDLE) return `${name} (the person)`;
     return row?.label ?? `${name} · ${address.handle}`;
   }
   return (
@@ -108,8 +108,7 @@ export function composeTargets(
   }
   for (const link of links) {
     if (link.trust === 'guest' && canShareGuestLink(link)) {
-      const name =
-        link.name ?? link.guestDirectory.find((item) => 'kind' in item)?.label ?? 'Connection';
+      const { name } = link;
       for (const row of link.guestDirectory) {
         out.push({
           handle: formatAddress(row.handle, link.machineId),
@@ -119,7 +118,7 @@ export function composeTargets(
       }
     } else if (
       link.trust === 'own' &&
-      link.capabilities?.messaging &&
+      link.capabilities.messaging &&
       (link.state === 'up' || link.state === 'degraded')
     ) {
       for (const session of link.snapshot?.sessions ?? []) {
@@ -127,7 +126,7 @@ export function composeTargets(
           out.push({
             handle: formatAddress(session.handle, link.machineId),
             label: session.label,
-            group: `${link.name ?? 'Connection'} · my machine`,
+            group: `${link.name} · my machine`,
           });
         }
       }

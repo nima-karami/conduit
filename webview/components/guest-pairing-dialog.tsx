@@ -14,25 +14,26 @@ import { ModalLayer } from './modal-layer';
 
 export function GuestPairingDialog({
   mode,
-  resumeId,
   onClose,
   onLinked,
 }: {
   mode: 'invite' | 'join';
-  resumeId?: string;
   onClose: () => void;
   onLinked: (machineId: string | null) => void;
 }) {
   const network = useNetworkState();
-  const [pairingId, setPairingId] = useState(resumeId ?? '');
-  const pairing =
-    network?.pendingPairings.find((pending) => pending.pairingId === pairingId) ??
-    (network?.pairing?.pairingId === pairingId ? network.pairing : null);
+  const [pairingId, setPairingId] = useState('');
+  const [observedId, setObservedId] = useState<string>();
+  const view = network?.pairing;
+  const pairing = view?.pairingId === pairingId ? view : null;
+  const pendingInvite = mode === 'join' ? network?.pendingInvite : null;
+  const [cancelledInviteId, setCancelledInviteId] = useState<string>();
+  const inviteWaiting = !!pendingInvite && pendingInvite.pairingId !== cancelledInviteId;
   const [paste, setPaste] = useState('');
   const parsed = parseGuestInvite(paste);
   const [editedPeerName, setEditedPeerName] = useState<string | null>(null);
   const { labelName, value: peerName } = pairingName(pairing?.peerName, editedPeerName);
-  const [busy, setBusy] = useState(mode === 'invite' && !resumeId);
+  const [busy, setBusy] = useState(mode === 'invite');
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
@@ -41,7 +42,7 @@ export function GuestPairingDialog({
   const doneButton = useRef<HTMLButtonElement>(null);
   const focus = useFocusTrap(dialog);
   const id = useId();
-  const stage = pairingDialogStage(pairingId, pairing?.pairingId, pairing?.state);
+  const stage = pairingDialogStage(pairingId, view?.pairingId, view?.state, observedId);
   const retryJoin = canRetryGuestJoin(mode, stage);
   const joinForm = mode === 'join' && (!pairingId || retryJoin);
   const forwardPorts = inviteForwardingPorts(pairing?.inviteAddresses ?? []);
@@ -54,7 +55,11 @@ export function GuestPairingDialog({
     : null;
 
   useEffect(() => {
-    if (mode !== 'invite' || resumeId) return;
+    if (pairing) setObservedId(pairing.pairingId);
+  }, [pairing]);
+
+  useEffect(() => {
+    if (mode !== 'invite') return;
     dialog.current?.focus();
     void guestNetworkCall({ method: 'pairing.start', params: { trust: 'guest' } }).then(
       (result) => {
@@ -63,7 +68,7 @@ export function GuestPairingDialog({
         setBusy(false);
       },
     );
-  }, [mode, resumeId]);
+  }, [mode]);
 
   useEffect(() => {
     if (stage !== 'showing-code') return;
@@ -97,7 +102,21 @@ export function GuestPairingDialog({
     else close();
   };
 
+  const cancelPendingInvite = async () => {
+    if (busy || !pendingInvite) return;
+    setBusy(true);
+    setError('');
+    const result = await guestNetworkCall({
+      method: 'pairing.cancel',
+      params: { pairingId: pendingInvite.pairingId },
+    });
+    if (result.ok) setCancelledInviteId(pendingInvite.pairingId);
+    else setError(result.message);
+    setBusy(false);
+  };
+
   const join = async () => {
+    if (inviteWaiting) return;
     if (!parsed) {
       setError('That doesn’t look like a Conduit invite. Paste the whole message.');
       return;
@@ -110,7 +129,10 @@ export function GuestPairingDialog({
       params: { ...parsed, expectedTrust: 'guest' },
     });
     if (result.ok) setPairingId(result.pairingId ?? '');
-    else setError(result.message);
+    else
+      setError(
+        result.reason === 'invite_pending' ? pairingStatus('invite-pending') : result.message,
+      );
     setBusy(false);
   };
 
@@ -292,7 +314,12 @@ export function GuestPairingDialog({
           {confirming && pairing?.trust !== 'guest' && (
             <p role="alert">This isn’t a guest invite. Ask for a guest invite.</p>
           )}
-          {error && (
+          {inviteWaiting && (
+            <p className="modal__error" role="alert">
+              {pairingStatus('invite-pending')}
+            </p>
+          )}
+          {error && (!inviteWaiting || error !== pairingStatus('invite-pending')) && (
             <p className="modal__error" role="alert">
               {error}
             </p>
@@ -311,6 +338,16 @@ export function GuestPairingDialog({
             </p>
           )}
           <div className="modal__actions">
+            {inviteWaiting && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || !pendingInvite}
+                onClick={() => void cancelPendingInvite()}
+              >
+                Cancel invite
+              </button>
+            )}
             {mode === 'invite' && active && !confirming && (
               <button type="button" className="btn" disabled={busy} onClick={() => void cancel()}>
                 Cancel invite
@@ -357,7 +394,11 @@ export function GuestPairingDialog({
                         : 'Close'}
                 </button>
                 {joinForm && (
-                  <button type="submit" className="btn btn--primary" disabled={busy}>
+                  <button
+                    type="submit"
+                    className="btn btn--primary"
+                    disabled={busy || inviteWaiting}
+                  >
                     {retryJoin || error ? 'Retry' : 'Join'}
                   </button>
                 )}
