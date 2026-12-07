@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MachineActionResult, MachineView } from '../src/contracts/machines';
 import { formatAddress } from '../src/network/addresses';
-import type { GuestNetworkRequest } from '../src/protocol';
+import type { GuestNetworkRequest, GuestNetworkResult } from '../src/protocol';
 import type { Session } from '../src/types';
 import { AddMachineDialog } from './components/add-machine-dialog';
 import { AgentSetupDialog } from './components/agent-setup-dialog';
@@ -65,15 +65,20 @@ export function useLinks({
   const busy = useRef(new Set<string>());
   const [accessPending, setAccessPending] = useState<ReadonlySet<string>>(() => new Set());
 
-  const changeGuestAccess = async (id: string, request: GuestNetworkRequest) => {
-    if (busy.current.has(id)) return false;
+  const changeGuestAccess = async (
+    id: string,
+    request: GuestNetworkRequest,
+  ): Promise<GuestNetworkResult> => {
+    if (busy.current.has(id))
+      return { ok: false, message: 'A link update is already in progress.' };
     busy.current.add(id);
     setAccessPending(new Set(busy.current));
     setConnectionError((current) => (current?.id === id ? undefined : current));
     try {
       const result = await guestNetworkCall(request);
-      if (!result.ok) setConnectionError({ id, message: result.message });
-      return result.ok;
+      if (!result.ok && result.reason !== 'needs_confirmation')
+        setConnectionError({ id, message: result.message });
+      return result;
     } finally {
       busy.current.delete(id);
       setAccessPending(new Set(busy.current));
@@ -172,7 +177,8 @@ export function useLinks({
         else toastMachineFailure(result);
         return;
       }
-      if (await changeGuestAccess(id, { method: 'link.remove', params: { linkId: id } })) close();
+      if ((await changeGuestAccess(id, { method: 'link.remove', params: { linkId: id } })).ok)
+        close();
       else openConnection(connection);
     };
     if (kind === 'person' && connection.link.revokedBy === 'peer') {
@@ -332,10 +338,12 @@ export function useLinks({
               current,
               async (level) => {
                 if (
-                  !(await changeGuestAccess(link.linkId, {
-                    method: 'shares.setSessionLevel',
-                    params: { linkId: link.linkId, sessionId, level },
-                  }))
+                  !(
+                    await changeGuestAccess(link.linkId, {
+                      method: 'shares.setSessionLevel',
+                      params: { linkId: link.linkId, sessionId, level },
+                    })
+                  ).ok
                 )
                   openLinkTab(link.linkId);
               },
