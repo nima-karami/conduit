@@ -6,7 +6,6 @@ import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
 import { callTool, fakeAgentProfile, openFake, tapMcp, until } from './conduit-mcp-helpers.mjs';
-import { attemptDir } from './failure-artifacts.mjs';
 import {
   assert,
   launchApp,
@@ -103,7 +102,7 @@ async function visibleAndOnscreen(page, locator) {
 
 async function shot(page, locator, name) {
   const clip = await visibleAndOnscreen(page, locator);
-  const dir = process.env.CONDUIT_E2E_SHOTS || attemptDir();
+  const dir = process.env.CONDUIT_E2E_SHOTS;
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: join(dir, `${name}.png`), clip, timeout });
