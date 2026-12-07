@@ -475,11 +475,17 @@ export type SessionOpReason =
   | FolderSessionOpReason
   | 'server-unavailable'
   | 'invalid-name'
-  | 'needs_confirmation';
+  | 'needs_confirmation'
+  | 'links-unavailable'
+  | 'delete-failed';
 export interface MoveAccessGain {
   linkId: string;
   name: string;
 }
+
+export type ProjectMoveRefusal =
+  | { reason: 'needs_confirmation'; gains: MoveAccessGain[] }
+  | { reason: 'links-unavailable'; message: string };
 export type LocateReason = SessionOpReason | 'cancelled';
 
 // ServerLifecycleState minus `hello`, kept here because the renderer can't import electron/
@@ -1239,7 +1245,7 @@ export type WebviewToHost =
     }
   | { type: 'project:create'; name: string; requestId: number }
   | { type: 'project:rename'; id: string; name: string }
-  | { type: 'project:delete'; id: string }
+  | { type: 'project:delete'; id: string; requestId?: number }
   | { type: 'project:reorder'; ids: string[] }
   | { type: 'readDir'; path: string }
   | { type: 'readFile'; path: string }
