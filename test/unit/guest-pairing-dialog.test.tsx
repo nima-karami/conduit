@@ -47,6 +47,12 @@ it('explains that an outgoing invite must be cancelled before joining', async ()
       method: 'pairing.cancel',
       params: { pairingId: 'waiting' },
     });
+    expect(dialog?.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      [...(dialog?.querySelectorAll('button') ?? [])].find(
+        (button) => button.textContent === 'Join',
+      )?.disabled,
+    ).toBe(false);
     expect(close).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

@@ -27,9 +27,8 @@ export function GuestPairingDialog({
   const view = network?.pairing;
   const pairing = view?.pairingId === pairingId ? view : null;
   const pendingInvite = mode === 'join' ? network?.pendingInvite : null;
-  const [blocked, setBlocked] = useState(false);
   const [cancelledInviteId, setCancelledInviteId] = useState<string>();
-  const inviteWaiting = blocked || (pendingInvite && pendingInvite.pairingId !== cancelledInviteId);
+  const inviteWaiting = !!pendingInvite && pendingInvite.pairingId !== cancelledInviteId;
   const [paste, setPaste] = useState('');
   const parsed = parseGuestInvite(paste);
   const [editedPeerName, setEditedPeerName] = useState<string | null>(null);
@@ -111,10 +110,8 @@ export function GuestPairingDialog({
       method: 'pairing.cancel',
       params: { pairingId: pendingInvite.pairingId },
     });
-    if (result.ok) {
-      setCancelledInviteId(pendingInvite.pairingId);
-      setBlocked(false);
-    } else setError(result.message);
+    if (result.ok) setCancelledInviteId(pendingInvite.pairingId);
+    else setError(result.message);
     setBusy(false);
   };
 
@@ -132,8 +129,10 @@ export function GuestPairingDialog({
       params: { ...parsed, expectedTrust: 'guest' },
     });
     if (result.ok) setPairingId(result.pairingId ?? '');
-    else if (result.reason === 'invite_pending') setBlocked(true);
-    else setError(result.message);
+    else
+      setError(
+        result.reason === 'invite_pending' ? pairingStatus('invite-pending') : result.message,
+      );
     setBusy(false);
   };
 
@@ -320,7 +319,7 @@ export function GuestPairingDialog({
               {pairingStatus('invite-pending')}
             </p>
           )}
-          {error && (
+          {error && (!inviteWaiting || error !== pairingStatus('invite-pending')) && (
             <p className="modal__error" role="alert">
               {error}
             </p>
@@ -398,7 +397,7 @@ export function GuestPairingDialog({
                   <button
                     type="submit"
                     className="btn btn--primary"
-                    disabled={busy || !!inviteWaiting}
+                    disabled={busy || inviteWaiting}
                   >
                     {retryJoin || error ? 'Retry' : 'Join'}
                   </button>
