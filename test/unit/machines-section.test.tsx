@@ -132,6 +132,7 @@ describe('MachinesSection', () => {
       name: 'Sam',
       trust: 'guest',
       shares: [],
+      access: { sessionRows: [], spaceGrants: [], effectiveLevels: {} },
       guestDirectory: [],
       fingerprintWords: null,
       editToken: '',

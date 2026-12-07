@@ -47,6 +47,7 @@ export interface ActivityEntry {
   requestId: string | null;
   count: number | null;
   trace?: ActivityDecisionTraceV1;
+  via?: 'space';
 }
 
 export const COUNTED_TOOLS: readonly ToolName[] = [
@@ -173,6 +174,7 @@ export function createActivityLog(deps: {
       requestId: e.requestId,
       count: e.count,
       ...(trace === null ? {} : { trace }),
+      ...(e.lane === 'note' && e.via === 'space' ? { via: 'space' } : {}),
     };
   }
 

@@ -61,7 +61,7 @@ import { dial, type NetLog } from './listener';
 type OwnLinkView = Omit<Extract<NetworkLinkView, { trust: 'own' }>, 'snapshot'>;
 type GuestLinkView = Omit<
   Extract<NetworkLinkView, { trust: 'guest' }>,
-  'snapshot' | 'guestDirectory'
+  'snapshot' | 'guestDirectory' | 'access' | 'shares'
 > & {
   guestDirectory: GuestSessionDirectoryRow[];
 };
@@ -985,7 +985,6 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       ? {
           ...view,
           trust: 'guest',
-          shares: p.sm.state === 'revoked' ? [] : p.record.shares,
           guestDirectory: p.record.guestDirectory,
           fingerprintWords: fingerprintWords(p.record.fingerprint),
         }
@@ -1158,6 +1157,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     forget(machineId) {
       const p = peerOf(machineId);
       if (p) {
+        if (p.record.trust === 'guest' && p.revokedBy === 'peer')
+          deps.store.forgetGuestTombstone(machineId, p.record.linkId);
         p.cancelRetry?.();
         p.cancelRetry = null;
         // Terminal before it leaves the map, so a dial already in flight cannot attach to a peer nobody holds.

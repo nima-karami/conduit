@@ -473,5 +473,6 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
     requestId: value.requestId,
     count: value.count,
     ...(trace === null ? {} : { trace }),
+    ...(value.lane === 'note' && value.via === 'space' ? { via: 'space' } : {}),
   };
 }

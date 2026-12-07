@@ -27,6 +27,7 @@ import { createNetwork, type NetworkService } from '../../server/network/index';
 import { openConnection } from '../../server/network/link-connection';
 import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
+import type { LocalMonitorSession } from '../../server/network/monitor-publisher';
 import * as sshDialer from '../../server/network/ssh-dialer';
 import { RpcFault } from '../../server/transport/pipe';
 import { CONNECT_BUDGET_MS } from '../../src/conduit-mcp/machine-tools';
@@ -71,7 +72,8 @@ interface ServerOpts {
   beforeCreate?(dir: string): void;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
-  sessions?: MonitorSession[];
+  sessions?: LocalMonitorSession[];
+  spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
@@ -203,6 +205,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     },
     monitor: {
       sessions: () => opts.sessions ?? [],
+      spaceIds: () => opts.spaceIds ?? new Set(),
       requests: () => [],
       youUnread: () => 0,
       ownerPresence: () => 'here',
@@ -529,8 +532,13 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await net.start();
     const invite = await call<{ pairingId: string }>(net, 'pairing.start', { trust: 'guest' });
     expect(net.state().listening).not.toHaveLength(0);
+    expect(net.state().pendingPairings).toEqual([net.state().pairing]);
+    expect(await call(net, 'pairing.start', { trust: 'guest' })).toMatchObject({
+      pairingId: invite.pairingId,
+    });
     await call(net, 'pairing.cancel', { pairingId: invite.pairingId });
     expect(net.state().listening).toEqual([]);
+    expect(net.state().pendingPairings).toEqual([]);
   });
 
   it.each([
@@ -574,8 +582,10 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const joinInvite = (invite: Awaited<ReturnType<typeof start>>) =>
       call<{ pairingId: string }>(b.net, 'pairing.join', {
         code: invite.code.join(' '),
-        address: invite.inviteAddresses[0]?.pairingAddress,
-        linkAddress: invite.inviteAddresses[0]?.linkAddress,
+        addresses: [
+          { pairingAddress: '127.0.0.1:1', linkAddress: '127.0.0.1:2' },
+          ...invite.inviteAddresses,
+        ],
         expectedTrust: 'guest',
       });
     const invite = await start();
@@ -629,8 +639,22 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await until(() => [a, b].every((side) => side.net.state().pairing?.state === 'already-linked'));
     expect(a.net.state().links[0]?.name).toBe('Sam');
     const firstLinkId = a.net.state().links[0]?.linkId;
+    for (const name of ['you', 'Sam@home', 'Lead', '\u200b']) {
+      await expect(
+        call(a.net, 'link.renameGuest', { linkId: firstLinkId, name }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+    }
+    await call(a.net, 'link.renameGuest', { linkId: firstLinkId, name: ' Ｓａｍ Ｔｗｏ ' });
+    expect(a.net.state().links[0]?.name).toBe('Sam Two');
+    expect(b.net.state().links[0]?.name).toBe('Ann');
     await call(a.net, 'link.remove', { linkId: firstLinkId });
     await until(() => b.net.state().links[0]?.revokedBy === 'peer');
+    await call(b.net, 'link.remove', { linkId: firstLinkId });
+    expect(b.net.state().links).toEqual([]);
+    expect(readFileSync(join(b.dir, 'guest-links.json'), 'utf8')).not.toContain(
+      String(firstLinkId),
+    );
+    expect(readFileSync(join(a.dir, 'guest-links.json'), 'utf8')).toContain(String(firstLinkId));
     expect(a.net.state().listening).toEqual([]);
     const secondInvite = await start();
     const secondJoin = await joinInvite(secondInvite);

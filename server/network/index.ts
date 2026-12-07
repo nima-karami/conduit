@@ -12,14 +12,15 @@ import type {
 import {
   type Capabilities,
   GUEST_CAPABILITIES,
-  GUEST_DIRECTORY_MAX,
   LINK_PROTOCOL,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
   type RequestAnswerBody,
 } from '../../src/contracts/link-protocol';
 import type {
+  GuestAccessLevel,
   GuestSessionDirectoryRow,
+  GuestSessionLevel,
   GuestShareView,
   NetworkState,
 } from '../../src/contracts/network-state';
@@ -61,6 +62,7 @@ import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
 import { createGitClient } from './git-client';
 import { createGitOps, createGitServe } from './git-serve';
+import { createGuestAccess } from './guest-access';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
 import { createLinkManager, type LinkManager } from './link-manager';
 import { openLinkStore } from './link-store';
@@ -274,7 +276,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       seen.set(v.machineId, v.state);
       if (v.trust === 'guest' && v.state === 'identity-changed' && before !== v.state) {
         try {
-          store.suspendShares(v.machineId);
+          const link = store.get(v.machineId);
+          if (link?.trust === 'guest') guestAccess.suspend(link);
         } catch (error) {
           deps.log.error('guest share suspension could not be recorded', {
             message: String(error),
@@ -668,10 +671,23 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     newId: () => `pp_${randomBytes(12).toString('hex')}`,
   });
+  const guestAccess = createGuestAccess({
+    store,
+    monitor: deps.monitor,
+    audit,
+    now,
+    changed(machineId) {
+      publisher.pushTo(machineId);
+      changed();
+    },
+    logError(error) {
+      deps.log.error('Guest access changes could not be saved', { message: String(error) });
+    },
+  });
   const guestGeneration = (machineId: string, linkId: string, sessionId: string) => {
     const link = store.get(machineId);
     return link?.trust === 'guest' && link.linkId === linkId
-      ? (link.guestShareGeneration[sessionId] ?? 0)
+      ? guestAccess.generation(link, sessionId)
       : undefined;
   };
   const messaging = createMessaging({
@@ -680,7 +696,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const link = store.get(machineId);
       const view = manager.view(machineId);
       if (link?.trust !== 'guest' || !view || !live(view.state)) return undefined;
-      return link.shares.find((s) => s.sessionId === sessionId);
+      return guestAccess.share(link, sessionId);
     },
     guestGeneration,
     attachmentFreeBytes: () => {
@@ -702,78 +718,49 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     source: deps.monitor,
     guestSessions: (machineId) => {
       const link = store.get(machineId);
-      if (link?.trust !== 'guest') return [];
-      const shared = new Map(link.shares.map((s) => [s.sessionId, s]));
-      if (shared.size === 0) return [];
-      return deps.monitor
-        .sessions()
-        .flatMap(({ sessionId, handle }) => {
-          const share = shared.get(sessionId);
-          return share && handle !== null && handle !== 'you'
-            ? [{ handle, label: share.label, tasks: share.tasks }]
-            : [];
-        })
-        .slice(0, GUEST_DIRECTORY_MAX);
+      return link?.trust === 'guest' ? guestAccess.directory(link) : [];
     },
     links: () =>
       linkInfo().map((l) => ({ ...l, peerMinor: manager.peerMinor(l.machineId) ?? undefined })),
     send: (machineId, frame) => manager.send(machineId, frame),
     after,
   });
-  const auditShare = (
-    kind: 'share.add' | 'share.remove',
-    link: { machineId: string; name: string },
-    sessionId: string,
-  ) => audit.record({ kind, peer: link.machineId, peerName: link.name, detail: { sessionId } });
-
-  const pruneShares = (
-    link: { machineId: string; name: string },
-    keep: (share: GuestShareView) => boolean,
-  ): boolean => {
-    const removed = store.pruneShares(link.machineId, keep);
-    for (const share of removed) auditShare('share.remove', link, share.sessionId);
-    return removed.length > 0;
-  };
-  const pruneGuestShares = (): boolean => {
-    const { known, writable } = store.status('guest');
-    if (!known || !writable) return false;
-    const sessions = new Set(deps.monitor.sessions().map((s) => s.sessionId));
-    let pruned = false;
-    for (const link of store.links())
-      if (link.trust === 'guest' && pruneShares(link, (s) => sessions.has(s.sessionId)))
-        pruned = true;
-    return pruned;
-  };
   manager.onRevoked((machineId, revoked) => {
     messaging.revoked(machineId);
     closeIdleListener();
-    if (revoked.trust === 'guest')
-      for (const share of revoked.shares) auditShare('share.remove', revoked, share.sessionId);
+    if (revoked.trust === 'guest') guestAccess.revoked(revoked);
   });
 
   const guestLink = (linkId: string) => {
     const link = store.links().find((r) => r.linkId === linkId && r.trust === 'guest');
     if (link?.trust !== 'guest') throw new RpcFault('not_found', 'No such guest link');
+    if (manager.view(link.machineId)?.state === 'identity-changed')
+      throw new RpcFault('unavailable', 'Guest access is suspended');
     return link;
   };
   const shareCalls = {
     list(linkId: string) {
-      return guestLink(linkId).shares;
+      return guestAccess.shareViews(guestLink(linkId));
     },
     add(input: Omit<GuestShareView, 'createdAt'>) {
-      const link = guestLink(input.linkId);
-      if (!deps.monitor.sessions().some((s) => s.sessionId === input.sessionId))
-        throw new RpcFault('not_found', 'No such local session');
-      const share = store.addShare({ ...input, createdAt: new Date(now()).toISOString() });
-      auditShare('share.add', link, input.sessionId);
-      publisher.pushTo(link.machineId);
-      changed();
-      return share;
+      return guestAccess.addLegacy(guestLink(input.linkId), input);
     },
     remove(linkId: string, sessionId: string) {
+      guestAccess.removeLegacy(guestLink(linkId), sessionId);
+    },
+    setSessionLevel(linkId: string, sessionId: string, level: GuestSessionLevel) {
+      guestAccess.setSessionLevel(guestLink(linkId), sessionId, level);
+    },
+    setSpaceLevel(linkId: string, spaceId: string, level: GuestAccessLevel) {
+      guestAccess.setSpaceLevel(guestLink(linkId), spaceId, level);
+    },
+    setLabel(linkId: string, sessionId: string, label: string | null) {
+      guestAccess.setLabel(guestLink(linkId), sessionId, label);
+    },
+    renameGuest(linkId: string, name: string) {
       const link = guestLink(linkId);
-      if (!pruneShares(link, (s) => s.sessionId !== sessionId)) return;
-      publisher.pushTo(link.machineId);
+      if (!store.update(link.machineId, { name }))
+        throw new RpcFault('not_found', 'No such guest link');
       changed();
     },
   };
@@ -952,6 +939,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
             ownerKey: null,
             ownerTransfer: null,
             shares: [],
+            spaceGrants: [],
             guestDirectory: [],
             guestShareGeneration: {},
           }
@@ -1014,16 +1002,20 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     machineId: identity.machineId,
     selfName: selfName(),
     listening: listener?.addresses() ?? [],
-    links: manager.views().map((v) =>
-      v.trust === 'guest'
-        ? {
-            ...v,
-            guestDirectory: directory.guestRows(v.machineId),
-            snapshot: null,
-          }
-        : { ...v, snapshot: directory.snapshotOf(v.machineId) },
-    ),
+    links: manager.views().map((v) => {
+      if (v.trust === 'own') return { ...v, snapshot: directory.snapshotOf(v.machineId) };
+      const record = v.state === 'revoked' ? null : store.get(v.machineId);
+      const link = record?.trust === 'guest' ? record : null;
+      return {
+        ...v,
+        shares: link ? guestAccess.shareViews(link) : [],
+        access: guestAccess.view(link),
+        guestDirectory: directory.guestRows(v.machineId),
+        snapshot: null,
+      };
+    }),
     pairing: pairing.view(),
+    pendingPairings: pairing.pending(),
     machines: machines.list(),
   });
 
@@ -1046,9 +1038,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   return {
     async start() {
       try {
-        pruneGuestShares();
+        guestAccess.reconcile();
       } catch (error) {
-        deps.log.error('obsolete guest shares could not be pruned', { message: String(error) });
+        deps.log.error('Guest access could not be reconciled', { message: String(error) });
       }
       messaging.start();
       manager.start();
@@ -1191,9 +1183,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     localChanged() {
       try {
-        if (pruneGuestShares()) changed();
+        if (guestAccess.reconcile()) changed();
       } catch (error) {
-        deps.log.error('closed session shares could not be pruned', { message: String(error) });
+        deps.log.error('Guest access could not be reconciled', { message: String(error) });
       }
       publisher.changed();
     },

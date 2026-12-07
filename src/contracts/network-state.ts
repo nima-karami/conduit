@@ -123,7 +123,7 @@ export type NetworkLinkView =
   | (NetworkLinkViewBase & {
       trust: 'guest';
       shares: GuestShareView[];
-      access?: GuestAccessView;
+      access: GuestAccessView;
       guestDirectory: GuestDirectoryRow[];
       fingerprintWords: [string, string, string] | null;
     });
@@ -134,7 +134,7 @@ export interface NetworkState {
   listening: string[];
   links: NetworkLinkView[];
   pairing: NetworkPairingView | null;
-  pendingPairings?: NetworkPairingView[];
+  pendingPairings: NetworkPairingView[];
   /** Added ssh machines (the slice 4 registry), for the Machines UI. */
   machines: MachineView[];
 }

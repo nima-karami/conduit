@@ -44,8 +44,7 @@ export interface PairingService {
   }>;
   join(
     code: string,
-    address: string,
-    linkAddress?: string,
+    endpoints: readonly { pairingAddress: string; linkAddress?: string }[],
     expectedTrust?: LinkTrust,
   ): Promise<{ pairingId: string }>;
   confirm(pairingId: string, peerName?: string): void;
@@ -57,6 +56,7 @@ export interface PairingService {
   windowOpen(): boolean;
   onPairingSocket(sock: net.Socket): void;
   view(): NetworkPairingView | null;
+  pending(): NetworkPairingView[];
 }
 
 export interface PairingDeps {
@@ -364,7 +364,13 @@ export function createPairingService(deps: PairingDeps): PairingService {
     return p !== null && p.view.pairingId === pairingId && isLive(p.view.state) ? p : null;
   }
 
+  function pendingInvite(): Pairing | null {
+    const p = current;
+    return p?.view.role === 'opener' && p.view.trust === 'guest' && isLive(p.view.state) ? p : null;
+  }
+
   const begin = (opensListener: boolean, trust: LinkTrust): number => {
+    if (pendingInvite()) throw new Error('Cancel the pending invite first');
     if (trust === 'own' && deps.ownerPending()) throw new Error('owner_pending');
     opening = opensListener;
     const mine = ++seq;
@@ -388,6 +394,16 @@ export function createPairingService(deps: PairingDeps): PairingService {
 
   return {
     async start(trust = 'own') {
+      const view = pendingInvite()?.view;
+      if (trust === 'guest' && view?.code && view.expiresAt && view.inviteAddresses) {
+        return {
+          pairingId: view.pairingId,
+          code: view.code,
+          addresses: view.inviteAddresses.map(({ pairingAddress }) => pairingAddress),
+          inviteAddresses: view.inviteAddresses,
+          expiresAt: view.expiresAt,
+        };
+      }
       const mine = begin(true, trust);
       const opener = ++openSeq;
       const code = newCode(deps.rand);
@@ -445,13 +461,15 @@ export function createPairingService(deps: PairingDeps): PairingService {
       return { pairingId, code, addresses: shown, inviteAddresses, expiresAt: expires };
     },
 
-    async join(codeInput, address, linkAddress, expectedTrust = 'own') {
+    async join(codeInput, endpoints, expectedTrust = 'own') {
       const code = normalizeCode(codeInput);
       if (code === null) throw new Error('bad_code');
       begin(false, expectedTrust);
       // Joiners learn trust from the inviter. Binding before that would open a guest listener.
       const addresses =
-        expectedTrust === 'own' && linkAddress === undefined ? deps.joinerAddresses() : [];
+        expectedTrust === 'own' && endpoints[0]?.linkAddress === undefined
+          ? deps.joinerAddresses()
+          : [];
       const pairingId = deps.newId();
       const p: Pairing = {
         view: {
@@ -467,7 +485,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
         },
         code,
         addresses,
-        endpoint: { pairingAddress: address, linkAddress },
+        endpoint: null,
         localPeerName: null,
         bound: null,
         stopExpiry: null,
@@ -477,16 +495,22 @@ export function createPairingService(deps: PairingDeps): PairingService {
       schedule(p);
       deps.changed();
 
-      let conn: net.Socket;
-      try {
-        conn = await dialPairing(address, dialTimeoutMs);
-      } catch {
-        // Every dial failure reads the same to the person: the other machine can't be reached.
-        // The cause is not shown, since it is an address or network detail, not a protocol one.
+      let conn: net.Socket | null = null;
+      for (const endpoint of endpoints) {
+        if (!isLive(p.view.state)) break;
+        try {
+          conn = await dialPairing(endpoint.pairingAddress, dialTimeoutMs);
+        } catch {
+          // Only transport failures permit trying the next address.
+          continue;
+        }
+        p.endpoint = endpoint;
+        break;
+      }
+      if (conn === null) {
         if (isLive(p.view.state)) terminate(p, 'unreachable');
         return { pairingId };
       }
-      // The pairing may have been cancelled or expired while the socket was connecting.
       if (!isLive(p.view.state)) {
         conn.destroy();
         return { pairingId };
@@ -508,7 +532,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
         const name = peerName ?? '';
         const error = guestNameError(name);
         if (error) throw new Error(error);
-        p.localPeerName = name.trim();
+        p.localPeerName = name.normalize('NFKC').trim();
       }
       step(p, p.bound, { kind: 'confirm' });
       if (isLive(p.view.state)) publish(p, { state: 'waiting-peer' });
@@ -555,6 +579,11 @@ export function createPairingService(deps: PairingDeps): PairingService {
       // A silent connection would hold the one-attempt window open until it expires.
       b.cancelFirstFrame = deps.after(() => sock.destroy(), PAIRING_FIRST_FRAME_MS);
       publish(p, { state: 'connecting' });
+    },
+
+    pending() {
+      const p = pendingInvite();
+      return p ? [{ ...p.view }] : [];
     },
 
     view() {

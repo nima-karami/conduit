@@ -567,7 +567,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'shares.list': { params: { linkId: string }; result: { shares: GuestShareView[] } };
   /** Share a local session with a guest under the owner's chosen display label. */
   'shares.add': {
-    params: { linkId: string; sessionId: string; label: string; tasks?: boolean };
+    params: { linkId: string; sessionId: string; label: string; tasks: boolean };
     result: { share: GuestShareView };
   };
   /** Stop sharing a local session with a guest. */

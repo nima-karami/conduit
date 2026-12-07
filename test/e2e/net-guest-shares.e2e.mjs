@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase } from './harness.mjs';
@@ -241,6 +241,106 @@ async function run() {
       body: 'reply after reopening',
     });
     await received(a, newReply);
+    phase('follow space membership and refuse replies after each access removal');
+    const linkId = annLink.linkId;
+    const { id: spaceId } = await a.c2.call('projects.create', { name: 'Shared work' });
+    const setSpace = (level) => a.c2.call('shares.setSpaceLevel', { linkId, spaceId, level });
+    const setSession = (level, sessionId = ann.sessionId) =>
+      a.c2.call('shares.setSessionLevel', { linkId, sessionId, level });
+    const mutate = async (mutation) => {
+      const result = await a.c2.call('sessions.mutate', { sessionId: ann.sessionId, mutation });
+      assert(result.ok, JSON.stringify(result));
+    };
+    const move = (projectId) => mutate({ op: 'setProject', projectId });
+    const setLabel = (label) =>
+      a.c2.call('shares.setLabel', { linkId, sessionId: ann.sessionId, label });
+    const guestRow = async (label, handle = annAddress.split('@')[0]) =>
+      (await linkView(b.c2, aId)).guestDirectory.some(
+        (row) => row.handle === handle && (label === undefined || row.label === label),
+      );
+
+    await move(spaceId);
+    await setSpace('tasks');
+    await eventually('space grants messaging', () => guestRow());
+    await mutate({ op: 'rename', name: 'Ann new name' });
+    await eventually('default label follows session rename', () => guestRow('Ann new name'));
+    await setLabel('Ann alias');
+    await eventually('guest label override', () => guestRow('Ann alias'));
+    await mutate({ op: 'rename', name: 'Ann latest name' });
+    assert(await guestRow('Ann alias'), 'a session rename replaced an explicit guest label');
+    await setLabel('');
+    await eventually('cleared alias follows latest name', () => guestRow('Ann latest name'));
+
+    const child = await callTool(a, ann, 'open_session', {
+      agent: 'Fake MCP',
+      path: a.work,
+      focus: false,
+    });
+    assert(child.session_id && child.handle, JSON.stringify(child));
+    await eventually('late agent-opened session shared via space', () =>
+      guestRow(undefined, child.handle.split('@')[0]),
+    );
+    assert(
+      audit(a).some(
+        (row) =>
+          row.kind === 'share.add' &&
+          row.detail?.sessionId === child.session_id &&
+          row.detail?.via === 'space',
+      ),
+      'the child share was missing its space audit marker',
+    );
+    const activityDir = join(a.userData, 'conduit-mcp', 'activity');
+    await eventually('space share appears in Activity', () =>
+      readdirSync(activityDir)
+        .filter((name) => name.endsWith('.jsonl'))
+        .some((name) =>
+          jsonLines(join(activityDir, name)).some(
+            (row) => row.action === 'share.add' && row.via === 'space',
+          ),
+        ),
+    );
+
+    const refusesOldReply = async (cause, remove) => {
+      const outbound = await callTool(a, ann, 'send_message', {
+        to: [samAddress],
+        body: `before ${cause}`,
+      });
+      const atSam = await received(b, outbound);
+      await remove();
+      await eventually(`directory withdraws after ${cause}`, async () => !(await guestRow()));
+      const reply = await callTool(b, sam, 'send_message', {
+        to: [annAddress],
+        thread_id: atSam.threadId,
+        body: `after ${cause}`,
+      });
+      assert(reply.message_id, JSON.stringify(reply));
+      await eventually(`old return path refused after ${cause}`, () =>
+        jsonLines(join(b.userData, 'conduit-mcp', 'messages.log')).some(
+          (row) =>
+            row.t === 'rcpt' && row.messageId === reply.message_id && row.status === 'undelivered',
+        ),
+      );
+    };
+
+    await refusesOldReply('exclusion', () => setSession('none'));
+    await setSession('inherit');
+    await refusesOldReply('moving out', () => move(null));
+    await move(spaceId);
+    await setSession('tasks');
+    await setSession('none', child.session_id);
+    await refusesOldReply('space set to No access', () => setSpace('none'));
+    const cleared = (await linkView(a.c2, bId)).access;
+    assert(
+      cleared.sessionRows.length === 0 && cleared.spaceGrants.length === 0,
+      'turning off the space left a session row or grant behind',
+    );
+    await setSpace('message');
+    await refusesOldReply('space deletion', () => a.c2.call('projects.delete', { id: spaceId }));
+    await setSession('message');
+    await refusesOldReply('closing the session', () =>
+      a.c2.call('sessions.remove', { sessionId: ann.sessionId }),
+    );
+
     await a.c2.call('link.remove', { linkId: annLink.linkId });
     assert((await linkView(a.c2, bId)) === null, 'the removed link stayed in the owner’s list');
     await eventually(

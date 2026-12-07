@@ -9,7 +9,6 @@ import { CLI_BINARIES } from '../src/conduit-mcp/install-types';
 import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
-import type { MonitorSession } from '../src/contracts/link-protocol';
 import type {
   ServerAttentionSnapshot,
   ServerEventSink,
@@ -194,7 +193,11 @@ export function createServices(o: ServicesOptions) {
       void network?.settingsChanged();
     }
     // A peer's monitor view follows local sessions, asks and unread counts.
-    if (type === 'ui.post') network?.localChanged();
+    if (
+      type === 'ui.post' ||
+      (type === 'data.changed' && 'store' in data && data.store === 'projects')
+    )
+      network?.localChanged();
   };
 
   const rt = createRuntimeServices({
@@ -448,6 +451,7 @@ export function createServices(o: ServicesOptions) {
           },
           monitor: {
             sessions: () => monitorSessions(),
+            spaceIds: () => new Set(domain.snapshot().stores.projects.map(({ id }) => id)),
             requests: () => mcp?.networkPort().requestsSummary() ?? [],
             youUnread: () => mcp?.networkPort().youUnread() ?? 0,
             ownerPresence: () => mcp?.networkPort().ownerPresence() ?? 'here',
@@ -457,7 +461,7 @@ export function createServices(o: ServicesOptions) {
         });
 
   /** Local sessions with a handle, joined with their attention facts, as a peer sees them. */
-  const monitorSessions = (): MonitorSession[] =>
+  const monitorSessions = () =>
     monitorRows(domain.snapshot().sessions, mcp?.networkPort().localDirectory() ?? []);
 
   const agentRuntime = agentRuntimePaths(o.userData);

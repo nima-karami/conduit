@@ -250,9 +250,9 @@ describe('pairing service over its pairing port', () => {
     const joiner = side(makeIdentity('joiner', null), 'beta', noPorts, 2_000, {
       ownerPending: () => true,
     });
-    await expect(joiner.svc.join(newCode(randomBytes).join(' '), '127.0.0.1:1')).rejects.toThrow(
-      'owner_pending',
-    );
+    await expect(
+      joiner.svc.join(newCode(randomBytes).join(' '), [{ pairingAddress: '127.0.0.1:1' }]),
+    ).rejects.toThrow('owner_pending');
     expect(opener.svc.view()).toBeNull();
     expect(joiner.svc.view()).toBeNull();
   });
@@ -275,7 +275,7 @@ describe('pairing service over its pairing port', () => {
     const opener = openerSide(makeIdentity('opener', null), 'alpha', { onLinked: () => false });
     const joiner = side(makeIdentity('joiner', null), 'beta', noPorts);
     const w = await startWindow(opener);
-    await joiner.svc.join(w.code.join(' '), w.address);
+    await joiner.svc.join(w.code.join(' '), [{ pairingAddress: w.address }]);
     await until('confirm', () => stateOf(opener) === 'confirm' && stateOf(joiner) === 'confirm');
     const pid = (s: Side) => s.svc.view()?.pairingId ?? '';
     opener.svc.confirm(pid(opener));
@@ -295,7 +295,7 @@ describe('pairing service over its pairing port', () => {
     const invite = await opener.svc.start('guest');
     const address = invite.addresses[0];
     if (address === undefined) throw new Error('opener listens nowhere');
-    await joiner.svc.join(invite.code.join(' '), address, undefined, 'guest');
+    await joiner.svc.join(invite.code.join(' '), [{ pairingAddress: address }], 'guest');
     await until(
       'peer receives the refusal',
       () => stateOf(joiner) !== 'connecting' && stateOf(joiner) !== 'confirm',
@@ -313,7 +313,11 @@ describe('pairing service over its pairing port', () => {
       },
     });
     const invite = await startWindow(opener);
-    await joiner.svc.join(invite.code.join(' '), invite.address, '127.0.0.1:47391', 'own');
+    await joiner.svc.join(
+      invite.code.join(' '),
+      [{ pairingAddress: invite.address, linkAddress: '127.0.0.1:47391' }],
+      'own',
+    );
     await until(
       'both can confirm',
       () => stateOf(opener) === 'confirm' && stateOf(joiner) === 'confirm',
@@ -326,7 +330,7 @@ describe('pairing service over its pairing port', () => {
     const { opener, joiner } = await rig();
     const w = await startWindow(opener);
     const spoken = ` ${w.code.map((c) => c.toUpperCase()).join('   -  ')} `;
-    const j = await joiner.svc.join(spoken, w.address);
+    const j = await joiner.svc.join(spoken, [{ pairingAddress: w.address }]);
 
     await until(
       'both confirm',
@@ -355,7 +359,7 @@ describe('pairing service over its pairing port', () => {
     let wrong = newCode(randomBytes).join(' ');
     while (wrong === w.code.join(' ')) wrong = newCode(randomBytes).join(' ');
 
-    await joiner.svc.join(wrong, w.address);
+    await joiner.svc.join(wrong, [{ pairingAddress: w.address }]);
     await until(
       'wrong code',
       () => stateOf(opener) === 'wrong-code' && stateOf(joiner) === 'wrong-code',
@@ -363,7 +367,7 @@ describe('pairing service over its pairing port', () => {
     expect(opener.audit.map((e) => e.kind)).toContain('pairing.failed');
     expect(joiner.audit.map((e) => e.kind)).toContain('pairing.failed');
 
-    await joiner.svc.join(w.code.join(' '), w.address);
+    await joiner.svc.join(w.code.join(' '), [{ pairingAddress: w.address }]);
     await until('second attempt ends', () => !isLive(joiner));
     expect(['unreachable', 'failed']).toContain(stateOf(joiner));
     expect(stateOf(opener)).toBe('wrong-code');
@@ -374,7 +378,7 @@ describe('pairing service over its pairing port', () => {
   it('a decline by the joiner after confirm links nothing and fails both sides', async () => {
     const { opener, joiner } = await rig();
     const w = await startWindow(opener);
-    const j = await joiner.svc.join(w.code.join(' '), w.address);
+    const j = await joiner.svc.join(w.code.join(' '), [{ pairingAddress: w.address }]);
     await until(
       'both confirm',
       () => stateOf(opener) === 'confirm' && stateOf(joiner) === 'confirm',
@@ -417,7 +421,7 @@ describe('pairing service over its pairing port', () => {
     const rejected = expect(started).rejects.toThrow('superseded');
     while (opening.length === 0) await new Promise((r) => setTimeout(r, 0));
     const joining = a.svc
-      .join(newCode((n) => randomBytes(n)).join(' '), '127.0.0.1:1')
+      .join(newCode((n) => randomBytes(n)).join(' '), [{ pairingAddress: '127.0.0.1:1' }])
       .catch(() => undefined);
     opening[0]?.(['127.0.0.1:47391']);
     await rejected;
@@ -431,7 +435,9 @@ describe('pairing service over its pairing port', () => {
     const w = await startWindow(opener);
     const before = opener.svc.view();
     const joinerBefore = joiner.svc.view();
-    await expect(joiner.svc.join('not a real code', w.address)).rejects.toThrow('bad_code');
+    await expect(
+      joiner.svc.join('not a real code', [{ pairingAddress: w.address }]),
+    ).rejects.toThrow('bad_code');
     expect(opener.svc.view()).toEqual(before);
     expect(joiner.svc.view()).toEqual(joinerBefore);
   });
@@ -439,7 +445,9 @@ describe('pairing service over its pairing port', () => {
   it('a join to a closed port is unreachable', async () => {
     const { joiner } = await rig();
     const port = await closedPort();
-    await joiner.svc.join(newCode(randomBytes).join(' '), `127.0.0.1:${port}`);
+    await joiner.svc.join(newCode(randomBytes).join(' '), [
+      { pairingAddress: `127.0.0.1:${port}` },
+    ]);
     await until('unreachable', () => stateOf(joiner) === 'unreachable');
     expect(joiner.audit).toEqual([]);
   });
@@ -447,7 +455,7 @@ describe('pairing service over its pairing port', () => {
   it('different owner keys are refused before anyone confirms a fingerprint', async () => {
     const { opener, joiner } = await rig({ openerOwner: true, joinerOwner: true });
     const w = await startWindow(opener);
-    await joiner.svc.join(w.code.join(' '), w.address);
+    await joiner.svc.join(w.code.join(' '), [{ pairingAddress: w.address }]);
     await until(
       'different owner',
       () => stateOf(opener) === 'different-owner' && stateOf(joiner) === 'different-owner',

@@ -5,12 +5,17 @@ import {
   TOMBSTONE_TTL_MS,
 } from '../contracts/link-protocol';
 import type { MachineMeta } from '../contracts/machines';
-import type { GuestSessionDirectoryRow, GuestShareView } from '../contracts/network-state';
+import type {
+  GuestSessionAccessRow,
+  GuestSessionDirectoryRow,
+  GuestSpaceGrant,
+} from '../contracts/network-state';
 import type { Capabilities, LinkTrust } from '../contracts/remote-principal';
 import { judgePersistedVersion } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
 
 import { printableName } from './addresses';
+import { GUEST_SESSION_ROW_MAX, GUEST_SPACE_GRANT_MAX } from './guest-access';
 
 interface LinkRecordBase {
   linkId: string;
@@ -42,7 +47,8 @@ export interface GuestLinkRecord extends LinkRecordBase {
   machine: null;
   /** The inviter listens while the joiner dials. */
   guestRole: 'opener' | 'joiner';
-  shares: GuestShareView[];
+  shares: GuestSessionAccessRow[];
+  spaceGrants: GuestSpaceGrant[];
   guestDirectory: GuestSessionDirectoryRow[];
   guestShareGeneration: Record<string, number>;
 }
@@ -127,7 +133,7 @@ const stringList = (v: unknown): string[] | null => {
  * One stored link, read field by field: each value is checked where it is taken, so the record is
  * built from proven types and needs no cast. A missing transport is a tls link (version 1 files).
  */
-const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
+const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord | null => {
   const addresses = stringList(v.addresses);
   if (
     addresses === null ||
@@ -156,7 +162,12 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
 
   if (trust === 'guest') {
     const { guestRole, guestShareGeneration } = v;
-    const shares = parseGuestShares(v.shares);
+    const shares = parseGuestShares(v.shares, common.linkId, legacyGuest);
+    const spaceGrants = legacyGuest
+      ? v.spaceGrants === undefined
+        ? []
+        : null
+      : parseSpaceGrants(v.spaceGrants);
     const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory });
     if (
       v.transport !== 'tls' ||
@@ -166,7 +177,7 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
       v.machine !== null ||
       (guestRole !== 'opener' && guestRole !== 'joiner') ||
       shares === null ||
-      shares.some((share) => share.linkId !== common.linkId) ||
+      spaceGrants === null ||
       directory?.t !== 'guest.directory' ||
       !isGuestShareGeneration(guestShareGeneration)
     )
@@ -182,6 +193,7 @@ const parseLink = (v: Obj, trust: LinkTrust): LinkRecord | null => {
       capabilities: { ...GUEST_CAPABILITIES },
       guestRole,
       shares,
+      spaceGrants,
       guestDirectory: directory.sessions,
       guestShareGeneration,
     };
@@ -220,16 +232,65 @@ function isGuestShareGeneration(value: unknown): value is Record<string, number>
   );
 }
 
-function parseGuestShares(raw: unknown): GuestShareView[] | null {
-  const isShare = (item: unknown): item is GuestShareView =>
-    isObj(item) &&
-    isNonEmptyStr(item.linkId) &&
-    isNonEmptyStr(item.sessionId) &&
-    isStr(item.label) &&
-    printableName(item.label, GUEST_LABEL_MAX) &&
-    isBool(item.tasks) &&
-    isIsoTime(item.createdAt);
-  return Array.isArray(raw) && raw.every(isShare) ? raw : null;
+function exactKeys(row: Obj, keys: readonly string[]): boolean {
+  return Object.keys(row).length === keys.length && keys.every((key) => Object.hasOwn(row, key));
+}
+
+function parseGuestShares(
+  raw: unknown,
+  linkId: string,
+  legacy: boolean,
+): GuestSessionAccessRow[] | null {
+  if (!Array.isArray(raw) || raw.length > GUEST_SESSION_ROW_MAX) return null;
+  const rows = new Map<string, GuestSessionAccessRow>();
+  for (const item of raw) {
+    if (!isObj(item) || !isNonEmptyStr(item.sessionId) || rows.has(item.sessionId)) return null;
+    const { sessionId, label, level } = item;
+    if (legacy) {
+      if (
+        !exactKeys(item, ['linkId', 'sessionId', 'label', 'tasks', 'createdAt']) ||
+        item.linkId !== linkId ||
+        !isStr(label) ||
+        !printableName(label, GUEST_LABEL_MAX) ||
+        !isBool(item.tasks) ||
+        !isIsoTime(item.createdAt)
+      )
+        return null;
+      rows.set(sessionId, { sessionId, label, level: item.tasks ? 'tasks' : 'message' });
+    } else {
+      if (
+        !exactKeys(item, ['sessionId', 'level', 'label']) ||
+        (level !== 'inherit' && level !== 'none' && level !== 'message' && level !== 'tasks') ||
+        !(label === null || (isStr(label) && printableName(label, GUEST_LABEL_MAX))) ||
+        (level === 'inherit' && label === null)
+      )
+        return null;
+      rows.set(sessionId, { sessionId, level, label });
+    }
+  }
+  return [...rows.values()];
+}
+
+function parseSpaceGrants(raw: unknown): GuestSpaceGrant[] | null {
+  if (!Array.isArray(raw) || raw.length > GUEST_SPACE_GRANT_MAX) return null;
+  const grants = new Map<string, GuestSpaceGrant>();
+  for (const item of raw) {
+    if (
+      !isObj(item) ||
+      !exactKeys(item, ['spaceId', 'tasks', 'createdAt']) ||
+      !isNonEmptyStr(item.spaceId) ||
+      !isBool(item.tasks) ||
+      !isIsoTime(item.createdAt) ||
+      grants.has(item.spaceId)
+    )
+      return null;
+    grants.set(item.spaceId, {
+      spaceId: item.spaceId,
+      tasks: item.tasks,
+      createdAt: item.createdAt,
+    });
+  }
+  return [...grants.values()];
 }
 
 const isTombstone = (v: unknown): v is Tombstone =>
@@ -256,7 +317,8 @@ export function parseLinksFile(
   const filename = trust === 'guest' ? 'network/guest-links.json' : 'network/links.json';
   const verdict = judgePersistedVersion(filename, raw.version);
   if (verdict === 'newer') return { kind: 'newer' };
-  if (verdict === 'invalid' || (trust === 'guest' && raw.version !== 2)) return { kind: 'corrupt' };
+  if (verdict === 'invalid' || (trust === 'guest' && raw.version !== 2 && raw.version !== 3))
+    return { kind: 'corrupt' };
   if (!Array.isArray(raw.links)) return { kind: 'corrupt' };
   if (!Array.isArray(raw.tombstones) || !raw.tombstones.every(isTombstone)) {
     return { kind: 'corrupt' };
@@ -267,13 +329,13 @@ export function parseLinksFile(
   const tombstones = raw.tombstones.filter((t) => Date.parse(t.revokedAt) >= cutoff);
   const links: LinkRecord[] = [];
   for (const item of raw.links) {
-    const link = isObj(item) ? parseLink(item, trust) : null;
+    const link = isObj(item) ? parseLink(item, trust, raw.version === 2) : null;
     if (link === null) return { kind: 'corrupt' };
     links.push(link);
   }
   return {
     kind: 'ok',
-    file: { version: trust === 'guest' ? 2 : 3, links, tombstones },
+    file: { version: 3, links, tombstones },
   };
 }
 
