@@ -196,7 +196,7 @@ export function LinkPage({
       : null;
 
   return (
-    <article className="link-page">
+    <article className="link-page docpage">
       <header className="link-page__header">
         <ConnectionTile kind={kind} name={name} />
         <div className="link-page__identity">

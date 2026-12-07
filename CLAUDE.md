@@ -70,6 +70,8 @@ spec/ADR/test, not here.
   beat Monaco's own z-index (`.minimap` is 5).
 
 **Renderer / React**
+- `.btn` is for labels and takes the theme’s case and tracking. Use [ChoiceRow](webview/components/choice-row.tsx) for choices with rich content.
+- Add a [visual scene](test/e2e/visual/shoot.mjs) for each new or redesigned screen. Compare its screenshots with the design reference before merging.
 - Any overlay over `.topbar` needs `-webkit-app-region: no-drag` — the drag mask ignores z-order
   and no e2e can see it (guard: `test/unit/drag-region.test.ts`).
 - React `onWheel` is passive; bind natively with `{ passive: false }` to `preventDefault`

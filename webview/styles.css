@@ -2900,28 +2900,50 @@ body.resizing .panel__resize::after {
 .connection-status[data-tone="offline"]::after {
   border-style: dashed;
 }
+.new-link-dialog {
+  width: 480px;
+}
+.new-link-dialog__intro {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+}
 .new-link-dialog__choices {
   display: grid;
   gap: 8px;
 }
-.new-link-dialog__choices :is(p, h3) {
-  margin: 0;
-}
 .new-link-dialog__choices h3 {
-  margin-block-start: 8px;
+  margin: 6px 0 0;
   color: var(--text-dim);
-  font-size: inherit;
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
-.new-link-dialog__choices .btn {
+.choice-row {
   display: grid;
-  justify-items: start;
-  gap: 4px;
-  padding: 10px;
+  gap: 5px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--state-edge);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
   text-align: start;
-  white-space: normal;
+  cursor: pointer;
 }
-.new-link-dialog__choices .btn span {
+.choice-row span {
   color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
+}
+.choice-row:hover {
+  background: var(--state-hover-bg);
+  border-color: var(--state-edge-hover);
+}
+.choice-row:active {
+  background: var(--state-press-bg);
 }
 .link-page {
   flex: 1 1 auto;

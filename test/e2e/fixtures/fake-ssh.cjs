@@ -4,9 +4,11 @@
 // POSIX-quoted remote command locally with stdio inherited, and so needs no shell or sshd.
 
 const { spawn } = require('node:child_process');
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 
-const failText = process.env.FAKE_SSH_FAIL;
+const faultFile = process.env.FAKE_SSH_FAIL_FILE;
+const failText =
+  faultFile && existsSync(faultFile) ? readFileSync(faultFile, 'utf8') : process.env.FAKE_SSH_FAIL;
 if (failText !== undefined) {
   process.stderr.write(`${failText}\n`);
   process.exit(255);

@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- New link shows left-aligned titles and descriptions in every theme. Person and machine pages use the light document surface in Aero.
+
 ## [0.77.0] — 2026-12-07
 
 ### Changed

@@ -552,6 +552,18 @@ export async function launchApp({ extraArgs = [], userDataDir, env, openFolder =
   return { app, page, userDataDir: udd, cleanup };
 }
 
+export async function captureHiddenWindow(app) {
+  return app.evaluate(async ({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+    if (!window || window.isVisible()) return null;
+    window.webContents.invalidate();
+    // The first capture can be the compositor's previous frame.
+    await window.webContents.capturePage(undefined, { stayHidden: true });
+    const image = await window.webContents.capturePage(undefined, { stayHidden: true });
+    return image.isEmpty() ? null : image.toPNG().toString('base64');
+  });
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Bridge helpers
 // ──────────────────────────────────────────────────────────────────────────────
