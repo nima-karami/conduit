@@ -321,13 +321,37 @@ async function run() {
         ),
     );
 
+    await b.c2.call('shares.setSessionLevel', {
+      linkId: samLink.linkId,
+      sessionId: sam.sessionId,
+      level: 'message',
+    });
+    await eventually('Sam accepts fresh threads from Ann', async () =>
+      (await linkView(a.c2, bId)).guestDirectory.some(
+        (row) => row.handle === samAddress.split('@')[0],
+      ),
+    );
+
+    const guestGeneration = () => {
+      const file = JSON.parse(
+        readFileSync(join(a.userData, 'network', 'guest-links.json'), 'utf8'),
+      );
+      return (
+        file.links.find((link) => link.linkId === linkId)?.guestShareGeneration[ann.sessionId] ?? 0
+      );
+    };
+    const beforeDowngrade = guestGeneration();
+    await setSpace('message');
+    assert(guestGeneration() === beforeDowngrade, 'a downgrade invalidated a return path');
     const refusesOldReply = async (cause, remove) => {
       const outbound = await callTool(a, ann, 'send_message', {
         to: [samAddress],
         body: `before ${cause}`,
       });
       const atSam = await received(b, outbound);
+      const before = guestGeneration();
       await remove();
+      assert(guestGeneration() === before + 1, `generation did not advance after ${cause}`);
       await eventually(`directory withdraws after ${cause}`, async () => !(await guestRow()));
       const reply = await callTool(b, sam, 'send_message', {
         to: [annAddress],
