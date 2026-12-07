@@ -3007,7 +3007,7 @@ body.resizing .panel__resize::after {
 .link-page__line[data-readonly] {
   color: var(--text-dim);
 }
-.link-page__line[data-readonly] .toggle:disabled {
+.link-page__line[data-readonly] button.toggle:disabled {
   opacity: var(--state-disabled-o);
   cursor: default;
 }

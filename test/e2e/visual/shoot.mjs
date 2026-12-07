@@ -792,18 +792,42 @@ async function captureMachine(page, host, visual, sshFault) {
         links.getByRole('treeitem', { name: /^Studio PC needs you:/ }),
         'panel-machine-needs-you',
       );
-      await host.call('machines.disconnect', { machine: added.machineId });
-      writeFileSync(sshFault, 'visual-older-peer');
-      await machine.getByRole('button', { name: 'Connect', exact: true }).click();
-      await visual(
-        page,
-        links.getByRole('treeitem', { name: `${name}, needs a Conduit update`, exact: true }),
-        'panel-machine-update',
-      );
     } finally {
       rmSync(sshFault, { force: true });
     }
   } finally {
+    await peer.stop();
+  }
+}
+
+async function captureMachineUpdate(page, host, visual, sshFault) {
+  const peer = await startServer('links-visual-update');
+  try {
+    const added = await host.call('link.sshAdd', {
+      ssh: {
+        target: 'visual-update',
+        node: process.execPath,
+        mainJs: join(REPO, 'out', 'server', 'main.js'),
+        userData: peer.userData,
+      },
+    });
+    assert(added?.ok, 'could not add the version-check fixture');
+    const name = 'Archive workstation';
+    await host.call('machines.rename', { machineId: added.machineId, name });
+    await host.call('machines.disconnect', { machine: added.machineId });
+    writeFileSync(sshFault, 'visual-older-peer');
+    const update = await host.call('machines.connect', { machine: added.machineId });
+    assert(
+      update.error?.code === 'peer_incompatible',
+      `expected an update refusal: ${JSON.stringify(update)}`,
+    );
+    await visual(
+      page,
+      page.getByRole('treeitem', { name: `${name}, needs a Conduit update`, exact: true }),
+      'panel-machine-update',
+    );
+  } finally {
+    rmSync(sshFault, { force: true });
     await peer.stop();
   }
 }
@@ -908,15 +932,16 @@ async function captureLinks(theme, sceneNames) {
       await prepare(app);
       const host = await connectLinksHost(userDataDir);
       try {
-        await captureMachine(
-          page,
-          host,
-          async (target, anchor, name) => {
-            await anchor.waitFor({ state: 'visible' });
-            await capture(target, app, `links-${name}`);
-          },
-          sshFault,
-        );
+        const visual = async (target, anchor, name) => {
+          await anchor.waitFor({ state: 'visible' });
+          await capture(target, app, `links-${name}`);
+        };
+        if (sceneNames.some((name) => name !== 'links-panel-machine-update')) {
+          await captureMachine(page, host, visual, sshFault);
+        }
+        if (sceneNames.includes('links-panel-machine-update')) {
+          await captureMachineUpdate(page, host, visual, sshFault);
+        }
       } finally {
         host.close();
       }
@@ -931,6 +956,22 @@ async function captureLinks(theme, sceneNames) {
           capture,
         },
       );
+      if (captureAll) {
+        const host = await connectLinksHost(userDataDir);
+        try {
+          await captureMachineUpdate(
+            page,
+            host,
+            async (target, anchor, name) => {
+              await anchor.waitFor({ state: 'visible' });
+              await capture(target, app, `links-${name}`);
+            },
+            sshFault,
+          );
+        } finally {
+          host.close();
+        }
+      }
     }
     for (const name of sceneNames) {
       if (name !== 'links-all' && !captured.has(name))
