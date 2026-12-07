@@ -2845,9 +2845,11 @@ body.resizing .panel__resize::after {
 }
 .connection-row__menu {
   opacity: 0;
+  pointer-events: none;
 }
 .connection-row:is(:hover, :focus-within) .connection-row__menu {
   opacity: 1;
+  pointer-events: auto;
 }
 .connection-row--empty {
   border-style: dashed;

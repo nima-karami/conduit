@@ -2,6 +2,12 @@ import { useId, useRef, useState } from 'react';
 import type { MachineError, MachineView } from '../../src/contracts/machines';
 import type { NetworkLinkView, NetworkPairingView } from '../../src/contracts/network-state';
 import { triggerMenu } from '../../src/menu-position';
+import {
+  DEFAULT_LINKS_VIEW,
+  LINK_FILTERS,
+  LINK_SORTS,
+  type LinksView,
+} from '../../src/sidebar-view';
 import { IconMore, IconPlus, IconSearch } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
 import type { ViewMenuModel } from '../sidebar-view-menu';
@@ -77,12 +83,10 @@ export function ConnectionTile({
   );
 }
 
-type Sort = 'online' | 'name';
-type Show = 'everyone' | 'people' | 'machines';
-const VIEW_KEY = 'conduit.connectionsView';
-
 export function LinksPanel({
   connections,
+  view,
+  onChangeView,
   pending,
   onAdd,
   onOpen,
@@ -90,6 +94,8 @@ export function LinksPanel({
   getMenu,
 }: {
   connections: readonly Connection[];
+  view: LinksView;
+  onChangeView: (next: LinksView) => void;
   pending: readonly NetworkPairingView[];
   onAdd: () => void;
   onOpen: (connection: Connection) => void;
@@ -100,52 +106,35 @@ export function LinksPanel({
   const searchRef = useRef<HTMLButtonElement>(null);
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<Sort>(() =>
-    localStorage.getItem(`${VIEW_KEY}.sort`) === 'name' ? 'name' : 'online',
-  );
-  const [show, setShow] = useState<Show>(() => {
-    const saved = localStorage.getItem(`${VIEW_KEY}.show`);
-    return saved === 'people' || saved === 'machines' ? saved : 'everyone';
-  });
+  const { sort, show } = view;
   const [focusId, setFocusId] = useState<string>();
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const updateSort = (next: Sort) => {
-    setSort(next);
-    localStorage.setItem(`${VIEW_KEY}.sort`, next);
-  };
-  const updateShow = (next: Show) => {
-    setShow(next);
-    localStorage.setItem(`${VIEW_KEY}.show`, next);
-  };
   const model: ViewMenuModel = {
     reset:
       sort === 'online' && show === 'everyone'
         ? null
-        : () => {
-            updateSort('online');
-            updateShow('everyone');
-          },
+        : () => onChangeView({ ...DEFAULT_LINKS_VIEW }),
     sections: [
       {
         id: 'sort',
         label: 'Sort',
         kind: 'radio',
-        options: (['online', 'name'] as const).map((value) => ({
+        options: LINK_SORTS.map((value) => ({
           id: value,
           label: value === 'online' ? 'Online first' : 'Name',
           checked: sort === value,
-          onSelect: () => updateSort(value),
+          onSelect: () => onChangeView({ ...view, sort: value }),
         })),
       },
       {
         id: 'show',
         label: 'Show',
         kind: 'radio',
-        options: (['everyone', 'people', 'machines'] as const).map((value) => ({
+        options: LINK_FILTERS.map((value) => ({
           id: value,
           label: { everyone: 'Everyone', people: 'People', machines: 'My machines' }[value],
           checked: show === value,
-          onSelect: () => updateShow(value),
+          onSelect: () => onChangeView({ ...view, show: value }),
         })),
       },
     ],

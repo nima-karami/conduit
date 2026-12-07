@@ -3,6 +3,7 @@ import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import type { Capability } from '../../src/contracts/remote-principal';
 import { triggerMenu } from '../../src/menu-position';
+import type { SpacesView } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconMore } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
@@ -104,6 +105,7 @@ export function LinkPage({
   connection,
   sessions,
   spaces,
+  spaceSort,
   mcp,
   ownLink,
   remoteRows,
@@ -124,6 +126,7 @@ export function LinkPage({
   connection: Connection;
   sessions: readonly Session[];
   spaces: readonly Project[];
+  spaceSort: SpacesView['sort'];
   mcp: McpUiState | null;
   ownLink?: NetworkLinkView;
   remoteRows: readonly RemoteSessionRow[];
@@ -142,6 +145,7 @@ export function LinkPage({
   error?: string;
 }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [clipboardError, setClipboardError] = useState('');
   const { name, kind } = connection;
   useEffect(() => onTitle(name), [name, onTitle]);
   const status = connectionStatus(connection);
@@ -151,6 +155,19 @@ export function LinkPage({
   const revoked = state === 'revoked';
   const identityChanged = state === 'identity-changed';
   const action = kind === 'machine' ? machineStateAction(connection) : null;
+  const fix =
+    kind === 'machine'
+      ? MACHINES_STR.fixLine(connection.machine)
+      : `Update Conduit here and on ${name}’s computer to the same version.`;
+  const machineError = kind === 'machine' ? connection.error : undefined;
+  const copyFix = async () => {
+    try {
+      await navigator.clipboard.writeText(fix);
+      setClipboardError('');
+    } catch {
+      setClipboardError('Could not copy the fix.');
+    }
+  };
   let banner = '';
   if (state === 'connecting') banner = 'Connecting…';
   if (state === 'degraded') banner = 'Slow connection';
@@ -158,13 +175,9 @@ export function LinkPage({
     banner =
       kind === 'person'
         ? `${offline}. Messages wait and arrive when ${name} is back. You can still change access.`
-        : `Can’t reach ${name} ${offlineSince ? offline.replace(/^Offline/, '') : ''}. Its sessions keep running there. Messages wait and arrive once. Typing is paused and never replayed.`;
+        : `Can’t reach ${name}${offlineSince ? offline.replace(/^Offline/, '') : ''}. Its sessions keep running there. Messages wait and arrive once. Typing is paused and never replayed.`;
   if (state === 'disabled') banner = 'Disconnected.';
-  if (state === 'incompatible')
-    banner =
-      kind === 'machine'
-        ? `Needs a Conduit update. ${MACHINES_STR.fixLine(connection.machine)}`
-        : 'Needs a Conduit update';
+  if (state === 'incompatible') banner = `Needs a Conduit update. ${fix}`;
   if (identityChanged)
     banner =
       kind === 'person'
@@ -172,12 +185,15 @@ export function LinkPage({
         : `Conduit on ${name} has a new identity. If you reinstalled it, remove ${name} here and add it again.`;
   if (revoked)
     banner = `${name} removed this connection. Nothing more can be sent. Messages and files you already have stay with you.`;
-  if (kind === 'machine' && connection.error && !identityChanged && state !== 'incompatible') {
-    banner =
-      connection.error.code === 'ssh_needs_person'
-        ? status.label
-        : MACHINES_STR.error(connection.error.code);
-  }
+  if (machineError?.code === 'ssh_needs_person') banner = status.label;
+  const fault =
+    machineError &&
+    machineError.code !== 'ssh_needs_person' &&
+    !identityChanged &&
+    state !== 'incompatible'
+      ? MACHINES_STR.errorText(machineError)
+      : null;
+
   return (
     <article className="link-page">
       <header className="link-page__header">
@@ -204,7 +220,7 @@ export function LinkPage({
           <button
             type="button"
             className="btn"
-            disabled={revoked || identityChanged}
+            disabled={revoked || identityChanged || state === 'incompatible'}
             onClick={() => onMessage('you')}
           >
             Message
@@ -212,7 +228,7 @@ export function LinkPage({
         )}
         {action && (
           <button type="button" className="btn" onClick={() => onMachineAction(action)}>
-            {machineActionLabel(action)}
+            {action === 'retry' && fault && state !== 'down' ? 'Retry' : machineActionLabel(action)}
           </button>
         )}
         <button
@@ -235,6 +251,11 @@ export function LinkPage({
       {banner && (
         <div className="link-page__banner">
           <p role="status">{banner}</p>
+          {kind === 'person' && state === 'incompatible' && (
+            <button type="button" className="btn btn--sm" onClick={() => void copyFix()}>
+              Copy fix
+            </button>
+          )}
           {(revoked || identityChanged) && (
             <button type="button" className="btn btn--sm" onClick={onRemove}>
               {revoked ? `Forget ${name}` : `Remove ${name}`}
@@ -242,9 +263,9 @@ export function LinkPage({
           )}
         </div>
       )}
-      {error && (
+      {(error || fault || clipboardError) && (
         <p className="modal__error" role="alert">
-          {error}
+          {error || fault || clipboardError}
         </p>
       )}
       {kind === 'person' && !revoked && (
@@ -253,6 +274,7 @@ export function LinkPage({
             link={connection.link}
             sessions={sessions}
             spaces={spaces}
+            spaceSort={spaceSort}
             mcp={mcp}
             disabled={identityChanged || state === 'incompatible'}
             onConfirm={onConfirm}
@@ -272,7 +294,7 @@ export function LinkPage({
                   <button
                     type="button"
                     className="btn btn--sm"
-                    disabled={identityChanged}
+                    disabled={identityChanged || state === 'incompatible'}
                     onClick={() => onMessage(row.handle)}
                   >
                     Message

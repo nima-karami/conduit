@@ -12,9 +12,12 @@ import { normalizeMessage } from './message-text';
 import {
   type AgentsView,
   coerceAgentsView,
+  coerceLinksView,
   coerceSpacesView,
   DEFAULT_AGENTS_VIEW,
+  DEFAULT_LINKS_VIEW,
   DEFAULT_SPACES_VIEW,
+  type LinksView,
   type SpacesView,
 } from './sidebar-view';
 
@@ -133,6 +136,7 @@ export interface AppSettings {
   // window, unlike the per-window selection and folds (sidebar-state.ts).
   sidebarAgentsView: AgentsView;
   sidebarSpacesView: SpacesView;
+  sidebarLinksView: LinksView;
   // behaviour
   shortcuts: Record<string, string>; // actionId -> combo override (defaults used when absent)
   askOsOpen: boolean;
@@ -254,6 +258,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   collapsedProjects: [],
   sidebarAgentsView: DEFAULT_AGENTS_VIEW,
   sidebarSpacesView: DEFAULT_SPACES_VIEW,
+  sidebarLinksView: DEFAULT_LINKS_VIEW,
   shortcuts: {},
   askOsOpen: true,
   defaultAgentId: '',
@@ -529,6 +534,7 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     collapsedProjects: strArr(payload.collapsedProjects).filter((k) => !/[\\/]/.test(k)),
     sidebarAgentsView: coerceAgentsView(payload.sidebarAgentsView),
     sidebarSpacesView: coerceSpacesView(payload.sidebarSpacesView),
+    sidebarLinksView: coerceLinksView(payload.sidebarLinksView),
     shortcuts: strMap(payload.shortcuts),
     askOsOpen: bool(payload.askOsOpen, DEFAULT_SETTINGS.askOsOpen),
     defaultAgentId: strOr(payload.defaultAgentId, DEFAULT_SETTINGS.defaultAgentId),

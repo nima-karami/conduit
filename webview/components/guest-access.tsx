@@ -7,6 +7,7 @@ import type {
   NetworkLinkView,
 } from '../../src/contracts/network-state';
 import { triggerMenu } from '../../src/menu-position';
+import { type SpacesView, viewSpaceRows } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconMore } from '../icons';
 import { guestNetworkCall } from '../network-store';
@@ -36,9 +37,7 @@ export function accessItems(
     detail: details[level],
     radio: true,
     checked: current === level,
-    onClick: () => {
-      if (level !== current) onChange(level);
-    },
+    onClick: () => onChange(level),
   }));
 }
 
@@ -88,6 +87,7 @@ export function GuestAccess({
   link,
   sessions,
   spaces,
+  spaceSort,
   mcp,
   disabled,
   onConfirm,
@@ -95,6 +95,7 @@ export function GuestAccess({
   link: NetworkLinkView & { trust: 'guest' };
   sessions: readonly Session[];
   spaces: readonly Project[];
+  spaceSort: SpacesView['sort'];
   mcp: McpUiState | null;
   disabled: boolean;
   onConfirm: (state: ConfirmState) => void;
@@ -113,18 +114,22 @@ export function GuestAccess({
     if (!result.ok) setError(result.message);
     return result.ok;
   };
+  const rows = [...spaces]
+    .sort((a, b) => a.order - b.order)
+    .map((space) => ({
+      id: space.id,
+      key: space.id,
+      projectId: space.id,
+      name: space.name,
+      count: 0,
+      sessions: sessions.filter((session) => session.projectId === space.id),
+    }));
   const groups = [
-    ...[...spaces]
-      .sort((a, b) => a.order - b.order)
-      .map((space) => ({
-        id: space.id,
-        name: space.name,
-        sessions: sessions.filter((s) => s.projectId === space.id),
-      })),
+    ...viewSpaceRows(rows, { sort: spaceSort, hideEmpty: false }, { sessions, selectedKey: '' }),
     {
       id: null,
       name: 'No space',
-      sessions: sessions.filter((s) => !spaces.some((space) => space.id === s.projectId)),
+      sessions: sessions.filter((session) => !rows.some((row) => row.id === session.projectId)),
     },
   ];
   const locked = disabled || pending;
@@ -148,7 +153,7 @@ export function GuestAccess({
           (session) => (access.effectiveLevels[session.id] ?? 'none') !== 'none',
         ).length;
         const setSpace = (next: GuestSessionLevel) => {
-          if (!group.id || next === 'inherit') return;
+          if (!group.id || next === 'inherit' || (next === level && next !== 'none')) return;
           const spaceId = group.id;
           const apply = () =>
             void run({ method: 'shares.setSpaceLevel', params: { linkId, spaceId, level: next } });
@@ -245,6 +250,10 @@ export function GuestAccess({
                               const label =
                                 String(new FormData(e.currentTarget).get('label') ?? '').trim() ||
                                 null;
+                              if (label === (row?.label ?? session.name)) {
+                                setRenaming(undefined);
+                                return;
+                              }
                               if (
                                 await run({
                                   method: 'shares.setLabel',

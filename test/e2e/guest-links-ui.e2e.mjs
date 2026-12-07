@@ -168,6 +168,12 @@ await runScenario(
       await openNewLink(ann, 'Invite someone');
       const invite = dialog(ann, 'Invite someone');
       const inviteText = invite.locator('pre.guest-dialog__code');
+      const waiting = links.getByRole('treeitem', { name: /Invite waiting/ });
+      await inviteText.waitFor({ timeout });
+      await button(invite, 'Cancel invite').click();
+      await invite.waitFor({ state: 'hidden', timeout });
+      await waiting.waitFor({ state: 'hidden', timeout });
+      await openNewLink(ann, 'Invite someone');
       await inviteText.waitFor({ timeout });
       assert((await inviteText.innerText()).includes(address), 'missing the advertised address');
       const codeBlock = await inviteText.innerText();
@@ -180,7 +186,6 @@ await runScenario(
       await button(invite, 'Copied').waitFor({ timeout });
       await ann.keyboard.press('Escape');
       await invite.waitFor({ state: 'hidden', timeout });
-      const waiting = links.getByRole('treeitem', { name: /Invite waiting/ });
       await shot(ann, waiting, '01-pending');
       await waiting.press('Enter');
       assert((await inviteText.innerText()) === codeBlock, 'reopening changed the invite');

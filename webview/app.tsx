@@ -2415,6 +2415,18 @@ export function App() {
     setActiveId(sessionId);
     setCenterView('editor');
   }, []);
+  const goToTerminal = useCallback((sessionId: string) => {
+    activateSessionTerminal(sessionId, {
+      select: setActiveId,
+      showWorkspace: () => setCenterView('editor'),
+      activateTerminal: (id) =>
+        dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
+      afterVisible: (focus) => {
+        requestAnimationFrame(focus);
+      },
+      focus: requestTerminalFocus,
+    });
+  }, []);
   // Any route to a local session (palette, notifications, goToTerminal) leaves the remote pane.
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only the trigger
   useEffect(() => setActiveRemote(null), [activeId]);
@@ -2442,24 +2454,17 @@ export function App() {
     ],
     [guestLinks, machines, machineErrors],
   );
-  const openConnection = useCallback((connection: Connection) => {
-    const path = connection.id;
-    const id = `connection:${path}`;
-    const existing = docsRef.current.find((doc) => doc.id === id);
-    const owner = existing?.sessionId || activeIdRef.current || '';
-    if (existing && existing.sessionId !== (activeIdRef.current ?? ''))
-      setActiveId(existing.sessionId || undefined);
+  const openLinkTab = useCallback((path: string, title: string) => {
+    const owner = activeIdRef.current ?? '';
     setActiveRemote(null);
     setCenterView('editor');
-    dispatchDocs({
-      type: 'open',
-      kind: 'connection',
-      path,
-      sessionId: existing?.sessionId ?? owner,
-      shown: existing?.sessionId ?? owner,
-    });
-    dispatchDocs({ type: 'setTitle', id, title: connection.name });
+    dispatchDocs({ type: 'open', kind: 'connection', path, sessionId: owner, shown: owner });
+    dispatchDocs({ type: 'setTitle', id: `connection:${path}`, title });
   }, []);
+  const openConnection = useCallback(
+    (connection: Connection) => openLinkTab(connection.id, connection.name),
+    [openLinkTab],
+  );
   const openPairing = (mode: 'invite' | 'join', resumeId?: string) => {
     setResumeInviteId(resumeId);
     setGuestPairing(mode);
@@ -2651,18 +2656,6 @@ export function App() {
     }
     return items;
   };
-  const goToTerminal = useCallback((sessionId: string) => {
-    activateSessionTerminal(sessionId, {
-      select: setActiveId,
-      showWorkspace: () => setCenterView('editor'),
-      activateTerminal: (id) =>
-        dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
-      afterVisible: (focus) => {
-        requestAnimationFrame(focus);
-      },
-      focus: requestTerminalFocus,
-    });
-  }, []);
   // The request pop-up and tab reach the doc state and the terminal only through these openers.
   useEffect(() => {
     setRequestOpeners({
@@ -5936,6 +5929,7 @@ export function App() {
                     connection={connection}
                     sessions={hostSessions}
                     spaces={state?.projects ?? []}
+                    spaceSort={settings.sidebarSpacesView.sort}
                     mcp={mcp.state ?? null}
                     ownLink={ownLink}
                     remoteRows={remoteRows.filter((row) => row.key.machineId === connection.id)}
@@ -6054,6 +6048,8 @@ export function App() {
             linksPanel={
               <LinksPanel
                 connections={connections}
+                view={settings.sidebarLinksView}
+                onChangeView={(sidebarLinksView) => update({ sidebarLinksView })}
                 pending={(network?.pendingPairings ?? []).filter(
                   (item) => item.role === 'opener' && item.trust === 'guest',
                 )}
@@ -6583,21 +6579,7 @@ export function App() {
                 if (r.ok && r.value) {
                   const machine = r.value;
                   setSetupMachineId(machine.machine_id);
-                  setActiveRemote(null);
-                  setCenterView('editor');
-                  const owner = activeIdRef.current ?? '';
-                  dispatchDocs({
-                    type: 'open',
-                    kind: 'connection',
-                    path: machine.machine_id,
-                    sessionId: owner,
-                    shown: owner,
-                  });
-                  dispatchDocs({
-                    type: 'setTitle',
-                    id: `connection:${machine.machine_id}`,
-                    title: machine.machine,
-                  });
+                  openLinkTab(machine.machine_id, machine.machine);
                 }
                 return r;
               }}

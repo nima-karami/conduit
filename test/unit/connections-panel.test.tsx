@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import type { MachineView } from '../../src/contracts/machines';
+import { DEFAULT_LINKS_VIEW } from '../../src/sidebar-view';
 import { type Connection, LinksPanel } from '../../webview/components/links-panel';
 
 beforeAll(() => {
@@ -15,10 +16,6 @@ beforeAll(() => {
       unobserve() {}
     },
   );
-});
-
-afterEach(() => {
-  localStorage.clear();
 });
 
 function machine(id: string, name: string, state: MachineView['state']): Connection {
@@ -53,6 +50,8 @@ it('shows an online row first and lets the keyboard open the offline row menu', 
       root.render(
         createElement(LinksPanel, {
           connections: [offline, online],
+          view: DEFAULT_LINKS_VIEW,
+          onChangeView: vi.fn(),
           pending: [],
           onAdd: vi.fn(),
           onOpen: open,
