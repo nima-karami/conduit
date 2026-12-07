@@ -2841,20 +2841,15 @@ app.whenReady().then(() => {
             await callServer('sessions.dismissScope', { sessionId: m.sessionId });
           break;
         case 'session:setProject':
-          try {
-            replyOp(
-              replyHere,
-              m,
-              await mutateSession(m.sessionId, {
-                op: 'setProject',
-                projectId: m.projectId,
-                confirmedGains: m.confirmedGains,
-              }),
-            );
-          } catch (error) {
-            if (!(error instanceof ServerCallError) || error.kind !== 'unavailable') throw error;
-            replyOp(replyHere, m, { ok: false, message: error.message });
-          }
+          replyOp(
+            replyHere,
+            m,
+            await mutateSession(m.sessionId, {
+              op: 'setProject',
+              projectId: m.projectId,
+              confirmedGains: m.confirmedGains,
+            }),
+          );
           break;
         case 'project:create': {
           if (typeof m.requestId !== 'number' || typeof m.name !== 'string') {
@@ -2877,9 +2872,19 @@ app.whenReady().then(() => {
           );
           break;
         case 'project:delete':
-          await callServer('projects.delete', { id: m.id }).catch((err: unknown) =>
-            log.warn('project', 'project:delete failed', { id: m.id, err: String(err) }),
-          );
+          if (typeof m.requestId !== 'number') break;
+          try {
+            await callServer('projects.delete', { id: m.id });
+            replyOp(replyHere, m, { ok: true });
+          } catch (error) {
+            log.warn('project', 'project:delete failed', { id: m.id, err: String(error) });
+            replyOp(replyHere, m, {
+              ok: false,
+              reason: 'delete-failed',
+              message:
+                error instanceof ServerCallError ? error.message : 'Could not delete the space.',
+            });
+          }
           break;
         case 'project:reorder':
           await callServer('projects.reorder', { ids: m.ids }).catch((err: unknown) =>

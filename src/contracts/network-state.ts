@@ -2,6 +2,9 @@ import type { Capabilities, LinkFeature, LinkState, MonitorSnapshot } from './li
 import type { MachineView } from './machines';
 import type { LinkTrust } from './remote-principal';
 
+export const LINKS_MOVE_UNAVAILABLE_MESSAGE =
+  "Links data couldn't be read, so moving sessions into spaces is paused.";
+
 export type PairingViewState =
   | 'showing-code'
   | 'connecting'

@@ -1,11 +1,12 @@
 import { homedir } from 'node:os';
 import { guestAttachmentsBlockedAtHome } from '../../src/conduit-mcp/attachments';
 import { GUEST_DIRECTORY_MAX, GUEST_LABEL_MAX } from '../../src/contracts/link-protocol';
-import type {
-  GuestAccessLevel,
-  GuestAccessView,
-  GuestSessionAccessRow,
-  GuestSessionLevel,
+import {
+  type GuestAccessLevel,
+  type GuestAccessView,
+  type GuestSessionAccessRow,
+  type GuestSessionLevel,
+  LINKS_MOVE_UNAVAILABLE_MESSAGE,
 } from '../../src/contracts/network-state';
 import { stripUnprintable } from '../../src/network/addresses';
 import {
@@ -17,7 +18,7 @@ import {
 import type { GuestLinkRecord } from '../../src/network/link-file';
 import { backoffMs } from '../../src/network/link-state';
 import { realPathLeaf } from '../../src/path-guard';
-import type { MoveAccessGain } from '../../src/protocol';
+import type { ProjectMoveRefusal } from '../../src/protocol';
 import { RpcFault } from '../transport/pipe';
 import type { AuditSink } from './audit-log';
 import type { LinkStore } from './link-store';
@@ -122,8 +123,7 @@ export function createGuestAccess(deps: {
     link: GuestLinkRecord,
     next: Rules,
     current: LocalSessions,
-    localChange = false,
-    allowWrite = true,
+    reconciliation?: { deferred: boolean },
   ): boolean {
     const active = new Set<string>();
     for (const [id, session] of current) {
@@ -135,13 +135,13 @@ export function createGuestAccess(deps: {
     const previousPending = pending.get(link.linkId);
     const invalidate = new Set([...(previousPending ?? []), ...unshared]);
     const changed = !sameRules(link, next);
-    if (!localChange && !changed) return false;
+    if (!reconciliation && !changed) return false;
     const needsWrite =
       changed || invalidate.size > 0 || added.length > 0 || pending.has(link.linkId);
     if (needsWrite) {
-      if (!localChange && (blocked || previousPending))
+      if (!reconciliation && blocked)
         throw new RpcFault('unavailable', 'Saved guest access is waiting to be reconciled');
-      if (!allowWrite) {
+      if (reconciliation?.deferred) {
         pending.set(link.linkId, invalidate);
         return invalidate.size > (previousPending?.size ?? 0);
       }
@@ -155,7 +155,7 @@ export function createGuestAccess(deps: {
         );
         pending.delete(link.linkId);
       } catch (error) {
-        if (!localChange) throw error;
+        if (!reconciliation) throw error;
         pending.set(link.linkId, invalidate);
         writeFailed(error);
         return true;
@@ -235,7 +235,8 @@ export function createGuestAccess(deps: {
           if (row.level !== 'none' || hasSpaceGrant(spaceGrants, session.spaceId)) return [row];
           return row.label === null ? [] : [{ ...row, level: 'inherit' as const }];
         });
-        changed = edit(link, { shares, spaceGrants }, current, true, allowWrite) || changed;
+        changed =
+          edit(link, { shares, spaceGrants }, current, { deferred: !allowWrite }) || changed;
       }
       previousSessions = current;
       if (allowWrite) {
@@ -287,14 +288,17 @@ export function createGuestAccess(deps: {
       sessionId: string,
       spaceId: string,
       confirmed: readonly string[],
-    ): MoveAccessGain[] | null {
+    ): ProjectMoveRefusal | null {
       const current = sessions().get(sessionId);
       if (!current || current.spaceId === spaceId) return null;
-      if (!store.status('guest').known)
-        throw new RpcFault(
-          'unavailable',
-          "Links data couldn't be read, so moving sessions into spaces is paused.",
-        );
+      const status = store.status('guest');
+      if (!status.known)
+        return {
+          reason: 'links-unavailable',
+          message: status.writable
+            ? `${LINKS_MOVE_UNAVAILABLE_MESSAGE} Check guest-links.json and its corrupt backup.`
+            : LINKS_MOVE_UNAVAILABLE_MESSAGE,
+        };
       const destination = { ...current, spaceId };
       const gains = deps
         .activeGuestLinks()
@@ -307,7 +311,7 @@ export function createGuestAccess(deps: {
       const accepted = new Set(confirmed);
       return gains.length > 0 &&
         (accepted.size !== gains.length || gains.some(({ linkId }) => !accepted.has(linkId)))
-        ? gains
+        ? { reason: 'needs_confirmation', gains }
         : null;
     },
     directory(link: GuestLinkRecord) {

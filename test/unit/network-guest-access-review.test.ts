@@ -67,6 +67,34 @@ describe('reviewed guest access', () => {
     expect(h.access.generation(h.guest(), 'second')).toBe(1);
   });
 
+  it('lets the owner turn off a session during a pending retry once writes recover', () => {
+    const h = guestAccessFixture();
+    h.local.push(session('moved', 'shared'));
+    h.access.reconcile();
+    h.local[1] = session('moved', 'other');
+    h.failWrites(true);
+    h.access.reconcile();
+    h.failWrites(false);
+
+    h.access.setSessionLevel(h.guest(), 'worker', 'none');
+    expect(h.access.share(h.guest(), 'worker')).toBeUndefined();
+    expect(h.guest().guestShareGeneration).toMatchObject({ moved: 1, worker: 1 });
+  });
+
+  it('does not block another guest edit while one link is pending', () => {
+    const h = guestAccessFixture();
+    const other = guestLinkRecord({ linkId: 'other-link', machineId: 'm-11223344' });
+    h.store.put(other);
+    h.local[0] = session('worker', 'other');
+    h.failWrites(true);
+    h.access.reconcile();
+    h.failWrites(false);
+    h.access.setSessionLevel(other, 'worker', 'message');
+    expect(h.store.get(other.machineId)).toMatchObject({
+      shares: [{ sessionId: 'worker', level: 'message' }],
+    });
+  });
+
   it('returns success without writing when an empty space already has No access', () => {
     const h = guestAccessFixture();
     const before = h.writeCount();

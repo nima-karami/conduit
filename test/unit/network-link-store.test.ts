@@ -426,6 +426,22 @@ it('peerKnown distinguishes authoritative absence from corrupt or newer unknown 
   }
 });
 
+it.each([false, true])(
+  'a corrupt guest partition is known only after a fresh backup (%s)',
+  (backupExists) => {
+    const file = `${DIR}/guest-links.json`;
+    const backup = `${DIR}/guest-links.corrupt.json`;
+    const { io, files } = memoryIo({
+      [file]: '{broken',
+      ...(backupExists ? { [backup]: '{older' } : {}),
+    });
+    const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+    expect(store.status('guest').known).toBe(!backupExists);
+    expect(files.get(backup)).toBe(backupExists ? '{older' : '{broken');
+    expect(files.has(file)).toBe(backupExists);
+  },
+);
+
 it('rejects a guest partition that contains an owner key', () => {
   const guestFile = `${DIR}/guest-links.json`;
   const raw = JSON.stringify({

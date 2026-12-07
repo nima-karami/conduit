@@ -40,7 +40,7 @@ import { selfSignedCert } from '../../src/network/self-signed-cert';
 import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
 import { ensurePrivateSocketDirectory } from '../../src/private-socket-directory';
-import type { MoveAccessGain } from '../../src/protocol';
+import type { ProjectMoveRefusal } from '../../src/protocol';
 import type { SessionCommand } from '../../src/types';
 import { currentWindowsPty } from '../../src/windows-pty-info';
 import {
@@ -194,7 +194,7 @@ export interface NetworkService {
     sessionId: string,
     spaceId: string,
     confirmed: string[],
-  ): MoveAccessGain[] | null;
+  ): ProjectMoveRefusal | null;
   /** Answers a request of a machine I dialed over ssh (CON-42); never re-sent. */
   answerRemoteRequest(
     machineId: string,

@@ -1,4 +1,4 @@
-import { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { atomicWriteFileSync } from '../src/atomic-write';
@@ -9,6 +9,7 @@ import { CLI_BINARIES } from '../src/conduit-mcp/install-types';
 import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
+import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
 import type {
   ServerAttentionSnapshot,
   ServerEventSink,
@@ -272,8 +273,12 @@ export function createServices(o: ServicesOptions) {
     typing: rt.typing,
     emit,
     projectDeleted: (id) => network?.localChanged(id),
-    projectMoveRefusal: (sessionId, spaceId, confirmed) =>
-      network?.projectMoveRefusal(sessionId, spaceId, confirmed) ?? null,
+    projectMoveRefusal: (sessionId, spaceId, confirmed) => {
+      if (network) return network.projectMoveRefusal(sessionId, spaceId, confirmed);
+      return existsSync(path.join(networkDir, 'guest-links.json'))
+        ? { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE }
+        : null;
+    },
     stopping: o.stopping,
     installState: (cli) => m().installState(cli),
     detectShells: o.detectShells ?? detectShells,

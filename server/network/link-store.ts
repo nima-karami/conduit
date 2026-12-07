@@ -173,8 +173,13 @@ export function openLinkStore(
           file: name,
         });
       } else {
-        statuses[trust].known = false;
-        backUpCorrupt(name, (file) => io.read(file) !== null, io.rename, opts.log.error);
+        const backedUp = backUpCorrupt(
+          name,
+          (file) => io.read(file) !== null,
+          io.rename,
+          opts.log.error,
+        );
+        statuses[trust].known = trust === 'guest' && backedUp;
       }
     } catch (error) {
       statuses[trust] = { writable: false, known: false };

@@ -407,7 +407,7 @@ const PHASES = [
         );
 
         await page.evaluate(
-          (id) => window.agentDeck.post({ type: 'project:delete', id }),
+          (id) => window.agentDeck.post({ type: 'project:delete', id, requestId: 7 }),
           project.id,
         );
         await waitState(

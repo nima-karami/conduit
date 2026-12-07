@@ -88,7 +88,7 @@ import { isInsideAnyRealRoot } from '../../src/path-guard';
 import { userRootsOf } from '../../src/path-link-roots';
 import { parseSessions, serializeSessions } from '../../src/persistence';
 import { ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
-import type { MoveAccessGain, TermGeometry } from '../../src/protocol';
+import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../../src/role-brief-host';
 import { Scheduler, toTimedMessage } from '../../src/scheduler';
 import {
@@ -170,7 +170,7 @@ export interface DomainDeps {
     sessionId: string,
     spaceId: string,
     confirmed: string[],
-  ): MoveAccessGain[] | null;
+  ): ProjectMoveRefusal | null;
   /** ServerLifecycle.stopping (D32): MCP opens refuse with `server_stopping`. */
   stopping(): boolean;
   /** W5's install module (DomainPort.installState). */
@@ -1810,9 +1810,13 @@ export function createDomain(deps: DomainDeps): Domain {
           !confirmedGains.every((value: unknown) => typeof value === 'string')
         )
           throw new RpcFault('invalid', 'Expected confirmed guest link ids');
-        if (typeof projectId === 'string' && projectStore.has(projectId)) {
-          const gains = deps.projectMoveRefusal(id, projectId, confirmedGains);
-          if (gains) return { ok: false, reason: 'needs_confirmation', gains };
+        if (
+          typeof projectId === 'string' &&
+          projectStore.has(projectId) &&
+          mgr.get(id)?.projectId !== projectId
+        ) {
+          const refusal = deps.projectMoveRefusal(id, projectId, confirmedGains);
+          if (refusal) return { ok: false, ...refusal };
         }
         return op(sessionOps.setProject(id, projectId));
       }
@@ -1918,19 +1922,30 @@ export function createDomain(deps: DomainDeps): Domain {
       while (pendingWrites.size > 0) await Promise.all(pendingWrites);
       if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
       if (!projectStore.has(id)) return {};
-      const sessions = persistedSessions().map((session) =>
+      const originalSessions = persistedSessions();
+      const sessions = originalSessions.map((session) =>
         session.projectId === id ? { ...session, projectId: undefined } : session,
       );
       // A folder-derived project could be restored from stale membership on the next launch.
       if (!sessionsWriteAllowed() || !writeSync('sessions.json', serializeSessions(sessions)))
         throw new RpcFault('unavailable', 'Could not save sessions before deleting the space');
-      mgr.clearProject(id);
       const remaining = projectStore
         .list()
         .filter((project) => project.id !== id)
         .map((project, order) => ({ ...project, order }));
-      if (!writeSync('projects.json', serializeProjects(remaining)))
-        throw new RpcFault('unavailable', 'Could not save the space deletion');
+      if (!writeSync('projects.json', serializeProjects(remaining))) {
+        if (writeSync('sessions.json', serializeSessions(originalSessions)))
+          throw new RpcFault(
+            'unavailable',
+            'Could not delete the space. Its sessions stayed in the space.',
+          );
+        mgr.clearProject(id);
+        throw new RpcFault(
+          'unavailable',
+          'Space deletion partly completed. Its sessions left the space. The space still exists.',
+        );
+      }
+      mgr.clearProject(id);
       projectStore.delete(id);
       deps.projectDeleted(id);
       return {};
