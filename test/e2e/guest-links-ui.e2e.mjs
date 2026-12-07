@@ -102,11 +102,11 @@ async function visibleAndOnscreen(page, locator) {
 }
 
 async function shot(page, locator, name) {
-  await visibleAndOnscreen(page, locator);
+  const clip = await visibleAndOnscreen(page, locator);
   const dir = process.env.CONDUIT_E2E_SHOTS || attemptDir();
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
-  await locator.screenshot({ path: join(dir, `${name}.png`), timeout });
+  await page.screenshot({ path: join(dir, `${name}.png`), clip, timeout });
 }
 
 async function type(page, field, text) {
@@ -122,7 +122,7 @@ settings(samProfile);
 
 await runScenario(
   scenario,
-  async ({ page: ann, userDataDir, log }) => {
+  async ({ app: annApp, page: ann, userDataDir, log }) => {
     const samApp = await launchApp({ userDataDir: samProfile, openFolder: false });
     const sam = samApp.page;
     let annServer;
@@ -184,6 +184,12 @@ await runScenario(
       await shot(ann, invite, '01-invite');
       await button(invite, 'Copy invite').click();
       await button(invite, 'Copied').waitFor({ timeout });
+      const copiedInvite = await annApp.evaluate(({ clipboard }) => clipboard.readText());
+      assert(
+        copiedInvite.replaceAll('\r\n', '\n').startsWith(codeBlock),
+        'Copy invite did not copy the address and words',
+      );
+
       await ann.keyboard.press('Escape');
       await invite.waitFor({ state: 'hidden', timeout });
       await shot(ann, waiting, '01-pending');
@@ -203,6 +209,8 @@ await runScenario(
         .waitFor({ timeout });
       await paste.click();
       await sam.keyboard.press('ControlOrMeta+a');
+      // The two hidden Chromium instances can have separate clipboards under headless ozone.
+      await samApp.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), copiedInvite);
       await sam.keyboard.press('ControlOrMeta+v');
       await joinInvite.getByText(`Found ${address}`, { exact: false }).waitFor({ timeout });
       await button(joinInvite, 'Join').click();
