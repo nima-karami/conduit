@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.77.0] — 2026-12-07
+
 ### Changed
 
 - Links brings people and your SSH machines into one sidebar panel. Invites paste as one message, and each person’s tab lets you give access to individual sessions or a whole space, including sessions you start later.
