@@ -129,8 +129,6 @@ import {
   reopenGroup,
   toClosedTab,
 } from './closed-tabs';
-import { AddMachineDialog } from './components/add-machine-dialog';
-import { AgentSetupDialog } from './components/agent-setup-dialog';
 import { AnimatedBg } from './components/animated-bg';
 import { ApprovalCard } from './components/approval-card';
 import { ArchitectureView } from './components/architecture-view';
@@ -147,12 +145,10 @@ import {
 } from './components/context-menu';
 import { DirtyCloseDialog } from './components/dirty-close-dialog';
 import { ErrorBoundary } from './components/error-boundary';
-import { GuestPairingDialog } from './components/guest-pairing-dialog';
 import { IconPickerModal } from './components/icon-picker-modal';
 import { LinkPage } from './components/link-page';
 import { LinksPanel } from './components/links-panel';
 import { NativeImpactNotice } from './components/native-impact-notice';
-import { NewLinkDialog } from './components/new-link-dialog';
 import { NewSessionModal } from './components/new-session-modal';
 import { type DockHandlers, PanelFrame } from './components/panel-frame';
 import { PermissionStoreNotice } from './components/permission-store-notice';
@@ -309,7 +305,6 @@ import {
   syncLanguageFor,
   syncSkipCause,
 } from './lsp-sync';
-import { connectMachine, openSetupPane, probeAgents, setMachineMode } from './machines-store';
 import { MACHINES_STR } from './machines-strings';
 import { requestAskFocus, useAsks } from './mcp-ask-store';
 import { planCloseFiles, runCloseFiles, useMcpUi } from './mcp-ui';
@@ -2412,22 +2407,13 @@ export function App() {
   );
   const {
     network,
-    machines,
     connections,
     openConnection,
-    openLinkTab,
-    addMachineHosts,
-    setAddMachineHosts,
-    setupMachineId,
-    setSetupMachineId,
-    guestPairing,
-    setGuestPairing,
-    connectOpen,
-    setConnectOpen,
+    linkDialogs,
+    openNewLink,
+    resumeInvite,
     renameConnectionId,
     connectionError,
-    openAddMachine,
-    openNeedsPersonPane,
     onMachineAction,
     linkCommands,
     moveSessionToSpace,
@@ -5796,9 +5782,9 @@ export function App() {
                 view={settings.sidebarLinksView}
                 onChangeView={(sidebarLinksView) => update({ sidebarLinksView })}
                 pending={network?.pendingInvite ?? null}
-                onAdd={() => setConnectOpen(true)}
+                onAdd={openNewLink}
                 onOpen={openConnection}
-                onResume={() => setGuestPairing('invite')}
+                onResume={resumeInvite}
                 getMenu={connectionMenu}
               />
             }
@@ -6252,34 +6238,7 @@ export function App() {
               onClose={() => setCenterView('editor')}
             />
           )}
-          {connectOpen && (
-            <NewLinkDialog
-              onClose={() => setConnectOpen(false)}
-              onChoose={(choice) => {
-                setConnectOpen(false);
-                if (choice === 'machine') openAddMachine();
-                else setGuestPairing(choice);
-              }}
-            />
-          )}
-          {guestPairing && (
-            <GuestPairingDialog
-              mode={guestPairing}
-              onClose={() => setGuestPairing(null)}
-              onLinked={(machineId) => {
-                setGuestPairing(null);
-                const connection = connections.find(
-                  (item) => item.kind === 'person' && item.link.machineId === machineId,
-                );
-                if (!connection) return;
-                openConnection(connection);
-                requestAnimationFrame(() => {
-                  const tabId = CSS.escape(`connection:${connection.id}`);
-                  document.querySelector<HTMLElement>(`[data-tabid="${tabId}"]`)?.focus();
-                });
-              }}
-            />
-          )}
+          {linkDialogs}
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
           {modal?.kind === 'dirty' && <DirtyCloseDialog key={modal.key} {...modal.props} />}
           {quitLocked && <QuitScrim />}
@@ -6310,46 +6269,6 @@ export function App() {
                   }
                   onClear={() => post({ type: 'setSessionIcon', id: pickerSession.id, icon: null })}
                   onClose={() => setIconPickerSessionId(null)}
-                />
-              ) : null;
-            })()}
-          {addMachineHosts !== null && (
-            <AddMachineDialog
-              hosts={addMachineHosts}
-              onSubmit={async (target) => {
-                const r = await connectMachine(target);
-                // Spec F1: after a machine is added, the owner chooses full or light mode.
-                if (r.ok && r.value) {
-                  const machine = r.value;
-                  setSetupMachineId(machine.machine_id);
-                  openLinkTab(machine.machine_id);
-                }
-                return r;
-              }}
-              onOpenNeedsPerson={(target) => {
-                setAddMachineHosts(null);
-                void openNeedsPersonPane(target);
-              }}
-              onClose={() => setAddMachineHosts(null)}
-            />
-          )}
-          {setupMachineId !== null &&
-            (() => {
-              const target = machines.find((m) => m.machine_id === setupMachineId);
-              return target ? (
-                <AgentSetupDialog
-                  machine={target}
-                  onSetMode={(mode) => setMachineMode(target.machine_id, mode)}
-                  onOpenPane={async (cli, step) => {
-                    const opened = await openSetupPane(target.machine_id, cli, step);
-                    if (opened.sessionId) {
-                      setSetupMachineId(null);
-                      selectAgent(opened.sessionId);
-                    }
-                    return opened;
-                  }}
-                  onRefresh={() => probeAgents(target.machine_id)}
-                  onClose={() => setSetupMachineId(null)}
                 />
               ) : null;
             })()}

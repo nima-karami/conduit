@@ -116,7 +116,7 @@ export function SettingsPage({
 }: {
   agents: AgentDefinition[];
   initialLinkId?: string;
-  onOpenConnection?: (id: string) => void;
+  onOpenConnection: (id: string) => void;
   onOpenRequest?: (id: string) => void;
   initialTab?: Tab;
   /** Opens About with the release-notes sub-page (What's new, status bar, About button). */
@@ -343,7 +343,7 @@ function LinksTab({
   onOpenActivity,
 }: {
   initialLinkId?: string;
-  onOpenConnection?: (id: string) => void;
+  onOpenConnection: (id: string) => void;
   onOpenRequest?: (id: string) => void;
   onOpenActivity?: (machineId: string) => void;
 }) {
@@ -366,7 +366,7 @@ function LinksTab({
             aria-pressed={item.trust === 'own' ? item.linkId === link?.linkId : undefined}
             onClick={() => {
               if (item.trust === 'own') setSelectedLinkId(item.linkId);
-              else onOpenConnection?.(item.linkId);
+              else onOpenConnection(item.linkId);
             }}
           >
             <bdi>{item.name}</bdi>

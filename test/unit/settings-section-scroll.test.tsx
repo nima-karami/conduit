@@ -31,6 +31,7 @@ async function mount() {
     root?.render(
       <SettingsProvider>
         <SettingsPage
+          onOpenConnection={() => {}}
           agents={[]}
           initialTab="appearance"
           onClose={() => {}}

@@ -151,6 +151,7 @@ async function render(
     root?.render(
       <SettingsProvider>
         <SettingsPage
+          onOpenConnection={() => {}}
           agents={[]}
           initialTab={o.tab ?? 'mcp'}
           projectPath={o.projectPath ?? null}
@@ -491,7 +492,6 @@ it('selects rules for a different own link without leaving Settings', async () =
     machines: [],
     pairing: null,
     pendingInvite: null,
-    moveAccessGains: {},
   };
   try {
     await mount({ page: { initialTab: 'links', onOpenConnection } });

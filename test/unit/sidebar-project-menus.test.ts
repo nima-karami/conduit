@@ -123,7 +123,8 @@ async function render(
           onSetRenaming: noop,
           remoteRows: [],
           linksPanel: null,
-          onMoveSession: projectAnnouncer.moveSession,
+          onMoveSession: (id, projectId, text) =>
+            projectAnnouncer.moveSession(id, projectId, text, () => {}),
           activeRemoteId: null,
           onSelectRemote: noop,
         }),
@@ -237,7 +238,13 @@ describe('Sidebar: drag a row onto a Space', () => {
     expect(space('p-b').className).toContain('space--drop');
     await drag(space('p-b'), 'drop');
     expect(requests).toEqual([
-      { type: 'session:setProject', sessionId: 's1', projectId: 'p-b', requestId: 7 },
+      {
+        type: 'session:setProject',
+        sessionId: 's1',
+        projectId: 'p-b',
+        requestId: 7,
+        confirmedGains: [],
+      },
     ]);
     expect(space('p-b').className).not.toContain('space--drop');
   });
@@ -248,7 +255,13 @@ describe('Sidebar: drag a row onto a Space', () => {
     await drag(space('no-space'), 'dragover');
     await drag(space('no-space'), 'drop');
     expect(requests).toEqual([
-      { type: 'session:setProject', sessionId: 's2', projectId: null, requestId: 7 },
+      {
+        type: 'session:setProject',
+        sessionId: 's2',
+        projectId: null,
+        requestId: 7,
+        confirmedGains: [],
+      },
     ]);
   });
 });

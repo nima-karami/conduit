@@ -171,7 +171,8 @@ async function render(s: Setup) {
         sessionsLoaded: s.sessionsLoaded,
         remoteRows,
         linksPanel: null,
-        onMoveSession: projectAnnouncer.moveSession,
+        onMoveSession: (id, projectId, text) =>
+          projectAnnouncer.moveSession(id, projectId, text, () => {}),
         activeRemoteId: s.activeRemoteId ?? null,
         onSelectRemote: s.onSelectRemote ?? (() => {}),
       }),

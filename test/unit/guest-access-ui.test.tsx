@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import type { GuestAccessView } from '../../src/contracts/network-state';
 import type { GuestNetworkRequest } from '../../src/protocol';
 import type { Session } from '../../src/types';
-import { GuestAccess } from '../../webview/components/guest-access';
+import { accessItems, GuestAccess } from '../../webview/components/guest-access';
 
 const call = vi.fn(async (_request: GuestNetworkRequest) => ({ ok: true }));
 
@@ -66,3 +66,14 @@ it('pins an unchanged displayed name when there is no stored alias', async () =>
     vi.unstubAllGlobals();
   }
 });
+
+it.each(['none', 'message', 'tasks', 'inherit'] as const)(
+  'does not send a change for the current %s level',
+  (current) => {
+    const change = vi.fn();
+    const picked = accessItems(current, change, current === 'inherit').find((item) => item.checked);
+    expect(picked).toBeDefined();
+    picked?.onClick();
+    expect(change).not.toHaveBeenCalled();
+  },
+);

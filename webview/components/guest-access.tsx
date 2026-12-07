@@ -4,7 +4,6 @@ import { GUEST_LABEL_MAX } from '../../src/contracts/link-protocol';
 import type {
   GuestAccessLevel,
   GuestAccessView,
-  GuestSessionAccessRow,
   GuestSessionLevel,
   NetworkLinkView,
 } from '../../src/contracts/network-state';
@@ -28,6 +27,16 @@ const details: Partial<Record<GuestSessionLevel, string>> = {
   tasks: 'The agent may act on requests',
 };
 
+export function sessionChoice(access: GuestAccessView, sessionId: string, spaceId?: string) {
+  const row = access.sessionRows.find((item) => item.sessionId === sessionId);
+  const spaceLevel = spaceId ? (access.spaceLevels[spaceId] ?? 'none') : 'none';
+  const effective = access.effectiveLevels[sessionId] ?? 'none';
+  const inherited = spaceLevel !== 'none';
+  const current: GuestSessionLevel =
+    inherited && (!row || row.level === 'inherit') ? 'inherit' : effective;
+  return { row, spaceLevel, effective, inherited, current };
+}
+
 export function accessItems(
   current: GuestSessionLevel,
   onChange: (level: GuestSessionLevel) => void,
@@ -39,7 +48,9 @@ export function accessItems(
     detail: details[level],
     radio: true,
     checked: current === level,
-    onClick: () => onChange(level),
+    onClick: () => {
+      if (current !== level) onChange(level);
+    },
   }));
 }
 
@@ -141,7 +152,7 @@ export function GuestAccess({
           (session) => (access.effectiveLevels[session.id] ?? 'none') !== 'none',
         ).length;
         const setSpace = (next: GuestSessionLevel) => {
-          if (!group.id || next === 'inherit' || (next === level && next !== 'none')) return;
+          if (!group.id || next === 'inherit') return;
           const spaceId = group.id;
           const apply = () =>
             void run({ method: 'shares.setSpaceLevel', params: { linkId, spaceId, level: next } });
@@ -174,9 +185,7 @@ export function GuestAccess({
                       session={session}
                       name={name}
                       linkId={linkId}
-                      row={access.sessionRows.find((item) => item.sessionId === session.id)}
-                      effective={access.effectiveLevels[session.id] ?? 'none'}
-                      spaceLevel={level}
+                      choice={sessionChoice(access, session.id, group.id ?? undefined)}
                       pullOnly={
                         !mcp?.sessions[session.id] || mcp.sessions[session.id].gate === 'pull-only'
                       }
@@ -207,9 +216,7 @@ function SessionAccessRow({
   session,
   name,
   linkId,
-  row,
-  effective,
-  spaceLevel,
+  choice,
   pullOnly,
   filesBlocked,
   disabled,
@@ -218,9 +225,7 @@ function SessionAccessRow({
   session: Session;
   name: string;
   linkId: string;
-  row?: GuestSessionAccessRow;
-  effective: GuestAccessLevel;
-  spaceLevel: GuestAccessLevel;
+  choice: ReturnType<typeof sessionChoice>;
   pullOnly: boolean;
   filesBlocked: boolean;
   disabled: boolean;
@@ -228,8 +233,7 @@ function SessionAccessRow({
 }) {
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const inherited = spaceLevel !== 'none';
-  const explicit = row && row.level !== 'inherit';
+  const { row, spaceLevel, effective, inherited, current } = choice;
   const rename = { label: `Rename for ${name}…`, onClick: () => setRenaming(true) };
   return (
     <div className="connection-access__session">
@@ -247,13 +251,13 @@ function SessionAccessRow({
           {pullOnly && <small>Reads messages only when it checks</small>}
           {filesBlocked && <small>Can’t send files: opened in your home folder</small>}
         </div>
-        {inherited && <small>{explicit ? 'set here' : labels[spaceLevel]}</small>}
+        {inherited && <small>{current === 'inherit' ? labels[spaceLevel] : 'set here'}</small>}
         <LevelControl
           name={session.name}
           level={effective}
           disabled={disabled}
           choices={accessItems(
-            inherited && !explicit ? 'inherit' : effective,
+            current,
             (level) => {
               void run({
                 method: 'shares.setSessionLevel',

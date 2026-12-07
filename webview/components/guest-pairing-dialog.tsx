@@ -27,8 +27,7 @@ export function GuestPairingDialog({
   const view = network?.pairing;
   const pairing = view?.pairingId === pairingId ? view : null;
   const pendingInvite = mode === 'join' ? network?.pendingInvite : null;
-  const [cancelledInviteId, setCancelledInviteId] = useState<string>();
-  const inviteWaiting = !!pendingInvite && pendingInvite.pairingId !== cancelledInviteId;
+  const inviteWaiting = !!pendingInvite;
   const [paste, setPaste] = useState('');
   const parsed = parseGuestInvite(paste);
   const [editedPeerName, setEditedPeerName] = useState<string | null>(null);
@@ -110,8 +109,7 @@ export function GuestPairingDialog({
       method: 'pairing.cancel',
       params: { pairingId: pendingInvite.pairingId },
     });
-    if (result.ok) setCancelledInviteId(pendingInvite.pairingId);
-    else setError(result.message);
+    if (!result.ok) setError(result.message);
     setBusy(false);
   };
 
@@ -129,10 +127,7 @@ export function GuestPairingDialog({
       params: { ...parsed, expectedTrust: 'guest' },
     });
     if (result.ok) setPairingId(result.pairingId ?? '');
-    else
-      setError(
-        result.reason === 'invite_pending' ? pairingStatus('invite-pending') : result.message,
-      );
+    else setError(result.message);
     setBusy(false);
   };
 
@@ -314,14 +309,9 @@ export function GuestPairingDialog({
           {confirming && pairing?.trust !== 'guest' && (
             <p role="alert">This isn’t a guest invite. Ask for a guest invite.</p>
           )}
-          {inviteWaiting && (
+          {(error || inviteWaiting) && (
             <p className="modal__error" role="alert">
-              {pairingStatus('invite-pending')}
-            </p>
-          )}
-          {error && (!inviteWaiting || error !== pairingStatus('invite-pending')) && (
-            <p className="modal__error" role="alert">
-              {error}
+              {error || pairingStatus('invite-pending')}
             </p>
           )}
           {stage === 'expired' ? (

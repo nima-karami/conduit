@@ -3,12 +3,16 @@ import type { MachineActionResult, MachineView } from '../src/contracts/machines
 import { formatAddress } from '../src/network/addresses';
 import type { GuestNetworkRequest } from '../src/protocol';
 import type { Session } from '../src/types';
+import { AddMachineDialog } from './components/add-machine-dialog';
+import { AgentSetupDialog } from './components/agent-setup-dialog';
 import type { PaletteEntry } from './components/command-palette';
 import type { ConfirmState } from './components/confirm-dialog';
 import type { MenuEntry, MenuItem } from './components/context-menu';
-import { accessItems } from './components/guest-access';
+import { accessItems, sessionChoice } from './components/guest-access';
+import { GuestPairingDialog } from './components/guest-pairing-dialog';
 import { machineActionLabel, machineStateAction } from './components/link-page';
 import type { Connection, MachineAction } from './components/links-panel';
+import { NewLinkDialog } from './components/new-link-dialog';
 import type { DocsAction, OpenDoc } from './docs';
 import { canShareGuestLink, visibleLink } from './guest-links-view-model';
 import { IconPlus } from './icons';
@@ -16,14 +20,17 @@ import {
   connectMachine,
   disconnectMachine,
   openNeedsPerson,
+  openSetupPane,
+  probeAgents,
   removeMachine,
   renameMachine,
+  setMachineMode,
   sshHosts,
   useMachineErrors,
 } from './machines-store';
 import { MACHINES_STR } from './machines-strings';
 import { guestNetworkCall, useNetworkState } from './network-store';
-import { projectAnnouncer } from './project-announcer';
+import { type MoveSession, projectAnnouncer } from './project-announcer';
 import { pushToast } from './toast-store';
 
 const NO_MACHINES: readonly MachineView[] = [];
@@ -116,6 +123,8 @@ export function useLinks({
       if (name && doc.title !== name) dispatchDocs({ type: 'setTitle', id: doc.id, title: name });
     }
   }, [docs, connections, dispatchDocs]);
+  const openNewLink = useCallback(() => setConnectOpen(true), []);
+  const resumeInvite = useCallback(() => setGuestPairing('invite'), []);
   const openAddMachine = useCallback(() => {
     setAddMachineHosts([]);
     void sshHosts().then((hosts) => setAddMachineHosts((cur) => (cur === null ? cur : hosts)));
@@ -150,22 +159,8 @@ export function useLinks({
     [machineErrors, openNeedsPersonPane],
   );
   const onSetUpAgents = useCallback((m: MachineView) => setSetupMachineId(m.machine_id), []);
-  const moveSessionToSpace: typeof projectAnnouncer.moveSession = (sessionId, projectId, text) => {
-    const apply = () => projectAnnouncer.moveSession(sessionId, projectId, text);
-    const guests = projectId ? (network?.moveAccessGains[sessionId]?.[projectId] ?? []) : [];
-    if (guests.length === 0) {
-      apply();
-      return;
-    }
-    const names = new Intl.ListFormat().format(guests);
-    showConfirm({
-      title: `Move to “${text.target}”?`,
-      message: `${names} will be able to message it.`,
-      confirmLabel: 'Move',
-      focusCancel: true,
-      onConfirm: apply,
-    });
-  };
+  const moveSessionToSpace: MoveSession = (sessionId, projectId, text) =>
+    projectAnnouncer.moveSession(sessionId, projectId, text, showConfirm);
   const removeConnection = (connection: Connection) => {
     const { id, name, kind } = connection;
     const close = () => closeTab(id);
@@ -268,7 +263,7 @@ export function useLinks({
   // The palette reaches every machine action the rows offer (spec 9.2).
   const linkCommands: PaletteEntry[] = useMemo(
     () => [
-      { id: 'cmd:connect', title: 'New link…', group: 'Commands', run: () => setConnectOpen(true) },
+      { id: 'cmd:connect', title: 'New link…', group: 'Commands', run: openNewLink },
       ...connections.map(
         (connection): PaletteEntry => ({
           id: `cmd:openConnection:${connection.id}`,
@@ -310,7 +305,15 @@ export function useLinks({
               },
       ),
     ],
-    [machines, connections, openConnection, openAddMachine, onMachineAction, onSetUpAgents],
+    [
+      machines,
+      connections,
+      openConnection,
+      openNewLink,
+      openAddMachine,
+      onMachineAction,
+      onSetUpAgents,
+    ],
   );
   const sessionAccessMenu = ({
     id: sessionId,
@@ -319,12 +322,7 @@ export function useLinks({
     guestLinks.flatMap((link) => {
       const { access } = link;
       if (!access || !canShareGuestLink(link)) return [];
-      const row = access.sessionRows.find((item) => item.sessionId === sessionId);
-      const inherited = projectId ? (access.spaceLevels[projectId] ?? 'none') !== 'none' : false;
-      const current =
-        inherited && (!row || row.level === 'inherit')
-          ? 'inherit'
-          : (access.effectiveLevels[sessionId] ?? 'none');
+      const { current, inherited } = sessionChoice(access, sessionId, projectId);
       return [
         {
           label: `Access for ${link.name}`,
@@ -347,24 +345,84 @@ export function useLinks({
       ];
     });
 
+  const setupMachine = machines.find((machine) => machine.machine_id === setupMachineId);
+  const linkDialogs = (
+    <>
+      {connectOpen && (
+        <NewLinkDialog
+          onClose={() => setConnectOpen(false)}
+          onChoose={(choice) => {
+            setConnectOpen(false);
+            if (choice === 'machine') openAddMachine();
+            else setGuestPairing(choice);
+          }}
+        />
+      )}
+      {guestPairing && (
+        <GuestPairingDialog
+          mode={guestPairing}
+          onClose={() => setGuestPairing(null)}
+          onLinked={(machineId) => {
+            setGuestPairing(null);
+            const connection = connections.find(
+              (item) => item.kind === 'person' && item.link.machineId === machineId,
+            );
+            if (!connection) return;
+            openConnection(connection);
+            requestAnimationFrame(() => {
+              const tabId = CSS.escape(`connection:${connection.id}`);
+              document.querySelector<HTMLElement>(`[data-tabid="${tabId}"]`)?.focus();
+            });
+          }}
+        />
+      )}
+      {addMachineHosts !== null && (
+        <AddMachineDialog
+          hosts={addMachineHosts}
+          onSubmit={async (target) => {
+            const r = await connectMachine(target);
+            // Spec F1: after a machine is added, the owner chooses full or light mode.
+            if (r.ok && r.value) {
+              const machine = r.value;
+              setSetupMachineId(machine.machine_id);
+              openLinkTab(machine.machine_id);
+            }
+            return r;
+          }}
+          onOpenNeedsPerson={(target) => {
+            setAddMachineHosts(null);
+            void openNeedsPersonPane(target);
+          }}
+          onClose={() => setAddMachineHosts(null)}
+        />
+      )}
+      {setupMachine && (
+        <AgentSetupDialog
+          machine={setupMachine}
+          onSetMode={(mode) => setMachineMode(setupMachine.machine_id, mode)}
+          onOpenPane={async (cli, step) => {
+            const opened = await openSetupPane(setupMachine.machine_id, cli, step);
+            if (opened.sessionId) {
+              setSetupMachineId(null);
+              selectAgent(opened.sessionId);
+            }
+            return opened;
+          }}
+          onRefresh={() => probeAgents(setupMachine.machine_id)}
+          onClose={() => setSetupMachineId(null)}
+        />
+      )}
+    </>
+  );
   return {
     network,
-    machines,
     connections,
     openConnection,
-    openLinkTab,
-    addMachineHosts,
-    setAddMachineHosts,
-    setupMachineId,
-    setSetupMachineId,
-    guestPairing,
-    setGuestPairing,
-    connectOpen,
-    setConnectOpen,
+    linkDialogs,
+    openNewLink,
+    resumeInvite,
     renameConnectionId,
     connectionError,
-    openAddMachine,
-    openNeedsPersonPane,
     onMachineAction,
     linkCommands,
     moveSessionToSpace,
