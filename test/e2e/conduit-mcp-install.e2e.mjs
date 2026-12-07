@@ -140,17 +140,24 @@ await runScenario(
     log('claude typed in cmd → claude-1, connected, the row tooltip says so ✓');
 
     // 3. a human message is noticed and read
-    const compose = async (handle, body) => {
+    const nameRecipient = (id, name) =>
+      page.evaluate(({ id, name }) => window.agentDeck.post({ type: 'rename', id, name }), {
+        id,
+        name,
+      });
+    const shellName = 'Install check shell';
+    await nameRecipient(sid, shellName);
+    const compose = async (recipientName, body) => {
       await showRightView(page, 'messages');
       await page.locator('.mcpmsg__bar button', { hasText: 'New message' }).click();
-      await page.locator('.mcpmsg-compose__recipient', { hasText: handle }).click();
+      await page.getByRole('checkbox', { name: recipientName, exact: true }).check();
       await page.locator('.mcpmsg-compose__body').click();
       await page.keyboard.type(body);
       await page.locator('.mcpmsg-compose button', { hasText: 'Send' }).click();
     };
     const hasBody = (label, body) =>
       cliRecords(recordsDir, label, 'INBOX').some((r) => r.bodies.some((b) => b.includes(body)));
-    await compose('claude-1', 'install check from the human');
+    await compose(shellName, 'install check from the human');
     const read = await until(
       () => hasBody('claude1', 'install check from the human'),
       NOTICE_WITHIN_MS,
@@ -179,8 +186,10 @@ await runScenario(
       () => cliRecords(recordsDir, 'claude1', 'INPUT').some((r) => r.line === 'hello'),
       10_000,
     );
-    await compose(ideHandle, 'for the ide client');
-    await compose('claude-1', 'after a prompt');
+    const ideName = 'Install check IDE client';
+    await nameRecipient(sid2, ideName);
+    await compose(ideName, 'for the ide client');
+    await compose(shellName, 'after a prompt');
     const stillBound = await until(() => hasBody('claude1', 'after a prompt'), NOTICE_WITHIN_MS);
     assert(stillBound, 'a prompt typed into the bound CLI unbound it');
     assert(!hasBody('ide1', 'for the ide client'), 'an unbound claude-code client got a notice');
@@ -202,7 +211,7 @@ await runScenario(
       return s?.connected === true && s.gate === 'pull-only';
     }, 10_000);
     assert(suspended, `after Ctrl+Z: ${JSON.stringify((await mcpState(page))?.sessions?.[sid])}`);
-    await compose('claude-1', 'after ctrl-z');
+    await compose(shellName, 'after ctrl-z');
     await sleep(PULL_ONLY_WAIT_MS);
     assert(!hasBody('claude1', 'after ctrl-z'), 'a suspended CLI got a notice');
     log(
