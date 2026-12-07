@@ -3007,8 +3007,8 @@ body.resizing .panel__resize::after {
 .link-page__line[data-readonly] {
   color: var(--text-dim);
 }
-.link-page__line[data-readonly] .toggle {
-  opacity: 0.65;
+.link-page__line[data-readonly] .toggle:disabled {
+  opacity: var(--state-disabled-o);
   cursor: default;
 }
 .link-page__section {
@@ -3123,10 +3123,6 @@ body.resizing .panel__resize::after {
 }
 .access-level:active:enabled {
   background: var(--state-press-bg);
-}
-.access-level:disabled {
-  cursor: default;
-  opacity: 0.6;
 }
 
 /* The Add machine dialog reuses .modal; these only lay out its own parts. */
@@ -18771,6 +18767,7 @@ button.toggle--on .toggle__knob {
 /* --- disabled: one value, and no pointer response (the :not() lists above) --- */
 :where(
   .btn,
+  .access-level,
   .iconbtn,
   .branch-chip,
   .gh__head-btn,

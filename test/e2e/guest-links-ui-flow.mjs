@@ -233,7 +233,7 @@ export async function driveGuestLinks(
     await shot(ann, invite, '01-invite');
     await button(invite, 'Copy invite').click();
     await button(invite, 'Copied').waitFor({ timeout });
-    const copiedInvite = await annApp.evaluate(({ clipboard }) => clipboard.readText());
+    let copiedInvite = await annApp.evaluate(({ clipboard }) => clipboard.readText());
     assert(
       copiedInvite.replaceAll('\r\n', '\n').startsWith(codeBlock),
       'Copy invite did not copy the address and words',
@@ -273,6 +273,15 @@ export async function driveGuestLinks(
       await button(joinInvite, 'Join').click();
       await visual(sam, joinInvite.getByText('The invite words did not match.'), 'invite-failed');
       await button(joinInvite, 'Close').click();
+      await ann.keyboard.press('Escape');
+      await invite.waitFor({ state: 'hidden', timeout });
+      const pending = (await annServer.call('link.list')).pendingInvite;
+      if (pending) await annServer.call('pairing.cancel', { pairingId: pending.pairingId });
+      await openNewLink(ann, 'Invite someone');
+      await inviteText.waitFor({ timeout });
+      await button(invite, 'Copy invite').click();
+      await button(invite, 'Copied').waitFor({ timeout });
+      copiedInvite = await annApp.evaluate(({ clipboard }) => clipboard.readText());
       await openNewLink(sam, 'I have an invite');
     }
     await paste.click();
