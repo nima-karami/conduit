@@ -465,6 +465,8 @@ export async function driveGuestLinks(
         await canMessage.click();
       }
       await visual(ann, annPage.getByText('2 of 5', { exact: true }), 'person-partial-space');
+      await card.locator('.session__select').click();
+      await annGuest.press('Enter');
       for (const sessionId of partial) await annServer.call('sessions.remove', { sessionId });
     }
     const spaceControl = button(annPage, 'Access to Shared work: No access');
