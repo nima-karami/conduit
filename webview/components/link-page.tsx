@@ -3,7 +3,7 @@ import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import type { Capability } from '../../src/contracts/remote-principal';
 import { triggerMenu } from '../../src/menu-position';
-import type { GuestNetworkRequest } from '../../src/protocol';
+import type { GuestNetworkRequest, GuestNetworkResult } from '../../src/protocol';
 import type { SpacesView } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconMore } from '../icons';
@@ -132,7 +132,7 @@ export function LinkPage({
   remoteRows: readonly RemoteSessionRow[];
   menuItems: MenuItem[];
   accessPending: boolean;
-  onAccessChange: (request: GuestNetworkRequest) => Promise<boolean>;
+  onAccessChange: (request: GuestNetworkRequest) => Promise<GuestNetworkResult>;
   onConfirm: (state: ConfirmState) => void;
   onMachineAction: (action: MachineAction) => void;
   onOpenRemote: (key: RemoteKey) => void;

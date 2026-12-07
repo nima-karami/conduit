@@ -8,7 +8,7 @@ import type {
   NetworkLinkView,
 } from '../../src/contracts/network-state';
 import { triggerMenu } from '../../src/menu-position';
-import type { GuestNetworkRequest } from '../../src/protocol';
+import type { GuestNetworkRequest, GuestNetworkResult } from '../../src/protocol';
 import { type SpacesView, viewSpaceRows } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
 import { IconMore } from '../icons';
@@ -48,9 +48,7 @@ export function accessItems(
     detail: details[level],
     radio: true,
     checked: current === level,
-    onClick: () => {
-      if (current !== level) onChange(level);
-    },
+    onClick: () => onChange(level),
   }));
 }
 
@@ -114,7 +112,7 @@ export function GuestAccess({
   spaceSort: SpacesView['sort'];
   mcp: McpUiState | null;
   disabled: boolean;
-  run: (request: GuestNetworkRequest) => Promise<boolean>;
+  run: (request: GuestNetworkRequest) => Promise<GuestNetworkResult>;
   onConfirm: (state: ConfirmState) => void;
 }) {
   const { name, linkId } = link;
@@ -151,20 +149,23 @@ export function GuestAccess({
         const count = group.sessions.filter(
           (session) => (access.effectiveLevels[session.id] ?? 'none') !== 'none',
         ).length;
-        const setSpace = (next: GuestSessionLevel) => {
+        const setSpace = async (next: GuestSessionLevel) => {
           if (!group.id || next === 'inherit') return;
           const spaceId = group.id;
-          const apply = () =>
-            void run({ method: 'shares.setSpaceLevel', params: { linkId, spaceId, level: next } });
-          if (next !== 'none' && (level === 'none' || (level === 'message' && next === 'tasks'))) {
-            onConfirm({
-              title: `Give ${name} the whole “${group.name}” space?`,
-              message: `${name} gets every session in it, including ones you start later. Those agents can send ${name} anything they can read.${next === 'tasks' ? ` ${name} can give them tasks.` : ''}`,
-              confirmLabel: 'Give access',
-              focusCancel: true,
-              onConfirm: apply,
+          const apply = (confirmed: boolean) =>
+            run({
+              method: 'shares.setSpaceLevel',
+              params: { linkId, spaceId, level: next, confirmed },
             });
-          } else apply();
+          const result = await apply(false);
+          if (result.ok || result.reason !== 'needs_confirmation') return;
+          onConfirm({
+            title: `Give ${name} the whole “${group.name}” space?`,
+            message: `${name} gets every session in it, including ones you start later. Those agents can send ${name} anything they can read.${next === 'tasks' ? ` ${name} can give them tasks.` : ''}`,
+            confirmLabel: 'Give access',
+            focusCancel: true,
+            onConfirm: () => void apply(true),
+          });
         };
         return (
           <div key={group.id ?? ''} className="connection-access__group">
@@ -229,7 +230,7 @@ function SessionAccessRow({
   pullOnly: boolean;
   filesBlocked: boolean;
   disabled: boolean;
-  run: (request: GuestNetworkRequest) => Promise<boolean>;
+  run: (request: GuestNetworkRequest) => Promise<GuestNetworkResult>;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -292,10 +293,12 @@ function SessionAccessRow({
             const label = String(new FormData(e.currentTarget).get('label') ?? '').trim() || null;
             if (
               label === (row?.label ?? null) ||
-              (await run({
-                method: 'shares.setLabel',
-                params: { linkId, sessionId: session.id, label },
-              }))
+              (
+                await run({
+                  method: 'shares.setLabel',
+                  params: { linkId, sessionId: session.id, label },
+                })
+              ).ok
             )
               setRenaming(false);
           }}
