@@ -266,7 +266,22 @@ async function run() {
       const result = await a.c2.call('sessions.mutate', { sessionId: ann.sessionId, mutation });
       assert(result.ok, JSON.stringify(result));
     };
-    const move = (projectId) => mutate({ op: 'setProject', projectId });
+    const move = async (projectId) => {
+      const request = (confirmedGains) =>
+        a.c2.call('sessions.mutate', {
+          sessionId: ann.sessionId,
+          mutation: { op: 'setProject', projectId, confirmedGains },
+        });
+      let result = await request([]);
+      if (result.reason === 'needs_confirmation') {
+        assert(
+          result.gains?.length === 1 && result.gains[0].linkId === linkId,
+          JSON.stringify(result),
+        );
+        result = await request([linkId]);
+      }
+      assert(result.ok, JSON.stringify(result));
+    };
     const setLabel = (label) =>
       a.c2.call('shares.setLabel', { linkId, sessionId: ann.sessionId, label });
     const guestRow = async (label, handle = annAddress.split('@')[0]) =>

@@ -1275,7 +1275,7 @@ describe('ssh links', { timeout: 60_000 }, () => {
       caps,
       {
         sessions: () => [{ ...session, spaceId: null }],
-        spaceIds: () => new Set(),
+        spaceIds: () => ({ ids: new Set(), complete: true }),
         requests: () => [],
         youUnread: () => 0,
         ownerPresence: () => 'here',

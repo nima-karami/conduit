@@ -84,6 +84,14 @@ describe('guest sharing', () => {
     expect(parseLinksFile(text, Date.now(), 'guest')).toEqual({ kind: 'corrupt' });
   });
 
+  it('requires a bounded, unique effective session list in v3', () => {
+    const { guestEffectiveSessionIds: _effective, ...guest } = guestLinkRecord();
+    for (const link of [guest, { ...guest, guestEffectiveSessionIds: ['same', 'same'] }]) {
+      const text = JSON.stringify({ version: 3, links: [link], tombstones: [] });
+      expect(parseLinksFile(text, Date.now(), 'guest')).toEqual({ kind: 'corrupt' });
+    }
+  });
+
   it('keeps a known guest addressable without a fresh hello', () => {
     const directory = createRemoteDirectory();
     const machineId = 'm-12345678';

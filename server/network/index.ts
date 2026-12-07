@@ -34,12 +34,14 @@ import { readDir, readFile } from '../../src/file-service';
 import { bindableAddresses } from '../../src/network/bind-addresses';
 import type { GuestLinkRecord } from '../../src/network/link-file';
 import { listens } from '../../src/network/link-policy';
+import { backoffMs } from '../../src/network/link-state';
 import type { PairingOutcome } from '../../src/network/pairing-protocol';
 import { createRemoteDirectory } from '../../src/network/remote-directory';
 import { selfSignedCert } from '../../src/network/self-signed-cert';
 import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
 import { ensurePrivateSocketDirectory } from '../../src/private-socket-directory';
+import type { MoveAccessGain } from '../../src/protocol';
 import type { SessionCommand } from '../../src/types';
 import { currentWindowsPty } from '../../src/windows-pty-info';
 import {
@@ -189,6 +191,7 @@ export interface NetworkService {
   setMcp(port: McpNetworkPort): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
+  moveGains(sessionId: string, spaceId: string): MoveAccessGain[];
   /** Answers a request of a machine I dialed over ssh (CON-42); never re-sent. */
   answerRemoteRequest(
     machineId: string,
@@ -666,8 +669,20 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     newId: () => `pp_${randomBytes(12).toString('hex')}`,
   });
   let cancelGuestAccessRetry: (() => void) | undefined;
+  let guestAccessRetryAttempt = 0;
+  function reconcileGuestAccess(deletedSpaceId?: string): boolean {
+    const reconciled = guestAccess.reconcile(deletedSpaceId);
+    if (guestAccessRetryAttempt > 0 && !guestAccess.waitingForRetry()) {
+      cancelGuestAccessRetry?.();
+      cancelGuestAccessRetry = undefined;
+      guestAccessRetryAttempt = 0;
+      deps.log.info('Guest access changes saved after retry');
+    }
+    return reconciled;
+  }
+
   function localChanged(deletedSpaceId?: string): void {
-    if (guestAccess.reconcile(deletedSpaceId)) changed();
+    if (reconcileGuestAccess(deletedSpaceId)) changed();
     publisher.changed();
   }
 
@@ -681,13 +696,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       changed();
     },
     logError(error) {
-      deps.log.error('Guest access changes could not be saved', { message: String(error) });
+      if (guestAccessRetryAttempt === 0)
+        deps.log.error('Guest access could not be reconciled', { message: String(error) });
     },
     retry() {
-      cancelGuestAccessRetry ??= after(() => {
+      if (cancelGuestAccessRetry) return;
+      const delay = backoffMs(guestAccessRetryAttempt++, () => 0.5);
+      cancelGuestAccessRetry = after(() => {
         cancelGuestAccessRetry = undefined;
         localChanged();
-      }, 1_000);
+      }, delay);
     },
   });
   const guestGeneration = (machineId: string, linkId: string, sessionId: string) => {
@@ -984,18 +1002,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
   const state = (): NetworkState => {
     const views = manager.views();
-    const guests: GuestLinkRecord[] = [];
-    const suspended = new Set<string>();
-    for (const view of views) {
-      if (view.trust !== 'guest' || view.state === 'revoked') continue;
+    const guests = views.flatMap((view) => {
+      if (view.trust !== 'guest' || view.state === 'revoked') return [];
       const link = store.get(view.machineId);
-      if (link?.trust === 'guest') guests.push(link);
-      if (view.state === 'identity-changed') suspended.add(view.linkId);
-    }
-    const { byLinkId, moveAccessGains } = guestAccess.views(
-      guests,
-      (link) => !suspended.has(link.linkId),
-    );
+      return link?.trust === 'guest'
+        ? [{ link, shareable: view.state !== 'identity-changed' }]
+        : [];
+    });
+    const byLinkId = guestAccess.views(guests);
     return {
       machineId: identity.machineId,
       selfName: selfName(),
@@ -1012,7 +1026,6 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       ),
       pairing: pairing.view(),
       pendingInvite: pairing.pending(),
-      moveAccessGains,
       machines: machines.list(),
     };
   };
@@ -1035,11 +1048,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
   return {
     async start() {
-      try {
-        guestAccess.reconcile();
-      } catch (error) {
-        deps.log.error('Guest access could not be reconciled', { message: String(error) });
-      }
+      reconcileGuestAccess();
       messaging.start();
       manager.start();
       changed();
@@ -1183,6 +1192,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       mcp = port;
     },
     localChanged,
+    moveGains(sessionId, spaceId) {
+      const links = store
+        .links()
+        .filter(
+          (link): link is GuestLinkRecord =>
+            link.trust === 'guest' && manager.view(link.machineId)?.state !== 'identity-changed',
+        );
+      return guestAccess.moveGains(sessionId, spaceId, links);
+    },
     answerRemoteRequest: (machineId, requestId, answer) =>
       requests.answerRemote(machineId, requestId, answer),
   };

@@ -336,12 +336,15 @@ describe('server domain: internal subscribers on C1 data', () => {
     const projectId = h.domain.snapshot().stores.projects.find((p) => p.name === 'Work')?.id;
     expect(projectId).toEqual(expect.any(String));
     const id = await live(h);
-    await h.call('sessions.mutate', { sessionId: id, mutation: { op: 'setProject', projectId } });
+    await h.call('sessions.mutate', {
+      sessionId: id,
+      mutation: { op: 'setProject', projectId, confirmedGains: [] },
+    });
     expect(viewOf(h, id)?.projectId).toBe(projectId);
     expect(
       await h.call('sessions.mutate', {
         sessionId: id,
-        mutation: { op: 'setProject', projectId: null },
+        mutation: { op: 'setProject', projectId: null, confirmedGains: [] },
       }),
     ).toEqual({ ok: true });
     expect(viewOf(h, id)?.projectId).toBeUndefined();

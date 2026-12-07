@@ -32,6 +32,19 @@ describe('reviewed guest access', () => {
     },
   );
 
+  it('refuses the old generation when the startup write itself fails', () => {
+    const h = guestAccessFixture();
+    h.local[0] = session('worker', 'other');
+    h.failWrites(true);
+    const boot = h.start();
+    boot.access.reconcile();
+    expect(boot.access.generation(boot.guest(), 'worker')).toBeUndefined();
+    expect(boot.access.share(boot.guest(), 'worker')).toBeUndefined();
+    h.failWrites(false);
+    boot.access.reconcile();
+    expect(boot.access.generation(boot.guest(), 'worker')).toBe(1);
+  });
+
   it('retains grants when space inventory is unknown and prunes known deletions', () => {
     const h = guestAccessFixture();
     h.spaces(null);
@@ -75,7 +88,10 @@ describe('reviewed guest access', () => {
     try {
       const first = h.guest();
       const second = guestLinkRecord({ linkId: 'second' });
-      const { byLinkId } = h.access.views([first, second]);
+      const byLinkId = h.access.views([
+        { link: first, shareable: true },
+        { link: second, shareable: true },
+      ]);
       const blocks = byLinkId.get(first.linkId)?.guestAttachmentsBlockedAtHome;
       expect(blocks).toEqual({ worker: false });
       expect(byLinkId.get(second.linkId)?.guestAttachmentsBlockedAtHome).toBe(blocks);
@@ -85,11 +101,23 @@ describe('reviewed guest access', () => {
     }
   });
 
-  it('names only guests newly gaining access from the destination space', () => {
+  it('opens a file with 1024 rows and refuses a write that would exceed that bound', () => {
     const h = guestAccessFixture();
-    h.local.push(session('outside', null), session('direct', null), session('excluded', 'shared'));
-    h.access.setSessionLevel(h.guest(), 'direct', 'message');
-    h.access.setSessionLevel(h.guest(), 'excluded', 'none');
-    expect(h.access.views([h.guest()]).moveAccessGains).toEqual({ outside: { shared: ['Sam'] } });
+    const rows = Array.from({ length: 1022 }, (_, i) => ({
+      sessionId: `label-${i}`,
+      level: 'inherit' as const,
+      label: 'Pinned',
+    }));
+    h.local.push(
+      ...rows.map(({ sessionId }) => session(sessionId, null)),
+      session('last', null),
+      session('overflow', null),
+    );
+    h.store.put({ ...h.guest(), shares: rows });
+    h.access.setLabel(h.guest(), 'last', 'Last');
+    h.access.setLabel(h.guest(), 'worker', 'Workers');
+    expect(h.start().guest().shares).toHaveLength(1024);
+    expect(() => h.access.setLabel(h.guest(), 'overflow', 'Overflow')).toThrow('1024');
+    expect(h.start().guest().shares).toHaveLength(1024);
   });
 });

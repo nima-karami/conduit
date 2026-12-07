@@ -369,7 +369,7 @@ export function createPairingService(deps: PairingDeps): PairingService {
   }
 
   const begin = (opensListener: boolean, trust: LinkTrust): number => {
-    if (pendingInvite()) throw new Error('invite_pending');
+    if (pendingInvite()) throw new Error('You have an invite waiting. Cancel it to join this one.');
     if (trust === 'own' && deps.ownerPending()) throw new Error('owner_pending');
     opening = opensListener;
     const mine = ++seq;

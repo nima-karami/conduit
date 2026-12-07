@@ -87,8 +87,13 @@ import { CwdScanner } from '../../src/osc-cwd';
 import { isInsideAnyRealRoot } from '../../src/path-guard';
 import { userRootsOf } from '../../src/path-link-roots';
 import { parseSessions, serializeSessions } from '../../src/persistence';
-import { ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
-import type { TermGeometry } from '../../src/protocol';
+import {
+  DELETED_PROJECT_MAX,
+  ProjectStore,
+  parseProjects,
+  serializeProjects,
+} from '../../src/project-store';
+import type { MoveAccessGain, TermGeometry } from '../../src/protocol';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../../src/role-brief-host';
 import { Scheduler, toTimedMessage } from '../../src/scheduler';
 import {
@@ -165,7 +170,8 @@ export interface DomainDeps {
   attention: AttentionStatusRead;
   typing: TypingPort;
   emit: ServerEventSink;
-  projectDeleted?(id: string): void;
+  projectDeleted(id: string): void;
+  projectMoveGains(sessionId: string, spaceId: string): MoveAccessGain[];
   /** ServerLifecycle.stopping (D32): MCP opens refuse with `server_stopping`. */
   stopping(): boolean;
   /** W5's install module (DomainPort.installState). */
@@ -203,7 +209,7 @@ export interface Domain {
   /** An app connected: agents.json is re-read (the server outlives app launches) and stores re-emitted if it changed. */
   reloadAgents(): void;
   snapshot(): DomainSnapshot;
-  projectIds(): ReadonlySet<string> | null;
+  projectIds(): { ids: ReadonlySet<string>; complete: boolean };
   settings(): ServerSettings;
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
@@ -396,12 +402,14 @@ export function createDomain(deps: DomainDeps): Domain {
   }
   let projectsWritable = startup.projectsWritable;
   let projectsKnown = projectsDisk.kind === 'ok' || projectsDisk.kind === 'absent';
+  let deletedProjectIds = new Set(projectsDisk.kind === 'ok' ? projectsDisk.deletedProjectIds : []);
   let projectsDirty = startup.writeProjects;
   const projectStore = new ProjectStore(
     startup.projects,
     () => `p-${randomBytes(6).toString('hex')}`,
   );
-  if (startup.writeProjects) writeSync('projects.json', serializeProjects(startup.projects));
+  if (startup.writeProjects)
+    writeSync('projects.json', serializeProjects(startup.projects, [...deletedProjectIds]));
 
   const roleBriefs = createRoleBriefHost({
     userData,
@@ -449,8 +457,10 @@ export function createDomain(deps: DomainDeps): Domain {
   function writeSync(name: string, text: string) {
     try {
       atomicWriteFileSync(file(name), text);
+      return true;
     } catch (e) {
       log.error('persist', `${name} write failed: ${String(e)}`);
+      return false;
     }
   }
   function writeAsync(name: string, text: string) {
@@ -513,7 +523,9 @@ export function createDomain(deps: DomainDeps): Domain {
           )
         : null,
     projects: () =>
-      projectsWritable && projectsDirty ? serializeProjects(projectStore.list()) : null,
+      projectsWritable && projectsDirty
+        ? serializeProjects(projectStore.list(), [...deletedProjectIds])
+        : null,
   };
   const fileOf = {
     sessions: 'sessions.json',
@@ -527,7 +539,10 @@ export function createDomain(deps: DomainDeps): Domain {
       setTimeout(() => {
         persistTimers.delete(what);
         const text = writers[what]();
-        if (text !== null) writeAsync(fileOf[what], text);
+        if (text === null) return;
+        // An older write cannot replace a synchronously committed space deletion.
+        if (what === 'projects') writeSync(fileOf[what], text);
+        else writeAsync(fileOf[what], text);
       }, PERSIST_COALESCE_MS),
     );
   };
@@ -1796,8 +1811,24 @@ export function createDomain(deps: DomainDeps): Domain {
         if (typeof m.from !== 'string' || typeof m.to !== 'string')
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
-      case 'setProject':
-        return op(sessionOps.setProject(id, m.projectId));
+      case 'setProject': {
+        const { projectId, confirmedGains } = m;
+        if (
+          !Array.isArray(confirmedGains) ||
+          !confirmedGains.every((value: unknown) => typeof value === 'string')
+        )
+          throw new RpcFault('invalid', 'Expected confirmed guest link ids');
+        if (typeof projectId === 'string' && projectStore.has(projectId)) {
+          const gains = deps.projectMoveGains(id, projectId);
+          const confirmed = new Set(confirmedGains);
+          if (
+            gains.length > 0 &&
+            (gains.length !== confirmed.size || gains.some(({ linkId }) => !confirmed.has(linkId)))
+          )
+            return { ok: false, reason: 'needs_confirmation', gains };
+        }
+        return op(sessionOps.setProject(id, projectId));
+      }
       default:
         throw new RpcFault('invalid', 'Unknown mutation');
     }
@@ -1810,6 +1841,7 @@ export function createDomain(deps: DomainDeps): Domain {
     if (load.kind !== 'ok' && load.kind !== 'absent') return false;
     projectsWritable = true;
     projectsKnown = true;
+    deletedProjectIds = new Set(load.kind === 'ok' ? load.deletedProjectIds : []);
     projectStore.replaceAll(load.kind === 'ok' ? load.projects : []);
     return true;
   };
@@ -1897,10 +1929,19 @@ export function createDomain(deps: DomainDeps): Domain {
     'projects.delete': (p) => {
       if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
       const id = str(p, 'id');
-      if (projectStore.delete(id)) {
-        deps.projectDeleted?.(id);
-        mgr.clearProject(id);
-      }
+      if (!projectStore.has(id)) return {};
+      if (deletedProjectIds.size >= DELETED_PROJECT_MAX)
+        throw new RpcFault('unavailable', 'The saved space deletion limit has been reached');
+      const remaining = projectStore
+        .list()
+        .filter((project) => project.id !== id)
+        .map((project, order) => ({ ...project, order }));
+      if (!writeSync('projects.json', serializeProjects(remaining, [...deletedProjectIds, id])))
+        throw new RpcFault('unavailable', 'Could not save the space deletion');
+      deletedProjectIds.add(id);
+      projectStore.delete(id);
+      deps.projectDeleted(id);
+      mgr.clearProject(id);
       return {};
     },
     'projects.reorder': (p) => {
@@ -2118,7 +2159,10 @@ export function createDomain(deps: DomainDeps): Domain {
     adopted,
     presence: (windows) => folders.presence(windows),
     reloadAgents,
-    projectIds: () => (projectsKnown ? new Set(projectStore.list().map(({ id }) => id)) : null),
+    projectIds: () => ({
+      ids: new Set(projectStore.list().map(({ id }) => id)),
+      complete: projectsKnown,
+    }),
     resized: (id, size) => {
       if (mgr.get(id)) requestedSizes.set(id, size);
     },

@@ -93,6 +93,12 @@ function known(ok: boolean, machineId: string): void {
   if (!ok) throw new RpcFault('not_found', `No link to ${machineId}`);
 }
 
+function pairingFault(error: Error): never {
+  if (error.message === 'bad_code')
+    throw new RpcFault('invalid', 'That code is not three pairing words');
+  throw new RpcFault('unavailable', error.message);
+}
+
 export function handleNetworkCall(
   method: string,
   raw: unknown,
@@ -103,9 +109,7 @@ export function handleNetworkCall(
     case 'pairing.start': {
       const trust = p.trust ?? 'own';
       if (trust !== 'own' && trust !== 'guest') throw new RpcFault('invalid', 'Expected trust');
-      return d.pairing.start(trust).catch((err: Error) => {
-        throw new RpcFault('unavailable', err.message);
-      });
+      return d.pairing.start(trust).catch(pairingFault);
     }
     case 'pairing.join': {
       const code = str(p, 'code', 200);
@@ -126,17 +130,7 @@ export function handleNetworkCall(
       const expectedTrust = p.expectedTrust === undefined ? 'own' : p.expectedTrust;
       if (expectedTrust !== 'own' && expectedTrust !== 'guest')
         throw new RpcFault('invalid', 'Expected own or guest trust');
-      return d.pairing.join(code, endpoints, expectedTrust).catch((err: Error) => {
-        if (err.message === 'invite_pending')
-          throw new RpcFault(
-            'invite_pending',
-            'You have an invite waiting. Cancel it to join this one.',
-          );
-        throw new RpcFault(
-          err.message === 'bad_code' ? 'invalid' : 'unavailable',
-          err.message === 'bad_code' ? 'That code is not three pairing words' : err.message,
-        );
-      });
+      return d.pairing.join(code, endpoints, expectedTrust).catch(pairingFault);
     }
     case 'pairing.confirm': {
       const pairingId = str(p, 'pairingId');

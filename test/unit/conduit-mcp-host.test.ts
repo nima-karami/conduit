@@ -204,7 +204,7 @@ function grantNetworkServer(
     },
     monitor: {
       sessions: () => (opts.sessions ?? []).map((session) => ({ ...session, spaceId: null })),
-      spaceIds: () => new Set(),
+      spaceIds: () => ({ ids: new Set(), complete: true }),
       requests: () => [],
       youUnread: () => 0,
       ownerPresence: () => 'here',

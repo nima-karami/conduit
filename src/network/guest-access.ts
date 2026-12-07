@@ -5,6 +5,8 @@ import type {
 } from '../contracts/network-state';
 
 export const GUEST_SESSION_ROW_MAX = 64;
+export const GUEST_SESSION_FILE_MAX = 1024;
+export const GUEST_EFFECTIVE_SESSION_MAX = 65536;
 export const GUEST_SPACE_GRANT_MAX = 64;
 
 export function effectiveGuestLevel(

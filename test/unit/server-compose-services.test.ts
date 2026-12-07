@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import * as os from 'node:os';
@@ -12,9 +13,12 @@ import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { ServerEvent, ServerEvents, SessionView } from '../../src/contracts/server-protocol';
 import type { InstanceNames } from '../../src/contracts/session-identity';
+import { folderKey } from '../../src/folder-key';
 import { NodeHcClient } from '../../src/hc-client';
 import { FakeHc } from '../../src/hc-client/testing/fake-hc';
 import { instanceNames } from '../../src/instance-names';
+import { serializeSessions } from '../../src/persistence';
+import { serializeProjects } from '../../src/project-store';
 import type { AgentDefinition } from '../../src/types';
 import { guestLinkRecord } from '../helpers/guest-link-record';
 import { onLines, writeJsonLine } from '../helpers/line-socket';
@@ -592,11 +596,90 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     return states.at(-1);
   };
 
-  it.each([1, 999])(
+  it('confirms moves against current guest gains, including requests from a stale window', async () => {
+    const dir = dirFor();
+    const store = openLinkStore(path.join(dir, 'network', 'links.json'), {
+      now: Date.now,
+      log: noLog,
+    });
+    store.put(guestLinkRecord({ guestRole: 'joiner', linkId: 'first', name: 'Sam' }));
+    store.put(
+      guestLinkRecord({
+        guestRole: 'joiner',
+        machineId: 'm-11223344',
+        serverKey: 'second',
+        linkId: 'second',
+        name: 'Lee',
+      }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+      name: 'Work',
+    });
+    const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+      agentId: SHELL.id,
+      home: dir,
+    });
+    const move = (confirmedGains: string[]) =>
+      rpcResult(h.services, 'sessions.mutate', {
+        sessionId,
+        mutation: { op: 'setProject', projectId, confirmedGains },
+      });
+    const linkState = () => rpcResult<NetworkState>(h.services, 'link.list', {});
+    const grant = (linkId: string) =>
+      rpcResult(h.services, 'shares.setSpaceLevel', {
+        linkId,
+        spaceId: projectId,
+        level: 'message',
+      });
+    const stale = await linkState();
+    expect(stale).not.toHaveProperty('moveAccessGains');
+    await grant('first');
+    expect(await move([])).toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'first', name: 'Sam' }],
+    });
+    await grant('second');
+    expect(await move(['first'])).toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+      gains: expect.arrayContaining([
+        { linkId: 'first', name: 'Sam' },
+        { linkId: 'second', name: 'Lee' },
+      ]),
+    });
+    const current = h.services.core.snapshot();
+    expect(current.sessions.find(({ id }) => id === sessionId)?.projectId).toBeUndefined();
+    expect(await move(['second', 'first'])).toEqual({ ok: true });
+  });
+
+  it('grants a space created after loading a corrupt projects file', async () => {
+    const dir = dirFor();
+    fs.writeFileSync(path.join(dir, 'projects.json'), '{corrupt');
+    openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+      guestLinkRecord({ guestRole: 'joiner' }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id } = await rpcResult<{ id: string }>(h.services, 'projects.create', { name: 'New' });
+    await expect(
+      rpcResult(h.services, 'shares.setSpaceLevel', {
+        linkId: 'guest-fixture',
+        spaceId: id,
+        level: 'message',
+      }),
+    ).resolves.toEqual({});
+  });
+
+  it.each([1, 999, 'unreadable'])(
     'only prunes a missing space when projects version %s is known',
     async (version) => {
       const dir = dirFor();
-      fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify({ version, projects: [] }));
+      const projectFile = path.join(dir, 'projects.json');
+      if (version === 'unreadable') fs.mkdirSync(projectFile);
+      else fs.writeFileSync(projectFile, JSON.stringify({ version, projects: [] }));
       openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
         guestLinkRecord({
           guestRole: 'joiner',
@@ -612,6 +695,61 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
       );
     },
   );
+
+  it('keeps a deleted folder space gone after restarting with stale session and guest files', async () => {
+    const dir = dirFor();
+    const id = `p-${createHash('sha1').update(folderKey(dir)).digest('hex').slice(0, 12)}`;
+    const projectFile = path.join(dir, 'projects.json');
+    const sessionsFile = path.join(dir, 'sessions.json');
+    const linksFile = path.join(dir, 'network', 'links.json');
+    const guestFile = path.join(dir, 'network', 'guest-links.json');
+    fs.writeFileSync(projectFile, serializeProjects([{ id, name: 'Work', order: 0 }]));
+    const staleSessions = serializeSessions([
+      {
+        id: 'worker',
+        name: 'Worker',
+        agentId: SHELL.id,
+        home: dir,
+        roots: [],
+        projectId: id,
+        status: 'stale',
+        createdAt: 1,
+        lastActiveAt: 1,
+      },
+    ]);
+    fs.writeFileSync(sessionsFile, staleSessions);
+    const store = openLinkStore(linksFile, { now: Date.now, log: noLog });
+    store.put(
+      guestLinkRecord({
+        guestRole: 'joiner',
+        spaceGrants: [{ spaceId: id, tasks: false, createdAt: new Date().toISOString() }],
+        guestEffectiveSessionIds: ['worker'],
+      }),
+    );
+    const staleGuestFile = fs.readFileSync(guestFile, 'utf8');
+    const first = await harness({}, dir);
+    await first.services.core.start();
+    await rpcResult(first.services, 'projects.delete', { id });
+    expect(JSON.parse(fs.readFileSync(projectFile, 'utf8'))).toMatchObject({
+      projects: [],
+      deletedProjectIds: [id],
+    });
+    await first.services.close();
+    fs.writeFileSync(sessionsFile, staleSessions);
+    fs.writeFileSync(guestFile, staleGuestFile);
+    const restarted = await harness({}, dir);
+    await restarted.services.core.start();
+    expect(restarted.services.core.snapshot().stores.projects).toEqual([]);
+    expect(
+      restarted.services.core.snapshot().sessions.find(({ id }) => id === 'worker')?.projectId,
+    ).toBeUndefined();
+    const guest = openLinkStore(linksFile, { now: Date.now, log: noLog }).get('m-aabbccdd');
+    expect(guest).toMatchObject({
+      guestEffectiveSessionIds: [],
+      guestShareGeneration: { worker: 1 },
+      spaceGrants: [],
+    });
+  });
 
   it('a NET audit event reaches audit.jsonl and an Activity note', async () => {
     const h = await harness({}, dirFor());

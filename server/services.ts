@@ -272,6 +272,7 @@ export function createServices(o: ServicesOptions) {
     typing: rt.typing,
     emit,
     projectDeleted: (id) => network?.localChanged(id),
+    projectMoveGains: (sessionId, spaceId) => network?.moveGains(sessionId, spaceId) ?? [],
     stopping: o.stopping,
     installState: (cli) => m().installState(cli),
     detectShells: o.detectShells ?? detectShells,

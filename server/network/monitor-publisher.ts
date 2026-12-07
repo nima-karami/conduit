@@ -19,7 +19,7 @@ export type LocalMonitorSession = MonitorSession & { spaceId: string | null };
 
 export interface MonitorSource {
   sessions(): LocalMonitorSession[];
-  spaceIds(): ReadonlySet<string> | null;
+  spaceIds(): { ids: ReadonlySet<string>; complete: boolean };
   requests(): MonitorSnapshot['requests'];
   youUnread(): number;
   ownerPresence(): 'here' | 'away';

@@ -59,7 +59,7 @@ export function guestAccessFixture(sessionId = 'worker') {
         audit: { record: () => {} },
         monitor: {
           sessions: () => local,
-          spaceIds: () => spaces,
+          spaceIds: () => ({ ids: spaces ?? new Set(), complete: spaces !== null }),
           requests: () => [],
           youUnread: () => 0,
           ownerPresence: () => 'here',

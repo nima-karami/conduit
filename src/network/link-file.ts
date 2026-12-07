@@ -15,7 +15,11 @@ import { judgePersistedVersion } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
 
 import { printableName } from './addresses';
-import { GUEST_SPACE_GRANT_MAX } from './guest-access';
+import {
+  GUEST_EFFECTIVE_SESSION_MAX,
+  GUEST_SESSION_FILE_MAX,
+  GUEST_SPACE_GRANT_MAX,
+} from './guest-access';
 
 interface LinkRecordBase {
   linkId: string;
@@ -169,12 +173,11 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
         ? []
         : null
       : parseSpaceGrants(v.spaceGrants);
-    const effectiveIds =
-      v.guestEffectiveSessionIds === undefined
-        ? shares
-            ?.filter(({ level }) => level === 'message' || level === 'tasks')
-            .map(({ sessionId }) => sessionId)
-        : stringList(v.guestEffectiveSessionIds);
+    const effectiveIds = legacyGuest
+      ? shares
+          ?.filter(({ level }) => level === 'message' || level === 'tasks')
+          .map(({ sessionId }) => sessionId)
+      : stringList(v.guestEffectiveSessionIds);
     const directory = parseLinkFrame({ t: 'guest.directory', sessions: v.guestDirectory });
     if (
       v.transport !== 'tls' ||
@@ -186,6 +189,7 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
       shares === null ||
       spaceGrants === null ||
       !effectiveIds ||
+      effectiveIds.length > GUEST_EFFECTIVE_SESSION_MAX ||
       effectiveIds.some((id) => id.length === 0) ||
       new Set(effectiveIds).size !== effectiveIds.length ||
       directory?.t !== 'guest.directory' ||
@@ -246,9 +250,6 @@ function isGuestShareGeneration(value: unknown): value is Record<string, number>
 function exactKeys(row: Obj, keys: readonly string[]): boolean {
   return Object.keys(row).length === keys.length && keys.every((key) => Object.hasOwn(row, key));
 }
-
-// v0.76 could store more session shares than it could publish in a directory.
-const GUEST_SESSION_FILE_MAX = 1024;
 
 function parseGuestShares(
   raw: unknown,
@@ -354,5 +355,12 @@ export function parseLinksFile(
 }
 
 export function serializeLinksFile(f: LinksFile): string {
+  for (const link of f.links) {
+    if (link.trust !== 'guest') continue;
+    if (link.shares.length > GUEST_SESSION_FILE_MAX)
+      throw new Error(`Guest links can store up to ${GUEST_SESSION_FILE_MAX} session access rows`);
+    if (link.guestEffectiveSessionIds.length > GUEST_EFFECTIVE_SESSION_MAX)
+      throw new Error('Guest effective access exceeds the saved session limit');
+  }
   return `${JSON.stringify(f)}\n`;
 }

@@ -10,11 +10,13 @@ import type {
 import { stripUnprintable } from '../../src/network/addresses';
 import {
   effectiveGuestLevel,
+  GUEST_SESSION_FILE_MAX,
   GUEST_SESSION_ROW_MAX,
   GUEST_SPACE_GRANT_MAX,
 } from '../../src/network/guest-access';
 import type { GuestLinkRecord } from '../../src/network/link-file';
 import { realPathLeaf } from '../../src/path-guard';
+import type { MoveAccessGain } from '../../src/protocol';
 import { RpcFault } from '../transport/pipe';
 import type { AuditSink } from './audit-log';
 import type { LinkStore } from './link-store';
@@ -26,6 +28,27 @@ const isGrant = ({ level }: GuestSessionAccessRow) => level === 'message' || lev
 const levelRank = { none: 0, message: 1, tasks: 2 } as const;
 const hasSpaceGrant = (grants: Rules['spaceGrants'], spaceId: string | null) =>
   grants.some((grant) => grant.spaceId === spaceId);
+
+function sameRules(before: Rules, after: Rules): boolean {
+  return (
+    before.shares.length === after.shares.length &&
+    before.spaceGrants.length === after.spaceGrants.length &&
+    before.shares.every((row, i) => {
+      const next = after.shares[i];
+      return (
+        row.sessionId === next.sessionId && row.level === next.level && row.label === next.label
+      );
+    }) &&
+    before.spaceGrants.every((grant, i) => {
+      const next = after.spaceGrants[i];
+      return (
+        grant.spaceId === next.spaceId &&
+        grant.tasks === next.tasks &&
+        grant.createdAt === next.createdAt
+      );
+    })
+  );
+}
 
 function effective(link: Rules, session: LocalMonitorSession | undefined) {
   const row = session && link.shares.find(({ sessionId }) => sessionId === session.sessionId);
@@ -55,6 +78,7 @@ export function createGuestAccess(deps: {
   const { store, monitor } = deps;
   const sessions = () => new Map(monitor.sessions().map((s) => [s.sessionId, s]));
   let previousSessions: LocalSessions | null = null;
+  let blocked = false;
   // If a membership change reaches us while the link file is unwritable, keep invalidation
   // pending and refuse those return paths until the same generations are committed.
   const pending = new Map<string, Set<string>>();
@@ -77,28 +101,21 @@ export function createGuestAccess(deps: {
   function edit(
     link: GuestLinkRecord,
     next: Rules,
-    before: LocalSessions,
-    after: LocalSessions,
+    current: LocalSessions,
     localChange = false,
   ): boolean {
-    let viewChanged = before.size !== after.size;
     const active = new Set<string>();
-    for (const [sessionId, session] of after) {
-      if (effective(next, session).level !== 'none') active.add(sessionId);
-    }
-    for (const [sessionId, session] of before) {
-      const nextSession = after.get(sessionId);
-      const previous = effective(link, session);
-      const updated = effective(next, nextSession);
-      viewChanged ||=
-        !nextSession || previous.level !== updated.level || previous.label !== updated.label;
+    for (const [id, session] of current) {
+      if (effective(next, session).level !== 'none') active.add(id);
     }
     const saved = new Set(link.guestEffectiveSessionIds);
     const unshared = new Set([...saved].filter((id) => !active.has(id)));
     const added = [...active].filter((id) => !saved.has(id));
     const invalidate = new Set([...(pending.get(link.linkId) ?? []), ...unshared]);
-    const changed = next.shares !== link.shares || next.spaceGrants !== link.spaceGrants;
-    if (changed || invalidate.size > 0 || added.length > 0 || pending.has(link.linkId)) {
+    const changed = !sameRules(link, next);
+    const needsWrite =
+      changed || invalidate.size > 0 || added.length > 0 || pending.has(link.linkId);
+    if (needsWrite) {
       try {
         store.setGuestAccess(
           link.machineId,
@@ -116,10 +133,12 @@ export function createGuestAccess(deps: {
         return true;
       }
     }
-    for (const id of invalidate)
-      audit('share.remove', link, id, effective(link, before.get(id)).viaSpace);
-    for (const id of added) audit('share.add', link, id, effective(next, after.get(id)).viaSpace);
-    return changed || viewChanged || invalidate.size > 0 || added.length > 0;
+    for (const id of invalidate) {
+      const row = link.shares.find(({ sessionId }) => sessionId === id);
+      audit('share.remove', link, id, saved.has(id) && (!row || row.level === 'inherit'));
+    }
+    for (const id of added) audit('share.add', link, id, effective(next, current.get(id)).viaSpace);
+    return needsWrite;
   }
 
   function updateRow(link: GuestLinkRecord, current: LocalSessions, row: GuestSessionAccessRow) {
@@ -129,6 +148,11 @@ export function createGuestAccess(deps: {
     const old = link.shares.find(({ sessionId }) => sessionId === row.sessionId);
     const shares = link.shares.filter(({ sessionId }) => sessionId !== row.sessionId);
     if (row.level !== 'inherit' || row.label !== null) shares.push(row);
+    if (shares.length > GUEST_SESSION_FILE_MAX)
+      throw new RpcFault(
+        'unavailable',
+        `Guest links can store up to ${GUEST_SESSION_FILE_MAX} session access rows`,
+      );
     const next = { shares, spaceGrants: link.spaceGrants };
     if (
       isGrant(row) &&
@@ -137,7 +161,7 @@ export function createGuestAccess(deps: {
       shares.filter(isGrant).length > GUEST_SESSION_ROW_MAX
     )
       throw new RpcFault('unavailable', 'This guest has too many session access rows');
-    edit(link, next, current, current);
+    edit(link, next, current);
     deps.changed(link.machineId);
   }
 
@@ -147,16 +171,17 @@ export function createGuestAccess(deps: {
 
   function isPublished(link: GuestLinkRecord, sessionId: string): boolean {
     return (
-      link.guestEffectiveSessionIds.includes(sessionId) && !pending.get(link.linkId)?.has(sessionId)
+      !blocked &&
+      link.guestEffectiveSessionIds.includes(sessionId) &&
+      !pending.get(link.linkId)?.has(sessionId)
     );
   }
 
   return {
-    views(links: readonly GuestLinkRecord[], mayGain = (_link: GuestLinkRecord) => true) {
+    views(links: readonly { link: GuestLinkRecord; shareable: boolean }[]) {
       const byLinkId = new Map<string, GuestAccessView>();
-      const gains = new Map<string, Map<string, Set<string>>>();
-      if (links.length === 0) return { byLinkId, moveAccessGains: {} };
-      const local = [...sessions()];
+      if (links.length === 0) return byLinkId;
+      const local = blocked ? [] : [...sessions()];
       const realUserHome = realPathLeaf(homedir());
       const homeAttachmentBlocks = Object.fromEntries(
         local.map(([id, session]) => [
@@ -164,47 +189,41 @@ export function createGuestAccess(deps: {
           guestAttachmentsBlockedAtHome(session.home, realUserHome),
         ]),
       );
-      for (const link of links) {
-        const effectiveLevels = Object.fromEntries(
-          local.map(([id, session]) => [
-            id,
-            isPublished(link, id) ? effective(link, session).level : 'none',
-          ]),
-        );
+      for (const { link, shareable } of links) {
         byLinkId.set(link.linkId, {
           guestAttachmentsBlockedAtHome: homeAttachmentBlocks,
           sessionRows: link.shares,
           spaceLevels: Object.fromEntries(
             link.spaceGrants.map(({ spaceId, tasks }) => [spaceId, tasks ? 'tasks' : 'message']),
           ),
-          effectiveLevels,
+          effectiveLevels: Object.fromEntries(
+            local.map(([id, session]) => [
+              id,
+              shareable && isPublished(link, id) ? effective(link, session).level : 'none',
+            ]),
+          ),
         });
-        if (!mayGain(link)) continue;
-        for (const [id, session] of local) {
-          if (effective(link, session).level !== 'none') continue;
-          for (const { spaceId } of link.spaceGrants) {
-            if (
-              spaceId === session.spaceId ||
-              effective(link, { ...session, spaceId }).level === 'none'
-            )
-              continue;
-            const destinations = gains.get(id) ?? new Map<string, Set<string>>();
-            const names = destinations.get(spaceId) ?? new Set<string>();
-            names.add(link.name);
-            destinations.set(spaceId, names);
-            gains.set(id, destinations);
-          }
-        }
       }
-      const moveAccessGains = Object.fromEntries(
-        [...gains].map(([id, destinations]) => [
-          id,
-          Object.fromEntries([...destinations].map(([spaceId, names]) => [spaceId, [...names]])),
-        ]),
-      );
-      return { byLinkId, moveAccessGains };
+      return byLinkId;
+    },
+    moveGains(
+      sessionId: string,
+      spaceId: string,
+      links: readonly GuestLinkRecord[],
+    ): MoveAccessGain[] {
+      const current = sessions().get(sessionId);
+      if (!current || current.spaceId === spaceId) return [];
+      const destination = { ...current, spaceId };
+      return links
+        .filter(
+          (link) =>
+            effective(link, current).level === 'none' &&
+            effective(link, destination).level !== 'none',
+        )
+        .map(({ linkId, name }) => ({ linkId, name }));
     },
     directory(link: GuestLinkRecord) {
+      if (blocked) return [];
       return [...sessions().values()]
         .flatMap((session) => {
           const { handle } = session;
@@ -224,49 +243,56 @@ export function createGuestAccess(deps: {
       return level === 'none' ? undefined : { tasks: level === 'tasks' };
     },
     generation(link: GuestLinkRecord, sessionId: string): number | undefined {
-      if (pending.get(link.linkId)?.has(sessionId)) return undefined;
+      if (
+        (blocked && link.guestEffectiveSessionIds.includes(sessionId)) ||
+        pending.get(link.linkId)?.has(sessionId)
+      )
+        return undefined;
       return Object.hasOwn(link.guestShareGeneration, sessionId)
         ? link.guestShareGeneration[sessionId]
         : 0;
     },
     reconcile(deletedSpaceId?: string) {
       if (deletedSpaceId !== undefined) deletedSpaces.add(deletedSpaceId);
-      if (!store.status('guest').known) return false;
-      const current = sessions();
-      const before = previousSessions ?? current;
-      previousSessions = current;
-      const spaces = monitor.spaceIds();
-      let changed = false;
-      for (const link of store.links()) {
-        if (link.trust !== 'guest') continue;
-        const spaceGrants = link.spaceGrants.filter(
-          ({ spaceId }) => !deletedSpaces.has(spaceId) && (spaces === null || spaces.has(spaceId)),
-        );
-        const shares = link.shares.flatMap((row) => {
-          const session = current.get(row.sessionId);
-          if (!session) return [];
-          if (row.level !== 'none' || hasSpaceGrant(spaceGrants, session.spaceId)) return [row];
-          return row.label === null ? [] : [{ ...row, level: 'inherit' as const }];
-        });
-        changed =
-          edit(
-            link,
-            {
-              shares:
-                shares.length === link.shares.length &&
-                shares.every((row, i) => row === link.shares[i])
-                  ? link.shares
-                  : shares,
-              spaceGrants:
-                spaceGrants.length === link.spaceGrants.length ? link.spaceGrants : spaceGrants,
-            },
-            before,
-            current,
-            true,
-          ) || changed;
+      try {
+        if (!store.status('guest').known) return false;
+        const current = sessions();
+        const { ids: spaces, complete } = monitor.spaceIds();
+        const links = store.links().filter((link) => link.trust === 'guest');
+        const remaining = new Set(links.map(({ linkId }) => linkId));
+        for (const linkId of pending.keys()) if (!remaining.has(linkId)) pending.delete(linkId);
+
+        let changed = blocked || previousSessions?.size !== current.size;
+        for (const [id, session] of current) {
+          const previous = previousSessions?.get(id);
+          changed ||=
+            !previous || previous.spaceId !== session.spaceId || previous.home !== session.home;
+        }
+        for (const link of links) {
+          const spaceGrants = link.spaceGrants.filter(
+            ({ spaceId }) => !deletedSpaces.has(spaceId) && (!complete || spaces.has(spaceId)),
+          );
+          const shares = link.shares.flatMap((row) => {
+            const session = current.get(row.sessionId);
+            if (!session) return [];
+            if (row.level !== 'none' || hasSpaceGrant(spaceGrants, session.spaceId)) return [row];
+            return row.label === null ? [] : [{ ...row, level: 'inherit' as const }];
+          });
+          changed = edit(link, { shares, spaceGrants }, current, true) || changed;
+        }
+        previousSessions = current;
+        blocked = false;
+        if (pending.size === 0) deletedSpaces.clear();
+        return changed;
+      } catch (error) {
+        blocked = true;
+        deps.logError(error);
+        deps.retry();
+        return true;
       }
-      if (pending.size === 0) deletedSpaces.clear();
-      return changed;
+    },
+    waitingForRetry() {
+      return blocked || pending.size > 0;
     },
     suspend(link: GuestLinkRecord) {
       const current = sessions();
@@ -309,7 +335,7 @@ export function createGuestAccess(deps: {
           ? link.shares.filter(({ sessionId }) => current.get(sessionId)?.spaceId !== spaceId)
           : link.shares;
       if (level !== 'none') {
-        if (!monitor.spaceIds()?.has(spaceId)) throw new RpcFault('not_found', 'No such space');
+        if (!monitor.spaceIds().ids.has(spaceId)) throw new RpcFault('not_found', 'No such space');
         if (spaceGrants.length >= GUEST_SPACE_GRANT_MAX)
           throw new RpcFault('unavailable', 'This guest has too many space grants');
         const previous = link.spaceGrants.find((grant) => grant.spaceId === spaceId);
@@ -319,7 +345,7 @@ export function createGuestAccess(deps: {
           createdAt: previous?.createdAt ?? new Date(deps.now()).toISOString(),
         });
       }
-      edit(link, { shares, spaceGrants }, current, current);
+      edit(link, { shares, spaceGrants }, current);
       deps.changed(link.machineId);
     },
   };

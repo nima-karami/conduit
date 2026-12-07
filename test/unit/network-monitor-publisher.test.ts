@@ -29,7 +29,7 @@ const session: LocalMonitorSession = {
   status: 'running',
 };
 const source: MonitorSource = {
-  spaceIds: () => new Set(),
+  spaceIds: () => ({ ids: new Set(), complete: true }),
   sessions: () => [session],
   requests: () => [
     {

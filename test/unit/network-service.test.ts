@@ -23,8 +23,9 @@ import {
   signProof,
   verifyProof,
 } from '../../server/network/identity';
-import { createNetwork, type NetworkService } from '../../server/network/index';
+import { createNetwork, type NetworkDeps, type NetworkService } from '../../server/network/index';
 import { openConnection } from '../../server/network/link-connection';
+import * as linkManager from '../../server/network/link-manager';
 import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
 import type { LocalMonitorSession } from '../../server/network/monitor-publisher';
@@ -72,6 +73,7 @@ interface ServerOpts {
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
   sessions?: LocalMonitorSession[];
+  log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
@@ -197,6 +199,101 @@ it('preserves legacy guest rows while limiting new session rows to 64', async ()
   expect(rows().filter(({ level }) => level === 'tasks' || level === 'message')).toHaveLength(64);
 });
 
+it('refuses persisted guest return paths when startup reconciliation throws', async () => {
+  let reads = 0;
+  const { net } = server('Ann', undefined, {
+    get sessions() {
+      if (reads++ === 0) throw new Error('monitor unavailable at startup');
+      return [];
+    },
+    beforeCreate(dir) {
+      openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).put(
+        guestLinkRecord({
+          guestRole: 'joiner',
+          shares: [{ sessionId: 'worker', level: 'message', label: null }],
+          guestEffectiveSessionIds: ['worker'],
+        }),
+      );
+    },
+  });
+  await net.start();
+  expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBeUndefined();
+  net.localChanged();
+  expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBe(1);
+});
+
+it('reconciles persisted generations before starting link admission', async () => {
+  const order: number[] = [];
+  const create = linkManager.createLinkManager;
+  let beforeAdmission: () => void = () => {};
+  const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+    const manager = create(deps);
+    return {
+      ...manager,
+      start() {
+        beforeAdmission();
+        manager.start();
+      },
+    };
+  });
+  try {
+    const { net } = server('Ann', undefined, {
+      beforeCreate(dir) {
+        openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).put(
+          guestLinkRecord({
+            guestRole: 'joiner',
+            shares: [{ sessionId: 'worker', level: 'message', label: null }],
+            guestEffectiveSessionIds: ['worker'],
+          }),
+        );
+      },
+    });
+    beforeAdmission = () => {
+      order.push(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker') ?? -1);
+    };
+    await net.start();
+    expect(order).toEqual([1]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it('backs off guest reconciliation failures and logs only the first failure and recovery', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const error = vi.fn();
+  const info = vi.fn();
+  let broken = true;
+  let reads = 0;
+  try {
+    const { net } = server('Ann', undefined, {
+      log: { ...quiet, error, info },
+      get sessions() {
+        if (broken) {
+          reads++;
+          throw new Error('monitor unavailable');
+        }
+        return [];
+      },
+    });
+    await net.start();
+    expect(reads).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads).toBe(3);
+    expect(
+      error.mock.calls.filter(([text]) => text === 'Guest access could not be reconciled'),
+    ).toHaveLength(1);
+    broken = false;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(info).toHaveBeenCalledWith('Guest access changes saved after retry');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('restores a sleeping guest’s last directory on server startup', async () => {
   const machineId = 'm-aabbccdd';
   const { net } = server('Ann', undefined, {
@@ -257,7 +354,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     readSshConfig: opts.sshConfig ?? (() => null),
     sessionRoots: () => null,
     emit: (s) => states.push(s),
-    log: { ...quiet, info: () => undefined },
+    log: opts.log ?? { ...quiet, info: () => undefined },
     observe: opts.observe ?? (async () => null),
     emitTo: opts.emitTo ?? (() => {}),
     openCommandSession: async (command, folder) => {
@@ -311,7 +408,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     },
     monitor: {
       sessions: () => opts.sessions ?? [],
-      spaceIds: () => opts.spaceIds ?? new Set(),
+      spaceIds: () => ({ ids: opts.spaceIds ?? new Set(), complete: true }),
       requests: () => [],
       youUnread: () => 0,
       ownerPresence: () => 'here',
@@ -646,7 +743,10 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
         addresses: inviteView?.inviteAddresses,
         expectedTrust: 'guest',
       }),
-    ).rejects.toMatchObject({ kind: 'invite_pending' });
+    ).rejects.toMatchObject({
+      kind: 'unavailable',
+      message: 'You have an invite waiting. Cancel it to join this one.',
+    });
     expect(net.state().pendingInvite?.pairingId).toBe(invite.pairingId);
     expect(await call(net, 'pairing.start', { trust: 'guest' })).toMatchObject({
       pairingId: invite.pairingId,

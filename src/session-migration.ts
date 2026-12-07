@@ -40,6 +40,8 @@ export function buildStartupModel(input: {
   const loaded = load.kind === 'ok' ? load.projects : [];
   const projects = [...loaded];
   const known = new Set(projects.map((p) => p.id));
+  const deleted = new Set(load.kind === 'ok' ? load.deletedProjectIds : []);
+  let clearedDeletedMembership = false;
 
   const ensureProject = (id: string, home: string) => {
     if (known.has(id) || !projectsWritable) return;
@@ -53,7 +55,13 @@ export function buildStartupModel(input: {
   const sessions = (parsed?.sessions ?? []).map((original): Session => {
     const s = { ...original };
     const ownId = projectIdForKey(folderKey(s.home));
-    if (legacy.has(s.id)) {
+    if (
+      (s.projectId !== undefined && deleted.has(s.projectId)) ||
+      (legacy.has(s.id) && deleted.has(ownId))
+    ) {
+      delete s.projectId;
+      clearedDeletedMembership = true;
+    } else if (legacy.has(s.id)) {
       ensureProject(ownId, s.home);
       s.projectId = ownId;
     } else if (s.projectId !== undefined && !known.has(s.projectId) && cleanIds) {
@@ -84,7 +92,7 @@ export function buildStartupModel(input: {
     projectsWritable,
     backups,
     writeProjects: projectsWritable && projects.length !== loaded.length,
-    writeSessions: legacy.size > 0,
+    writeSessions: legacy.size > 0 || clearedDeletedMembership,
     warnings,
   };
 }
