@@ -81,7 +81,6 @@ export interface LinkStore {
    * forget, not a revoke). False for an unknown machine.
    */
   remove(machineId: string): boolean;
-  forgetGuestTombstone(machineId: string, linkId: string): void;
   /** Certificates of every link and unexpired tombstone: the link listener's trusted CAs. */
   trustedCerts(): string[];
 }
@@ -386,13 +385,6 @@ export function openLinkStore(
         links: state.links.filter((l) => l.machineId !== machineId),
       });
       return true;
-    },
-    forgetGuestTombstone(machineId, linkId) {
-      const tombstones = state.tombstones.filter(
-        (t) => t.trust !== 'guest' || t.machineId !== machineId || t.linkId !== linkId,
-      );
-      if (tombstones.length !== state.tombstones.length)
-        commit(machineId, 'guest', { ...state, tombstones });
     },
     revoke(machineId, at) {
       const found = state.links.find((l) => l.machineId === machineId);

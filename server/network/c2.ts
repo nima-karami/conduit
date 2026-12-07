@@ -240,7 +240,7 @@ export function handleNetworkCall(
       const { label } = p;
       if (label !== null && typeof label !== 'string')
         throw new RpcFault('invalid', 'Expected a label');
-      const cleaned = label?.trim() || null;
+      const cleaned = label?.trim() ? label : null;
       if (cleaned !== null && !printableName(cleaned, GUEST_LABEL_MAX))
         throw new RpcFault('invalid', 'Expected a printable label');
       d.shares.setLabel(str(p, 'linkId'), str(p, 'sessionId'), cleaned);

@@ -91,23 +91,27 @@ it.each([
   expect(readFileSync(join(dir, file), 'utf8')).toBe(raw);
 });
 
-it('reports the same OS-home restriction as the guest attachment sender', async () => {
-  const homeSession: LocalMonitorSession = {
-    sessionId: 'home-session',
-    handle: 'home-session',
-    label: 'Home session',
+function monitoredSession(sessionId: string, home: string): LocalMonitorSession {
+  return {
+    sessionId,
+    handle: sessionId,
+    label: sessionId,
     agent: 'claude',
     presence: 'idle',
     messaging: 'connected',
     messageable: true,
     notices: 'typed',
-    home: homedir(),
+    home,
     roots: [],
     attention: { attentionReason: null, completions: 0 },
     completions: 0,
     limit: null,
     status: 'running',
   };
+}
+
+it('reports the same OS-home restriction as the guest attachment sender', async () => {
+  const homeSession = monitoredSession('home-session', homedir());
   const sessions = [homeSession];
   const { net, dir } = server('Ann', undefined, {
     sessions,
@@ -117,13 +121,73 @@ it('reports the same OS-home restriction as the guest attachment sender', async 
       );
     },
   });
-  sessions.push({ ...homeSession, sessionId: 'project-session', home: dir });
+  sessions.push(monitoredSession('project-session', dir));
   await net.start();
   expect(net.state().links[0]).toMatchObject({
     access: {
       guestAttachmentsBlockedAtHome: { 'home-session': true, 'project-session': false },
     },
   });
+  const { linkId } = net.state().links[0];
+  await expect(
+    call(net, 'shares.setLabel', {
+      linkId,
+      sessionId: homeSession.sessionId,
+      label: '\nUnprintable label',
+    }),
+  ).rejects.toMatchObject({ kind: 'invalid' });
+});
+
+it('preserves legacy guest rows while limiting new session rows to 64', async () => {
+  const sessions = Array.from({ length: 101 }, (_, i) =>
+    monitoredSession(`session-${i}`, homedir()),
+  );
+  const { spaceGrants: _spaceGrants, ...legacy } = guestLinkRecord({ guestRole: 'joiner' });
+  const { linkId } = legacy;
+  const shares = sessions.slice(0, 100).map(({ sessionId }) => ({
+    linkId,
+    sessionId,
+    createdAt: legacy.createdAt,
+    label: sessionId,
+    tasks: false,
+  }));
+  const { net, dir } = server('Ann', undefined, {
+    sessions,
+    beforeCreate(networkDir) {
+      writeFileSync(
+        join(networkDir, 'guest-links.json'),
+        JSON.stringify({
+          version: 2,
+          links: [{ ...legacy, shares }],
+          tombstones: [],
+        }),
+      );
+    },
+  });
+  await net.start();
+  expect(net.state().links[0]).toMatchObject({ trust: 'guest' });
+  const rows = () => {
+    const link = net.state().links[0];
+    return link?.trust === 'guest' ? link.access.sessionRows : [];
+  };
+  expect(rows()).toHaveLength(100);
+  const setLevel = (sessionId: string) =>
+    call(net, 'shares.setSessionLevel', { linkId, sessionId, level: 'tasks' });
+  await setLevel('session-0');
+  const reopened = openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).get(
+    legacy.machineId,
+  );
+  expect(reopened?.trust === 'guest' && reopened.shares).toHaveLength(100);
+  await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
+  await call(net, 'shares.remove', { linkId, sessionId: 'session-0' });
+  await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
+  for (const { sessionId } of shares.slice(1, 36))
+    await call(net, 'shares.remove', { linkId, sessionId });
+  expect(rows()).toHaveLength(64);
+  await expect(setLevel('session-100')).rejects.toMatchObject({ kind: 'unavailable' });
+  await call(net, 'shares.remove', { linkId, sessionId: 'session-36' });
+  await setLevel('session-100');
+  expect(rows()).toHaveLength(64);
 });
 
 it('restores a sleeping guest’s last directory on server startup', async () => {
@@ -686,9 +750,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await until(() => b.net.state().links[0]?.revokedBy === 'peer');
     await call(b.net, 'link.remove', { linkId: firstLinkId });
     expect(b.net.state().links).toEqual([]);
-    expect(readFileSync(join(b.dir, 'guest-links.json'), 'utf8')).not.toContain(
-      String(firstLinkId),
-    );
+    expect(readFileSync(join(b.dir, 'guest-links.json'), 'utf8')).toContain(String(firstLinkId));
     expect(readFileSync(join(a.dir, 'guest-links.json'), 'utf8')).toContain(String(firstLinkId));
     expect(a.net.state().listening).toEqual([]);
     const secondInvite = await start();

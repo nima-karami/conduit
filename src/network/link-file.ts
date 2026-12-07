@@ -15,7 +15,7 @@ import { judgePersistedVersion } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
 
 import { printableName } from './addresses';
-import { GUEST_SESSION_ROW_MAX, GUEST_SPACE_GRANT_MAX } from './guest-access';
+import { GUEST_SPACE_GRANT_MAX } from './guest-access';
 
 interface LinkRecordBase {
   linkId: string;
@@ -236,12 +236,15 @@ function exactKeys(row: Obj, keys: readonly string[]): boolean {
   return Object.keys(row).length === keys.length && keys.every((key) => Object.hasOwn(row, key));
 }
 
+// v0.76 could store more session shares than it could publish in a directory.
+const GUEST_SESSION_FILE_MAX = 1024;
+
 function parseGuestShares(
   raw: unknown,
   linkId: string,
   legacy: boolean,
 ): GuestSessionAccessRow[] | null {
-  if (!Array.isArray(raw) || raw.length > GUEST_SESSION_ROW_MAX) return null;
+  if (!Array.isArray(raw) || raw.length > GUEST_SESSION_FILE_MAX) return null;
   const rows = new Map<string, GuestSessionAccessRow>();
   for (const item of raw) {
     if (!isObj(item) || !isNonEmptyStr(item.sessionId) || rows.has(item.sessionId)) return null;

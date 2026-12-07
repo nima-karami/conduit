@@ -117,7 +117,7 @@ export function createGuestAccess(deps: {
   function updateRow(link: GuestLinkRecord, current: LocalSessions, row: GuestSessionAccessRow) {
     const shares = link.shares.filter(({ sessionId }) => sessionId !== row.sessionId);
     if (row.level !== 'inherit' || row.label !== null) shares.push(row);
-    if (shares.length > GUEST_SESSION_ROW_MAX)
+    if (shares.length > GUEST_SESSION_ROW_MAX && shares.length > link.shares.length)
       throw new RpcFault('unavailable', 'This guest has too many session access rows');
     edit(link, { shares, spaceGrants: link.spaceGrants }, current, current);
     deps.changed(link.machineId);
