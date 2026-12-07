@@ -289,8 +289,10 @@ function MessagesView({
     );
   }
 
-  const nameOf = (handle: Handle) => recipientName(handle, network?.links ?? []);
   const targets = composeTargets(sessions, state, network?.links ?? []);
+  const labels = new Map(targets.map((target) => [target.handle, target.label]));
+  const nameOf = (handle: Handle) =>
+    labels.get(handle) ?? recipientName(handle, network?.links ?? []);
 
   if (view.t === 'compose') {
     const back = view.back;

@@ -401,6 +401,9 @@ await runScenario(
       });
       assert(reply.recipients?.[0]?.status === 'queued', `reply: ${JSON.stringify(reply)}`);
       await sam.getByRole('option', { name: /Guest attachment round trip/ }).click({ timeout });
+      const thread = sam.getByRole('log');
+      await thread.waitFor({ timeout });
+      assert(!(await thread.innerText()).includes(annId), 'thread displayed the raw machine id');
       await button(sam, 'Open attachment: reply.png').click({ timeout });
       const preview = dialog(sam, 'reply.png');
       await button(preview, 'Save as…').waitFor({ timeout });

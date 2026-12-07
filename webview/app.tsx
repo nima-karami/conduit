@@ -6533,7 +6533,12 @@ export function App() {
                 const connection = connections.find(
                   (item) => item.kind === 'person' && item.link.machineId === machineId,
                 );
-                if (connection) openConnection(connection);
+                if (!connection) return;
+                openConnection(connection);
+                requestAnimationFrame(() => {
+                  const tabId = CSS.escape(`connection:${connection.id}`);
+                  document.querySelector<HTMLElement>(`[data-tabid="${tabId}"]`)?.focus();
+                });
               }}
             />
           )}

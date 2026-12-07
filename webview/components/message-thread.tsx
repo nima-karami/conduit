@@ -184,7 +184,7 @@ export function MessageThread({
             <ul className="mcpmsg-msg__rcpts">
               {Object.entries(m.recipients).map(([h, r]) => (
                 <li key={h} className={`mcpmsg-rcpt mcpmsg-rcpt--${r.status}`}>
-                  {h}: {MCP_STR.status[r.status]}
+                  {nameOf(h)}: {MCP_STR.status[r.status]}
                 </li>
               ))}
             </ul>
