@@ -1157,8 +1157,6 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     forget(machineId) {
       const p = peerOf(machineId);
       if (p) {
-        if (p.record.trust === 'guest' && p.revokedBy === 'peer')
-          deps.store.forgetGuestTombstone(machineId, p.record.linkId);
         p.cancelRetry?.();
         p.cancelRetry = null;
         // Terminal before it leaves the map, so a dial already in flight cannot attach to a peer nobody holds.
