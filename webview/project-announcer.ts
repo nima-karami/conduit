@@ -1,3 +1,4 @@
+import type { HostToWebview } from '../src/protocol';
 import type { ConfirmState } from './components/confirm-dialog';
 import { requestHost } from './host-request';
 import { SERVICE_UNAVAILABLE_COPY } from './server-unavailable';
@@ -17,7 +18,12 @@ function announce(text: string): void {
   for (const cb of listeners) cb();
 }
 
-function announceRefusal(message: string): void {
+function announceRefusal(
+  reply: Extract<HostToWebview, { type: 'session:opResult' }>,
+  fallback: string,
+): void {
+  const message =
+    reply.reason === 'server-unavailable' ? SERVICE_UNAVAILABLE_COPY : (reply.message ?? fallback);
   announce(message);
   pushToast({ message, variant: 'error' });
 }
@@ -34,7 +40,7 @@ export const projectAnnouncer = {
     );
     if (!reply) return;
     if (reply.ok) announce(`Deleted ${name}`);
-    else announceRefusal(reply.message ?? `Couldn't delete ${name}`);
+    else announceRefusal(reply, "Couldn't delete the space.");
   },
   /** Posts the move and announces the host's answer; a timeout says nothing, since the rail
    *  shows the truth either way. */
@@ -70,13 +76,7 @@ export const projectAnnouncer = {
         return;
       }
       if (reply.ok) announce(`Moved ${text.session} to ${text.target}`);
-      else
-        announceRefusal(
-          reply.message ??
-            (reply.reason === 'server-unavailable'
-              ? SERVICE_UNAVAILABLE_COPY
-              : `Couldn't move ${text.session}`),
-        );
+      else announceRefusal(reply, `Couldn't move ${text.session}`);
     };
     void attempt([]);
   },

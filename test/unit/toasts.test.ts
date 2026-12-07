@@ -6,6 +6,7 @@ import type { HostToWebview } from '../../src/protocol';
 import { Toasts } from '../../webview/components/toasts';
 import { requestHost } from '../../webview/host-request';
 import { projectAnnouncer } from '../../webview/project-announcer';
+import { SERVICE_UNAVAILABLE_COPY } from '../../webview/server-unavailable';
 import { __resetToastsForTest, pushToast } from '../../webview/toast-store';
 import {
   type WorkbenchChromeContextValue,
@@ -119,4 +120,24 @@ describe('Toasts', () => {
     );
     expect(projectAnnouncer.getSnapshot()).toBe(message);
   });
+  it.each([
+    ['server-unavailable', SERVICE_UNAVAILABLE_COPY],
+    ['delete-failed', "Couldn't delete the space."],
+  ] as const)(
+    'shows fallback copy for a %s delete refusal without a message',
+    async (reason, message) => {
+      mount();
+      vi.mocked(requestHost).mockResolvedValue({
+        type: 'session:opResult',
+        requestId: 1,
+        ok: false,
+        reason,
+      } satisfies HostToWebview);
+      await act(async () => projectAnnouncer.deleteSpace('p1', 'Work'));
+      expect(document.querySelector('.toast--error[role="alert"] .toast__msg')?.textContent).toBe(
+        message,
+      );
+      expect(projectAnnouncer.getSnapshot()).toBe(message);
+    },
+  );
 });
