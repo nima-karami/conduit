@@ -2,7 +2,7 @@
  * conduit-mcp-compose — the human side of messaging, driven by real clicks (spec
  * docs/specs/archive/2026-10-25-conduit-mcp-server.md §8–§9; plan T10.7; surfaces per
  * docs/specs/archive/2026-11-02-sidebar-agent-tree.md §6–§7):
- *   1. Messages view → New message → fake-1 → Send: the thread appears and fake-1 is noticed.
+ *   1. Messages view → New message → named agent → Send: the thread appears and fake-1 is noticed.
  *   2. fake-1 sends to `you` with an attachment: the footer's need-you button names the reason,
  *      the Messages toggle's badge shows 1, opening the thread clears it, and Open attachment shows
  *      the snapshotted text. The row's tooltip names the handle the footer and threads use.
@@ -73,9 +73,14 @@ await runScenario(
       .waitFor({ timeout: 5_000 });
 
     // 1. compose as you
+    const recipientName = 'Compose target A';
+    await page.evaluate(({ id, name }) => window.agentDeck.post({ type: 'rename', id, name }), {
+      id: a.sessionId,
+      name: recipientName,
+    });
     await showRightView(page, 'messages');
     await page.locator('.mcpmsg__bar button', { hasText: 'New message' }).click();
-    await page.locator('.mcpmsg-compose__recipient', { hasText: a.handle }).click();
+    await page.getByRole('checkbox', { name: recipientName, exact: true }).check();
     await page.locator('.mcpmsg-compose__body').click();
     await page.keyboard.type('compose check from the human');
     await page.locator('.mcpmsg-compose button', { hasText: 'Send' }).click();
