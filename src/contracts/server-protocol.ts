@@ -496,7 +496,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'projects.create': { params: Msg<'project:create'>; result: Reply<'project:created'> };
   /** Failures are RPC errors, as for projects.delete and projects.reorder. */
   'projects.rename': { params: Msg<'project:rename'>; result: Empty };
-  'projects.delete': { params: Msg<'project:delete'>; result: Empty };
+  'projects.delete': { params: { id: string }; result: Empty };
   'projects.reorder': { params: Msg<'project:reorder'>; result: Empty };
   'launchers.rescan': { params: Empty; result: Empty };
   'launchers.addCustom': { params: Msg<'launcher:addCustom'>; result: Reply<'launcher:added'> };

@@ -1245,7 +1245,7 @@ export type WebviewToHost =
     }
   | { type: 'project:create'; name: string; requestId: number }
   | { type: 'project:rename'; id: string; name: string }
-  | { type: 'project:delete'; id: string; requestId?: number }
+  | { type: 'project:delete'; id: string; requestId: number }
   | { type: 'project:reorder'; ids: string[] }
   | { type: 'readDir'; path: string }
   | { type: 'readFile'; path: string }
