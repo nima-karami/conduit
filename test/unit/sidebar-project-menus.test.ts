@@ -173,7 +173,7 @@ describe('Sidebar: Space menus', () => {
     expect(confirm?.confirmLabel).toBe('Delete space');
     expect(confirm?.danger).toBe(true);
     await act(async () => confirm?.onConfirm());
-    expect(posted).toContainEqual({ type: 'project:delete', id: 'p-a' });
+    expect(requests).toContainEqual({ type: 'project:delete', id: 'p-a', requestId: 7 });
   });
 
   it('Rename… opens the inline input; Enter posts the rename', async () => {
