@@ -24,101 +24,42 @@ beforeEach(async () => {
   announcer = (await import('../../webview/project-announcer')).projectAnnouncer;
 });
 
-const P = (id: string, name: string) => ({ id, name, order: 0 });
-
 describe('projectAnnouncer — deletes', () => {
-  it('noteDelete then observeProjects without the id → "Deleted <name>", subscribers notified', () => {
+  it('announces a deletion only after the host confirms it', async () => {
     const cb = vi.fn();
     announcer.subscribe(cb);
+    const done = announcer.deleteSpace('p1', 'Alpha');
+    expect(pending[0].send(7)).toEqual({ type: 'project:delete', id: 'p1', requestId: 7 });
+    expect(pending[0].types).toEqual(['session:opResult']);
     expect(announcer.getSnapshot()).toBe('');
-    announcer.noteDelete('p1', 'Alpha');
     expect(cb).not.toHaveBeenCalled();
-    announcer.observeProjects([P('p2', 'Beta')]);
+
+    pending[0].resolve({ type: 'session:opResult', requestId: 7, ok: true });
+    await done;
     expect(announcer.getSnapshot()).toBe('Deleted Alpha');
-    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledOnce();
   });
 
-  it('still present → nothing', () => {
-    const cb = vi.fn();
-    announcer.subscribe(cb);
-    announcer.noteDelete('p1', 'Alpha');
-    announcer.observeProjects([P('p1', 'Alpha')]);
+  it('says nothing when the delete reply times out', async () => {
+    const done = announcer.deleteSpace('p1', 'Alpha');
+    pending[0].resolve(null);
+    await done;
     expect(announcer.getSnapshot()).toBe('');
-    expect(cb).not.toHaveBeenCalled();
   });
 
-  // The announcer's pending window for a delete the host may silently refuse.
-  const PENDING_MS = 10_000;
-
-  it('a refused delete (the id outlives the pending window) is forgotten, not announced later', () => {
-    vi.useFakeTimers();
-    try {
-      const cb = vi.fn();
-      announcer.subscribe(cb);
-      announcer.noteDelete('p1', 'Alpha');
-      vi.advanceTimersByTime(PENDING_MS + 1);
-      announcer.observeProjects([P('p1', 'Alpha')]);
-      // Deleted later from another window: that window announces it, this one must not.
-      announcer.observeProjects([]);
-      expect(announcer.getSnapshot()).toBe('');
-      expect(cb).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('a refused delete with no state observed during the window is not announced later', () => {
-    vi.useFakeTimers();
-    try {
-      announcer.noteDelete('p1', 'Alpha');
-      vi.advanceTimersByTime(PENDING_MS + 1);
-      announcer.observeProjects([]);
-      expect(announcer.getSnapshot()).toBe('');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('within the pending window a state still holding the id keeps the delete pending', () => {
-    vi.useFakeTimers();
-    try {
-      announcer.noteDelete('p1', 'Alpha');
-      vi.advanceTimersByTime(PENDING_MS - 1);
-      announcer.observeProjects([P('p1', 'Alpha')]);
-      announcer.observeProjects([]);
-      expect(announcer.getSnapshot()).toBe('Deleted Alpha');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('announced once', () => {
-    const cb = vi.fn();
-    announcer.subscribe(cb);
-    announcer.noteDelete('p1', 'Alpha');
-    announcer.observeProjects([]);
-    announcer.observeProjects([]);
-    expect(cb).toHaveBeenCalledTimes(1);
-  });
-
-  it('same text twice re-announces (differs by a zero-width space)', () => {
-    announcer.noteDelete('p1', 'Alpha');
-    announcer.observeProjects([]);
-    const first = announcer.getSnapshot();
-    announcer.noteDelete('p9', 'Alpha');
-    announcer.observeProjects([]);
-    const second = announcer.getSnapshot();
-    expect(second).not.toBe(first);
-    expect(second.replace(/\u200b/g, '')).toBe('Deleted Alpha');
-  });
-
-  it('unsubscribe stops notifications', () => {
+  it('unsubscribes and distinguishes a repeated announcement', async () => {
     const cb = vi.fn();
     const off = announcer.subscribe(cb);
+    const first = announcer.deleteSpace('p1', 'Alpha');
+    pending[0].resolve({ type: 'session:opResult', requestId: 7, ok: true });
+    await first;
     off();
-    announcer.noteDelete('p1', 'Alpha');
-    announcer.observeProjects([]);
-    expect(cb).not.toHaveBeenCalled();
+
+    const second = announcer.deleteSpace('p2', 'Alpha');
+    pending[1].resolve({ type: 'session:opResult', requestId: 8, ok: true });
+    await second;
+    expect(announcer.getSnapshot()).toBe('Deleted Alpha\u200b');
+    expect(cb).toHaveBeenCalledOnce();
   });
 });
 

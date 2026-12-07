@@ -320,7 +320,6 @@ export function Sidebar({
     if (renamingProjectId !== null && !projects.some((p) => p.id === renamingProjectId))
       setRenamingProjectId(null);
   }, [projects, renamingProjectId]);
-  useEffect(() => projectAnnouncer.observeProjects(projects), [projects]);
   const announcement = useSyncExternalStore(
     projectAnnouncer.subscribe,
     projectAnnouncer.getSnapshot,
@@ -365,10 +364,7 @@ export function Sidebar({
       confirmLabel: SIDEBAR_STR.deleteSpaceConfirm,
       danger: true,
       focusCancel: true,
-      onConfirm: () => {
-        post({ type: 'project:delete', id: project.id });
-        projectAnnouncer.noteDelete(project.id, project.name);
-      },
+      onConfirm: () => void projectAnnouncer.deleteSpace(project.id, project.name),
     });
   };
 
