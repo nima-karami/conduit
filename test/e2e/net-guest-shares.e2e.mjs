@@ -217,6 +217,13 @@ async function run() {
       sessionId: ann.sessionId,
       level: 'none',
     });
+    const retained = (await linkView(a.c2, bId)).access.sessionRows.find(
+      (row) => row.sessionId === ann.sessionId,
+    );
+    assert(
+      retained?.level === 'inherit' && retained.label === 'Image maker',
+      'removing access should preserve the pinned label',
+    );
     await eventually('directory withdrawal', async () => {
       const state = await linkView(b.c2, aId);
       return state.guestDirectory?.length === 1;
@@ -267,6 +274,7 @@ async function run() {
         (row) => row.handle === handle && (label === undefined || row.label === label),
       );
 
+    await setLabel('');
     await move(spaceId);
     await setSpace('tasks');
     await eventually('space grants messaging', () => guestRow());
