@@ -133,7 +133,10 @@ async function attachApp(endpoint, userData, previousSecret) {
  * @param {string} label
  * @param {{ electronProfile?: boolean, withOwnerKey?: boolean }} [options]
  */
-export async function startServer(label, { electronProfile = false, withOwnerKey = false } = {}) {
+export async function startServer(
+  label,
+  { electronProfile = false, withOwnerKey = false, serverEnv = {} } = {},
+) {
   const version = await execFile(HC, ['--version'], { windowsHide: true });
   const versionText = `${version.stdout}${version.stderr}`;
   assert(versionText.includes(HC_VERSION), `expected hc ${HC_VERSION}, got ${versionText.trim()}`);
@@ -169,6 +172,7 @@ export async function startServer(label, { electronProfile = false, withOwnerKey
     CONDUIT_USER_XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? '',
     CONDUIT_USER_XDG_STATE_HOME: process.env.XDG_STATE_HOME ?? '',
     CONDUIT_USER_XDG_CAPTURED: '1',
+    ...serverEnv,
   };
   const coreCwd = join(userData, 'runtime', 'conduit-hc', HC_VERSION);
   mkdirSync(coreCwd, { recursive: true });

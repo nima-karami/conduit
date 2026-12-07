@@ -6,8 +6,17 @@ import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
 import { callTool, fakeAgentProfile, openFake, tapMcp, until } from './conduit-mcp-helpers.mjs';
-import { assert, launchApp, phase, pollUntil, profileDir, showRightView } from './harness.mjs';
+import {
+  assert,
+  launchApp,
+  openSession,
+  phase,
+  pollUntil,
+  profileDir,
+  showRightView,
+} from './harness.mjs';
 import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
+import { defaultShellAgent } from './platform.mjs';
 import { moveViaPicker } from './sidebar-tree-helpers.mjs';
 
 const timeout = 20_000;
@@ -17,7 +26,7 @@ const png = Buffer.from(
   'base64',
 );
 
-async function guestPort() {
+export async function guestPort() {
   const listen = (server, port) =>
     new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -392,7 +401,7 @@ export async function driveGuestLinks(
       const hintSpace = await annServer.call('projects.create', { name: 'Workspace' });
       const hintedSession = await openSession(ann, {
         path: hintHome,
-        agentId: process.platform === 'win32' ? 'shell:cmd' : 'shell:bash',
+        agentId: defaultShellAgent(),
         projectId: hintSpace.id,
       });
       await annGuest.click();
