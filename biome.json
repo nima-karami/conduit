@@ -13,6 +13,7 @@
       "!package-lock.json"
     ]
   },
+  "plugins": ["./tools/biome/plain-button.grit"],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
