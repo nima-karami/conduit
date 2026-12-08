@@ -1,0 +1,40 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+pattern elementTag($tag) {
+  or {
+    JsxElement(opening_element=JsxOpeningElement(name=$tag)),
+    JsxSelfClosingElement(name=$tag)
+  }
+}
+
+pattern labelElement() { elementTag($tag) where { $tag <: not r"^Icon\w*$" } }
+
+pattern childWithLabelElement() {
+  or {
+    labelElement(),
+    JsxExpressionChild() as $child where { $child <: contains labelElement() }
+  }
+}
+
+pattern strongElement() { elementTag(`strong`) }
+
+pattern blockOrComponent() {
+  elementTag($tag) where {
+    $tag <: r"^(?:div|p|ul|ol|li|h[1-6]|section|[A-Z]\w*|\w+(?:\.\w+)+)$",
+    $tag <: not r"^Icon\w*$"
+  }
+}
+
+JsxElement(opening_element=$opening, children=$children) as $button where {
+  $opening <: JsxOpeningElement(attributes=$attributes),
+  $attributes <: [..., JsxAttribute(name=`className`, initializer=$class), ...],
+  $class <: r"(?s).*[\s\"'\x60]btn[\s\"'\x60].*",
+  or {
+    $children <: [..., childWithLabelElement(), ..., childWithLabelElement(), ...],
+    $children <: [..., strongElement(), ..., elementTag($after), ...],
+    $children <: [..., elementTag($before), ..., strongElement(), ...],
+    $children <: contains blockOrComponent()
+  },
+  register_diagnostic(span=$button, message="Keep .btn children to a plain label and icons. Use ChoiceRow (webview/components/choice-row.tsx) for rich content.")
+}

@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
+import { selectScenes } from './shoot-selection.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const THEMES = ['aero', 'aero-dark', 'neon'];
@@ -48,42 +49,6 @@ const outDir = flag('out', join(HERE, '..', '..', '..', '.shots'));
 const themeArg = flag('theme', '');
 const [width, height] = flag('size', '1320x820').split('x').map(Number);
 const wanted = argv.filter((a) => !a.startsWith('--'));
-
-const OFFLINE_SCENES = new Set(['links-all', 'links-panel-slow', 'links-person-offline-banner']);
-if (process.platform !== 'win32' && wanted.length === 0) {
-  console.log('[shoot] SKIP: select Links scenes explicitly for headless captures');
-  process.exit(0);
-}
-const requestedLinks = wanted.filter((scene) => scene.startsWith('links-'));
-if (process.platform !== 'linux' && requestedLinks.some((name) => OFFLINE_SCENES.has(name))) {
-  throw new Error('Guest slow and offline Links scenes require Linux');
-}
-
-const [
-  { isolatedHome, until },
-  { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
-  harness,
-  { startAgent, startServer },
-] = await Promise.all([
-  import('../conduit-mcp-helpers.mjs'),
-  import('../guest-links-ui-flow.mjs'),
-  import('../harness.mjs'),
-  import('../net-helpers.mjs'),
-]);
-const {
-  assert,
-  captureHiddenWindow,
-  closeApp,
-  launchApp,
-  openChangesTab,
-  openHistory,
-  openReview,
-  openSession,
-  profileDir,
-  REPO,
-  runCommand,
-  showRightView,
-} = harness;
 
 // ── scene registry ───────────────────────────────────────────────────────────
 
@@ -580,8 +545,10 @@ async function runTheme(theme, sceneNames, repo) {
     userDataDir,
   });
 
+  let shots = 0;
   const shot = async (name) => {
     await page.screenshot({ path: join(dest, `${name}.png`) });
+    shots++;
     console.log(`  ${label}/${name}.png`);
   };
   const click = (sel) =>
@@ -718,32 +685,25 @@ async function runTheme(theme, sceneNames, repo) {
       await sleep(500);
 
       for (const name of rest) {
-        const scene = SCENES[name];
-        if (!scene) {
-          console.log(`  ! unknown scene "${name}" — known: ${Object.keys(SCENES).join(', ')}`);
-          continue;
-        }
-        try {
-          await scene({
-            page,
-            app,
-            shot,
-            click,
-            clickText,
-            rightClick,
-            dismiss,
-            type,
-            key,
-            toCanvas,
-            open,
-            term,
-            nap: sleep,
-            sleep,
-            repo,
-          });
-        } catch (e) {
-          console.log(`  ! scene "${name}" failed: ${e.message}`);
-        }
+        const previousShots = shots;
+        await SCENES[name]({
+          page,
+          app,
+          shot,
+          click,
+          clickText,
+          rightClick,
+          dismiss,
+          type,
+          key,
+          toCanvas,
+          open,
+          term,
+          nap: sleep,
+          sleep,
+          repo,
+        });
+        assert(shots > previousShots, `Scene produced no screenshots: ${name}`);
       }
     }
   } finally {
@@ -1074,7 +1034,7 @@ async function captureOfflineGuest(page, profile, visual) {
     .waitFor({ timeout: 30_000 });
 }
 
-async function captureLinks(theme, sceneNames) {
+async function captureLinks(theme, sceneNames, withOffline) {
   const dest = join(outDir, theme || 'default');
   mkdirSync(dest, { recursive: true });
   const userDataDir = guestLinksProfile(theme);
@@ -1093,6 +1053,7 @@ async function captureLinks(theme, sceneNames) {
     },
   });
   const captured = new Set();
+  let shots = 0;
   const finishedSelection = Symbol();
   const captureAll = sceneNames.includes('links-all');
   const prepare = (electronApp) =>
@@ -1107,23 +1068,22 @@ async function captureLinks(theme, sceneNames) {
   const capture = async (page, electronApp, name) => {
     if (!captureAll && !sceneNames.includes(name)) return;
     const path = join(dest, `${name}.png`);
-    if (argv.includes('--skip-existing') && existsSync(path)) {
-      captured.add(name);
-      return;
-    }
-    await page.evaluate(async () => {
-      const animations = document.getAnimations().filter((animation) => {
-        const timing = animation.effect?.getComputedTiming();
-        return timing && Number.isFinite(timing.endTime);
+    if (!argv.includes('--skip-existing') || !existsSync(path)) {
+      await page.evaluate(async () => {
+        const animations = document.getAnimations().filter((animation) => {
+          const timing = animation.effect?.getComputedTiming();
+          return timing && Number.isFinite(timing.endTime);
+        });
+        await Promise.allSettled(animations.map((animation) => animation.finished));
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
-      await Promise.allSettled(animations.map((animation) => animation.finished));
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    });
-    const png = await captureHiddenWindow(electronApp);
-    assert(png, `hidden window returned no pixels for ${name}`);
-    writeFileSync(path, Buffer.from(png, 'base64'));
+      const png = await captureHiddenWindow(electronApp);
+      assert(png, `hidden window returned no pixels for ${name}`);
+      writeFileSync(path, Buffer.from(png, 'base64'));
+      shots++;
+      console.log(`  ${theme}/${name}.png`);
+    }
     captured.add(name);
-    console.log(`  ${theme}/${name}.png`);
     if (!captureAll && sceneNames.every((scene) => captured.has(scene))) throw finishedSelection;
   };
   const machineOnly = sceneNames.every((name) =>
@@ -1206,9 +1166,7 @@ async function captureLinks(theme, sceneNames) {
         {
           theme,
           withMachine: (target, host, visual) => captureMachine(target, host, visual, sshFault),
-          withOffline: sceneNames.some((name) => OFFLINE_SCENES.has(name))
-            ? captureOfflineGuest
-            : undefined,
+          withOffline: withOffline ? captureOfflineGuest : undefined,
           prepare,
           capture,
         },
@@ -1238,26 +1196,53 @@ async function captureLinks(theme, sceneNames) {
   } finally {
     await cleanup();
   }
+  return shots;
 }
 
 // ── main ─────────────────────────────────────────────────────────────────────
 
-const scenes = wanted.length
-  ? wanted.filter((scene) => !scene.startsWith('links-'))
-  : ['empty', ...Object.keys(SCENES)];
-if (process.platform !== 'win32' && scenes.length) {
-  throw new Error('On Linux, select the Links scenes explicitly to use headless Electron');
-}
+const {
+  scenes,
+  links: requestedLinks,
+  withOffline,
+} = selectScenes(wanted, process.platform, ['empty', ...Object.keys(SCENES)]);
+const [
+  { isolatedHome, until },
+  { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
+  harness,
+  { startAgent, startServer },
+] = await Promise.all([
+  import('../conduit-mcp-helpers.mjs'),
+  import('../guest-links-ui-flow.mjs'),
+  import('../harness.mjs'),
+  import('../net-helpers.mjs'),
+]);
+const {
+  assert,
+  captureHiddenWindow,
+  closeApp,
+  launchApp,
+  openChangesTab,
+  openHistory,
+  openReview,
+  openSession,
+  profileDir,
+  REPO,
+  runCommand,
+  showRightView,
+} = harness;
+
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];
 
 console.log(
   `[shoot] ${scenes.length + requestedLinks.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
 );
+let linksShots = 0;
 if (requestedLinks.length) {
   const errors = [];
   for (const theme of themes) {
     try {
-      await captureLinks(theme, requestedLinks);
+      linksShots += await captureLinks(theme, requestedLinks, withOffline);
     } catch (error) {
       errors.push(error);
       console.error(`[shoot] ${theme || 'default'} Links failed`, error);
@@ -1270,4 +1255,8 @@ if (scenes.length) {
   console.log(`[shoot] fixture: ${repo}`);
   for (const theme of themes) await runTheme(theme, scenes, repo);
 }
+assert(
+  scenes.length || linksShots > 0,
+  'No screenshots captured. Remove --skip-existing to recapture existing screenshots.',
+);
 console.log('[shoot] done');
