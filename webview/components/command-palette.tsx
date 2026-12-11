@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { fuzzyScore } from '../../src/fuzzy';
 import type { PaletteBadgeTone } from '../../src/palette-state';
 import { middleClickProps } from '../middle-click';
+import { matchCombo } from '../shortcuts';
 import { ModalLayer } from './modal-layer';
 
 export interface PaletteEntry {
@@ -118,6 +119,7 @@ export function CommandPalette({
   recentItems = [],
   placeholder,
   initialQuery = '',
+  quickOpenCombo,
   onClose,
 }: {
   items: PaletteEntry[];
@@ -125,6 +127,7 @@ export function CommandPalette({
   recentItems?: PaletteEntry[];
   placeholder: string;
   initialQuery?: string;
+  quickOpenCombo?: string;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
@@ -164,7 +167,11 @@ export function CommandPalette({
   }, [active]);
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') {
+    if (quickOpenCombo && query.trim() === '' && matchCombo(e.nativeEvent, quickOpenCombo)) {
+      e.preventDefault();
+      const count = groups.find(({ g }) => g === 'Recent')?.rows.length ?? 0;
+      if (count > 0) setActive((index) => (index < count ? (index + 1) % count : 0));
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActive((a) => (flat.length ? (a + 1) % flat.length : 0));
     } else if (e.key === 'ArrowUp') {
@@ -189,7 +196,10 @@ export function CommandPalette({
           autoFocus
           placeholder={placeholder}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(0);
+          }}
           onKeyDown={onKey}
         />
         <div className="palette__list" ref={listRef}>

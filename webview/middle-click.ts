@@ -5,14 +5,13 @@ export function isMiddleButton(e: { button: number }): boolean {
   return e.button === 1;
 }
 
-// A middle mousedown left alone starts Windows autoscroll (which swallows the auxclick) and moves
-// focus; spec 2026-09-22-middle-click-new-tab C2–C4.
-function suppressMiddleMouseDown(e: { button: number; preventDefault(): void }): void {
+function suppressMiddleMouseDefault(e: { button: number; preventDefault(): void }): void {
   if (isMiddleButton(e)) e.preventDefault();
 }
 
 interface MiddleClickProps<T extends Element> {
   onMouseDown: MouseEventHandler<T>;
+  onMouseUp: MouseEventHandler<T>;
   onAuxClick: MouseEventHandler<T>;
 }
 
@@ -29,8 +28,11 @@ export function middleClickProps<T extends Element = Element>(
   return {
     onMouseDown: (e) => {
       onMouseDown?.(e);
-      suppressMiddleMouseDown(e);
+      // See 2026-09-22-middle-click-new-tab C2–C4 (autoscroll and focus).
+      suppressMiddleMouseDefault(e);
     },
+    // Chromium pastes the Linux primary selection on mouseup, after auxclick can move focus.
+    onMouseUp: suppressMiddleMouseDefault,
     onAuxClick: (e) => {
       if (!isMiddleButton(e)) return;
       // Also stops the host's own background-tab open for an <a href> (spec C5).

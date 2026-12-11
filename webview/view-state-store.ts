@@ -115,6 +115,16 @@ export function getViewState(id: string): ViewState | undefined {
   return store.get(id);
 }
 
+export function peekViewState(id: string): ViewState | undefined {
+  return store.get(id);
+}
+
+export function restoreViewState(id: string, state: ViewState): void {
+  closing.delete(id);
+  renamed.delete(id);
+  store.set(id, state);
+}
+
 export function setViewState(id: string, state: ViewState): void {
   const at = liveId(id);
   if (closing.has(at)) return; // ignore a dying viewer's post-eviction capture

@@ -122,13 +122,7 @@ import { closeAllIds, closeOthersIds } from './bulk-close';
 import { type CenterView, centerViewForAction, nextCenterView } from './center-view';
 import { goToChangeInActiveDoc } from './change-nav-registry';
 import { buildBulkMenuItems, discardAllPlan, runDiscardAll } from './changes-actions';
-import {
-  type ClosedTab,
-  popClosedTab,
-  pushClosedTab,
-  reopenGroup,
-  toClosedTab,
-} from './closed-tabs';
+import { type ClosedTab, popClosedTab, pushClosedTab, toClosedTab } from './closed-tabs';
 import { AnimatedBg } from './components/animated-bg';
 import { ApprovalCard } from './components/approval-card';
 import { ArchitectureView } from './components/architecture-view';
@@ -207,6 +201,7 @@ import {
   docsReducer,
   filePathsClosedWithSession,
   GIT_HISTORY_DOC_PATH,
+  idOf,
   initialDocs,
   isDocDirty,
   localPathOf,
@@ -287,6 +282,7 @@ import {
 } from './icons';
 import { syncOpenFileTabs } from './idle-models';
 import { createLiveAnnouncer } from './live-region';
+import { log } from './log';
 import { registerLspHoverProvider } from './lsp-nav';
 import {
   restartableLanguages,
@@ -363,7 +359,14 @@ import {
 } from './session-menu';
 import { sessionMcpLink, sessionSnoozeInput } from './session-menu-input';
 import { useSettings } from './settings';
-import { comboLabel, effectiveCombo, isWindows, matchCombo, SHORTCUT_ACTIONS } from './shortcuts';
+import {
+  comboLabel,
+  effectiveCombo,
+  isWindows,
+  matchCombo,
+  SHORTCUT_ACTIONS,
+  WORKSPACE_NAVIGATION_ACTIONS,
+} from './shortcuts';
 import { NO_SCOPE, type RowMenuScope } from './sidebar-selection';
 import {
   INITIAL_SIDEBAR_UI_SYNC,
@@ -375,7 +378,13 @@ import {
 import { SPLIT_COPY } from './split-editor-copy';
 import { closeTabSelection } from './tab-close-selection';
 import { endTabDrag } from './tab-drag';
-import { carryTabState, dropTabState, pinTabStateForMove } from './tab-view-state';
+import {
+  captureTabState,
+  carryTabState,
+  dropTabState,
+  pinTabStateForMove,
+  restoreTabState,
+} from './tab-view-state';
 import {
   hasRegisteredTerminal,
   openDetectedLinkIn,
@@ -433,6 +442,7 @@ interface FileOpenNav {
   reveal?: CursorPos;
   record?: boolean;
   group?: GroupIndex;
+  tabIndex?: number;
   /** Open in targetSessionId without switching the shown session (MCP). */
   keepActive?: true;
 }
@@ -645,6 +655,9 @@ export function App() {
   const [settingsAgentKey, setSettingsAgentKey] = useState<string | undefined>(undefined);
   const [settingsSeq, setSettingsSeq] = useState(0);
   const [recentsBySession, setRecentsBySession] = useState<Record<string, RecentDoc[]>>({});
+  const pushRecentRef = useRef<
+    (kind: 'file' | 'diff', path: string, sessionId: string, diffScope?: DiffTabScope) => void
+  >(() => {});
   const [corpus, setCorpus] = useState<FolderCorpus>({});
   const [menu, setMenu] = useState<MenuState | null>(null);
   // The row menu's Permissions submenu (canvas E1). Its own state: the row menu closes after the
@@ -1555,9 +1568,15 @@ export function App() {
   const activateDocByUser = useCallback(
     (id: string | null, sessionId: string, group?: GroupIndex, focus = true) => {
       const doc = id === null ? undefined : docStateRef.current.docs.find((d) => d.id === id);
-      if (doc && id !== docStateRef.current.activeId) recordNav(navEntryFor(doc));
       const owner = doc?.sessionId ?? sessionId;
       const g = group ?? resolveActivateGroup(docStateRef.current, owner, id);
+      if (doc) {
+        const pos = doc.kind === 'file' ? liveCursor(doc.path, g) : undefined;
+        recordNav(navEntryFor(doc, pos, g));
+        if (doc.kind === 'file' || doc.kind === 'diff') {
+          pushRecentRef.current(doc.kind, doc.path, owner, doc.diffScope);
+        }
+      }
       dispatchDocs({ type: 'activate', id, sessionId, group });
       // After recordNav, which cancels any focus request still waiting to mount.
       if (focus) focusView(owner, g, id);
@@ -1687,8 +1706,11 @@ export function App() {
     ) => {
       const sessionId = docStateRef.current.docs.find((d) => d.id === ids[0])?.sessionId;
       if (sessionId === undefined) return;
-      const closed = await Promise.all(ids.map((id) => closeTabRef.current(id, group)));
-      const gone = ids.filter((_, i) => closed[i]);
+      const gone: string[] = [];
+      for (const id of [...ids].reverse()) {
+        if (!(await closeTabRef.current(id, group))) break;
+        gone.push(id);
+      }
       if (gone.length === 0) return;
       // Whether or not the closes have rendered yet, this is the state after them: the reducer
       // ignores a close whose tab is already gone.
@@ -1727,6 +1749,7 @@ export function App() {
   // reopenClosedTab depends on openFile/openDiff/openWeb declared further below.
   const closedTabsRef = useRef<ClosedTab[]>([]);
   const reopenClosedTabRef = useRef<() => void>(() => {});
+  const reopenQueue = useRef(Promise.resolve());
   // Polite live region announcing the landed location after a Back/Forward traversal — a
   // same-type editor→editor jump isn't conveyed by focus alone (spec §10).
   const navLiveRef = useRef<HTMLDivElement>(null);
@@ -1735,6 +1758,7 @@ export function App() {
   // who opened what (spec 2026-10-30-conduit-mcp-app-control §2.1 "Focus").
   const mcpSessionsRef = useRef(mcp.state?.sessions);
   mcpSessionsRef.current = mcp.state?.sessions;
+  const announceReopen = useMemo(() => createLiveAnnouncer(() => navLiveRef.current), []);
   const announceToolOpen = useMemo(() => createLiveAnnouncer(() => navLiveRef.current), []);
   const landToolOpen = useCallback(
     (
@@ -1827,6 +1851,27 @@ export function App() {
     });
   }, [sessions]);
 
+  const focusEditor = useCallback((): boolean => {
+    const sessionId = activeIdRef.current;
+    if (!sessionId) return false;
+    const state = docStateRef.current;
+    let group = activeGroupOf(state, sessionId);
+    let id = groupActive(state, sessionId, group) ?? groupDocs(state, sessionId, group).at(-1)?.id;
+    if (!id && group === 1) {
+      group = 2;
+      id = groupActive(state, sessionId, group) ?? undefined;
+    }
+    if (!id) return false;
+    setActiveRemote(null);
+    setCenterView('editor');
+    if (id === state.activeId) focusView(sessionId, group, id);
+    else activateDocByUser(id, sessionId, group);
+    return true;
+  }, [activateDocByUser]);
+
+  const sessionNavigation = useRef<(direction: 'next' | 'previous' | 'last') => void>(() => {});
+  const focusSessionsRef = useRef<() => void>(() => {});
+
   // Global shortcuts — data-driven from the (rebindable, persisted) bindings.
   const actionMap = useMemo<Record<string, () => void>>(() => {
     const currentSessionId = () => activeIdRef.current ?? '';
@@ -1911,9 +1956,12 @@ export function App() {
       },
       focusLeftGroup: () => focusGroupByCommand(1),
       focusRightGroup: () => focusGroupByCommand(2),
-      // Built-in navigation (VS Code parity). Ctrl+Tab / Ctrl+PageUp cycle back, the
-      // PageDown pair forward; navGoToTab is dispatched specially (it needs the pressed
-      // digit). Cmd+Tab/Cmd+` are OS-reserved on macOS, hence the literal Ctrl combos.
+      nextSession: () => sessionNavigation.current('next'),
+      previousSession: () => sessionNavigation.current('previous'),
+      lastSession: () => sessionNavigation.current('last'),
+      focusSessions: () => focusSessionsRef.current(),
+      focusEditor,
+      // Cmd+Tab and Cmd+` are reserved by macOS, so tab cycling uses literal Ctrl.
       navNextTab: () => cycleTab(1),
       navPrevTab: () => cycleTab(-1),
       navPrevTabPage: () => cycleTab(-1),
@@ -1924,12 +1972,9 @@ export function App() {
       navFocusTerminal: () => {
         const active = document.activeElement as HTMLElement | null;
         if (isTerminalEntry(active)) {
-          const editorEl = document.querySelector<HTMLElement>(
-            '.monaco-editor .native-edit-context, .monaco-editor textarea',
-          );
-          if (editorEl) editorEl.focus();
-          else active?.blur();
+          if (!focusEditor()) active?.blur();
         } else {
+          setCenterView('editor');
           activate(null);
         }
       },
@@ -1948,6 +1993,7 @@ export function App() {
     moveTabToGroup,
     focusGroupByCommand,
     closeTabsByUser,
+    focusEditor,
   ]);
   const bindingsRef = useRef(settings.shortcuts);
   bindingsRef.current = settings.shortcuts;
@@ -2381,6 +2427,47 @@ export function App() {
     setActiveId(sessionId);
     setCenterView('editor');
   }, []);
+  const sessionHistory = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const live = new Set(sessions.map(({ id }) => id));
+    const history = sessionHistory.current.filter((id) => live.has(id) && id !== activeId);
+    if (activeId && live.has(activeId)) history.unshift(activeId);
+    sessionHistory.current = history;
+  }, [activeId, sessions]);
+  sessionNavigation.current = (direction) => {
+    const live = sessionsRef.current.map(({ id }) => id);
+    const current = activeIdRef.current;
+    const visible = visibleAgentIdsRef.current.filter((id) => live.includes(id));
+    const order = current && visible.includes(current) && visible.length > 1 ? visible : live;
+    const at = current ? order.indexOf(current) : -1;
+    const target =
+      direction === 'last'
+        ? sessionHistory.current.find((id) => id !== current && live.includes(id))
+        : at === -1
+          ? direction === 'next'
+            ? order[0]
+            : order.at(-1)
+          : order[(at + (direction === 'next' ? 1 : -1) + order.length) % order.length];
+    if (!target || target === current) return;
+    selectAgent(target);
+    const state = docStateRef.current;
+    const group = activeGroupOf(state, target);
+    focusView(target, group, groupActive(state, target, group));
+  };
+  const focusSessionsOnReveal = useRef(false);
+  focusSessionsRef.current = () => {
+    if (sidebarCollapsed) {
+      focusSessionsOnReveal.current = true;
+      update({ sidebarCollapsed: false });
+    } else requestFilter();
+  };
+  useEffect(() => {
+    if (!sidebarCollapsed && focusSessionsOnReveal.current) {
+      focusSessionsOnReveal.current = false;
+      requestFilter();
+    }
+  }, [requestFilter, sidebarCollapsed]);
+
   const goToTerminal = useCallback((sessionId: string) => {
     activateSessionTerminal(sessionId, {
       select: setActiveId,
@@ -3067,24 +3154,38 @@ export function App() {
     [],
   );
 
+  pushRecentRef.current = pushRecent;
+
+  const trackClosedTab = useCallback((doc: OpenDoc, group: GroupIndex, state: DocsState) => {
+    const tabs = layoutOf(state, doc.sessionId).groups[group - 1]?.tabs ?? [];
+    const index = tabs.findIndex(({ id }) => id === doc.id);
+    if (index === -1) return;
+    const closed = toClosedTab(doc, group, { index, preview: tabs[index].preview });
+    if (!closed) return;
+    closed.view = captureTabState(doc, group);
+    closedTabsRef.current = pushClosedTab(closedTabsRef.current, closed);
+  }, []);
+
   // Immediately close a doc — every tab of it — with no dirty check. Also drops any dirty- and
   // view-state entry. Reads the live docs: it also runs after an awaited save, by which time the
   // user may have closed the doc (a render-time snapshot would push it on the reopen stack twice).
-  const forceCloseDoc = useCallback((id: string) => {
-    const live = docStateRef.current;
-    const doc = live.docs.find((d) => d.id === id);
-    if (doc) {
-      // A diff tab shares its path with the file tab; only the file owns the dirty flag.
-      if (doc.kind === 'file') releaseFileTab(doc.path);
-      // A remote file's buffer, save entry and dirty flag live in the remote store until here.
-      if (doc.kind === 'remote-file') closeRemoteBuffer(doc.id);
-      const closed = toClosedTab(doc, tabGroupsOf(live, id)[0]);
-      if (closed) closedTabsRef.current = pushClosedTab(closedTabsRef.current, closed);
-      dropTabState(doc, 1);
-      dropTabState(doc, 2);
-    }
-    dispatchDocs({ type: 'close', id });
-  }, []);
+  const forceCloseDoc = useCallback(
+    (id: string) => {
+      const live = docStateRef.current;
+      const doc = live.docs.find((d) => d.id === id);
+      if (doc) {
+        // A diff tab shares its path with the file tab; only the file owns the dirty flag.
+        if (doc.kind === 'file') releaseFileTab(doc.path);
+        // A remote file's buffer, save entry and dirty flag live in the remote store until here.
+        if (doc.kind === 'remote-file') closeRemoteBuffer(doc.id);
+        for (const group of tabGroupsOf(live, id)) trackClosedTab(doc, group, live);
+        dropTabState(doc, 1);
+        dropTabState(doc, 2);
+      }
+      dispatchDocs({ type: 'close', id });
+    },
+    [trackClosedTab],
+  );
 
   // Close a doc tab. If the doc has unsaved changes, show a 3-way Save/Discard/Cancel
   // dialog. Save path invokes the registered save; tab closes only on success.
@@ -3184,17 +3285,17 @@ export function App() {
   // save entry and dirty state stay with the surviving tab (split-editor spec §2.5).
   const closeTab = useCallback(
     (id: string, group: GroupIndex): Promise<boolean> => {
-      if (tabGroupsOf(docState, id).length < 2) return closeDoc(id);
-      const doc = docState.docs.find((d) => d.id === id);
+      const live = docStateRef.current;
+      if (tabGroupsOf(live, id).length < 2) return closeDoc(id);
+      const doc = live.docs.find((d) => d.id === id);
       if (doc) {
+        trackClosedTab(doc, group, live);
         dropTabState(doc, group);
-        const closed = toClosedTab(doc, group);
-        if (closed) closedTabsRef.current = pushClosedTab(closedTabsRef.current, closed);
       }
       dispatchDocs({ type: 'close', id, group });
       return Promise.resolve(true);
     },
-    [docState, closeDoc],
+    [closeDoc, trackClosedTab],
   );
   closeTabRef.current = closeTab;
 
@@ -3203,7 +3304,7 @@ export function App() {
     const sessionId = activeIdRef.current;
     const group = sessionId ? layoutOf(docStateRef.current, sessionId).groups[1] : undefined;
     if (!group) return;
-    for (const { id } of group.tabs) {
+    for (const { id } of [...group.tabs].reverse()) {
       if (!(await closeTabRef.current(id, 2))) return;
     }
     if (navLiveRef.current) navLiveRef.current.textContent = SPLIT_COPY.groupClosed;
@@ -3339,6 +3440,7 @@ export function App() {
         recordNav({
           sessionId: effectiveSessionId,
           doc: { kind: 'file', path },
+          group: g,
           ...(nav?.reveal ? { pos: nav.reveal } : {}),
         });
       }
@@ -3375,6 +3477,7 @@ export function App() {
         sessionId: effectiveSessionId,
         mode,
         group: g,
+        tabIndex: nav?.tabIndex,
         ...(nav?.keepActive ? { shown } : {}),
       });
       pushRecent('file', path, effectiveSessionId);
@@ -3404,6 +3507,7 @@ export function App() {
         diffScope?: DiffTabScope;
         mode?: OpenMode;
         group?: GroupIndex;
+        tabIndex?: number;
       },
     ) => {
       // Review writes the same scoped cache key, so the path has to be spelled the same.
@@ -3418,6 +3522,7 @@ export function App() {
         recordNav({
           sessionId: effectiveSessionId,
           doc: { kind: 'diff', path, ...(diffScope ? { diffScope } : {}) },
+          group: g,
         });
       }
       if (!background && targetSessionId && targetSessionId !== activeIdRef.current) {
@@ -3432,8 +3537,9 @@ export function App() {
         sessionId: effectiveSessionId,
         sideBySide: opts?.sideBySide,
         diffScope,
-        ...(background ? { mode: 'background' as const } : {}),
+        mode: background || opts?.tabIndex !== undefined ? opts?.mode : undefined,
         group: g,
+        tabIndex: opts?.tabIndex,
       });
       pushRecent('diff', path, effectiveSessionId, diffScope);
     },
@@ -3452,7 +3558,13 @@ export function App() {
   // by the session owning that web tab. No host read — the <webview> guest fetches the page
   // itself (path = URL); ownership mirrors files.
   const openWeb = useCallback(
-    (url: string, targetSessionId?: string, mode?: OpenMode, group?: GroupIndex) => {
+    (
+      url: string,
+      targetSessionId?: string,
+      mode?: OpenMode,
+      group?: GroupIndex,
+      tabIndex?: number,
+    ) => {
       const sessionId = targetSessionId ?? activeIdRef.current ?? '';
       const g = group ?? openTargetGroup(docStateRef.current, sessionId);
       const shown = activeIdRef.current ?? '';
@@ -3462,26 +3574,78 @@ export function App() {
         return;
       }
       // An open into a session nobody is looking at is not a navigation (as openReviewIn).
-      if (sessionId === shown) recordNav({ sessionId, doc: { kind: 'web', path: url } });
-      dispatchDocs({ type: 'open', kind: 'web', path: url, sessionId, group: g, shown });
+      if (sessionId === shown || tabIndex !== undefined) {
+        recordNav({ sessionId, doc: { kind: 'web', path: url }, group: g });
+      }
+      dispatchDocs({
+        type: 'open',
+        kind: 'web',
+        path: url,
+        sessionId,
+        group: g,
+        tabIndex,
+        shown: tabIndex === undefined ? shown : sessionId,
+      });
     },
     [recordNav, reportBackgroundOpen],
   );
 
-  // Reopen the last closed tab (Mod+Shift+T). Files/diffs restore under their original
-  // session as permanent tabs; a web tab reopens under the active session (openWeb owns no
-  // session param). A no-op when the stack is empty.
   const reopenClosedTab = useCallback(() => {
-    const { tab, rest } = popClosedTab(closedTabsRef.current);
-    closedTabsRef.current = rest;
-    if (!tab) return;
-    const sessionId = tab.kind === 'web' ? (activeIdRef.current ?? '') : tab.sessionId;
-    const group = reopenGroup(tab, layoutOf(docStateRef.current, sessionId));
-    if (tab.kind === 'file') openFile(tab.path, tab.sessionId, 'permanent', { group });
-    else if (tab.kind === 'diff') {
-      openDiff(tab.path, tab.sessionId, { diffScope: tab.diffScope, group });
-    } else openWeb(tab.path, undefined, undefined, group);
-  }, [openFile, openDiff, openWeb]);
+    reopenQueue.current = reopenQueue.current
+      .then(async () => {
+        while (closedTabsRef.current.length > 0) {
+          const { tab, rest } = popClosedTab(closedTabsRef.current);
+          closedTabsRef.current = rest;
+          if (!tab) break;
+          const hasOwner = () => sessionsRef.current.some(({ id }) => id === tab.sessionId);
+          if (!hasOwner()) continue;
+          if (tab.kind === 'file' && !(await probePathExists(tab.path))) continue;
+          if (!hasOwner()) continue;
+
+          const state = docStateRef.current;
+          const { sessionId } = tab;
+          const group = tab.group ?? openTargetGroup(state, sessionId);
+          const existing = findOpenDoc(state.docs, tab);
+          if (
+            existing &&
+            (existing.sessionId !== sessionId ||
+              tabGroupsOf(state, existing.id).includes(group) ||
+              splitBehavior(tab.kind) === 'move')
+          )
+            continue;
+
+          const tabIndex =
+            tab.index ?? layoutOf(state, sessionId).groups[group - 1]?.tabs.length ?? 0;
+          const mode = tab.preview ? 'preview' : 'permanent';
+          if (tab.view) restoreTabState(tab.view, group);
+          setCenterView('editor');
+          setActiveRemote(null);
+          if (tab.kind === 'file') {
+            openFile(tab.path, sessionId, mode, { group, tabIndex });
+          } else if (tab.kind === 'diff') {
+            openDiff(tab.path, sessionId, {
+              diffScope: tab.diffScope,
+              sideBySide: tab.sideBySide,
+              mode,
+              group,
+              tabIndex,
+            });
+          } else {
+            setActiveId(sessionId);
+            openWeb(tab.path, sessionId, mode, group, tabIndex);
+          }
+          const id = existing?.id ?? idOf(tab, tab.path);
+          focusView(sessionId, group, id);
+          announceReopen(`Reopened ${baseName(tab.path)}`);
+          return;
+        }
+        announceReopen('No closed tab to reopen');
+      })
+      .catch((error: unknown) => {
+        log.error('nav', 'reopen closed tab failed', { error: String(error) });
+        announceReopen('Could not reopen the closed tab');
+      });
+  }, [announceReopen, openFile, openDiff, openWeb]);
   reopenClosedTabRef.current = reopenClosedTab;
 
   // Open a content-search hit at its line/column (L5). openFile stages the reveal, which
@@ -3603,7 +3767,10 @@ export function App() {
     setCursorJumpSink((path, from, to) => {
       const key = canonicalPath(path);
       const doc = docStateRef.current.docs.find((d) => d.kind === 'file' && d.path === key);
-      if (doc) recordJump(navEntryFor(doc, from), navEntryFor(doc, to));
+      if (doc) {
+        const group = activeGroupOf(docStateRef.current, doc.sessionId);
+        recordJump(navEntryFor(doc, from, group), navEntryFor(doc, to, group));
+      }
     });
     // `activeIdRef`, not `activeId`: adding the id to the dependency array would re-run this
     // effect on every session switch, re-registering the Monaco-GLOBAL opener and providers.
@@ -4050,6 +4217,13 @@ export function App() {
     });
   };
 
+  const reopenMenuItem = (): MenuItem => ({
+    label: 'Reopen closed tab',
+    disabled: closedTabsRef.current.length === 0,
+    hint: comboLabel('reopenClosedTab', settings.shortcuts),
+    onClick: reopenClosedTab,
+  });
+
   const onTabContextMenu = (e: React.MouseEvent, doc: OpenDoc, group: GroupIndex) => {
     e.preventDefault();
     // By tab ref within the right-clicked tab's group (split-editor plan S6).
@@ -4098,6 +4272,7 @@ export function App() {
           onClick: () => closeAll(all),
           disabled: all.length === 0,
         },
+        reopenMenuItem(),
         {
           label: 'Copy path',
           icon: <IconCopy size={14} />,
@@ -4205,10 +4380,9 @@ export function App() {
           icon: <IconClose size={14} />,
           separatorBefore: true,
           disabled: docIds.length === 0,
-          onClick: () => {
-            for (const id of docIds) void closeTab(id, 1);
-          },
+          onClick: () => void closeTabsByUser(docIds, 1, 'button'),
         },
+        reopenMenuItem(),
         {
           label: 'Close session',
           icon: <IconTrash size={14} />,
@@ -4643,14 +4817,15 @@ export function App() {
     const docId = state.activeId;
     const doc = docId === null ? undefined : state.docs.find((d) => d.id === docId);
     if (!doc) return null;
-    if (doc.kind !== 'file') return navEntryFor(doc);
+    const g = activeGroupOf(state, doc.sessionId);
+    if (doc.kind !== 'file') return navEntryFor(doc, undefined, g);
     // While a landing's tab is still mounting there is no live editor. Its cursor is then the staged
     // reveal it will consume, else the position its view state restores; an unknown cursor would
     // coalesce with (and so hide) every stop in the file — a burst of Backs skipped them.
-    const g = activeGroupOf(state, doc.sessionId);
     return navEntryFor(
       doc,
       liveCursor(doc.path, g) ?? peekReveal(doc.path, g) ?? lastCursor(doc.path),
+      g,
     );
   }, []);
 
@@ -4666,7 +4841,17 @@ export function App() {
     (e: NavEntry): boolean => {
       if (centerViewRef.current !== 'editor') return false;
       const live = currentNavEntry();
-      return live !== null && coalescesEntries(live, e);
+      if (!live) return false;
+      const state = docStateRef.current;
+      const doc = findOpenDoc(state.docs, e.doc);
+      const group =
+        doc &&
+        e.sessionId === doc.sessionId &&
+        e.group !== undefined &&
+        tabGroupsOf(state, doc.id).includes(e.group)
+          ? e.group
+          : undefined;
+      return coalescesEntries(live, { ...e, group });
     },
     [currentNavEntry],
   );
@@ -4680,7 +4865,12 @@ export function App() {
     const state = docStateRef.current;
     const doc = findOpenDoc(state.docs, e.doc);
     if (doc) {
-      const g = resolveActivateGroup(state, doc.sessionId, doc.id);
+      const g =
+        e.sessionId === doc.sessionId &&
+        e.group !== undefined &&
+        tabGroupsOf(state, doc.id).includes(e.group)
+          ? e.group
+          : resolveActivateGroup(state, doc.sessionId, doc.id);
       const wasActive =
         doc.id === groupActive(state, doc.sessionId, g) && doc.sessionId === activeIdRef.current;
       dispatchDocs({ type: 'activate', id: doc.id, sessionId: doc.sessionId, group: g });
@@ -4690,10 +4880,10 @@ export function App() {
       // to reveal into yet, so it takes the staged path too; that replaces the earlier landing's
       // pending reveal instead of letting the mount consume the stale one.
       if (doc.kind === 'file') {
-        if (!(e.pos && wasActive && revealInNavEditor(doc.path, e.pos, g))) {
-          if (e.pos) setReveal(doc.path, e.pos, g);
-          focusView(doc.sessionId, g, doc.id);
+        if (e.pos && !(wasActive && revealInNavEditor(doc.path, e.pos, g))) {
+          setReveal(doc.path, e.pos, g);
         }
+        focusView(doc.sessionId, g, doc.id);
       } else {
         // Back/Forward is the user's navigation: it lands keyboard focus in the view, which Review
         // no longer takes for itself on mount (spec 2026-10-30-conduit-mcp-app-control A4).
@@ -4866,6 +5056,22 @@ export function App() {
         run: () => newAgentRef.current(),
       },
       ...linkCommands,
+      ...WORKSPACE_NAVIGATION_ACTIONS.map(({ id, description }) => ({
+        id: `cmd:${id}`,
+        title: description,
+        group: 'Commands',
+        icon: <IconCommand size={14} />,
+        combo: comboFor(id),
+        run: actionMap[id],
+      })),
+      {
+        id: 'cmd:navFocusTerminal',
+        title: 'Toggle terminal focus',
+        group: 'Commands',
+        icon: <IconCommand size={14} />,
+        combo: comboFor('navFocusTerminal'),
+        run: actionMap.navFocusTerminal,
+      },
       {
         id: 'cmd:newWindow',
         title: 'New window',
@@ -5000,6 +5206,15 @@ export function App() {
         icon: <IconDoc size={14} />,
         combo: comboFor('toggleExplorer'),
         run: toggleExplorer,
+      },
+      {
+        id: 'cmd:reopenClosedTab',
+        title: 'Reopen closed tab',
+        keywords: ['undo close', 'restore tab'],
+        group: 'Commands',
+        icon: <IconCommand size={14} />,
+        combo: comboFor('reopenClosedTab'),
+        run: reopenClosedTab,
       },
       {
         id: 'cmd:back',
@@ -5150,9 +5365,8 @@ export function App() {
           icon: <IconClose size={14} />,
           run: () => {
             const g = activeGroupOf(docState, activeDoc.sessionId);
-            for (const d of groupDocs(docState, activeDoc.sessionId, g)) {
-              if (d.id !== activeDoc.id) void closeTab(d.id, g);
-            }
+            const ids = groupDocs(docState, activeDoc.sessionId, g).map((d) => d.id);
+            void closeTabsByUser(closeTabSelection(ids, activeDoc.id, 'others'), g);
           },
         },
       );
@@ -5415,6 +5629,7 @@ export function App() {
     }
     return [...cmds, ...groupCmds, ...settingsCmds, ...themeCmds, ...sessionSwitch, ...splitCmds];
   }, [
+    actionMap,
     linkCommands,
     openActivity,
     layout,
@@ -5445,7 +5660,8 @@ export function App() {
     explorerCollapsed,
     toggleSidebar,
     toggleExplorer,
-    closeTab,
+    closeTabsByUser,
+    reopenClosedTab,
     dirtySet,
     relaunchAllStale,
     closeAllStale,
@@ -6215,6 +6431,10 @@ export function App() {
               items={searchItems}
               commandItems={commandItems}
               recentItems={recentItems}
+              quickOpenCombo={
+                settings.shortcuts.openSearch ||
+                SHORTCUT_ACTIONS.find(({ id }) => id === 'openSearch')?.defaultCombo
+              }
               initialQuery={palette.initialQuery}
               placeholder="Search files & sessions, or type > for commands…"
               onClose={() => setPalette(null)}

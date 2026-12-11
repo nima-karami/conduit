@@ -5,7 +5,6 @@ import {
   isReopenable,
   popClosedTab,
   pushClosedTab,
-  reopenGroup,
   toClosedTab,
 } from '../../webview/closed-tabs';
 
@@ -50,16 +49,6 @@ describe('closed-tabs stack', () => {
     expect(noGroup && 'group' in noGroup).toBe(false);
   });
 
-  it('a reopen lands in its recorded group only while that group exists', () => {
-    const one = { groups: [{ tabs: [], active: null }] } as const;
-    const two = { groups: [one.groups[0], { tabs: [], active: null }] } as const;
-    expect(reopenGroup({ group: 2 }, two)).toBe(2);
-    expect(reopenGroup({ group: 2 }, one)).toBeUndefined();
-    expect(reopenGroup({ group: 1 }, one)).toBe(1);
-    expect(reopenGroup({ group: 1 }, two)).toBe(1);
-    expect(reopenGroup({}, two)).toBeUndefined();
-  });
-
   it('pops in LIFO order and shrinks the stack', () => {
     let stack: ClosedTab[] = [];
     stack = pushClosedTab(stack, tab('/a.ts'));
@@ -83,5 +72,24 @@ describe('closed-tabs stack', () => {
     // Oldest survivor is the (5th) entry; the last-pushed is on top.
     expect(stack[0].path).toBe('/f5.ts');
     expect(popClosedTab(stack).tab?.path).toBe(`/f${CLOSED_TAB_LIMIT + 4}.ts`);
+  });
+});
+
+it('captures the placement and presentation of a closed split diff', () => {
+  const closed = toClosedTab(
+    { kind: 'diff', path: '/a.ts', sessionId: 's1', diffScope: 'staged', sideBySide: true },
+    2,
+    { index: 1, preview: true, view: [['diff@staged:/a.ts', { kind: 'scroll', top: 220 }]] },
+  );
+  expect(closed).toEqual({
+    kind: 'diff',
+    path: '/a.ts',
+    sessionId: 's1',
+    diffScope: 'staged',
+    sideBySide: true,
+    group: 2,
+    index: 1,
+    preview: true,
+    view: [['diff@staged:/a.ts', { kind: 'scroll', top: 220 }]],
   });
 });

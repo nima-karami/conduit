@@ -1,0 +1,126 @@
+import { unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { assert, captureHiddenWindow, openSession, runCommand, runScenario } from './harness.mjs';
+import {
+  activeSessionId,
+  clickLine,
+  cursorLine,
+  lineVisible,
+  makeNavFixture,
+  openViaTree,
+  selectSession,
+  waitActive,
+  waitCursor,
+} from './nav-history-fixture.mjs';
+
+runScenario('reopen-closed-tabs', async ({ app, page }) => {
+  const root = makeNavFixture();
+  const s1 = await openSession(page, { path: root });
+  const s2 = await openSession(page, { path: makeNavFixture() });
+  const tab = (title) => page.locator('.tabbar [role="tab"]').filter({ hasText: title }).first();
+  const open = async (name) => {
+    await openViaTree(page, root, [name]);
+    assert(await waitActive(page, name), `expected active ${name}`);
+  };
+  const close = async (name) => {
+    await tab(name).getByRole('button', { name: 'Close tab' }).click();
+    await tab(name).waitFor({ state: 'detached' });
+  };
+  await selectSession(page, s1);
+  await open('a.ts');
+  await tab('a.ts').click({ button: 'middle' });
+  await tab('a.ts').waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+t');
+  assert(await waitActive(page, 'a.ts'), 'reopen restores a tab closed with the middle button');
+  await open('b.ts');
+  await open('c.ts');
+  await page.waitForFunction(() =>
+    window.monaco?.editor
+      .getEditors()
+      .some((editor) => editor.getModel()?.uri.path.endsWith('/c.ts')),
+  );
+  await clickLine(page, 8);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  const selection = () =>
+    page.evaluate(() => {
+      const editor = window.monaco?.editor.getEditors().find((item) => item.hasTextFocus());
+      return editor?.getSelection()?.toString();
+    });
+  const selectedBefore = await selection();
+  const lineBefore = await cursorLine(page);
+  await close('c.ts');
+  await close('b.ts');
+  await close('a.ts');
+  await selectSession(page, s2);
+  for (const name of ['a.ts', 'b.ts', 'c.ts']) {
+    await page.keyboard.press('Control+Shift+t');
+    assert(await waitActive(page, name), `expected to reopen ${name}`);
+    assert((await activeSessionId(page)) === s1, `expected original owner for ${name}`);
+    assert(await tab(name).boundingBox(), `expected ${name} to have a visible tab`);
+  }
+  assert(await waitCursor(page, lineBefore), 'reopen restores the caret');
+  assert(await lineVisible(page, lineBefore), 'reopen restores the visible editor location');
+  assert(selectedBefore && (await selection()) === selectedBefore, 'reopen restores the selection');
+
+  await close('b.ts');
+  await page.locator('.tabbar > button.tab:not([role="tab"])').first().click({ button: 'right' });
+  const reopen = page.getByRole('menuitem', { name: /Reopen closed tab/i });
+  await reopen.waitFor({ state: 'visible' });
+  assert(await reopen.boundingBox(), 'reopen is visible in the tab context menu');
+  const captures = process.env.CONDUIT_NAV_CAPTURES;
+  if (captures) {
+    await page.evaluate(async () => {
+      for (const animation of document.getAnimations()) {
+        if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const image = await captureHiddenWindow(app);
+    assert(image, 'capture tab context menu');
+    writeFileSync(join(captures, 'reopen-tab-menu.png'), Buffer.from(image, 'base64'));
+  }
+  await reopen.click();
+  assert(await waitActive(page, 'b.ts'), 'context-menu Reopen restores b.ts');
+  const order = await page.locator('.tabbar [role="tab"] > span').allTextContents();
+  assert(order.join(',') === 'a.ts,b.ts,c.ts', `restored tab index, got ${order.join(',')}`);
+
+  await runCommand(page, 'Split Editor Right');
+  const right = page.locator('.editor-group[data-group="2"] [role="tab"]', { hasText: 'b.ts' });
+  await right.getByRole('button', { name: 'Close tab' }).click();
+  await right.waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+t');
+  await right.waitFor({ state: 'visible' });
+  const left = page.locator('.editor-group[data-group="1"] [role="tab"]', { hasText: 'b.ts' });
+  const rightBox = await right.boundingBox();
+  const leftBox = await left.boundingBox();
+  assert(
+    rightBox && leftBox && rightBox.x > leftBox.x,
+    'reopen recreates the right split and keeps the left copy',
+  );
+  await runCommand(page, 'Close Editor Group');
+
+  await close('a.ts');
+  await close('c.ts');
+  unlinkSync(join(root, 'c.ts'));
+  await page.keyboard.press('Control+Shift+t');
+  assert(await waitActive(page, 'a.ts'), 'reopen skips a deleted top entry in a single press');
+
+  await page.waitForSelector('.monaco-editor :focus', { state: 'attached', timeout: 5000 });
+  await page.keyboard.type('unsaved');
+  const dirty = page.locator('.tabbar [role="tab"].tab--dirty', { hasText: 'a.ts' });
+  await dirty.waitFor({ state: 'visible' });
+  const askToClose = async () => {
+    await dirty.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Close', exact: true }).click();
+  };
+  const confirm = page.getByRole('alertdialog');
+  await askToClose();
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert(await dirty.isVisible(), 'cancel leaves the dirty tab open');
+  await askToClose();
+  await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
+  await tab('a.ts').waitFor({ state: 'detached' });
+});

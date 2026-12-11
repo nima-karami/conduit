@@ -6,6 +6,9 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+- Reopen closed tabs in their original session, position and editor group. Back and Forward follow split editor locations, and the command palette offers session switching and focus shortcuts.
+- On Linux, middle-clicking a tab no longer pastes the primary selection into the neighboring editor.
+
 ## [0.77.1] — 2026-12-07
 
 ### Fixed
