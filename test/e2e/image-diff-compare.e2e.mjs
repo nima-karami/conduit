@@ -216,6 +216,78 @@ async function samplePixel(page, x, y) {
   return pixel;
 }
 
+async function dragPointer(page, x, y, endX, endY) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(endX, endY, { steps: 4 });
+  await page.mouse.up();
+}
+
+async function dragSwipeDivider(page, stage, divider, fraction) {
+  const area = await stage.boundingBox();
+  const hit = await divider.boundingBox();
+  const y = hit.y + hit.height / 2;
+  await dragPointer(page, hit.x + hit.width / 2, y, area.x + area.width * fraction, y);
+}
+
+async function checkSwipeDivider(page, diff, divider) {
+  const stage = diff.locator('.imgdiff__stage');
+  const original = diff.locator('[data-side="original"] img');
+  const originalLayer = diff.locator('[data-side="original"]');
+  const changedLayer = diff.locator('[data-side="changed"]');
+  const position = async () => Number(await divider.getAttribute('aria-valuenow'));
+  const clips = () =>
+    Promise.all(
+      [originalLayer, changedLayer].map((layer) => layer.evaluate((el) => el.style.clipPath)),
+    );
+
+  for (let step = 0; step < 3; step++) await diff.getByRole('button', { name: 'Zoom in' }).click();
+  const before = await original.boundingBox();
+  const beforeClips = await clips();
+  await dragSwipeDivider(page, stage, divider, 0.35);
+  const dragged = await position();
+  const after = await original.boundingBox();
+  assert(dragged >= 34 && dragged <= 36, `divider drag must reach 35%, got ${dragged}%`);
+  const afterClips = await clips();
+  assert(
+    afterClips.every((clip, index) => clip !== beforeClips[index]),
+    'both wipe clips must move',
+  );
+  assert(
+    Math.abs(after.x - before.x) < 1 && Math.abs(after.y - before.y) < 1,
+    'dragging the divider must not pan the image',
+  );
+
+  await divider.press('ArrowRight');
+  assert((await position()) === dragged + 5, 'Right must move the divider by 5 points');
+  await divider.press('Shift+ArrowLeft');
+  assert((await position()) === dragged + 4, 'Shift+Left must move the divider by 1 point');
+  const afterKeys = await original.boundingBox();
+  assert(
+    Math.abs(afterKeys.x - after.x) < 1 && Math.abs(afterKeys.y - after.y) < 1,
+    'divider arrows must not pan the image',
+  );
+
+  const fixedDivider = await divider.boundingBox();
+  const fixedClips = await clips();
+  const box = await stage.boundingBox();
+  const x = box.x + box.width * 0.7;
+  const y = box.y + box.height / 2;
+  await dragPointer(page, x, y, x + 30, y + 20);
+  const panned = await original.boundingBox();
+  assert(panned.y > afterKeys.y, 'dragging the stage away from the divider must pan');
+  const afterPanDivider = await divider.boundingBox();
+  const afterPanClips = await clips();
+  assert(
+    (await position()) === dragged + 4 &&
+      Math.abs(afterPanDivider.x - fixedDivider.x) < 1 &&
+      afterPanClips.every((clip, index) => clip === fixedClips[index]),
+    'panning must keep the divider and wipe clips fixed',
+  );
+
+  await stage.press('Control+0');
+}
+
 async function checkFlip(page, diff) {
   const stage = diff.locator('.imgdiff__stage');
   const original = diff.locator('[data-side="original"] img');
@@ -259,22 +331,44 @@ async function checkFlip(page, diff) {
       name: mode === 'Swipe' ? 'Swipe divider position' : 'Blend original and changed',
     });
     if (mode === 'Swipe') {
-      const track = await slider.boundingBox();
-      await page.mouse.click(track.x + track.width / 4, track.y + track.height / 2);
-      const value = await slider.evaluate((el) => el.valueAsNumber);
-      assert(value >= 22 && value <= 28, `expected a quarter-width wipe, got ${value}%`);
+      assert(
+        (await stage.getByRole('slider', { name: 'Swipe divider position' }).count()) === 1,
+        'Swipe must expose its slider on the stage divider',
+      );
+      assert(
+        (await diff.locator('input[type="range"]').count()) === 0,
+        'Swipe must have no footer range',
+      );
+      await dragSwipeDivider(page, stage, slider, 0.25);
+      const value = Number(await slider.getAttribute('aria-valuenow'));
       assert(
         (await slider.getAttribute('aria-valuetext')) === `${value}%: Original left, Changed right`,
         'the Swipe value must name the regions in physical order',
       );
-      const divider = await diff.locator('.imgdiff__divider').boundingBox();
+      const divider = await slider.boundingBox();
       const image = await original.boundingBox();
       const y = image.y + (450 / 2700) * image.height;
       const [left, right] = [200, 700].map((x) => image.x + (x / 4200) * image.width);
-      assert(left < divider.x && right > divider.x, 'test pixels must straddle the Swipe divider');
+      const line = divider.x + divider.width / 2;
+      assert(left < line && right > line, 'test pixels must straddle the Swipe divider');
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
       const [originalPixel, changedPixel] = await samplePixels(page, [left, right], y);
-      assert(originalPixel[0] === 0x28, 'Swipe left of the divider must show Original');
-      assert(changedPixel[0] === 0x45, 'Swipe right of the divider must show a Changed-only color');
+      if ((originalPixel[0] !== 0x28 || changedPixel[0] !== 0x45) && process.env.E2E_ARTIFACT_DIR) {
+        await page.screenshot({
+          path: join(process.env.E2E_ARTIFACT_DIR, 'swipe-pixel-failure.png'),
+        });
+      }
+      assert(
+        originalPixel[0] === 0x28,
+        `Swipe left of the divider must show Original, got ${originalPixel}`,
+      );
+      assert(
+        changedPixel[0] === 0x45,
+        `Swipe right of the divider must show a Changed-only color, got ${changedPixel}`,
+      );
+      await checkSwipeDivider(page, diff, slider);
     }
     const endpoints =
       mode === 'Swipe'

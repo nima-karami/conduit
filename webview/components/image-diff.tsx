@@ -1,4 +1,11 @@
-import { type KeyboardEvent, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { FileDiffDTO } from '../../src/protocol';
 import { IconCheck, IconClose, IconPencil } from '../icons';
 import { usePanZoomStage } from '../use-pan-zoom-stage';
@@ -89,6 +96,85 @@ export function ImageDiff({ doc }: { doc: FileDiffDTO }) {
   }
   const name = doc.path.replace(/\\/g, '/').split('/').pop() ?? doc.path;
   return <ImageComparison key={doc.path} image={image} name={name} />;
+}
+
+function SwipeDivider({
+  position,
+  stageRef,
+  onChange,
+}: {
+  position: number;
+  stageRef: RefObject<HTMLDivElement | null>;
+  onChange: (position: number) => void;
+}) {
+  const value = Math.round(position);
+  let valueText = `${value}%: Original left, Changed right`;
+  if (position === 0) valueText = '0%: Showing Changed';
+  if (position === 100) valueText = '100%: Showing Original';
+
+  function move(clientX: number) {
+    const bounds = stageRef.current?.getBoundingClientRect();
+    if (bounds?.width) {
+      onChange(Math.min(100, Math.max(0, ((clientX - bounds.left) / bounds.width) * 100)));
+    }
+  }
+
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    move(event.clientX);
+  }
+
+  function drag(event: PointerEvent<HTMLDivElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    event.stopPropagation();
+    move(event.clientX);
+  }
+
+  function keyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const step = event.shiftKey ? 1 : 5;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft':
+        next = value - step;
+        break;
+      case 'ArrowRight':
+        next = value + step;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = 100;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    onChange(Math.min(100, Math.max(0, next)));
+  }
+
+  return (
+    <div
+      className="imgdiff__divider"
+      style={{ left: `${position}%` }}
+      role="slider"
+      tabIndex={0}
+      aria-label="Swipe divider position"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={value}
+      aria-valuetext={valueText}
+      onPointerDown={startDrag}
+      onPointerMove={drag}
+      onKeyDown={keyDown}
+    />
+  );
 }
 
 function ImageComparison({
@@ -275,7 +361,7 @@ function ImageComparison({
       <div
         ref={view.stageRef}
         className={`imgdiff__stage imgstage__stage${split ? ' imgdiff__stage--split' : ''}${view.pannable ? ' imgstage__stage--pannable' : ''}`}
-        role="img"
+        role={wiping ? 'group' : 'img'}
         aria-label={flipping ? `${active}: ${name}` : name}
         aria-keyshortcuts={flipping ? 'Space' : undefined}
         tabIndex={0}
@@ -290,9 +376,7 @@ function ImageComparison({
         {head && layer('original', head, completeOriginal)}
         {work && layer('changed', work, completeChanged)}
         {loadError && <div className="viewer__notice">Could not render image.</div>}
-        {wiping && swipe > 0 && swipe < 100 && (
-          <div className="imgdiff__divider" style={{ left: `${swipe}%` }} aria-hidden="true" />
-        )}
+        {wiping && <SwipeDivider position={swipe} stageRef={view.stageRef} onChange={setSwipe} />}
       </div>
       <div className="imgdiff__footer">
         <div className="imgdiff__delta">
@@ -304,29 +388,18 @@ function ImageComparison({
             </>
           )}
         </div>
-        {(wiping || blending) && (
+        {blending && (
           <div className="imgdiff__rangerow">
-            {blending && <span>Original</span>}
+            <span>Original</span>
             <input
               type="range"
               min={0}
               max={100}
-              value={wiping ? swipe : blend}
-              aria-valuetext={
-                wiping
-                  ? swipe === 0
-                    ? '0%: Showing Changed'
-                    : swipe === 100
-                      ? '100%: Showing Original'
-                      : `${swipe}%: Original left, Changed right`
-                  : undefined
-              }
-              aria-label={wiping ? 'Swipe divider position' : 'Blend original and changed'}
-              onChange={(event) =>
-                (wiping ? setSwipe : setBlend)(event.currentTarget.valueAsNumber)
-              }
+              value={blend}
+              aria-label="Blend original and changed"
+              onChange={(event) => setBlend(event.currentTarget.valueAsNumber)}
             />
-            {blending && <span>Changed</span>}
+            <span>Changed</span>
           </div>
         )}
         {flipping && <span>Showing {active}</span>}
