@@ -1,12 +1,4 @@
-import {
-  type Dispatch,
-  type SetStateAction,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BUTTON_STEP,
   canPan,
@@ -14,7 +6,6 @@ import {
   clampZoom,
   fitScale,
   maxScaleForEdge,
-  type Pan,
   panToKeepPointer,
   stepZoom,
   WHEEL_STEP,
@@ -30,32 +21,6 @@ interface Size {
 }
 
 /**
- * The zoom/pan state that a group of *linked* stages share (the side-by-side image
- * diff, so both sides move together). When passed to `usePanZoomStage` via
- * `opts.shared`, the hook reads/writes this instead of its own `useState`, so a
- * zoom/pan/reset on one stage mirrors to every stage sharing it. `userZoomed` is part
- * of the bundle so the snap-to-fit effect on the other stages doesn't fight a manual
- * zoom made through any one of them.
- */
-export interface SharedPanZoomState {
-  zoom: number;
-  setZoom: Dispatch<SetStateAction<number>>;
-  pan: Pan;
-  setPan: Dispatch<SetStateAction<Pan>>;
-  userZoomed: boolean;
-  setUserZoomed: Dispatch<SetStateAction<boolean>>;
-}
-
-/** Create the state a set of linked stages share. Call once in the parent and pass the
- *  result to each stage's `usePanZoomStage({ shared })`. */
-export function useSharedPanZoomState(): SharedPanZoomState {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<Pan>({ x: 0, y: 0 });
-  const [userZoomed, setUserZoomed] = useState(false);
-  return { zoom, setZoom, pan, setPan, userZoomed, setUserZoomed };
-}
-
-/**
  * Shared zoom/pan/fit state machine for a centered, transformable surface — used by
  * both the image viewer (`ImageStage`, over an `<img>`) and the Mermaid zoom overlay
  * (over an SVG). The pure geometry lives in `image-zoom.ts`; this hook is the React
@@ -65,8 +30,8 @@ export function useSharedPanZoomState(): SharedPanZoomState {
  * `natural` is the content's intrinsic size already adjusted for any rotation by the
  * caller (null until known). `resetKey` resets zoom/pan when it changes (e.g. a new
  * image src); `onReset` runs inside reset-to-fit so a caller can clear extra view
- * state (e.g. rotation). `shared` links this stage's zoom/pan to sibling stages (the
- * side-by-side image diff); when absent the hook owns its own state (default).
+ * state (e.g. rotation). `columns` splits a comparison surface into equal viewports
+ * driven by the same state.
  * `allowUpscale` lets "fit" scale content UP (the vector overlay; never raster).
  *
  * Ordering matters: measurement and snap-to-fit are LAYOUT effects so the fitted zoom
@@ -79,24 +44,18 @@ export function usePanZoomStage(
   opts: {
     resetKey?: unknown;
     onReset?: () => void;
-    shared?: SharedPanZoomState;
+    columns?: 1 | 2;
+    wheelRequiresModifier?: (stage: HTMLElement) => boolean;
     allowUpscale?: boolean;
   } = {},
 ) {
-  const { resetKey, onReset, shared, allowUpscale = false } = opts;
+  const { resetKey, onReset, columns = 1, wheelRequiresModifier, allowUpscale = false } = opts;
   const stageRef = useRef<HTMLDivElement>(null);
-  const [pane, setPane] = useState({ w: 0, h: 0 });
-  // Own state is always declared (hooks can't be conditional); `shared` overrides it
-  // when linking so the returned API shape is unchanged for every consumer.
-  const ownZoom = useState(1);
-  const ownPan = useState<Pan>({ x: 0, y: 0 });
-  const ownUserZoomed = useState(false);
-  const zoom = shared ? shared.zoom : ownZoom[0];
-  const setZoom = shared ? shared.setZoom : ownZoom[1];
-  const pan = shared ? shared.pan : ownPan[0];
-  const setPan = shared ? shared.setPan : ownPan[1];
-  const userZoomed = shared ? shared.userZoomed : ownUserZoomed[0];
-  const setUserZoomed = shared ? shared.setUserZoomed : ownUserZoomed[1];
+  const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
+  const pane = useMemo(() => ({ w: stageSize.w / columns, h: stageSize.h }), [stageSize, columns]);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [userZoomed, setUserZoomed] = useState(false);
   const [announce, setAnnounce] = useState('');
   const [ready, setReady] = useState(false);
 
@@ -121,7 +80,7 @@ export function usePanZoomStage(
   useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const measure = () => setPane({ w: el.clientWidth, h: el.clientHeight });
+    const measure = () => setStageSize({ w: el.clientWidth, h: el.clientHeight });
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -137,11 +96,10 @@ export function usePanZoomStage(
     if (userZoomed || !hasSize) return;
     setZoom(Math.min(fit, edgeCap));
     setPan({ x: 0, y: 0 });
-  }, [fit, edgeCap, userZoomed, hasSize, setZoom, setPan, resetKey]);
+  }, [fit, edgeCap, userZoomed, hasSize, resetKey]);
 
   // Passive on purpose: it runs after the fitted frame is on screen, so the fade starts
   // from a painted, correctly-sized-but-transparent element rather than being skipped.
-  // Each stage owns this, so a slow side of the linked diff never gates the other (A2).
   // `resetKey` is a dependency because the reset above clears `ready`: keyed on `hasSize`
   // alone this is a one-way latch, and a consumer whose content survives the reset (same
   // `natural`, or a same-sized replacement) would never see it set again — controls and
@@ -163,7 +121,7 @@ export function usePanZoomStage(
       });
       setAnnounce(`Zoom ${zoomPercent(clamped)}`);
     },
-    [hasSize, natural, fit, edgeCap, allowUpscale, pane, zoom, setUserZoomed, setZoom, setPan],
+    [hasSize, natural, fit, edgeCap, allowUpscale, pane, zoom],
   );
 
   const resetView = useCallback(() => {
@@ -175,14 +133,14 @@ export function usePanZoomStage(
       setZoom(fitted);
       setAnnounce(`Zoom ${zoomPercent(fitted)} (fit)`);
     }
-  }, [hasSize, fit, edgeCap, onReset, setUserZoomed, setPan, setZoom]);
+  }, [hasSize, fit, edgeCap, onReset]);
 
   const panBy = useCallback(
     (dx: number, dy: number) => {
       if (!hasSize || !natural) return;
       setPan((p) => clampPan({ x: p.x + dx, y: p.y + dy }, natural, pane, zoom));
     },
-    [hasSize, natural, pane, zoom, setPan],
+    [hasSize, natural, pane, zoom],
   );
 
   // Button-step zoom (coarse) — convenience so callers don't re-derive stepZoom/fit.
@@ -202,19 +160,23 @@ export function usePanZoomStage(
     const el = stageRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      if (wheelRequiresModifier?.(el) && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       if (!hasSize) return;
       const dir = e.deltaY < 0 ? 1 : -1;
       const rect = el.getBoundingClientRect();
+      const width = rect.width / columns;
+      const x = Math.min(Math.max(e.clientX - rect.left, 0), rect.width);
+      const column = Math.min(Math.floor(x / width), columns - 1);
       const pointer = {
-        x: e.clientX - rect.left - rect.width / 2,
+        x: x - (column + 0.5) * width,
         y: e.clientY - rect.top - rect.height / 2,
       };
       applyZoom(stepZoom(zoom, dir, WHEEL_STEP, fit, { allowUpscale }), pointer);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [applyZoom, zoom, fit, hasSize, allowUpscale]);
+  }, [applyZoom, zoom, fit, hasSize, allowUpscale, columns, wheelRequiresModifier]);
 
   /** Handle the shared keys (Ctrl/Cmd +/-/0, arrow-pan). Returns true if it consumed
    *  the event so a caller can add its own keys (rotate, Esc) around it. */

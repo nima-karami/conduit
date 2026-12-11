@@ -1,21 +1,8 @@
-import {
-  type Dispatch,
-  type SetStateAction,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusTargetRef } from '../focus-targets';
 import { IconRotate, IconZoomIn, IconZoomOut, IconZoomReset } from '../icons';
 import { zoomPercent } from '../image-zoom';
-import { type SharedPanZoomState, usePanZoomStage } from '../use-pan-zoom-stage';
-
-/** Rotation lifted to a parent so linked stages rotate together (side-by-side diff). */
-export interface SharedRotationState {
-  rotation: number;
-  setRotation: Dispatch<SetStateAction<number>>;
-}
+import { usePanZoomStage } from '../use-pan-zoom-stage';
 
 export interface ImageMenuTrigger {
   image: HTMLImageElement;
@@ -31,13 +18,12 @@ interface Natural {
 }
 
 /** Swap w/h for 90°/270° so pan/fit reason about the on-screen (rotated) bounds. */
-function rotatedNatural(n: Natural, rotation: number): Natural {
+export function rotatedNatural(n: Natural, rotation: number): Natural {
   return rotation % 180 === 0 ? n : { w: n.h, h: n.w };
 }
 
 /**
- * A zoomable / pannable / rotatable image surface. Used standalone (ImageViewer) and
- * once per side in the image diff. The zoom/pan/keyboard/pointer interaction is the
+ * A zoomable / pannable / rotatable image surface. The zoom/pan/keyboard/pointer interaction is the
  * shared `usePanZoomStage` hook (also used by the Mermaid zoom overlay); this component
  * adds the image-specific parts: rotation, natural-size capture, and load errors. All
  * pointer actions have a keyboard pathway (Ctrl/Cmd +/-/0, arrows, R) per spec §7.
@@ -50,8 +36,6 @@ export function ImageStage({
   className,
   onNatural,
   onImageMenu,
-  shared,
-  sharedRotation,
   focusKey,
 }: {
   src: string;
@@ -64,17 +48,11 @@ export function ImageStage({
   /** Fired once the image decodes with its natural pixel dimensions. */
   onNatural?: (dims: { w: number; h: number }) => void;
   onImageMenu?: (trigger: ImageMenuTrigger) => void;
-  /** When set, this stage's zoom/pan is linked to siblings sharing the same state. */
-  shared?: SharedPanZoomState;
-  /** When set, this stage's rotation is linked to siblings sharing the same state. */
-  sharedRotation?: SharedRotationState;
   focusKey?: string;
 }) {
   const imageRef = useRef<HTMLImageElement>(null);
   const [natural, setNatural] = useState<Natural | null>(null);
-  const ownRotation = useState(0);
-  const rotation = sharedRotation ? sharedRotation.rotation : ownRotation[0];
-  const setRotation = sharedRotation ? sharedRotation.setRotation : ownRotation[1];
+  const [rotation, setRotation] = useState(0);
   const [loadError, setLoadError] = useState(false);
 
   const rotNatural = natural ? rotatedNatural(natural, rotation) : null;
@@ -93,7 +71,7 @@ export function ImageStage({
     announce,
     setAnnounce,
     setPan,
-  } = usePanZoomStage(rotNatural, { resetKey: src, onReset: () => setRotation(0), shared });
+  } = usePanZoomStage(rotNatural, { resetKey: src, onReset: () => setRotation(0) });
   const stageFocusRef = useFocusTargetRef(focusKey, stageRef);
 
   // Held in a ref so the decode below depends on `src` alone, as it claims to: an inline
@@ -109,7 +87,6 @@ export function ImageStage({
   // the browser lays the image out at whatever the source implies — full natural size for
   // a big raster, the container width for an intrinsic-size-less SVG — and paints that
   // before React can fit it (D7/D8).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: src change is the reset trigger.
   useEffect(() => {
     setRotation(0);
     setLoadError(false);
@@ -135,7 +112,7 @@ export function ImageStage({
     setRotation((r) => (r + 90) % 360);
     setPan({ x: 0, y: 0 });
     setAnnounce('Rotated 90°');
-  }, [setPan, setAnnounce, setRotation]);
+  }, [setPan, setAnnounce]);
 
   const menuAvailable = !!onImageMenu && ready && !!natural && !loadError;
 
@@ -160,7 +137,7 @@ export function ImageStage({
       }
       return;
     }
-    if (e.key === 'r' || e.key === 'R') {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'r') {
       e.preventDefault();
       rotate();
       return;
@@ -222,38 +199,84 @@ export function ImageStage({
         )}
       </div>
       {showControls && !loadError && (
-        <div className="imgstage__controls" role="toolbar" aria-label={`Image controls: ${label}`}>
-          <button type="button" className="imgstage__btn" aria-label="Zoom out" onClick={zoomOut}>
-            <IconZoomOut size={14} />
-          </button>
-          <span className="imgstage__zoom" aria-hidden="true">
-            {zoomPercent(zoom)}
-          </span>
-          <button type="button" className="imgstage__btn" aria-label="Zoom in" onClick={zoomIn}>
-            <IconZoomIn size={14} />
-          </button>
-          <button
-            type="button"
-            className="imgstage__btn"
-            aria-label="Reset zoom to fit"
-            onClick={resetView}
-          >
-            <IconZoomReset size={14} />
-          </button>
-          <button
-            type="button"
-            className="imgstage__btn"
-            aria-label="Rotate 90 degrees"
-            onClick={rotate}
-          >
-            <IconRotate size={14} />
-          </button>
-        </div>
+        <ImageZoomControls
+          className="imgstage__controls"
+          label={label}
+          zoom={zoom}
+          zoomIn={zoomIn}
+          zoomOut={zoomOut}
+          resetView={resetView}
+          rotate={rotate}
+        />
       )}
       {caption !== undefined && !loadError && <div className="imgstage__caption">{footer}</div>}
       <div className="sr-only" aria-live="polite">
         {announce}
       </div>
+    </div>
+  );
+}
+
+export function ImageZoomControls({
+  className,
+  label,
+  zoom,
+  zoomIn,
+  zoomOut,
+  resetView,
+  rotate,
+  disabled,
+}: {
+  className: string;
+  label: string;
+  zoom: number;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetView: () => void;
+  rotate: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className={className} role="toolbar" aria-label={`Image controls: ${label}`}>
+      <button
+        type="button"
+        className="imgstage__btn"
+        disabled={disabled}
+        aria-label="Zoom out"
+        onClick={zoomOut}
+      >
+        <IconZoomOut size={14} />
+      </button>
+      <span className="imgstage__zoom" aria-hidden="true">
+        {zoomPercent(zoom)}
+      </span>
+      <button
+        type="button"
+        className="imgstage__btn"
+        disabled={disabled}
+        aria-label="Zoom in"
+        onClick={zoomIn}
+      >
+        <IconZoomIn size={14} />
+      </button>
+      <button
+        type="button"
+        className="imgstage__btn"
+        disabled={disabled}
+        aria-label="Reset zoom to fit"
+        onClick={resetView}
+      >
+        <IconZoomReset size={14} />
+      </button>
+      <button
+        type="button"
+        className="imgstage__btn"
+        disabled={disabled}
+        aria-label="Rotate 90 degrees"
+        onClick={rotate}
+      >
+        <IconRotate size={14} />
+      </button>
     </div>
   );
 }

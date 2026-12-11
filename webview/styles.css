@@ -13783,8 +13783,7 @@ button.toggle--on .toggle__knob {
 }
 
 /* Shared checkerboard backdrop for any image surface (viewer + diff sides). */
-.imgstage__stage,
-.imgdiff__swipestage {
+.imgstage__stage {
   background-image:
     linear-gradient(45deg, var(--checker-a, rgba(255, 255, 255, 0.05)) 25%, transparent 25%),
     linear-gradient(-45deg, var(--checker-a, rgba(255, 255, 255, 0.05)) 25%, transparent 25%),
@@ -13904,6 +13903,7 @@ button.toggle--on .toggle__knob {
 /* ── Image diff (Changes / review) ───────────────────────────────────────────── */
 
 .imgdiff {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -13913,7 +13913,8 @@ button.toggle--on .toggle__knob {
 .imgdiff__bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
@@ -13923,26 +13924,20 @@ button.toggle--on .toggle__knob {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 7px;
-  border-radius: 10px;
   font-size: 11px;
   font-weight: 600;
-  border: 1px solid transparent;
 }
 
 .imgdiff__badge--added {
   color: var(--success, #3fb950);
-  border-color: color-mix(in srgb, var(--success, #3fb950) 50%, transparent);
 }
 
 .imgdiff__badge--deleted {
   color: var(--danger, #f85149);
-  border-color: color-mix(in srgb, var(--danger, #f85149) 50%, transparent);
 }
 
 .imgdiff__badge--modified {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--text-dim);
 }
 
 .imgdiff__modes {
@@ -13960,85 +13955,190 @@ button.toggle--on .toggle__knob {
   border-radius: var(--r-sm);
 }
 
-.imgdiff__mode--active {
+.imgdiff__mode[aria-pressed="true"] {
   color: var(--state-on-fg);
   border-color: var(--state-on-fg);
 }
 
-.imgdiff__cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1px;
-  flex: 1;
-  min-height: 0;
-  background: var(--border);
-}
-
-.imgdiff__side,
-.imgdiff__single {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  background: var(--panel);
-}
-
-.imgdiff__sidehead {
-  padding: 4px 10px;
-  font-size: 11px;
-  color: var(--text-dim);
-  border-bottom: 1px solid var(--border);
-  flex: 0 0 auto;
-}
-
-.imgdiff__side .imgstage,
-.imgdiff__single .imgstage {
-  flex: 1;
-  min-height: 0;
-}
-
-.imgdiff__swipe,
-.imgdiff__onion {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-.imgdiff__swipestage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
+.imgdiff__zoom-controls {
   display: flex;
   align-items: center;
-  justify-content: center;
-  overflow: hidden;
+  gap: 3px;
+  margin-inline-start: auto;
+}
+
+.imgdiff__sides {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding-inline: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.imgdiff__sides--split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0;
+  padding-inline: 0;
+}
+
+.imgdiff__side {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 8px;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-align: start;
+}
+
+.imgdiff__side-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.imgdiff__sides--split .imgdiff__side + .imgdiff__side {
+  border-inline-start: 1px solid var(--border);
+}
+
+.imgdiff__sides--toggle {
+  gap: 2px;
+}
+
+.imgdiff__side--toggle {
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.imgdiff__side--toggle[aria-pressed="true"] {
+  border-color: var(--state-on-fg);
+  background: color-mix(in srgb, var(--state-on-fg) 12%, transparent);
+}
+
+.imgdiff__side--toggle[aria-pressed="true"] .imgdiff__side-name {
+  color: var(--state-on-fg);
+}
+
+@container (width < 390px) {
+  .imgdiff__sides {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    height: 42px;
+    flex-shrink: 0;
+  }
+
+  .imgdiff__side {
+    flex-flow: column nowrap;
+    align-items: flex-start;
+    justify-content: center;
+  }
+}
+
+.imgdiff__stage {
+  --checker-a: color-mix(in srgb, var(--text) 8%, transparent);
+  --checker-b: color-mix(in srgb, var(--text) 14%, transparent);
+  position: relative;
+  min-height: 0;
+  isolation: isolate;
+}
+
+.rcard .imgdiff__stage {
+  flex: none;
+  height: clamp(160px, 35vh, 320px);
 }
 
 .imgdiff__layer {
   position: absolute;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
+.imgdiff__stage--split .imgdiff__layer[data-side="original"] {
+  right: 50%;
+}
+
+.imgdiff__stage--split .imgdiff__layer[data-side="changed"] {
+  left: 50%;
+}
+
+.imgdiff__stage--split::after,
 .imgdiff__divider {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--accent);
+  inset-block: 0;
+  width: 1px;
   pointer-events: none;
-  transform: translateX(-1px);
+  background: var(--accent);
+}
+
+.imgdiff__stage--split::after {
+  content: "";
+  left: 50%;
+  background: var(--border-2);
+}
+
+.imgdiff__wipe-original,
+.imgdiff__wipe-changed {
+  position: absolute;
+  inset-block-start: 8px;
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.imgdiff__wipe-original {
+  inset-inline-start: 8px;
+}
+
+.imgdiff__wipe-changed {
+  inset-inline-end: 8px;
+}
+
+.imgdiff__canvas {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+
+.imgdiff__footer {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  flex: 0 0 34px;
+  padding-inline: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.imgdiff__delta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .imgdiff__rangerow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--border);
-  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.imgdiff__rangerow input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 /* ── PDF viewer (2026-06-19 spec) ─────────────────────────────────────────────── */
@@ -14335,16 +14435,6 @@ button.toggle--on .toggle__knob {
 
 .textLayer ::selection {
   background: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.imgdiff__rangerow input[type="range"] {
-  flex: 1;
-  accent-color: var(--accent);
-}
-
-.imgdiff__rangelabel {
-  font-size: 11px;
-  color: var(--text-dim);
 }
 
 /* ── Mermaid diagrams (W4 + zoom overlay) ──────────────────────────────────── */
@@ -18587,6 +18677,7 @@ button.link-page__request-badge:hover {
     .rcard__showrest,
     .imgstage__btn,
     .imgdiff__mode,
+    .imgdiff__side--toggle,
     .pdfview__btn,
     .pdfview__outitem,
     .mermaid-diagram__expand,

@@ -246,6 +246,94 @@ const SCENES = {
     await shot('review');
   },
 
+  async 'image-diff'({ page, shot, sessionId }) {
+    const temp = mkdtempSync(join(tmpdir(), 'conduit-image-diff-shots-'));
+    const root = join(temp, 'Design review');
+    let fixtureSession;
+    try {
+      mkdirSync(root);
+      const git = (...args) =>
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'user.name=Fixture',
+            '-c',
+            'user.email=fixture@example.test',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          { cwd: root },
+        );
+      const path = join(root, 'deployment.svg');
+      const diagram = (changed) =>
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${changed ? 310 : 270}" height="160">
+          <rect x="8" y="8" width="${changed ? 292 : 216}" height="136" rx="10" fill="#152235"/>
+          <text x="22" y="35" font-family="sans-serif" font-size="14" font-weight="bold" fill="#f5f7fb">Deployment</text>
+          <path d="M86 82h34${changed ? 'm62 0h30' : ''}" stroke="#899dbb" stroke-width="2"/>
+          <g font-family="sans-serif" font-size="12" text-anchor="middle" fill="#f5f7fb">
+            <rect x="22" y="63" width="64" height="38" rx="5" fill="#284365"/>
+            <text x="54" y="86">Build</text>
+            <rect x="120" y="63" width="62" height="38" rx="5" fill="${changed ? '#366c62' : '#284365'}"/>
+            <text x="151" y="86">${changed ? 'Verify' : 'Ship'}</text>
+            ${changed ? '<rect x="212" y="63" width="76" height="38" rx="5" fill="#3f5687"/><text x="250" y="86">Ship</text>' : ''}
+          </g>
+        </svg>`;
+      git('init', '-qb', 'main');
+      writeFileSync(path, diagram(false));
+      git('add', '--', 'deployment.svg');
+      git('commit', '-qm', 'Original deployment diagram');
+      writeFileSync(path, diagram(true));
+      fixtureSession = await openSession(page, { path: root });
+      await openReview(page);
+      const diff = page.locator('.review .rcard[data-path="deployment.svg"] .imgdiff');
+      let baseline;
+      for (const [label, id] of [
+        ['Side by side', 'image-diff'],
+        ['Swipe', 'image-diff-swipe'],
+        ['Onion', 'image-diff-onion'],
+        ['A/B', 'image-diff-ab'],
+      ]) {
+        await diff.getByRole('button', { name: label, exact: true }).click();
+        if (label === 'Swipe') {
+          const track = await diff.getByRole('slider').boundingBox();
+          assert(track, 'Swipe slider must be visible');
+          await page.mouse.click(track.x + track.width * 0.375, track.y + track.height / 2);
+        }
+        if (label === 'A/B')
+          await diff.getByRole('button', { name: 'Changed', exact: true }).click();
+        await diff.locator('.imgstage__img--ready:visible').first().waitFor();
+        const box = await diff.evaluate((el) => ({
+          height: el.getBoundingClientRect().height,
+          scroll: el.closest('.review__scroll')?.scrollTop,
+        }));
+        baseline ??= box;
+        assert(
+          box.height === baseline.height && box.scroll === baseline.scroll,
+          `${label} moved the Review card: ${JSON.stringify({ baseline, box })}`,
+        );
+        await shot(id);
+      }
+    } finally {
+      if (fixtureSession) {
+        await page.evaluate((id) => window.agentDeck.post({ type: 'kill', id }), fixtureSession);
+        await page.waitForFunction(
+          (id) => (window.__sessions ?? []).every((session) => session.id !== id),
+          fixtureSession,
+        );
+      }
+      if (sessionId) {
+        await page
+          .locator(
+            `[data-agent-tree] .session[data-sessionid="${sessionId}"] [data-agent-action="select"]`,
+          )
+          .click();
+      }
+      rmSync(temp, { recursive: true, force: true });
+    }
+  },
+
   /**
    * Review scoped to a COMMIT. It is a different screen from the working-tree one, not a
    * variation: the header grows the narrative line (the commit subject — decision D17) and the
@@ -591,12 +679,18 @@ const SCENES = {
 // ── driver ───────────────────────────────────────────────────────────────────
 
 /** Pre-seed a profile so the very first paint is already on the requested theme. */
-function seedProfile(theme) {
+function seedProfile(theme, suppressReleaseNotes = false) {
   const dir = profileDir('shots');
-  if (theme) {
+  if (theme || suppressReleaseNotes) {
+    const lastSeenVersion = suppressReleaseNotes
+      ? JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version
+      : undefined;
     writeFileSync(
       join(dir, 'settings.json'),
-      JSON.stringify({ version: 1, settings: { theme, restoreSessions: false } }),
+      JSON.stringify({
+        version: 1,
+        settings: { theme: theme || undefined, restoreSessions: false, lastSeenVersion },
+      }),
     );
   }
   return dir;
@@ -607,7 +701,7 @@ async function runTheme(theme, sceneNames, repo) {
   const dest = join(outDir, label);
   mkdirSync(dest, { recursive: true });
 
-  const userDataDir = seedProfile(theme);
+  const userDataDir = seedProfile(theme, sceneNames.includes('image-diff'));
   // The MCP tab reads the agent CLIs' configs: an isolated home keeps them off the real files.
   const { app, page, cleanup } = await launchApp({
     env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
@@ -773,6 +867,7 @@ async function runTheme(theme, sceneNames, repo) {
         nap: sleep,
         sleep,
         repo,
+        sessionId,
       });
       assert(shots > previousShots, `Scene produced no screenshots: ${name}`);
     }
@@ -1321,7 +1416,7 @@ if (requestedLinks.length) {
   if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
 }
 if (scenes.length) {
-  const repo = scenes.every((scene) => scene === 'sidebar-session-tree')
+  const repo = scenes.every((scene) => scene === 'sidebar-session-tree' || scene === 'image-diff')
     ? undefined
     : ensureFixtureRepo();
   if (repo !== undefined) console.log(`[shoot] fixture: ${repo}`);

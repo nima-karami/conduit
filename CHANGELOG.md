@@ -9,6 +9,11 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - Drag files and folders, including multiple selections, from the Files tree. Dropping outside Conduit copies the items or links to them if the target offers that option. Dropping into another Conduit window imports a copy.
+- Image diffs support linked zoom and pan in every mode, and a new A/B mode flips between Original and Changed in place. Both versions show their dimensions and file size, with the difference.
+
+### Fixed
+
+- Changed images in Review fit inside their card: Swipe and Onion no longer collapse to nothing, and large images no longer open below the visible area. Commit and range reviews no longer show an image over 25 MB as deleted; they show a notice when an image is unreadable or exceeds 25 MB.
 
 ## [0.78.0] — 2026-12-11
 

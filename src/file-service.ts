@@ -26,7 +26,7 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 
 /** Hard cap for image previews: files larger than this return an error notice instead
  *  of a potentially giant base64 payload. */
-const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 /** Hard cap for PDF previews. Bounds the base64 IPC payload (a PDF is delivered as a
  *  data URL just like an image); over-cap returns the error notice, no data URL. */
@@ -328,21 +328,31 @@ export async function writeFile(
   }
 }
 
-const imageOverCap = (absPath: string): FileDiffDTO => ({
-  path: absPath,
-  head: '',
-  work: '',
-  binary: true,
-  image: { status: 'modified', overCap: true },
-});
+export const IMAGE_OVER_CAP = Symbol('image-over-cap');
+
+export function buildImageNotice(
+  absPath: string,
+  status: NonNullable<FileDiffDTO['image']>['status'],
+  overCap = false,
+): FileDiffDTO {
+  return {
+    path: absPath,
+    head: '',
+    work: '',
+    binary: true,
+    image: overCap ? { status, overCap } : { status },
+  };
+}
 
 /** Build the image side of a diff (or the text side as before). Pure over its inputs
  *  so the status/over-cap decision is unit-testable without git or the filesystem. */
 export function buildImageDiff(
   absPath: string,
-  workBuf: Buffer | null,
-  headBuf: Buffer | null,
+  workBuf: Buffer | null | typeof IMAGE_OVER_CAP,
+  headBuf: Buffer | null | typeof IMAGE_OVER_CAP,
 ): FileDiffDTO {
+  if (workBuf === IMAGE_OVER_CAP || headBuf === IMAGE_OVER_CAP)
+    return buildImageNotice(absPath, 'modified', true);
   const dot = absPath.lastIndexOf('.');
   const mime = imageMime(dot >= 0 ? absPath.slice(dot) : '');
   const toData = (buf: Buffer) => `data:${mime};base64,${buf.toString('base64')}`;
@@ -351,7 +361,7 @@ export function buildImageDiff(
   const headOver = headBuf != null && headBuf.length > MAX_IMAGE_BYTES;
   // Either side over the cap ⇒ degrade to the plain "no preview" notice (never a
   // misleading one-sided diff). binary:true keeps non-image consumers unaffected.
-  if (workOver || headOver) return imageOverCap(absPath);
+  if (workOver || headOver) return buildImageNotice(absPath, 'modified', true);
 
   const work = workBuf ? { dataUrl: toData(workBuf), bytes: workBuf.length } : undefined;
   const head = headBuf ? { dataUrl: toData(headBuf), bytes: headBuf.length } : undefined;
@@ -368,12 +378,12 @@ export type Unmerged = typeof UNMERGED;
 const isUnmerged = (v: unknown): v is Unmerged =>
   typeof v === 'object' && v !== null && 'unmerged' in v;
 
-const OVER_CAP = Symbol('over-cap');
-
 // Stat first: buildImageDiff only sees the buffer after it is already allocated.
-async function readWorkImage(absPath: string): Promise<Buffer | null | typeof OVER_CAP> {
+export async function readWorkImage(
+  absPath: string,
+): Promise<Buffer | null | typeof IMAGE_OVER_CAP> {
   try {
-    if ((await fs.promises.stat(absPath)).size > MAX_IMAGE_BYTES) return OVER_CAP;
+    if ((await fs.promises.stat(absPath)).size > MAX_IMAGE_BYTES) return IMAGE_OVER_CAP;
     return await fs.promises.readFile(absPath);
   } catch {
     return null;
@@ -404,7 +414,6 @@ export async function readDiff(
         ? await gitShowBuffer(absPath, 'index').catch(() => null)
         : await readWorkImage(absPath);
     const headBuf = await gitShowBuffer(absPath, base).catch(() => null);
-    if (workBuf === OVER_CAP) return imageOverCap(absPath);
     if (isUnmerged(workBuf) || isUnmerged(headBuf)) return conflicted;
     return buildImageDiff(absPath, workBuf, headBuf);
   }

@@ -28,10 +28,9 @@ describe('screenshot scene selection', () => {
 });
 
 it('allows only explicitly opted-in portable scenes on Linux', () => {
-  const portable = [...standardScenes, 'sidebar-session-tree'];
-  expect(selectScenes(['sidebar-session-tree'], 'linux', portable).scenes).toEqual([
-    'sidebar-session-tree',
-  ]);
+  const portable = [...standardScenes, 'sidebar-session-tree', 'image-diff'];
+  const selected = ['sidebar-session-tree', 'image-diff'];
+  expect(selectScenes(selected, 'linux', portable).scenes).toEqual(selected);
   expect(() => selectScenes(['sidebar-session-tree', 'workspace'], 'linux', portable)).toThrow(
     'npm run shots -- links-',
   );
