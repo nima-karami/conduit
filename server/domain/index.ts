@@ -1735,13 +1735,43 @@ export function createDomain(deps: DomainDeps): Domain {
     return { sessionId: id, ok: true };
   }
 
-  async function relaunch(ids: unknown): Promise<{ relaunched: string[] }> {
-    const relaunched: string[] = [];
+  async function relaunch(ids: unknown, background = false): Promise<{ relaunched: string[] }> {
     if (!isStringArray(ids)) throw new RpcFault('invalid', 'Expected sessionIds');
+    if (background) {
+      const targets = [...new Set(ids)];
+      // A batch cannot depend on panes mounting or on one slow launch completing before another.
+      const results = await Promise.allSettled(
+        targets.map(async (id) => {
+          await folders.pending(id);
+          const session = mgr.get(id);
+          if (session?.status === 'running') return true;
+          if (!session || session.homeMissing) return false;
+          pendingRelaunchMarker.add(id);
+          let launched = false;
+          try {
+            launched = (await start(id, false)).ok;
+            return launched;
+          } finally {
+            if (!launched) pendingRelaunchMarker.delete(id);
+          }
+        }),
+      );
+      const relaunched = targets.filter((id, index) => {
+        const result = results[index];
+        if (result.status === 'fulfilled') return result.value;
+        log.warn('session', 'bulk relaunch start failed', {
+          sessionId: id,
+          error: String(result.reason),
+        });
+        return false;
+      });
+      return { relaunched };
+    }
+
+    const relaunched: string[] = [];
     for (const id of ids) {
       await folders.pending(id);
       const s = mgr.get(id);
-      // A homeMissing session never spawns; the renderer is not trusted.
       if (!s || s.homeMissing) {
         log.info('session', 'relaunch refused', {
           sessionId: id,
@@ -1749,8 +1779,8 @@ export function createDomain(deps: DomainDeps): Domain {
         });
         continue;
       }
-      mgr.setStatus(id, 'running');
       pendingRelaunchMarker.add(id);
+      mgr.setStatus(id, 'running');
       relaunched.push(id);
     }
     return { relaunched };
@@ -1873,7 +1903,17 @@ export function createDomain(deps: DomainDeps): Domain {
       return {};
     },
     'sessions.restart': (p) => restart(str(p, 'sessionId'), p.expectedGeneration),
-    'sessions.relaunch': (p) => relaunch(p.sessionIds),
+    'sessions.reparent': (p) => {
+      const { sessionIds, parentId } = p;
+      if (
+        !Array.isArray(sessionIds) ||
+        !sessionIds.every((id: unknown) => typeof id === 'string') ||
+        (parentId !== null && typeof parentId !== 'string')
+      )
+        return { ok: false, reason: 'invalid_selection' };
+      return mgr.reparent(sessionIds, parentId);
+    },
+    'sessions.relaunch': (p) => relaunch(p.sessionIds, p.background === true),
     'sessions.remove': async (p) => {
       await closeSession(str(p, 'sessionId'));
       return {};

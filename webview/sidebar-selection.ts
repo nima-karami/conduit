@@ -19,6 +19,10 @@ export interface RowMenuScope {
   readonly selectedIds: readonly string[];
   /** Every session under a lead, for "Close all sub-agents"; empty for a row without children. */
   readonly subAgentIds: readonly string[];
+  readonly move?: {
+    targets: readonly { id: string; name: string }[];
+    run: (parentId: string | null) => void;
+  };
 }
 
 export const NO_SCOPE: RowMenuScope = { selectedIds: [], subAgentIds: [] };
@@ -54,9 +58,9 @@ export function applyRowClick(
 
 /** Drops sessions that have gone. Returns the same object when nothing was removed. */
 export function pruneSelection(sel: RowSelection, liveIds: ReadonlySet<string>): RowSelection {
-  if (sel.ids.every((id) => liveIds.has(id))) return sel;
-  const ids = sel.ids.filter((id) => liveIds.has(id));
   const anchor = sel.anchor !== null && liveIds.has(sel.anchor) ? sel.anchor : null;
+  if (anchor === sel.anchor && sel.ids.every((id) => liveIds.has(id))) return sel;
+  const ids = sel.ids.filter((id) => liveIds.has(id));
   return { ids, anchor };
 }
 

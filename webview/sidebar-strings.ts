@@ -54,6 +54,12 @@ const MARK_TIP: Record<AgentState, string> = {
 };
 
 export const SIDEBAR_STR = {
+  moveCycle: 'A session cannot move beneath itself or its descendants.',
+  moveFailed: 'Could not move the selected sessions.',
+  movedAgents: (n: number, parent: string | undefined) =>
+    `Moved ${count(n, 'session', 'sessions')} ${parent ? `under ${parent}` : 'to top level'}.`,
+  parentUnavailable: 'Parent closed or unavailable',
+  parentMachineDisconnected: 'Parent machine disconnected',
   agentSays: ({ text, more }: AgentStatusText) => {
     const extra = more ? ` (+${number.format(more)} more)` : '';
     return `Agent says: \u2068${capStatusText(text, 300 - extra.length)}\u2069${extra}`;
@@ -156,6 +162,9 @@ export const SIDEBAR_STR = {
     closeSubAgents: (n: number) => `Close all sub-agents (${number.format(n)})`,
     closeOthers: 'Close others',
     closeAll: 'Close all',
+    moveUnder: 'Move under…',
+    topLevel: 'Top level',
+    relaunchSelected: (n: number) => `Relaunch ${count(n, 'session', 'sessions')}`,
     closeSelected: (n: number) => `Close ${count(n, 'session', 'sessions')}`,
   },
 } as const;

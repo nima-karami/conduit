@@ -2456,6 +2456,17 @@ body.resizing .panel__resize::after {
   outline-offset: -1px;
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
+.sidebar__root-drop {
+  padding: 2px 6px;
+  border: 1px dashed var(--border-2);
+  border-radius: var(--r-card);
+  font-size: calc(11px * var(--font-scale));
+  white-space: nowrap;
+}
+.agent-tree-drop--active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
 .space__tile {
   flex: 0 0 auto;
   width: 18px;

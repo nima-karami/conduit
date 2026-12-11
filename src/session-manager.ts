@@ -1,4 +1,5 @@
 import type { AgentRegistry } from './agent-registry';
+import { wouldCreateTreeCycle } from './agent-tree';
 import type { NativeNameSync, SessionNamingState } from './contracts/agent-identity';
 import type { SessionAutoResume } from './contracts/scheduler';
 import { folderKey } from './folder-key';
@@ -8,6 +9,10 @@ import { iconKindFromText } from './session-icon';
 import { sessionNameFromPath } from './session-name';
 import { resolveTitleSync } from './session-title';
 import type { BriefState, Session, SessionCommand, SessionOpener, SessionStatus } from './types';
+
+export type ReparentResult =
+  | { ok: true }
+  | { ok: false; reason: 'invalid_selection' | 'missing_session' | 'cycle' };
 
 export interface SessionCreateOpts {
   name?: string;
@@ -393,6 +398,22 @@ export class SessionManager {
       s.cwd = cwd;
       this.emit();
     }
+  }
+
+  reparent(ids: readonly string[], parentId: string | null): ReparentResult {
+    const selected = new Set(ids);
+    if (selected.size === 0 || selected.size !== ids.length)
+      return { ok: false, reason: 'invalid_selection' };
+    const moved = ids.map((id) => this.sessions.get(id));
+    if (moved.some((session) => !session) || (parentId !== null && !this.sessions.has(parentId)))
+      return { ok: false, reason: 'missing_session' };
+    if (wouldCreateTreeCycle(this.sessions, selected, parentId))
+      return { ok: false, reason: 'cycle' };
+    for (const session of moved) {
+      if (session) session.treeParentId = parentId;
+    }
+    this.emit();
+    return { ok: true };
   }
 
   remove(id: string) {

@@ -421,3 +421,16 @@ describe('Permissions submenu (canvas E1)', () => {
     expect(labels(items).at(-1)).toBe('Customize…');
   });
 });
+
+it('offers a counted relaunch action for the eligible subset', () => {
+  const onRelaunch = vi.fn();
+  const items = buildSelectionMenu({
+    count: 4,
+    icon: 'x',
+    onClose: vi.fn(),
+    relaunch: { count: 2, icon: 'r', run: onRelaunch },
+  });
+  expect(labels(items)).toEqual(['Relaunch 2 sessions', 'Close 4 sessions']);
+  items[0]?.onClick();
+  expect(onRelaunch).toHaveBeenCalledOnce();
+});

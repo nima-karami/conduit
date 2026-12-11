@@ -185,6 +185,8 @@ export interface Session extends AgentStatusFacts {
   titleLocked?: boolean;
   /** The MCP caller that opened this session. Persisted. */
   openedBy?: SessionOpener;
+  /** Explicit sidebar placement. Absent follows the opener; null places the row at top level. */
+  treeParentId?: string | null;
   /** Opened with close_when_done: closes once its program exits. Persisted. */
   closeWhenDone?: boolean;
   /** The model the agent's CLI runs with, from open_session (CON-148); effectiveDef adds its flag. Persisted. */

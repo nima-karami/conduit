@@ -444,11 +444,19 @@ describe('multi-selection', () => {
     expect(onContextMenu.mock.calls[0]?.[2]).toEqual({
       selectedIds: ['p', 'l'],
       subAgentIds: [],
+      move: { targets: [], run: expect.any(Function) },
     });
     await act(async () => {
       rowEl('c').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     });
-    expect(onContextMenu.mock.calls[1]?.[2]).toEqual({ selectedIds: [], subAgentIds: ['g'] });
+    expect(onContextMenu.mock.calls[1]?.[2]).toEqual({
+      selectedIds: [],
+      subAgentIds: ['g'],
+      move: {
+        targets: [expect.objectContaining({ id: 'p' }), expect.objectContaining({ id: 'l' })],
+        run: expect.any(Function),
+      },
+    });
     expect(selectedIds()).toEqual(['c']);
   });
 
@@ -463,6 +471,7 @@ describe('multi-selection', () => {
     expect(onContextMenu.mock.calls[0]?.[2]).toEqual({
       selectedIds: [],
       subAgentIds: ['c', 'g'],
+      move: { targets: [expect.objectContaining({ id: 'l' })], run: expect.any(Function) },
     });
   });
 });
@@ -567,7 +576,14 @@ describe('keyboard menu and group headers', () => {
         anchor: { left: 1, right: 201, top: 10, bottom: 36 },
         keyboard: true,
       },
-      { selectedIds: [], subAgentIds: ['g'] },
+      {
+        selectedIds: [],
+        subAgentIds: ['g'],
+        move: {
+          targets: [expect.objectContaining({ id: 'p' }), expect.objectContaining({ id: 'l' })],
+          run: expect.any(Function),
+        },
+      },
     );
     await key(el, 'ContextMenu');
     await key(el, 'F10');

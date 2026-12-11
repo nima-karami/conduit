@@ -21,9 +21,31 @@ import type { Project, Session } from './types';
  * Pure and iterative throughout: ancestry comes from persisted, possibly malformed records.
  */
 
+export function sessionTreeParent(session: Session): string | null {
+  return session.treeParentId === undefined
+    ? (session.openedBy?.sessionId ?? null)
+    : session.treeParentId;
+}
+
+export function wouldCreateTreeCycle(
+  sessions: ReadonlyMap<string, Session>,
+  selected: ReadonlySet<string>,
+  parentId: string | null,
+): boolean {
+  const visited = new Set<string>();
+  for (let id = parentId; id !== null && !visited.has(id); ) {
+    if (selected.has(id)) return true;
+    visited.add(id);
+    const parent = sessions.get(id);
+    id = parent ? sessionTreeParent(parent) : null;
+  }
+  return false;
+}
+
 export interface AgentTreeRow {
   sessionId: string;
   parentId: string | null;
+  parentUnavailable?: true;
   depth: number;
   state: AgentState;
   effectiveState: AgentState;
@@ -119,6 +141,7 @@ const byName = (a: Session | undefined, b: Session | undefined) =>
 
 export function buildAgentTree(input: {
   sessions: readonly Session[];
+  knownSessionIds?: ReadonlySet<string>;
   runtime: AgentRuntime;
   ui: SidebarUiState;
   matchingIds: ReadonlySet<string>;
@@ -147,12 +170,13 @@ export function buildAgentTree(input: {
       passesFilters(s, view, runtime, input.askSessionIds, kindOf),
   );
   const byKey = new Map(included.map((s) => [s.id, s]));
+  const known = input.knownSessionIds ?? new Set(input.sessions.map((s) => s.id));
   const pinned = ui.pinnedIds.filter((id) => byKey.has(id));
   const pinnedSet = new Set(pinned);
 
   const parent = new Map<string, string | null>();
   for (const s of included) {
-    const p = s.openedBy?.sessionId;
+    const p = sessionTreeParent(s);
     parent.set(s.id, p && p !== s.id && byKey.has(p) && !pinnedSet.has(s.id) ? p : null);
   }
   breakCycles(parent);
@@ -203,9 +227,11 @@ export function buildAgentTree(input: {
     const below = descMax.get(id) ?? null;
     const kids = children.get(id) ?? [];
     const remote = remoteOf(id);
+    const requested = sessionTreeParent(s);
     rows[id] = {
       sessionId: id,
       parentId: parent.get(id) ?? null,
+      ...(requested !== null && !known.has(requested) ? { parentUnavailable: true } : {}),
       depth: d,
       state,
       effectiveState: below === null ? state : maxState(state, below),

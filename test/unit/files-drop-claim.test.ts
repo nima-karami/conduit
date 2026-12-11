@@ -19,6 +19,8 @@ const AUDITED: Record<string, string> = {
   'webview/components/files-view.tsx': 'scroller sets dropEffect; + Add folder only stops it',
   'webview/components/folder-section.tsx': 'rows and sections set dropEffect',
   'webview/components/project-group-header.tsx': 'sidebar handlers, own drags only',
+  'webview/components/session-card.tsx':
+    'delegates to the sidebar, which claims only an active local session drag',
   'webview/components/settings-page.tsx': 'shader textarea sets dropEffect (tested below)',
   'webview/components/sidebar.tsx': 'acts only on its own card/group drags',
   'webview/components/terminal-pane.tsx': 'onPathDragOver sets dropEffect',

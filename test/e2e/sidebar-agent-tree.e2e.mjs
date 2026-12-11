@@ -238,6 +238,19 @@ await runScenario(
     const rooted = await treeItems(page);
     const lvl = (id) => rooted.find((i) => i.kind === 'row' && i.id === id)?.level;
     assert(lvl(c) === 2 && lvl(g) === 3, `C becomes a root over G: ${JSON.stringify(rooted)}`);
+    const orphanRow = row(page, c);
+    assert(
+      (await orphanRow.getAttribute('title'))?.includes('Parent closed or unavailable'),
+      'orphan row explains its placement',
+    );
+    const description = await orphanRow.getAttribute('aria-describedby');
+    assert(
+      description &&
+        (await page.locator(`[id="${description}"]`).textContent())?.includes(
+          'Parent closed or unavailable',
+        ),
+      'orphan reason is accessible',
+    );
     // Detached, C is a root: its own counted completion is Done again, still unseen.
     await waitLabel(page, c, 'tree-child, Done, a sub-agent needs you', 'root C shows its Done');
     await waitGroup(page, c, 'blocked', 'G still lifts its new root');
@@ -273,6 +286,10 @@ await runScenario(
       (await sessionOf(page, g))?.openedBy?.sessionId === c,
       'G’s openedBy still names C; only the window boundary made it a root',
     );
+    assert(
+      !(await row(page, g).getAttribute('title'))?.includes('Parent closed or unavailable'),
+      'a parent in another window does not read as closed',
+    );
     await waitRows(page2, [c], 'window 2 shows only C', 20_000);
     const there = await treeItems(page2);
     const cThere = there.find((i) => i.kind === 'row' && i.id === c);
@@ -285,6 +302,48 @@ await runScenario(
       'a row whose children live elsewhere has no fold control',
     );
     log('a foreign-window parent leaves its child a root ✓');
+
+    const refused = await page.evaluate(
+      async ({ c, g }) => {
+        const request = (message, expected) =>
+          new Promise((resolve) => {
+            const subscription = window.agentDeck.subscribe((reply) => {
+              if (reply.type !== expected || reply.requestId !== message.requestId) return;
+              subscription();
+              resolve(reply);
+            });
+            window.agentDeck.post(message);
+          });
+        return Promise.all([
+          request(
+            { type: 'session:reparent', sessionIds: [g], parentId: c, requestId: 501 },
+            'session:opResult',
+          ),
+          request(
+            { type: 'session:reparent', sessionIds: [null], parentId: null, requestId: 502 },
+            'session:opResult',
+          ),
+          request(
+            { type: 'session:relaunchBatch', sessionIds: [c], requestId: 503 },
+            'session:relaunchBatchResult',
+          ),
+        ]);
+      },
+      { c, g },
+    );
+    assert(!refused[0].ok && refused[0].reason === 'missing_session', 'foreign parent is refused');
+    assert(
+      !refused[1].ok && refused[1].reason === 'invalid_selection',
+      'malformed selection is refused',
+    );
+    assert(
+      refused[2].relaunched.length === 0,
+      'foreign session cannot be relaunched from this window',
+    );
+    assert(
+      (await sessionOf(page, g))?.treeParentId === undefined,
+      'refused move did not set an override',
+    );
 
     phase('cleanup');
     for (const pg of [page2, page]) {

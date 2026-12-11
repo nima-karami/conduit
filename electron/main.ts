@@ -26,6 +26,7 @@ import { collectRuntimeGarbage } from '../server/runtime-dir/gc';
 import { CURRENT_SHIM_GENERATION, prepareRuntime } from '../server/runtime-dir/prepare';
 import { activeCwd, sessionGitRoot } from '../src/active-cwd';
 import { repoForPath, requestGitRoot, resolveRequestRepoRoot } from '../src/active-repo';
+import { sessionTreeParent } from '../src/agent-tree';
 import { isAppIndexUrl } from '../src/app-navigation';
 import { asyncSingleFlight } from '../src/async-singleflight';
 import { atomicWriteFile, atomicWriteFileSync } from '../src/atomic-write';
@@ -1559,11 +1560,20 @@ app.whenReady().then(() => {
   const postState = () => {
     const all = store.list();
     const repos = reposForState();
+    const allIds = new Set(all.map((session) => session.id));
     for (const [windowId, w] of windows) {
+      const sessions = sessionsOwnedBy(sessionOwner, windowId, all);
+      const externalTreeParentIds = new Set<string>();
+      for (const session of sessions) {
+        const parent = sessionTreeParent(session);
+        if (parent !== null && allIds.has(parent) && sessionOwner.get(parent) !== windowId)
+          externalTreeParentIds.add(parent);
+      }
       w.webContents.send('to-webview', {
         type: 'state',
         agents: stores.agents,
-        sessions: sessionsOwnedBy(sessionOwner, windowId, all),
+        sessions,
+        externalTreeParentIds: [...externalTreeParentIds],
         sessionsLoaded,
         projects: stores.projects,
         repos,
@@ -2776,6 +2786,26 @@ app.whenReady().then(() => {
             await mutateSession(m.sessionId, { op: 'removeRoot', path: m.path }),
           );
           break;
+        case 'session:reparent': {
+          const { sessionIds, parentId } = m;
+          const owns = (id: string) => sessionOwner.get(id) === senderId;
+          if (
+            !Array.isArray(sessionIds) ||
+            !sessionIds.every((id: unknown) => typeof id === 'string' && id !== '') ||
+            sessionIds.length === 0 ||
+            new Set(sessionIds).size !== sessionIds.length ||
+            (parentId !== null && (typeof parentId !== 'string' || parentId === ''))
+          ) {
+            replyOp(replyHere, m, { ok: false, reason: 'invalid_selection' });
+            break;
+          }
+          if (!sessionIds.every(owns) || (parentId !== null && !owns(parentId))) {
+            replyOp(replyHere, m, { ok: false, reason: 'missing_session' });
+            break;
+          }
+          replyOp(replyHere, m, await callServer('sessions.reparent', { sessionIds, parentId }));
+          break;
+        }
         case 'session:setHome':
           replyOp(replyHere, m, await mutateSession(m.sessionId, { op: 'setHome', path: m.path }));
           break;
@@ -3619,6 +3649,14 @@ app.whenReady().then(() => {
         case 'setSessionIcon':
           await mutateSession(m.id, { op: 'setIconOverride', icon: m.icon });
           break;
+        case 'session:relaunchBatch': {
+          const sessionIds = Array.isArray(m.sessionIds)
+            ? [...new Set(m.sessionIds.filter((id) => sessionOwner.get(id) === senderId))]
+            : [];
+          const result = await callServer('sessions.relaunch', { sessionIds, background: true });
+          replyHere({ type: 'session:relaunchBatchResult', requestId: m.requestId, ...result });
+          break;
+        }
         case 'relaunch':
           await callServer('sessions.relaunch', { sessionIds: [m.id] });
           break;

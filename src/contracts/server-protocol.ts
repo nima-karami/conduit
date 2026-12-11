@@ -479,7 +479,14 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     params: { sessionId: string; expectedGeneration?: number | null };
     result: Reply<'agentScope:result'>;
   };
-  'sessions.relaunch': { params: { sessionIds: string[] }; result: { relaunched: string[] } };
+  'sessions.reparent': {
+    params: { sessionIds: string[]; parentId: string | null };
+    result: import('../session-manager').ReparentResult;
+  };
+  'sessions.relaunch': {
+    params: { sessionIds: string[]; background?: true };
+    result: { relaunched: string[] };
+  };
   /** The same server-local close as C7 DomainPort.closeSession. */
   'sessions.remove': { params: { sessionId: string }; result: Empty };
   'sessions.duplicate': { params: { sessionId: string }; result: { sessionId: string } };

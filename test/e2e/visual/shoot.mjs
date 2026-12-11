@@ -59,6 +59,75 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
  */
 const SCENES = {
+  async 'sidebar-session-tree'({ page, shot }) {
+    const dirs = mkdtempSync(join(tmpdir(), 'conduit-sidebar-shots-'));
+    const rows = [];
+    try {
+      for (const name of ['Lead', 'Helper', 'Reviewer']) {
+        const path = join(dirs, name);
+        mkdirSync(path);
+        const id = await openSession(page, { path });
+        rows.push({ id, row: page.locator(`[data-agent-tree] .session[data-sessionid="${id}"]`) });
+      }
+      const [lead, helper, reviewer] = rows;
+      await helper.row.locator('[data-agent-action="select"]').click();
+      await reviewer.row.locator('[data-agent-action="select"]').click({ modifiers: ['Control'] });
+      await reviewer.row.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Close 2 sessions', exact: true }).waitFor();
+      await shot('sidebar-bulk-menu');
+
+      const move = page.getByRole('menuitem', { name: 'Move under…', exact: true });
+      await move.hover();
+      await page.getByRole('menuitem', { name: 'Top level', exact: true }).waitFor();
+      await shot('sidebar-move-under');
+      await page.getByRole('menuitem', { name: 'Lead', exact: true }).click();
+      await page.waitForFunction(
+        ({ id, parent }) =>
+          window.__sessions.some((session) => session.id === id && session.treeParentId === parent),
+        { id: helper.id, parent: lead.id },
+      );
+
+      const box = await helper.row.boundingBox();
+      assert(box, 'helper row must be visible');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2, { steps: 4 });
+        const drop = page.locator('[data-agent-root-drop]');
+        await drop.waitFor();
+        const target = await drop.boundingBox();
+        assert(target, 'top-level drop target must be visible');
+        const x = target.x + target.width / 2;
+        const y = target.y + target.height / 2;
+        await page.mouse.move(x, y, { steps: 6 });
+        await page.mouse.move(x + 1, y);
+        await drop.and(page.locator('.agent-tree-drop--active')).waitFor();
+        await shot('sidebar-top-level-drop');
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+      } finally {
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+      }
+
+      await page.evaluate((id) => window.agentDeck.post({ type: 'kill', id }), lead.id);
+      await helper.row
+        .and(page.locator('[aria-level="2"][title*="Parent closed or unavailable"]'))
+        .waitFor();
+      await helper.row.hover();
+      await shot('sidebar-promoted-orphan');
+    } finally {
+      const ids = rows.map(({ id }) => id);
+      await page.evaluate((ids) => {
+        for (const id of ids) window.agentDeck.post({ type: 'kill', id });
+      }, ids);
+      await page.waitForFunction(
+        (ids) => (window.__sessions ?? []).every((s) => !ids.includes(s.id)),
+        ids,
+      );
+      rmSync(dirs, { recursive: true, force: true });
+    }
+  },
+
   async workspace({ shot, term, sleep: nap }) {
     await term('git log --oneline -5\r');
     await nap(2500);
@@ -543,6 +612,7 @@ async function runTheme(theme, sceneNames, repo) {
   const { app, page, cleanup } = await launchApp({
     env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
     userDataDir,
+    openFolder: repo !== undefined,
   });
 
   let shots = 0;
@@ -652,7 +722,7 @@ async function runTheme(theme, sceneNames, repo) {
     }
 
     const rest = sceneNames.filter((n) => n !== 'empty');
-    if (rest.length) {
+    if (repo !== undefined && rest.length) {
       await page.evaluate(
         (p) => window.agentDeck.post({ type: 'openRepo', path: p, agentId: 'shell:pwsh' }),
         repo,
@@ -683,28 +753,28 @@ async function runTheme(theme, sceneNames, repo) {
         { sid: sessionId, pid: projectId },
       );
       await sleep(500);
+    }
 
-      for (const name of rest) {
-        const previousShots = shots;
-        await SCENES[name]({
-          page,
-          app,
-          shot,
-          click,
-          clickText,
-          rightClick,
-          dismiss,
-          type,
-          key,
-          toCanvas,
-          open,
-          term,
-          nap: sleep,
-          sleep,
-          repo,
-        });
-        assert(shots > previousShots, `Scene produced no screenshots: ${name}`);
-      }
+    for (const name of rest) {
+      const previousShots = shots;
+      await SCENES[name]({
+        page,
+        app,
+        shot,
+        click,
+        clickText,
+        rightClick,
+        dismiss,
+        type,
+        key,
+        toCanvas,
+        open,
+        term,
+        nap: sleep,
+        sleep,
+        repo,
+      });
+      assert(shots > previousShots, `Scene produced no screenshots: ${name}`);
     }
   } finally {
     await closeApp(app, page).catch(() => {});
@@ -1251,8 +1321,10 @@ if (requestedLinks.length) {
   if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
 }
 if (scenes.length) {
-  const repo = ensureFixtureRepo();
-  console.log(`[shoot] fixture: ${repo}`);
+  const repo = scenes.every((scene) => scene === 'sidebar-session-tree')
+    ? undefined
+    : ensureFixtureRepo();
+  if (repo !== undefined) console.log(`[shoot] fixture: ${repo}`);
   for (const theme of themes) await runTheme(theme, scenes, repo);
 }
 assert(

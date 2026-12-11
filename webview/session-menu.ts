@@ -94,16 +94,24 @@ export interface SessionMenuInput {
   actions: Readonly<Record<SessionMenuAction, (activation?: MenuActivation) => void>>;
 }
 
-/**
- * The menu for a multi-selection (two or more rows): the one thing that applies to all of them.
- * Single-row items are left out on purpose; each would act on only one of the selected rows.
- */
+// The action count reflects eligible sessions, which can be fewer than the selection.
 export function buildSelectionMenu(input: {
   count: number;
   icon: ReactNode;
   onClose: () => void;
+  relaunch?: { count: number; icon: ReactNode; run: () => void };
 }): MenuItem[] {
+  const { relaunch } = input;
   return [
+    ...(relaunch && relaunch.count > 0
+      ? [
+          {
+            label: SIDEBAR_STR.menu.relaunchSelected(relaunch.count),
+            icon: relaunch.icon,
+            onClick: relaunch.run,
+          },
+        ]
+      : []),
     {
       label: SIDEBAR_STR.menu.closeSelected(input.count),
       icon: input.icon,

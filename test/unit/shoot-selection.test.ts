@@ -26,3 +26,13 @@ describe('screenshot scene selection', () => {
     expect(() => selectScenes(['links-all'], 'win32', standardScenes)).toThrow('require Linux');
   });
 });
+
+it('allows only explicitly opted-in portable scenes on Linux', () => {
+  const portable = [...standardScenes, 'sidebar-session-tree'];
+  expect(selectScenes(['sidebar-session-tree'], 'linux', portable).scenes).toEqual([
+    'sidebar-session-tree',
+  ]);
+  expect(() => selectScenes(['sidebar-session-tree', 'workspace'], 'linux', portable)).toThrow(
+    'npm run shots -- links-',
+  );
+});
