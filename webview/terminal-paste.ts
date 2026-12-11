@@ -40,7 +40,9 @@ export function pasteIntoTerminal(
     try {
       if (source.kind === 'drop' && 'sessionId' in target) {
         const paths = source.files.map(pathForDroppedFile).filter(Boolean);
-        return { kind: 'paths', paths, windows: /Win/i.test(navigator.platform) };
+        return paths.length
+          ? { kind: 'paths', paths, windows: /Win/i.test(navigator.platform) }
+          : { kind: 'error', message: 'Paste failed: could not find the dropped image file.' };
       }
       if (
         source.kind === 'drop' &&

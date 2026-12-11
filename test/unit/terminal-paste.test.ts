@@ -1,6 +1,10 @@
 import type { Terminal } from '@xterm/xterm';
 import { describe, expect, it, vi } from 'vitest';
-import { prepareTerminalPaste, settleTerminalPaste } from '../../webview/bridge';
+import {
+  pathForDroppedFile,
+  prepareTerminalPaste,
+  settleTerminalPaste,
+} from '../../webview/bridge';
 import { pasteIntoTerminal, type TerminalPasteResult } from '../../webview/terminal-paste';
 
 vi.mock('../../webview/bridge', () => ({
@@ -86,5 +90,16 @@ describe('terminal paste delivery', () => {
     expect(paste).toHaveBeenCalledWith("'/original/image file.png' ");
     expect(read).not.toHaveBeenCalled();
     expect(prepareTerminalPaste).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing local drop path without pasting', async () => {
+    const paste = vi.fn();
+    const term = { paste } as unknown as Terminal;
+    const feedback = vi.fn();
+    vi.mocked(pathForDroppedFile).mockReturnValueOnce('');
+    const files = [{ name: 'image.png' }] as unknown as File[];
+    await pasteIntoTerminal(term, target, { kind: 'drop', files }, 'codex', () => true, feedback);
+    expect(feedback).toHaveBeenCalledWith('Paste failed: could not find the dropped image file.');
+    expect(paste).not.toHaveBeenCalled();
   });
 });

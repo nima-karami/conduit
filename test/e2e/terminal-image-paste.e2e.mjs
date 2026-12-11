@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
@@ -111,6 +111,9 @@ await runScenario(
         return clipboard.readImage().toPNG().toString('base64');
       }, PNG);
 
+      const runtime = process.env.XDG_RUNTIME_DIR;
+      const attachmentParent =
+        process.platform === 'linux' && runtime && isAbsolute(runtime) ? runtime : tmpdir();
       const checkImage = async (index, expected) => {
         await page.waitForFunction((n) => window.__pasted.length > n, index);
         const input = await page.evaluate((n) => window.__pasted[n], index);
@@ -122,7 +125,7 @@ await runScenario(
         assert(
           resolve(path).startsWith(
             join(
-              tmpdir(),
+              attachmentParent,
               `conduit-images-${createHash('sha256').update(b.userData).update(':linked').digest('hex').slice(0, 24)}`,
             ) + sep,
           ),

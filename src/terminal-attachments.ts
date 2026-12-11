@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { extname, isAbsolute, join } from 'node:path';
 
 import { TERMINAL_IMAGE_BYTES, TERMINAL_IMAGE_COUNT } from './contracts/link-protocol';
 
@@ -128,7 +128,10 @@ export function terminalAttachmentRoot(profile: string, linked = false): string 
     .update(linked ? ':linked' : ':local')
     .digest('hex')
     .slice(0, 24);
-  return join(tmpdir(), `conduit-images-${key}`);
+  const runtime = process.env.XDG_RUNTIME_DIR;
+  const parent =
+    process.platform === 'linux' && runtime && isAbsolute(runtime) ? runtime : tmpdir();
+  return join(parent, `conduit-images-${key}`);
 }
 
 type BatchOwner = { sessionId: string; machineId?: string };
@@ -165,12 +168,17 @@ export function createTerminalAttachmentStore(
   }
 
   const ready = (async () => {
-    await mkdir(root, { mode: 0o700, recursive: true });
-    const info = await lstat(root);
-    if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid())) {
-      throw new Error('The terminal image directory is not private.');
+    try {
+      await mkdir(root, { mode: 0o700, recursive: true });
+      const info = await lstat(root);
+      if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid())) {
+        throw new Error('The terminal image directory is not private.');
+      }
+      if (process.platform !== 'win32') await chmod(root, 0o700);
+    } catch {
+      // A predictable name in a shared temp directory can be occupied by another user.
+      return mkdtemp(join(tmpdir(), 'conduit-images-'));
     }
-    if (process.platform !== 'win32') await chmod(root, 0o700);
     const children = await readdir(root, { withFileTypes: true });
     const orphans = await Promise.all(
       children
@@ -185,6 +193,7 @@ export function createTerminalAttachmentStore(
       if (remaining <= 0) await rm(dir, { recursive: true, force: true });
       else remember(randomUUID(), dir, null, remaining);
     }
+    return root;
   })();
   void ready.catch(onError);
 
@@ -194,7 +203,7 @@ export function createTerminalAttachmentStore(
     isLive: () => boolean,
   ): Promise<StagedTerminalImages> {
     const operation = queue.then(async () => {
-      await ready;
+      const stagingRoot = await ready;
       if (!isLive()) throw new Error('The terminal is no longer available.');
       if (owner.machineId) validateTerminalImages(images);
       else if (
@@ -205,7 +214,10 @@ export function createTerminalAttachmentStore(
       ) {
         throw new Error('Paste a screenshot up to 64 MiB.');
       }
-      const owned = [...batches].filter(([, batch]) => batch.owner?.sessionId === owner.sessionId);
+      const owned = [...batches].filter(
+        ([, batch]) =>
+          batch.owner?.sessionId === owner.sessionId && batch.owner.machineId === owner.machineId,
+      );
       if (owned.length >= limits.session) await remove(owned[0][0]);
       if (owner.machineId) {
         const peer = [...batches].filter(([, batch]) => batch.owner?.machineId === owner.machineId);
@@ -218,7 +230,7 @@ export function createTerminalAttachmentStore(
         if (!oldest) throw new Error('The linked machine has too many staged images.');
         await remove(oldest[0]);
       }
-      const dir = await mkdtemp(join(root, 'batch-'));
+      const dir = await mkdtemp(join(stagingRoot, 'batch-'));
       try {
         const paths: string[] = [];
         for (const [index, image] of images.entries()) {

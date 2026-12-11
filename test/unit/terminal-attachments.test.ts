@@ -1,4 +1,5 @@
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -9,13 +10,14 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readTerminalPaste } from '../../electron/terminal-paste';
 import {
   createTerminalAttachmentStore,
   decodeTerminalImages,
+  terminalAttachmentRoot,
 } from '../../src/terminal-attachments';
 
 const png = Buffer.from(
@@ -163,14 +165,55 @@ describe('terminal image sources and staging', () => {
     await store.releaseMissing(() => false);
   });
 
-  it.skipIf(process.platform === 'win32')('rejects a symlink as the staging root', async () => {
-    const alias = join(root, 'alias');
-    await symlink(root, alias);
-    const store = createTerminalAttachmentStore(alias, vi.fn());
-    await expect(store.stage({ sessionId: 'local' }, [image], active)).rejects.toThrow(
-      'not private',
-    );
+  it('does not evict another peer’s batch in the same session', async () => {
+    const store = createTerminalAttachmentStore(root, noError, { ...limits, session: 1 });
+    const sessionId = 'shared';
+    const other = await store.stage({ sessionId, machineId: 'other' }, [image], active);
+    const owner = { sessionId, machineId: 'peer' };
+    const first = await store.stage(owner, [image], active);
+    const newest = await store.stage(owner, [image], active);
+    await expect(readFile(first.paths[0])).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(other.paths[0])).toEqual(png);
+    expect(await readFile(newest.paths[0])).toEqual(png);
+    await store.release(sessionId);
   });
+
+  it.skipIf(process.platform !== 'linux')(
+    'prefers an absolute XDG runtime directory on Linux',
+    () => {
+      vi.stubEnv('XDG_RUNTIME_DIR', root);
+      try {
+        expect(dirname(terminalAttachmentRoot('profile'))).toBe(root);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'uses a private fallback when the staging root is a symlink',
+    async () => {
+      const alias = join(root, 'alias');
+      await symlink(root, alias);
+      const store = createTerminalAttachmentStore(alias, noError);
+      const { paths } = await store.stage({ sessionId: 'local' }, [image], active);
+      const fallback = dirname(dirname(paths[0]));
+      try {
+        expect(fallback).not.toBe(alias);
+        expect(dirname(fallback)).toBe(tmpdir());
+        expect(basename(fallback)).toMatch(/^conduit-images-[A-Za-z0-9]{6}$/);
+        expect((await lstat(fallback)).mode & 0o777).toBe(0o700);
+        expect(await readFile(paths[0])).toEqual(png);
+        const next = await store.stage({ sessionId: 'local' }, [image], active);
+        expect(dirname(dirname(next.paths[0]))).toBe(fallback);
+        expect(await readdir(root)).toEqual(['alias']);
+      } finally {
+        await store.release('local');
+        if (fallback !== alias && dirname(fallback) === tmpdir())
+          await rm(fallback, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('stages a local bitmap above the linked limit', async () => {
     const store = createTerminalAttachmentStore(root, noError);
