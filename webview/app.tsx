@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { activeCwd, gitRootForSession } from '../src/active-cwd';
 import { repoForPath } from '../src/active-repo';
 import type { AttentionEntry } from '../src/attention';
@@ -122,7 +123,7 @@ import { closeAllIds, closeOthersIds } from './bulk-close';
 import { type CenterView, centerViewForAction, nextCenterView } from './center-view';
 import { goToChangeInActiveDoc } from './change-nav-registry';
 import { buildBulkMenuItems, discardAllPlan, runDiscardAll } from './changes-actions';
-import { type ClosedTab, popClosedTab, pushClosedTab, toClosedTab } from './closed-tabs';
+import { type ClosedTab, nextReopenTarget, pushClosedTab, toClosedTab } from './closed-tabs';
 import { AnimatedBg } from './components/animated-bg';
 import { ApprovalCard } from './components/approval-card';
 import { ArchitectureView } from './components/architecture-view';
@@ -201,7 +202,6 @@ import {
   docsReducer,
   filePathsClosedWithSession,
   GIT_HISTORY_DOC_PATH,
-  idOf,
   initialDocs,
   isDocDirty,
   localPathOf,
@@ -435,6 +435,7 @@ import {
 } from './workbench-chrome-state';
 
 type StateMsg = Extract<HostToWebview, { type: 'state' }>;
+const quickOpenAction = SHORTCUT_ACTIONS.find(({ id }) => id === 'openSearch');
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
 
 /** `record: false` for an open that is not a navigation (a Back reopen, a rename). */
@@ -1708,7 +1709,7 @@ export function App() {
       if (sessionId === undefined) return;
       const gone: string[] = [];
       for (const id of [...ids].reverse()) {
-        if (!(await closeTabRef.current(id, group))) break;
+        if (!(await closeTabRef.current(id, group))) continue;
         gone.push(id);
       }
       if (gone.length === 0) return;
@@ -3593,48 +3594,52 @@ export function App() {
   const reopenClosedTab = useCallback(() => {
     reopenQueue.current = reopenQueue.current
       .then(async () => {
+        const liveSessions = () => new Set(sessionsRef.current.map(({ id }) => id));
+        const select = (tabs: ClosedTab[], fileExists = true) =>
+          nextReopenTarget(tabs, docStateRef.current, liveSessions(), () => fileExists);
         while (closedTabsRef.current.length > 0) {
-          const { tab, rest } = popClosedTab(closedTabsRef.current);
+          const { target, rest } = select(closedTabsRef.current);
           closedTabsRef.current = rest;
-          if (!tab) break;
-          const hasOwner = () => sessionsRef.current.some(({ id }) => id === tab.sessionId);
-          if (!hasOwner()) continue;
-          if (tab.kind === 'file' && !(await probePathExists(tab.path))) continue;
-          if (!hasOwner()) continue;
+          if (!target) break;
 
-          const state = docStateRef.current;
+          const { tab } = target;
+          const current =
+            tab.kind === 'file' ? select([tab], await probePathExists(tab.path)).target : target;
+          if (!current) continue;
+
+          const { group, tabIndex, id } = current;
           const { sessionId } = tab;
-          const group = tab.group ?? openTargetGroup(state, sessionId);
-          const existing = findOpenDoc(state.docs, tab);
-          if (
-            existing &&
-            (existing.sessionId !== sessionId ||
-              tabGroupsOf(state, existing.id).includes(group) ||
-              splitBehavior(tab.kind) === 'move')
-          )
-            continue;
-
-          const tabIndex =
-            tab.index ?? layoutOf(state, sessionId).groups[group - 1]?.tabs.length ?? 0;
           const mode = tab.preview ? 'preview' : 'permanent';
-          if (tab.view) restoreTabState(tab.view, group);
-          setCenterView('editor');
-          setActiveRemote(null);
-          if (tab.kind === 'file') {
-            openFile(tab.path, sessionId, mode, { group, tabIndex });
-          } else if (tab.kind === 'diff') {
-            openDiff(tab.path, sessionId, {
-              diffScope: tab.diffScope,
-              sideBySide: tab.sideBySide,
-              mode,
-              group,
-              tabIndex,
+          // Some viewers read scroll in a mount layout effect, so stage it before the commit
+          // and roll it back if the reducer did not activate this tab.
+          const rollback = tab.view && restoreTabState(tab.view, group);
+          let landed = false;
+          try {
+            flushSync(() => {
+              setCenterView('editor');
+              setActiveRemote(null);
+              if (tab.kind === 'file') {
+                openFile(tab.path, sessionId, mode, { group, tabIndex });
+              } else if (tab.kind === 'diff') {
+                openDiff(tab.path, sessionId, {
+                  diffScope: tab.diffScope,
+                  sideBySide: tab.sideBySide,
+                  mode,
+                  group,
+                  tabIndex,
+                });
+              } else {
+                setActiveId(sessionId);
+                openWeb(tab.path, sessionId, mode, group, tabIndex);
+              }
             });
-          } else {
-            setActiveId(sessionId);
-            openWeb(tab.path, sessionId, mode, group, tabIndex);
+            landed =
+              activeIdRef.current === sessionId &&
+              groupActive(docStateRef.current, sessionId, group) === id;
+          } finally {
+            if (!landed) rollback?.();
           }
-          const id = existing?.id ?? idOf(tab, tab.path);
+          if (!landed) continue;
           focusView(sessionId, group, id);
           announceReopen(`Reopened ${baseName(tab.path)}`);
           return;
@@ -4219,6 +4224,7 @@ export function App() {
 
   const reopenMenuItem = (): MenuItem => ({
     label: 'Reopen closed tab',
+    icon: <IconRefresh size={14} />,
     disabled: closedTabsRef.current.length === 0,
     hint: comboLabel('reopenClosedTab', settings.shortcuts),
     onClick: reopenClosedTab,
@@ -6432,8 +6438,7 @@ export function App() {
               commandItems={commandItems}
               recentItems={recentItems}
               quickOpenCombo={
-                settings.shortcuts.openSearch ||
-                SHORTCUT_ACTIONS.find(({ id }) => id === 'openSearch')?.defaultCombo
+                quickOpenAction && effectiveCombo(quickOpenAction, settings.shortcuts)
               }
               initialQuery={palette.initialQuery}
               placeholder="Search files & sessions, or type > for commands…"

@@ -1,8 +1,14 @@
 // Bounded stack of recently-closed doc tabs, powering "reopen closed tab" (Mod+Shift+T).
 
 import type { DiffTabScope } from '../src/protocol';
-import type { GroupIndex } from './doc-groups';
-import type { DocKind, OpenDoc } from './docs';
+import {
+  type GroupIndex,
+  layoutOf,
+  openTargetGroup,
+  splitBehavior,
+  tabGroupsOf,
+} from './doc-groups';
+import { type DocKind, type DocsState, idOf, type OpenDoc } from './docs';
 import type { TabViewSnapshot } from './tab-view-state';
 
 export const CLOSED_TAB_LIMIT = 10;
@@ -50,8 +56,30 @@ export function pushClosedTab(stack: ClosedTab[], tab: ClosedTab): ClosedTab[] {
   return next.length > CLOSED_TAB_LIMIT ? next.slice(next.length - CLOSED_TAB_LIMIT) : next;
 }
 
-/** Pop the most recently closed tab (LIFO). */
-export function popClosedTab(stack: ClosedTab[]): { tab: ClosedTab | null; rest: ClosedTab[] } {
-  if (stack.length === 0) return { tab: null, rest: stack };
-  return { tab: stack[stack.length - 1], rest: stack.slice(0, -1) };
+export function nextReopenTarget(
+  stack: ClosedTab[],
+  state: DocsState,
+  liveSessions: ReadonlySet<string>,
+  fileExists: (path: string) => boolean,
+) {
+  for (let index = stack.length - 1; index >= 0; index--) {
+    const tab = stack[index];
+    if (!liveSessions.has(tab.sessionId)) continue;
+    const group = tab.group ?? openTargetGroup(state, tab.sessionId);
+    const id = idOf(tab, tab.path);
+    const existing = state.docs.find((doc) => doc.id === id);
+    if (
+      existing &&
+      (existing.sessionId !== tab.sessionId ||
+        tabGroupsOf(state, id).includes(group) ||
+        splitBehavior(tab.kind) === 'move')
+    )
+      continue;
+    if (tab.kind === 'file' && !fileExists(tab.path)) continue;
+
+    const tabIndex =
+      tab.index ?? layoutOf(state, tab.sessionId).groups[group - 1]?.tabs.length ?? 0;
+    return { target: { tab, id, group, tabIndex }, rest: stack.slice(0, index) };
+  }
+  return { target: null, rest: [] };
 }

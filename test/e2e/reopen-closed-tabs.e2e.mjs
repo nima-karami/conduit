@@ -1,4 +1,4 @@
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert, captureHiddenWindow, openSession, runCommand, runScenario } from './harness.mjs';
 import {
@@ -70,8 +70,9 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   const reopen = page.getByRole('menuitem', { name: /Reopen closed tab/i });
   await reopen.waitFor({ state: 'visible' });
   assert(await reopen.boundingBox(), 'reopen is visible in the tab context menu');
-  const captures = process.env.CONDUIT_NAV_CAPTURES;
-  if (captures) {
+  const captureMenu = async (file) => {
+    const captures = process.env.CONDUIT_NAV_CAPTURES;
+    if (!captures) return;
     await page.evaluate(async () => {
       for (const animation of document.getAnimations()) {
         if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
@@ -80,8 +81,9 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
     });
     const image = await captureHiddenWindow(app);
     assert(image, 'capture tab context menu');
-    writeFileSync(join(captures, 'reopen-tab-menu.png'), Buffer.from(image, 'base64'));
-  }
+    writeFileSync(join(captures, file), Buffer.from(image, 'base64'));
+  };
+  await captureMenu('reopen-tab-menu.png');
   await reopen.click();
   assert(await waitActive(page, 'b.ts'), 'context-menu Reopen restores b.ts');
   const order = await page.locator('.tabbar [role="tab"] > span').allTextContents();
@@ -101,6 +103,10 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
     'reopen recreates the right split and keeps the left copy',
   );
   await runCommand(page, 'Close Editor Group');
+  await page.keyboard.press('Control+Shift+t');
+  await right.waitFor({ state: 'visible' });
+  await runCommand(page, 'Join Editor Groups');
+  await right.waitFor({ state: 'detached' });
 
   await close('a.ts');
   await close('c.ts');
@@ -120,7 +126,54 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await askToClose();
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert(await dirty.isVisible(), 'cancel leaves the dirty tab open');
+  await dirty.click({ button: 'right' });
+  const unavailable = page.getByRole('menuitem', { name: /Reopen closed tab/i });
+  await unavailable.waitFor({ state: 'visible' });
+  assert(await unavailable.isDisabled(), 'Cancel does not add a reopen entry');
+  await page.keyboard.press('Escape');
+  const tabsBeforeCancelUndo = await page.locator('[data-tabid^="file:"]').count();
+  await page.keyboard.press('Control+Shift+t');
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'No closed tab to reopen' })
+    .waitFor({ state: 'attached' });
+  assert(await dirty.isVisible(), 'reopen after Cancel leaves the original dirty tab alone');
+  assert(
+    (await page.locator('[data-tabid^="file:"]').count()) === tabsBeforeCancelUndo,
+    'reopen after Cancel adds no tab',
+  );
   await askToClose();
   await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
   await tab('a.ts').waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+t');
+  assert(await waitActive(page, 'a.ts'), 'Discard leaves a reopenable tab');
+  await page.waitForFunction(
+    (content) =>
+      window.monaco?.editor.getEditors().some((editor) => {
+        const model = editor.getModel();
+        return model?.uri.path.endsWith('/a.ts') && model.getValue() === content;
+      }),
+    readFileSync(join(root, 'a.ts'), 'utf8'),
+  );
+  assert(!(await dirty.count()), 'reopening after Discard reads disk and stays clean');
+
+  await open('x.ts');
+  await tab('b.ts').click();
+  await page.waitForSelector('.monaco-editor :focus', { state: 'attached' });
+  await page.keyboard.type('unsaved');
+  const dirtyBulkTab = page.locator('.tabbar [role="tab"].tab--dirty', { hasText: 'b.ts' });
+  await dirtyBulkTab.waitFor({ state: 'visible' });
+  await tab('x.ts').click({ button: 'right' });
+  const closeOthers = page.getByRole('menuitem', { name: 'Close others', exact: true });
+  await closeOthers.waitFor({ state: 'visible' });
+  await captureMenu('reopen-editor-tab-menu.png');
+  await closeOthers.click();
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await tab('a.ts').waitFor({ state: 'detached', timeout: 5000 });
+  assert(await dirtyBulkTab.isVisible(), 'bulk Cancel leaves the dirty tab open');
+  assert(await tab('x.ts').isVisible(), 'Close others keeps the selected tab');
+  await dirtyBulkTab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Close', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
+  await dirtyBulkTab.waitFor({ state: 'detached' });
 });

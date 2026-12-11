@@ -39,8 +39,19 @@ export function captureTabState(doc: TabDoc, group: GroupIndex): TabViewSnapshot
   return [...saved];
 }
 
-export function restoreTabState(snapshot: TabViewSnapshot, group: GroupIndex): void {
-  for (const [id, state] of snapshot) restoreViewState(tabStateKey(id, group), state);
+export function restoreTabState(snapshot: TabViewSnapshot, group: GroupIndex): () => void {
+  const previous = snapshot.map(([id, value]) => {
+    const key = tabStateKey(id, group);
+    const original = peekViewState(key);
+    restoreViewState(key, value);
+    return { key, original };
+  });
+  return () => {
+    for (const { key, original } of previous) {
+      if (original) restoreViewState(key, original);
+      else markClosing(key);
+    }
+  };
 }
 
 /** A tab's per-group view state goes with it to the other group, or starts there as a copy
