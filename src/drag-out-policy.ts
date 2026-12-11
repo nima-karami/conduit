@@ -8,15 +8,12 @@ const OS_FILE_CLIPBOARD: Readonly<Record<HostPlatform, boolean>> = {
   linux: false,
 };
 
-/** S0 outcome B (docs/runs/2026-09-24-os-drag-out/s0-spike.md, 2026-09-25): a native startDrag
- *  blocks the main process for the whole drag on Windows (F2), so every platform takes VS Code's
- *  DownloadURL, first file only. */
-export type DragOutMode = 'download';
-export const DRAG_OUT_MODE: Readonly<Record<HostPlatform, DragOutMode>> = {
-  win32: 'download',
-  linux: 'download',
-  darwin: 'download',
-};
+// CON-126 accepts the Windows main-thread pause measured in S0 F2.
+export const DRAG_OUT_MODE = {
+  win32: 'native',
+  linux: 'native',
+  darwin: 'native',
+} as const satisfies Readonly<Record<HostPlatform, 'native'>>;
 /** S0 F5: will-download fires for a DownloadURL drop and preventDefault stops it, so the host can
  *  gate it (electron/drag-out-host.ts allowDownload). */
 export const DOWNLOAD_URL_GATED = true;

@@ -1007,6 +1007,14 @@ export type HostToWebview =
       error?: 'server-unavailable';
     }
   | { type: 'fs:copyImageResult'; requestId: number; outcome: 'copied' | 'invalid' | 'failed' }
+  | { type: 'fs:nativeDragState'; dragId: string; phase: 'started'; paths: string[] }
+  | { type: 'fs:nativeDragState'; dragId: string; phase: 'returned' }
+  | {
+      type: 'fs:nativeDragState';
+      dragId: string;
+      phase: 'refused';
+      reason: DragOutRefusal | 'failed' | 'busy';
+    }
   | { type: 'fs:osClipboardResult'; requestId: number; ok: true }
   | {
       type: 'fs:osClipboardResult';
@@ -1208,6 +1216,7 @@ export type WebviewToHost =
   | { type: 'fs:copyImage'; requestId: number; png: Uint8Array }
   | { type: 'fs:copyToOsClipboard'; requestId: number; sessionId: string; paths: string[] }
   // Sent at a DownloadURL dragstart; the host's will-download admits only an armed file.
+  | { type: 'fs:startNativeDrag'; dragId: string; sessionId: string; paths: string[] }
   | { type: 'fs:armDragDownload'; path: string }
   | {
       type: 'launch:preview';

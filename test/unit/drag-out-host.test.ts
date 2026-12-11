@@ -42,6 +42,7 @@ function setup(over: Partial<DragOutHostDeps> = {}) {
     sessionFolders: (sid, wid) => (sid === 's1' && wid === APP_WINDOW ? FOLDERS : undefined),
     validate: (paths): OutgoingVerdict => ({ ok: true, paths: paths as string[] }),
     clipboard: { execute },
+    startNativeDrag: vi.fn(),
     installProbes,
     log,
     windowFolders: () => ({ present: [HOME], missing: [] }),
@@ -54,6 +55,7 @@ function setup(over: Partial<DragOutHostDeps> = {}) {
   const replies: HostToWebview[] = [];
   const ctx = (senderContentsId = APP_CONTENTS) => ({
     senderContentsId,
+    trustedSender: true,
     reply: (m: HostToWebview) => replies.push(m),
   });
   const advance = (ms: number) => {
@@ -178,7 +180,7 @@ describe('DragOutHost.copyToOsClipboard', () => {
     expect(setup({ e2e: false }).installProbes).not.toHaveBeenCalled();
     const t = setup({ e2e: true });
     expect(t.installProbes).toHaveBeenCalledTimes(1);
-    expect(t.probes()).toEqual({ clipboard: [], download: [] });
+    expect(t.probes()).toEqual({ clipboard: [], download: [], native: [] });
   });
 
   it('a superseded write is logged at info, not warn', async () => {
@@ -326,6 +328,90 @@ describe('DragOutHost drag-download gate', () => {
       { kind: 'arm', path: A, accepted: true },
       { kind: 'download', url: urlOf(B), allowed: false },
       { kind: 'download', url: urlOf(A), allowed: true },
+    ]);
+  });
+});
+
+describe('native Files drag', () => {
+  const request = {
+    type: 'fs:startNativeDrag',
+    dragId: 'native',
+    sessionId: 's1',
+    paths: [A],
+  } as const;
+
+  it('refuses a subframe even when its webContents belongs to the session owner', () => {
+    const startNativeDrag = vi.fn();
+    const { host, ctx, replies, log } = setup({ startNativeDrag });
+    host.startNativeDrag({ ...request, paths: [A] }, { ...ctx(), trustedSender: false });
+    expect(startNativeDrag).not.toHaveBeenCalled();
+    expect(replies).toEqual([]);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.any(String),
+      expect.objectContaining({
+        reason: 'invalid-sender',
+      }),
+    );
+  });
+
+  it('refuses a nested start and releases the lock when the native call returns', () => {
+    const startNativeDrag = vi.fn(() => {
+      if (startNativeDrag.mock.calls.length === 1) {
+        host.startNativeDrag({ ...msg, dragId: 'nested' }, ctx());
+      }
+    });
+    const { host, ctx, replies } = setup({ startNativeDrag });
+    const msg = { ...request, paths: [A] };
+    host.startNativeDrag(msg, ctx());
+    expect(startNativeDrag).toHaveBeenCalledOnce();
+    expect(replies).toContainEqual({
+      type: 'fs:nativeDragState',
+      dragId: 'nested',
+      phase: 'refused',
+      reason: 'busy',
+    });
+    host.startNativeDrag({ ...msg, dragId: 'another' }, ctx());
+    expect(startNativeDrag).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts one native drag with the validated batch and announces it before entry', () => {
+    const nativeStart = vi.fn();
+    const { host, ctx, replies } = setup({
+      startNativeDrag: (_contentsId, paths) => {
+        expect(replies).toEqual([
+          { type: 'fs:nativeDragState', dragId: 'd1', phase: 'started', paths: [A, B] },
+        ]);
+        nativeStart(paths);
+      },
+      validate: () => ({ ok: true, paths: [A, B] }),
+    });
+    host.startNativeDrag(
+      { type: 'fs:startNativeDrag', dragId: 'd1', sessionId: 's1', paths: [B, A] },
+      ctx(),
+    );
+    expect(nativeStart).toHaveBeenCalledExactlyOnceWith([A, B]);
+  });
+
+  it('refuses a whole batch if validation rejects one item or the window does not own the session', () => {
+    const startNativeDrag = vi.fn();
+    const { host, ctx, replies } = setup({
+      startNativeDrag,
+      validate: () => ({ ok: false, reason: 'symlink-escape', path: B }),
+    });
+    const msg = {
+      type: 'fs:startNativeDrag' as const,
+      dragId: 'd1',
+      sessionId: 's1',
+      paths: [A, B],
+    };
+    host.startNativeDrag(msg, ctx());
+    host.startNativeDrag(msg, ctx(OTHER_CONTENTS));
+    host.startNativeDrag(msg, ctx(99));
+    expect(startNativeDrag).not.toHaveBeenCalled();
+    expect(replies).toEqual([
+      { type: 'fs:nativeDragState', dragId: 'd1', phase: 'refused', reason: 'symlink-escape' },
+      { type: 'fs:nativeDragState', dragId: 'd1', phase: 'refused', reason: 'unknown-session' },
     ]);
   });
 });

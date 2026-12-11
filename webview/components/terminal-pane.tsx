@@ -48,6 +48,7 @@ import {
 } from '../icons';
 import { encodeKey, KittyKeyboardState, registerKittyKeyboardHandlers } from '../kitty-keyboard';
 import { isMiddleButton, terminalLinkMiddleAction } from '../middle-click';
+import { matchNativeFileDrop } from '../native-file-drag';
 import { chooseClickAction, rankCandidates } from '../path-candidate-rank';
 import { probePathKind } from '../path-probe';
 import { useSettings } from '../settings';
@@ -1363,11 +1364,12 @@ export function TerminalPane({
     if (!term) return;
     // OS drop carries one or more real files; the explorer drop carries a single path.
     const files = Array.from(e.dataTransfer.files ?? []);
-    if (files.length > 0 && files.every((file) => isImageDropPath(file.name))) {
+    const native = matchNativeFileDrop(e.dataTransfer);
+    if (!native && files.length > 0 && files.every((file) => isImageDropPath(file.name))) {
       void pasteToPane({ kind: 'drop', files });
       return;
     }
-    const osPaths = files.map(pathForDroppedFile).filter(Boolean);
+    const osPaths = native ? [native.grabbedPath] : files.map(pathForDroppedFile).filter(Boolean);
     const paths = osPaths.length > 0 ? osPaths : [e.dataTransfer.getData(TERMINAL_PATH_MIME)];
     const text = paths
       .filter(Boolean)

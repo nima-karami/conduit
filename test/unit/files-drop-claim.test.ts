@@ -14,6 +14,7 @@ import { installUnclaimedDropGuard } from '../../webview/unclaimed-drop-guard';
 const AUDITED: Record<string, string> = {
   'webview/app.tsx': 'workbench capture claims only panel drags started by a move grip',
   'webview/components/board-view.tsx': 'acts only on its own card drag',
+  'webview/components/code-viewer.tsx': 'claims a pending native Files drag in a writable editor',
   'webview/components/doc-tabs.tsx': 'acts only on its own tab drag',
   'webview/components/editor-groups.tsx': 'drop zones mount only during a tab drag, act only on it',
   'webview/components/files-view.tsx': 'scroller sets dropEffect; + Add folder only stops it',

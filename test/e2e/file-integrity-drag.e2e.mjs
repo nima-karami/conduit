@@ -29,13 +29,14 @@ import {
   runFileIntegrity,
 } from './file-integrity-helpers.mjs';
 import { assert } from './harness.mjs';
+import { dragFilesTo } from './native-file-drag-helpers.mjs';
 
 async function phaseDragMove({ app, page, root, log }) {
   await setMode(page, 'off');
   await openFile(page, 'm.ts');
   await editAt(page, 1, 1, 'M');
   await waitFor(() => isDirty(page, 'm.ts'), 'm.ts dirty');
-  await row(page, 'm.ts').dragTo(row(page, 'mdir'));
+  await dragFilesTo(page, row(page, 'm.ts'), row(page, 'mdir'), [join(root, 'm.ts')]);
   await waitFor(() => existsSync(join(root, 'mdir', 'm.ts')), 'the move on disk', 10000);
   await waitFor(
     async () => (await modelUris(page)).some((u) => u.endsWith('/mdir/m.ts')),
@@ -88,7 +89,7 @@ async function phaseDragReplace({ page, root, log }) {
     m.applyEdits([{ range: new window.monaco.Range(1, 1, 1, 1), text: 'R' }]);
   }, rootModel);
 
-  await rRows.nth(1).dragTo(row(page, 'rdir'));
+  await dragFilesTo(page, rRows.nth(1), row(page, 'rdir'), [join(root, 'r.ts')]);
   await page.waitForSelector('.confirm .btn--danger', { state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
   await waitFor(() => !existsSync(join(root, 'r.ts')), 'the move on disk', 10000);
@@ -133,7 +134,7 @@ async function phaseDragReplaceDirty({ app, page, root, log, shot }) {
   await editModel(page, destUri, 'D');
   await editModel(page, srcUri, 'S');
 
-  await qRows.nth(1).dragTo(row(page, 'qdir'));
+  await dragFilesTo(page, qRows.nth(1), row(page, 'qdir'), [join(root, 'q.ts')]);
   await page.waitForSelector('.confirm .btn--danger', { state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
   await waitFor(() => !existsSync(join(root, 'q.ts')), 'the move on disk', 10000);

@@ -213,68 +213,35 @@ function dragStart(el: HTMLElement) {
   return { ev, data };
 }
 
-const armed = () =>
-  posted.filter(
-    (m): m is Extract<WebviewToHost, { type: 'fs:armDragDownload' }> =>
-      m.type === 'fs:armDragDownload',
+const nativeRequests = () => posted.filter((m) => m.type === 'fs:startNativeDrag');
+
+describe('FilesView native drag', () => {
+  it.each(['a.txt', 'docs'])(
+    'starts a native drag for %s and cancels the HTML drag',
+    async (name) => {
+      await render();
+      const path = `${HOME}/${name}`;
+      await act(async () => {
+        expect(dragStart(row(path)).ev.defaultPrevented).toBe(true);
+      });
+      expect(nativeRequests()).toMatchObject([{ sessionId: 's1', paths: [path] }]);
+      expect(posted.some((m) => m.type === 'fs:armDragDownload')).toBe(false);
+    },
   );
 
-describe('FilesView drag-out (S0 outcome B: DownloadURL)', () => {
-  it('a file row stamps DownloadURL, arms the host, and keeps the HTML5 drag', async () => {
-    await render();
-    const a = `${HOME}/a.txt`;
-    let r: ReturnType<typeof dragStart> | undefined;
-    await act(async () => {
-      r = dragStart(row(a));
-    });
-    expect(r?.data.get('DownloadURL')).toBe('application/octet-stream:a.txt:file:///w/home/a.txt');
-    expect(r?.ev.defaultPrevented).toBe(false);
-    expect(armed()).toEqual([{ type: 'fs:armDragDownload', path: a }]);
-    expect(r?.data.get('text/plain')).toBe(a);
-    expect(r?.data.get('application/x-conduit-path')).toBe(a);
-  });
-
-  it('a folder row carries no DownloadURL and arms nothing', async () => {
-    await render();
-    let r: ReturnType<typeof dragStart> | undefined;
-    await act(async () => {
-      r = dragStart(row(`${HOME}/docs`));
-    });
-    expect(r?.data.has('DownloadURL')).toBe(false);
-    expect(armed()).toEqual([]);
-    expect(r?.data.get('text/plain')).toBe(`${HOME}/docs`);
-  });
-
-  it('a multi-selection sends only one file: the grabbed row', async () => {
-    await render();
-    const a = `${HOME}/a.txt`;
-    const b = `${HOME}/b.txt`;
-    await act(async () => {
-      row(a).click();
-      row(b).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-    });
-    let r: ReturnType<typeof dragStart> | undefined;
-    await act(async () => {
-      r = dragStart(row(b));
-    });
-    expect(r?.data.get('DownloadURL')).toBe('application/octet-stream:b.txt:file:///w/home/b.txt');
-    expect(armed()).toEqual([{ type: 'fs:armDragDownload', path: b }]);
-    expect(r?.data.get('text/plain')?.split('\n').sort()).toEqual([a, b]);
-  });
-
-  it('grabbing a selected folder sends the selection’s first file', async () => {
+  it('sends all selected top-level files and folders', async () => {
     await render();
     const a = `${HOME}/a.txt`;
     const docs = `${HOME}/docs`;
     await act(async () => {
-      row(docs).click();
-      row(a).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      row(a).click();
     });
-    let r: ReturnType<typeof dragStart> | undefined;
     await act(async () => {
-      r = dragStart(row(docs));
+      row(docs).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
     });
-    expect(armed()).toEqual([{ type: 'fs:armDragDownload', path: a }]);
-    expect(r?.data.get('DownloadURL')).toBe('application/octet-stream:a.txt:file:///w/home/a.txt');
+    await act(async () => {
+      dragStart(row(docs));
+    });
+    expect(nativeRequests()).toMatchObject([{ sessionId: 's1', paths: [a, docs] }]);
   });
 });
