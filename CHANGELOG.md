@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Added
 
+- Copy an open image to the system clipboard from the image viewer’s right-click menu.
 - Move agents under another session or back to top level from the Agents sidebar. Select multiple rows with the mouse or keyboard to move, relaunch, or close them together. Children of a closed parent stay together in the tree.
 - Reopen closed tabs in their original session, position and editor group. Back and Forward follow split editor locations, and the command palette offers session switching and focus shortcuts.
 

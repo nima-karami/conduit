@@ -17,6 +17,14 @@ export interface SharedRotationState {
   setRotation: Dispatch<SetStateAction<number>>;
 }
 
+export interface ImageMenuTrigger {
+  image: HTMLImageElement;
+  stage: HTMLDivElement;
+  x: number;
+  y: number;
+  keyboard: boolean;
+}
+
 interface Natural {
   w: number;
   h: number;
@@ -41,6 +49,7 @@ export function ImageStage({
   showControls = true,
   className,
   onNatural,
+  onImageMenu,
   shared,
   sharedRotation,
   focusKey,
@@ -54,12 +63,14 @@ export function ImageStage({
   className?: string;
   /** Fired once the image decodes with its natural pixel dimensions. */
   onNatural?: (dims: { w: number; h: number }) => void;
+  onImageMenu?: (trigger: ImageMenuTrigger) => void;
   /** When set, this stage's zoom/pan is linked to siblings sharing the same state. */
   shared?: SharedPanZoomState;
   /** When set, this stage's rotation is linked to siblings sharing the same state. */
   sharedRotation?: SharedRotationState;
   focusKey?: string;
 }) {
+  const imageRef = useRef<HTMLImageElement>(null);
   const [natural, setNatural] = useState<Natural | null>(null);
   const ownRotation = useState(0);
   const rotation = sharedRotation ? sharedRotation.rotation : ownRotation[0];
@@ -126,7 +137,27 @@ export function ImageStage({
     setAnnounce('Rotated 90°');
   }, [setPan, setAnnounce, setRotation]);
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
+  const openImageMenu = (stage: HTMLDivElement, x: number, y: number, keyboard: boolean) => {
+    const image = imageRef.current;
+    if (!onImageMenu || !ready || !image?.complete || !image.naturalWidth) return false;
+    stage.focus({ preventScroll: true });
+    onImageMenu({ image, stage, x, y, keyboard });
+    return true;
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      onImageMenu &&
+      (e.key === 'ContextMenu' ||
+        (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'F10'))
+    ) {
+      const { left, top } = e.currentTarget.getBoundingClientRect();
+      if (openImageMenu(e.currentTarget, left, top, true)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (e.key === 'r' || e.key === 'R') {
       e.preventDefault();
       rotate();
@@ -149,12 +180,26 @@ export function ImageStage({
         tabIndex={0}
         onKeyDown={onKeyDown}
         {...pointerHandlers}
+        onPointerDown={(e) => {
+          // Pointer capture would retarget a secondary click away from the image.
+          if (!onImageMenu || e.button === 0) pointerHandlers.onPointerDown(e);
+        }}
+        onContextMenu={(e) => {
+          if (
+            e.target === imageRef.current &&
+            openImageMenu(e.currentTarget, e.clientX, e.clientY, false)
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
       >
         {loadError ? (
           <div className="viewer__notice">Could not render image.</div>
         ) : (
           natural && (
             <img
+              ref={imageRef}
               src={src}
               alt=""
               width={natural.w}
