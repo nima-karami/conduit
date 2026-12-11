@@ -168,6 +168,7 @@ export function AgentRow({
       data-sessionid={session.id}
       // Level 1 is the status group header: the tree is one flat list (see Sidebar).
       aria-level={row.depth + 2}
+      aria-current={selected || undefined}
       aria-selected={selectionExplicit ? multiSelected : selected || multiSelected}
       aria-expanded={hasKids ? !row.folded : undefined}
       aria-label={label}

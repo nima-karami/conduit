@@ -108,6 +108,22 @@ describe('buildSessionMenu — entries, order and separators', () => {
     expect(items[0].separatorBefore).toBeFalsy();
   });
 
+  it('puts Move under next to the existing move actions', () => {
+    const moveUnder = { label: 'Move under…', submenu: () => [] };
+    const items = buildSessionMenu({
+      ...input().value,
+      moveUnder,
+      windowMoves: [{ label: 'Move to new window', onClick: () => {} }],
+    });
+    expect(labels(items).slice(0, 2)).toEqual(HEAD);
+    const at = labels(items).indexOf('Move to space…');
+    expect(labels(items).slice(at, at + 3)).toEqual([
+      'Move to space…',
+      'Move to new window',
+      'Move under…',
+    ]);
+  });
+
   it('Pin reads Unpin for a pinned session', () => {
     expect(labels(buildSessionMenu(input({ pinned: true }).value))).toContain('Unpin');
     expect(labels(buildSessionMenu(input({ pinned: true }).value))).not.toContain('Pin to top');

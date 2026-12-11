@@ -89,6 +89,7 @@ export interface SessionMenuInput {
   allCount: number;
   /** Descendants under this row in the agent tree; the sub-agents entry shows only when > 0. */
   subAgentCount?: number;
+  moveUnder?: MenuEntry;
   windowMoves: readonly MenuItem[];
   icons: Readonly<Record<SessionMenuAction | 'mcpTools', ReactNode>>;
   actions: Readonly<Record<SessionMenuAction, (activation?: MenuActivation) => void>>;
@@ -204,6 +205,7 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
       item('duplicate', M.duplicate),
       item('moveSpace', M.moveSpace),
       ...input.windowMoves,
+      ...(input.moveUnder ? [input.moveUnder] : []),
     ],
     [
       item('copyHome', M.copyHome),

@@ -69,7 +69,7 @@ await runScenario(
     // gets a reason (the server's loose visibility), so keep A shown: the click must reach the thread.
     await card(a).locator('[data-agent-action="select"]').click();
     await page
-      .locator(`[data-agent-tree] .session[data-sessionid="${a.sessionId}"][aria-selected="true"]`)
+      .locator(`[data-agent-tree] .session[data-sessionid="${a.sessionId}"][aria-current="true"]`)
       .waitFor({ timeout: 5_000 });
 
     // 1. compose as you
@@ -343,7 +343,7 @@ await runScenario(
 
     await card(b).locator('[data-agent-action="select"]').click();
     await page
-      .locator(`[data-agent-tree] .session[data-sessionid="${b.sessionId}"][aria-selected="true"]`)
+      .locator(`[data-agent-tree] .session[data-sessionid="${b.sessionId}"][aria-current="true"]`)
       .waitFor({ timeout: 5000 });
     const thisAgent = page.getByRole('button', { name: 'This agent', exact: true });
     await thisAgent.waitFor({ state: 'visible', timeout: 5000 });
