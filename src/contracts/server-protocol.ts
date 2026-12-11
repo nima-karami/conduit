@@ -1,3 +1,4 @@
+import type { TerminalImageWire } from '../terminal-attachments';
 // C2 — app ↔ Conduit server: JSON-RPC 2.0, one message per line, on \\.\pipe\conduit-server-<h>.
 // Requests and the `term.*` notifications go app → server; event notifications go server → app. Of
 // this protocol only `hello`, `server.restart` and `server.stopAll` are frozen (D12): a version
@@ -612,6 +613,10 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     };
   };
   'remote.detach': { params: { viewId: string }; result: Empty };
+  'remote.stageImages': {
+    params: { machineId: string; sessionId: string; images: TerminalImageWire[] };
+    result: { paths: string[]; windows: boolean };
+  };
   'remote.input': { params: { machineId: string; sessionId: string; data: string }; result: Empty };
   'remote.resize': {
     params: { machineId: string; sessionId: string; cols: number; rows: number };

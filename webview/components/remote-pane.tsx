@@ -8,12 +8,17 @@ import { requestHost } from '../host-request';
 import { MACHINES_STR } from '../machines-strings';
 import { type RemoteKey, remoteKeyId } from '../remote-sessions';
 import { useSettings } from '../settings';
+import { terminalClipboardAction } from '../terminal-clipboard';
 import { matchConhostCellWidths } from '../terminal-conpty';
+import { isImageDropPath, terminalDropEffect } from '../terminal-drop';
 import { terminalGpu } from '../terminal-gpu';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
+import { pasteIntoTerminal, type TerminalPasteSource } from '../terminal-paste';
 import { registerTerminalQuerySwallowHandlers } from '../terminal-query-replies';
 import { exposeTerminal, unexposeTerminal } from '../test-terminals';
+import { pushToast } from '../toast-store';
 import { buildXtermTheme } from '../xterm-theme';
+import { ContextMenu, type MenuState } from './context-menu';
 import { disposeTerminal } from './safe-dispose';
 
 // Attach can wait on the server's view.open round trip to the peer.
@@ -25,6 +30,7 @@ type RemoteMessage = Extract<HostToWebview, { type: 'remote:data' | 'remote:stat
 export interface RemotePaneProps {
   remote: RemoteKey;
   machineName: string;
+  agentId?: string;
   label: string;
   visible: boolean;
   /** Asks about the session's unsaved file tabs first; false keeps the session open. */
@@ -39,6 +45,7 @@ export interface RemotePaneProps {
 export function RemotePane({
   remote,
   machineName,
+  agentId = '',
   label,
   visible,
   confirmClose,
@@ -50,6 +57,10 @@ export function RemotePane({
   settingsRef.current = settings;
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
+  const viewRef = useRef<string | null>(null);
+  const pasteReady = useRef(false);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [dropOver, setDropOver] = useState(false);
   const visibleRef = useRef(visible);
   // The next keystroke fits the pane and tells the remote, rather than fitting on every change.
   const staleRef = useRef(true);
@@ -143,17 +154,21 @@ export function RemotePane({
       }
       switch (m.state) {
         case 'live':
+          pasteReady.current = driveOn && !ended;
           setFrozen(false);
           return;
         case 'frozen':
+          pasteReady.current = false;
           setFrozen(true);
           return;
         case 'exited':
+          pasteReady.current = false;
           ended = true;
           setExited(true);
           term.write(`\r\n\x1b[2m${MACHINES_STR.processExited}\x1b[0m\r\n`);
           return;
         case 'resyncing':
+          pasteReady.current = false;
           // The relay re-opens this same view: its fresh first paint follows as remote:data.
           term.reset();
           return;
@@ -190,6 +205,7 @@ export function RemotePane({
       if (!result.ok) return fail(result.error);
 
       viewId = result.viewId;
+      viewRef.current = viewId;
       const s = settingsRef.current;
       const t = new Terminal({
         ...baseTerminalOptions({
@@ -221,6 +237,7 @@ export function RemotePane({
       });
 
       driveOn = result.drive;
+      pasteReady.current = driveOn;
       setDrive(result.drive);
       setAttaching(false);
       ready = true;
@@ -237,6 +254,8 @@ export function RemotePane({
         disposeTerminal(term, []);
       }
       termRef.current = null;
+      viewRef.current = null;
+      pasteReady.current = false;
       host.replaceChildren();
       if (viewId !== null) post({ type: 'remote:detach', viewId });
     };
@@ -260,6 +279,40 @@ export function RemotePane({
       onClosed(remote);
     });
   };
+
+  const paste = (source: TerminalPasteSource) => {
+    const term = termRef.current;
+    const viewId = viewRef.current;
+    if (!term || !viewId || !pasteReady.current) return;
+    term.focus();
+    void pasteIntoTerminal(
+      term,
+      { viewId },
+      source,
+      agentId,
+      () =>
+        pasteReady.current &&
+        visibleRef.current &&
+        viewRef.current === viewId &&
+        termRef.current === term &&
+        document.activeElement === term.textarea,
+      (message) => pushToast({ message, variant: 'error' }),
+    );
+  };
+
+  const openPasteMenu = (x: number, y: number, keyboard = false) =>
+    setMenu({
+      x,
+      y,
+      keyboard,
+      items: [
+        {
+          label: 'Paste',
+          disabled: !pasteReady.current,
+          onClick: () => paste({ kind: 'clipboard' }),
+        },
+      ],
+    });
 
   const note =
     closeError ??
@@ -293,7 +346,45 @@ export function RemotePane({
           {MACHINES_STR.closeSession}
         </button>
       </header>
-      <div className="remote-pane-body" ref={hostRef} />
+      <div
+        className={`remote-pane-body${dropOver ? ' remote-pane-body--dragover' : ''}`}
+        ref={hostRef}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openPasteMenu(event.clientX, event.clientY);
+        }}
+        onKeyDownCapture={(event) => {
+          if (terminalClipboardAction(event, false, false) === 'paste') {
+            event.preventDefault();
+            event.stopPropagation();
+            paste({ kind: 'clipboard' });
+          } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+            const rect = termRef.current?.textarea?.getBoundingClientRect();
+            if (!rect) return;
+            event.preventDefault();
+            event.stopPropagation();
+            openPasteMenu(rect.left, rect.bottom, true);
+          }
+        }}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes('Files') || !pasteReady.current) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = terminalDropEffect(event.dataTransfer.effectAllowed);
+          setDropOver(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false);
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          setDropOver(false);
+          const files = Array.from(event.dataTransfer.files);
+          if (files.length && files.every((file) => isImageDropPath(file.name)))
+            paste({ kind: 'drop', files });
+        }}
+      />
+      {visible && menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       <p className="remote-pane-note" role="status" aria-live="polite">
         {note}
       </p>

@@ -5099,6 +5099,14 @@ body.gh-resizing {
   outline-offset: -2px;
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
+/* The linked xterm canvas covers the body's own outline. */
+.remote-pane-body--dragover::after {
+  position: absolute;
+  inset: 0;
+  border: 2px dashed var(--accent);
+  pointer-events: none;
+  content: "";
+}
 .termpane .xterm {
   height: 100%;
   padding: 4px;

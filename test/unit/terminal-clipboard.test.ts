@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pasteRoute, terminalClipboardAction } from '../../webview/terminal-clipboard';
+import { terminalClipboardAction } from '../../webview/terminal-clipboard';
 
 const k = (over: Partial<Parameters<typeof terminalClipboardAction>[0]>) => ({
   metaKey: false,
@@ -58,16 +58,5 @@ describe('terminalClipboardAction', () => {
       terminalClipboardAction(k({ ctrlKey: true, altKey: true, key: 'c' }), true, false),
     ).toBeNull();
     expect(terminalClipboardAction(k({ ctrlKey: true, key: 'x' }), true, false)).toBeNull();
-  });
-});
-
-describe('pasteRoute', () => {
-  it.each([
-    { clipboard: 'text', text: 'hi', hasData: true, route: 'text' },
-    { clipboard: 'image', text: '', hasData: true, route: 'program' },
-    { clipboard: 'empty', text: '', hasData: false, route: 'none' },
-    { clipboard: 'text and image', text: 'hi', hasData: true, route: 'text' },
-  ])('routes $clipboard the same on every platform', ({ text, hasData, route }) => {
-    expect(pasteRoute({ text, hasData })).toBe(route);
   });
 });

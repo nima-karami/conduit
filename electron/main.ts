@@ -198,6 +198,10 @@ import { expandShortNames, hasShortComponent, hostShortNameDeps } from '../src/s
 import { defaultSidebarUi, parseSidebarUi, type SidebarUiState } from '../src/sidebar-state';
 import type { SkillDestination, SkillInfo, SkillInstallResult } from '../src/skills';
 import { INDEX_FILE_CAP, isOversizedForIndex, selectIndexCandidates } from '../src/source-index';
+import {
+  createTerminalAttachmentStore,
+  readDroppedTerminalImages,
+} from '../src/terminal-attachments';
 import { groundForTheme } from '../src/theme-ground';
 import { loadTsconfigChain } from '../src/tsconfig-discovery';
 import { type TsconfigDTO, toTsconfigDTO } from '../src/tsconfig-map';
@@ -220,6 +224,11 @@ import {
 } from '../src/window-registry';
 import { currentWindowsPty } from '../src/windows-pty-info';
 import { parseTrustStore, serializeTrustStore } from '../src/workspace-trust';
+import type {
+  TerminalPastePayload,
+  TerminalPasteResult,
+  TerminalPasteTarget,
+} from '../webview/terminal-paste';
 import { AppSessionStore, type SessionDiff } from './app-session-store';
 import { extractOpenTargets, gitRootOf, type OpenTarget } from './arg-utils';
 import { BoardWatcher } from './board-watcher';
@@ -305,6 +314,7 @@ import { SessionFolderRuntime } from './session-folder-runtime';
 import { installSkill, listSkills } from './skills-service';
 import { createTerminalHost } from './terminal-host';
 import { createTerminalLinkFactory } from './terminal-link';
+import { readTerminalPaste } from './terminal-paste';
 import { checkForUpdate, initUpdater, quitAndInstall } from './updater';
 import { closeWindowSessions, reconcileSessionOwners } from './window-session-close';
 
@@ -1259,6 +1269,10 @@ app.whenReady().then(() => {
 
   // The server's sessions with the app's repo overlay (D39): every session read in the app.
   const store = new AppSessionStore();
+  const terminalAttachments = createTerminalAttachmentStore(
+    path.join(app.getPath('userData'), 'terminal-attachments'),
+    () => log.warn('app', 'terminal-attachment-cleanup-failed'),
+  );
   // Server-owned lists, from the snapshot and `data.changed`.
   let stores: DataStores = { agents: [], launchers: [], projects: [] };
   const pathLinks = createPathLinkResolver({
@@ -2358,6 +2372,7 @@ app.whenReady().then(() => {
   /** Each session's last home, for the plan watch a removed session may have held alone. */
   const homes = new Map<string, string>();
   const forgetSession = (id: string) => {
+    terminalAttachments.release(id);
     const planRoot = homes.get(id);
     homes.delete(id);
     // The project is closed once its last session goes; the plans watch would otherwise hold an
@@ -5057,14 +5072,70 @@ app.whenReady().then(() => {
     return bundle;
   });
 
-  // Chromium's web clipboard only exposes selected formats, so use native format metadata.
-  ipcMain.handle('read-terminal-clipboard', (e) => {
-    if (!BrowserWindow.fromWebContents(e.sender) || e.senderFrame !== e.sender.mainFrame) {
-      throw new Error('Terminal clipboard requires an application window');
-    }
-    const text = clipboard.readText();
-    return { text, hasData: !!text || clipboard.availableFormats().length > 0 };
-  });
+  ipcMain.handle(
+    'prepare-terminal-paste',
+    async (
+      e,
+      target: TerminalPasteTarget,
+      source: TerminalPastePayload,
+    ): Promise<TerminalPasteResult> => {
+      const win = BrowserWindow.fromWebContents(e.sender);
+      if (
+        !win ||
+        e.senderFrame !== e.sender.mainFrame ||
+        !target ||
+        typeof target !== 'object' ||
+        !source ||
+        typeof source !== 'object'
+      ) {
+        return { kind: 'error', message: 'Paste requires an application terminal.' };
+      }
+      const sessionId =
+        'sessionId' in target && typeof target.sessionId === 'string' ? target.sessionId : null;
+      const viewId = 'viewId' in target && typeof target.viewId === 'string' ? target.viewId : null;
+      const isLive = () =>
+        sessionId !== null
+          ? sessionOwner.get(sessionId) === win.id && store.get(sessionId)?.status === 'running'
+          : viewId !== null && remotePanes.pasteTarget(win.id, viewId) !== undefined;
+      if (!isLive())
+        return { kind: 'error', message: 'This terminal is no longer available for paste.' };
+      try {
+        const input =
+          source.kind === 'clipboard'
+            ? await readTerminalPaste(clipboard, process.platform)
+            : source.kind === 'drop'
+              ? { images: readDroppedTerminalImages(source.files) }
+              : null;
+        if (!input || !isLive()) return { kind: 'none' };
+        if ('text' in input) return { kind: 'text', text: input.text };
+        if (sessionId !== null) {
+          const paths = await terminalAttachments.stage(sessionId, input.images, isLive);
+          return { kind: 'paths', paths, windows: process.platform === 'win32' };
+        }
+        const remote = viewId === null ? undefined : remotePanes.pasteTarget(win.id, viewId);
+        if (!remote) return { kind: 'none' };
+        const result = await callServer(
+          'remote.stageImages',
+          {
+            machineId: remote.machineId,
+            sessionId: remote.sessionId,
+            images: input.images.map(({ extension, bytes }) => ({
+              extension,
+              base64: bytes.toString('base64'),
+            })),
+          },
+          { timeoutMs: 17_000 },
+        );
+        return isLive() ? { kind: 'paths', ...result } : { kind: 'none' };
+      } catch (error) {
+        const standard = error instanceof Error && !('code' in error);
+        return {
+          kind: 'error',
+          message: standard ? error.message : 'Paste failed: the image could not be read or saved.',
+        };
+      }
+    },
+  );
 
   ipcMain.handle('readChangelog', () => readBundledChangelog());
 

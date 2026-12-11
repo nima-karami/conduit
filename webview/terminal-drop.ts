@@ -25,3 +25,23 @@ export function terminalDropEffect(effectAllowed: string): DataTransfer['dropEff
   if (effectAllowed.startsWith('link')) return 'link';
   return 'move';
 }
+
+export function isImageDropPath(path: string): boolean {
+  return /\.(?:png|jpe?g|gif|webp)$/i.test(path);
+}
+
+export function formatStagedImagePaths(
+  paths: readonly string[],
+  windows: boolean,
+  agentId: string | undefined,
+): string[] {
+  const aider = agentId === 'aider' || agentId === 'cli:aider';
+  const format = (path: string) => {
+    if (/^[a-z0-9_./:\\-]+$/i.test(path)) return path;
+    if (windows || aider) return `"${path}"`;
+    return `'${path.replaceAll("'", "'\\''")}'`;
+  };
+  const quoted = paths.map(format);
+  if (aider) return [`/add ${quoted.join(' ')} `];
+  return quoted.map((path) => `${path} `);
+}

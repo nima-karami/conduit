@@ -1,10 +1,9 @@
 // End-to-end regression test for terminal paste on Linux: the clipboard routing behind Ctrl+V
-// (pasteRoute in webview/terminal-clipboard.ts, used by pasteFromClipboard in
-// webview/components/terminal-pane.tsx). The Windows path is paste.e2e.mjs.
+// (webview/terminal-paste.ts). The Windows path is paste.e2e.mjs.
 //
 // Three routes, each driven by a real Ctrl+V into a real shell reader:
 //   text      → xterm paste(), bracketed when the program enabled DECSET 2004
-//   image     → xterm forwards the original key, which asks Claude Code to read the image
+//   image     → xterm pastes a staged path the child can read
 //   empty     → nothing reaches the child
 //
 // The clipboard is set from the MAIN process (app.evaluate). Headless Ozone keeps its own
@@ -63,10 +62,12 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
     const file = join(work, `${label}.bin`);
     const enable = bracketed ? `printf '\\e[?2004h'; ` : '';
     const disable = bracketed ? `printf '\\e[?2004l'; ` : '';
-    // --foreground keeps head in the terminal's foreground group; without it a tty read from
-    // the timeout child stops with SIGTTIN and the bound never fires.
-    const head = bounded ? `timeout --foreground 3 head -c ${bytes}` : `head -c ${bytes}`;
-    const command = `F="${file}"; ${enable}stty raw -echo; echo RE"ADY"; ${head} > "$F"; stty sane; ${disable}echo READ-"DONE"`;
+    // A staged path's length varies. The bounded reader writes one byte at a time so a
+    // timeout cannot discard a partial read. --foreground keeps it from stopping on SIGTTIN.
+    const reader = bounded
+      ? `timeout --foreground 5 dd bs=1 count=${bytes} status=none`
+      : `head -c ${bytes}`;
+    const command = `F="${file}"; ${enable}stty raw -echo; echo RE"ADY"; ${reader} > "$F"; stty sane; ${disable}echo READ-"DONE"`;
 
     await page.evaluate(
       ({ s, c }) => {
@@ -94,30 +95,42 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
       sid,
       { timeout: 5000 },
     );
+    await page.evaluate((id) => {
+      window.__pasteKeys = [];
+      const term = window.__terms[id];
+      window.__pasteTap?.dispose();
+      window.__pasteTap = term.onData((input) => window.__pasteKeys.push(input));
+    }, sid);
     await page.keyboard.press('Control+V');
 
     await page.waitForFunction((s) => (window.__capBy?.[s] ?? '').includes('READ-DONE'), sid, {
       timeout: 30000,
     });
+    const terminalData = await page.evaluate(() => window.__pasteKeys);
+    log(`${label}: xterm emitted ${JSON.stringify(terminalData)}`);
     return readFileSync(file);
   };
 
-  // 1. Image only: no text, so the keystroke must reach the child as a raw Ctrl+V.
+  // 1. Image only: the child gets a path to the clipboard PNG.
   const imageClip = await app.evaluate(({ clipboard, nativeImage }, url) => {
     clipboard.clear();
     clipboard.writeImage(nativeImage.createFromDataURL(url));
-    return { image: !clipboard.readImage().isEmpty(), text: clipboard.readText() };
+    return { image: clipboard.readImage().toPNG().toString('base64'), text: clipboard.readText() };
   }, PNG_1X1);
   assert(
     imageClip.image && imageClip.text === '',
     `PRECONDITION (clipboard): image-only clipboard was not set: ${JSON.stringify(imageClip)}`,
   );
-  const imageBytes = await runReader('image', { bytes: 1 });
-  log(`image only: received ${hex(imageBytes)}`);
+  const imageBytes = await runReader('image', { bytes: 4096, bounded: true });
+  const path = imageBytes
+    .toString()
+    .trim()
+    .replace(/^"(.*)"$/, '$1');
   assert(
-    imageBytes.equals(Buffer.from([0x16])),
-    `image-only clipboard must send a raw Ctrl+V (0x16), got ${hex(imageBytes)}`,
+    path.endsWith('.png'),
+    `image-only clipboard must paste a staged PNG path, got ${hex(imageBytes)}`,
   );
+  assert(readFileSync(path).toString('base64') === imageClip.image, 'the staged PNG bytes differ');
 
   // 2. Text: xterm paste(), bracketed because the reader enabled DECSET 2004 first.
   const textClip = await app.evaluate(({ clipboard }, t) => {
@@ -155,5 +168,5 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
     `empty clipboard must send nothing, but the child received ${hex(emptyBytes)}`,
   );
 
-  log('PASS ✓ image → 0x16, text → bracketed, empty → nothing');
+  log('PASS ✓ image → staged PNG path, text → bracketed, empty → nothing');
 });

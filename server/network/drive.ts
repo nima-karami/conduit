@@ -1,6 +1,12 @@
 import path from 'node:path';
-import type { Capabilities, LinkFrame, LinkState } from '../../src/contracts/link-protocol';
+import {
+  type Capabilities,
+  DRIVE_ATTACHMENTS_MIN_MINOR,
+  type LinkFrame,
+  type LinkState,
+} from '../../src/contracts/link-protocol';
 import type { TermGeometry } from '../../src/protocol';
+import { decodeTerminalImages, type TerminalImage } from '../../src/terminal-attachments';
 import { RpcFault } from '../transport/pipe';
 import type { AuditSink } from './audit-log';
 
@@ -10,7 +16,16 @@ import type { AuditSink } from './audit-log';
 
 export type DriveFrame = Extract<
   LinkFrame,
-  { t: 'drive.input' | 'drive.resize' | 'drive.open' | 'drive.close' | 'drive.result' }
+  {
+    t:
+      | 'drive.input'
+      | 'drive.resize'
+      | 'drive.open'
+      | 'drive.close'
+      | 'drive.result'
+      | 'drive.stage'
+      | 'drive.staged';
+  }
 >;
 
 export interface DriveLink {
@@ -47,6 +62,12 @@ export interface DriveDeps {
   /** The C2 `sessions.close` semantics. */
   closeSession(sessionId: string): Promise<void>;
   send(machineId: string, frame: LinkFrame): boolean | null;
+  attachmentMinor(machineId: string): number | null;
+  stageAttachments(
+    sessionId: string,
+    images: TerminalImage[],
+    isLive: () => boolean,
+  ): Promise<string[]>;
   audit: AuditSink;
   now(): number;
   newId(): string;
@@ -67,6 +88,7 @@ export interface Drive {
   open(machineId: string, agentId: string, folder: string): Promise<{ sessionId: string }>;
   /** Viewer side (C2 `remote.close`). */
   close(machineId: string, sessionId: string): Promise<void>;
+  stageImages(machineId: string, sessionId: string, images: TerminalImage[]): Promise<StagedImages>;
   stop(): void;
 }
 
@@ -86,10 +108,13 @@ const dimension = (n: unknown): n is number =>
 /** Folder segments split on either separator, so a `..` is caught on every platform. */
 const hasParentSegment = (folder: string): boolean => folder.split(/[\\/]+/).includes('..');
 
+type StagedImages = { paths: string[]; windows: boolean };
+type DriveReply = string | null | StagedImages;
 interface Pending {
   machineId: string;
   cancel(): void;
-  resolve(sessionId: string | null): void;
+  kind: 'session' | 'images';
+  resolve(value: DriveReply): void;
   reject(error: Error): void;
 }
 
@@ -120,13 +145,13 @@ export function createDrive(deps: DriveDeps): Drive {
 
   const finish = (
     requestId: string,
-    outcome: { ok: true; sessionId: string | null } | { ok: false; error: Error },
+    outcome: { ok: true; value: DriveReply } | { ok: false; error: Error },
   ): void => {
     const p = pending.get(requestId);
     if (!p) return;
     pending.delete(requestId);
     p.cancel();
-    if (outcome.ok) p.resolve(outcome.sessionId);
+    if (outcome.ok) p.resolve(outcome.value);
     else p.reject(outcome.error);
   };
 
@@ -263,7 +288,8 @@ export function createDrive(deps: DriveDeps): Drive {
   const call = (
     machineId: string,
     build: (requestId: string) => LinkFrame,
-  ): Promise<string | null> =>
+    kind: Pending['kind'] = 'session',
+  ): Promise<DriveReply> =>
     new Promise((resolve, reject) => {
       viewerGate(machineId);
       const requestId = deps.newId();
@@ -275,7 +301,7 @@ export function createDrive(deps: DriveDeps): Drive {
           }),
         DRIVE_RESULT_TIMEOUT_MS,
       );
-      pending.set(requestId, { machineId, cancel, resolve, reject });
+      pending.set(requestId, { machineId, kind, cancel, resolve, reject });
       if (deps.send(machineId, build(requestId)) !== true)
         finish(requestId, {
           ok: false,
@@ -298,11 +324,48 @@ export function createDrive(deps: DriveDeps): Drive {
         case 'drive.close':
           if (deps.dialedSsh(machineId)) return refuseDialed(machineId, frame.requestId);
           return serveClose(machineId, frame);
+        case 'drive.stage': {
+          const isLive = () =>
+            !deps.dialedSsh(machineId) &&
+            (deps.attachmentMinor(machineId) ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR &&
+            allowed(machineId) &&
+            deps.liveSession(frame.sessionId);
+          let result: StagedImages | null = null;
+          try {
+            if (isLive()) {
+              const paths = await deps.stageAttachments(
+                frame.sessionId,
+                decodeTerminalImages(frame.images),
+                isLive,
+              );
+              if (isLive()) result = { paths, windows: process.platform === 'win32' };
+            } else {
+              refuse(machineId, 'image_stage_refused');
+            }
+          } catch {
+            deps.log('remote image staging failed');
+          }
+          deps.send(machineId, { t: 'drive.staged', requestId: frame.requestId, result });
+          return;
+        }
+        case 'drive.staged': {
+          const p = pending.get(frame.requestId);
+          if (!p || p.machineId !== machineId || p.kind !== 'images') return;
+          if (frame.result && link(machineId)?.peerCapabilities?.drive === true) {
+            finish(frame.requestId, { ok: true, value: frame.result });
+          } else {
+            finish(frame.requestId, {
+              ok: false,
+              error: new RpcFault('refused', 'The linked terminal could not stage these images.'),
+            });
+          }
+          return;
+        }
         case 'drive.result': {
           const p = pending.get(frame.requestId);
-          if (!p || p.machineId !== machineId) return;
+          if (!p || p.machineId !== machineId || p.kind !== 'session') return;
           if (frame.ok) {
-            finish(frame.requestId, { ok: true, sessionId: frame.sessionId });
+            finish(frame.requestId, { ok: true, value: frame.sessionId });
             return;
           }
           finish(frame.requestId, {
@@ -319,7 +382,22 @@ export function createDrive(deps: DriveDeps): Drive {
     linkChanged(machineId) {
       const l = link(machineId);
       if (!driveAllowed(l)) stopFor(machineId);
-      if (l && live(l.state)) return;
+      if (l && live(l.state)) {
+        if (l.peerCapabilities?.drive !== true) {
+          for (const [requestId, p] of pending) {
+            if (p.machineId === machineId && p.kind === 'images') {
+              finish(requestId, {
+                ok: false,
+                error: new RpcFault(
+                  'capability_off',
+                  'The linked machine disabled terminal drive.',
+                ),
+              });
+            }
+          }
+        }
+        return;
+      }
       const revoked = !l || l.state === 'revoked';
       for (const [requestId, p] of [...pending]) {
         if (p.machineId !== machineId) continue;
@@ -348,12 +426,35 @@ export function createDrive(deps: DriveDeps): Drive {
         agentId,
         folder,
       })).then((sessionId) => {
-        if (sessionId === null) throw new RpcFault('refused', 'peer returned no session');
+        if (typeof sessionId !== 'string')
+          throw new RpcFault('refused', 'peer returned no session');
         return { sessionId };
       });
     },
     async close(machineId, sessionId) {
       await call(machineId, (requestId) => ({ t: 'drive.close', requestId, sessionId }));
+    },
+    async stageImages(machineId, sessionId, images) {
+      viewerGate(machineId);
+      if ((deps.attachmentMinor(machineId) ?? 0) < DRIVE_ATTACHMENTS_MIN_MINOR) {
+        throw new RpcFault('peer_incompatible', 'Update the linked machine to paste images.');
+      }
+      const result = await call(
+        machineId,
+        (requestId) => ({
+          t: 'drive.stage',
+          requestId,
+          sessionId,
+          images: images.map(({ extension, bytes }) => ({
+            extension,
+            base64: bytes.toString('base64'),
+          })),
+        }),
+        'images',
+      );
+      if (!result || typeof result === 'string')
+        throw new RpcFault('refused', 'The linked terminal returned no image paths.');
+      return result;
     },
     stop() {
       for (const machineId of [...started.keys()]) stopFor(machineId);

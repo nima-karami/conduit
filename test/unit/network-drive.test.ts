@@ -16,7 +16,9 @@ import { type LinkFrame, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/li
 
 const machine = 'm-12345678';
 
-function setup(opts: { drive?: boolean; peerDrive?: boolean; dialed?: boolean } = {}) {
+function setup(
+  opts: { drive?: boolean; peerDrive?: boolean; dialed?: boolean; minor?: number } = {},
+) {
   let clock = 1_000_000;
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
   const link: DriveLink = {
@@ -35,6 +37,11 @@ function setup(opts: { drive?: boolean; peerDrive?: boolean; dialed?: boolean } 
   const deps = {
     links: () => [link],
     dialedSsh: () => opts.dialed ?? false,
+    attachmentMinor: () => opts.minor ?? 10,
+    stageAttachments: vi.fn(async (_session, _images, isLive: () => boolean) => {
+      if (!isLive()) throw new Error('session ended');
+      return ['/receiver/image-1.png'];
+    }),
     liveSession: (id: string) => id === 's1' || id === 's2',
     agentExists: (id: string) => id === 'echo',
     isDirectory: vi.fn(
@@ -450,5 +457,65 @@ describe('drive viewer side', () => {
     });
     t.advance(DRIVE_RESULT_TIMEOUT_MS);
     await expect(p).rejects.toMatchObject({ kind: 'peer_unreachable' });
+  });
+});
+
+describe('drive image staging', () => {
+  const image = { extension: '.png' as const, bytes: Buffer.from('89504e470d0a1a0a', 'hex') };
+  const frame = {
+    t: 'drive.stage' as const,
+    requestId: 'stage-1',
+    sessionId: 's1',
+    images: [{ extension: image.extension, base64: image.bytes.toString('base64') }],
+  };
+
+  it.each([{ drive: false }, { dialed: true }, { minor: 9 }])(
+    'refuses staging without a live and compatible drive grant %j',
+    async (opts) => {
+      const t = setup(opts);
+      await t.drive.onFrame(machine, frame);
+      expect(t.deps.stageAttachments).not.toHaveBeenCalled();
+      expect(t.frames).toEqual([{ t: 'drive.staged', requestId: 'stage-1', result: null }]);
+    },
+  );
+
+  it('acknowledges receiver-owned paths without typing or submitting', async () => {
+    const t = setup();
+    await t.drive.onFrame(machine, frame);
+    expect(t.deps.stageAttachments).toHaveBeenCalledWith('s1', [image], expect.any(Function));
+    expect(t.frames).toEqual([
+      {
+        t: 'drive.staged',
+        requestId: 'stage-1',
+        result: { paths: ['/receiver/image-1.png'], windows: process.platform === 'win32' },
+      },
+    ]);
+    expect(t.typed).toEqual([]);
+  });
+
+  it('ignores a reply from a different peer and resolves the receiver acknowledgement', async () => {
+    const t = setup();
+    const request = t.drive.stageImages(machine, 's1', [image]);
+    expect(t.frames).toEqual([{ ...frame, requestId: 'r1' }]);
+    const result = { paths: ['/receiver/image-1.png'], windows: false };
+    await t.drive.onFrame('different', { t: 'drive.staged', requestId: 'r1', result: null });
+    await t.drive.onFrame(machine, { t: 'drive.staged', requestId: 'r1', result });
+    await expect(request).resolves.toEqual(result);
+  });
+
+  it('rejects a pending paste when the peer turns off Drive', async () => {
+    const t = setup();
+    const request = t.drive.stageImages(machine, 's1', [image]);
+    if (t.link.peerCapabilities) t.link.peerCapabilities.drive = false;
+    t.drive.linkChanged(machine);
+    await expect(request).rejects.toMatchObject({ kind: 'capability_off' });
+  });
+
+  it('does not send attachments to an older peer', async () => {
+    const t = setup({ minor: 9 });
+    await expect(t.drive.stageImages(machine, 's1', [image])).rejects.toMatchObject({
+      kind: 'peer_incompatible',
+    });
+    expect(t.frames).toEqual([]);
   });
 });

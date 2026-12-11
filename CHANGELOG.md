@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Paste or drop images into local and linked terminals. Conduit stages the image on the machine running the session so its terminal can use the file.
+
 ## [0.77.1] — 2026-12-07
 
 ### Fixed
