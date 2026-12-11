@@ -363,7 +363,14 @@ import {
 } from './session-menu';
 import { sessionMcpLink, sessionSnoozeInput } from './session-menu-input';
 import { useSettings } from './settings';
-import { comboLabel, effectiveCombo, isWindows, matchCombo, SHORTCUT_ACTIONS } from './shortcuts';
+import {
+  comboLabel,
+  effectiveCombo,
+  isMac,
+  isWindows,
+  matchCombo,
+  SHORTCUT_ACTIONS,
+} from './shortcuts';
 import { NO_SCOPE, type RowMenuScope } from './sidebar-selection';
 import { SIDEBAR_STR } from './sidebar-strings';
 import {
@@ -376,6 +383,7 @@ import {
 import { SPLIT_COPY } from './split-editor-copy';
 import { closeTabSelection } from './tab-close-selection';
 import { endTabDrag } from './tab-drag';
+import { TERMINAL_TABID } from './tab-overflow';
 import { carryTabState, dropTabState, pinTabStateForMove } from './tab-view-state';
 import {
   hasRegisteredTerminal,
@@ -1933,20 +1941,27 @@ export function App() {
       navPrevTab: () => cycleTab(-1),
       navPrevTabPage: () => cycleTab(-1),
       navNextTabPage: () => cycleTab(1),
-      // Toggle (spec §2): in the terminal, hand focus back to the app so app shortcuts
-      // work again (Monaco if one is mounted, else blur to the root); otherwise focus the
-      // session's terminal. This is the escape hatch out of a focused terminal.
+      // A keyboard exit needs a visible place to continue from (shortcut precedence spec §2).
       navFocusTerminal: () => {
-        const active = document.activeElement as HTMLElement | null;
-        if (isTerminalEntry(active)) {
-          const editorEl = document.querySelector<HTMLElement>(
+        const active = document.activeElement;
+        if (!(active instanceof HTMLElement) || !isTerminalEntry(active)) {
+          activate(null);
+          return;
+        }
+        const editors = active
+          ?.closest('.centercol')
+          ?.querySelectorAll<HTMLElement>(
             '.monaco-editor .native-edit-context, .monaco-editor textarea',
           );
-          if (editorEl) editorEl.focus();
-          else active?.blur();
-        } else {
-          activate(null);
+        const editor = editors && [...editors].find((el) => el.getClientRects().length > 0);
+        editor?.focus({ focusVisible: true });
+        if (document.activeElement === active) {
+          active
+            ?.closest('.editor-group')
+            ?.querySelector<HTMLElement>(`button[data-tabid="${TERMINAL_TABID}"]`)
+            ?.focus({ focusVisible: true });
         }
+        if (document.activeElement === active) active.blur();
       },
     };
   }, [
@@ -1966,21 +1981,11 @@ export function App() {
   ]);
   const bindingsRef = useRef(settings.shortcuts);
   bindingsRef.current = settings.shortcuts;
-  // Two window handlers give app shortcuts terminal/editor-fallback precedence (spec §1).
-  // CAPTURE runs before xterm consumes the key: while the terminal is focused it fires only
-  // decideShortcut's reserved set and lets every other key reach the shell — capture is
-  // required because xterm would otherwise swallow Ctrl+` itself. BUBBLE owns
-  // everything else: it runs after Monaco has handled (and marked defaultPrevented) any key
-  // it binds, so the editor wins its own keys and app shortcuts fire for the rest.
+  // Capture gives the terminal focus toggle priority before xterm consumes it. Outside
+  // the terminal, bubble lets Monaco handle its own bindings before Conduit tries theirs.
   useEffect(() => {
-    // navGoToTab is one action but needs the pressed digit; read it at dispatch. A digit past
-    // the open-doc count lets the key through, except in xterm: the digits are reserved there
-    // (decide-shortcut.ts), so a key the shell would read as ESC is swallowed.
-    const runnerFor = (
-      id: string,
-      e: KeyboardEvent,
-      inTerminal: boolean,
-    ): (() => void) | undefined => {
+    // navGoToTab is one action but needs the pressed digit; read it at dispatch.
+    const runnerFor = (id: string, e: KeyboardEvent): (() => void) | undefined => {
       if (id !== 'navGoToTab') return actionMap[id];
       const sessionId = activeIdRef.current ?? '';
       const doc = groupDocs(
@@ -1988,8 +1993,7 @@ export function App() {
         sessionId,
         activeGroupOf(docStateRef.current, sessionId),
       )[Number(e.key) - 1];
-      if (doc) return () => activateDocByUser(doc.id, sessionId);
-      return inTerminal ? () => {} : undefined;
+      return doc ? () => activateDocByUser(doc.id, sessionId) : undefined;
     };
     const dispatch = (
       e: KeyboardEvent,
@@ -1998,9 +2002,14 @@ export function App() {
       for (const action of SHORTCUT_ACTIONS) {
         const combo = effectiveCombo(action, bindingsRef.current);
         if (!matchCombo(e, combo)) continue;
-        const ctx = { ...where, defaultPrevented: e.defaultPrevented, combo };
+        const ctx = {
+          ...where,
+          macCommand: isMac && e.metaKey && !e.ctrlKey,
+          defaultPrevented: e.defaultPrevented,
+          combo,
+        };
         if (!decideShortcut(ctx, action.id)) continue;
-        const run = runnerFor(action.id, e, where.inTerminal);
+        const run = runnerFor(action.id, e);
         if (!run) continue;
         e.preventDefault();
         e.stopPropagation();
@@ -5694,6 +5703,7 @@ export function App() {
               onOpenFile={(p, mode) => openFile(p, undefined, mode)}
               onOpenFileAt={openTerminalFileLink}
               onSearchAllFiles={(q) => setPalette({ initialQuery: q })}
+              onFindInFiles={openGlobalSearch}
               onOpenAsSessionFromTerminal={openAsSessionFromTerminal}
               openAsSessionHintFor={openAsSessionHintFor}
               onOpenWeb={openWeb}

@@ -16,13 +16,22 @@ describe('decideShortcut', () => {
     );
   });
 
-  it('allows openGlobalSearch while the terminal is focused', () => {
+  it('leaves Ctrl+Shift+F with the terminal while it is focused', () => {
     expect(
       decideShortcut({ ...base, inTerminal: true, combo: 'Mod+Shift+F' }, 'openGlobalSearch'),
+    ).toBe(false);
+  });
+
+  it('allows the macOS Command binding for Find in Files while the terminal is focused', () => {
+    expect(
+      decideShortcut(
+        { ...base, inTerminal: true, macCommand: true, combo: 'Mod+Shift+F' },
+        'openGlobalSearch',
+      ),
     ).toBe(true);
   });
 
-  it('fires the tab-navigation chords while the terminal is focused (VS Code commandsToSkipShell)', () => {
+  it('leaves tab-navigation chords with the terminal while it is focused', () => {
     const chords: [string, string][] = [
       ['navNextTab', 'Ctrl+Tab'],
       ['navPrevTab', 'Ctrl+Shift+Tab'],
@@ -31,8 +40,16 @@ describe('decideShortcut', () => {
       ['navGoToTab', 'Mod+2'],
     ];
     for (const [id, combo] of chords) {
-      expect(decideShortcut({ ...base, inTerminal: true, combo }, id)).toBe(true);
+      expect(decideShortcut({ ...base, inTerminal: true, combo }, id)).toBe(false);
+      expect(decideShortcut({ ...base, combo }, id)).toBe(true);
+      expect(decideShortcut({ ...base, inTerminal: true, macCommand: true, combo }, id)).toBe(true);
     }
+  });
+
+  it('keeps Command+Z in the terminal instead of undoing an Explorer operation', () => {
+    expect(
+      decideShortcut({ ...base, inTerminal: true, macCommand: true, combo: 'Mod+Z' }, 'undo'),
+    ).toBe(false);
   });
 
   it('still blocks other actions while the terminal is focused', () => {

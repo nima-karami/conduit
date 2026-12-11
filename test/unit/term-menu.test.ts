@@ -12,7 +12,13 @@ const ids = (ctx: Parameters<typeof buildTerminalMenuItems>[0]) =>
 
 describe('buildTerminalMenuItems', () => {
   it('keeps a stable, ordered item list', () => {
-    expect(ids({ hasSelection: true, canPaste: true })).toEqual(['copy', 'paste', 'find', 'clear']);
+    expect(ids({ hasSelection: true, canPaste: true })).toEqual([
+      'copy',
+      'paste',
+      'find',
+      'findInFiles',
+      'clear',
+    ]);
   });
 
   it('disables Copy without a selection, enables it with one', () => {
@@ -42,6 +48,7 @@ describe('buildTerminalMenuItems', () => {
     expect(byId('copy')).toBe('copy');
     expect(byId('paste')).toBe('paste');
     expect(byId('find')).toBe('find');
+    expect(byId('findInFiles')).toBe('findInFiles');
     expect(byId('clear')).toBe('clear');
   });
 

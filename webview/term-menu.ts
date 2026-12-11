@@ -22,7 +22,7 @@ export interface TerminalMenuContext {
 }
 
 /** Stable action kind for each terminal menu item (the component dispatches on this). */
-export type TerminalMenuAction = 'copy' | 'paste' | 'clear' | 'find';
+export type TerminalMenuAction = 'copy' | 'paste' | 'clear' | 'find' | 'findInFiles';
 
 export type TerminalMenuIconKey = 'copy' | 'paste' | 'clear' | 'search';
 
@@ -62,6 +62,12 @@ export function buildTerminalMenuItems(ctx: TerminalMenuContext): TerminalMenuIt
       action: 'find',
       iconKey: 'search',
       separatorBefore: true,
+    },
+    {
+      id: 'findInFiles',
+      label: 'Find in Files',
+      action: 'findInFiles',
+      iconKey: 'search',
     },
     {
       id: 'clear',

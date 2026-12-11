@@ -6,7 +6,16 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
 - Move agents under another session or back to top level from the Agents sidebar. Select multiple rows with the mouse or keyboard to move, relaunch, or close them together. Children of a closed parent stay together in the tree.
+
+### Fixed
+
+- Tab, Shift+Tab, and Control chords such as Ctrl+Tab, Ctrl+Page Up/Down, Ctrl+1–9, and Ctrl+F
+  stay in the focused terminal. Ctrl+Backquote moves focus to the visible editor or terminal tab
+  button so you can use Conduit's shortcuts. The terminal context menu offers Find and Find in
+  Files, which uses the selected terminal text. Terminal font size is adjustable in Settings.
 
 ## [0.77.1] — 2026-12-07
 

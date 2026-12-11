@@ -32,7 +32,7 @@ const log = makeLog('shortcut-precedence');
 
 let launched;
 try {
-  launched = await launchApp();
+  launched = await launchApp({ openFolder: false });
   const { app, page } = launched;
 
   const sid = await openSession(page, { path: REPO });
@@ -43,7 +43,12 @@ try {
   // once let Alt+Left pass here only because it navigated to the other session's terminal.
   const activeTerminal = page.locator('.termhost:visible .xterm-helper-textarea').first();
   await activeTerminal.waitFor({ state: 'attached', timeout: 20000 });
-  await activeTerminal.focus();
+  await page.locator('.termhost:visible .termpane').first().click();
+  assert(
+    (await activeTerminal.getAttribute('aria-description')) ===
+      'Press Ctrl + ` to leave the terminal.',
+    'the focused terminal should announce the configured exit shortcut',
+  );
   const inTerm = await page.evaluate(() =>
     document.activeElement?.classList.contains('xterm-helper-textarea'),
   );
@@ -62,12 +67,57 @@ try {
 
   // 2) Ctrl+` is the reserved escape — focus leaves the terminal.
   await page.keyboard.press('Control+Backquote');
-  await page.waitForFunction(
-    () => !document.activeElement?.classList.contains('xterm-helper-textarea'),
-    null,
-    { timeout: 5000 },
+  const terminalTab = page.locator('.tabbar > button.tab[aria-pressed="true"]:visible');
+  const bounds = await terminalTab.boundingBox();
+  const viewport =
+    page.viewportSize() ??
+    (await page.evaluate(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    })));
+  assert(
+    bounds &&
+      bounds.width > 0 &&
+      bounds.height > 0 &&
+      bounds.x >= 0 &&
+      bounds.y >= 0 &&
+      bounds.x < viewport.width &&
+      bounds.y < viewport.height,
+    'the terminal tab button should be visible on screen',
   );
-  log('PASS: Ctrl+` moved focus out of the terminal ✓');
+  assert(
+    await terminalTab.evaluate(
+      (el) => document.activeElement === el && el.matches(':focus-visible'),
+    ),
+    'Ctrl+Backquote must visibly focus the active terminal tab button',
+  );
+  await page.keyboard.press('Tab');
+  assert(
+    await terminalTab.evaluate(
+      (el) =>
+        document.activeElement !== el &&
+        document.activeElement !== document.body &&
+        !document.activeElement?.classList.contains('xterm-helper-textarea'),
+    ),
+    'Tab from the terminal tab button should continue through the app',
+  );
+  await page.keyboard.press('Control+Backquote');
+  assert(
+    await activeTerminal.evaluate((el) => document.activeElement === el),
+    'Ctrl+Backquote should return focus to the terminal',
+  );
+  await terminalTab.evaluate((el) => {
+    el.disabled = true;
+  });
+  await page.keyboard.press('Control+Backquote');
+  assert(
+    await page.evaluate(() => document.activeElement === document.body),
+    'Ctrl+Backquote must release the terminal when no app target accepts focus',
+  );
+  await terminalTab.evaluate((el) => {
+    el.disabled = false;
+  });
+  log('PASS: Ctrl+Backquote lands on a visible app control and returns to the terminal');
 
   // 3) With the terminal no longer focused, the same combo fires normally.
   await page.keyboard.press('Control+Shift+P');
@@ -119,6 +169,18 @@ try {
     'the app should be intact after Alt+Arrow in the terminal (no browser-back)',
   );
   log('PASS: Alt+Arrow passed through the terminal without hijacking ✓');
+
+  await page.getByRole('tab', { name: /package\.json/ }).click();
+  await page.locator('.editor-group[data-group="1"] .tabbar__split').click();
+  const otherEditor = page.locator('.editor-group[data-group="2"] .monaco-editor');
+  await otherEditor.waitFor({ state: 'visible' });
+  await page.locator('.tabbar > button.tab[data-tabid="__terminal__"]').click();
+  await page.locator('.termhost:visible .termpane').first().click();
+  await page.keyboard.press('Control+Backquote');
+  assert(
+    await otherEditor.evaluate((el) => el.contains(document.activeElement)),
+    'Ctrl+Backquote should prefer the visible editor in the other group',
+  );
 
   log('all assertions passed ✓');
   await closeApp(app, page);
