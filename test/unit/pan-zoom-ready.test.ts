@@ -2,6 +2,8 @@
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { ImageDiff } from '../../webview/components/image-diff';
+import { ImageStage } from '../../webview/components/image-stage';
 import { usePanZoomStage } from '../../webview/use-pan-zoom-stage';
 
 /**
@@ -75,4 +77,60 @@ describe('usePanZoomStage — readiness across a reset', () => {
       expect(latest.ready).toBe(true);
     }
   });
+});
+
+function PendingStage({ inline }: { inline: boolean }): ReactNode {
+  const { stageRef } = usePanZoomStage(null, {
+    wheelRequiresModifier: () => inline,
+  });
+  return createElement('div', { ref: stageRef });
+}
+
+it('reserves early wheel zoom except for unmodified Review scrolling', async () => {
+  const container = document.createElement('div');
+  root = createRoot(container);
+  for (const inline of [false, true]) {
+    await act(async () => root?.render(createElement(PendingStage, { inline })));
+    const stage = container.firstElementChild;
+    for (const options of [{}, { ctrlKey: true }, { metaKey: true }]) {
+      const wheel = new WheelEvent('wheel', { ...options, cancelable: true });
+      stage?.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(!inline || !!options.ctrlKey || !!options.metaKey);
+    }
+  }
+});
+
+it('reserves R for unmodified rotation in standalone images and comparisons', async () => {
+  const container = document.createElement('div');
+  root = createRoot(container);
+  const src =
+    'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E';
+  for (const viewer of [
+    createElement(ImageStage, { label: 'An image', src }),
+    createElement(ImageDiff, {
+      doc: {
+        path: 'image.svg',
+        binary: true,
+        head: '',
+        work: '',
+        image: { status: 'added', work: { dataUrl: src, bytes: 64 } },
+      },
+    }),
+  ]) {
+    await act(async () => root?.render(viewer));
+    const stage = container.querySelector('[role="img"]');
+    expect(stage).not.toBeNull();
+    for (const options of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, {}]) {
+      const event = new KeyboardEvent('keydown', {
+        ...options,
+        key: 'r',
+        cancelable: true,
+        bubbles: true,
+      });
+      await act(async () => {
+        stage?.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(Object.keys(options).length === 0);
+    }
+  }
 });

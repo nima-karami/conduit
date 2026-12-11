@@ -137,7 +137,7 @@ export function ImageStage({
       }
       return;
     }
-    if (e.key === 'r' || e.key === 'R') {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'r') {
       e.preventDefault();
       rotate();
       return;

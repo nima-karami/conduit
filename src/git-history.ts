@@ -1,7 +1,13 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isBinary } from './content-search';
-import { buildImageDiff, IMAGE_OVER_CAP, MAX_IMAGE_BYTES, readWorkImage } from './file-service';
+import {
+  buildImageDiff,
+  buildImageNotice,
+  IMAGE_OVER_CAP,
+  MAX_IMAGE_BYTES,
+  readWorkImage,
+} from './file-service';
 import { parseBlamePorcelain } from './git-blame';
 import { mapWithConcurrency, runGitBin } from './git-exec';
 import { parseLfsPointer, resolveLfsImage } from './git-lfs';
@@ -80,7 +86,8 @@ async function readImageBlob(
   const pointer = parseLfsPointer(raw);
   if (!pointer) return raw;
   if (pointer.size > MAX_IMAGE_BYTES) return IMAGE_OVER_CAP;
-  return resolveLfsImage(raw, { gitBin, cwd, timeoutMs, maxBytes: MAX_IMAGE_BYTES });
+  const image = await resolveLfsImage(raw, { gitBin, cwd, timeoutMs, maxBytes: MAX_IMAGE_BYTES });
+  return image === raw ? null : image;
 }
 
 async function historyImageDiff(
@@ -92,12 +99,13 @@ async function historyImageDiff(
   const deleted = file.status.startsWith('D');
   const head = added ? null : await before(file.oldPath ?? file.rel);
   const work = deleted ? null : await after(file.rel);
+  const status = added ? 'added' : deleted ? 'deleted' : 'modified';
   if (head === IMAGE_OVER_CAP || work === IMAGE_OVER_CAP) {
-    return buildImageDiff(file.rel, work, head);
+    return buildImageNotice(file.rel, status, true);
   }
   // Git already reported which sides exist. A failed blob read cannot change that status.
   if ((!added && head === null) || (!deleted && work === null)) {
-    return { path: file.rel, head: '', work: '', binary: true };
+    return buildImageNotice(file.rel, status);
   }
   return buildImageDiff(file.rel, work, head);
 }

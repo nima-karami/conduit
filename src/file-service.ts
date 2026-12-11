@@ -330,13 +330,19 @@ export async function writeFile(
 
 export const IMAGE_OVER_CAP = Symbol('image-over-cap');
 
-const imageOverCap = (absPath: string): FileDiffDTO => ({
-  path: absPath,
-  head: '',
-  work: '',
-  binary: true,
-  image: { status: 'modified', overCap: true },
-});
+export function buildImageNotice(
+  absPath: string,
+  status: NonNullable<FileDiffDTO['image']>['status'],
+  overCap = false,
+): FileDiffDTO {
+  return {
+    path: absPath,
+    head: '',
+    work: '',
+    binary: true,
+    image: overCap ? { status, overCap } : { status },
+  };
+}
 
 /** Build the image side of a diff (or the text side as before). Pure over its inputs
  *  so the status/over-cap decision is unit-testable without git or the filesystem. */
@@ -345,7 +351,8 @@ export function buildImageDiff(
   workBuf: Buffer | null | typeof IMAGE_OVER_CAP,
   headBuf: Buffer | null | typeof IMAGE_OVER_CAP,
 ): FileDiffDTO {
-  if (workBuf === IMAGE_OVER_CAP || headBuf === IMAGE_OVER_CAP) return imageOverCap(absPath);
+  if (workBuf === IMAGE_OVER_CAP || headBuf === IMAGE_OVER_CAP)
+    return buildImageNotice(absPath, 'modified', true);
   const dot = absPath.lastIndexOf('.');
   const mime = imageMime(dot >= 0 ? absPath.slice(dot) : '');
   const toData = (buf: Buffer) => `data:${mime};base64,${buf.toString('base64')}`;
@@ -354,7 +361,7 @@ export function buildImageDiff(
   const headOver = headBuf != null && headBuf.length > MAX_IMAGE_BYTES;
   // Either side over the cap ⇒ degrade to the plain "no preview" notice (never a
   // misleading one-sided diff). binary:true keeps non-image consumers unaffected.
-  if (workOver || headOver) return imageOverCap(absPath);
+  if (workOver || headOver) return buildImageNotice(absPath, 'modified', true);
 
   const work = workBuf ? { dataUrl: toData(workBuf), bytes: workBuf.length } : undefined;
   const head = headBuf ? { dataUrl: toData(headBuf), bytes: headBuf.length } : undefined;

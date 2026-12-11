@@ -6,7 +6,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
-- Image diffs fit inside Review cards and support linked zoom and pan in every mode. Flip between Original and Changed in place and see the dimensions and file size of both versions. Oversize images in commit and range reviews show a preview notice.
+- Image diffs fit inside Review cards and support linked zoom and pan in every mode. Flip between Original and Changed in place and see the dimensions and file size of both versions. Commit and range reviews show distinct notices when an image is unreadable or exceeds 25 MB.
 
 ## [0.78.0] — 2026-12-11
 

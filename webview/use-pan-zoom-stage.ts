@@ -45,19 +45,11 @@ export function usePanZoomStage(
     resetKey?: unknown;
     onReset?: () => void;
     columns?: 1 | 2;
-    fitColumns?: 1 | 2;
     wheelRequiresModifier?: (stage: HTMLElement) => boolean;
     allowUpscale?: boolean;
   } = {},
 ) {
-  const {
-    resetKey,
-    onReset,
-    columns = 1,
-    fitColumns = columns,
-    wheelRequiresModifier,
-    allowUpscale = false,
-  } = opts;
+  const { resetKey, onReset, columns = 1, wheelRequiresModifier, allowUpscale = false } = opts;
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const pane = useMemo(() => ({ w: stageSize.w / columns, h: stageSize.h }), [stageSize, columns]);
@@ -68,9 +60,7 @@ export function usePanZoomStage(
   const [ready, setReady] = useState(false);
 
   const hasSize = !!natural && natural.w > 0 && natural.h > 0 && pane.w > 0 && pane.h > 0;
-  const fit = hasSize
-    ? fitScale(natural, { w: stageSize.w / fitColumns, h: stageSize.h }, { allowUpscale })
-    : 1;
+  const fit = hasSize ? fitScale(natural, pane, { allowUpscale }) : 1;
   // A requested zoom whose box would blow past the browser's surface limit is reduced
   // here, so `zoom` is always the APPLIED scale — the readout can never claim a size the
   // box did not take (spec §3 B5), and pan bounds stay keyed to the rendered box.
@@ -170,8 +160,9 @@ export function usePanZoomStage(
     const el = stageRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (!hasSize || (wheelRequiresModifier?.(el) && !e.ctrlKey && !e.metaKey)) return;
+      if (wheelRequiresModifier?.(el) && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
+      if (!hasSize) return;
       const dir = e.deltaY < 0 ? 1 : -1;
       const rect = el.getBoundingClientRect();
       const width = rect.width / columns;

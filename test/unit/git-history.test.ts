@@ -450,6 +450,7 @@ describe('diff producers: Git LFS images (integration, temp repo)', () => {
     mkdirSync(objectDir, { recursive: true });
     writeFileSync(join(objectDir, oid), PNG);
     writeFileSync(join(repo, REL), text);
+    writeFileSync(join(repo, 'over-cap.png'), text.replace(/size \d+/, 'size 26214401'));
     git('add', '-A');
     git('commit', '-q', '-m', 'add png');
     headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim();
@@ -490,7 +491,26 @@ describe('diff producers: Git LFS images (integration, temp repo)', () => {
   );
 
   it(
-    'an image whose LFS object is not local keeps its true status (the pointer stands in)',
+    'marks a Git LFS pointer over the image cap without reading the object',
+    async () => {
+      const commit = await getCommitDiff(repo, headSha);
+      const range = await getRangeDiff(
+        repo,
+        { kind: 'commit', sha: baseSha },
+        { kind: 'commit', sha: headSha },
+      );
+      for (const result of [commit, range]) {
+        expect(result.files.find((d) => d.path === 'over-cap.png')?.image).toEqual({
+          status: 'added',
+          overCap: true,
+        });
+      }
+    },
+    INTEGRATION_TIMEOUT_MS,
+  );
+
+  it(
+    'an image whose LFS object is not local keeps its true status without a partial preview',
     async () => {
       const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
       writeFileSync(join(repo, REL), pointer(Buffer.concat([PNG, Buffer.from([0])])).text);
@@ -501,7 +521,7 @@ describe('diff producers: Git LFS images (integration, temp repo)', () => {
       rmSync(join(repo, '.git', 'lfs', 'objects'), { recursive: true, force: true });
       const { files } = await getCommitDiff(repo, modSha);
       const doc = files.find((d) => d.path === REL);
-      expect(doc?.image?.status).toBe('modified');
+      expect(doc?.image).toEqual({ status: 'modified' });
     },
     INTEGRATION_TIMEOUT_MS,
   );
@@ -617,6 +637,51 @@ describe('diff caps: file-count + oversize (integration, temp repo)', () => {
         const head = git('rev-parse', 'HEAD');
         assertSides((await getCommitDiff(fixture, head)).files);
         assertSides((await getRangeDiff(fixture, baseRef, { kind: 'commit', sha: head })).files);
+      } finally {
+        rmSync(fixture, { recursive: true, force: true });
+      }
+    },
+    INTEGRATION_TIMEOUT_MS,
+  );
+
+  it.runIf(gitPresent)(
+    'keeps a tracked image in the image diff when an expected blob cannot be read',
+    async () => {
+      const fixture = mkdtempSync(join(os.tmpdir(), 'conduit-image-unavailable-'));
+      try {
+        const git = (...args: string[]) =>
+          execFileSync(
+            'git',
+            [
+              '-c',
+              'user.name=Test',
+              '-c',
+              'user.email=test@example.com',
+              '-c',
+              'commit.gpgsign=false',
+              ...args,
+            ],
+            { cwd: fixture },
+          )
+            .toString()
+            .trim();
+        const rel = 'image.svg';
+        git('init', '-q');
+        for (const fill of ['teal', 'blue']) {
+          writeFileSync(
+            join(fixture, rel),
+            `<svg xmlns="http://www.w3.org/2000/svg" fill="${fill}"/>`,
+          );
+          git('add', rel);
+          git('commit', '-qm', fill);
+        }
+        const sha = git('rev-parse', 'HEAD');
+        const object = git('rev-parse', `${sha}:${rel}`);
+        rmSync(join(fixture, '.git', 'objects', object.slice(0, 2), object.slice(2)));
+        const { files } = await getCommitDiff(fixture, sha);
+        const doc = files.find((file) => file.path === rel);
+        expect(doc?.binary).toBe(true);
+        expect(doc?.image).toEqual({ status: 'modified' });
       } finally {
         rmSync(fixture, { recursive: true, force: true });
       }

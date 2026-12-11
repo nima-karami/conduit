@@ -78,8 +78,14 @@ function inlineReview(stage: HTMLElement) {
 
 export function ImageDiff({ doc }: { doc: FileDiffDTO }) {
   const image = doc.image;
-  if (!image || image.overCap || (!image.head && !image.work)) {
-    return <div className="viewer__notice">Binary file — no diff preview.</div>;
+  if (!image || (!image.head && !image.work) || image.overCap) {
+    return (
+      <div className="viewer__notice">
+        {image?.overCap
+          ? 'Image is larger than 25 MB — no preview.'
+          : 'Could not read image — no preview.'}
+      </div>
+    );
   }
   const name = doc.path.replace(/\\/g, '/').split('/').pop() ?? doc.path;
   return <ImageComparison key={doc.path} image={image} name={name} />;
@@ -128,7 +134,6 @@ function ImageComparison({
   const resetKey = useMemo(() => [head?.dataUrl, work?.dataUrl], [head?.dataUrl, work?.dataUrl]);
   const view = usePanZoomStage(natural ? rotatedNatural(natural, rotation) : null, {
     columns: split ? 2 : 1,
-    fitColumns: pair && mode === 'side-by-side' ? 2 : 1,
     resetKey,
     wheelRequiresModifier: inlineReview,
     onReset: () => setRotation(0),
@@ -148,7 +153,7 @@ function ImageComparison({
       if (!event.repeat) setSelected((side) => (side === 'original' ? 'changed' : 'original'));
       return;
     }
-    if (event.key.toLowerCase() === 'r') {
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'r') {
       event.preventDefault();
       event.stopPropagation();
       rotate();

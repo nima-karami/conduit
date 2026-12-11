@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,7 +38,9 @@ function seed(root) {
   git('init', '-qb', 'main');
   writeFileSync(image, fixture(4000, 3000, RED));
   const cap = join(root, 'z-cap.svg');
+  const unreadable = join(root, 'z-unreadable.svg');
   writeFileSync(cap, fixture(30, 30, RED));
+  writeFileSync(unreadable, fixture(35, 20, BLUE));
   writeFileSync(join(root, 'a-previous.svg'), fixture(300, 150, RED));
   writeFileSync(join(root, 'z-next.svg'), fixture(300, 150, RED));
   writeFileSync(join(root, 'z-removed.svg'), fixture(16, 16, BLUE));
@@ -46,6 +49,12 @@ function seed(root) {
   git('tag', 'original');
   writeFileSync(image, fixture(4200, 2700, BLUE));
   truncateSync(cap, 25 * 1024 * 1024 + 1);
+  const missingObject = fixture(35, 20, RED);
+  const oid = createHash('sha256').update(missingObject).digest('hex');
+  writeFileSync(
+    unreadable,
+    `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${Buffer.byteLength(missingObject)}\n`,
+  );
   git('commit', '-qam', 'Changed image');
   git('tag', 'changed');
   writeFileSync(image, fixture(4000, 3000, '#456f58', 800));
@@ -215,6 +224,12 @@ async function checkFlip(page, diff) {
   await diff.getByRole('button', { name: 'Original', exact: true }).click();
   const a = await original.boundingBox();
   assert(a && !(await changed.isVisible()), 'Original must hide the Changed layer');
+  const stageBox = await stage.boundingBox();
+  const expectedScale = Math.min(1, stageBox.width / 4200, stageBox.height / 3000);
+  assert(
+    Math.abs(a.width / 4200 - expectedScale) < 0.001,
+    'A/B must fit the full viewport, including when entered from Side by side',
+  );
   const x = a.x + (1200 / 4200) * a.width;
   const y = a.y + (450 / 2700) * a.height;
   const before = await samplePixel(page, x, y);
@@ -333,6 +348,15 @@ await runScenario(
       await page.locator('.commit-diffhost .imgstage__img--ready').first().waitFor();
       await openHistory(page);
       await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
+      await page
+        .locator('.gh__detail .commitview .gh__file', { hasText: 'z-unreadable.svg' })
+        .click();
+      await page
+        .locator('.commit-diffhost')
+        .getByText('Could not read image — no preview.')
+        .waitFor();
+      await openHistory(page);
+      await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
       await page.locator('.gh__review-commit').click();
       await page.locator('.review__source[title^="Reviewing commit"]').waitFor();
       await checkReview(page);
@@ -340,18 +364,31 @@ await runScenario(
       await page
         .locator('.rightpane .review__navrow[data-path="z-cap.svg"] .review__navbtn')
         .click();
-      await capped.getByText('Binary file — no diff preview.').waitFor();
+      await capped.getByText('Image is larger than 25 MB — no preview.').waitFor();
       assert(
         !(await capped.getByText('Deleted', { exact: true }).count()),
         'over cap must not show Deleted',
       );
+
+      await page
+        .locator('.rightpane .review__navrow[data-path="z-unreadable.svg"] .review__navbtn')
+        .click();
+      await page
+        .locator('.review .rcard[data-path="z-unreadable.svg"]')
+        .getByText('Could not read image — no preview.')
+        .waitFor();
+      if (process.env.E2E_ARTIFACT_DIR) {
+        await page.screenshot({
+          path: join(process.env.E2E_ARTIFACT_DIR, 'image-diff-notices.png'),
+        });
+      }
 
       await compareRange(page);
       await checkReview(page);
       await page
         .locator('.rightpane .review__navrow[data-path="z-cap.svg"] .review__navbtn')
         .click();
-      await capped.getByText('Binary file — no diff preview.').waitFor();
+      await capped.getByText('Image is larger than 25 MB — no preview.').waitFor();
       log('History, commit Review, and range Review: image diff and cap notice render');
 
       await page.locator('button[data-tabid="__terminal__"]').click();
