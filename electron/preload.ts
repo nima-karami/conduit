@@ -70,6 +70,9 @@ const api = {
   ): Promise<TerminalPasteResult> {
     return ipcRenderer.invoke('prepare-terminal-paste', target, source);
   },
+  settleTerminalPaste(cleanupId: string, delivered: boolean): Promise<void> {
+    return ipcRenderer.invoke('settle-terminal-paste', cleanupId, delivered);
+  },
   fileManagerIntegration(enabled?: boolean): Promise<FileManagerStatus | null> {
     return ipcRenderer.invoke('file-manager-integration', enabled);
   },

@@ -96,6 +96,7 @@ interface HostBridge {
     target: TerminalPasteTarget,
     source: TerminalPastePayload,
   ): Promise<TerminalPasteResult>;
+  settleTerminalPaste(cleanupId: string, delivered: boolean): Promise<void>;
   revealLogs(): void;
   copyDiagnostics(): Promise<string | null>;
   readLogTail(n: number): Promise<{ off: boolean; tail: string }>;
@@ -169,6 +170,10 @@ export async function prepareTerminalPaste(
   if (source.kind !== 'clipboard') return { kind: 'none' };
   const text = await navigator.clipboard.readText();
   return text ? { kind: 'text', text } : { kind: 'none' };
+}
+
+export async function settleTerminalPaste(cleanupId: string, delivered: boolean): Promise<void> {
+  await host?.settleTerminalPaste(cleanupId, delivered);
 }
 
 if (host) host.subscribe((msg) => emit(msg));

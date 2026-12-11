@@ -615,7 +615,11 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'remote.detach': { params: { viewId: string }; result: Empty };
   'remote.stageImages': {
     params: { machineId: string; sessionId: string; images: TerminalImageWire[] };
-    result: { paths: string[]; windows: boolean };
+    result: { batchId: string; paths: string[]; windows: boolean };
+  };
+  'remote.discardImages': {
+    params: { machineId: string; sessionId: string; batchId: string };
+    result: Empty;
   };
   'remote.input': { params: { machineId: string; sessionId: string; data: string }; result: Empty };
   'remote.resize': {

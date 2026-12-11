@@ -95,19 +95,11 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
       sid,
       { timeout: 5000 },
     );
-    await page.evaluate((id) => {
-      window.__pasteKeys = [];
-      const term = window.__terms[id];
-      window.__pasteTap?.dispose();
-      window.__pasteTap = term.onData((input) => window.__pasteKeys.push(input));
-    }, sid);
     await page.keyboard.press('Control+V');
 
     await page.waitForFunction((s) => (window.__capBy?.[s] ?? '').includes('READ-DONE'), sid, {
       timeout: 30000,
     });
-    const terminalData = await page.evaluate(() => window.__pasteKeys);
-    log(`${label}: xterm emitted ${JSON.stringify(terminalData)}`);
     return readFileSync(file);
   };
 

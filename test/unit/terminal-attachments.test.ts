@@ -1,6 +1,16 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readTerminalPaste } from '../../electron/terminal-paste';
 import {
@@ -67,14 +77,15 @@ describe('terminal image sources and staging', () => {
     const clipboard = fakeClipboard(
       [format, 'text/plain'],
       'display alias',
-      Buffer.from(`file://${encodeURI(file)}`),
+      Buffer.from(pathToFileURL(file).href),
     );
-    expect(
-      await readTerminalPaste(clipboard, platform, {
-        windows: async () => [file],
-        mac: async () => [file],
-      }),
-    ).toEqual({ images: [image] });
+    const windows = vi.fn(async () => [file]);
+    const mac = vi.fn(async () => [file]);
+    expect(await readTerminalPaste(clipboard, platform, { windows, mac })).toEqual({
+      paths: [file],
+    });
+    expect(windows).toHaveBeenCalledTimes(platform === 'win32' ? 1 : 0);
+    expect(mac).toHaveBeenCalledTimes(platform === 'darwin' ? 1 : 0);
   });
 
   it('returns paths only after staging all images and removes aborted batches', async () => {
@@ -82,11 +93,92 @@ describe('terminal image sources and staging', () => {
       throw error;
     });
     const live = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
-    await expect(staging.stage('id', [image], live)).rejects.toThrow('no longer available');
+    await expect(staging.stage({ sessionId: 'id' }, [image], live)).rejects.toThrow(
+      'no longer available',
+    );
     expect(await readdir(root)).toEqual([]);
-    const paths = await staging.stage('id', [image, image], () => true);
+    const { paths } = await staging.stage(
+      { sessionId: 'id', machineId: 'peer' },
+      [image, image],
+      () => true,
+    );
     expect(paths).toHaveLength(2);
     expect(await Promise.all(paths.map((path) => readFile(path)))).toEqual([png, png]);
+  });
+
+  const noError = (error: unknown) => {
+    throw error;
+  };
+  const limits = { session: 2, global: 3, machine: 2, retention: 60_000 };
+  const active = () => true;
+
+  it('evicts the oldest session batch at the cap and releases the remainder', async () => {
+    const store = createTerminalAttachmentStore(root, noError, limits);
+    const owner = { sessionId: 'one' };
+    const [old, middle, latest] = await Promise.all(
+      Array.from({ length: 3 }, () => store.stage(owner, [image], active)),
+    );
+    await expect(readFile(old.paths[0])).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(middle.paths[0])).toEqual(png);
+    expect(await readFile(latest.paths[0])).toEqual(png);
+    await store.release(owner.sessionId);
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('expires live and orphaned batches, evicting an orphan before a live batch', async () => {
+    const stale = join(root, 'batch-stale1');
+    const orphan = join(root, 'batch-fresh1');
+    await Promise.all([mkdir(stale), mkdir(orphan)]);
+    await utimes(stale, 0, 0);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const store = createTerminalAttachmentStore(root, noError, { ...limits, global: 2 });
+      const first = await store.stage({ sessionId: 'one' }, [image], active);
+      await store.stage({ sessionId: 'two' }, [image], active);
+      expect(await readdir(root)).not.toContain('batch-stale1');
+      expect(await readdir(root)).not.toContain('batch-fresh1');
+      expect(await readFile(first.paths[0])).toEqual(png);
+      await vi.advanceTimersByTimeAsync(limits.retention);
+      await store.releaseMissing(() => true);
+      expect(await readdir(root)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('limits each remote peer and refuses foreign batch discards', async () => {
+    const store = createTerminalAttachmentStore(root, noError, limits);
+    const owner = { sessionId: 'one', machineId: 'peer' };
+    const other = await store.stage({ sessionId: 'other', machineId: 'other' }, [image], active);
+    const first = await store.stage(owner, [image], active);
+    await store.stage({ ...owner, sessionId: 'two' }, [image], active);
+    const newest = await store.stage({ ...owner, sessionId: 'three' }, [image], active);
+    await expect(readFile(first.paths[0])).rejects.toMatchObject({ code: 'ENOENT' });
+    await store.discard({ ...owner, sessionId: 'three', machineId: 'other' }, newest.batchId);
+    await store.discard(owner, newest.batchId);
+    expect(await readFile(newest.paths[0])).toEqual(png);
+    expect(await readFile(other.paths[0])).toEqual(png);
+    await store.discard({ ...owner, sessionId: 'three' }, newest.batchId);
+    await expect(readdir(dirname(newest.paths[0]))).rejects.toMatchObject({ code: 'ENOENT' });
+    await store.releaseMissing(() => false);
+  });
+
+  it.skipIf(process.platform === 'win32')('rejects a symlink as the staging root', async () => {
+    const alias = join(root, 'alias');
+    await symlink(root, alias);
+    const store = createTerminalAttachmentStore(alias, vi.fn());
+    await expect(store.stage({ sessionId: 'local' }, [image], active)).rejects.toThrow(
+      'not private',
+    );
+  });
+
+  it('stages a local bitmap above the linked limit', async () => {
+    const store = createTerminalAttachmentStore(root, noError);
+    const bytes = Buffer.alloc(9 * 1024 * 1024);
+    png.copy(bytes);
+    const result = await store.stage({ sessionId: 'local' }, [{ ...image, bytes }], active);
+    expect((await readFile(result.paths[0])).length).toBe(bytes.length);
+    await store.release('local');
   });
 
   it('rejects noncanonical wire data and image types with mismatched bytes', () => {

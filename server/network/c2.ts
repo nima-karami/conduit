@@ -173,6 +173,9 @@ export function handleNetworkCall(
         throw new RpcFault('invalid', 'Paste up to 8 supported images totaling 8 MiB.');
       }
     }
+    case 'remote.discardImages':
+      d.drive.discardImages(str(p, 'machineId'), str(p, 'sessionId'), str(p, 'batchId', 64));
+      return Promise.resolve({});
     case 'remote.input': {
       const data = p.data;
       if (typeof data !== 'string' || Buffer.byteLength(data, 'utf8') > DRIVE_INPUT_MAX_BYTES)

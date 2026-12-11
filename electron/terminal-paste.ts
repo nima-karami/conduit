@@ -3,17 +3,12 @@ import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Clipboard, NativeImage } from 'electron';
-import {
-  isTerminalImagePath,
-  readTerminalImages,
-  type TerminalImage,
-  validateTerminalImages,
-} from '../src/terminal-attachments';
+import { isTerminalImagePath, type TerminalImage } from '../src/terminal-attachments';
 
 type ReadClipboard = Pick<Clipboard, 'availableFormats' | 'readBuffer' | 'readText'> & {
   readImage(): Pick<NativeImage, 'isEmpty' | 'toPNG'>;
 };
-type PasteInput = { text: string } | { images: TerminalImage[] } | null;
+type PasteInput = { text: string } | { paths: string[] } | { images: TerminalImage[] } | null;
 type FileReaders = { windows(): Promise<string[]>; mac(): Promise<string[]> };
 
 function fileUrls(raw: string): string[] {
@@ -100,7 +95,7 @@ export async function readTerminalPaste(
       throw error;
     }
     if (paths.length && paths.every(isTerminalImagePath)) {
-      return { images: await readTerminalImages(paths) };
+      return { paths };
     }
     // Finder also advertises the selected file's icon as an image.
     return text ? { text } : null;
@@ -109,6 +104,5 @@ export async function readTerminalPaste(
   const image = clipboard.readImage();
   if (image.isEmpty()) return null;
   const images: TerminalImage[] = [{ extension: '.png', bytes: image.toPNG() }];
-  validateTerminalImages(images);
   return { images };
 }

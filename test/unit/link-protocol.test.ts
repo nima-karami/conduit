@@ -162,6 +162,7 @@ const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
   'drive.resize': { t: 'drive.resize', sessionId: 's-1', cols: 120, rows: 40 },
   'drive.open': { t: 'drive.open', requestId: 'q-1', agentId: 'cli:claude', folder: '/home/me/p' },
   'drive.close': { t: 'drive.close', requestId: 'q-1', sessionId: 's-1' },
+  'drive.discard': { t: 'drive.discard', sessionId: 's-1', batchId: 'batch-1' },
   'drive.stage': {
     t: 'drive.stage',
     requestId: 'q-1',
@@ -171,7 +172,7 @@ const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
   'drive.staged': {
     t: 'drive.staged',
     requestId: 'q-1',
-    result: { paths: ['/tmp/image-1.png'], windows: false },
+    result: { batchId: 'batch-1', paths: ['/tmp/image-1.png'], windows: false },
   },
   'drive.result': { t: 'drive.result', requestId: 'q-1', ok: true, sessionId: 's-1', error: null },
   owner: { t: 'owner', publicKey: 'pub', privateKey: 'priv' },

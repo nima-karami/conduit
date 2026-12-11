@@ -37,6 +37,7 @@ export function formatStagedImagePaths(
 ): string[] {
   const aider = agentId === 'aider' || agentId === 'cli:aider';
   const format = (path: string) => {
+    if (windows && path.includes('\\')) return `"${path}"`;
     if (/^[a-z0-9_./:\\-]+$/i.test(path)) return path;
     if (windows || aider) return `"${path}"`;
     return `'${path.replaceAll("'", "'\\''")}'`;

@@ -296,7 +296,7 @@ export function RemotePane({
         viewRef.current === viewId &&
         termRef.current === term &&
         document.activeElement === term.textarea,
-      (message) => pushToast({ message, variant: 'error' }),
+      (message, variant = 'error') => pushToast({ message, variant }),
     );
   };
 
@@ -358,7 +358,12 @@ export function RemotePane({
             event.preventDefault();
             event.stopPropagation();
             paste({ kind: 'clipboard' });
-          } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+          } else if (
+            !event.ctrlKey &&
+            !event.altKey &&
+            !event.metaKey &&
+            (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+          ) {
             const rect = termRef.current?.textarea?.getBoundingClientRect();
             if (!rect) return;
             event.preventDefault();

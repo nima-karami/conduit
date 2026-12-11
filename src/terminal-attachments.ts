@@ -1,6 +1,8 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, extname, join } from 'node:path';
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 
 import { TERMINAL_IMAGE_BYTES, TERMINAL_IMAGE_COUNT } from './contracts/link-protocol';
 
@@ -120,84 +122,154 @@ export async function readTerminalImages(paths: readonly string[]): Promise<Term
   return images;
 }
 
-export function createTerminalAttachmentStore(root: string, onError: (error: unknown) => void) {
-  const sessions = new Map<string, Set<string>>();
-  let writing = 0;
-  let orphans = 0;
-  const swept = (async () => {
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    for (const entry of await readdir(root, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !/^batch-[A-Za-z0-9]{6}$/.test(entry.name)) continue;
-      const dir = join(root, entry.name);
-      const remaining = RETENTION_MS - (Date.now() - (await stat(dir)).mtimeMs);
-      if (remaining <= 0) {
-        await rm(dir, { recursive: true, force: true });
-        continue;
-      }
-      orphans++;
-      setTimeout(() => {
-        void rm(dir, { recursive: true, force: true })
-          .then(() => orphans--)
-          .catch(onError);
-      }, remaining).unref();
-    }
-  })().catch(onError);
+export function terminalAttachmentRoot(profile: string, linked = false): string {
+  const key = createHash('sha256')
+    .update(profile)
+    .update(linked ? ':linked' : ':local')
+    .digest('hex')
+    .slice(0, 24);
+  return join(tmpdir(), `conduit-images-${key}`);
+}
 
-  async function stage(
-    sessionId: string,
+type BatchOwner = { sessionId: string; machineId?: string };
+type Batch = { dir: string; owner: BatchOwner | null; timer: NodeJS.Timeout };
+export type StagedTerminalImages = { batchId: string; paths: string[] };
+
+export function createTerminalAttachmentStore(
+  root: string,
+  onError: (error: unknown) => void,
+  limits = {
+    session: MAX_SESSION_BATCHES,
+    global: MAX_ACTIVE_BATCHES,
+    machine: 32,
+    retention: RETENTION_MS,
+  },
+) {
+  const batches = new Map<string, Batch>();
+  let queue = Promise.resolve();
+
+  async function remove(id: string): Promise<void> {
+    const batch = batches.get(id);
+    if (!batch) return;
+    clearTimeout(batch.timer);
+    await rm(batch.dir, { recursive: true, force: true });
+    batches.delete(id);
+  }
+
+  function remember(id: string, dir: string, owner: BatchOwner | null, remaining: number): void {
+    const timer = setTimeout(() => {
+      const expired = queue.then(() => remove(id));
+      queue = expired.catch(onError);
+    }, remaining).unref();
+    batches.set(id, { dir, owner, timer });
+  }
+
+  const ready = (async () => {
+    await mkdir(root, { mode: 0o700, recursive: true });
+    const info = await lstat(root);
+    if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid())) {
+      throw new Error('The terminal image directory is not private.');
+    }
+    if (process.platform !== 'win32') await chmod(root, 0o700);
+    const children = await readdir(root, { withFileTypes: true });
+    const orphans = await Promise.all(
+      children
+        .filter((entry) => entry.isDirectory() && /^batch-[A-Za-z0-9]{6}$/.test(entry.name))
+        .map(async (entry) => {
+          const dir = join(root, entry.name);
+          return { dir, at: (await lstat(dir)).mtimeMs };
+        }),
+    );
+    for (const { dir, at } of orphans.sort((a, b) => a.at - b.at)) {
+      const remaining = limits.retention - (Date.now() - at);
+      if (remaining <= 0) await rm(dir, { recursive: true, force: true });
+      else remember(randomUUID(), dir, null, remaining);
+    }
+  })();
+  void ready.catch(onError);
+
+  function stage(
+    owner: BatchOwner,
     images: readonly TerminalImage[],
     isLive: () => boolean,
-  ): Promise<string[]> {
-    validateTerminalImages(images);
-    await swept;
-    if (!isLive()) throw new Error('The terminal is no longer available.');
-    const active = [...sessions.values()].reduce((count, dirs) => count + dirs.size, 0);
-    if (
-      (sessions.get(sessionId)?.size ?? 0) + writing >= MAX_SESSION_BATCHES ||
-      active + writing + orphans >= MAX_ACTIVE_BATCHES
-    ) {
-      throw new Error('This terminal has too many staged images.');
-    }
-    writing++;
-    let dir: string | undefined;
-    try {
-      dir = await mkdtemp(join(root, 'batch-'));
-      const paths: string[] = [];
-      for (const [index, image] of images.entries()) {
-        const path = join(dir, `image-${index + 1}${image.extension}`);
-        await writeFile(path, image.bytes, { flag: 'wx', mode: 0o600 });
-        paths.push(path);
-      }
+  ): Promise<StagedTerminalImages> {
+    const operation = queue.then(async () => {
+      await ready;
       if (!isLive()) throw new Error('The terminal is no longer available.');
-      let owned = sessions.get(sessionId);
-      if (!owned) {
-        owned = new Set();
-        sessions.set(sessionId, owned);
+      if (owner.machineId) validateTerminalImages(images);
+      else if (
+        images.length !== 1 ||
+        images[0].bytes.length > 64 * 1024 * 1024 ||
+        images[0].extension !== '.png' ||
+        !isImage(images[0])
+      ) {
+        throw new Error('Paste a screenshot up to 64 MiB.');
       }
-      owned.add(dir);
-      return paths;
-    } catch (error) {
-      if (dir) await rm(dir, { recursive: true, force: true }).catch(onError);
-      throw error;
-    } finally {
-      writing--;
-    }
-  }
-
-  function release(sessionId: string): void {
-    const owned = sessions.get(sessionId);
-    sessions.delete(sessionId);
-    if (!owned) return;
-    for (const dir of owned) {
-      if (/^batch-[A-Za-z0-9]{6}$/.test(basename(dir))) {
-        void rm(dir, { recursive: true, force: true }).catch(onError);
+      const owned = [...batches].filter(([, batch]) => batch.owner?.sessionId === owner.sessionId);
+      if (owned.length >= limits.session) await remove(owned[0][0]);
+      if (owner.machineId) {
+        const peer = [...batches].filter(([, batch]) => batch.owner?.machineId === owner.machineId);
+        if (peer.length >= limits.machine) await remove(peer[0][0]);
       }
-    }
+      while (batches.size >= limits.global) {
+        const oldest =
+          [...batches].find(([, batch]) => !batch.owner) ??
+          [...batches].find(([, batch]) => batch.owner?.machineId === owner.machineId);
+        if (!oldest) throw new Error('The linked machine has too many staged images.');
+        await remove(oldest[0]);
+      }
+      const dir = await mkdtemp(join(root, 'batch-'));
+      try {
+        const paths: string[] = [];
+        for (const [index, image] of images.entries()) {
+          const path = join(dir, `image-${index + 1}${image.extension}`);
+          await writeFile(path, image.bytes, { flag: 'wx', mode: 0o600 });
+          paths.push(path);
+        }
+        if (!isLive()) throw new Error('The terminal is no longer available.');
+        const batchId = randomUUID();
+        remember(batchId, dir, owner, limits.retention);
+        return { batchId, paths };
+      } catch (error) {
+        await rm(dir, { recursive: true, force: true }).catch(onError);
+        throw error;
+      }
+    });
+    queue = operation.then(
+      () => {},
+      () => {},
+    );
+    return operation;
   }
 
-  function releaseMissing(exists: (sessionId: string) => boolean): void {
-    for (const sessionId of sessions.keys()) if (!exists(sessionId)) release(sessionId);
+  function discard(owner: BatchOwner, id: string): Promise<void> {
+    const operation = queue.then(async () => {
+      const batch = batches.get(id);
+      if (
+        batch?.owner?.sessionId === owner.sessionId &&
+        batch?.owner?.machineId === owner.machineId
+      ) {
+        await remove(id);
+      }
+    });
+    queue = operation.catch(onError);
+    return queue;
   }
 
-  return { stage, release, releaseMissing };
+  function releaseMissing(exists: (sessionId: string) => boolean): Promise<void> {
+    const operation = queue.then(async () => {
+      for (const [id, batch] of batches) {
+        if (batch.owner && !exists(batch.owner.sessionId)) await remove(id);
+      }
+    });
+    queue = operation.catch(onError);
+    return queue;
+  }
+
+  return {
+    stage,
+    discard,
+    release: (id: string) => releaseMissing((sessionId) => sessionId !== id),
+    releaseMissing,
+  };
 }

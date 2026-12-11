@@ -6,7 +6,11 @@ import {
   type LinkState,
 } from '../../src/contracts/link-protocol';
 import type { TermGeometry } from '../../src/protocol';
-import { decodeTerminalImages, type TerminalImage } from '../../src/terminal-attachments';
+import {
+  decodeTerminalImages,
+  type StagedTerminalImages,
+  type TerminalImage,
+} from '../../src/terminal-attachments';
 import { RpcFault } from '../transport/pipe';
 import type { AuditSink } from './audit-log';
 
@@ -24,12 +28,14 @@ export type DriveFrame = Extract<
       | 'drive.close'
       | 'drive.result'
       | 'drive.stage'
-      | 'drive.staged';
+      | 'drive.staged'
+      | 'drive.discard';
   }
 >;
 
 export interface DriveLink {
   machineId: string;
+  trust?: 'own' | 'guest';
   state: LinkState;
   /** My record of the link: what I let that machine do. */
   capabilities: Capabilities;
@@ -64,10 +70,14 @@ export interface DriveDeps {
   send(machineId: string, frame: LinkFrame): boolean | null;
   attachmentMinor(machineId: string): number | null;
   stageAttachments(
-    sessionId: string,
+    owner: { sessionId: string; machineId: string },
     images: TerminalImage[],
     isLive: () => boolean,
-  ): Promise<string[]>;
+  ): Promise<StagedTerminalImages>;
+  discardAttachments(
+    owner: { sessionId: string; machineId: string },
+    batchId: string,
+  ): Promise<void>;
   audit: AuditSink;
   now(): number;
   newId(): string;
@@ -89,6 +99,7 @@ export interface Drive {
   /** Viewer side (C2 `remote.close`). */
   close(machineId: string, sessionId: string): Promise<void>;
   stageImages(machineId: string, sessionId: string, images: TerminalImage[]): Promise<StagedImages>;
+  discardImages(machineId: string, sessionId: string, batchId: string): void;
   stop(): void;
 }
 
@@ -108,7 +119,7 @@ const dimension = (n: unknown): n is number =>
 /** Folder segments split on either separator, so a `..` is caught on every platform. */
 const hasParentSegment = (folder: string): boolean => folder.split(/[\\/]+/).includes('..');
 
-type StagedImages = { paths: string[]; windows: boolean };
+type StagedImages = StagedTerminalImages & { windows: boolean };
 type DriveReply = string | null | StagedImages;
 interface Pending {
   machineId: string;
@@ -126,6 +137,13 @@ export function createDrive(deps: DriveDeps): Drive {
   const pending = new Map<string, Pending>();
   const link = (machineId: string) => deps.links().find((l) => l.machineId === machineId);
   const allowed = (machineId: string): boolean => driveAllowed(link(machineId));
+
+  const canStage = (machineId: string, sessionId: string) =>
+    !deps.dialedSsh(machineId) &&
+    link(machineId)?.trust !== 'guest' &&
+    (deps.attachmentMinor(machineId) ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR &&
+    allowed(machineId) &&
+    deps.liveSession(sessionId);
 
   const refuse = (machineId: string, reason: string): void => {
     const at = deps.now();
@@ -324,21 +342,33 @@ export function createDrive(deps: DriveDeps): Drive {
         case 'drive.close':
           if (deps.dialedSsh(machineId)) return refuseDialed(machineId, frame.requestId);
           return serveClose(machineId, frame);
+        case 'drive.discard':
+          if (canStage(machineId, frame.sessionId)) {
+            await deps.discardAttachments({ machineId, sessionId: frame.sessionId }, frame.batchId);
+          }
+          return;
         case 'drive.stage': {
-          const isLive = () =>
-            !deps.dialedSsh(machineId) &&
-            (deps.attachmentMinor(machineId) ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR &&
-            allowed(machineId) &&
-            deps.liveSession(frame.sessionId);
+          const owner = { machineId, sessionId: frame.sessionId };
+          const isLive = () => canStage(machineId, frame.sessionId);
           let result: StagedImages | null = null;
           try {
             if (isLive()) {
-              const paths = await deps.stageAttachments(
-                frame.sessionId,
-                decodeTerminalImages(frame.images),
-                isLive,
-              );
-              if (isLive()) result = { paths, windows: process.platform === 'win32' };
+              const images = decodeTerminalImages(frame.images);
+              const staged = await deps.stageAttachments(owner, images, isLive);
+              if (isLive()) {
+                result = { ...staged, windows: process.platform === 'win32' };
+                deps.audit.record({
+                  kind: 'drive.stage',
+                  peer: machineId,
+                  detail: {
+                    sessionId: frame.sessionId,
+                    count: images.length,
+                    bytes: images.reduce((total, image) => total + image.bytes.length, 0),
+                  },
+                });
+              } else {
+                await deps.discardAttachments(owner, staged.batchId);
+              }
             } else {
               refuse(machineId, 'image_stage_refused');
             }
@@ -435,6 +465,12 @@ export function createDrive(deps: DriveDeps): Drive {
       await call(machineId, (requestId) => ({ t: 'drive.close', requestId, sessionId }));
     },
     async stageImages(machineId, sessionId, images) {
+      if (link(machineId)?.trust === 'guest') {
+        throw new RpcFault(
+          'capability_off',
+          'Image paste is available on your own linked machines.',
+        );
+      }
       viewerGate(machineId);
       if ((deps.attachmentMinor(machineId) ?? 0) < DRIVE_ATTACHMENTS_MIN_MINOR) {
         throw new RpcFault('peer_incompatible', 'Update the linked machine to paste images.');
@@ -455,6 +491,15 @@ export function createDrive(deps: DriveDeps): Drive {
       if (!result || typeof result === 'string')
         throw new RpcFault('refused', 'The linked terminal returned no image paths.');
       return result;
+    },
+    discardImages(machineId, sessionId, batchId) {
+      viewerGate(machineId);
+      if (
+        link(machineId)?.trust !== 'guest' &&
+        (deps.attachmentMinor(machineId) ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR
+      ) {
+        deps.send(machineId, { t: 'drive.discard', sessionId, batchId });
+      }
     },
     stop() {
       for (const machineId of [...started.keys()]) stopFor(machineId);

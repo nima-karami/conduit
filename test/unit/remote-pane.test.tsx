@@ -6,6 +6,7 @@ import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 
 const h = vi.hoisted(() => ({
   posted: [] as WebviewToHost[],
+  pasteIntoTerminal: vi.fn(),
   listeners: new Set<(m: HostToWebview) => void>(),
   terms: [] as FakeTerm[],
   fits: 0,
@@ -35,6 +36,8 @@ vi.mock('../../webview/bridge', () => ({
   windowsPty: undefined,
 }));
 
+vi.mock('../../webview/terminal-paste', () => ({ pasteIntoTerminal: h.pasteIntoTerminal }));
+
 vi.mock('@xterm/xterm', () => ({
   Terminal: class implements FakeTerm {
     cols: number;
@@ -46,6 +49,7 @@ vi.mock('@xterm/xterm', () => ({
     disposed = false;
     dataHandler: ((d: string) => void) | null = null;
     element: HTMLElement | undefined;
+    textarea: HTMLTextAreaElement | undefined;
     unicode = { activeVersion: '6' };
     parser = {
       registerCsiHandler: () => ({ dispose() {} }),
@@ -62,6 +66,8 @@ vi.mock('@xterm/xterm', () => ({
     loadAddon() {}
     open(parent: HTMLElement) {
       this.element = document.createElement('div');
+      this.textarea = document.createElement('textarea');
+      this.element.append(this.textarea);
       parent.appendChild(this.element);
     }
     write(data: string, cb?: () => void) {
@@ -188,6 +194,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   h.posted.length = 0;
+  h.pasteIntoTerminal.mockClear();
   h.terms.length = 0;
   h.fits = 0;
   h.fitTo = { cols: 120, rows: 40 };
@@ -375,3 +382,28 @@ describe('RemotePane', () => {
     expect(inputs()).toEqual(['q']);
   });
 });
+
+it.each([false, true])(
+  'only writable and live panes request clipboard paste (drive=%s)',
+  async (drive) => {
+    await renderPane();
+    await emit(attached(drive));
+    const textarea = host.querySelector('textarea');
+    if (!textarea) throw new Error('Terminal input did not mount');
+    const key = (options: KeyboardEventInit) =>
+      textarea.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...options }),
+      );
+    await act(async () => {
+      expect(key({ key: 'F10', shiftKey: true, ctrlKey: true })).toBe(true);
+      expect(key({ key: 'ContextMenu', altKey: true })).toBe(true);
+      key({ key: 'v', ctrlKey: true });
+    });
+    expect(h.pasteIntoTerminal).toHaveBeenCalledTimes(drive ? 1 : 0);
+    await emit({ type: 'remote:state', viewId: 'v1', state: 'frozen', since: null, size: null });
+    await act(async () => {
+      key({ key: 'v', ctrlKey: true });
+    });
+    expect(h.pasteIntoTerminal).toHaveBeenCalledTimes(drive ? 1 : 0);
+  },
+);

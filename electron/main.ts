@@ -201,6 +201,9 @@ import { INDEX_FILE_CAP, isOversizedForIndex, selectIndexCandidates } from '../s
 import {
   createTerminalAttachmentStore,
   readDroppedTerminalImages,
+  readTerminalImages,
+  terminalAttachmentRoot,
+  validateTerminalImages,
 } from '../src/terminal-attachments';
 import { groundForTheme } from '../src/theme-ground';
 import { loadTsconfigChain } from '../src/tsconfig-discovery';
@@ -1270,7 +1273,7 @@ app.whenReady().then(() => {
   // The server's sessions with the app's repo overlay (D39): every session read in the app.
   const store = new AppSessionStore();
   const terminalAttachments = createTerminalAttachmentStore(
-    path.join(app.getPath('userData'), 'terminal-attachments'),
+    terminalAttachmentRoot(app.getPath('userData')),
     () => log.warn('app', 'terminal-attachment-cleanup-failed'),
   );
   // Server-owned lists, from the snapshot and `data.changed`.
@@ -2372,7 +2375,7 @@ app.whenReady().then(() => {
   /** Each session's last home, for the plan watch a removed session may have held alone. */
   const homes = new Map<string, string>();
   const forgetSession = (id: string) => {
-    terminalAttachments.release(id);
+    void terminalAttachments.release(id);
     const planRoot = homes.get(id);
     homes.delete(id);
     // The project is closed once its last session goes; the plans watch would otherwise hold an
@@ -5072,6 +5075,36 @@ app.whenReady().then(() => {
     return bundle;
   });
 
+  const pendingImagePastes = new Map<
+    string,
+    { windowId: number; discard(): Promise<unknown>; timeout: NodeJS.Timeout }
+  >();
+  const imagePasteResult = (
+    windowId: number,
+    paths: string[],
+    windows: boolean,
+    discard: () => Promise<unknown>,
+  ): TerminalPasteResult => {
+    const cleanupId = crypto.randomUUID();
+    const timeout = setTimeout(() => pendingImagePastes.delete(cleanupId), 60_000).unref();
+    pendingImagePastes.set(cleanupId, { windowId, discard, timeout });
+    return { kind: 'paths', paths, windows, cleanupId };
+  };
+  ipcMain.handle('settle-terminal-paste', async (e, cleanupId: string, delivered: boolean) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const paste = pendingImagePastes.get(cleanupId);
+    if (
+      !win ||
+      e.senderFrame !== e.sender.mainFrame ||
+      paste?.windowId !== win.id ||
+      typeof delivered !== 'boolean'
+    )
+      return;
+    pendingImagePastes.delete(cleanupId);
+    clearTimeout(paste.timeout);
+    if (!delivered) await paste.discard();
+  });
+
   ipcMain.handle(
     'prepare-terminal-paste',
     async (
@@ -5103,30 +5136,48 @@ app.whenReady().then(() => {
         const input =
           source.kind === 'clipboard'
             ? await readTerminalPaste(clipboard, process.platform)
-            : source.kind === 'drop'
+            : source.kind === 'drop' && sessionId === null
               ? { images: readDroppedTerminalImages(source.files) }
               : null;
         if (!input || !isLive()) return { kind: 'none' };
         if ('text' in input) return { kind: 'text', text: input.text };
         if (sessionId !== null) {
-          const paths = await terminalAttachments.stage(sessionId, input.images, isLive);
-          return { kind: 'paths', paths, windows: process.platform === 'win32' };
+          const windows = process.platform === 'win32';
+          if ('paths' in input) return { kind: 'paths', paths: input.paths, windows };
+          const owner = { sessionId };
+          const { batchId, paths } = await terminalAttachments.stage(owner, input.images, isLive);
+          return imagePasteResult(win.id, paths, windows, () =>
+            terminalAttachments.discard(owner, batchId),
+          );
         }
         const remote = viewId === null ? undefined : remotePanes.pasteTarget(win.id, viewId);
         if (!remote) return { kind: 'none' };
+        const images = 'paths' in input ? await readTerminalImages(input.paths) : input.images;
+        if (!isLive()) return { kind: 'none' };
+        validateTerminalImages(images);
         const result = await callServer(
           'remote.stageImages',
           {
             machineId: remote.machineId,
             sessionId: remote.sessionId,
-            images: input.images.map(({ extension, bytes }) => ({
+            images: images.map(({ extension, bytes }) => ({
               extension,
               base64: bytes.toString('base64'),
             })),
           },
           { timeoutMs: 17_000 },
         );
-        return isLive() ? { kind: 'paths', ...result } : { kind: 'none' };
+        const discard = () =>
+          callServer(
+            'remote.discardImages',
+            {
+              machineId: remote.machineId,
+              sessionId: remote.sessionId,
+              batchId: result.batchId,
+            },
+            { timeoutMs: 2_000 },
+          );
+        return imagePasteResult(win.id, result.paths, result.windows, discard);
       } catch (error) {
         const standard = error instanceof Error && !('code' in error);
         return {

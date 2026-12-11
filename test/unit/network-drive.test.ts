@@ -38,9 +38,10 @@ function setup(
     links: () => [link],
     dialedSsh: () => opts.dialed ?? false,
     attachmentMinor: () => opts.minor ?? 10,
-    stageAttachments: vi.fn(async (_session, _images, isLive: () => boolean) => {
+    discardAttachments: vi.fn(async () => {}),
+    stageAttachments: vi.fn(async (_owner, _images, isLive: () => boolean) => {
       if (!isLive()) throw new Error('session ended');
-      return ['/receiver/image-1.png'];
+      return { batchId: 'batch-1', paths: ['/receiver/image-1.png'] };
     }),
     liveSession: (id: string) => id === 's1' || id === 's2',
     agentExists: (id: string) => id === 'echo',
@@ -482,22 +483,35 @@ describe('drive image staging', () => {
   it('acknowledges receiver-owned paths without typing or submitting', async () => {
     const t = setup();
     await t.drive.onFrame(machine, frame);
-    expect(t.deps.stageAttachments).toHaveBeenCalledWith('s1', [image], expect.any(Function));
+    expect(t.deps.stageAttachments).toHaveBeenCalledWith(
+      { machineId: machine, sessionId: 's1' },
+      [image],
+      expect.any(Function),
+    );
     expect(t.frames).toEqual([
       {
         t: 'drive.staged',
         requestId: 'stage-1',
-        result: { paths: ['/receiver/image-1.png'], windows: process.platform === 'win32' },
+        result: {
+          batchId: 'batch-1',
+          paths: ['/receiver/image-1.png'],
+          windows: process.platform === 'win32',
+        },
       },
     ]);
     expect(t.typed).toEqual([]);
+    expect(t.audit).toContainEqual({
+      kind: 'drive.stage',
+      peer: machine,
+      detail: { sessionId: 's1', count: 1, bytes: 8 },
+    });
   });
 
   it('ignores a reply from a different peer and resolves the receiver acknowledgement', async () => {
     const t = setup();
     const request = t.drive.stageImages(machine, 's1', [image]);
     expect(t.frames).toEqual([{ ...frame, requestId: 'r1' }]);
-    const result = { paths: ['/receiver/image-1.png'], windows: false };
+    const result = { batchId: 'batch-1', paths: ['/receiver/image-1.png'], windows: false };
     await t.drive.onFrame('different', { t: 'drive.staged', requestId: 'r1', result: null });
     await t.drive.onFrame(machine, { t: 'drive.staged', requestId: 'r1', result });
     await expect(request).resolves.toEqual(result);
@@ -509,6 +523,29 @@ describe('drive image staging', () => {
     if (t.link.peerCapabilities) t.link.peerCapabilities.drive = false;
     t.drive.linkChanged(machine);
     await expect(request).rejects.toMatchObject({ kind: 'capability_off' });
+  });
+
+  it('scopes discards to the authenticating peer and checks Drive', async () => {
+    const t = setup();
+    const discard = { t: 'drive.discard' as const, sessionId: 's1', batchId: 'batch-1' };
+    await t.drive.onFrame('another', discard);
+    expect(t.deps.discardAttachments).not.toHaveBeenCalled();
+    await t.drive.onFrame(machine, discard);
+    expect(t.deps.discardAttachments).toHaveBeenCalledWith(
+      { machineId: machine, sessionId: 's1' },
+      'batch-1',
+    );
+    t.link.capabilities.drive = false;
+    await t.drive.onFrame(machine, discard);
+    expect(t.deps.discardAttachments).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains the guest restriction before testing version support', async () => {
+    const t = setup({ minor: 9 });
+    t.link.trust = 'guest';
+    await expect(t.drive.stageImages(machine, 's1', [image])).rejects.toThrow(
+      'your own linked machines',
+    );
   });
 
   it('does not send attachments to an older peer', async () => {

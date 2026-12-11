@@ -1381,7 +1381,7 @@ export function TerminalPane({
       agentIdRef.current,
       () =>
         termRef.current === term && visibleRef.current && document.activeElement === term.textarea,
-      (message) => pushToast({ message, variant: 'error' }),
+      (message, variant = 'error') => pushToast({ message, variant }),
     );
   };
 

@@ -4,7 +4,7 @@ import {
   TERMINAL_IMAGE_BYTES,
   TERMINAL_IMAGE_COUNT,
 } from '../src/contracts/link-protocol';
-import { prepareTerminalPaste } from './bridge';
+import { pathForDroppedFile, prepareTerminalPaste, settleTerminalPaste } from './bridge';
 import { formatStagedImagePaths } from './terminal-drop';
 
 export type TerminalPasteTarget = { sessionId: string } | { viewId: string };
@@ -14,7 +14,7 @@ export type TerminalPastePayload =
   | { kind: 'drop'; files: { name: string; data: ArrayBuffer }[] };
 export type TerminalPasteResult =
   | { kind: 'text'; text: string }
-  | { kind: 'paths'; paths: string[]; windows: boolean }
+  | { kind: 'paths'; paths: string[]; windows: boolean; cleanupId?: string }
   | { kind: 'none' }
   | { kind: 'error'; message: string };
 
@@ -26,7 +26,7 @@ export function pasteIntoTerminal(
   source: TerminalPasteSource,
   agentId: string | undefined,
   isActive: () => boolean,
-  showError: (message: string) => void,
+  showFeedback: (message: string, variant?: 'info' | 'error') => void,
 ): Promise<void> {
   if (!isActive()) return Promise.resolve();
   let blurred = false;
@@ -38,6 +38,10 @@ export function pasteIntoTerminal(
   const stillActive = () => !blurred && isActive();
   const prepared = (async (): Promise<TerminalPasteResult> => {
     try {
+      if (source.kind === 'drop' && 'sessionId' in target) {
+        const paths = source.files.map(pathForDroppedFile).filter(Boolean);
+        return { kind: 'paths', paths, windows: /Win/i.test(navigator.platform) };
+      }
       if (
         source.kind === 'drop' &&
         (source.files.length > TERMINAL_IMAGE_COUNT ||
@@ -64,20 +68,41 @@ export function pasteIntoTerminal(
     }
   })();
   // Read each clipboard at its own gesture, even if an earlier image is still being staged.
-  const delivered = (pending.get(term) ?? Promise.resolve()).then(async () => {
+  const deliver = async () => {
     const result = await prepared;
-    if (!stillActive()) return;
-    if (result.kind === 'error') showError(result.message);
-    if (result.kind === 'text') term.paste(result.text);
-    if (result.kind === 'paths') {
-      if (!result.paths.every(isTerminalAttachmentPath)) {
-        showError('Paste failed: the terminal returned an invalid image path.');
+    let used = false;
+    const cleanupId = result.kind === 'paths' ? result.cleanupId : undefined;
+    try {
+      if (!stillActive()) {
+        if (cleanupId)
+          showFeedback('Image paste canceled because the terminal lost focus.', 'info');
         return;
       }
-      for (const text of formatStagedImagePaths(result.paths, result.windows, agentId))
-        term.paste(text);
+      if (result.kind === 'error') showFeedback(result.message);
+      if (result.kind === 'text') term.paste(result.text);
+      if (result.kind === 'paths') {
+        if (!result.paths.every(isTerminalAttachmentPath)) {
+          showFeedback('Paste failed: the terminal returned an invalid image path.');
+          return;
+        }
+        for (const text of formatStagedImagePaths(result.paths, result.windows, agentId)) {
+          term.paste(text);
+          used = true;
+        }
+      }
+    } catch {
+      showFeedback('Paste failed: terminal input is unavailable.');
+    } finally {
+      if (cleanupId) {
+        try {
+          await settleTerminalPaste(cleanupId, used);
+        } catch {
+          if (!used) showFeedback('The staged image will expire automatically.', 'info');
+        }
+      }
     }
-  });
+  };
+  const delivered = (pending.get(term) ?? Promise.resolve()).then(deliver, deliver);
   pending.set(term, delivered);
   return delivered.finally(() => {
     textarea?.removeEventListener('blur', onBlur);

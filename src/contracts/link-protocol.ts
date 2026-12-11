@@ -263,8 +263,13 @@ export type LinkFrame =
       sessionId: string | null;
       error: string | null;
     }
+  | { t: 'drive.discard'; sessionId: string; batchId: string }
   | { t: 'drive.stage'; requestId: string; sessionId: string; images: TerminalImageWire[] }
-  | { t: 'drive.staged'; requestId: string; result: { paths: string[]; windows: boolean } | null }
+  | {
+      t: 'drive.staged';
+      requestId: string;
+      result: { batchId: string; paths: string[]; windows: boolean } | null;
+    }
   /** Forwarded by the lead's machine; `principal.handle` is the only identity on the wire. */
   | {
       t: 'call';
@@ -634,6 +639,15 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
       )
         ? raw
         : null;
+    case 'drive.discard':
+      return frame(
+        raw,
+        'drive.discard',
+        ['sessionId', 'batchId'],
+        (r) => str(r.sessionId) && str(r.batchId) && r.batchId.length <= 64,
+      )
+        ? raw
+        : null;
     case 'drive.staged':
       return frame(
         raw,
@@ -642,7 +656,9 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
         (r) =>
           str(r.requestId) &&
           (r.result === null ||
-            (hasKeys(r.result, ['paths', 'windows']) &&
+            (hasKeys(r.result, ['batchId', 'paths', 'windows']) &&
+              str(r.result.batchId) &&
+              r.result.batchId.length <= 64 &&
               bool(r.result.windows) &&
               Array.isArray(r.result.paths) &&
               r.result.paths.length > 0 &&

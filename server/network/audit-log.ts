@@ -13,6 +13,7 @@ export type AuditKind =
   | 'message.in'
   | 'message.out'
   | 'message.refused'
+  | 'drive.stage'
   | 'drive.start'
   | 'drive.stop'
   | 'drive.refused'

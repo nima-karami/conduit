@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
@@ -119,7 +120,12 @@ await runScenario(
           .trim()
           .replace(/^"(.*)"$/, '$1');
         assert(
-          resolve(path).startsWith(join(b.userData, 'remote-terminal-attachments') + sep),
+          resolve(path).startsWith(
+            join(
+              tmpdir(),
+              `conduit-images-${createHash('sha256').update(b.userData).update(':linked').digest('hex').slice(0, 24)}`,
+            ) + sep,
+          ),
           `image path belongs to the wrong host: ${JSON.stringify(input)}`,
         );
         assert(
