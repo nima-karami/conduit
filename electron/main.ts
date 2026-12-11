@@ -3025,6 +3025,8 @@ app.whenReady().then(() => {
           const outcome = writeClipboardPng(m.png, {
             decode: (png) => nativeImage.createFromBuffer(png),
             write: (image) => clipboard.writeImage(image),
+            reportError: (error) =>
+              log.warn('ipc', 'Could not write image to the clipboard', { error: String(error) }),
           });
           replyHere({ type: 'fs:copyImageResult', requestId: m.requestId, outcome });
           break;

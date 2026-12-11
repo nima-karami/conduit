@@ -11,6 +11,11 @@ const PNG_PIXELS =
   (RED.repeat(48) + GREEN.repeat(48)).repeat(32) + (BLUE.repeat(48) + WHITE.repeat(48)).repeat(32);
 const BMP =
   'Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAA/wAA////AAAAAP8A/wAAAA==';
+// 16 × 8 encoded pixels, with EXIF orientation 6 (90° clockwise).
+const ORIENTED_JPEG =
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIABADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgj/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABykX//Z';
+const VIEWBOX_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="2" height="1" fill="red"/></svg>';
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2"><rect width="3" height="2" fill="red"/></svg>';
 
@@ -30,6 +35,9 @@ await runScenario(
       writeFileSync(join(root, 'colors.png'), Buffer.from(png, 'base64'));
       writeFileSync(join(root, 'colors.bmp'), Buffer.from(BMP, 'base64'));
       writeFileSync(join(root, 'red.svg'), SVG);
+      writeFileSync(join(root, 'oriented.jpg'), Buffer.from(ORIENTED_JPEG, 'base64'));
+      writeFileSync(join(root, 'viewbox.svg'), VIEWBOX_SVG);
+      writeFileSync(join(root, 'broken.png'), 'not an image');
       await openSession(page, { path: root });
       await showRightView(page, 'files');
       const stage = page.locator('.image-viewer .imgstage__stage');
@@ -50,7 +58,14 @@ await runScenario(
             const bitmap = clipboard.readImage();
             return { ...bitmap.getSize(), pixels: bitmap.toBitmap().toString('hex') };
           });
-        const result = await pollUntil(async () => (await read()).pixels === expected, 5000, 50);
+        const result = await pollUntil(
+          async () => {
+            const { pixels } = await read();
+            return expected === undefined ? pixels.length > 0 : pixels === expected;
+          },
+          5000,
+          50,
+        );
         const bitmap = await read();
         assert(
           result,
@@ -63,6 +78,10 @@ await runScenario(
       };
 
       await open('colors.png');
+      assert(
+        (await stage.getAttribute('aria-keyshortcuts')) === 'Shift+F10 ContextMenu',
+        'the decoded image should expose its menu shortcuts',
+      );
       const bounds = await image.boundingBox();
       assert(bounds, 'the PNG must render on screen');
       const point = {
@@ -110,9 +129,44 @@ await runScenario(
       await clearImage();
       await page.keyboard.press('ContextMenu');
       await copy.waitFor({ state: 'visible' });
+      // Windows can deliver this follow-up DOM event after the hardware Context Menu key.
+      const handled = await stage.evaluate(
+        (node) =>
+          !node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+      );
+      assert(
+        handled && (await copy.isVisible()),
+        'the Windows follow-up must stay in the image stage',
+      );
       await page.keyboard.press('Enter');
       await expectImage(2, 2, RED + GREEN + BLUE + WHITE);
       log('BMP Context Menu key and bitmap verified');
+
+      await open('oriented.jpg');
+      await image.click({ button: 'right' });
+      await clearImage();
+      await copy.click();
+      await expectImage(8, 16);
+      log('JPEG clipboard dimensions honor EXIF orientation');
+
+      await open('viewbox.svg');
+      await clearImage();
+      await image.click({ button: 'right' });
+      await copy.click();
+      await expectImage(300, 150, RED.repeat(300 * 150));
+      log('viewBox-only SVG copies at its intrinsic fallback size');
+
+      await page.getByRole('treeitem', { name: 'broken.png', exact: true }).first().click();
+      await page
+        .getByText('Could not render image.', { exact: true })
+        .waitFor({ state: 'visible' });
+      assert(
+        (await stage.getAttribute('aria-keyshortcuts')) === null,
+        'broken images have no menu shortcut',
+      );
+      await stage.click({ button: 'right' });
+      await page.keyboard.press('Shift+F10');
+      assert((await menu.count()) === 0, 'a broken image must not open a pointer or keyboard menu');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

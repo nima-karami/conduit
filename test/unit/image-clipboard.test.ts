@@ -8,7 +8,7 @@ const PNG = Buffer.from(
 
 function deps() {
   const image = { isEmpty: vi.fn(() => false) };
-  return { decode: vi.fn((_png: Buffer) => image), write: vi.fn(), image };
+  return { decode: vi.fn((_png: Buffer) => image), write: vi.fn(), reportError: vi.fn(), image };
 }
 
 describe('writeClipboardPng', () => {
@@ -52,9 +52,11 @@ describe('writeClipboardPng', () => {
     d.image.isEmpty.mockReturnValueOnce(true);
     expect(writeClipboardPng(PNG, d)).toBe('invalid');
     expect(d.write).not.toHaveBeenCalled();
+    const error = new Error('clipboard unavailable');
     d.write.mockImplementationOnce(() => {
-      throw new Error('clipboard unavailable');
+      throw error;
     });
     expect(writeClipboardPng(PNG, d)).toBe('failed');
+    expect(d.reportError).toHaveBeenCalledWith(error);
   });
 });

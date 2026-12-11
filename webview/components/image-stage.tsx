@@ -137,9 +137,11 @@ export function ImageStage({
     setAnnounce('Rotated 90°');
   }, [setPan, setAnnounce, setRotation]);
 
+  const menuAvailable = !!onImageMenu && ready && !!natural && !loadError;
+
   const openImageMenu = (stage: HTMLDivElement, x: number, y: number, keyboard: boolean) => {
     const image = imageRef.current;
-    if (!onImageMenu || !ready || !image?.complete || !image.naturalWidth) return false;
+    if (!onImageMenu || !menuAvailable || !image?.complete || !image.naturalWidth) return false;
     stage.focus({ preventScroll: true });
     onImageMenu({ image, stage, x, y, keyboard });
     return true;
@@ -177,6 +179,7 @@ export function ImageStage({
         className={`imgstage__stage${pannable ? ' imgstage__stage--pannable' : ''}`}
         role="img"
         aria-label={label}
+        aria-keyshortcuts={menuAvailable ? 'Shift+F10 ContextMenu' : undefined}
         tabIndex={0}
         onKeyDown={onKeyDown}
         {...pointerHandlers}
@@ -185,9 +188,12 @@ export function ImageStage({
           if (!onImageMenu || e.button === 0) pointerHandlers.onPointerDown(e);
         }}
         onContextMenu={(e) => {
+          // Windows can follow the keyboard shortcut with a contextmenu on the focused stage.
+          const stageContext = menuAvailable && e.target === e.currentTarget;
           if (
-            e.target === imageRef.current &&
-            openImageMenu(e.currentTarget, e.clientX, e.clientY, false)
+            stageContext ||
+            (e.target === imageRef.current &&
+              openImageMenu(e.currentTarget, e.clientX, e.clientY, false))
           ) {
             e.preventDefault();
             e.stopPropagation();

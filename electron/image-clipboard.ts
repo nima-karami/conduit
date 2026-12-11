@@ -4,7 +4,11 @@ const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 
 export function writeClipboardPng<T extends { isEmpty(): boolean }>(
   png: unknown,
-  deps: { decode: (png: Buffer) => T; write: (image: T) => void },
+  deps: {
+    decode: (png: Buffer) => T;
+    write: (image: T) => void;
+    reportError: (error: unknown) => void;
+  },
 ): 'copied' | 'invalid' | 'failed' {
   if (
     !(png instanceof Uint8Array) ||
@@ -32,7 +36,8 @@ export function writeClipboardPng<T extends { isEmpty(): boolean }>(
     if (image.isEmpty()) return 'invalid';
     deps.write(image);
     return 'copied';
-  } catch {
+  } catch (error) {
+    deps.reportError(error);
     return 'failed';
   }
 }

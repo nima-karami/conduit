@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { rendererPlatform } from '../../src/platform-words';
 import {
   type FileContentDTO,
@@ -8,7 +8,9 @@ import {
 import { isHosted, post } from '../bridge';
 import { nameOf } from '../file-tree';
 import { requestHost } from '../host-request';
+import { type ImageCopyOutcome, imageCopyFeedback } from '../image-copy-feedback';
 import { buildImageViewerMenu } from '../image-viewer-menu';
+import { log } from '../log';
 import { pushToast } from '../toast-store';
 import { ContextMenu, type MenuState } from './context-menu';
 import { type ImageMenuTrigger, ImageStage } from './image-stage';
@@ -19,12 +21,21 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function reportImageCopy(outcome: ImageCopyOutcome, cause?: unknown): void {
+  if (outcome !== 'copied') {
+    log.warn('ipc', 'Image copy did not confirm success', {
+      outcome,
+      ...(cause === undefined ? {} : { cause: String(cause) }),
+    });
+  }
+  pushToast(imageCopyFeedback(outcome));
+}
+
 async function copyImage(image: HTMLImageElement): Promise<void> {
-  const tooLarge = () => pushToast({ message: 'Image is too large to copy.', variant: 'error' });
   const width = image.naturalWidth;
   const height = image.naturalHeight;
   if (width * height > MAX_CLIPBOARD_PNG_PIXELS) {
-    tooLarge();
+    reportImageCopy('invalid', 'Decoded image exceeds the pixel limit');
     return;
   }
   try {
@@ -35,28 +46,31 @@ async function copyImage(image: HTMLImageElement): Promise<void> {
     if (!ctx) throw new Error('No canvas context');
     ctx.drawImage(image, 0, 0);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('PNG encoding failed');
+    if (!blob) {
+      reportImageCopy('encode-failed', 'Canvas toBlob returned null');
+      return;
+    }
     if (blob.size > MAX_CLIPBOARD_PNG_BYTES) {
-      tooLarge();
+      reportImageCopy('invalid', 'Encoded PNG exceeds the byte limit');
       return;
     }
     const png = new Uint8Array(await blob.arrayBuffer());
     const reply = await requestHost(
       (requestId) => ({ type: 'fs:copyImage', requestId, png }),
       ['fs:copyImageResult'],
-      5000,
+      30_000,
     );
-    if (reply?.outcome !== 'copied') throw new Error('Host clipboard write failed');
-    pushToast({ message: 'Image copied', variant: 'info' });
-  } catch {
-    pushToast({ message: 'Could not copy image to the clipboard.', variant: 'error' });
+    reportImageCopy(reply?.outcome ?? 'no-reply');
+  } catch (error) {
+    reportImageCopy('failed', error);
   }
 }
 
 async function copyText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-  } catch {
+  } catch (error) {
+    log.warn('ipc', 'Could not copy image reference', { error: String(error) });
     pushToast({ message: 'Could not copy text to the clipboard.', variant: 'error' });
   }
 }
@@ -74,6 +88,11 @@ export function ImageViewer({
   const [menu, setMenu] = useState<{ state: MenuState; stage: HTMLDivElement; src: string } | null>(
     null,
   );
+
+  const src = doc.image?.dataUrl;
+  useEffect(() => {
+    setMenu((open) => (open?.src === src ? open : null));
+  }, [src]);
 
   if (!doc.image) {
     return <div className="viewer__notice">{doc.error ?? 'Image could not be loaded.'}</div>;
@@ -118,7 +137,13 @@ export function ImageViewer({
           menu={activeMenu.state}
           onClose={() => {
             setMenu(null);
-            activeMenu.stage.focus({ preventScroll: true });
+            const focused = document.activeElement;
+            if (
+              document.hasFocus() &&
+              (focused === document.body || focused?.closest('.ctxmenu'))
+            ) {
+              activeMenu.stage.focus({ preventScroll: true });
+            }
           }}
         />
       )}
