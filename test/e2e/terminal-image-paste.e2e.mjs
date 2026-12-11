@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
@@ -50,8 +50,24 @@ await runScenario(
   async ({ app, page, userDataDir, log }) => {
     const a = await connect(userDataDir);
     let b;
+    let receiverTemp;
     try {
-      b = await startServer('b');
+      // hc can run B under a different Windows logon session from this fixture.
+      if (process.platform === 'win32') {
+        receiverTemp = mkdtempSync(join(tmpdir(), 'linked-receiver-images-'));
+      }
+      b = await startServer(
+        'b',
+        receiverTemp ? { serverEnv: { TEMP: receiverTemp, TMP: receiverTemp } } : undefined,
+      );
+      const runtime = process.env.XDG_RUNTIME_DIR;
+      const parent =
+        receiverTemp ??
+        (process.platform === 'linux' && runtime && isAbsolute(runtime) ? runtime : tmpdir());
+      const receiverRoot = join(
+        realpathSync.native(parent),
+        `conduit-images-${createHash('sha256').update(b.userData).update(':linked').digest('hex').slice(0, 24)}`,
+      );
       const { machineId: bId } = await networkState(b);
       const link = await a.call('link.sshAdd', {
         ssh: {
@@ -120,9 +136,6 @@ await runScenario(
         return clipboard.readImage().toPNG().toString('base64');
       }, PNG);
 
-      const runtime = process.env.XDG_RUNTIME_DIR;
-      const attachmentParent =
-        process.platform === 'linux' && runtime && isAbsolute(runtime) ? runtime : tmpdir();
       const readInput = () => page.evaluate(() => window.__pasteInput);
       const checkImage = async (index, expected) => {
         let frame;
@@ -134,14 +147,10 @@ await runScenario(
           `image paste did not send a complete frame: ${JSON.stringify(await readInput())}`,
         );
         const path = frame.text.trim().replace(/^(['"])(.*)\1$/, '$2');
+        const actualRoot = dirname(dirname(realpathSync.native(path)));
         assert(
-          resolve(path).startsWith(
-            join(
-              attachmentParent,
-              `conduit-images-${createHash('sha256').update(b.userData).update(':linked').digest('hex').slice(0, 24)}`,
-            ) + sep,
-          ),
-          `image path belongs to the wrong host: ${JSON.stringify(frame.text)}`,
+          relative(receiverRoot, actualRoot) === '',
+          `image path belongs to the wrong host: ${JSON.stringify(path)}, expected root ${receiverRoot}`,
         );
         assert(
           readFileSync(path).toString('base64') === expected,
@@ -216,7 +225,11 @@ await runScenario(
       log('Keyboard, pointer menu, keyboard menu and drop staged verified image bytes across SSH');
     } finally {
       a.close();
-      await b?.stop();
+      try {
+        await b?.stop();
+      } finally {
+        if (receiverTemp) rmSync(receiverTemp, { recursive: true, force: true, maxRetries: 5 });
+      }
     }
   },
   { env: sshEnv },
