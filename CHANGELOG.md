@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.78.0] — 2026-12-11
+
 ### Added
 
 - Copy an open image to the system clipboard from the image viewer’s right-click menu.
