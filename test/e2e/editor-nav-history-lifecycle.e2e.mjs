@@ -124,6 +124,34 @@ runScenario('editor-nav-history-lifecycle', async ({ page, log }) => {
   await expectActive('l6a.ts', 'second Back from the Terminal tab');
   log('Back from the Terminal tab lands on the doc that was open ✓');
 
+  // The same file can be visible in both groups. Returning to its right-hand
+  // location must focus that editor even if the left copy is already visible.
+  await closeAllDocs(page);
+  await openFile(page, root, 'l6b.ts');
+  await runCommand(page, 'Split Editor Right');
+  const inGroup = (group) =>
+    page.locator(`.editor-group[data-group="${group}"] [role="tab"]`, { hasText: 'l6b.ts' });
+  const rightTab = inGroup(2);
+  const leftTab = inGroup(1);
+  await rightTab.scrollIntoViewIfNeeded();
+  await leftTab.scrollIntoViewIfNeeded();
+  const right = await rightTab.boundingBox();
+  const left = await leftTab.boundingBox();
+  assert(
+    right && left && right.x > left.x,
+    `split tab positions: left=${left?.x}, right=${right?.x}`,
+  );
+  await rightTab.click();
+  await leftTab.click();
+  await page.keyboard.press('Alt+ArrowLeft');
+  const rightEditor = page.locator('.editor-group[data-group="2"] .monaco-editor :focus');
+  await rightEditor.waitFor({ state: 'attached', timeout: 5000 });
+  await page.keyboard.press('Alt+ArrowRight');
+  const leftEditor = page.locator('.editor-group[data-group="1"] .monaco-editor :focus');
+  await leftEditor.waitFor({ state: 'attached', timeout: 5000 });
+  await runCommand(page, 'Close Editor Group');
+  await rightTab.waitFor({ state: 'detached' });
+
   // AC8. Earlier sections' tabs are closed first: with nine tabs the strip overflows in the hidden
   // window and a middle-click on a clipped tab does not reach it. Closed files stay history entries.
   await closeAllDocs(page);

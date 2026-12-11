@@ -18,7 +18,16 @@ export interface ShortcutAction {
   monacoCommand?: string;
 }
 
+export const WORKSPACE_NAVIGATION_ACTIONS = [
+  { id: 'nextSession', description: 'Next session', group: 'Sessions', defaultCombo: '' },
+  { id: 'previousSession', description: 'Previous session', group: 'Sessions', defaultCombo: '' },
+  { id: 'lastSession', description: 'Switch to last session', group: 'Sessions', defaultCombo: '' },
+  { id: 'focusSessions', description: 'Focus sessions', group: 'Navigation', defaultCombo: '' },
+  { id: 'focusEditor', description: 'Focus editor', group: 'Navigation', defaultCombo: '' },
+] as const satisfies readonly ShortcutAction[];
+
 export const SHORTCUT_ACTIONS: ShortcutAction[] = [
+  ...WORKSPACE_NAVIGATION_ACTIONS,
   {
     id: 'openSearch',
     description: 'Search files & sessions',

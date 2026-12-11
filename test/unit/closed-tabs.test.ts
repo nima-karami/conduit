@@ -3,15 +3,18 @@ import {
   CLOSED_TAB_LIMIT,
   type ClosedTab,
   isReopenable,
-  popClosedTab,
+  nextReopenTarget,
   pushClosedTab,
-  reopenGroup,
   toClosedTab,
 } from '../../webview/closed-tabs';
+import { docsReducer, initialDocs } from '../../webview/docs';
 
 const tab = (path: string): ClosedTab => ({ kind: 'file', path, sessionId: 's1' });
 
 describe('closed-tabs stack', () => {
+  const select = (stack: ClosedTab[]) =>
+    nextReopenTarget(stack, initialDocs, new Set(['s1']), () => true);
+
   it('classifies reopenable kinds', () => {
     expect(isReopenable({ kind: 'file' })).toBe(true);
     expect(isReopenable({ kind: 'diff' })).toBe(true);
@@ -50,28 +53,18 @@ describe('closed-tabs stack', () => {
     expect(noGroup && 'group' in noGroup).toBe(false);
   });
 
-  it('a reopen lands in its recorded group only while that group exists', () => {
-    const one = { groups: [{ tabs: [], active: null }] } as const;
-    const two = { groups: [one.groups[0], { tabs: [], active: null }] } as const;
-    expect(reopenGroup({ group: 2 }, two)).toBe(2);
-    expect(reopenGroup({ group: 2 }, one)).toBeUndefined();
-    expect(reopenGroup({ group: 1 }, one)).toBe(1);
-    expect(reopenGroup({ group: 1 }, two)).toBe(1);
-    expect(reopenGroup({}, two)).toBeUndefined();
-  });
-
   it('pops in LIFO order and shrinks the stack', () => {
     let stack: ClosedTab[] = [];
     stack = pushClosedTab(stack, tab('/a.ts'));
     stack = pushClosedTab(stack, tab('/b.ts'));
-    const { tab: top, rest } = popClosedTab(stack);
-    expect(top?.path).toBe('/b.ts');
+    const { target: top, rest } = select(stack);
+    expect(top?.tab.path).toBe('/b.ts');
     expect(rest).toHaveLength(1);
-    expect(popClosedTab(rest).tab?.path).toBe('/a.ts');
+    expect(select(rest).target?.tab.path).toBe('/a.ts');
   });
 
   it('returns null when empty', () => {
-    const { tab: top, rest } = popClosedTab([]);
+    const { target: top, rest } = select([]);
     expect(top).toBeNull();
     expect(rest).toHaveLength(0);
   });
@@ -82,6 +75,50 @@ describe('closed-tabs stack', () => {
     expect(stack).toHaveLength(CLOSED_TAB_LIMIT);
     // Oldest survivor is the (5th) entry; the last-pushed is on top.
     expect(stack[0].path).toBe('/f5.ts');
-    expect(popClosedTab(stack).tab?.path).toBe(`/f${CLOSED_TAB_LIMIT + 4}.ts`);
+    expect(select(stack).target?.tab.path).toBe(`/f${CLOSED_TAB_LIMIT + 4}.ts`);
+  });
+});
+
+it('captures the placement and presentation of a closed split diff', () => {
+  const closed = toClosedTab(
+    { kind: 'diff', path: '/a.ts', sessionId: 's1', diffScope: 'staged', sideBySide: true },
+    2,
+    { index: 1, preview: true, view: [['diff@staged:/a.ts', { kind: 'scroll', top: 220 }]] },
+  );
+  expect(closed).toEqual({
+    kind: 'diff',
+    path: '/a.ts',
+    sessionId: 's1',
+    diffScope: 'staged',
+    sideBySide: true,
+    group: 2,
+    index: 1,
+    preview: true,
+    view: [['diff@staged:/a.ts', { kind: 'scroll', top: 220 }]],
+  });
+});
+
+describe('next reopen target', () => {
+  const live = new Set(['s1', 's2']);
+  const open = (path: string, sessionId: string) =>
+    docsReducer(initialDocs, { type: 'open', kind: 'file', path, sessionId });
+
+  it.each([
+    ['closed owner', { ...tab('/stale'), sessionId: 'closed' }, initialDocs, () => true],
+    ['already open in the same group', tab('/stale'), open('/stale', 's1'), () => true],
+    ['open under another owner', tab('/stale'), open('/stale', 's2'), () => true],
+    ['deleted file', tab('/stale'), initialDocs, (path: string) => path !== '/stale'],
+  ] as const)('skips a %s and returns the first viable entry', (_label, stale, state, exists) => {
+    const result = nextReopenTarget([tab('/oldest'), tab('/viable'), stale], state, live, exists);
+    expect(result.target?.tab.path).toBe('/viable');
+    expect(result.rest).toEqual([tab('/oldest')]);
+  });
+
+  it('uses the updated stack and placement on the next press', () => {
+    const stack = [tab('/oldest'), tab('/second'), tab('/first'), tab('/first')];
+    const first = nextReopenTarget(stack, initialDocs, live, () => true);
+    const second = nextReopenTarget(first.rest, open('/first', 's1'), live, () => true);
+    expect([first.target?.tab.path, second.target?.tab.path]).toEqual(['/first', '/second']);
+    expect(second.rest).toEqual([tab('/oldest')]);
   });
 });

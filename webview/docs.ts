@@ -171,6 +171,7 @@ export type DocsAction =
       sessionId: string;
       mode?: OpenMode;
       sideBySide?: boolean;
+      tabIndex?: number;
       repoRoot?: string;
       group?: GroupIndex;
       /** The session the window shows. A foreground open into another session lands active in
@@ -265,7 +266,7 @@ export function isDocDirty(
 }
 
 // A remote doc shares its path with a local one, so the machine is part of its identity.
-const idOf = (t: DocTarget, path: string): string => {
+export const idOf = (t: DocTarget, path: string): string => {
   if (t.machine) return `${t.kind}@${t.machine.machineId}:${path}`;
   return t.kind === 'diff' && t.diffScope ? `diff@${t.diffScope}:${path}` : `${t.kind}:${path}`;
 };
@@ -373,14 +374,25 @@ function retargetTabs(group: EditorGroup, follow: (id: string) => string): Edito
 
 /** ≤1 file/diff preview per group: a file/diff preview replaces it at its index. The commit-diff
  *  slot is a preview of its own and never replaces, nor is replaced by, a file/diff one. */
-function placeTab(group: EditorGroup, id: string, preview: boolean, docs: OpenDoc[]): EditorGroup {
+function placeTab(
+  group: EditorGroup,
+  id: string,
+  preview: boolean,
+  docs: OpenDoc[],
+  tabIndex?: number,
+): EditorGroup {
   const tab: Tab = preview ? { id, preview: true } : { id };
   const kindOf = (tabId: string) => docs.find((d) => d.id === tabId)?.kind;
   if (preview && isPreviewable(kindOf(id))) {
     const i = group.tabs.findIndex((t) => t.preview && isPreviewable(kindOf(t.id)));
-    if (i !== -1) return { ...group, tabs: group.tabs.map((t, j) => (j === i ? tab : t)) };
+    if (i !== -1) {
+      if (tabIndex === undefined)
+        return { ...group, tabs: group.tabs.map((t, j) => (j === i ? tab : t)) };
+      delete tab.preview;
+    }
   }
-  return { ...group, tabs: [...group.tabs, tab] };
+  const at = Math.max(0, Math.min(tabIndex ?? group.tabs.length, group.tabs.length));
+  return { ...group, tabs: [...group.tabs.slice(0, at), tab, ...group.tabs.slice(at)] };
 }
 
 function insertBefore(tabs: readonly Tab[], tab: Tab, beforeId: string | null): Tab[] {
@@ -442,6 +454,7 @@ function finalize(
 interface OpenSpec {
   sessionId: string;
   group: GroupIndex | undefined;
+  tabIndex?: number;
   id: string;
   kind: DocKind;
   create: () => OpenDoc;
@@ -477,10 +490,16 @@ function openForeground(
     next = o.preview ? target : unpreview(target, o.id);
   } else if (holds(layout.groups[other - 1], o.id) && splitBehavior(o.kind) === 'move') {
     layout = setGroup(layout, other, removeTab(groupAt(layout, other), o.id));
-    next = placeTab(target, o.id, false, docs);
+    next = placeTab(target, o.id, false, docs, o.tabIndex);
   } else {
     // Appended pinned (see split-editor plan P1b): as a preview it would evict this group's own.
-    next = placeTab(target, o.id, o.preview && !(transferred && isPreviewable(o.kind)), docs);
+    next = placeTab(
+      target,
+      o.id,
+      o.preview && !(transferred && isPreviewable(o.kind)),
+      docs,
+      o.tabIndex,
+    );
   }
   layouts[s] = { ...setGroup(layout, g, { ...next, active: o.id }), activeGroup: g };
   return finalize({ docs, layouts, activeId: state.activeId }, touched, o.shown ?? s);
@@ -665,6 +684,7 @@ export function docsReducer(state: DocsState, action: DocsAction): DocsState {
       const spec: OpenSpec = {
         sessionId: action.sessionId,
         group: action.group,
+        tabIndex: action.tabIndex,
         id,
         kind: action.kind,
         create: () => ({

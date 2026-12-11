@@ -13,7 +13,8 @@ export const NAV_REVEAL_SOURCE = 'conduit.navReveal';
 export type NavEditor = Pick<
   monaco.editor.ICodeEditor,
   'getPosition' | 'setPosition' | 'revealLineInCenter' | 'focus' | 'getModel'
->;
+> &
+  Partial<Pick<monaco.editor.ICodeEditor, 'saveViewState'>>;
 
 const editors = createPathRegistry<NavEditor>(canonicalPath);
 const editorGroups = new Map<unknown, GroupIndex>();
@@ -70,6 +71,10 @@ function editorFor(path: string, group?: GroupIndex): NavEditor | undefined {
     .entries(path)
     .filter((e) => e.group === group)
     .at(-1)?.value;
+}
+
+export function liveEditorViewState(path: string, group: GroupIndex) {
+  return editorFor(path, group)?.saveViewState?.();
 }
 
 export function liveCursor(path: string, group?: GroupIndex): CursorPos | undefined {

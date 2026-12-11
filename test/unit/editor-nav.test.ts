@@ -146,3 +146,13 @@ describe('editor-nav entry model', () => {
     expect(f2.index).toBe(3);
   });
 });
+
+it('keeps two panes of the same session distinct and coalesces after owner transfer', () => {
+  const left: NavEntry = { ...at('/shared.ts', 8), group: 1 };
+  const right: NavEntry = { ...at('/shared.ts', 9), group: 2 };
+  expect(EDITOR_NAV_OPS.sameTarget(left, right)).toBe(false);
+  expect(coalescesEntries(left, right)).toBe(false);
+  const transferred = { ...right, sessionId: 's2' };
+  expect(coalescesEntries(left, transferred)).toBe(true);
+  expect(absorbEntry(left, transferred)).toEqual(transferred);
+});

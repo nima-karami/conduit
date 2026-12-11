@@ -29,6 +29,19 @@ describe('middleClickProps', () => {
     expect(left.preventDefault).not.toHaveBeenCalled();
   });
 
+  it('cancels the Linux primary-selection default on middle mouseup only', () => {
+    const p = middleClickProps(() => {});
+    const middle = fakeEvent(1);
+    const left = fakeEvent(0);
+    const right = fakeEvent(2);
+    p.onMouseUp?.(middle);
+    p.onMouseUp?.(left);
+    p.onMouseUp?.(right);
+    expect(middle.preventDefault).toHaveBeenCalledOnce();
+    expect(left.preventDefault).not.toHaveBeenCalled();
+    expect(right.preventDefault).not.toHaveBeenCalled();
+  });
+
   it('runs the consumer onMouseDown first, for every button', () => {
     const order: string[] = [];
     const consumer = vi.fn((e: { button: number; preventDefault: () => void }) => {

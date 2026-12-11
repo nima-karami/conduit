@@ -9,7 +9,9 @@ import {
   mergeReviewViewState,
   mergeScrollViewState,
   moveViewState,
+  peekViewState,
   renameViewState,
+  restoreViewState,
   setViewState,
   type ViewState,
 } from '../../webview/view-state-store';
@@ -33,6 +35,19 @@ describe('view-state-store', () => {
   it('round-trips a set value', () => {
     setViewState('file:/a.ts', scroll(120));
     expect(getViewState('file:/a.ts')).toEqual({ kind: 'scroll', top: 120 });
+  });
+
+  it('restores an explicit close snapshot without reviving a late capture', () => {
+    const id = 'file:/a.ts';
+    setViewState(id, scroll(120));
+    const snapshot = peekViewState(id);
+    expect(snapshot).toEqual(scroll(120));
+    markClosing(id);
+    expect(peekViewState(id)).toBeUndefined();
+    setViewState(id, scroll(999));
+    expect(peekViewState(id)).toBeUndefined();
+    if (snapshot) restoreViewState(id, snapshot);
+    expect(getViewState(id)).toEqual(scroll(120));
   });
 
   it('overwrites an existing entry', () => {

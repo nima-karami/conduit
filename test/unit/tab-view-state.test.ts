@@ -12,11 +12,13 @@ import {
   carryTabState,
   dropTabState,
   pinTabStateForMove,
+  restoreTabState,
   tabViewStateIds,
 } from '../../webview/tab-view-state';
 import {
   getViewState,
   markClosing,
+  peekViewState,
   setViewState,
   type ViewState,
 } from '../../webview/view-state-store';
@@ -41,6 +43,24 @@ beforeEach(() => {
 });
 
 describe('tab view state (split-editor plan P5)', () => {
+  it('rolls back a snapshot staged for a reopen that failed to land', () => {
+    const existing = keys(1)[0];
+    const absent = keys(1)[1];
+    setViewState(existing, scroll(10));
+    const rollback = restoreTabState(
+      [
+        [existing, scroll(20)],
+        [absent, scroll(30)],
+      ],
+      1,
+    );
+    expect(peekViewState(existing)).toEqual(scroll(20));
+    expect(peekViewState(absent)).toEqual(scroll(30));
+    rollback();
+    expect(peekViewState(existing)).toEqual(scroll(10));
+    expect(peekViewState(absent)).toBeUndefined();
+  });
+
   it("a file tab's ids are the doc id plus its markdown, HTML and plan source ids", () => {
     expect(tabViewStateIds(doc)).toEqual([
       'file:/w/a.md',

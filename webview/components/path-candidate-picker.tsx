@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { rendererPlatform } from '../../src/platform-words';
 import { useHoverGate } from '../hover-gate';
 import { IconDoc, IconFolder, IconSearch } from '../icons';
-import { isMiddleButton } from '../middle-click';
+import { middleClickProps } from '../middle-click';
 import { TERM_LINK_STR } from '../term-link-strings';
 import { type LinkMenuAction, linkActionLabel } from '../term-menu';
 import {
@@ -213,17 +213,14 @@ export function PathCandidatePicker({
               aria-label={row.accessibleName}
               className={cls}
               title={row.cand.absPath}
-              onMouseDown={(e) => {
-                // Keep focus in the picker; a middle press must not start autoscroll.
-                e.preventDefault();
-              }}
+              {...middleClickProps(
+                () => choose(item, 'background'),
+                (event) => event.preventDefault(),
+              )}
               onPointerMove={(e) => {
                 if (hover.moved(e)) setActive(i);
               }}
               onClick={() => choose(item, 'foreground')}
-              onAuxClick={(e) => {
-                if (isMiddleButton(e.nativeEvent)) choose(item, 'background');
-              }}
             >
               <span className="ctxmenu__icon">
                 {row.cand.isDir ? <IconFolder size={14} /> : <IconDoc size={14} />}

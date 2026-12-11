@@ -201,3 +201,15 @@ describe('comboLabel', () => {
     expect(ariaKeyShortcut('no-such-action', {})).toBeUndefined();
   });
 });
+
+it('registers the workspace navigation commands without taking default keystrokes', () => {
+  for (const id of [
+    'nextSession',
+    'previousSession',
+    'lastSession',
+    'focusSessions',
+    'focusEditor',
+  ]) {
+    expect(SHORTCUT_ACTIONS.find((action) => action.id === id)?.defaultCombo).toBe('');
+  }
+});

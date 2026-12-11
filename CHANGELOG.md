@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - Move agents under another session or back to top level from the Agents sidebar. Select multiple rows with the mouse or keyboard to move, relaunch, or close them together. Children of a closed parent stay together in the tree.
+- Reopen closed tabs in their original session, position and editor group. Back and Forward follow split editor locations, and the command palette offers session switching and focus shortcuts.
 
 ### Fixed
 
@@ -17,6 +18,7 @@ All notable user-facing changes to Conduit. Format follows
   button so you can use Conduit's shortcuts. The terminal context menu offers Find and Find in
   Files, which uses the selected terminal text. Terminal font size is adjustable in Settings.
 - Paste or drop images into local and linked terminals. Conduit stages the image on the machine running the session so its terminal can use the file.
+- On Linux, middle-clicking a tab no longer pastes the primary selection into the neighboring editor.
 
 ## [0.77.1] — 2026-12-07
 

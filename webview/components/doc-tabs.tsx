@@ -328,6 +328,7 @@ export function DocTabs({
             data-tabid={TERMINAL_TABID}
             className={`tab ${activeId === null ? activeClass : ''}`}
             onClick={() => onSelect(null)}
+            {...middleClickProps(null)}
             onContextMenu={onTerminalTabContextMenu}
           >
             <SessionGlyph icon={terminalIcon} size={13} className="tab__spark" />
@@ -355,7 +356,7 @@ export function DocTabs({
               onClick={() => onSelect(d.id)}
               // Middle-click closes the tab (VS Code parity), routing through the same
               // unsaved-changes path as the × button. `auxclick` (down+up on the element)
-              // gives WCAG-2.5.2 up-event semantics; the Terminal tab gets none (D7). The
+              // gives WCAG-2.5.2 up-event semantics; the Terminal tab has no close action (D7). The
               // helper's mousedown suppression is what keeps it working on an overflowing strip.
               {...middleClickProps(() => onClose(d.id))}
               onDoubleClick={() => {

@@ -2,14 +2,56 @@ import type { GroupIndex } from './doc-groups';
 import { type OpenDoc, pinnedIdForMove } from './docs';
 import { tabStateKey } from './editor-group-context';
 import { clearHtmlView, copyHtmlView, moveHtmlView } from './html-view-store';
+import { liveEditorViewState } from './nav-editors';
 import { clearReveal, moveReveal } from './project-index';
-import { copyViewState, fileViewStateIds, markClosing, moveViewState } from './view-state-store';
+import {
+  copyViewState,
+  fileViewStateIds,
+  markClosing,
+  moveViewState,
+  peekViewState,
+  restoreViewState,
+  type ViewState,
+} from './view-state-store';
 
 type TabDoc = Pick<OpenDoc, 'id' | 'kind' | 'path'>;
 
 /** Every id a tab's viewers keep view state under, as group 1 spells it (split-editor plan P5). */
 export function tabViewStateIds(doc: TabDoc): string[] {
   return doc.kind === 'file' ? fileViewStateIds(doc.path) : [doc.id];
+}
+
+export type TabViewSnapshot = ReadonlyArray<readonly [string, ViewState]>;
+
+export function captureTabState(doc: TabDoc, group: GroupIndex): TabViewSnapshot {
+  const saved = new Map<string, ViewState>();
+  for (const id of tabViewStateIds(doc)) {
+    const state = peekViewState(tabStateKey(id, group));
+    if (state) saved.set(id, state);
+  }
+  if (doc.kind === 'file') {
+    const state = liveEditorViewState(doc.path, group);
+    if (state) {
+      const sourceId = tabViewStateIds(doc).find((id) => saved.get(id)?.kind === 'monaco');
+      saved.set(sourceId ?? doc.id, { kind: 'monaco', state });
+    }
+  }
+  return [...saved];
+}
+
+export function restoreTabState(snapshot: TabViewSnapshot, group: GroupIndex): () => void {
+  const previous = snapshot.map(([id, value]) => {
+    const key = tabStateKey(id, group);
+    const original = peekViewState(key);
+    restoreViewState(key, value);
+    return { key, original };
+  });
+  return () => {
+    for (const { key, original } of previous) {
+      if (original) restoreViewState(key, original);
+      else markClosing(key);
+    }
+  };
 }
 
 /** A tab's per-group view state goes with it to the other group, or starts there as a copy

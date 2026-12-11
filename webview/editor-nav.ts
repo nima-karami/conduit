@@ -3,6 +3,7 @@
 // See docs/specs/archive/2026-09-22-editor-nav-history.md §2.1–§2.2.
 import type { NavOps } from '../src/nav-history';
 import type { DiffTabScope } from '../src/protocol';
+import type { GroupIndex } from './doc-groups';
 import type { DocKind, OpenDoc } from './docs';
 
 /** 1-based, Monaco's convention. */
@@ -33,6 +34,7 @@ export interface NavEntry {
   /** The doc's owner when last recorded: where a CLOSED file reopens. Not part of its identity. */
   sessionId: string;
   doc: DocRef;
+  group?: GroupIndex;
   pos?: CursorPos;
 }
 
@@ -41,16 +43,24 @@ const COALESCE_LINES = 10;
 export function navEntryFor(
   doc: Pick<OpenDoc, 'kind' | 'path' | 'sessionId' | 'diffScope'>,
   pos?: CursorPos,
+  group?: GroupIndex,
 ): NavEntry {
   const ref: DocRef = { kind: doc.kind, path: doc.path };
   if (doc.diffScope) ref.diffScope = doc.diffScope;
   const entry: NavEntry = { sessionId: doc.sessionId, doc: ref };
   if (pos) entry.pos = pos;
+  if (group !== undefined) entry.group = group;
   return entry;
 }
 
 function sameDoc(a: NavEntry, b: NavEntry): boolean {
-  return sameRef(a.doc, b.doc);
+  return (
+    sameRef(a.doc, b.doc) &&
+    (a.sessionId !== b.sessionId ||
+      a.group === undefined ||
+      b.group === undefined ||
+      a.group === b.group)
+  );
 }
 
 export function coalescesEntries(a: NavEntry, b: NavEntry): boolean {
@@ -62,6 +72,7 @@ export function coalescesEntries(a: NavEntry, b: NavEntry): boolean {
 export function absorbEntry(into: NavEntry, next: NavEntry): NavEntry {
   const merged: NavEntry = { ...into, sessionId: next.sessionId };
   if (next.pos) merged.pos = next.pos;
+  if (next.group !== undefined || into.sessionId !== next.sessionId) merged.group = next.group;
   return merged;
 }
 

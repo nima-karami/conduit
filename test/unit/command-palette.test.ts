@@ -203,3 +203,52 @@ describe('palette path title', () => {
     expect(r.nameHl).toEqual(['n']);
   });
 });
+
+it('cycles the active recent row with the configured Quick Open shortcut', async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Element.prototype.scrollIntoView = () => {};
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const recent = ['alpha.ts', 'beta.ts'].map((title) => ({
+    ...entry(title, title),
+    group: 'Recent',
+  }));
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CommandPalette, {
+          items: [],
+          recentItems: recent,
+          quickOpenCombo: 'Alt+F8',
+          placeholder: 'Find',
+          onClose: () => {},
+        }),
+      ),
+    );
+    const input = document.querySelector('.palette__input');
+    expect(input).not.toBeNull();
+    const repeat = () =>
+      input?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'F8',
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    const selected = () => document.querySelector('.palette [data-active="true"]')?.textContent;
+    expect(selected()).toContain('alpha.ts');
+    await act(async () => {
+      repeat();
+    });
+    expect(selected()).toContain('beta.ts');
+    await act(async () => {
+      repeat();
+    });
+    expect(selected()).toContain('alpha.ts');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

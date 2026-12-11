@@ -1493,3 +1493,37 @@ describe('save key of a doc', () => {
     expect(isDocDirty(remote, new Set([PATH]))).toBe(false);
   });
 });
+
+it('reopens at its former index without replacing a newer preview', () => {
+  const first = open(initialDocs, 'file', '/first.ts');
+  const newer = openMode(first, 'file', '/newer.ts', 'preview');
+  const restored = docsReducer(newer, {
+    type: 'open',
+    kind: 'file',
+    path: '/restored.ts',
+    sessionId: 'S1',
+    mode: 'preview',
+    tabIndex: 0,
+  });
+  expect(tabs(restored).map((doc) => doc.path)).toEqual(['/restored.ts', '/first.ts', '/newer.ts']);
+  expect(isPreview(restored, 'file:/newer.ts')).toBe(true);
+  expect(isPreview(restored, 'file:/restored.ts')).toBe(false);
+});
+
+it('recreates the closed right group without moving its surviving left copy', () => {
+  const left = open(initialDocs, 'file', '/both.ts');
+  const split = docsReducer(left, { type: 'splitRight', sessionId: 'S1' });
+  const closed = docsReducer(split, { type: 'close', id: 'file:/both.ts', group: 2 });
+  expect(closed.layouts.S1.groups).toHaveLength(1);
+  const restored = docsReducer(closed, {
+    type: 'open',
+    kind: 'file',
+    path: '/both.ts',
+    sessionId: 'S1',
+    group: 2,
+    tabIndex: 0,
+  });
+  expect(groupActive(restored, 'S1', 1)).toBe('file:/both.ts');
+  expect(groupActive(restored, 'S1', 2)).toBe('file:/both.ts');
+  expect(restored.layouts.S1.activeGroup).toBe(2);
+});
