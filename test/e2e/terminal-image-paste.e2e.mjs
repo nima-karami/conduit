@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
@@ -50,24 +50,18 @@ await runScenario(
   async ({ app, page, userDataDir, log }) => {
     const a = await connect(userDataDir);
     let b;
-    let receiverTemp;
     try {
-      // hc can run B under a different Windows logon session from this fixture.
-      if (process.platform === 'win32') {
-        receiverTemp = mkdtempSync(join(tmpdir(), 'linked-receiver-images-'));
-      }
-      b = await startServer(
-        'b',
-        receiverTemp ? { serverEnv: { TEMP: receiverTemp, TMP: receiverTemp } } : undefined,
-      );
+      b = await startServer('b');
+      // The staging folder is named from B's own userData, so its name identifies the receiver.
+      const receiverDir = `conduit-images-${createHash('sha256').update(b.userData).update(':linked').digest('hex').slice(0, 24)}`;
       const runtime = process.env.XDG_RUNTIME_DIR;
-      const parent =
-        receiverTemp ??
-        (process.platform === 'linux' && runtime && isAbsolute(runtime) ? runtime : tmpdir());
-      const receiverRoot = join(
-        realpathSync.native(parent),
-        `conduit-images-${createHash('sha256').update(b.userData).update(':linked').digest('hex').slice(0, 24)}`,
-      );
+      // On Windows hc may start B in another logon session, whose TEMP this fixture can't know.
+      const receiverParent =
+        process.platform === 'win32'
+          ? undefined
+          : realpathSync.native(
+              process.platform === 'linux' && runtime && isAbsolute(runtime) ? runtime : tmpdir(),
+            );
       const { machineId: bId } = await networkState(b);
       const link = await a.call('link.sshAdd', {
         ssh: {
@@ -149,8 +143,9 @@ await runScenario(
         const path = frame.text.trim().replace(/^(['"])(.*)\1$/, '$2');
         const actualRoot = dirname(dirname(realpathSync.native(path)));
         assert(
-          relative(receiverRoot, actualRoot) === '',
-          `image path belongs to the wrong host: ${JSON.stringify(path)}, expected root ${receiverRoot}`,
+          basename(actualRoot) === receiverDir &&
+            (receiverParent === undefined || dirname(actualRoot) === receiverParent),
+          `image path belongs to the wrong host: ${JSON.stringify(path)}, expected ${receiverDir}`,
         );
         assert(
           readFileSync(path).toString('base64') === expected,
@@ -225,11 +220,7 @@ await runScenario(
       log('Keyboard, pointer menu, keyboard menu and drop staged verified image bytes across SSH');
     } finally {
       a.close();
-      try {
-        await b?.stop();
-      } finally {
-        if (receiverTemp) rmSync(receiverTemp, { recursive: true, force: true, maxRetries: 5 });
-      }
+      await b?.stop();
     }
   },
   { env: sshEnv },
