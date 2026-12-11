@@ -697,8 +697,22 @@ export function App() {
     if (step.persist) post({ type: 'window:sidebar', sidebarUi: step.persist });
   }, []);
   const updateSidebarUi = useCallback(
-    (next: SidebarUiState) => applySidebarUi({ kind: 'edit', ui: next }),
+    (next: SidebarUiState | ((current: SidebarUiState) => SidebarUiState)) => {
+      const current = sidebarSyncRef.current.ui;
+      const ui = typeof next === 'function' ? next(current) : next;
+      if (ui !== current) applySidebarUi({ kind: 'edit', ui });
+    },
     [applySidebarUi],
+  );
+  const expandTreeParent = useCallback(
+    (id: string) => {
+      updateSidebarUi((current) =>
+        current.foldedSessions.includes(id)
+          ? { ...current, foldedSessions: current.foldedSessions.filter((folded) => folded !== id) }
+          : current,
+      );
+    },
+    [updateSidebarUi],
   );
   // D3: session icon-picker modal state. `null` = closed; non-null = picker open for session.id.
   const [iconPickerSessionId, setIconPickerSessionId] = useState<string | null>(null);
@@ -3910,11 +3924,18 @@ export function App() {
       const ids = [...scope.selectedIds];
       const eligible = sessions.filter((row) => ids.includes(row.id) && canRelaunch(row));
       async function relaunchSelected() {
+        const offeredIds = new Set(eligible.map((row) => row.id));
+        const targets = sessionsRef.current.filter(
+          (row) =>
+            ids.includes(row.id) &&
+            (canRelaunch(row) || (offeredIds.has(row.id) && row.status === 'running')),
+        );
+        if (targets.length === 0) return;
         const reply = await requestHost(
           (requestId) => ({
             type: 'session:relaunchBatch',
             requestId,
-            sessionIds: eligible.map((row) => row.id),
+            sessionIds: targets.map((row) => row.id),
           }),
           ['session:relaunchBatchResult'],
           30_000,
@@ -3924,9 +3945,9 @@ export function App() {
             message: 'Could not confirm the selected sessions relaunched.',
             variant: 'error',
           });
-        } else if (reply.relaunched.length < eligible.length) {
+        } else if (reply.relaunched.length < targets.length) {
           pushToast({
-            message: `Relaunched ${reply.relaunched.length} of ${eligible.length} sessions.`,
+            message: `Relaunched ${reply.relaunched.length} of ${targets.length} sessions.`,
             variant: 'error',
           });
         }
@@ -5791,6 +5812,7 @@ export function App() {
             refusalsBySession={refusalsBySession}
             onRefusalClick={openRefusal}
             sessions={treeSessions}
+            expandTreeParent={expandTreeParent}
             externalTreeParentIds={state?.externalTreeParentIds}
             machines={network?.machines}
             projects={state?.projects ?? []}

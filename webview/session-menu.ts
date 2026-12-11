@@ -94,6 +94,7 @@ export interface SessionMenuInput {
   actions: Readonly<Record<SessionMenuAction, (activation?: MenuActivation) => void>>;
 }
 
+// The action count reflects eligible sessions, which can be fewer than the selection.
 export function buildSelectionMenu(input: {
   count: number;
   icon: ReactNode;

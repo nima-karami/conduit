@@ -3,16 +3,16 @@
  *
  * Scenario 1 & 2 (was: a real-mouse card / header drag re-sorting the rail): manual reorder is
  *   gone (sidebar-agent-tree spec §6). The tree's order is the spec's rank order — status groups
- *   Pinned, Needs you, Done, Working, Idle, Stopped, skipping empty ones — and a row dropped on
- *   another row changes neither order nor Space. Drops onto Space rows are proved in
- *   sidebar-projects.e2e.mjs.
+ *   Pinned, Needs you, Done, Working, Idle, Stopped, skipping empty ones. Dropping a row onto
+ *   another row changes its parent without moving it to another Space or window. Drops onto
+ *   Space rows are covered in sidebar-projects.e2e.mjs.
  *
  * Scenario 3: fold a status group → its rows hidden, the header keeps its root count and says
  *   aria-expanded=false; the fold, the pin and the selected Space are persisted with this
  *   window's layout (windows.json sidebarUi) and survive a full app restart. The Pinned group is
  *   the one folded, because a restart turns every session stale and so changes its status group.
  *
- * Windows only.
+ * Runs on Windows and Linux.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -148,7 +148,9 @@ try {
   log('dnd-proj Space row rendered ✓');
 
   // ── Scenarios 1 & 2: rank order, and no manual reorder ─────────────────
-  log('Scenarios 1 & 2: the tree is in rank order and a row-on-row drop reorders nothing...');
+  log(
+    'Scenarios 1 & 2: the tree is in rank order and a row-on-row drop stays in the Space and window...',
+  );
   await selectSpace(page, 'all');
   await page.waitForFunction(
     (id) => (window.__sessions || []).find((session) => session.id === id)?.status === 'exited',
@@ -182,8 +184,10 @@ try {
   const projectsBefore = await page.evaluate(() =>
     Object.fromEntries((window.__sessions || []).map((s) => [s.id, s.projectId ?? null])),
   );
-  // Cancel without dropping on the row. Hovering alone cannot reorder the tree.
-  // The dragend point is inside this window, so the host's cross-window hit-test no-ops.
+  const windowCountBefore = await app1.evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
+  );
+  // Use a point outside the window: a handled drop must consume dragend before tear-out.
   const dragged = await page.evaluate(
     async ({ from, onto, sx, sy }) => {
       const src = document.querySelector(`[data-agent-tree] .session[data-sessionid="${from}"]`);
@@ -199,57 +203,30 @@ try {
       await tick();
       fire(dst, 'dragover');
       await tick();
+      fire(dst, 'drop');
+      await tick();
       fire(src, 'dragend', { screenX: sx, screenY: sy });
       return { draggable: src.getAttribute('draggable') };
     },
     {
       from: sid2,
       onto: sid1,
-      sx: Math.round(bounds.x + bounds.width / 2),
+      sx: bounds.x - 100,
       sy: Math.round(bounds.y + bounds.height / 2),
     },
   );
   assert(!dragged.error, `drag setup: ${dragged.error}`);
   // Rows stay draggable: a drag onto a Space row or another window is still a move.
   assert(dragged.draggable === 'true', `rows stay draggable, got ${dragged.draggable}`);
-  try {
-    const changed = await page.waitForFunction(
-      ({ order, projects }) => {
-        const currentOrder = [
-          ...document.querySelectorAll('[data-agent-tree] > [role="treeitem"]'),
-        ].map((el) =>
-          el.dataset.agentGroup !== undefined
-            ? `group:${el.dataset.agentGroup}`
-            : el.dataset.sessionid,
-        );
-        const currentProjects = Object.fromEntries(
-          (window.__sessions || []).map((s) => [s.id, s.projectId ?? null]),
-        );
-        if (
-          JSON.stringify(currentOrder) === JSON.stringify(order) &&
-          JSON.stringify(currentProjects) === JSON.stringify(projects)
-        )
-          return null;
-        return { order: currentOrder, projects: currentProjects };
-      },
-      { order: order0, projects: projectsBefore },
-      { timeout: 800 },
-    );
-    assert(
-      false,
-      `row-on-row drop changed the tree or Space: ${JSON.stringify({
-        before: { order: order0, projects: projectsBefore },
-        after: await changed.jsonValue(),
-      })}`,
-    );
-  } catch (error) {
-    if (error.name !== 'TimeoutError') throw error;
-  }
-  const order1 = await treeOrder(page);
-  assert(
-    JSON.stringify(order1) === JSON.stringify(order0),
-    `a row dropped on a row must not reorder the tree: ${JSON.stringify({ order0, order1 })}`,
+  await page.waitForFunction(
+    ({ child, parent }) =>
+      (window.__sessions || []).some((s) => s.id === child && s.treeParentId === parent),
+    { child: sid2, parent: sid1 },
   );
+  const windowCountAfter = await app1.evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
+  );
+  assert(windowCountAfter === windowCountBefore, 'the handled drop does not tear out a window');
   const projectsAfter = await page.evaluate(() =>
     Object.fromEntries((window.__sessions || []).map((s) => [s.id, s.projectId ?? null])),
   );
@@ -257,7 +234,7 @@ try {
     JSON.stringify(projectsAfter) === JSON.stringify(projectsBefore),
     'a row dropped on a row changes no Space',
   );
-  log('rank order holds; row-on-row drop is a no-op ✓');
+  log('rank order holds; row-on-row drop changes parent without changing the Space or window ✓');
 
   // ── Scenario 3: fold + persistence ──────────────────────────────────────
   log('Scenario 3: fold a group and verify state persists across relaunch...');

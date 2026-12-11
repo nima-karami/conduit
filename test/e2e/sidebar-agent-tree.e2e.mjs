@@ -251,10 +251,6 @@ await runScenario(
         ),
       'orphan reason is accessible',
     );
-    if (process.env.CONDUIT_TREE_CAPTURES) {
-      await orphanRow.hover();
-      await page.screenshot({ path: join(process.env.CONDUIT_TREE_CAPTURES, 'orphan-row.png') });
-    }
     // Detached, C is a root: its own counted completion is Done again, still unseen.
     await waitLabel(page, c, 'tree-child, Done, a sub-agent needs you', 'root C shows its Done');
     await waitGroup(page, c, 'blocked', 'G still lifts its new root');
@@ -306,6 +302,48 @@ await runScenario(
       'a row whose children live elsewhere has no fold control',
     );
     log('a foreign-window parent leaves its child a root ✓');
+
+    const refused = await page.evaluate(
+      async ({ c, g }) => {
+        const request = (message, expected) =>
+          new Promise((resolve) => {
+            const subscription = window.agentDeck.subscribe((reply) => {
+              if (reply.type !== expected || reply.requestId !== message.requestId) return;
+              subscription();
+              resolve(reply);
+            });
+            window.agentDeck.post(message);
+          });
+        return Promise.all([
+          request(
+            { type: 'session:reparent', sessionIds: [g], parentId: c, requestId: 501 },
+            'session:opResult',
+          ),
+          request(
+            { type: 'session:reparent', sessionIds: [null], parentId: null, requestId: 502 },
+            'session:opResult',
+          ),
+          request(
+            { type: 'session:relaunchBatch', sessionIds: [c], requestId: 503 },
+            'session:relaunchBatchResult',
+          ),
+        ]);
+      },
+      { c, g },
+    );
+    assert(!refused[0].ok && refused[0].reason === 'missing_session', 'foreign parent is refused');
+    assert(
+      !refused[1].ok && refused[1].reason === 'invalid_selection',
+      'malformed selection is refused',
+    );
+    assert(
+      refused[2].relaunched.length === 0,
+      'foreign session cannot be relaunched from this window',
+    );
+    assert(
+      (await sessionOf(page, g))?.treeParentId === undefined,
+      'refused move did not set an override',
+    );
 
     phase('cleanup');
     for (const pg of [page2, page]) {

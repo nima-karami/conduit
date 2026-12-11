@@ -553,3 +553,25 @@ it('moves a batch atomically, preserves opener identity and rejects a descendant
   expect(m.reparent([child.id], null)).toEqual({ ok: true });
   expect(child.treeParentId).toBeNull();
 });
+
+it('rejects the entire batch when a source is unknown', () => {
+  const { m, s } = managerWithClockAndSession();
+  const parent = m.create('claude', '/work/parent');
+  expect(m.reparent([s.id, 'missing'], parent.id)).toEqual({
+    ok: false,
+    reason: 'missing_session',
+  });
+  expect(s.treeParentId).toBeUndefined();
+});
+
+it('rejects a descendant through an intermediary outside the current view', () => {
+  const { m, s } = managerWithClockAndSession();
+  const hidden = m.create('claude', '/work/hidden', {
+    openedBy: { sessionId: s.id, handle: 'parent' },
+  });
+  const target = m.create('claude', '/work/target', {
+    openedBy: { sessionId: hidden.id, handle: 'hidden' },
+  });
+  expect(m.reparent([s.id], target.id)).toEqual({ ok: false, reason: 'cycle' });
+  expect(s.treeParentId).toBeUndefined();
+});

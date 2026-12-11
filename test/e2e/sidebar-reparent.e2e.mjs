@@ -45,8 +45,6 @@ await runScenario(
     await drag(page, secondRow, parentRow, async () => {
       const cue = page.locator(`.agent-tree-drop--active[data-sessionid="${parent}"]`);
       await cue.waitFor({ timeout: 5000 });
-      if (process.env.CONDUIT_TREE_CAPTURES)
-        await page.screenshot({ path: join(process.env.CONDUIT_TREE_CAPTURES, 'drag-target.png') });
     });
 
     for (const id of [first, second]) {
@@ -57,6 +55,21 @@ await runScenario(
       );
       assert((await row(page, id).getAttribute('aria-level')) === '3', 'moved row indents');
     }
+
+    await page.keyboard.press('Escape');
+    await drag(page, parentRow, firstRow, async () => {
+      assert(
+        !(await firstRow.getAttribute('class')).includes('agent-tree-drop--active'),
+        'descendants are invalid drop targets',
+      );
+    });
+    const originalParent = await sessionOf(page, parent);
+    assert(
+      originalParent && originalParent.treeParentId === undefined,
+      'parent stayed in this window without moving onto its descendant',
+    );
+
+    assert((await sessionOf(page, first))?.treeParentId === parent, 'descendant kept its parent');
 
     const sessionsFile = join(userDataDir, 'sessions.json');
     await waitFact(
@@ -97,8 +110,6 @@ await runScenario(
       ) < 24,
       'submenu opens beside its trigger',
     );
-    if (process.env.CONDUIT_TREE_CAPTURES)
-      await page.screenshot({ path: join(process.env.CONDUIT_TREE_CAPTURES, 'move-under.png') });
     await page.keyboard.press('Enter');
     await waitFact(
       () => sessionOf(page, first),

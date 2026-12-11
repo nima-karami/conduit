@@ -2791,9 +2791,15 @@ app.whenReady().then(() => {
           const owns = (id: string) => sessionOwner.get(id) === senderId;
           if (
             !Array.isArray(sessionIds) ||
-            !sessionIds.every(owns) ||
-            (parentId !== null && !owns(parentId))
+            !sessionIds.every((id: unknown) => typeof id === 'string' && id !== '') ||
+            sessionIds.length === 0 ||
+            new Set(sessionIds).size !== sessionIds.length ||
+            (parentId !== null && (typeof parentId !== 'string' || parentId === ''))
           ) {
+            replyOp(replyHere, m, { ok: false, reason: 'invalid_selection' });
+            break;
+          }
+          if (!sessionIds.every(owns) || (parentId !== null && !owns(parentId))) {
             replyOp(replyHere, m, { ok: false, reason: 'missing_session' });
             break;
           }

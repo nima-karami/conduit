@@ -246,10 +246,12 @@ export function Sidebar({
   onSelectRemote,
   onMoveSession,
   externalTreeParentIds,
+  expandTreeParent,
   machines,
 }: {
   /** This window's sessions; the tree orders them, so the incoming order is not used. */
   sessions: Session[];
+  expandTreeParent?: (id: string) => void;
   externalTreeParentIds?: readonly string[];
   machines?: readonly import('../../src/contracts/machines').MachineView[];
   projects: Project[];
@@ -724,9 +726,7 @@ export function Sidebar({
       pushToast({ message, variant: 'error' });
       return;
     }
-    if (parentId !== null && ui.foldedSessions.includes(parentId)) {
-      setUi({ foldedSessions: ui.foldedSessions.filter((id) => id !== parentId) });
-    }
+    if (parentId !== null) expandTreeParent?.(parentId);
     setTreeAnnouncement(
       SIDEBAR_STR.movedAgents(
         ids.length,

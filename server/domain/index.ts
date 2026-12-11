@@ -1736,13 +1736,42 @@ export function createDomain(deps: DomainDeps): Domain {
   }
 
   async function relaunch(ids: unknown, background = false): Promise<{ relaunched: string[] }> {
-    const relaunched: string[] = [];
     if (!isStringArray(ids)) throw new RpcFault('invalid', 'Expected sessionIds');
+    if (background) {
+      const targets = [...new Set(ids)];
+      // A batch cannot depend on panes mounting or on one slow launch completing before another.
+      const results = await Promise.allSettled(
+        targets.map(async (id) => {
+          await folders.pending(id);
+          const session = mgr.get(id);
+          if (session?.status === 'running') return true;
+          if (!session || session.homeMissing) return false;
+          pendingRelaunchMarker.add(id);
+          let launched = false;
+          try {
+            launched = (await start(id, false)).ok;
+            return launched;
+          } finally {
+            if (!launched) pendingRelaunchMarker.delete(id);
+          }
+        }),
+      );
+      const relaunched = targets.filter((id, index) => {
+        const result = results[index];
+        if (result.status === 'fulfilled') return result.value;
+        log.warn('session', 'bulk relaunch start failed', {
+          sessionId: id,
+          error: String(result.reason),
+        });
+        return false;
+      });
+      return { relaunched };
+    }
+
+    const relaunched: string[] = [];
     for (const id of ids) {
       await folders.pending(id);
       const s = mgr.get(id);
-      // A homeMissing session never spawns; the renderer is not trusted.
-      if (background && s?.status === 'running') continue;
       if (!s || s.homeMissing) {
         log.info('session', 'relaunch refused', {
           sessionId: id,
@@ -1751,22 +1780,7 @@ export function createDomain(deps: DomainDeps): Domain {
         continue;
       }
       pendingRelaunchMarker.add(id);
-      if (background) {
-        // A batch cannot depend on a terminal pane mounting for every selected session.
-        const result = await start(id, false).catch((error: unknown) => {
-          log.warn('session', 'bulk relaunch start failed', {
-            sessionId: id,
-            error: String(error),
-          });
-          return undefined;
-        });
-        if (!result?.ok) {
-          pendingRelaunchMarker.delete(id);
-          continue;
-        }
-      } else {
-        mgr.setStatus(id, 'running');
-      }
+      mgr.setStatus(id, 'running');
       relaunched.push(id);
     }
     return { relaunched };

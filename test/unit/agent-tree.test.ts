@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { agentStateRank, buildAgentTree, buildSpaceRows, revealActive } from '../../src/agent-tree';
+import {
+  agentStateRank,
+  buildAgentTree,
+  buildSpaceRows,
+  revealActive,
+  wouldCreateTreeCycle,
+} from '../../src/agent-tree';
 import { type AgentRuntime, defaultSidebarUi, type SidebarUiState } from '../../src/sidebar-state';
 import type { Project, Session } from '../../src/types';
 
@@ -410,4 +416,12 @@ describe('buildAgentTree — remote children', () => {
     expect(Object.keys(t.rows).sort()).toEqual(['c', 'p']);
     expect(t.visibleIds).toEqual(['p', 'c']);
   });
+});
+
+it('checks a descendant through an intermediate parent absent from the visible window', () => {
+  const sessions = [S('root'), child('hidden', 'root'), child('target', 'hidden')];
+  expect(tree([sessions[0], sessions[2]]).rows.target.parentId).toBeNull();
+  expect(
+    wouldCreateTreeCycle(new Map(sessions.map((s) => [s.id, s])), new Set(['root']), 'target'),
+  ).toBe(true);
 });

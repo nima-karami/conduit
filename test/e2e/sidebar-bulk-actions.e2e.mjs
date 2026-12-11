@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { fakeAgentProfile, openFake, records, tapMcp } from './conduit-mcp-helpers.mjs';
 import { assert, fixtureMkdtemp, runScenario, typeLine } from './harness.mjs';
 import {
@@ -62,8 +61,6 @@ await runScenario(
         ) <= 16,
       'keyboard menu sits beside its row',
     );
-    if (process.env.CONDUIT_TREE_CAPTURES)
-      await page.screenshot({ path: join(process.env.CONDUIT_TREE_CAPTURES, 'bulk-menu.png') });
     assert(
       await page.getByRole('menuitem', { name: 'Close 3 sessions', exact: true }).isVisible(),
       'Close covers the whole selection',
