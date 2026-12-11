@@ -37,10 +37,16 @@ process.on('exit', () => rmSync(project, { recursive: true, force: true, maxRetr
 await runScenario('native-file-drag', async ({ app, page, log }) => {
   await openSession(page, { path: project });
   await showRightView(page, 'files');
-  const row = (name) => page.locator('.filerow', { has: page.getByText(name, { exact: true }) });
-  const fileRow = page.locator(`.filerow[data-path=${JSON.stringify(file.replaceAll('\\', '/'))}]`);
-  const folderRow = row('folder').first();
-  const target = row('target');
+  const row = (path) =>
+    page.locator(`.filerow[data-path=${JSON.stringify(path.replaceAll('\\', '/'))}]`);
+  const fileRow = row(file);
+  const folderRow = row(folder);
+  const target = row(destination);
+  const waitForTreeFiles = async (dir, ...paths) => {
+    const folder = row(dir);
+    if ((await folder.getAttribute('aria-expanded')) === 'false') await folder.click();
+    await Promise.all(paths.map((path) => row(path).waitFor({ state: 'visible' })));
+  };
   await fileRow.click();
   await folderRow.click({ modifiers: ['Control'] });
   const mixed = [file, folder];
@@ -53,7 +59,7 @@ await runScenario('native-file-drag', async ({ app, page, log }) => {
   );
 
   await fileRow.click();
-  await row('extra.txt').click({ modifiers: ['Control'] });
+  await row(extra).click({ modifiers: ['Control'] });
   const files = [file, extra];
   await startFilesDrag(page, fileRow, files);
   await page.keyboard.down('Control');
@@ -72,7 +78,9 @@ await runScenario('native-file-drag', async ({ app, page, log }) => {
     await page.keyboard.up('Control');
   }
   const copied = join(destination, 'drag.txt');
-  await waitFor(() => existsSync(join(destination, 'extra.txt')), 'copy into tree');
+  const copiedExtra = join(destination, 'extra.txt');
+  await waitFor(() => existsSync(copied) && existsSync(copiedExtra), 'copy into tree');
+  await waitForTreeFiles(destination, copied, copiedExtra);
   assert(readFileSync(copied, 'utf8') === 'dragged bytes', 'Ctrl-drop copies file bytes');
   assert(existsSync(file) && existsSync(extra), 'Ctrl-drop preserves the originals');
   log('real mouse starts a mixed native batch; Ctrl-drop copies both selected files');
@@ -80,16 +88,17 @@ await runScenario('native-file-drag', async ({ app, page, log }) => {
   await fileRow.click();
   await startFilesDrag(page, fileRow, [file]);
   await dropNativeFiles(page, [external], await nativeDropPoint(target));
-  await waitFor(() => existsSync(join(destination, 'external.txt')), 'unmatched file is imported');
+  const imported = join(destination, 'external.txt');
+  await waitFor(() => existsSync(imported), 'unmatched file is imported');
+  await waitForTreeFiles(destination, imported);
   assert(existsSync(external) && existsSync(file), 'an unmatched drop uses the OS-copy route');
 
   await startFilesDrag(page, fileRow, [file]);
   await page.evaluate(() => window.dispatchEvent(new DragEvent('dragleave')));
-  await dropNativeFiles(page, [file], await nativeDropPoint(row('return-target')));
-  await waitFor(
-    () => existsSync(join(returnTarget, 'drag.txt')),
-    'same file is imported after leaving',
-  );
+  await dropNativeFiles(page, [file], await nativeDropPoint(row(returnTarget)));
+  const returned = join(returnTarget, 'drag.txt');
+  await waitFor(() => existsSync(returned), 'same file is imported after leaving');
+  await waitForTreeFiles(returnTarget, returned);
   assert(existsSync(file), 'the fresh OS drop of the original file copies instead of moving it');
 
   await openFromExplorer(page, 'editor.txt');
@@ -119,19 +128,25 @@ await runScenario('native-file-drag', async ({ app, page, log }) => {
   log('same-window editor and text fields insert paths; tab chrome is inert');
 
   await startFilesDrag(page, fileRow, [file]);
-  const cancelTarget = row('cancel-target');
+  const cancelTarget = row(cancelFolder);
   await dropNativeFiles(page, [file], await nativeDropPoint(cancelTarget), {
     during: async () => {
-      await row('spring-child.txt').waitFor({ state: 'visible', timeout: 4000 });
+      await row(join(cancelFolder, 'spring-child.txt')).waitFor({
+        state: 'visible',
+        timeout: 4000,
+      });
       await page.keyboard.press('Escape');
-      await row('spring-child.txt').waitFor({ state: 'hidden', timeout: 4000 });
+      await row(join(cancelFolder, 'spring-child.txt')).waitFor({ state: 'hidden', timeout: 4000 });
       return false;
     },
   });
   assert(existsSync(file), 'Escape cancels the drag without moving the file');
 
-  await dragFilesTo(page, fileRow, row('move-target'), [file]);
-  await waitFor(() => existsSync(join(moveTarget, 'drag.txt')), 'default drop moves the file');
+  await dragFilesTo(page, fileRow, row(moveTarget), [file]);
+  const moved = join(moveTarget, 'drag.txt');
+  await waitFor(() => existsSync(moved), 'default drop moves the file');
+  await waitForTreeFiles(moveTarget, moved);
+  await fileRow.waitFor({ state: 'detached' });
   assert(!existsSync(file), 'default drop removes the old location');
   log('same-window default tree drop moves');
 });

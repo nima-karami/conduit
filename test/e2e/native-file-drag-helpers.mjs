@@ -20,10 +20,39 @@ export async function startFilesDrag(page, source, paths) {
     }
     return window.__nativeDragStarts.length;
   });
-  const point = await nativeDropPoint(source, { x: 0.3 });
-  const box = await source.boundingBox();
-  assert(box, 'drag source remains on-screen');
-  await page.mouse.move(point.x, point.y);
+  await source.scrollIntoViewIfNeeded();
+  let candidate;
+  let dragStart;
+  await waitFor(async () => {
+    const box = await source.boundingBox({ timeout: 1000 });
+    if (!box) {
+      candidate = undefined;
+      return false;
+    }
+    const measuredAt = performance.now();
+    const key = JSON.stringify(box);
+    if (candidate?.key !== key) {
+      candidate = { key, measuredAt };
+      return false;
+    }
+    if (measuredAt - candidate.measuredAt < 150) return false;
+
+    const point = { x: box.x + box.width * 0.3, y: box.y + box.height / 2 };
+    await page.mouse.move(point.x, point.y);
+    // A tree refresh can shift rows even after Playwright has measured the source.
+    const hitsSource = await source.evaluate(
+      (row, { x, y }) => row.contains(document.elementFromPoint(x, y)),
+      point,
+      { timeout: 1000 },
+    );
+    if (!hitsSource) {
+      candidate = undefined;
+      return false;
+    }
+    dragStart = { point, box };
+    return true;
+  }, 'a stable drag source under the pointer');
+  const { point, box } = dragStart;
   await page.mouse.down();
   try {
     await page.mouse.move(point.x - 24, point.y, { steps: 6 });
