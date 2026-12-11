@@ -32,6 +32,7 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { bracketedPastes } from './paste-input.mjs';
 
 await windowsOnlyScenario('paste', 'ConPTY bracketed paste');
 
@@ -54,7 +55,7 @@ $h = [K]::GetStdHandle(-10)
 $new = ($m -bor 0x0200) -band (-bnot 0x0002) -band (-bnot 0x0004) -band (-bnot 0x0001)
 [void][K]::SetConsoleMode($h, $new)
 $esc = [char]27
-[Console]::Out.Write("$esc[?2004h")
+[Console]::Out.Write("$esc[?1004l$esc[?2004h")
 [Console]::Out.WriteLine("READY")
 $in  = [Console]::OpenStandardInput()
 $buf = New-Object byte[] 8192
@@ -133,7 +134,7 @@ $h = [K]::GetStdHandle(-10)
 $new = ($m -bor 0x0200) -band (-bnot 0x0002) -band (-bnot 0x0004) -band (-bnot 0x0001)
 [void][K]::SetConsoleMode($h, $new)
 $esc = [char]27
-[Console]::Out.Write("$esc[?2004h")
+[Console]::Out.Write("$esc[?1004l$esc[?2004h")
 [Console]::Out.WriteLine("READY")
 $in  = [Console]::OpenStandardInput()
 $buf = New-Object byte[] 8192
@@ -212,24 +213,33 @@ async function assertImagePaste({ app, page }) {
     `PRECONDITION (clipboard): could not set image-only clipboard. ${clipboardDiagnosis()}`,
   );
 
+  await page.waitForFunction(
+    (id) => window.__terms?.[id]?.modes?.bracketedPasteMode === true,
+    sid,
+    { timeout: 20_000 },
+  );
   const before = profile.fake.raw().length;
   const received = () => profile.fake.raw().slice(before);
+  const pasteFrame = () => bracketedPastes(received())[0];
   await page.keyboard.press('Control+V');
   assert(
-    await pollUntil(() => /\.png"? /.test(received()), 10_000),
-    `image-only Ctrl+V should paste a staged PNG path, got ${JSON.stringify(received())}`,
+    await pollUntil(() => !!pasteFrame(), 10_000),
+    `image-only Ctrl+V should paste a complete frame, got ${JSON.stringify(received())}`,
   );
-  const pasted = received();
-  const path = pasted
-    .replace('\x1b[200~', '')
-    .replace('\x1b[201~', '')
-    .trim()
-    .replace(/^"(.*)"$/, '$1');
+  const pasted = pasteFrame();
+  const path = pasted.text.trim().replace(/^"(.*)"$/, '$1');
+  assert(
+    path.endsWith('.png'),
+    `image paste should insert a PNG path, got ${JSON.stringify(path)}`,
+  );
   assert(readFileSync(path).toString('base64') === imageOnly, 'the staged PNG bytes differ');
+  // The fake TUI requests focus reports alongside its paste frames.
+  const afterPaste = () =>
+    received().slice(pasted.end).replaceAll('\x1b[I', '').replaceAll('\x1b[O', '');
   await page.keyboard.press('Alt+V');
   assert(
-    await pollUntil(() => received() === `${pasted}\x1bv`, 10_000),
-    `Alt+V should still reach the program as Alt+V, got ${JSON.stringify(received())}`,
+    await pollUntil(() => afterPaste() === '\x1bv', 10_000),
+    `Alt+V should still reach the program as Alt+V, got ${JSON.stringify(afterPaste())}`,
   );
   log('PASS ✓ image-only Ctrl+V stages a PNG and Alt+V reaches the program');
 }
@@ -289,7 +299,10 @@ try {
   await page.waitForFunction(() => window.__cap.includes('READY'), null, { timeout: 120000 });
   // The paste is only bracketed once this session's xterm has processed the reader's ESC[?2004h.
   await page.waitForFunction(
-    (id) => window.__terms?.[id]?.modes?.bracketedPasteMode === true,
+    (id) => {
+      const modes = window.__terms?.[id]?.modes;
+      return modes?.bracketedPasteMode === true && !modes.sendFocusMode;
+    },
     sid,
     {
       timeout: 20000,
