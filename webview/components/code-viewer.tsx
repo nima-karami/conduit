@@ -910,7 +910,7 @@ export function CodeViewer({
 
   // Image files (including SVG) bypass Monaco — ImageViewer handles them.
   if (doc.image || (doc.binary && doc.error?.includes('too large')))
-    return <ImageViewer doc={doc} focusKey={focusAs} />;
+    return <ImageViewer doc={doc} focusKey={focusAs} remote={source?.kind === 'remote'} />;
   if (doc.binary) return <div className="viewer__notice">Binary file — no preview.</div>;
   return (
     <div

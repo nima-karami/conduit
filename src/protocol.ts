@@ -75,6 +75,9 @@ import type { AgentDefinition, BriefError, BriefRequest, Project, Session } from
 export type { DragOutRefusal } from './outgoing-paths';
 export type { RepoInfo } from './repo-scan';
 
+export const MAX_CLIPBOARD_PNG_BYTES = 64 * 1024 * 1024;
+export const MAX_CLIPBOARD_PNG_PIXELS = 32 * 1024 * 1024;
+
 export type OsClipboardFailure = DragOutRefusal | 'unsupported' | 'failed';
 
 export interface TermGeometry {
@@ -1003,6 +1006,7 @@ export type HostToWebview =
       results: FolderProbeResult[];
       error?: 'server-unavailable';
     }
+  | { type: 'fs:copyImageResult'; requestId: number; outcome: 'copied' | 'invalid' | 'failed' }
   | { type: 'fs:osClipboardResult'; requestId: number; ok: true }
   | {
       type: 'fs:osClipboardResult';
@@ -1201,6 +1205,7 @@ export type WebviewToHost =
   // The one folder-pick seam (locked L11); e2e answers it through `__pickDirHook`.
   | { type: 'folder:pick'; requestId: number }
   | { type: 'folder:probe'; requestId: number; paths: string[] }
+  | { type: 'fs:copyImage'; requestId: number; png: Uint8Array }
   | { type: 'fs:copyToOsClipboard'; requestId: number; sessionId: string; paths: string[] }
   // Sent at a DownloadURL dragstart; the host's will-download admits only an armed file.
   | { type: 'fs:armDragDownload'; path: string }

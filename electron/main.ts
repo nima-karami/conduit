@@ -12,6 +12,7 @@ import {
   ipcMain,
   Menu,
   Notification,
+  nativeImage,
   powerMonitor,
   screen,
   session,
@@ -267,6 +268,7 @@ import { createDragOutHost } from './drag-out-host';
 import { execFileBounded } from './exec-bounded';
 import { createFolderPicker } from './folder-picker';
 import { createHcEvents } from './hc-events';
+import { writeClipboardPng } from './image-clipboard';
 import { jumpListTasks, runStopAllAgents, STOP_ALL_AGENTS_FLAG } from './jump-list';
 import { Logger } from './logger';
 import { LspManager } from './lsp-manager';
@@ -3012,6 +3014,23 @@ app.whenReady().then(() => {
             ...(await callServer('sessions.probeFolders', { paths: m.paths })),
           });
           break;
+        case 'fs:copyImage': {
+          if (
+            e.senderFrame !== e.sender.mainFrame ||
+            windows.get(senderId) !== senderWin ||
+            !Number.isSafeInteger(m.requestId)
+          ) {
+            break;
+          }
+          const outcome = writeClipboardPng(m.png, {
+            decode: (png) => nativeImage.createFromBuffer(png),
+            write: (image) => clipboard.writeImage(image),
+            reportError: (error) =>
+              log.warn('ipc', 'Could not write image to the clipboard', { error: String(error) }),
+          });
+          replyHere({ type: 'fs:copyImageResult', requestId: m.requestId, outcome });
+          break;
+        }
         case 'fs:copyToOsClipboard':
           await dragOutHost.copyToOsClipboard(m, {
             senderContentsId: e.sender.id,
