@@ -14,13 +14,22 @@ export interface ShortcutContext {
   combo: string;
 }
 
+const TERMINAL_COMMAND_ACTIONS = new Set([
+  'openGlobalSearch',
+  'navNextTab',
+  'navPrevTab',
+  'navPrevTabPage',
+  'navNextTabPage',
+  'navGoToTab',
+]);
+
 /** Whether an app shortcut action should fire given the current focus context. */
 export function decideShortcut(ctx: ShortcutContext, actionId: string): boolean {
   if (ctx.inTerminal) {
-    // Find in Files keeps its macOS Command accelerator for a terminal selection.
+    // Command bindings can navigate the app without taking Control chords from the PTY.
     return (
       actionId === 'navFocusTerminal' ||
-      (ctx.macCommand === true && actionId === 'openGlobalSearch')
+      (ctx.macCommand === true && TERMINAL_COMMAND_ACTIONS.has(actionId))
     );
   }
   if (ctx.defaultPrevented) return false;

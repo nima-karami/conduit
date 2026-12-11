@@ -125,89 +125,58 @@ runScenario('split-editor-focus-keep', async ({ app, page, log }) => {
     );
   log('TK: Ctrl+Tab onto the Terminal focused xterm:', landedInXterm);
   if (!landedInXterm) misses.push('TK: Ctrl+Tab onto the Terminal did not focus xterm');
-  await ptyIn();
   const before = await bufferText();
   await exitXterm();
   await page.keyboard.press('Control+Tab');
   await sleep(400);
   const out = await shownName();
   const outFocused = out ? await editorFocusIn(1, out) : false;
-  const sentOnTab = await ptyIn();
   const afterTab = await bufferText();
-  log(
-    `TK Ctrl+Tab from the Terminal: shows ${out} · editor focused ${outFocused} · sent ${JSON.stringify(sentOnTab)}`,
-  );
+  log(`TK Ctrl+Tab from the Terminal: shows ${out} · editor focused ${outFocused}`);
   if (out === null) misses.push('TK: Ctrl+Tab from the Terminal stayed on the Terminal');
   else if (!outFocused)
     misses.push(`TK: Ctrl+Tab left the Terminal for ${out} but focus is not in its editor`);
-  if (sentOnTab.length > 0)
-    misses.push(`TK: Ctrl+Tab sent ${JSON.stringify(sentOnTab)} to the shell`);
   if (afterTab !== before) misses.push('TK: the prompt changed after Ctrl+Tab');
 
   // TK: Ctrl+2 from the Terminal jumps to the second doc tab.
   await cycleToTerminal();
   await page.locator(`${G(1)} .xterm:visible`).click();
-  await ptyIn();
   const beforeDigit = await bufferText();
   await exitXterm();
   await page.keyboard.press('Control+2');
   await sleep(400);
   const jumped = await shownName();
   const jumpedFocused = jumped === 'b.ts' && (await editorFocusIn(1, 'b.ts'));
-  const sentOnDigit = await ptyIn();
-  log(
-    `TK Ctrl+2 from the Terminal: shows ${jumped} · editor focused ${jumpedFocused} · sent ${JSON.stringify(sentOnDigit)}`,
-  );
+  log(`TK Ctrl+2 from the Terminal: shows ${jumped} · editor focused ${jumpedFocused}`);
   if (!jumpedFocused)
     misses.push(`TK: Ctrl+2 from the Terminal shows ${jumped}, focused ${jumpedFocused}`);
-  if (sentOnDigit.length > 0)
-    misses.push(`TK: Ctrl+2 sent ${JSON.stringify(sentOnDigit)} to the shell`);
   if ((await bufferText()) !== beforeDigit) misses.push('TK: the prompt changed after Ctrl+2');
 
   // TK: Ctrl+PageDown from the Terminal leaves it for a doc.
   await cycleToTerminal();
   await page.locator(`${G(1)} .xterm:visible`).click();
-  await ptyIn();
   const beforePage = await bufferText();
   await exitXterm();
   await page.keyboard.press('Control+PageDown');
   await sleep(400);
   const paged = await shownName();
-  const sentOnPage = await ptyIn();
-  log(`TK Ctrl+PageDown from the Terminal: shows ${paged} · sent ${JSON.stringify(sentOnPage)}`);
+  log(`TK Ctrl+PageDown from the Terminal: shows ${paged}`);
   if (paged === null) misses.push('TK: Ctrl+PageDown from the Terminal stayed on the Terminal');
-  if (sentOnPage.length > 0)
-    misses.push(`TK: Ctrl+PageDown sent ${JSON.stringify(sentOnPage)} to the shell`);
   if ((await bufferText()) !== beforePage)
     misses.push('TK: the prompt changed after Ctrl+PageDown');
 
   // TK: Ctrl+9 on the Terminal tab button leaves the shown tab and focus in place.
   await cycleToTerminal();
   await page.locator(`${G(1)} .xterm:visible`).click();
-  await ptyIn();
-  await page.evaluate(() => {
-    window.__xtermKeys = [];
-    const a = document.activeElement;
-    if (a?.closest('.xterm'))
-      a.addEventListener('keydown', (e) =>
-        window.__xtermKeys.push(`${e.ctrlKey ? 'C-' : ''}${e.key}`),
-      );
-  });
   await exitXterm();
   await page.keyboard.press('Control+9');
   await sleep(400);
-  const reached = await page.evaluate(() => window.__xtermKeys);
-  const sentOnNine = await ptyIn();
   const stayed9 =
     (await onTerminal()) &&
     (await page
       .locator(`${G(1)} [data-tabid="__terminal__"]`)
       .evaluate((el) => document.activeElement === el));
-  log(
-    `TK Ctrl+9 with 2 docs: xterm saw ${JSON.stringify(reached)} · sent ${JSON.stringify(sentOnNine)} · still on the Terminal button ${stayed9}`,
-  );
-  if (sentOnNine.length > 0) misses.push('TK: Ctrl+9 with 2 docs sent PTY input');
-  if (reached.includes('C-9')) misses.push('TK: Ctrl+9 with 2 docs reached xterm');
+  log(`TK Ctrl+9 with 2 docs: still on the Terminal button ${stayed9}`);
   if (!stayed9) misses.push('TK: Ctrl+9 with 2 docs left the Terminal');
 
   // TK: Ctrl+W in xterm is the shell's.

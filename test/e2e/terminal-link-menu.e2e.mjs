@@ -37,7 +37,7 @@ const norm = (p) =>
     .replace(/\\/g, '/')
     .toLowerCase();
 
-const TERMINAL_ITEMS = ['Copy', 'Paste', 'Find', 'Clear'];
+const TERMINAL_ITEMS = ['Copy', 'Paste', 'Find', 'Find in Files', 'Clear'];
 
 runScenario('terminal-link-menu', async ({ page, log }) => {
   const parent = mkdtempSync(join(tmpdir(), 'conduit-plm-')).replace(/\\/g, '/');

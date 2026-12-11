@@ -239,6 +239,7 @@ export function TerminalPane({
   onRevealFolder,
   onOpenCommitReview,
   onSearchAllFiles,
+  onFindInFiles,
   onOpenAsSession,
   openAsSessionHint,
   inputBox,
@@ -271,6 +272,7 @@ export function TerminalPane({
   /** Open the timed-message dialog for this session — from the chip (§2 "Entry points"). */
   /** The path picker's "Search all files…": quick open prefilled with the token. */
   onSearchAllFiles?: (query: string) => void;
+  onFindInFiles?: (seed?: string) => void;
   /** A path link's "Open as new session": prefills the New session dialog, never launches. */
   onOpenAsSession?: (
     home: string,
@@ -302,6 +304,11 @@ export function TerminalPane({
   const visibleRef = useRef(visible);
   const searchRef = useRef<SearchAddon | null>(null);
   const { settings, update } = useSettings();
+
+  const exitShortcut = comboLabel('navFocusTerminal', settings.shortcuts);
+  const exitDescription = exitShortcut ? `Press ${exitShortcut} to leave the terminal.` : undefined;
+  const exitDescriptionRef = useRef(exitDescription);
+  exitDescriptionRef.current = exitDescription;
 
   const [search, dispatchSearch] = useReducer(termSearchReducer, initialTermSearchState);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -628,6 +635,8 @@ export function TerminalPane({
       searchRef.current = search;
       term.loadAddon(search);
       term.open(ref.current);
+      if (exitDescriptionRef.current)
+        term.textarea?.setAttribute('aria-description', exitDescriptionRef.current);
       term.element?.addEventListener('mousedown', suppressLinkMiddleDown, true);
       // Restore wheel scrollback scrolling when a TUI enables mouse tracking (NOT Claude
       // Code — it never does; see terminal-scroll.ts): xterm then forwards the wheel to the
@@ -1229,14 +1238,11 @@ export function TerminalPane({
     // terminal and kill the PTY. See the cwdRef/agentIdRef note for the crash this avoids.
   }, [sessionId]);
 
-  const exitShortcut = comboLabel('navFocusTerminal', settings.shortcuts);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new session creates a new textarea.
   useEffect(() => {
     const textarea = termRef.current?.textarea;
-    if (exitShortcut)
-      textarea?.setAttribute('aria-description', `Press ${exitShortcut} to leave the terminal.`);
+    if (exitDescription) textarea?.setAttribute('aria-description', exitDescription);
     else textarea?.removeAttribute('aria-description');
-  }, [exitShortcut, sessionId]);
+  }, [exitDescription]);
 
   // Refit and report the new cols/rows, but only when the pane is visible (fitting a
   // hidden pane yields a garbage column count). Shared by the effects below.
@@ -1421,7 +1427,7 @@ export function TerminalPane({
     }
   };
 
-  const runMenuAction = (action: TerminalMenuAction) => {
+  const runMenuAction = (action: TerminalMenuAction, selection: string) => {
     const term = termRef.current;
     if (!term) return;
     if (action === 'copy') {
@@ -1430,6 +1436,8 @@ export function TerminalPane({
       void pasteFromClipboard();
     } else if (action === 'clear') {
       term.clear();
+    } else if (action === 'findInFiles') {
+      onFindInFiles?.(selection || undefined);
     } else if (action === 'find') {
       dispatchSearch({ type: 'open' });
     }
@@ -1437,12 +1445,13 @@ export function TerminalPane({
 
   const terminalMenuItems = (term: Terminal): MenuItem[] => {
     const canPaste = typeof navigator.clipboard?.readText === 'function';
+    const selection = term.getSelection().trim();
     return buildTerminalMenuItems({ hasSelection: term.hasSelection(), canPaste }).map((s) => ({
       label: s.label,
       icon: MENU_ICONS[s.iconKey],
       disabled: s.disabled,
       separatorBefore: s.separatorBefore,
-      onClick: () => runMenuAction(s.action),
+      onClick: () => runMenuAction(s.action, selection),
     }));
   };
 

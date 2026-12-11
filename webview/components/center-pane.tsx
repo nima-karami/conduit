@@ -120,6 +120,7 @@ export function CenterPane({
   onRevealFolder,
   onOpenCommitReview,
   onSearchAllFiles,
+  onFindInFiles,
   onOpenAsSessionFromTerminal,
   openAsSessionHintFor,
   reviewRepos,
@@ -207,6 +208,7 @@ export function CenterPane({
   onOpenCommitReview?: (sha: string, sessionId: string, repoRoot?: string) => void;
   /** A terminal path picker's "Search all files…": quick open prefilled with the token. */
   onSearchAllFiles?: (query: string) => void;
+  onFindInFiles?: (seed?: string) => void;
   /** A terminal path link's "Open as new session" (prefill only; focus returns to `returnFocus`). */
   onOpenAsSessionFromTerminal?: (
     home: string,
@@ -552,6 +554,7 @@ export function CenterPane({
                 onRevealFolder={onRevealFolder}
                 onOpenCommitReview={onOpenCommitReview}
                 onSearchAllFiles={onSearchAllFiles}
+                onFindInFiles={onFindInFiles}
                 onOpenAsSession={onOpenAsSessionFromTerminal}
                 openAsSessionHint={openAsSessionHintFor?.(s.id)}
                 inputBox={inputBoxFor(s, agents)}

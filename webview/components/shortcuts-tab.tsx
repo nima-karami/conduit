@@ -140,6 +140,12 @@ export function ShortcutsTab({
               <div className="shortcuts__row" key={s.id}>
                 <span className="shortcuts__desc">
                   {s.description}
+                  {s.id === 'navFocusTerminal' && (
+                    <span className="shortcuts__note">
+                      Moves focus out of or back into the terminal. An exit shortcut is always
+                      required.
+                    </span>
+                  )}
                   {s.scope !== 'editor' && conflicts.length > 0 && (
                     <span className="shortcuts__conflict"> · conflict</span>
                   )}

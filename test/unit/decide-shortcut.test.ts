@@ -42,7 +42,14 @@ describe('decideShortcut', () => {
     for (const [id, combo] of chords) {
       expect(decideShortcut({ ...base, inTerminal: true, combo }, id)).toBe(false);
       expect(decideShortcut({ ...base, combo }, id)).toBe(true);
+      expect(decideShortcut({ ...base, inTerminal: true, macCommand: true, combo }, id)).toBe(true);
     }
+  });
+
+  it('keeps Command+Z in the terminal instead of undoing an Explorer operation', () => {
+    expect(
+      decideShortcut({ ...base, inTerminal: true, macCommand: true, combo: 'Mod+Z' }, 'undo'),
+    ).toBe(false);
   });
 
   it('still blocks other actions while the terminal is focused', () => {

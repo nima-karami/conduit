@@ -106,7 +106,17 @@ try {
     await activeTerminal.evaluate((el) => document.activeElement === el),
     'Ctrl+Backquote should return focus to the terminal',
   );
+  await terminalTab.evaluate((el) => {
+    el.disabled = true;
+  });
   await page.keyboard.press('Control+Backquote');
+  assert(
+    await page.evaluate(() => document.activeElement === document.body),
+    'Ctrl+Backquote must release the terminal when no app target accepts focus',
+  );
+  await terminalTab.evaluate((el) => {
+    el.disabled = false;
+  });
   log('PASS: Ctrl+Backquote lands on a visible app control and returns to the terminal');
 
   // 3) With the terminal no longer focused, the same combo fires normally.

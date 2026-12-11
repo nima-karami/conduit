@@ -1929,7 +1929,7 @@ export function App() {
       // A keyboard exit needs a visible place to continue from (shortcut precedence spec §2).
       navFocusTerminal: () => {
         const active = document.activeElement;
-        if (!isTerminalEntry(active)) {
+        if (!(active instanceof HTMLElement) || !isTerminalEntry(active)) {
           activate(null);
           return;
         }
@@ -1946,6 +1946,7 @@ export function App() {
             ?.querySelector<HTMLElement>(`button[data-tabid="${TERMINAL_TABID}"]`)
             ?.focus({ focusVisible: true });
         }
+        if (document.activeElement === active) active.blur();
       },
     };
   }, [
@@ -1988,7 +1989,7 @@ export function App() {
         if (!matchCombo(e, combo)) continue;
         const ctx = {
           ...where,
-          macCommand: isMac && e.metaKey,
+          macCommand: isMac && e.metaKey && !e.ctrlKey,
           defaultPrevented: e.defaultPrevented,
           combo,
         };
@@ -5634,6 +5635,7 @@ export function App() {
               onOpenFile={(p, mode) => openFile(p, undefined, mode)}
               onOpenFileAt={openTerminalFileLink}
               onSearchAllFiles={(q) => setPalette({ initialQuery: q })}
+              onFindInFiles={openGlobalSearch}
               onOpenAsSessionFromTerminal={openAsSessionFromTerminal}
               openAsSessionHintFor={openAsSessionHintFor}
               onOpenWeb={openWeb}
