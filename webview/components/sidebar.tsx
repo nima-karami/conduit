@@ -16,6 +16,7 @@ import {
   buildSpaceRows,
   revealActive,
   type SpaceRowModel,
+  wouldCreateTreeCycle,
 } from '../../src/agent-tree';
 import type { McpNotConnected, McpSessionBadge } from '../../src/conduit-mcp/ui-types';
 import { type Rect, triggerMenu } from '../../src/menu-position';
@@ -57,6 +58,7 @@ import { SIDEBAR_STR } from '../sidebar-strings';
 import { useSidebarTreeState } from '../sidebar-tree-state';
 import { agentViewCounts, buildAgentsViewMenu, buildSpacesViewMenu } from '../sidebar-view-menu';
 import { buildAgentsPaneMenu } from '../sort-filter-menu';
+import { pushToast } from '../toast-store';
 import type { ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 import { EmptyState } from './empty-state';
@@ -243,9 +245,13 @@ export function Sidebar({
   activeRemoteId,
   onSelectRemote,
   onMoveSession,
+  externalTreeParentIds,
+  machines,
 }: {
   /** This window's sessions; the tree orders them, so the incoming order is not used. */
   sessions: Session[];
+  externalTreeParentIds?: readonly string[];
+  machines?: readonly import('../../src/contracts/machines').MachineView[];
   projects: Project[];
   /** Open windows; the delete copy can only count this window's sessions (spec D13). */
   windowCount: number;
@@ -458,13 +464,10 @@ export function Sidebar({
 
   // ---- Drag a row onto a Space (spec §6): only that session moves; All is never a target. ----
   const dragIdRef = useRef<string | null>(null);
+  const [dragIds, setDragIds] = useState<ReadonlySet<string> | null>(null);
+  const [treeDrop, setTreeDrop] = useState<{ parentId: string | null } | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
   const sessionsById = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
-  // A session that closes elsewhere drops out of the selection.
-  useEffect(() => {
-    const live = new Set(sessions.map((s) => s.id));
-    setSelection((cur) => pruneSelection(cur, live));
-  }, [sessions]);
 
   const spaceDrop = (row: SpaceRowModel): SpaceDropHandlers | undefined => {
     if (row.key === SPACE_KEY_ALL) return undefined;
@@ -492,6 +495,8 @@ export function Sidebar({
             target: spaceName(row),
           });
         dragIdRef.current = null;
+        setDragIds(null);
+        setTreeDrop(null);
         setDropKey(null);
       },
     };
@@ -551,10 +556,15 @@ export function Sidebar({
     for (const r of remoteRows)
       if (r.parentSessionId !== null) leadOfRemote.current.set(r.id, r.parentSessionId);
   }, [remoteRows]);
+  const knownSessionIds = useMemo(
+    () => new Set([...sessionsById.keys(), ...(externalTreeParentIds ?? [])]),
+    [sessionsById, externalTreeParentIds],
+  );
   const model = useMemo(
     () =>
       buildAgentTree({
         sessions,
+        knownSessionIds,
         runtime,
         ui,
         matchingIds,
@@ -566,6 +576,7 @@ export function Sidebar({
       }),
     [
       sessions,
+      knownSessionIds,
       runtime,
       ui,
       matchingIds,
@@ -617,6 +628,10 @@ export function Sidebar({
     () => items.flatMap((it) => (it.kind === 'row' ? [it.key] : [])),
     [items],
   );
+  const visibleRowSet = useMemo(() => new Set(visibleRowIds), [visibleRowIds]);
+  useEffect(() => {
+    setSelection((cur) => pruneSelection(cur, visibleRowSet));
+  }, [visibleRowSet]);
   // A plain click opens the row as it always did; Ctrl/Cmd and Shift only change the selection.
   const onRowClick = (id: string, e: React.MouseEvent) => {
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -633,10 +648,20 @@ export function Sidebar({
       ),
     );
   };
-  const scopeFor = (id: string): RowMenuScope => ({
-    selectedIds: selection.ids.includes(id) ? selection.ids : [],
-    subAgentIds: descendantIds((x) => model.rows[x]?.childIds ?? [], id),
-  });
+  const selectedRows = (id: string) =>
+    selection.ids.includes(id) ? selection.ids.filter((x) => visibleRowSet.has(x)) : [id];
+  const scopeFor = (id: string): RowMenuScope => {
+    const ids = selectedRows(id);
+    const selected = new Set(ids);
+    return {
+      selectedIds: selection.ids.includes(id) ? ids : [],
+      subAgentIds: descendantIds((x) => model.rows[x]?.childIds ?? [], id),
+      move: {
+        targets: sessions.filter((s) => !wouldCreateTreeCycle(sessionsById, selected, s.id)),
+        run: (parentId) => void reparent(ids, parentId),
+      },
+    };
+  };
   // Reported only when the order changes, not on every rebuild of the model.
   const reportedRef = useRef<readonly string[] | null>(null);
   useEffect(() => {
@@ -678,6 +703,61 @@ export function Sidebar({
         : `[role="treeitem"][data-sessionid="${cssId(navId)}"]`;
     treeRef.current?.querySelector<HTMLElement>(sel)?.focus();
   }, []);
+
+  const [focusAfterMove, setFocusAfterMove] = useState<readonly string[] | null>(null);
+  useEffect(() => {
+    if (!focusAfterMove) return;
+    const id = focusAfterMove.find((candidate) => visibleRowSet.has(candidate));
+    if (id !== undefined) focusItem(id);
+    setFocusAfterMove(null);
+  }, [focusAfterMove, focusItem, visibleRowSet]);
+
+  async function reparent(ids: readonly string[], parentId: string | null) {
+    const reply = await requestHost(
+      (requestId) => ({ type: 'session:reparent', sessionIds: [...ids], parentId, requestId }),
+      ['session:opResult'],
+      10_000,
+    );
+    if (!reply?.ok) {
+      const message = reply?.reason === 'cycle' ? SIDEBAR_STR.moveCycle : SIDEBAR_STR.moveFailed;
+      setTreeAnnouncement(message);
+      pushToast({ message, variant: 'error' });
+      return;
+    }
+    if (parentId !== null && ui.foldedSessions.includes(parentId)) {
+      setUi({ foldedSessions: ui.foldedSessions.filter((id) => id !== parentId) });
+    }
+    setTreeAnnouncement(
+      SIDEBAR_STR.movedAgents(
+        ids.length,
+        parentId === null ? undefined : sessionsById.get(parentId)?.name,
+      ),
+    );
+    setFocusAfterMove(ids);
+  }
+
+  const treeDropHandlers = (parentId: string | null) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!dragIds || wouldCreateTreeCycle(sessionsById, dragIds, parentId)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (!treeDrop || treeDrop.parentId !== parentId) setTreeDrop({ parentId });
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+      setTreeDrop((cur) => (cur?.parentId === parentId ? null : cur));
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!dragIds) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragIdRef.current = null;
+      setDragIds(null);
+      setTreeDrop(null);
+      setDropKey(null);
+      void reparent([...dragIds], parentId);
+    },
+  });
 
   // A focused item that vanished (closed, folded away, filtered) hands focus to its nearest
   // visible ancestor, else the nearest item, else New agent — only if focus was in the tree when
@@ -757,6 +837,32 @@ export function Sidebar({
     const navId =
       groupKey !== undefined ? groupNavId(groupKey) : (el.dataset.sessionid ?? el.dataset.remoteId);
     if (navId === undefined) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      setSelection({
+        ids: visibleRowIds,
+        anchor: el.dataset.sessionid ?? visibleRowIds[0] ?? null,
+      });
+      return;
+    }
+    const localId = el.dataset.sessionid;
+    if (localId !== undefined && e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      const target =
+        visibleRowIds[visibleRowIds.indexOf(localId) + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (target !== undefined) {
+        setSelection((cur) =>
+          applyRowClick(
+            cur.anchor === null ? selectPlain(localId) : cur,
+            target,
+            { shift: true, ctrl: false },
+            visibleRowIds,
+          ),
+        );
+        focusItem(target);
+      }
+      return;
+    }
     const at = navIds.indexOf(navId);
     const go = (target: string | undefined) => {
       e.preventDefault();
@@ -830,6 +936,10 @@ export function Sidebar({
         setSelection(selectPlain(id));
         onSelect(id);
         return;
+      case ' ':
+        e.preventDefault();
+        setSelection((cur) => applyRowClick(cur, id, { ctrl: true, shift: false }, visibleRowIds));
+        return;
       case 'F2':
         e.preventDefault();
         onSetRenaming(id);
@@ -843,6 +953,7 @@ export function Sidebar({
         e.preventDefault();
         const r = el.getBoundingClientRect();
         noteMenuRow(id);
+        if (!selection.ids.includes(id)) setSelection(selectPlain(id));
         onRowMenu(
           s,
           {
@@ -950,6 +1061,15 @@ export function Sidebar({
     const space = showAll ? projectName(s.projectId) : undefined;
     const descendantNeedsYou = row.state !== 'blocked' && row.effectiveState === 'blocked';
     const binding = bindings[s.id];
+    const machine =
+      s.treeParentId === undefined && s.openedBy?.machineId
+        ? machines?.find((entry) => entry.machine_id === s.openedBy?.machineId)
+        : undefined;
+    const parentNote = row.parentUnavailable
+      ? SIDEBAR_STR.parentUnavailable
+      : machine?.state === 'down' || machine?.state === 'disabled'
+        ? SIDEBAR_STR.parentMachineDisconnected
+        : undefined;
     return (
       <AgentRow
         key={s.id}
@@ -957,6 +1077,7 @@ export function Sidebar({
         refusal={refusalsBySession?.[s.id]}
         onRefusal={onRefusalClick ? (latest) => onRefusalClick(s.id, latest) : undefined}
         row={row}
+        parentNote={parentNote}
         statusText={agentRowStatusText(s, row.state, askSessionIds.has(s.id))}
         icon={resolveAgentIcon({
           session: s,
@@ -976,6 +1097,7 @@ export function Sidebar({
         now={now}
         selected={s.id === activeId && activeRemoteId === null}
         multiSelected={selection.ids.includes(s.id)}
+        selectionExplicit={selection.ids.length > 0}
         tabbable={s.id === tabId}
         pinned={ui.pinnedIds.includes(s.id)}
         guides={f.guides}
@@ -1004,13 +1126,18 @@ export function Sidebar({
           treeHadFocusRef.current = true;
         }}
         drag={{
+          ...treeDropHandlers(s.id),
+          dropCue: treeDrop?.parentId === s.id,
           onDragStart: (e) => {
             dragIdRef.current = s.id;
+            setDragIds(new Set(selectedRows(s.id)));
             e.dataTransfer.effectAllowed = 'move';
           },
           onDragEnd: (e) => {
-            onSessionDragEnd?.(s.id, e.screenX, e.screenY);
+            if (dragIdRef.current !== null) onSessionDragEnd?.(s.id, e.screenX, e.screenY);
             dragIdRef.current = null;
+            setDragIds(null);
+            setTreeDrop(null);
             setDropKey(null);
           },
         }}
@@ -1156,7 +1283,18 @@ export function Sidebar({
 
       <div className="panel-head sidebar__section-start">
         <span className="panel-title">{SIDEBAR_STR.agents}</span>
-        {liveCount > 0 && <span className="sidebar__live">{SIDEBAR_STR.live(liveCount)}</span>}
+        {dragIds && (
+          <span
+            className={`sidebar__root-drop${treeDrop?.parentId === null ? ' agent-tree-drop--active' : ''}`}
+            data-agent-root-drop=""
+            {...treeDropHandlers(null)}
+          >
+            {SIDEBAR_STR.menu.topLevel}
+          </span>
+        )}
+        {!dragIds && liveCount > 0 && (
+          <span className="sidebar__live">{SIDEBAR_STR.live(liveCount)}</span>
+        )}
         <div className="panel-head__actions">
           <button
             ref={searchRef}

@@ -580,3 +580,16 @@ describe('persistence — per-session auto-resume (spec 2026-11-13-scheduler-aut
     ]);
   });
 });
+
+it('retains explicit tree roots and parents and drops malformed overrides', () => {
+  const [root, child, malformed] = sessionsOf(
+    v1([
+      { ...s, id: 'root', treeParentId: null },
+      { ...s, id: 'child', treeParentId: 'root' },
+      { ...s, id: 'malformed', treeParentId: 1 },
+    ]),
+  );
+  expect(malformed).not.toHaveProperty('treeParentId');
+  const restored = sessionsOf(serializeSessions([root, child]));
+  expect(restored.map((session) => session.treeParentId)).toEqual([null, 'root']);
+});

@@ -97,3 +97,10 @@ describe('descendantIds', () => {
     expect(descendantIds(childrenOf, 'c2')).toEqual([]);
   });
 });
+
+it('clears a hidden range anchor even when every selected row is visible', () => {
+  expect(pruneSelection({ ids: ['visible'], anchor: 'hidden' }, new Set(['visible']))).toEqual({
+    ids: ['visible'],
+    anchor: null,
+  });
+});

@@ -538,3 +538,18 @@ describe('SessionManager.setAutoResume', () => {
     expect(m.setAutoResume('nope', 'on')).toBe(false);
   });
 });
+
+it('moves a batch atomically, preserves opener identity and rejects a descendant destination', () => {
+  const { m, s: lead } = managerWithClockAndSession();
+  const openedBy = { handle: 'lead', sessionId: lead.id };
+  const child = m.create('claude', '/work/child', { openedBy });
+  const peer = m.create('claude', '/work/peer');
+  expect(m.reparent([lead.id, peer.id], child.id)).toEqual({ ok: false, reason: 'cycle' });
+  expect(peer.treeParentId).toBeUndefined();
+  expect(m.reparent([child.id, lead.id], peer.id)).toEqual({ ok: true });
+  expect(child.treeParentId).toBe(peer.id);
+  expect(lead.treeParentId).toBe(peer.id);
+  expect(child.openedBy).toEqual(openedBy);
+  expect(m.reparent([child.id], null)).toEqual({ ok: true });
+  expect(child.treeParentId).toBeNull();
+});

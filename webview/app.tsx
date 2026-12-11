@@ -365,6 +365,7 @@ import { sessionMcpLink, sessionSnoozeInput } from './session-menu-input';
 import { useSettings } from './settings';
 import { comboLabel, effectiveCombo, isWindows, matchCombo, SHORTCUT_ACTIONS } from './shortcuts';
 import { NO_SCOPE, type RowMenuScope } from './sidebar-selection';
+import { SIDEBAR_STR } from './sidebar-strings';
 import {
   INITIAL_SIDEBAR_UI_SYNC,
   pruneSidebarUi,
@@ -3888,11 +3889,57 @@ export function App() {
           ? { ...triggerMenu(at.anchor), keyboard: at.keyboard, items }
           : { ...at, items },
       );
+    const move = scope.move;
+    const moveUnder: MenuEntry[] = move
+      ? [
+          {
+            label: SIDEBAR_STR.menu.moveUnder,
+            icon: <IconSidebar size={14} />,
+            submenu: () => [
+              { label: SIDEBAR_STR.menu.topLevel, onClick: () => move.run(null) },
+              ...move.targets.map((target) => ({
+                key: target.id,
+                label: target.name,
+                onClick: () => move.run(target.id),
+              })),
+            ],
+          },
+        ]
+      : [];
     if (scope.selectedIds.length >= 2) {
       const ids = [...scope.selectedIds];
-      showMenu(
-        buildSelectionMenu({
+      const eligible = sessions.filter((row) => ids.includes(row.id) && canRelaunch(row));
+      async function relaunchSelected() {
+        const reply = await requestHost(
+          (requestId) => ({
+            type: 'session:relaunchBatch',
+            requestId,
+            sessionIds: eligible.map((row) => row.id),
+          }),
+          ['session:relaunchBatchResult'],
+          30_000,
+        );
+        if (!reply) {
+          pushToast({
+            message: 'Could not confirm the selected sessions relaunched.',
+            variant: 'error',
+          });
+        } else if (reply.relaunched.length < eligible.length) {
+          pushToast({
+            message: `Relaunched ${reply.relaunched.length} of ${eligible.length} sessions.`,
+            variant: 'error',
+          });
+        }
+      }
+      showMenu([
+        ...moveUnder,
+        ...buildSelectionMenu({
           count: ids.length,
+          relaunch: {
+            count: eligible.length,
+            icon: SESSION_MENU_ICONS.relaunch,
+            run: () => void relaunchSelected(),
+          },
           icon: <IconTrash size={14} />,
           onClose: () =>
             closeSessions(
@@ -3901,7 +3948,7 @@ export function App() {
               `Running terminals will be terminated: ${runningNamesOf(ids)}.`,
             ),
         }),
-      );
+      ]);
       return;
     }
     const others = closeOthersIds(
@@ -4022,7 +4069,7 @@ export function App() {
           ),
       },
     });
-    showMenu([...sessionAccessMenu(s), ...items]);
+    showMenu([...sessionAccessMenu(s), ...moveUnder, ...items]);
   };
   const onSessionContextMenu = (e: React.MouseEvent, s: Session, scope: RowMenuScope) => {
     e.preventDefault();
@@ -5744,6 +5791,8 @@ export function App() {
             refusalsBySession={refusalsBySession}
             onRefusalClick={openRefusal}
             sessions={treeSessions}
+            externalTreeParentIds={state?.externalTreeParentIds}
+            machines={network?.machines}
             projects={state?.projects ?? []}
             windowCount={Math.max(1, winList.length)}
             onNewInProject={(projectId) => setNewSession({ projectId })}

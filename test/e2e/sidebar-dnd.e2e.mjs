@@ -182,7 +182,8 @@ try {
   const projectsBefore = await page.evaluate(() =>
     Object.fromEntries((window.__sessions || []).map((s) => [s.id, s.projectId ?? null])),
   );
-  // dragend reports a point inside this window, so the host's cross-window hit-test no-ops.
+  // Cancel without dropping on the row. Hovering alone cannot reorder the tree.
+  // The dragend point is inside this window, so the host's cross-window hit-test no-ops.
   const dragged = await page.evaluate(
     async ({ from, onto, sx, sy }) => {
       const src = document.querySelector(`[data-agent-tree] .session[data-sessionid="${from}"]`);
@@ -197,8 +198,6 @@ try {
       fire(src, 'dragstart');
       await tick();
       fire(dst, 'dragover');
-      await tick();
-      fire(dst, 'drop');
       await tick();
       fire(src, 'dragend', { screenX: sx, screenY: sy });
       return { draggable: src.getAttribute('draggable') };

@@ -1735,13 +1735,14 @@ export function createDomain(deps: DomainDeps): Domain {
     return { sessionId: id, ok: true };
   }
 
-  async function relaunch(ids: unknown): Promise<{ relaunched: string[] }> {
+  async function relaunch(ids: unknown, background = false): Promise<{ relaunched: string[] }> {
     const relaunched: string[] = [];
     if (!isStringArray(ids)) throw new RpcFault('invalid', 'Expected sessionIds');
     for (const id of ids) {
       await folders.pending(id);
       const s = mgr.get(id);
       // A homeMissing session never spawns; the renderer is not trusted.
+      if (background && s?.status === 'running') continue;
       if (!s || s.homeMissing) {
         log.info('session', 'relaunch refused', {
           sessionId: id,
@@ -1749,8 +1750,23 @@ export function createDomain(deps: DomainDeps): Domain {
         });
         continue;
       }
-      mgr.setStatus(id, 'running');
       pendingRelaunchMarker.add(id);
+      if (background) {
+        // A batch cannot depend on a terminal pane mounting for every selected session.
+        const result = await start(id, false).catch((error: unknown) => {
+          log.warn('session', 'bulk relaunch start failed', {
+            sessionId: id,
+            error: String(error),
+          });
+          return undefined;
+        });
+        if (!result?.ok) {
+          pendingRelaunchMarker.delete(id);
+          continue;
+        }
+      } else {
+        mgr.setStatus(id, 'running');
+      }
       relaunched.push(id);
     }
     return { relaunched };
@@ -1873,7 +1889,17 @@ export function createDomain(deps: DomainDeps): Domain {
       return {};
     },
     'sessions.restart': (p) => restart(str(p, 'sessionId'), p.expectedGeneration),
-    'sessions.relaunch': (p) => relaunch(p.sessionIds),
+    'sessions.reparent': (p) => {
+      const { sessionIds, parentId } = p;
+      if (
+        !Array.isArray(sessionIds) ||
+        !sessionIds.every((id: unknown) => typeof id === 'string') ||
+        (parentId !== null && typeof parentId !== 'string')
+      )
+        return { ok: false, reason: 'invalid_selection' };
+      return mgr.reparent(sessionIds, parentId);
+    },
+    'sessions.relaunch': (p) => relaunch(p.sessionIds, p.background === true),
     'sessions.remove': async (p) => {
       await closeSession(str(p, 'sessionId'));
       return {};

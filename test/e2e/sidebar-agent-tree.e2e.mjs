@@ -238,6 +238,23 @@ await runScenario(
     const rooted = await treeItems(page);
     const lvl = (id) => rooted.find((i) => i.kind === 'row' && i.id === id)?.level;
     assert(lvl(c) === 2 && lvl(g) === 3, `C becomes a root over G: ${JSON.stringify(rooted)}`);
+    const orphanRow = row(page, c);
+    assert(
+      (await orphanRow.getAttribute('title'))?.includes('Parent closed or unavailable'),
+      'orphan row explains its placement',
+    );
+    const description = await orphanRow.getAttribute('aria-describedby');
+    assert(
+      description &&
+        (await page.locator(`[id="${description}"]`).textContent())?.includes(
+          'Parent closed or unavailable',
+        ),
+      'orphan reason is accessible',
+    );
+    if (process.env.CONDUIT_TREE_CAPTURES) {
+      await orphanRow.hover();
+      await page.screenshot({ path: join(process.env.CONDUIT_TREE_CAPTURES, 'orphan-row.png') });
+    }
     // Detached, C is a root: its own counted completion is Done again, still unseen.
     await waitLabel(page, c, 'tree-child, Done, a sub-agent needs you', 'root C shows its Done');
     await waitGroup(page, c, 'blocked', 'G still lifts its new root');
@@ -272,6 +289,10 @@ await runScenario(
     assert(
       (await sessionOf(page, g))?.openedBy?.sessionId === c,
       'G’s openedBy still names C; only the window boundary made it a root',
+    );
+    assert(
+      !(await row(page, g).getAttribute('title'))?.includes('Parent closed or unavailable'),
+      'a parent in another window does not read as closed',
     );
     await waitRows(page2, [c], 'window 2 shows only C', 20_000);
     const there = await treeItems(page2);

@@ -475,6 +475,9 @@ export type SessionOpReason =
   | FolderSessionOpReason
   | 'server-unavailable'
   | 'invalid-name'
+  | 'invalid_selection'
+  | 'missing_session'
+  | 'cycle'
   | 'needs_confirmation'
   | 'links-unavailable'
   | 'delete-failed';
@@ -531,6 +534,7 @@ export type HostToWebview =
       type: 'state';
       agents: AgentDefinition[];
       sessions: Session[];
+      externalTreeParentIds?: string[];
       /** False until the server's first snapshot: an empty `sessions` then means none known yet. */
       sessionsLoaded: boolean;
       projects: Project[];
@@ -965,6 +969,7 @@ export type HostToWebview =
   // renderer re-reads git changes + the file tree without waiting for a window focus.
   // See electron/project-watcher.ts.
   | { type: 'fsChanged'; root: string; folders: string[] }
+  | { type: 'session:relaunchBatchResult'; requestId: number; relaunched: string[] }
   | {
       type: 'session:opResult';
       requestId: number;
@@ -1223,6 +1228,8 @@ export type WebviewToHost =
   // `state` is authoritative either way.
   | { type: 'session:addRoot'; sessionId: string; path: string; requestId?: number }
   | { type: 'session:removeRoot'; sessionId: string; path: string; requestId?: number }
+  | { type: 'session:relaunchBatch'; sessionIds: string[]; requestId: number }
+  | { type: 'session:reparent'; sessionIds: string[]; parentId: string | null; requestId: number }
   | { type: 'session:setHome'; sessionId: string; path: string; requestId?: number }
   // The host picks a replacement and swaps it in place, home or attached (locked L11).
   | { type: 'session:locateFolder'; sessionId: string; path: string; requestId: number }

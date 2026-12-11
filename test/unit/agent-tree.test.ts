@@ -35,10 +35,12 @@ function tree(
     runtime?: Partial<AgentRuntime>;
     matching?: string[];
     asks?: string[];
+    knownSessionIds?: ReadonlySet<string>;
   } = {},
 ) {
   return buildAgentTree({
     sessions,
+    knownSessionIds: o.knownSessionIds,
     runtime: runtimeOf(sessions, o.runtime),
     ui: { ...defaultSidebarUi(), foldedGroups: [], ...o.ui },
     matchingIds: new Set(o.matching ?? sessions.map((s) => s.id)),
@@ -92,6 +94,18 @@ describe('buildAgentTree — forest', () => {
     expect(text.rows.c.parentId).toBeNull();
     // Another window's parent is simply not in this window's session list.
     expect(tree([child('c', 'elsewhere')]).rows.c.parentId).toBeNull();
+  });
+
+  it('distinguishes unavailable parents from filtered or other-window parents', () => {
+    const branch = [child('c', 'p'), child('g', 'c')];
+    const missing = tree(branch, { knownSessionIds: new Set(['c', 'g']) });
+    expect(missing.rows.c).toMatchObject({ parentId: null, parentUnavailable: true });
+    expect(missing.rows.g.parentId).toBe('c');
+    const known = tree(branch, { knownSessionIds: new Set(['p', 'c', 'g']) });
+    expect(known.rows.c.parentUnavailable).toBeUndefined();
+    expect(tree([...branch, S('p', { status: 'exited' })]).rows.c.parentId).toBe('p');
+    const explicit = tree([S('p'), child('c', 'p', { treeParentId: null })]);
+    expect(explicit.rows.c.parentId).toBeNull();
   });
 
   it('rejects self-parenting and breaks a cycle at its lexically smallest id', () => {

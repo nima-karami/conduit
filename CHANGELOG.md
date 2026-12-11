@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+- Move agents under another session or back to top level from the Agents sidebar. Select multiple rows with the mouse or keyboard to move, relaunch, or close them together. Children of a closed parent stay together in the tree.
+
 ## [0.77.1] — 2026-12-07
 
 ### Fixed

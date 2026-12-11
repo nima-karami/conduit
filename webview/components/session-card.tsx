@@ -11,6 +11,10 @@ import { RefusalChip, type RefusalChipData } from './refusal-chip';
 interface AgentRowDragProps {
   onDragStart: (e: React.DragEvent) => void;
   onDragEnd: (e: React.DragEvent) => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDragLeave: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent) => void;
+  dropCue: boolean;
 }
 
 /**
@@ -72,11 +76,13 @@ export function AgentRow({
   icon,
   label,
   tooltip,
+  parentNote,
   statusText,
   space,
   now,
   selected,
   multiSelected = false,
+  selectionExplicit = false,
   tabbable,
   pinned,
   guides,
@@ -101,6 +107,7 @@ export function AgentRow({
   icon: ResolvedSessionIcon;
   label: string;
   tooltip: string;
+  parentNote?: string;
   statusText?: AgentStatusText;
   /** Shown dim after the name, only under All. */
   space?: string;
@@ -108,6 +115,7 @@ export function AgentRow({
   selected: boolean;
   /** Part of the Ctrl/Shift multi-selection (CON-167); independent of the active row. */
   multiSelected?: boolean;
+  selectionExplicit?: boolean;
   tabbable: boolean;
   pinned: boolean;
   guides: RowGuides;
@@ -128,7 +136,9 @@ export function AgentRow({
   onRefusal?: (latest: RefusalChipData['latest']) => void;
 }) {
   const statusId = useId();
-  const description = statusText && SIDEBAR_STR.agentSays(statusText);
+  const description = [statusText && SIDEBAR_STR.agentSays(statusText), parentNote]
+    .filter(Boolean)
+    .join(' · ');
   const endRename = (draft: string | null) => {
     const next = draft?.trim();
     if (next && next !== session.name) onRename(next);
@@ -141,6 +151,7 @@ export function AgentRow({
   const relaunchable = session.status !== 'running' && canRelaunch(session);
   const cls = [
     'session',
+    drag?.dropCue && 'agent-tree-drop--active',
     child ? 'session--child' : 'session--root',
     selected && 'session--active',
     multiSelected && !selected && 'session--picked',
@@ -157,7 +168,7 @@ export function AgentRow({
       data-sessionid={session.id}
       // Level 1 is the status group header: the tree is one flat list (see Sidebar).
       aria-level={row.depth + 2}
-      aria-selected={selected || multiSelected}
+      aria-selected={selectionExplicit ? multiSelected : selected || multiSelected}
       aria-expanded={hasKids ? !row.folded : undefined}
       aria-label={label}
       aria-describedby={description ? statusId : undefined}
@@ -171,6 +182,9 @@ export function AgentRow({
       draggable={!!drag && !editing}
       onDragStart={drag?.onDragStart}
       onDragEnd={drag?.onDragEnd}
+      onDragOver={drag?.onDragOver}
+      onDragLeave={drag?.onDragLeave}
+      onDrop={drag?.onDrop}
     >
       {guides.map((on, level) =>
         on ? (
