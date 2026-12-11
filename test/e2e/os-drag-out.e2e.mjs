@@ -1,7 +1,7 @@
 /**
  * os-drag-out (docs/specs/archive/2026-09-24-os-drag-out.md): the DownloadURL drag-out and its
  * host gate, Copy → OS clipboard request, and the dead-space navigation guard. S0 chose outcome B
- * (docs/runs/2026-09-24-os-drag-out/s0-spike.md), so there are no native startDrag cases.
+ * (docs/runs/2026-09-24-os-drag-out/s0-spike.md) for tab drags. The Files-row native drag is covered separately.
  *
  * Under CONDUIT_E2E the host never writes the real clipboard: it records the payload in
  * globalThis.__conduitClipboardLog instead (electron/drag-out-host.ts). Playwright cannot perform
@@ -158,12 +158,15 @@ await runScenario('os-drag-out', async ({ app, page, log }) => {
   );
   log('page-initiated file: download refused by will-download ✓');
 
-  const dragged = await dragStartOn(row.first());
+  await row.first().dblclick();
+  const tab = page.locator('.tabbar [role="tab"]').filter({ hasText: NAME });
+  await tab.waitFor({ state: 'visible' });
+  const dragged = await dragStartOn(tab);
   assert(!dragged.prevented, 'the HTML5 drag is kept (internal drops still work)');
   assert(
     dragged.downloadUrl.startsWith(`application/octet-stream:${NAME}:file:///`) &&
       dragged.downloadUrl.endsWith(encodeURIComponent(NAME)),
-    `file row stamps DownloadURL, got "${dragged.downloadUrl}"`,
+    `file tab stamps DownloadURL, got "${dragged.downloadUrl}"`,
   );
   assert(
     await waitLogCount(app, { log: DOWNLOAD_LOG, kind: 'arm', min: 1, timeout: 10_000 }),
@@ -174,7 +177,7 @@ await runScenario('os-drag-out', async ({ app, page, log }) => {
     armedEntry?.accepted === true && armedEntry.path === file,
     `dragstart armed the host with the validated path: ${JSON.stringify(armedEntry)}`,
   );
-  log('file row dragstart → DownloadURL + host grant ✓');
+  log('file tab dragstart → DownloadURL + host grant ✓');
 
   const allow = (url) =>
     app.evaluate((_e, a) => globalThis.__conduitAllowDownload(a.url, a.cid), { url, cid });
@@ -205,7 +208,8 @@ await runScenario('os-drag-out', async ({ app, page, log }) => {
     has: page.locator('.filerow__name', { hasText: /^docs$/ }),
   });
   const folderDrag = await dragStartOn(folderRow.first());
-  // Bounded negative: a folder drag must not arm.
+  assert(folderDrag.prevented, 'a native folder drag cancels HTML dragstart');
+  // Native folder drags must not arm a DownloadURL grant.
   await waitLogCount(app, { log: DOWNLOAD_LOG, kind: 'arm', min: armsBefore + 1, timeout: 300 });
   assert(
     folderDrag.downloadUrl === '',

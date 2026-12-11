@@ -35,9 +35,11 @@ import { createFolderActions, type FolderActionOutcome } from '../folder-actions
 import { buildFolderMenuItems } from '../folder-menu';
 import type { FsOp } from '../fs-undo';
 import { requestHost } from '../host-request';
+import { matchNativeFileDrop, startNativeFileDrag } from '../native-file-drag';
 import { createOsClipboardCopier } from '../os-clipboard-copy';
 import { installOsDropSeam } from '../os-drop-seam';
 import { SERVICE_UNAVAILABLE_COPY } from '../server-unavailable';
+import { TERMINAL_PATH_MIME } from '../terminal-drop';
 import { pushToast } from '../toast-store';
 import { ConflictDialog, type ConflictPrompt, type ConflictResolution } from './conflict-dialog';
 import type { MenuState } from './context-menu';
@@ -479,28 +481,49 @@ export function FilesView({
     }
   };
 
+  const endDrag = () => {
+    setDraggedPaths([]);
+    setDropTargetPath(null);
+  };
   const pane: FilesPaneApi = {
     draggedPaths,
     dropTargetPath,
     committing,
     hasClipboard: clipboard !== null,
-    dragOutMode: DRAG_OUT,
     setDropTarget: setDropTargetPath,
-    startDrag(paths, e) {
+    startDrag(paths, grabbedPath, e) {
       const top = topLevelPaths(paths);
-      e.dataTransfer.effectAllowed = 'copyMove';
-      e.dataTransfer.setData('text/plain', top.join('\n'));
+      if (isHosted && DRAG_OUT === 'native') {
+        e.preventDefault();
+        startNativeFileDrag(sessionId, top, grabbedPath, endDrag);
+      } else {
+        e.dataTransfer.effectAllowed = 'copyMove';
+        e.dataTransfer.setData('text/plain', top.join('\n'));
+        e.dataTransfer.setData(TERMINAL_PATH_MIME, grabbedPath);
+      }
       setDraggedPaths(top);
     },
-    endDrag() {
-      setDraggedPaths([]);
-      setDropTargetPath(null);
-    },
-    dropInternal(sources, targetDir, modifiers) {
-      setDraggedPaths([]);
-      void moveOrCopyInto(sources, targetDir, modifiers);
-    },
-    dropOs(e, targetDir) {
+    endDrag,
+    dropOn(e, targetDir) {
+      const native = matchNativeFileDrop(e.dataTransfer);
+      const osDrop = isOsFileDrag(e);
+      const sources =
+        native?.paths ??
+        (osDrop
+          ? []
+          : draggedPaths.length > 0
+            ? draggedPaths
+            : topLevelPaths(e.dataTransfer.getData('text/plain').split('\n').filter(Boolean)));
+      endDrag();
+      if (sources.length > 0) {
+        void moveOrCopyInto(sources, targetDir, {
+          ctrl: e.ctrlKey,
+          shift: e.shiftKey,
+          alt: e.altKey,
+        });
+        return;
+      }
+      if (!osDrop) return;
       // Step 1 (spec §2.7) runs synchronously: DataTransfer items go dead after the event.
       const items = mapDropItems(
         Array.from(e.dataTransfer.items ?? [])
@@ -736,7 +759,8 @@ export function FilesView({
           if (homePath === undefined) return;
           if (draggedPaths.length === 0 && !isOsFileDrag(e)) return;
           e.preventDefault();
-          e.dataTransfer.dropEffect = draggedPaths.length > 0 && !e.ctrlKey ? 'move' : 'copy';
+          e.dataTransfer.dropEffect =
+            draggedPaths.length > 0 && !isOsFileDrag(e) && !e.ctrlKey ? 'move' : 'copy';
           setDropTargetPath(homePath);
         }}
         onDragLeave={(e) => {
@@ -749,14 +773,7 @@ export function FilesView({
           if (homePath === undefined) return;
           if (draggedPaths.length === 0 && (e.dataTransfer.files?.length ?? 0) === 0) return;
           e.preventDefault();
-          setDropTargetPath(null);
-          if (draggedPaths.length > 0) {
-            pane.dropInternal(draggedPaths, homePath, {
-              ctrl: e.ctrlKey,
-              shift: e.shiftKey,
-              alt: e.altKey,
-            });
-          } else pane.dropOs(e, homePath);
+          pane.dropOn(e, homePath);
         }}
       >
         {sections.map((section) =>

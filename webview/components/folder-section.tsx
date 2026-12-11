@@ -8,8 +8,7 @@ import {
   useState,
 } from 'react';
 import { type DeleteOutcome, deleteOutcomeAnnouncement } from '../../src/delete-confirm';
-import type { DragOutMode } from '../../src/drag-out-policy';
-import { dropIntent, topLevelPaths } from '../../src/drop-intent';
+import { dropIntent } from '../../src/drop-intent';
 import { folderKey } from '../../src/folder-key';
 import { countNoun } from '../../src/menu-selection';
 import { isAncestorOf } from '../../src/owning-session';
@@ -20,7 +19,6 @@ import type { ActiveTarget } from '../active-target';
 import { fsMutate, post, subscribe } from '../bridge';
 import type { OpenMode } from '../docs';
 import { buildExplorerMenuItems, resolveExplorerTargets } from '../explorer-menu';
-import { stampFileDrag } from '../file-drag-data';
 import { FileTypeIcon } from '../file-icons';
 import {
   ancestorDirChain,
@@ -58,7 +56,6 @@ import type { FsOp } from '../fs-undo';
 import { IconFolder, IconPlus } from '../icons';
 import { middleClickProps } from '../middle-click';
 import { useSettings } from '../settings';
-import { TERMINAL_PATH_MIME } from '../terminal-drop';
 import { pushToast } from '../toast-store';
 import { computeSectionWindow } from '../tree-window';
 import type { MenuState } from './context-menu';
@@ -113,16 +110,10 @@ export interface FilesPaneApi {
   dropTargetPath: string | null;
   committing: boolean;
   hasClipboard: boolean;
-  dragOutMode: DragOutMode;
   setDropTarget(path: string | null): void;
-  startDrag(paths: string[], e: React.DragEvent): void;
+  startDrag(paths: string[], grabbedPath: string, e: React.DragEvent): void;
   endDrag(): void;
-  dropInternal(
-    sources: string[],
-    targetDir: string,
-    modifiers: { ctrl?: boolean; shift?: boolean; alt?: boolean },
-  ): void;
-  dropOs(e: React.DragEvent, targetDir: string): void;
+  dropOn(e: React.DragEvent, targetDir: string): void;
   cut(paths: string[]): void;
   copy(paths: string[]): void;
   paste(targetDir: string): void;
@@ -452,8 +443,7 @@ export function FolderSection({
     }, 600);
   };
 
-  // The drag set is pane-wide and the source row's dragend lands in whichever section started
-  // it, so each section re-collapses its own spring-opened dirs when the pane's drag ends.
+  // Each section owns the folders it spring-opened during the pane-wide drag.
   const dragging = pane.draggedPaths.length > 0;
   useEffect(() => {
     if (dragging) return;
@@ -475,19 +465,7 @@ export function FolderSection({
     const set = selection.selected;
     const multi = set.has(node.path) && set.size > 1;
     if (!multi) setSelection(selectOne(node.path));
-    // A terminal accepts a single path reference, not the whole multi-selection.
-    e.dataTransfer.setData(TERMINAL_PATH_MIME, node.path);
-    const dragSet = multi ? [...set] : [node.path];
-    pane.startDrag(dragSet, e);
-    if (pane.dragOutMode === 'download') {
-      // Only one file can leave through DownloadURL (VS Code parity): the grabbed row when it is
-      // one, else the selection's first file; a folder-only drag carries none.
-      const out =
-        node.kind === 'file'
-          ? node.path
-          : dragSet.find((p) => findNode(rootsRef.current, p)?.kind === 'file');
-      if (out) stampFileDrag(e.dataTransfer, out, { download: true, terminal: false });
-    }
+    pane.startDrag(multi ? [...set] : [node.path], node.path, e);
   };
 
   const onDragOver = (e: React.DragEvent, node: TreeNode) => {
@@ -514,7 +492,7 @@ export function FolderSection({
       return;
     }
     e.preventDefault();
-    e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move';
+    e.dataTransfer.dropEffect = isOsFileDrag(e) || e.ctrlKey ? 'copy' : 'move';
     pane.setDropTarget(folder);
     armSpring(node);
   };
@@ -525,22 +503,7 @@ export function FolderSection({
     clearSpring();
     const folder = dropFolderFor(node);
     springOpened.current.delete(folder); // a dropped-into dir stays open
-    dropOn(e, folder);
-  };
-
-  const dropOn = (e: React.DragEvent, folder: string) => {
-    if (pane.draggedPaths.length === 0 && (e.dataTransfer.files?.length ?? 0) > 0) {
-      pane.setDropTarget(null);
-      pane.dropOs(e, folder);
-      return;
-    }
-    const sources =
-      pane.draggedPaths.length > 0
-        ? [...pane.draggedPaths]
-        : topLevelPaths((e.dataTransfer.getData('text/plain') || '').split('\n').filter(Boolean));
-    pane.setDropTarget(null);
-    if (sources.length === 0) return;
-    pane.dropInternal(sources, folder, { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+    pane.dropOn(e, folder);
   };
 
   // Expand+load a collapsed/unloaded target dir first so the new row appears in context.
@@ -961,14 +924,15 @@ export function FolderSection({
     if (pane.draggedPaths.length === 0 && !isOsFileDrag(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = pane.draggedPaths.length > 0 && !e.ctrlKey ? 'move' : 'copy';
+    e.dataTransfer.dropEffect =
+      pane.draggedPaths.length > 0 && !isOsFileDrag(e) && !e.ctrlKey ? 'move' : 'copy';
     pane.setDropTarget(root);
   };
   const onSectionDrop = (e: React.DragEvent) => {
     if (pane.draggedPaths.length === 0 && (e.dataTransfer.files?.length ?? 0) === 0) return;
     e.preventDefault();
     e.stopPropagation();
-    dropOn(e, root);
+    pane.dropOn(e, root);
   };
 
   return (

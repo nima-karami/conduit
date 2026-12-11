@@ -1226,6 +1226,9 @@ app.whenReady().then(() => {
     process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
 
   const outgoingPathDeps = nodeOutgoingPathDeps(process.platform);
+  const dragIcon = nativeImage
+    .createFromPath(path.join(__dirname, '..', 'assets', 'icon.png'))
+    .resize({ width: 32, height: 32 });
   const dragOutHost = createDragOutHost({
     platform: hostPlatform,
     e2e: process.env.CONDUIT_E2E === '1',
@@ -1236,6 +1239,13 @@ app.whenReady().then(() => {
       return s && sessionOwner.get(sid) === wid ? outgoingFoldersFor(s) : undefined;
     },
     validate: (p, f) => validateOutgoingPaths(p, f, outgoingPathDeps),
+    startNativeDrag: (cid, files) => {
+      const contents = [...windows.values()].find((w) => w.webContents.id === cid)?.webContents;
+      if (!contents || contents.isDestroyed() || dragIcon.isEmpty()) {
+        throw new Error('Could not start the file drag');
+      }
+      contents.startDrag({ file: files[0], files, icon: dragIcon });
+    },
     clipboard: createOsFileClipboard({
       runPowerShell: spawnPowerShell,
       writeBuffer: (f, d) => clipboard.writeBuffer(f, d),
@@ -1243,6 +1253,7 @@ app.whenReady().then(() => {
     installProbes: (p) => {
       (global as Record<string, unknown>).__conduitClipboardLog = p.clipboard;
       (global as Record<string, unknown>).__conduitDownloadLog = p.download;
+      (global as Record<string, unknown>).__conduitNativeDragLog = p.native;
     },
     log: (lvl, msg, d) => log[lvl]('fs', msg, d),
     windowFolders: (wid) => {
@@ -3036,6 +3047,9 @@ app.whenReady().then(() => {
             senderContentsId: e.sender.id,
             reply: replyHere,
           });
+          break;
+        case 'fs:startNativeDrag':
+          dragOutHost.startNativeDrag(m, { senderContentsId: e.sender.id, reply: replyHere });
           break;
         case 'fs:armDragDownload':
           dragOutHost.armDragDownload(m, e.sender.id);

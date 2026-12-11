@@ -32,6 +32,7 @@ import { MONACO_KEY_TABLES, registerCodeViewerEditor } from '../monaco-nav-keybi
 import { monacoOverflowHost } from '../monaco-overflow-host';
 import { ensureTheme } from '../monaco-theme';
 import { gotoInflight } from '../monaco-warmup';
+import { isPendingNativeFileDrag, matchNativeFileDrop } from '../native-file-drag';
 import {
   emitCursorJump,
   NAV_REVEAL_SOURCE,
@@ -335,6 +336,43 @@ export function CodeViewer({
       renderLineHighlight: 'all',
     });
     editorRef.current = editor;
+    const editorNode = ref.current;
+    const onFilesDragOver = (event: DragEvent) => {
+      if (
+        !event.dataTransfer ||
+        !isPendingNativeFileDrag(event.dataTransfer) ||
+        editor.getOption(monaco.editor.EditorOption.readOnly)
+      )
+        return;
+      event.dataTransfer.dropEffect = 'copy';
+    };
+    const onFilesDrop = (event: DragEvent) => {
+      if (!event.dataTransfer || editor.getOption(monaco.editor.EditorOption.readOnly)) return;
+      const drag = matchNativeFileDrop(event.dataTransfer);
+      if (
+        !drag ||
+        !event.target ||
+        !editor.getTargetAtClientPoint(event.clientX, event.clientY)?.position
+      )
+        return;
+      // Let Monaco handle the drop position, text edits and undo as it does for HTML drags.
+      event.preventDefault();
+      event.stopPropagation();
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', drag.paths.join('\n'));
+      event.target.dispatchEvent(
+        new DragEvent('drop', {
+          bubbles: true,
+          cancelable: true,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          dataTransfer,
+        }),
+      );
+    };
+    editorNode?.addEventListener('dragover', onFilesDragOver, true);
+    editorNode?.addEventListener('drop', onFilesDrop, true);
+
     if (readOnly) silenceReadOnlyPopup(editor);
 
     const unregisterSelection = projectBound
@@ -620,6 +658,8 @@ export function CodeViewer({
       blameCursorSub?.dispose();
       blameUnsub?.();
       onReseedRef.current = null;
+      editorNode?.removeEventListener('dragover', onFilesDragOver, true);
+      editorNode?.removeEventListener('drop', onFilesDrop, true);
       editor.dispose();
       editorRef.current = null;
       setEditor(null);

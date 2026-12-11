@@ -4,6 +4,7 @@ import { App } from './app';
 import './fonts';
 import './styles.css';
 import { initialSettings } from './bridge';
+import { installNativeFileDrag } from './native-file-drag';
 import { installPerfProbe } from './perf-probe';
 import { SettingsProvider } from './settings';
 import { loadBootFonts } from './terminal-fonts';
@@ -12,6 +13,7 @@ import { installUnclaimedDropGuard } from './unclaimed-drop-guard';
 // window.__conduitPerf — responsiveness probe for the stress lane (idle until started).
 installPerfProbe();
 installUnclaimedDropGuard(window);
+installNativeFileDrag(window);
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

@@ -20,6 +20,7 @@ export type DownloadLogEntry =
 export interface DragOutProbes {
   clipboard: ClipboardLogEntry[];
   download: DownloadLogEntry[];
+  native: string[][];
 }
 export interface DragOutRequestCtx {
   senderContentsId: number;
@@ -35,6 +36,7 @@ export interface DragOutHostDeps {
   sessionFolders(sessionId: string, windowId: number): OutgoingFolders | undefined;
   validate(paths: unknown, folders: OutgoingFolders): OutgoingVerdict;
   clipboard: OsFileClipboard;
+  startNativeDrag(contentsId: number, paths: string[]): void;
   /** e2e only: main.ts sets globalThis.__conduitClipboardLog / __conduitDownloadLog to these. */
   installProbes(p: DragOutProbes): void;
   log(level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>): void;
@@ -46,6 +48,10 @@ export interface DragOutHostDeps {
   now(): number;
 }
 export interface DragOutHost {
+  startNativeDrag(
+    m: Extract<WebviewToHost, { type: 'fs:startNativeDrag' }>,
+    ctx: DragOutRequestCtx,
+  ): void;
   copyToOsClipboard(
     m: Extract<WebviewToHost, { type: 'fs:copyToOsClipboard' }>,
     ctx: DragOutRequestCtx,
@@ -62,7 +68,7 @@ export interface DragOutHost {
 
 /** The one host owner of drag-out and the OS file clipboard (os-drag-out plan, L12 S1). */
 export function createDragOutHost(deps: DragOutHostDeps): DragOutHost {
-  const probes: DragOutProbes = { clipboard: [], download: [] };
+  const probes: DragOutProbes = { clipboard: [], download: [], native: [] };
   if (deps.e2e) deps.installProbes(probes);
   const gate = createDragDownloadGate({ caseInsensitive: deps.platform === 'win32' });
   const record = (entry: DownloadLogEntry) => {
@@ -85,6 +91,35 @@ export function createDragOutHost(deps: DragOutHostDeps): DragOutHost {
   };
 
   return {
+    startNativeDrag(m, ctx) {
+      const windowId = deps.appWindowIdFor(ctx.senderContentsId);
+      if (windowId === undefined || typeof m.dragId !== 'string' || !m.dragId) return;
+      const dragId = m.dragId;
+      const refuse = (reason: DragOutRefusal | 'failed') =>
+        ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'refused', reason });
+      if (typeof m.sessionId !== 'string') return refuse('bad-request');
+      const folders = deps.sessionFolders(m.sessionId, windowId);
+      if (!folders) return refuse('unknown-session');
+      const verdict = deps.validate(m.paths, folders);
+      if (!verdict.ok) return refuse(verdict.reason);
+
+      ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: verdict.paths });
+      if (deps.e2e) {
+        probes.native.push(verdict.paths);
+        return;
+      }
+      try {
+        deps.startNativeDrag(ctx.senderContentsId, verdict.paths);
+      } catch (error) {
+        deps.log('warn', 'native Files drag failed', { error: String(error) });
+        refuse('failed');
+        return;
+      }
+      if (deps.platform === 'win32') {
+        ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'returned' });
+      }
+    },
+
     async copyToOsClipboard(m, ctx) {
       const windowId = deps.appWindowIdFor(ctx.senderContentsId);
       if (windowId === undefined) {

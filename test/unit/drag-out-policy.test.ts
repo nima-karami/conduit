@@ -6,10 +6,9 @@ import {
   platformFromNavigator,
 } from '../../src/drag-out-policy';
 
-describe('DRAG_OUT_MODE (S0 outcome B)', () => {
-  it('every platform drags out through the gated DownloadURL', () => {
-    for (const p of ['win32', 'linux', 'darwin'] as const)
-      expect(DRAG_OUT_MODE[p]).toBe('download');
+describe('Files drag-out mode', () => {
+  it('every desktop platform uses a native Files drag', () => {
+    for (const p of ['win32', 'linux', 'darwin'] as const) expect(DRAG_OUT_MODE[p]).toBe('native');
     expect(DOWNLOAD_URL_GATED).toBe(true);
   });
 });
