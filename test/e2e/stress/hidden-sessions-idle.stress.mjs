@@ -149,7 +149,7 @@ runStress(NAME, async ({ app, page, log }) => {
     await revealSessionRow(page, sid);
     await page.locator(ROW(sid)).click();
     await page.waitForFunction(
-      (sel) => document.querySelector(sel)?.getAttribute('aria-selected') === 'true',
+      (sel) => document.querySelector(sel)?.getAttribute('aria-current') === 'true',
       ROW(sid),
       { timeout: 10_000 },
     );

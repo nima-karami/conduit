@@ -19,7 +19,6 @@ import {
   burst,
   completionsOf,
   footerAttention,
-  report,
   rowMenu,
   rowState,
   SPAWN_GRACE_WAIT_MS,
@@ -57,9 +56,24 @@ import {
   selectSpace,
   statusBar,
   statusItem,
+  typeLine,
 } from './harness.mjs';
 
 const SUBJECT = 'status bar check';
+
+async function startStatusReporter(page, sessionId) {
+  // Keep the reporter in the foreground so the shell prompt cannot supersede its Blocked report.
+  await typeLine(
+    page,
+    sessionId,
+    `node -e "require('node:readline').createInterface({input:process.stdin}).on('line',state=>process.stdout.write(String.fromCharCode(27)+']7501;state='+state+String.fromCharCode(7)));console.log('status-reporter-'+'ready')"`,
+  );
+  await page.waitForFunction(
+    (id) => (window.__capBy?.[id] ?? '').includes('status-reporter-ready'),
+    sessionId,
+    { timeout: 15_000 },
+  );
+}
 
 const itemText = async (page, item) => {
   const loc = statusItem(page, item);
@@ -206,6 +220,7 @@ await runScenario(
     const D = await openSession(page, { path: REPO });
     const R = await openSession(page, { path: REPO });
     const B = await openSession(page, { path: REPO });
+    await startStatusReporter(page, R);
     const A = await openFake(page, work);
     log('sessions', JSON.stringify({ M, W, D, R, B, A: A.sessionId }));
     await selectRow(page, A.sessionId);
@@ -290,9 +305,9 @@ await runScenario(
     assert(sent.recipients?.[0]?.status === 'queued', `send to you: ${JSON.stringify(sent)}`);
     await waitFooterAttention(page, '1 needs you', 'a message for you');
     await bell(page, B);
-    await report(page, R, 'working');
+    await typeLine(page, R, 'working');
     await waitRowState(page, R, 'Working', 'R reported Working');
-    await report(page, R, 'blocked');
+    await typeLine(page, R, 'blocked');
     await waitRowState(page, R, 'Needs you', 'R reported Blocked');
     await waitRowState(page, B, 'Needs you', 'B rang a bell');
     const before = await startCall(page, A.sessionId, 'open_session', {
@@ -335,11 +350,11 @@ await runScenario(
       (id) =>
         document
           .querySelector(`[data-agent-tree] .session[data-sessionid="${id}"]`)
-          ?.getAttribute('aria-selected') === 'true',
+          ?.getAttribute('aria-current') === 'true',
       R,
       { timeout: 5_000 },
     );
-    await report(page, R, 'idle');
+    await typeLine(page, R, 'idle');
     await waitFooterAttention(page, '2 need you', "R's prompt cleared, so its request resolved");
     log('ask → card, then the request → its terminal, in order ✓');
 

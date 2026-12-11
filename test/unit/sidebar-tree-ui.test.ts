@@ -106,6 +106,7 @@ const spies = {
   reportVisibleIds: vi.fn<(ids: readonly string[]) => void>(),
 };
 let bumpFilter: () => void = () => {};
+let setActive: (next: string) => void = () => {};
 let setSessions: (next: Session[]) => void = () => {};
 let setRemote: (next: RemoteSessionRow[]) => void = () => {};
 
@@ -118,6 +119,8 @@ async function render(s: Setup) {
     bumpFilter = () => setFilterRequest((n) => n + 1);
     const [agentsView, setAgentsView] = useState<AgentsView>(DEFAULT_AGENTS_VIEW);
     const [spacesView, setSpacesView] = useState<SpacesView>(DEFAULT_SPACES_VIEW);
+    const [activeId, setCurrent] = useState(s.activeId);
+    setActive = setCurrent;
     const [sessions, setList] = useState(s.sessions);
     setSessions = setList;
     const [remoteRows, setRemoteRows] = useState(s.remote ?? []);
@@ -152,7 +155,7 @@ async function render(s: Setup) {
         onOpenBoard: () => {},
         onConfirm: () => {},
         agents: [],
-        activeId: s.activeId,
+        activeId,
         onSelect: s.onSelect ?? (() => {}),
         onNew: s.onNew ?? (() => {}),
         onKill: s.onKill ?? (() => {}),
@@ -406,6 +409,26 @@ describe('multi-selection', () => {
     await click(rowEl('g').querySelector('[data-agent-action="select"]'));
     expect(onSelect).toHaveBeenLastCalledWith('g');
     expect(selectedIds()).toEqual(['g']);
+  });
+
+  it('follows external activation after a plain selection', async () => {
+    await render({ sessions: family(), activeId: 'p' });
+    await click(rowEl('p').querySelector('[data-agent-action="select"]'));
+    await act(async () => setActive('c'));
+    expect(selectedIds()).toEqual(['c']);
+    expect(rowEl('c').getAttribute('aria-current')).toBe('true');
+    expect(rowEl('p').hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('keeps multiple selected rows when a different session becomes active', async () => {
+    await render({ sessions: family(), activeId: 'p' });
+    await click(rowEl('p').querySelector('[data-agent-action="select"]'));
+    await modClick(rowEl('l').querySelector('[data-agent-action="select"]') as Element, {
+      ctrlKey: true,
+    });
+    await act(async () => setActive('c'));
+    expect(selectedIds()).toEqual(['p', 'l']);
+    expect(rowEl('c').getAttribute('aria-current')).toBe('true');
   });
 
   it('Shift+click selects the visible range from the anchor', async () => {

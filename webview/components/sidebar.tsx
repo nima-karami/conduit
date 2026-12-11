@@ -314,6 +314,17 @@ export function Sidebar({
   const [menu, setMenu] = useState<MenuState | null>(null);
   // Renderer-only multi-selection (CON-167); never persisted.
   const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
+  const previousActiveRow = useRef<string | undefined>(undefined);
+  const activeRow = activeRemoteId === null ? activeId : undefined;
+  useEffect(() => {
+    const previous = previousActiveRow.current;
+    previousActiveRow.current = activeRow;
+    if (previous === undefined || previous === activeRow) return;
+    // An isolated active-row pick follows navigation. A range still belongs to the user.
+    setSelection((current) =>
+      current.ids.length === 1 && current.ids[0] === previous ? NO_SELECTION : current,
+    );
+  }, [activeRow]);
   useEffect(() => {
     const open = menu;
     return () => open?.onClosed?.();

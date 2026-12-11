@@ -4083,22 +4083,20 @@ export function App() {
           : { ...at, items },
       );
     const move = scope.move;
-    const moveUnder: MenuEntry[] = move
-      ? [
-          {
-            label: SIDEBAR_STR.menu.moveUnder,
-            icon: <IconSidebar size={14} />,
-            submenu: () => [
-              { label: SIDEBAR_STR.menu.topLevel, onClick: () => move.run(null) },
-              ...move.targets.map((target) => ({
-                key: target.id,
-                label: target.name,
-                onClick: () => move.run(target.id),
-              })),
-            ],
-          },
-        ]
-      : [];
+    const moveUnder: MenuEntry | undefined = move
+      ? {
+          label: SIDEBAR_STR.menu.moveUnder,
+          icon: <IconSidebar size={14} />,
+          submenu: () => [
+            { label: SIDEBAR_STR.menu.topLevel, onClick: () => move.run(null) },
+            ...move.targets.map((target) => ({
+              key: target.id,
+              label: target.name,
+              onClick: () => move.run(target.id),
+            })),
+          ],
+        }
+      : undefined;
     if (scope.selectedIds.length >= 2) {
       const ids = [...scope.selectedIds];
       const eligible = sessions.filter((row) => ids.includes(row.id) && canRelaunch(row));
@@ -4132,7 +4130,7 @@ export function App() {
         }
       }
       showMenu([
-        ...moveUnder,
+        ...(moveUnder ? [moveUnder] : []),
         ...buildSelectionMenu({
           count: ids.length,
           relaunch: {
@@ -4209,6 +4207,7 @@ export function App() {
       otherCount: others.length,
       allCount: all.length,
       subAgentCount: scope.subAgentIds.length,
+      moveUnder,
       windowMoves: moveMenuItems(s.id),
       icons: SESSION_MENU_ICONS,
       actions: {
@@ -4269,7 +4268,7 @@ export function App() {
           ),
       },
     });
-    showMenu([...sessionAccessMenu(s), ...moveUnder, ...items]);
+    showMenu([...sessionAccessMenu(s), ...items]);
   };
   const onSessionContextMenu = (e: React.MouseEvent, s: Session, scope: RowMenuScope) => {
     e.preventDefault();
