@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatPathForTerminal,
+  formatStagedImagePaths,
   TERMINAL_PATH_MIME,
   terminalDropEffect,
 } from '../../webview/terminal-drop';
@@ -37,5 +38,22 @@ describe('terminalDropEffect', () => {
     expect(terminalDropEffect('link')).toBe('link');
     expect(terminalDropEffect('linkMove')).toBe('link');
     expect(terminalDropEffect('none')).toBe('none');
+  });
+});
+
+describe('staged image paths', () => {
+  it('inserts editable Aider file references together', () => {
+    expect(
+      formatStagedImagePaths(['/work/image one.png', '/work/image2.png'], false, 'cli:aider'),
+    ).toEqual(['/add "/work/image one.png" /work/image2.png ']);
+  });
+
+  it('quotes POSIX spaces and Windows backslashes for image paths', () => {
+    expect(formatStagedImagePaths(['/tmp/image one.png'], false, 'codex')).toEqual([
+      "'/tmp/image one.png' ",
+    ]);
+    expect(formatStagedImagePaths(['C:\\Temp\\image.png'], true, 'codex')).toEqual([
+      '"C:\\Temp\\image.png" ',
+    ]);
   });
 });

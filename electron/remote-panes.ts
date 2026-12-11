@@ -25,6 +25,7 @@ export type RemotePanes = ReturnType<typeof createRemotePanes>;
 export function createRemotePanes(d: RemotePanesDeps) {
   /** viewId → the window that attached it: the only route for that view's data and state. */
   const owners = new Map<string, number>();
+  const targets = new Map<string, { machineId: string; sessionId: string; drive: boolean }>();
   /** Attaches still awaiting C2, so a window that closes mid-attach cannot leave a view behind. */
   const inFlight = new Set<{ windowId: number; closed: boolean }>();
 
@@ -39,6 +40,7 @@ export function createRemotePanes(d: RemotePanesDeps) {
   const detach = async (windowId: number, viewId: string): Promise<void> => {
     if (owners.get(viewId) !== windowId) return;
     owners.delete(viewId);
+    targets.delete(viewId);
     await releaseOverC2(viewId);
   };
 
@@ -68,6 +70,11 @@ export function createRemotePanes(d: RemotePanesDeps) {
       return;
     }
     owners.set(result.viewId, windowId);
+    targets.set(result.viewId, {
+      machineId: m.machineId,
+      sessionId: m.sessionId,
+      drive: result.drive,
+    });
     d.sendTo(windowId, {
       type: 'remote:attached',
       requestId: m.requestId,
@@ -129,6 +136,11 @@ export function createRemotePanes(d: RemotePanesDeps) {
   };
 
   return {
+    pasteTarget(windowId: number, viewId: string) {
+      if (owners.get(viewId) !== windowId) return undefined;
+      const target = targets.get(viewId);
+      return target?.drive ? target : undefined;
+    },
     attach,
     detach,
     input,
@@ -136,8 +148,10 @@ export function createRemotePanes(d: RemotePanesDeps) {
     close,
     data: (e: ServerEvents['remote.data']): void =>
       routeToOwner(e.viewId, { type: 'remote:data', ...e }),
-    state: (e: ServerEvents['remote.state']): void =>
-      routeToOwner(e.viewId, { type: 'remote:state', ...e }),
+    state: (e: ServerEvents['remote.state']): void => {
+      if (e.state === 'exited') targets.delete(e.viewId);
+      routeToOwner(e.viewId, { type: 'remote:state', ...e });
+    },
     windowClosed(windowId: number): void {
       for (const pending of inFlight) if (pending.windowId === windowId) pending.closed = true;
       for (const [viewId, owner] of [...owners]) if (owner === windowId) void detach(owner, viewId);

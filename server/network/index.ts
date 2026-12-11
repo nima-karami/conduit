@@ -41,6 +41,10 @@ import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
 import { ensurePrivateSocketDirectory } from '../../src/private-socket-directory';
 import type { ProjectMoveRefusal } from '../../src/protocol';
+import {
+  createTerminalAttachmentStore,
+  terminalAttachmentRoot,
+} from '../../src/terminal-attachments';
 import type { SessionCommand } from '../../src/types';
 import { currentWindowsPty } from '../../src/windows-pty-info';
 import {
@@ -421,7 +425,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'drive.resize' ||
         f.t === 'drive.open' ||
         f.t === 'drive.close' ||
-        f.t === 'drive.result'
+        f.t === 'drive.result' ||
+        f.t === 'drive.stage' ||
+        f.t === 'drive.staged' ||
+        f.t === 'drive.discard'
       )
         void drive
           .onFrame(machineId, f)
@@ -555,8 +562,16 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     newId: () => `v_${randomBytes(16).toString('hex')}`,
     log: (message) => deps.log.warn(message),
   });
+  const terminalAttachments = createTerminalAttachmentStore(
+    terminalAttachmentRoot(deps.userData, true),
+    () => deps.log.warn('remote terminal attachment cleanup failed'),
+  );
   const drive: Drive = createDrive({
     ...deps.drive,
+    attachmentMinor: (machineId) =>
+      store.get(machineId)?.trust === 'own' ? manager.peerMinor(machineId) : null,
+    stageAttachments: terminalAttachments.stage,
+    discardAttachments: terminalAttachments.discard,
     links: linkInfo,
     dialedSsh: (machineId) => isDialedSsh(store.get(machineId)),
     send: (machineId, frame) => manager.send(machineId, frame),
@@ -678,6 +693,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return state !== 'identity-changed' && state !== 'revoked';
     });
   function localChanged(deletedSpaceId?: string): void {
+    void terminalAttachments.releaseMissing((id) => deps.sessionRoots(id) !== null);
     if (guestAccess.reconcile(deletedSpaceId)) changed();
     publisher.changed();
   }

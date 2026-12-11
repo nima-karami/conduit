@@ -688,6 +688,7 @@ export function CenterPane({
             <RemotePane
               key={remoteKeyId(activeRemote)}
               remote={activeRemote}
+              agentId={remoteRow.session.agent}
               machineName={remoteRow.machineName}
               label={remoteRow.session.label}
               visible={groupOne.activeDocId === null}

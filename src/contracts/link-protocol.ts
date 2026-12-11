@@ -9,6 +9,7 @@ import type {
   HistoryState,
   RepoSnapshot,
 } from '../protocol';
+import type { TerminalImageWire } from '../terminal-attachments';
 import type { SessionAttentionFacts } from '../types';
 import type { GuestSessionDirectoryRow } from './network-state';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from './remote-policy';
@@ -27,7 +28,11 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 7 added `fs.write`, the `write` fs result, the `conflict` fs error and a read's `hash` (CON-44).
 // minor 8 added the routed attach_folder tool (CON-44).
 // minor 9 added the hello's `nonce` and the `hello.proof` frame (plan 2026-11-16-remote-ssh-followups, F1).
-export const LINK_PROTOCOL = { major: 1, minor: 9 } as const;
+// minor 10 acknowledges image staging separately from terminal input.
+export const LINK_PROTOCOL = { major: 1, minor: 10 } as const;
+export const DRIVE_ATTACHMENTS_MIN_MINOR = 10;
+export const TERMINAL_IMAGE_BYTES = 8 * 1024 * 1024;
+export const TERMINAL_IMAGE_COUNT = 8;
 /**
  * The lowest peer minor an ssh link accepts: such a peer proves its server key with `hello.proof`.
  * Every ssh-capable build ships this, so no released peer is refused by it.
@@ -258,6 +263,13 @@ export type LinkFrame =
       sessionId: string | null;
       error: string | null;
     }
+  | { t: 'drive.discard'; sessionId: string; batchId: string }
+  | { t: 'drive.stage'; requestId: string; sessionId: string; images: TerminalImageWire[] }
+  | {
+      t: 'drive.staged';
+      requestId: string;
+      result: { batchId: string; paths: string[]; windows: boolean } | null;
+    }
   /** Forwarded by the lead's machine; `principal.handle` is the only identity on the wire. */
   | {
       t: 'call';
@@ -444,6 +456,15 @@ export interface MonitorSnapshot {
   agents: { id: string; label: string }[];
 }
 
+export function isTerminalAttachmentPath(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 4096 &&
+    Array.from(value).every((char) => char >= ' ' && (char < '\x7f' || char >= '\xa0'))
+  );
+}
+
 /**
  * Strict validator for an incoming frame. Anything that is not exactly one of the shapes above
  * (unknown `t`, missing or ill-typed field, extra key at any level) is null, so a peer cannot
@@ -597,6 +618,52 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
         'drive.close',
         ['requestId', 'sessionId'],
         (r) => str(r.requestId) && str(r.sessionId),
+      )
+        ? raw
+        : null;
+    case 'drive.stage':
+      return frame(
+        raw,
+        'drive.stage',
+        ['requestId', 'sessionId', 'images'],
+        (r) =>
+          str(r.requestId) &&
+          str(r.sessionId) &&
+          Array.isArray(r.images) &&
+          r.images.length > 0 &&
+          r.images.length <= TERMINAL_IMAGE_COUNT &&
+          r.images.every(
+            (image: unknown) =>
+              hasKeys(image, ['extension', 'base64']) && str(image.extension) && str(image.base64),
+          ),
+      )
+        ? raw
+        : null;
+    case 'drive.discard':
+      return frame(
+        raw,
+        'drive.discard',
+        ['sessionId', 'batchId'],
+        (r) => str(r.sessionId) && str(r.batchId) && r.batchId.length <= 64,
+      )
+        ? raw
+        : null;
+    case 'drive.staged':
+      return frame(
+        raw,
+        'drive.staged',
+        ['requestId', 'result'],
+        (r) =>
+          str(r.requestId) &&
+          (r.result === null ||
+            (hasKeys(r.result, ['batchId', 'paths', 'windows']) &&
+              str(r.result.batchId) &&
+              r.result.batchId.length <= 64 &&
+              bool(r.result.windows) &&
+              Array.isArray(r.result.paths) &&
+              r.result.paths.length > 0 &&
+              r.result.paths.length <= TERMINAL_IMAGE_COUNT &&
+              r.result.paths.every(isTerminalAttachmentPath))),
       )
         ? raw
         : null;

@@ -16,6 +16,7 @@ All notable user-facing changes to Conduit. Format follows
   stay in the focused terminal. Ctrl+Backquote moves focus to the visible editor or terminal tab
   button so you can use Conduit's shortcuts. The terminal context menu offers Find and Find in
   Files, which uses the selected terminal text. Terminal font size is adjustable in Settings.
+- Paste or drop images into local and linked terminals. Conduit stages the image on the machine running the session so its terminal can use the file.
 
 ## [0.77.1] — 2026-12-07
 

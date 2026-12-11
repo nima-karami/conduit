@@ -20,6 +20,11 @@ import type { WriteOptions, WriteResult } from '../src/path-guard';
 import type { HostToWebview, WebviewToHost, WindowsPtyInfo } from '../src/protocol';
 import type { AppSettings } from '../src/settings';
 import type { SkillDestination, SkillInfo, SkillInstallResult } from '../src/skills';
+import type {
+  TerminalPastePayload,
+  TerminalPasteResult,
+  TerminalPasteTarget,
+} from '../webview/terminal-paste';
 
 const LSP_EPOCH = globalThis.crypto.randomUUID();
 
@@ -59,8 +64,14 @@ const api = {
   copyDiagnostics(): Promise<string | null> {
     return ipcRenderer.invoke('copyDiagnostics');
   },
-  readTerminalClipboard(): Promise<{ text: string; hasData: boolean }> {
-    return ipcRenderer.invoke('read-terminal-clipboard');
+  prepareTerminalPaste(
+    target: TerminalPasteTarget,
+    source: TerminalPastePayload,
+  ): Promise<TerminalPasteResult> {
+    return ipcRenderer.invoke('prepare-terminal-paste', target, source);
+  },
+  settleTerminalPaste(cleanupId: string, delivered: boolean): Promise<void> {
+    return ipcRenderer.invoke('settle-terminal-paste', cleanupId, delivered);
   },
   fileManagerIntegration(enabled?: boolean): Promise<FileManagerStatus | null> {
     return ipcRenderer.invoke('file-manager-integration', enabled);

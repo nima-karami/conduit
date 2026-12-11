@@ -12,6 +12,7 @@ import {
 } from '../../server/network/link-connection';
 import { dial, type Listener, listenLinks } from '../../server/network/listener';
 import {
+  HELLO_PROOF_MIN_MINOR,
   type HelloFrame,
   LINK_FRAME_MAX_BYTES,
   LINK_PROTOCOL,
@@ -667,7 +668,7 @@ describe('ssh proof of possession (plan F1)', () => {
       proof: proofOf(A, na),
     });
     const { nonce: _nonce, ...withoutNonce } = sshHello(B);
-    far.send({ ...withoutNonce, protocol: { major: 1, minor: LINK_PROTOCOL.minor - 1 } });
+    far.send({ ...withoutNonce, protocol: { major: 1, minor: HELLO_PROOF_MIN_MINOR - 1 } });
     const r = await pending;
     expect('error' in r && r.error).toBe('incompatible');
     expect('error' in r ? r.peerHello?.machineId : null).toBe(B.machineId);

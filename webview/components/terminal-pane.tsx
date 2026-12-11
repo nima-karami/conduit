@@ -32,7 +32,6 @@ import {
   openExternal,
   pathForDroppedFile,
   post,
-  readTerminalClipboard,
   subscribe,
   windowsPty,
 } from '../bridge';
@@ -62,10 +61,15 @@ import {
 } from '../term-menu';
 import { initialTermSearchState, termSearchReducer } from '../term-search';
 import { notifyTerminalBus, registerTerminal } from '../terminal-bus';
-import { pasteRoute, terminalClipboardAction } from '../terminal-clipboard';
+import { terminalClipboardAction } from '../terminal-clipboard';
 import { matchConhostCellWidths, writeReplay } from '../terminal-conpty';
 import { CONTEXT_WINDOW_LINES, inferContextRoot } from '../terminal-context-root';
-import { formatPathForTerminal, TERMINAL_PATH_MIME, terminalDropEffect } from '../terminal-drop';
+import {
+  formatPathForTerminal,
+  isImageDropPath,
+  TERMINAL_PATH_MIME,
+  terminalDropEffect,
+} from '../terminal-drop';
 import { terminalFontFamily } from '../terminal-fonts';
 import { terminalGpu } from '../terminal-gpu';
 import { lastPick, notePick } from '../terminal-link-picks';
@@ -78,6 +82,7 @@ import {
 } from '../terminal-links';
 import { buildLogicalLine, offsetAtCell, toBufferRange } from '../terminal-logical-line';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
+import { pasteIntoTerminal, type TerminalPasteSource } from '../terminal-paste';
 import {
   capTokenKeys,
   type LinkTarget,
@@ -112,7 +117,6 @@ const MENU_ICONS = {
 // copies only when a selection exists. Drives terminalClipboardAction.
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 const IS_WINDOWS = typeof navigator !== 'undefined' && /Win/i.test(navigator.platform);
-const forwardedPasteKeys = new WeakSet<KeyboardEvent>();
 // Mirrors PATH_LINK_OPTS in electron/main.ts: the host folds case everywhere but Linux.
 const CONTEXT_PATH_OPTS = {
   platform: IS_WINDOWS ? ('win32' as const) : ('posix' as const),
@@ -1358,9 +1362,12 @@ export function TerminalPane({
     const term = termRef.current;
     if (!term) return;
     // OS drop carries one or more real files; the explorer drop carries a single path.
-    const osPaths = Array.from(e.dataTransfer.files ?? [])
-      .map((f) => pathForDroppedFile(f))
-      .filter(Boolean);
+    const files = Array.from(e.dataTransfer.files ?? []);
+    if (files.length > 0 && files.every((file) => isImageDropPath(file.name))) {
+      void pasteToPane({ kind: 'drop', files });
+      return;
+    }
+    const osPaths = files.map(pathForDroppedFile).filter(Boolean);
     const paths = osPaths.length > 0 ? osPaths : [e.dataTransfer.getData(TERMINAL_PATH_MIME)];
     const text = paths
       .filter(Boolean)
@@ -1383,36 +1390,19 @@ export function TerminalPane({
     focusTerminal();
   };
 
-  const pasteFromClipboard = async (key?: KeyboardEvent) => {
+  const pasteToPane = async (source: TerminalPasteSource) => {
     const term = termRef.current;
     if (!term) return;
-    let contents: Awaited<ReturnType<typeof readTerminalClipboard>>;
-    try {
-      contents = await readTerminalClipboard();
-    } catch (error) {
-      logToHost(`Terminal clipboard read failed: ${String(error)}`, { level: 'error' });
-      pushToast({ message: 'Paste failed: clipboard is unavailable.', variant: 'error' });
-      return;
-    }
-    if (termRef.current !== term) return;
-    const route = pasteRoute(contents);
-    if (route === 'text') {
-      // TUIs need xterm to apply bracketed paste when they request it.
-      term.paste(contents.text);
-    } else if (route === 'program') {
-      if (key) {
-        const textarea = term.textarea;
-        if (!textarea || document.activeElement !== textarea) return;
-        // xterm and its keyboard protocol handler need the original modifiers and keyCode.
-        forwardedPasteKeys.add(key);
-        textarea.dispatchEvent(key);
-      } else {
-        pushToast({
-          message: 'To paste an image, press your program’s paste shortcut in the terminal.',
-          variant: 'info',
-        });
-      }
-    }
+    term.focus();
+    await pasteIntoTerminal(
+      term,
+      { sessionId },
+      source,
+      agentIdRef.current,
+      () =>
+        termRef.current === term && visibleRef.current && document.activeElement === term.textarea,
+      (message, variant = 'error') => pushToast({ message, variant }),
+    );
   };
 
   // Copy the current selection to the clipboard and clear it (so a following Ctrl+C
@@ -1433,7 +1423,7 @@ export function TerminalPane({
     if (action === 'copy') {
       copySelection();
     } else if (action === 'paste') {
-      void pasteFromClipboard();
+      void pasteToPane({ kind: 'clipboard' });
     } else if (action === 'clear') {
       term.clear();
     } else if (action === 'findInFiles') {
@@ -1630,7 +1620,6 @@ export function TerminalPane({
         onDragLeave={onPathDragLeave}
         onDrop={onPathDrop}
         onKeyDownCapture={(e) => {
-          if (forwardedPasteKeys.has(e.nativeEvent)) return;
           const mod = e.metaKey || e.ctrlKey;
           // Control chords belong to the PTY, including on macOS.
           const macCommand = IS_MAC && e.metaKey && !e.ctrlKey;
@@ -1654,7 +1643,7 @@ export function TerminalPane({
           if (clip === 'paste') {
             e.preventDefault();
             e.stopPropagation();
-            void pasteFromClipboard(e.nativeEvent);
+            void pasteToPane({ kind: 'clipboard' });
             return;
           }
           if (e.key === 'ContextMenu' || (e.shiftKey && !mod && !e.altKey && e.key === 'F10')) {

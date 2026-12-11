@@ -204,7 +204,8 @@ async function assertImagePaste({ app, page }) {
   const imageOnly = await app.evaluate(({ clipboard, nativeImage }, url) => {
     clipboard.clear();
     clipboard.writeImage(nativeImage.createFromDataURL(url));
-    return !clipboard.readImage().isEmpty() && clipboard.readText() === '';
+    const image = clipboard.readImage();
+    return clipboard.readText() === '' && !image.isEmpty() ? image.toPNG().toString('base64') : '';
   }, PNG_1X1);
   assert(
     imageOnly,
@@ -215,15 +216,22 @@ async function assertImagePaste({ app, page }) {
   const received = () => profile.fake.raw().slice(before);
   await page.keyboard.press('Control+V');
   assert(
-    await pollUntil(() => received() === '\x16', 10_000),
-    `image-only Ctrl+V should reach the program as Ctrl+V, got ${JSON.stringify(received())}`,
+    await pollUntil(() => /\.png"? /.test(received()), 10_000),
+    `image-only Ctrl+V should paste a staged PNG path, got ${JSON.stringify(received())}`,
   );
+  const pasted = received();
+  const path = pasted
+    .replace('\x1b[200~', '')
+    .replace('\x1b[201~', '')
+    .trim()
+    .replace(/^"(.*)"$/, '$1');
+  assert(readFileSync(path).toString('base64') === imageOnly, 'the staged PNG bytes differ');
   await page.keyboard.press('Alt+V');
   assert(
-    await pollUntil(() => received() === '\x16\x1bv', 10_000),
+    await pollUntil(() => received() === `${pasted}\x1bv`, 10_000),
     `Alt+V should still reach the program as Alt+V, got ${JSON.stringify(received())}`,
   );
-  log('PASS ✓ image-only Ctrl+V and Alt+V reach the program');
+  log('PASS ✓ image-only Ctrl+V stages a PNG and Alt+V reaches the program');
 }
 
 let launched;

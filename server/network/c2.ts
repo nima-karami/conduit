@@ -19,6 +19,7 @@ import type { BootstrapResult } from '../../src/contracts/ssh-link';
 import { guestNameError, normalizeGuestName, printableName } from '../../src/network/addresses';
 import { GUEST_INVITE_MAX_ADDRESSES } from '../../src/network/guest-invite';
 import { isSshTarget } from '../../src/network/ssh-argv';
+import { decodeTerminalImages } from '../../src/terminal-attachments';
 import { RpcFault } from '../transport/pipe';
 import { DRIVE_INPUT_MAX_BYTES, type Drive } from './drive';
 import type { FsClient } from './fs-client';
@@ -162,6 +163,18 @@ export function handleNetworkCall(
     case 'remote.detach':
       if (!d.peer) throw new RpcFault('invalid', 'Expected connection');
       d.relay.detach(d.peer, str(p, 'viewId'));
+      return Promise.resolve({});
+    case 'remote.stageImages': {
+      const machineId = str(p, 'machineId');
+      const sessionId = str(p, 'sessionId');
+      try {
+        return d.drive.stageImages(machineId, sessionId, decodeTerminalImages(p.images));
+      } catch {
+        throw new RpcFault('invalid', 'Paste up to 8 supported images totaling 8 MiB.');
+      }
+    }
+    case 'remote.discardImages':
+      d.drive.discardImages(str(p, 'machineId'), str(p, 'sessionId'), str(p, 'batchId', 64));
       return Promise.resolve({});
     case 'remote.input': {
       const data = p.data;
