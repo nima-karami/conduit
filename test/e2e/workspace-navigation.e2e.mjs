@@ -99,7 +99,11 @@ runScenario(
     await page.waitForSelector('.monaco-editor :focus', { state: 'attached', timeout: 5000 });
     await runCommand(page, 'Toggle terminal focus');
     await page.waitForSelector('.xterm textarea:focus', { state: 'attached', timeout: 5000 });
+    // With the Terminal tab covering the editor, the exit lands on that tab button (CON-118);
+    // Focus editor is the route back into the editor.
     await page.keyboard.press('Control+Backquote');
+    await page.waitForSelector('button[data-tabid="__terminal__"]:focus', { timeout: 5000 });
+    await runCommand(page, 'Focus editor');
     await page.waitForSelector('.monaco-editor :focus', { state: 'attached', timeout: 5000 });
 
     await page.locator('.footbtn[title^="Settings"]').click();
