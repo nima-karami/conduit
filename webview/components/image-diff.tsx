@@ -1,14 +1,12 @@
-import { useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent, useMemo, useState, useSyncExternalStore } from 'react';
 import type { FileDiffDTO } from '../../src/protocol';
-import { IconCheck, IconClose } from '../icons';
-import { useSharedPanZoomState } from '../use-pan-zoom-stage';
-import { ImageStage, type SharedRotationState } from './image-stage';
+import { IconCheck, IconClose, IconPencil } from '../icons';
+import { usePanZoomStage } from '../use-pan-zoom-stage';
+import { ImageZoomControls, rotatedNatural } from './image-stage';
 
 type DiffMode = 'side-by-side' | 'swipe' | 'onion';
 
-// Diff mode is sticky per SESSION (spec A3) — shared across files but not persisted to
-// disk. A module-level store keeps every open diff card in sync without a settings
-// migration; it resets to the default on app reload.
+// See the image diff spec §5 for session-sticky mode selection.
 let stickyMode: DiffMode = 'side-by-side';
 const listeners = new Set<() => void>();
 function setStickyMode(m: DiffMode) {
@@ -27,18 +25,24 @@ function useDiffMode(): [DiffMode, (m: DiffMode) => void] {
   return [mode, setStickyMode];
 }
 
-const MODE_LABELS: Record<DiffMode, string> = {
+type ComparisonMode = DiffMode | 'ab';
+
+const MODE_LABELS: Record<ComparisonMode, string> = {
   'side-by-side': 'Side by side',
   swipe: 'Swipe',
   onion: 'Onion',
+  ab: 'A/B',
 };
 
 function StatusBadge({ status }: { status: 'modified' | 'added' | 'deleted' }) {
-  // text + icon + color (never color alone) per spec §7.
   const map = {
     added: { label: 'Added', cls: 'imgdiff__badge--added', icon: <IconCheck size={12} /> },
     deleted: { label: 'Deleted', cls: 'imgdiff__badge--deleted', icon: <IconClose size={12} /> },
-    modified: { label: 'Modified', cls: 'imgdiff__badge--modified', icon: null },
+    modified: {
+      label: 'Modified',
+      cls: 'imgdiff__badge--modified',
+      icon: <IconPencil size={12} />,
+    },
   } as const;
   const b = map[status];
   return (
@@ -49,70 +53,12 @@ function StatusBadge({ status }: { status: 'modified' | 'added' | 'deleted' }) {
   );
 }
 
-/**
- * Old-vs-new preview for a changed image. Replaces the "Binary file — no diff preview"
- * notice for image paths. Modes (side-by-side / swipe / onion) are user-switchable and
- * sticky per session. Each side reuses ImageStage so zoom/pan/rotate apply in-place.
- */
-export function ImageDiff({ doc }: { doc: FileDiffDTO }) {
-  const [mode, setMode] = useDiffMode();
-  const image = doc.image;
-  if (!image || image.overCap) {
-    return <div className="viewer__notice">Binary file — no diff preview.</div>;
-  }
+type ImageSide = NonNullable<NonNullable<FileDiffDTO['image']>['head']>;
+type Side = 'original' | 'changed';
 
-  const name = doc.path.replace(/\\/g, '/').split('/').pop() ?? doc.path;
-  const { head, work, status } = image;
-  // Single-sided (added/deleted) always shows the one available image — mode toggle is
-  // hidden because there is nothing to compare.
-  const oneSided = !head || !work;
-
-  return (
-    <div className="imgdiff">
-      <div className="imgdiff__bar">
-        <StatusBadge status={status} />
-        {!oneSided && (
-          <div className="imgdiff__modes" role="group" aria-label="Image diff mode">
-            {(Object.keys(MODE_LABELS) as DiffMode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`imgdiff__mode${mode === m ? ' imgdiff__mode--active' : ''}`}
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-              >
-                {MODE_LABELS[m]}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="sr-only" aria-live="polite">
-          {oneSided ? '' : `Diff mode: ${MODE_LABELS[mode]}`}
-        </div>
-      </div>
-
-      {oneSided ? (
-        <SingleSide
-          src={(head ?? work)?.dataUrl ?? ''}
-          bytes={(head ?? work)?.bytes ?? 0}
-          label={status === 'added' ? `${name} (added)` : `${name} (deleted)`}
-          sideLabel={status === 'added' ? 'Added' : 'Deleted'}
-        />
-      ) : mode === 'side-by-side' ? (
-        <SideBySide
-          headSrc={head?.dataUrl ?? ''}
-          headBytes={head?.bytes ?? 0}
-          workSrc={work?.dataUrl ?? ''}
-          workBytes={work?.bytes ?? 0}
-          name={name}
-        />
-      ) : mode === 'swipe' ? (
-        <SwipeDiff oldSrc={head?.dataUrl ?? ''} newSrc={work?.dataUrl ?? ''} name={name} />
-      ) : (
-        <OnionDiff oldSrc={head?.dataUrl ?? ''} newSrc={work?.dataUrl ?? ''} name={name} />
-      )}
-    </div>
-  );
+interface MeasuredImage {
+  src: string;
+  size: { w: number; h: number } | null;
 }
 
 function fmtBytes(bytes: number): string {
@@ -121,160 +67,305 @@ function fmtBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/**
- * Swipe: old and new stacked; a range slider (keyboard-operable, WCAG 2.5.7) clips the
- * new image from the right so dragging it wipes between old and new.
- */
-function SwipeDiff({ oldSrc, newSrc, name }: { oldSrc: string; newSrc: string; name: string }) {
-  const [pos, setPos] = useState(50);
-  return (
-    <div className="imgdiff__swipe">
-      <div className="imgdiff__swipestage" aria-label={`Swipe diff: ${name}`}>
-        <img className="imgdiff__layer" src={oldSrc} alt={`Original: ${name}`} draggable={false} />
-        <img
-          className="imgdiff__layer imgdiff__layer--top"
-          src={newSrc}
-          alt={`Changed: ${name}`}
-          draggable={false}
-          style={{ clipPath: `inset(0 0 0 ${pos}%)` }}
-        />
-        <div className="imgdiff__divider" style={{ left: `${pos}%` }} aria-hidden="true" />
-      </div>
-      <label className="imgdiff__rangerow">
-        <span className="imgdiff__rangelabel">Original</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={pos}
-          aria-label="Swipe between original and changed"
-          onChange={(e) => setPos(Number(e.target.value))}
-        />
-        <span className="imgdiff__rangelabel">Changed</span>
-      </label>
-    </div>
-  );
+function signed(value: number, format: (n: number) => string = String): string {
+  const sign = value < 0 ? '−' : value > 0 ? '+' : '';
+  return `${sign}${format(Math.abs(value))}`;
 }
 
-/** Onion: the new image fades over the old via an opacity range slider. */
-function OnionDiff({ oldSrc, newSrc, name }: { oldSrc: string; newSrc: string; name: string }) {
-  const [opacity, setOpacity] = useState(50);
-  return (
-    <div className="imgdiff__onion">
-      <div className="imgdiff__swipestage" aria-label={`Onion diff: ${name}`}>
-        <img className="imgdiff__layer" src={oldSrc} alt={`Original: ${name}`} draggable={false} />
-        <img
-          className="imgdiff__layer imgdiff__layer--top"
-          src={newSrc}
-          alt={`Changed: ${name}`}
-          draggable={false}
-          style={{ opacity: opacity / 100 }}
-        />
-      </div>
-      <label className="imgdiff__rangerow">
-        <span className="imgdiff__rangelabel">Original</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={opacity}
-          aria-label="Blend opacity of the changed image over the original"
-          onChange={(e) => setOpacity(Number(e.target.value))}
-        />
-        <span className="imgdiff__rangelabel">Changed</span>
-      </label>
-    </div>
-  );
+function inlineReview(stage: HTMLElement) {
+  return !!stage.closest('.review__scroll');
 }
 
-/**
- * Side-by-side: original vs changed, with zoom/pan/rotation LINKED so inspecting one
- * region lines up the same region on both sides (the north-star for pixel-comparing an
- * agent's edit). The shared state is lifted here and handed to both stages; swipe/onion
- * overlay the images so they don't need it. Reset on either side resets both.
- */
-function SideBySide({
-  headSrc,
-  headBytes,
-  workSrc,
-  workBytes,
+export function ImageDiff({ doc }: { doc: FileDiffDTO }) {
+  const image = doc.image;
+  if (!image || image.overCap || (!image.head && !image.work)) {
+    return <div className="viewer__notice">Binary file — no diff preview.</div>;
+  }
+  const name = doc.path.replace(/\\/g, '/').split('/').pop() ?? doc.path;
+  return <ImageComparison key={doc.path} image={image} name={name} />;
+}
+
+function ImageComparison({
+  image,
   name,
 }: {
-  headSrc: string;
-  headBytes: number;
-  workSrc: string;
-  workBytes: number;
+  image: NonNullable<FileDiffDTO['image']>;
   name: string;
 }) {
-  const shared = useSharedPanZoomState();
+  const { head, work, status } = image;
+  const [mode, setMode] = useDiffMode();
+  const [ab, setAb] = useState(false);
+  const [selected, setSelected] = useState<Side>('original');
+  const [swipe, setSwipe] = useState(50);
+  const [blend, setBlend] = useState(50);
+  const [original, setOriginal] = useState<MeasuredImage>();
+  const [changed, setChanged] = useState<MeasuredImage>();
   const [rotation, setRotation] = useState(0);
-  const sharedRotation: SharedRotationState = { rotation, setRotation };
+
+  const completeOriginal = original?.src === head?.dataUrl ? original : undefined;
+  const completeChanged = changed?.src === work?.dataUrl ? changed : undefined;
+  const originalSize = completeOriginal?.size;
+  const changedSize = completeChanged?.size;
+  const decoded = (!head || !!completeOriginal) && (!work || !!completeChanged);
+  const natural = useMemo(
+    () =>
+      decoded
+        ? {
+            w: Math.max(originalSize?.w ?? 0, changedSize?.w ?? 0),
+            h: Math.max(originalSize?.h ?? 0, changedSize?.h ?? 0),
+          }
+        : null,
+    [decoded, originalSize, changedSize],
+  );
+  const loadError = decoded && ((head && !originalSize) || (work && !changedSize));
+  const pair = !!head && !!work;
+  const currentMode = pair && ab ? 'ab' : mode;
+  const split = pair && currentMode === 'side-by-side';
+  const wiping = pair && currentMode === 'swipe';
+  const blending = pair && currentMode === 'onion';
+  const flipping = currentMode === 'ab';
+  const active = selected === 'original' ? 'Original' : 'Changed';
+  const resetKey = useMemo(() => [head?.dataUrl, work?.dataUrl], [head?.dataUrl, work?.dataUrl]);
+  const view = usePanZoomStage(natural ? rotatedNatural(natural, rotation) : null, {
+    columns: split ? 2 : 1,
+    fitColumns: pair && mode === 'side-by-side' ? 2 : 1,
+    resetKey,
+    wheelRequiresModifier: inlineReview,
+    onReset: () => setRotation(0),
+  });
+
+  function rotate() {
+    setRotation((value) => (value + 90) % 360);
+    view.setPan({ x: 0, y: 0 });
+    view.setAnnounce('Rotated 90°');
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget) return;
+    if (flipping && event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) setSelected((side) => (side === 'original' ? 'changed' : 'original'));
+      return;
+    }
+    if (event.key.toLowerCase() === 'r') {
+      event.preventDefault();
+      event.stopPropagation();
+      rotate();
+      return;
+    }
+    if (view.onCoreKeyDown(event)) event.stopPropagation();
+  }
+
+  function layer(side: Side, source: ImageSide, measured: MeasuredImage | undefined) {
+    const isOriginal = side === 'original';
+    const hidden = flipping
+      ? selected !== side
+      : blending && (isOriginal ? blend === 100 : blend === 0);
+    const clipPath = wiping
+      ? isOriginal
+        ? `inset(0 ${100 - swipe}% 0 0)`
+        : `inset(0 0 0 ${swipe}%)`
+      : undefined;
+
+    return (
+      <div
+        className="imgdiff__layer"
+        data-side={side}
+        hidden={hidden}
+        style={{ clipPath, opacity: blending && !isOriginal ? blend / 100 : undefined }}
+      >
+        <div
+          className="imgdiff__canvas"
+          style={{
+            width: natural?.w ?? 0,
+            height: natural?.h ?? 0,
+            transform: `translate(-50%, -50%) translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom}) rotate(${rotation}deg)`,
+          }}
+        >
+          <img
+            className={`imgstage__img${view.ready && !loadError ? ' imgstage__img--ready' : ''}`}
+            src={source.dataUrl}
+            alt=""
+            width={measured?.size?.w ?? 0}
+            height={measured?.size?.h ?? 0}
+            draggable={false}
+            style={{ imageRendering: view.zoom > 1 ? 'pixelated' : 'auto' }}
+            onLoad={({ currentTarget }) => {
+              const { naturalWidth: w, naturalHeight: h } = currentTarget;
+              const next = { src: source.dataUrl, size: { w, h } };
+              (isOriginal ? setOriginal : setChanged)(next);
+            }}
+            onError={() =>
+              (isOriginal ? setOriginal : setChanged)({ src: source.dataUrl, size: null })
+            }
+          />
+        </div>
+        {wiping && (
+          <span className={`imgdiff__wipe-${side}`} aria-hidden="true">
+            {isOriginal ? 'Original' : 'Changed'}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="imgdiff__cols">
-      <Side
-        src={headSrc}
-        bytes={headBytes}
-        label="Original"
-        name={name}
-        shared={shared}
-        sharedRotation={sharedRotation}
-      />
-      <Side
-        src={workSrc}
-        bytes={workBytes}
-        label="Changed"
-        name={name}
-        shared={shared}
-        sharedRotation={sharedRotation}
-      />
+    <div className="imgdiff">
+      <div className="imgdiff__bar">
+        <StatusBadge status={status} />
+        {pair && (
+          <div className="imgdiff__modes" role="group" aria-label="Image diff mode">
+            {(Object.keys(MODE_LABELS) as ComparisonMode[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="imgdiff__mode"
+                aria-pressed={currentMode === value}
+                onClick={() => {
+                  setAb(value === 'ab');
+                  if (value !== 'ab') setMode(value);
+                }}
+              >
+                {MODE_LABELS[value]}
+              </button>
+            ))}
+          </div>
+        )}
+        <ImageZoomControls
+          className="imgdiff__zoom-controls"
+          label={name}
+          zoom={view.zoom}
+          zoomIn={view.zoomIn}
+          zoomOut={view.zoomOut}
+          resetView={view.resetView}
+          rotate={rotate}
+          disabled={!view.ready || !!loadError}
+        />
+      </div>
+      <div
+        className={`imgdiff__sides${split ? ' imgdiff__sides--split' : ''}${flipping ? ' imgdiff__sides--toggle' : ''}`}
+        role="group"
+        aria-label={flipping ? 'Choose image version' : 'Image versions'}
+      >
+        {head && (
+          <SideDetails
+            name="Original"
+            bytes={head.bytes}
+            size={originalSize}
+            pressed={selected === 'original'}
+            select={flipping ? () => setSelected('original') : undefined}
+          />
+        )}
+        {work && (
+          <SideDetails
+            name="Changed"
+            bytes={work.bytes}
+            size={changedSize}
+            pressed={selected === 'changed'}
+            select={flipping ? () => setSelected('changed') : undefined}
+          />
+        )}
+      </div>
+      <div
+        ref={view.stageRef}
+        className={`imgdiff__stage imgstage__stage${split ? ' imgdiff__stage--split' : ''}${view.pannable ? ' imgstage__stage--pannable' : ''}`}
+        role="img"
+        aria-label={flipping ? `${active}: ${name}` : name}
+        aria-keyshortcuts={flipping ? 'Space' : undefined}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        {...view.pointerHandlers}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.currentTarget.focus({ preventScroll: true });
+          view.pointerHandlers.onPointerDown(event);
+        }}
+      >
+        {head && layer('original', head, completeOriginal)}
+        {work && layer('changed', work, completeChanged)}
+        {loadError && <div className="viewer__notice">Could not render image.</div>}
+        {wiping && swipe > 0 && swipe < 100 && (
+          <div className="imgdiff__divider" style={{ left: `${swipe}%` }} aria-hidden="true" />
+        )}
+      </div>
+      <div className="imgdiff__footer">
+        <div className="imgdiff__delta">
+          {originalSize && changedSize && head && work && (
+            <>
+              Change {signed(changedSize.w - originalSize.w)} ×{' '}
+              {signed(changedSize.h - originalSize.h)} px ·{' '}
+              {signed(work.bytes - head.bytes, fmtBytes)}
+            </>
+          )}
+        </div>
+        {(wiping || blending) && (
+          <div className="imgdiff__rangerow">
+            {blending && <span>Original</span>}
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={wiping ? swipe : blend}
+              aria-valuetext={
+                wiping
+                  ? swipe === 0
+                    ? '0%: Showing Changed'
+                    : swipe === 100
+                      ? '100%: Showing Original'
+                      : `${swipe}%: Original left, Changed right`
+                  : undefined
+              }
+              aria-label={wiping ? 'Swipe divider position' : 'Blend original and changed'}
+              onChange={(event) =>
+                (wiping ? setSwipe : setBlend)(event.currentTarget.valueAsNumber)
+              }
+            />
+            {blending && <span>Changed</span>}
+          </div>
+        )}
+        {flipping && <span>Showing {active}</span>}
+      </div>
+      <div className="sr-only" aria-live="polite">
+        {pair ? `Diff mode: ${MODE_LABELS[currentMode]}` : ''}
+        {flipping ? `. Showing ${active}` : ''} {view.announce}
+      </div>
     </div>
   );
 }
 
-function Side({
-  src,
-  bytes,
-  label,
+function SideDetails({
   name,
-  shared,
-  sharedRotation,
-}: {
-  src: string;
-  bytes: number;
-  label: string;
-  name: string;
-  shared: ReturnType<typeof useSharedPanZoomState>;
-  sharedRotation: SharedRotationState;
-}) {
-  return (
-    <div className="imgdiff__side">
-      <div className="imgdiff__sidehead">{label}</div>
-      <ImageStage
-        src={src}
-        label={`${label}: ${name}`}
-        caption={fmtBytes(bytes)}
-        shared={shared}
-        sharedRotation={sharedRotation}
-      />
-    </div>
-  );
-}
-
-function SingleSide({
-  src,
   bytes,
-  label,
-  sideLabel,
+  size,
+  pressed,
+  select,
 }: {
-  src: string;
+  name: string;
   bytes: number;
-  label: string;
-  sideLabel: string;
+  size: MeasuredImage['size'] | undefined;
+  pressed: boolean;
+  select?: () => void;
 }) {
+  const content = (
+    <>
+      <span className="imgdiff__side-name">{name}</span>
+      <span>
+        {size ? `${size.w} × ${size.h} px · ` : ''}
+        {fmtBytes(bytes)}
+      </span>
+    </>
+  );
+  if (!select) return <div className="imgdiff__side">{content}</div>;
   return (
-    <div className="imgdiff__single">
-      <div className="imgdiff__sidehead">{sideLabel}</div>
-      <ImageStage src={src} label={label} caption={fmtBytes(bytes)} />
-    </div>
+    <button
+      type="button"
+      className="imgdiff__side imgdiff__side--toggle"
+      aria-label={name}
+      aria-pressed={pressed}
+      onClick={select}
+    >
+      {content}
+    </button>
   );
 }

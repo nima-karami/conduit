@@ -1,10 +1,10 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isBinary } from './content-search';
-import { buildImageDiff } from './file-service';
+import { buildImageDiff, IMAGE_OVER_CAP, MAX_IMAGE_BYTES, readWorkImage } from './file-service';
 import { parseBlamePorcelain } from './git-blame';
 import { mapWithConcurrency, runGitBin } from './git-exec';
-import { resolveLfsImage } from './git-lfs';
+import { parseLfsPointer, resolveLfsImage } from './git-lfs';
 import { dotModeFor, type RefEndpoint } from './git-range';
 import { dedupeAndSortCommits } from './git-search';
 import { mediaKindForPath } from './media-kind';
@@ -61,24 +61,48 @@ interface MultiFileDiff {
   blobs?: Record<string, { head: string | null; work: string | null }>;
 }
 
-/** A blob for display; an image's LFS pointer is swapped for its local object. */
-async function readBlob(
+type ImageSide = Awaited<ReturnType<typeof readWorkImage>>;
+
+async function readImageBlob(
   gitBin: string,
   spec: string,
-  rel: string,
   cwd: string,
   timeoutMs: number,
-): Promise<Buffer | null> {
-  const res = await runGitBuffer(gitBin, ['show', spec], cwd, timeoutMs);
-  if (!res.ok) return null;
-  if (mediaKindForPath(rel) !== 'image') return res.stdout;
-  return resolveLfsImage(res.stdout, { gitBin, cwd, timeoutMs, maxBytes: MAX_BUFFER });
+): Promise<ImageSide> {
+  const result = await runGitBin(gitBin, ['show', spec], {
+    cwd,
+    timeoutMs,
+    maxBuffer: MAX_IMAGE_BYTES,
+  });
+  if (result.truncated) return IMAGE_OVER_CAP;
+  if (!result.ok) return null;
+  const raw = result.stdoutBuffer;
+  const pointer = parseLfsPointer(raw);
+  if (!pointer) return raw;
+  if (pointer.size > MAX_IMAGE_BYTES) return IMAGE_OVER_CAP;
+  return resolveLfsImage(raw, { gitBin, cwd, timeoutMs, maxBytes: MAX_IMAGE_BYTES });
 }
 
-/** Build one file's FileDiffDTO from its head/work blob buffers, applying the image, binary, and
- *  2 MB oversize rules uniformly (shared by getCommitDiff + getRangeDiff). */
+async function historyImageDiff(
+  file: ChangedFile,
+  before: (path: string) => Promise<ImageSide>,
+  after: (path: string) => Promise<ImageSide>,
+): Promise<FileDiffDTO> {
+  const added = file.status.startsWith('A');
+  const deleted = file.status.startsWith('D');
+  const head = added ? null : await before(file.oldPath ?? file.rel);
+  const work = deleted ? null : await after(file.rel);
+  if (head === IMAGE_OVER_CAP || work === IMAGE_OVER_CAP) {
+    return buildImageDiff(file.rel, work, head);
+  }
+  // Git already reported which sides exist. A failed blob read cannot change that status.
+  if ((!added && head === null) || (!deleted && work === null)) {
+    return { path: file.rel, head: '', work: '', binary: true };
+  }
+  return buildImageDiff(file.rel, work, head);
+}
+
 function buildFileDiff(rel: string, headBuf: Buffer | null, workBuf: Buffer | null): FileDiffDTO {
-  if (mediaKindForPath(rel) === 'image') return buildImageDiff(rel, workBuf, headBuf);
   const headLen = headBuf?.length ?? 0;
   const workLen = workBuf?.length ?? 0;
   if (headLen > MAX_FILE_BYTES || workLen > MAX_FILE_BYTES) {
@@ -135,8 +159,6 @@ interface HistoryOptions {
 
 type RunResult = { ok: true; stdout: string } | { ok: false; notFound: boolean };
 
-type RunBufferResult = { ok: true; stdout: Buffer } | { ok: false; notFound: boolean };
-
 function runGit(
   gitBin: string,
   args: string[],
@@ -154,9 +176,9 @@ function runGitBuffer(
   args: string[],
   cwd: string,
   timeoutMs: number,
-): Promise<RunBufferResult> {
+): Promise<Buffer | null> {
   return runGitBin(gitBin, args, { cwd, timeoutMs, maxBuffer: MAX_BUFFER }).then((r) =>
-    r.ok ? { ok: true, stdout: r.stdoutBuffer } : { ok: false, notFound: r.notFound },
+    r.ok ? r.stdoutBuffer : null,
   );
 }
 
@@ -566,16 +588,25 @@ export async function getCommitDiff(
     : new Map<string, { added: number; removed: number }>();
 
   const showBlob = (rev: string, rel: string) =>
-    readBlob(gitBin, `${rev}:${rel}`, rel, cwd, timeoutMs);
+    runGitBuffer(gitBin, ['show', `${rev}:${rel}`], cwd, timeoutMs);
 
   const total = changed.length;
   const capped = changed.slice(0, maxFiles);
   const files = await mapWithConcurrency(capped, DIFF_CONCURRENCY, async (file) => {
-    const isDeleted = file.status.startsWith('D');
-    const isAdded = file.status.startsWith('A');
-    const headBuf = isAdded ? null : await showBlob(base, file.oldPath ?? file.rel);
-    const workBuf = isDeleted ? null : await showBlob(sha, file.rel);
-    const dto = buildFileDiff(file.rel, headBuf, workBuf);
+    let dto: FileDiffDTO;
+    if (mediaKindForPath(file.rel) === 'image') {
+      dto = await historyImageDiff(
+        file,
+        (rel) => readImageBlob(gitBin, `${base}:${rel}`, cwd, timeoutMs),
+        (rel) => readImageBlob(gitBin, `${sha}:${rel}`, cwd, timeoutMs),
+      );
+    } else {
+      const headBuf = file.status.startsWith('A')
+        ? null
+        : await showBlob(base, file.oldPath ?? file.rel);
+      const workBuf = file.status.startsWith('D') ? null : await showBlob(sha, file.rel);
+      dto = buildFileDiff(file.rel, headBuf, workBuf);
+    }
     const c = counts.get(file.rel);
     return c ? { ...dto, counts: c } : dto;
   });
@@ -678,7 +709,7 @@ export async function getRangeDiff(
   const changed = parseNameStatusZ(nameStatus.stdout);
 
   const showBlob = (rev: string, rel: string) =>
-    readBlob(gitBin, `${rev}:${rel}`, rel, cwd, timeoutMs);
+    runGitBuffer(gitBin, ['show', `${rev}:${rel}`], cwd, timeoutMs);
   // Working-tree read (two-dot mode). Stat first: a file over the cap returns its size, NOT its
   // bytes, so buildFileDiff can flag oversize without ever buffering a giant file.
   const readWork = async (rel: string): Promise<{ buf: Buffer | null; oversizeBytes?: number }> => {
@@ -694,6 +725,16 @@ export async function getRangeDiff(
   const total = changed.length;
   const capped = changed.slice(0, maxFiles);
   const files = await mapWithConcurrency(capped, DIFF_CONCURRENCY, async (file) => {
+    if (mediaKindForPath(file.rel) === 'image') {
+      return historyImageDiff(
+        file,
+        (rel) => readImageBlob(gitBin, `${baseRev}:${rel}`, cwd, timeoutMs),
+        (rel) =>
+          mode === 'two'
+            ? readWorkImage(join(cwd, rel))
+            : readImageBlob(gitBin, `${refStr(head)}:${rel}`, cwd, timeoutMs),
+      );
+    }
     const isDeleted = file.status.startsWith('D');
     const isAdded = file.status.startsWith('A');
     const headBuf = isAdded ? null : await showBlob(baseRev, file.oldPath ?? file.rel);

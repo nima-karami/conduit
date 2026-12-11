@@ -564,6 +564,67 @@ describe('diff caps: file-count + oversize (integration, temp repo)', () => {
   );
 
   it.runIf(gitPresent)(
+    'keeps over-cap image sides distinct from deleted and added sides',
+    async () => {
+      const fixture = mkdtempSync(join(os.tmpdir(), 'conduit-image-caps-'));
+      try {
+        const git = (...args: string[]) =>
+          execFileSync(
+            'git',
+            [
+              '-c',
+              'user.name=Test',
+              '-c',
+              'user.email=test@example.com',
+              '-c',
+              'commit.gpgsign=false',
+              ...args,
+            ],
+            { cwd: fixture },
+          )
+            .toString()
+            .trim();
+        const small = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0]);
+        const withinCap = Buffer.alloc(17 * 1024 * 1024, 1);
+        const overCap = Buffer.alloc(25 * 1024 * 1024 + 1, 2);
+        const put = (path: string, bytes: Buffer) => writeFileSync(join(fixture, path), bytes);
+        git('init', '-q');
+        put('grows.png', small);
+        put('shrinks.png', overCap);
+        put('within.png', small);
+        put('removed.png', small);
+        git('add', '.');
+        git('commit', '-qm', 'before changes');
+        const base = git('rev-parse', 'HEAD');
+        put('grows.png', overCap);
+        put('shrinks.png', small);
+        put('within.png', withinCap);
+        put('added.png', Buffer.concat([small, Buffer.from([1])]));
+        rmSync(join(fixture, 'removed.png'));
+        const assertSides = (files: Awaited<ReturnType<typeof getCommitDiff>>['files']) => {
+          const image = (path: string) => files.find((f) => f.path === path)?.image;
+          expect(image('grows.png')).toEqual({ status: 'modified', overCap: true });
+          expect(image('shrinks.png')).toEqual({ status: 'modified', overCap: true });
+          expect(image('within.png')?.work?.bytes).toBe(withinCap.length);
+          expect(image('added.png')?.status).toBe('added');
+          expect(image('removed.png')?.status).toBe('deleted');
+        };
+        git('add', '-N', 'added.png');
+        const baseRef = { kind: 'commit', sha: base } as const;
+        assertSides((await getRangeDiff(fixture, baseRef, { kind: 'working' })).files);
+        git('add', '-A');
+        git('commit', '-qm', 'after changes');
+        const head = git('rev-parse', 'HEAD');
+        assertSides((await getCommitDiff(fixture, head)).files);
+        assertSides((await getRangeDiff(fixture, baseRef, { kind: 'commit', sha: head })).files);
+      } finally {
+        rmSync(fixture, { recursive: true, force: true });
+      }
+    },
+    INTEGRATION_TIMEOUT_MS,
+  );
+
+  it.runIf(gitPresent)(
     'attaches host numstat counts, joined by the file path',
     async () => {
       const r = await getCommitDiff(repo, sha, {});
