@@ -38,7 +38,29 @@ await windowsOnlyScenario('paste', 'ConPTY bracketed paste');
 
 // A PowerShell reader: enables ENABLE_VIRTUAL_TERMINAL_INPUT (so ConPTY forwards the
 // bracketed-paste markers) + ESC[?2004h (so xterm brackets the paste), reads stdin,
-// and reports whether the ESC[200~/ESC[201~ markers arrived.
+// and captures raw bytes through the end of the first complete paste frame.
+const READER_BODY = `$h = [K]::GetStdHandle(-10)
+[uint32]$m = 0
+[void][K]::GetConsoleMode($h, [ref]$m)
+$new = ($m -bor 0x0200) -band (-bnot 0x0002) -band (-bnot 0x0004) -band (-bnot 0x0001)
+[void][K]::SetConsoleMode($h, $new)
+$esc = [char]27
+[Console]::Out.Write("$esc[?2004h")
+[Console]::Out.WriteLine("READY")
+$in  = [Console]::OpenStandardInput()
+$buf = New-Object byte[] 8192
+$acc = New-Object System.Collections.Generic.List[byte]
+$latin1 = [Text.Encoding]::GetEncoding(28591)
+while ($true) {
+  $n = $in.Read($buf, 0, $buf.Length)
+  if ($n -le 0) { break }
+  for ($i = 0; $i -lt $n; $i++) { $acc.Add($buf[$i]) }
+  $s = $latin1.GetString($acc.ToArray())
+  $start = $s.IndexOf("$esc[200~", [StringComparison]::Ordinal)
+  if ($start -ge 0 -and $s.IndexOf("$esc[201~", $start + 6, [StringComparison]::Ordinal) -ge 0) { break }
+}
+[Convert]::ToBase64String($acc.ToArray()) | Out-File $env:DUMP -Encoding ascii`;
+
 const READER_SCRIPT = `$ErrorActionPreference = 'Stop'
 Add-Type @"
 using System;
@@ -49,26 +71,7 @@ public static class K {
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool SetConsoleMode(IntPtr h, uint m);
 }
 "@
-$h = [K]::GetStdHandle(-10)
-[uint32]$m = 0
-[void][K]::GetConsoleMode($h, [ref]$m)
-$new = ($m -bor 0x0200) -band (-bnot 0x0002) -band (-bnot 0x0004) -band (-bnot 0x0001)
-[void][K]::SetConsoleMode($h, $new)
-$esc = [char]27
-[Console]::Out.Write("$esc[?1004l$esc[?2004h")
-[Console]::Out.WriteLine("READY")
-$in  = [Console]::OpenStandardInput()
-$buf = New-Object byte[] 8192
-$acc = New-Object System.Collections.Generic.List[byte]
-while ($true) {
-  $n = $in.Read($buf, 0, $buf.Length)
-  if ($n -le 0) { break }
-  for ($i = 0; $i -lt $n; $i++) { $acc.Add($buf[$i]) }
-  $s = -join ($acc.ToArray() | ForEach-Object { [char]$_ })
-  if ($s.Contains("$esc[201~")) { break }
-}
-$s = -join ($acc.ToArray() | ForEach-Object { [char]$_ })
-"has200=$($s.Contains("$esc[200~")) has201=$($s.Contains("$esc[201~")) total=$($acc.Count)" | Out-File $env:DUMP -Encoding ascii
+${READER_BODY}
 `;
 
 const DUMP = join(mkdtempSync(join(tmpdir(), 'conduit-dump-')), 'd.txt');
@@ -128,26 +131,7 @@ const compileDone = new Promise((resolve) => {
 // Update reader to load the pre-compiled assembly instead of compiling inline.
 const READER_SCRIPT_PRECOMPILED = (dll) => `$ErrorActionPreference = 'Stop'
 Add-Type -Path "${dll.replace(/\\/g, '\\\\')}"
-$h = [K]::GetStdHandle(-10)
-[uint32]$m = 0
-[void][K]::GetConsoleMode($h, [ref]$m)
-$new = ($m -bor 0x0200) -band (-bnot 0x0002) -band (-bnot 0x0004) -band (-bnot 0x0001)
-[void][K]::SetConsoleMode($h, $new)
-$esc = [char]27
-[Console]::Out.Write("$esc[?1004l$esc[?2004h")
-[Console]::Out.WriteLine("READY")
-$in  = [Console]::OpenStandardInput()
-$buf = New-Object byte[] 8192
-$acc = New-Object System.Collections.Generic.List[byte]
-while ($true) {
-  $n = $in.Read($buf, 0, $buf.Length)
-  if ($n -le 0) { break }
-  for ($i = 0; $i -lt $n; $i++) { $acc.Add($buf[$i]) }
-  $s = -join ($acc.ToArray() | ForEach-Object { [char]$_ })
-  if ($s.Contains("$esc[201~")) { break }
-}
-$s = -join ($acc.ToArray() | ForEach-Object { [char]$_ })
-"has200=$($s.Contains("$esc[200~")) has201=$($s.Contains("$esc[201~")) total=$($acc.Count)" | Out-File $env:DUMP -Encoding ascii
+${READER_BODY}
 `;
 
 // The one recorded failure (OpenClipboard ERROR_ACCESS_DENIED, 40/40) was an unattended 03:00
@@ -297,12 +281,10 @@ try {
   // When the pre-compiled DLL is used, this is near-instant (<1s).
   // If we fell back to inline Add-Type, allow up to 120s for csc.exe under load.
   await page.waitForFunction(() => window.__cap.includes('READY'), null, { timeout: 120000 });
-  // The paste is only bracketed once this session's xterm has processed the reader's ESC[?2004h.
+  // ConPTY re-enables focus reporting after a reset, so only wait for the paste mode here.
+  // The reader handles any focus reports outside the complete frame.
   await page.waitForFunction(
-    (id) => {
-      const modes = window.__terms?.[id]?.modes;
-      return modes?.bracketedPasteMode === true && !modes.sendFocusMode;
-    },
+    (id) => window.__terms?.[id]?.modes?.bracketedPasteMode === true,
     sid,
     {
       timeout: 20000,
@@ -331,35 +313,29 @@ try {
   );
   await page.keyboard.press('Control+V');
   log(`pressed Ctrl+V (${LINES}-line paste, ${payload.length} bytes)`);
-  // The reader now breaks only on the real terminator (ESC[201~), never on the sentinel — the
-  // sentinel precedes it, so breaking there could stop six bytes short and fail spuriously.
-  // A genuinely truncated paste never writes the terminator, so the wait expires and cleanup
-  // closes the pty; the dump then still carries the short count, which is what the assertion
-  // wants to see.
-  const dumpDeadline = Date.now() + 60000;
-  while (Date.now() < dumpDeadline) {
-    if (existsSync(DUMP) && readFileSync(DUMP, 'utf8').includes('has201=')) break;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  const result = existsSync(DUMP) ? readFileSync(DUMP, 'utf8').trim() : '(no dump)';
-  log(`child received: ${result}`);
-
+  // ConPTY may send focus reports around the paste. Check only the completed frame,
+  // including every byte inside it, so interleaved input and truncation still fail.
+  let dump = '';
   assert(
-    /has200=True/.test(result) && /has201=True/.test(result),
-    `paste was not bracketed — a multi-line paste would garble in a TUI. Got: ${result}`,
+    await pollUntil(() => {
+      dump = readFileSync(DUMP, 'ascii');
+      return dump.endsWith('\n');
+    }, 60_000),
+    'the console reader did not capture a complete bracketed paste',
   );
-
-  // The byte count is what catches a TRUNCATED paste, and it is what this test was missing:
-  // both markers can be present while the middle is gone, because has201 only proves the tail
-  // arrived. Measured 2026-09-18: delivery is byte-exact to 96 KB / 2000 lines, so a failure
-  // here is a real regression in our own path, not the upstream truncation this does not cover.
-  const got = Number(/total=(\d+)/.exec(result)?.[1] ?? -1);
+  const raw = Buffer.from(dump.trim(), 'base64').toString('latin1');
+  const [frame] = bracketedPastes(raw);
+  assert(frame, 'multiline paste arrived without a complete bracketed frame');
+  const got = frame.text.length + BRACKET_BYTES;
   const want = payload.length + BRACKET_BYTES;
   assert(
     got === want,
     `child received ${got} bytes, expected ${want} (${LINES} lines + brackets) — the paste was truncated in delivery`,
   );
-
+  assert(
+    frame.text.replaceAll('\r', '\n') === payload,
+    'multiline paste contents changed in delivery',
+  );
   log(`PASS ✓ bracketed AND byte-exact: ${got} bytes for a ${LINES}-line paste`);
   await assertImagePaste(launched);
   await launched.cleanup();
