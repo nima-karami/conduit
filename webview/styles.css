@@ -13811,7 +13811,8 @@ button.toggle--on .toggle__knob {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  /* A focused divider at the edge must not scroll the image viewport. */
+  overflow: clip;
   outline: none;
   touch-action: none;
 }
@@ -14068,19 +14069,54 @@ button.toggle--on .toggle__knob {
   left: 50%;
 }
 
-.imgdiff__stage--split::after,
+.imgdiff__stage--split::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 1px;
+  pointer-events: none;
+  background: var(--border-2);
+}
+
 .imgdiff__divider {
   position: absolute;
   inset-block: 0;
-  width: 1px;
-  pointer-events: none;
-  background: var(--accent);
+  width: 24px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
 }
 
-.imgdiff__stage--split::after {
+.imgdiff__divider::before,
+.imgdiff__divider::after {
   content: "";
+  position: absolute;
   left: 50%;
-  background: var(--border-2);
+  pointer-events: none;
+}
+
+.imgdiff__divider::before {
+  inset-block: 0;
+  width: 1px;
+  background: var(--accent);
+  transform: translateX(-50%);
+}
+
+.imgdiff__divider::after {
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--panel);
+  transform: translate(-50%, -50%);
+}
+
+.imgdiff__divider:focus-visible::after {
+  outline: var(--focus-outline);
+  box-shadow: var(--focus-ring);
 }
 
 .imgdiff__wipe-original,

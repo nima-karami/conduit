@@ -297,9 +297,16 @@ const SCENES = {
       ]) {
         await diff.getByRole('button', { name: label, exact: true }).click();
         if (label === 'Swipe') {
-          const track = await diff.getByRole('slider').boundingBox();
-          assert(track, 'Swipe slider must be visible');
-          await page.mouse.click(track.x + track.width * 0.375, track.y + track.height / 2);
+          const divider = await diff
+            .getByRole('slider', { name: 'Swipe divider position' })
+            .boundingBox();
+          const stage = await diff.locator('.imgdiff__stage').boundingBox();
+          assert(divider && stage, 'Swipe divider and stage must be visible');
+          const y = divider.y + divider.height / 2;
+          await page.mouse.move(divider.x + divider.width / 2, y);
+          await page.mouse.down();
+          await page.mouse.move(stage.x + stage.width * 0.375, y, { steps: 4 });
+          await page.mouse.up();
         }
         if (label === 'A/B')
           await diff.getByRole('button', { name: 'Changed', exact: true }).click();

@@ -9,7 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - Drag files and folders, including multiple selections, from the Files tree. Dropping outside Conduit copies the items or links to them if the target offers that option. Dropping into another Conduit window imports a copy.
-- Image diffs support linked zoom and pan in every mode, and a new A/B mode flips between Original and Changed in place. Both versions show their dimensions and file size, with the difference.
+- Image diffs support linked zoom and pan in every mode, and a new A/B mode flips between Original and Changed in place. In Swipe, drag the divider line itself. Both versions show their dimensions and file size, with the difference.
 
 ### Fixed
 
