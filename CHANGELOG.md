@@ -19,6 +19,7 @@ All notable user-facing changes to Conduit. Format follows
   Files, which uses the selected terminal text. Terminal font size is adjustable in Settings.
 - Paste or drop images into local and linked terminals. Conduit stages the image on the machine running the session so its terminal can use the file.
 - On Linux, middle-clicking a tab no longer pastes the primary selection into the neighboring editor.
+- The Settings button shows a gear instead of a sun-like icon.
 
 ## [0.77.1] — 2026-12-07
 
