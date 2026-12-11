@@ -72,7 +72,9 @@ export function installNativeFileDrag(window: Window): () => void {
         message:
           msg.reason === 'busy'
             ? 'Finish the current file drag, then try again.'
-            : 'Could not drag the selected files. Check that they still exist in this session’s folders.',
+            : msg.reason === 'failed'
+              ? 'Could not start the file drag. Try again.'
+              : 'Could not drag the selected files. Check that they still exist in this session’s folders.',
       });
     } else {
       // Windows can return before Chromium dispatches the drop already inside the window.
@@ -111,7 +113,6 @@ export function installNativeFileDrag(window: Window): () => void {
   };
   window.addEventListener('dragleave', onDragLeave, true);
   window.addEventListener('dragenter', onDragEnter, true);
-  window.addEventListener('blur', clearDrag);
   window.addEventListener('drop', onDrop, true);
   window.addEventListener('pointerdown', clearDrag, true);
   window.addEventListener('pointermove', onPointerMove, true);
@@ -121,7 +122,6 @@ export function installNativeFileDrag(window: Window): () => void {
     unsubscribe();
     window.removeEventListener('dragleave', onDragLeave, true);
     window.removeEventListener('dragenter', onDragEnter, true);
-    window.removeEventListener('blur', clearDrag);
     window.removeEventListener('drop', onDrop, true);
     window.removeEventListener('pointerdown', clearDrag, true);
     window.removeEventListener('pointermove', onPointerMove, true);

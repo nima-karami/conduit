@@ -50,7 +50,7 @@ export interface DragOutHostDeps {
 export interface DragOutHost {
   startNativeDrag(
     m: Extract<WebviewToHost, { type: 'fs:startNativeDrag' }>,
-    ctx: DragOutRequestCtx & { isMainFrame: boolean },
+    ctx: DragOutRequestCtx & { trustedSender: boolean },
   ): void;
   copyToOsClipboard(
     m: Extract<WebviewToHost, { type: 'fs:copyToOsClipboard' }>,
@@ -94,7 +94,7 @@ export function createDragOutHost(deps: DragOutHostDeps): DragOutHost {
   return {
     startNativeDrag(m, ctx) {
       const windowId = deps.appWindowIdFor(ctx.senderContentsId);
-      if (!ctx.isMainFrame || windowId === undefined) {
+      if (!ctx.trustedSender || windowId === undefined) {
         deps.log('warn', 'native Files drag refused', {
           reason: 'invalid-sender',
           contentsId: ctx.senderContentsId,

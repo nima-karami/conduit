@@ -55,7 +55,7 @@ function setup(over: Partial<DragOutHostDeps> = {}) {
   const replies: HostToWebview[] = [];
   const ctx = (senderContentsId = APP_CONTENTS) => ({
     senderContentsId,
-    isMainFrame: true,
+    trustedSender: true,
     reply: (m: HostToWebview) => replies.push(m),
   });
   const advance = (ms: number) => {
@@ -343,7 +343,7 @@ describe('native Files drag', () => {
   it('refuses a subframe even when its webContents belongs to the session owner', () => {
     const startNativeDrag = vi.fn();
     const { host, ctx, replies, log } = setup({ startNativeDrag });
-    host.startNativeDrag({ ...request, paths: [A] }, { ...ctx(), isMainFrame: false });
+    host.startNativeDrag({ ...request, paths: [A] }, { ...ctx(), trustedSender: false });
     expect(startNativeDrag).not.toHaveBeenCalled();
     expect(replies).toEqual([]);
     expect(log).toHaveBeenCalledWith(

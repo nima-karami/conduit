@@ -3051,7 +3051,7 @@ app.whenReady().then(() => {
         case 'fs:startNativeDrag':
           dragOutHost.startNativeDrag(m, {
             senderContentsId: e.sender.id,
-            isMainFrame:
+            trustedSender:
               e.senderFrame === e.sender.mainFrame && windows.get(senderId) === senderWin,
             reply: replyHere,
           });

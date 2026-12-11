@@ -92,7 +92,7 @@ describe('same native Files drop', () => {
     expect(isPendingNativeFileDrag(files)).toBe(true);
   });
 
-  it.each(['dragleave', 'blur', 'dragenter'])(
+  it.each(['dragleave', 'dragenter'])(
     'does not match the original paths after a window boundary event (%s)',
     (type) => {
       const { dragId } = start([picked]);
@@ -107,10 +107,37 @@ describe('same native Files drop', () => {
   it('keeps the match between rows, then retires it on a window exit without a host return', () => {
     const { dragId } = start([picked]);
     emit({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: [picked] });
-    window.dispatchEvent(new MouseEvent('dragleave', { relatedTarget: document.body }));
-    expect(matchNativeFileDrop(transfer(picked))?.grabbedPath).toBe(picked);
+    const adjacentRow = document.createElement('div');
+    document.body.append(adjacentRow);
+    try {
+      window.dispatchEvent(
+        new MouseEvent('dragleave', {
+          relatedTarget: adjacentRow,
+          clientX: 100,
+          clientY: 100,
+        }),
+      );
+      expect(matchNativeFileDrop(transfer(picked))?.grabbedPath).toBe(picked);
+    } finally {
+      adjacentRow.remove();
+    }
     window.dispatchEvent(new MouseEvent('dragleave', { relatedTarget: null }));
     expect(matchNativeFileDrop(transfer(picked))).toBeUndefined();
+  });
+
+  it('keeps the match when a native pointer grab changes focus', () => {
+    const { dragId } = start([picked]);
+    emit({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: [picked] });
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(matchNativeFileDrop(transfer(picked))?.grabbedPath).toBe(picked);
+  });
+
+  it('reports a startup failure without suggesting a path validation problem', () => {
+    const { dragId } = start([picked]);
+    emit({ type: 'fs:nativeDragState', dragId, phase: 'refused', reason: 'failed' });
+    expect(getToastsSnapshot()).toMatchObject([
+      { message: 'Could not start the file drag. Try again.', variant: 'error' },
+    ]);
   });
 
   it('ignores stale replies, then clears on refusal and the next pointer gesture', () => {
