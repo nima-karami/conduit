@@ -52,6 +52,7 @@ import { isMiddleButton, terminalLinkMiddleAction } from '../middle-click';
 import { chooseClickAction, rankCandidates } from '../path-candidate-rank';
 import { probePathKind } from '../path-probe';
 import { useSettings } from '../settings';
+import { comboLabel } from '../shortcuts';
 import { TERM_LINK_STR } from '../term-link-strings';
 import {
   buildLinkMenuItems,
@@ -595,6 +596,8 @@ export function TerminalPane({
       const kittyState = new KittyKeyboardState();
       kittyParserDisposables = registerKittyKeyboardHandlers(term, kittyState);
       term.attachCustomKeyEventHandler((ev) => {
+        // Chromium can traverse focus even when xterm has already sent the Tab bytes.
+        if (ev.type === 'keydown' && ev.key === 'Tab') ev.preventDefault();
         const alternate = term.buffer.active.type === 'alternate';
         const flags = kittyState.currentFlags(alternate);
         if (flags === 0) return true;
@@ -602,6 +605,8 @@ export function TerminalPane({
         if (encoded === null) return true;
         // xterm calls this for keydown, keypress and keyup: send once, and swallow the rest so the
         // legacy bytes never follow.
+        ev.preventDefault();
+        ev.stopPropagation();
         if (ev.type === 'keydown') term.input(encoded, true);
         return false;
       });
@@ -1224,6 +1229,15 @@ export function TerminalPane({
     // terminal and kill the PTY. See the cwdRef/agentIdRef note for the crash this avoids.
   }, [sessionId]);
 
+  const exitShortcut = comboLabel('navFocusTerminal', settings.shortcuts);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new session creates a new textarea.
+  useEffect(() => {
+    const textarea = termRef.current?.textarea;
+    if (exitShortcut)
+      textarea?.setAttribute('aria-description', `Press ${exitShortcut} to leave the terminal.`);
+    else textarea?.removeAttribute('aria-description');
+  }, [exitShortcut, sessionId]);
+
   // Refit and report the new cols/rows, but only when the pane is visible (fitting a
   // hidden pane yields a garbage column count). Shared by the effects below.
   const refitVisibleTerminal = useCallback(() => {
@@ -1606,14 +1620,12 @@ export function TerminalPane({
         onDragOver={onPathDragOver}
         onDragLeave={onPathDragLeave}
         onDrop={onPathDrop}
-        // Mod+F opens the find bar — terminal-LOCAL (capture phase, scoped here) so it
-        // never collides with Monaco's global find or fires with no terminal focused.
-        // See docs/specs/archive/2026-06-11-terminal-ergonomics.md.
         onKeyDownCapture={(e) => {
           if (forwardedPasteKeys.has(e.nativeEvent)) return;
           const mod = e.metaKey || e.ctrlKey;
-          // Capture phase so xterm doesn't also receive the zoom key.
-          const zoom = fontZoomTarget(settings.terminalFontSize, e);
+          // Control chords belong to the PTY, including on macOS.
+          const macCommand = IS_MAC && e.metaKey && !e.ctrlKey;
+          const zoom = macCommand ? fontZoomTarget(settings.terminalFontSize, e) : null;
           if (zoom !== null) {
             e.preventDefault();
             e.stopPropagation();
@@ -1642,10 +1654,7 @@ export function TerminalPane({
             void openKeyboardMenu();
             return;
           }
-          // Shift excluded for the same reason as review-keymap: Mod+Shift+F is the app's
-          // global search, seeded from this terminal's selection. Leaving it to the window
-          // capture handler's ordering to win would be an implicit dependency.
-          if (mod && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
+          if (macCommand && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
             e.preventDefault();
             e.stopPropagation();
             dispatchSearch({ type: 'open' });

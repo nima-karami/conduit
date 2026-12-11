@@ -7,7 +7,7 @@
  *    Custom Highlight API and shows an `n/total` count;
  *  - Enter cycles the current match (ordinal advances);
  *  - Esc closes the bar and clears the global highlight registry;
- *  - Ctrl+F while the terminal is focused opens the TERMINAL find, not the markdown one.
+ *  - A focused terminal owns Ctrl+F; its context menu still opens terminal Find.
  *
  * The markdown find bar is `.term-find--md`; the terminal find bar is `.term-find` without
  * that modifier — the shared chrome class is how they visually match (D4).
@@ -125,6 +125,26 @@ runScenario('markdown-search', async ({ app, page, log }) => {
     'markdown find must not open when focus is outside the markdown viewer',
   );
   log('Ctrl+F is scoped: markdown find stays closed when the viewer is not focused ✓');
+
+  await page.locator('.tabbar [data-tabid="__terminal__"]').click();
+  const pane = page.locator('.termhost:visible .termpane');
+  await pane.click();
+  await page.keyboard.press('Control+f');
+  assert(
+    (await page.locator('.term-find').count()) === 0 &&
+      (await pane
+        .locator('.xterm-helper-textarea')
+        .evaluate((el) => document.activeElement === el)),
+    'Ctrl+F must stay with xterm and leave both Find bars closed',
+  );
+  await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Find', exact: true }).click();
+  await page.locator('.term-find:not(.term-find--md)').waitFor({ state: 'visible' });
+  assert(
+    (await page.locator(mdBar).count()) === 0,
+    'terminal Find should leave markdown Find closed',
+  );
+  log('Terminal Find is available through its context menu');
 
   await closeApp(app, page);
 });

@@ -2,10 +2,11 @@
  * terminal-exit-focus — leaving the Terminal by a tab-navigation chord lands keyboard focus in the
  * doc it shows, every time (docs/specs/archive/2026-09-28-split-editor.md §10):
  *   EX  Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PageDown / Ctrl+PageUp cycle a.ts, b.ts and the Terminal;
- *       every exit from the Terminal must put focus in the landed doc's editor, not on <body>.
+ *       Ctrl+Backquote moves focus to the Terminal tab before each exit. Every exit must focus
+ *       the landed doc's editor.
  *       The loss was a race — a passive effect of an earlier commit, flushed at the start of the
  *       chord's render, dropped the chord's focus request — so it is looped, not sampled once.
- *   DG  Ctrl+1..9 in xterm are the app's: a digit past the doc count is a no-op, never shell input.
+ *   DG  From the Terminal tab button, an out-of-range digit leaves focus and the active tab alone.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -65,6 +66,10 @@ runScenario('terminal-exit-focus', async ({ page, log }) => {
     let lost = 0;
     let prev = await state();
     for (let presses = 0; exits < EXITS_PER_CHORD && presses < EXITS_PER_CHORD * 4; presses++) {
+      if (prev.xterm) {
+        await page.keyboard.press('Control+Backquote');
+        assert((await state()).at === 'button.tab', 'escape should focus the Terminal tab button');
+      }
       await page.keyboard.press(chord);
       await sleep(GAP_MS);
       let s = await state();
@@ -91,19 +96,21 @@ runScenario('terminal-exit-focus', async ({ page, log }) => {
     if (sent.length > 0) misses.push(`EX ${chord}: sent ${JSON.stringify(sent)} to the shell`);
   }
 
-  // DG: past the doc count from xterm (2 docs open).
+  // DG: past the doc count from the Terminal tab button (2 docs open).
   for (const digit of ['3', '9']) {
     await page.locator(`${G(1)} [data-tabid="__terminal__"]`).click();
-    await page.locator(`${G(1)} .xterm:visible`).click();
     await sleep(300);
     await ptyIn();
     await page.keyboard.press(`Control+${digit}`);
     await sleep(400);
     const s = await state();
     const sent = await ptyIn();
-    log(`DG Ctrl+${digit} in xterm: sent ${JSON.stringify(sent)} · ${JSON.stringify(s)}`);
+    log(
+      `DG Ctrl+${digit} from Terminal button: sent ${JSON.stringify(sent)} · ${JSON.stringify(s)}`,
+    );
     if (sent.length > 0) misses.push(`DG Ctrl+${digit}: sent ${JSON.stringify(sent)} to the shell`);
-    if (s.shown !== null || !s.xterm) misses.push(`DG Ctrl+${digit}: left the Terminal (${s.at})`);
+    if (s.shown !== null || s.at !== 'button.tab')
+      misses.push(`DG Ctrl+${digit}: left the Terminal (${s.at})`);
   }
 
   assert(misses.length === 0, `terminal exit missed ${misses.length}:\n  ${misses.join('\n  ')}`);

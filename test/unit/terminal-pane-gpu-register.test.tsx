@@ -34,6 +34,7 @@ vi.mock('../../webview/terminal-gpu', () => ({ terminalGpu: gpu.terminalGpu }));
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     element: HTMLElement | undefined;
+    textarea: HTMLTextAreaElement | undefined;
     options: Record<string, unknown> = {};
     modes = { bracketedPasteMode: false };
     parser = {
@@ -48,7 +49,8 @@ vi.mock('@xterm/xterm', () => ({
       this.element = document.createElement('div');
       const screen = document.createElement('div');
       screen.className = 'xterm-screen';
-      this.element.appendChild(screen);
+      this.textarea = document.createElement('textarea');
+      this.element.append(screen, this.textarea);
       parent.appendChild(this.element);
     }
     attachCustomWheelEventHandler() {
@@ -78,7 +80,10 @@ vi.mock('@xterm/addon-fit', () => ({ FitAddon: class {} }));
 vi.mock('@xterm/addon-search', () => ({ SearchAddon: class {} }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 vi.mock('../../webview/settings', () => ({
-  useSettings: () => ({ settings: { terminalFontSize: 13, fontMono: '' }, update: () => {} }),
+  useSettings: () => ({
+    settings: { terminalFontSize: 13, fontMono: '', shortcuts: {} },
+    update: () => {},
+  }),
 }));
 
 beforeAll(() => {

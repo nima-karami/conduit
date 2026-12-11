@@ -6,6 +6,13 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Tab, Shift+Tab, and Control chords such as Ctrl+Tab, Ctrl+Page Up/Down, Ctrl+1–9, and Ctrl+F
+  stay in the focused terminal. Ctrl+Backquote moves focus to the visible editor or terminal tab
+  button so you can use Conduit's shortcuts. Terminal Find is available from the context menu,
+  and terminal font size is adjustable in Settings.
+
 ## [0.77.1] — 2026-12-07
 
 ### Fixed
