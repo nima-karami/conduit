@@ -3,8 +3,8 @@
  * for each representative object menu, reads the rendered `.ctxmenu` and asserts the canonical
  * order: destructive item is LAST and separated, reference group is copies-then-reveal, and the
  * first rendered item never carries a leading separator. The editor-tab menu is pinned to its
- * EXACT item order in both variants (plain file and HTML) — its close-family-first order is
- * frozen by docs/specs/archive/2026-06-23-context-menu-consistency.md §4E.
+ * exact item order in both variants (plain file and HTML). The close group comes first per
+ * docs/specs/archive/2026-06-23-context-menu-consistency.md §4E.
  *
  * exit 0 pass/SKIP · 1 assertion failed · 2 infra error
  */
@@ -83,14 +83,14 @@ function assertCanonical(name, rows) {
 
 const labels = (rows) => rows.map((r) => r.label);
 
-/** The frozen editor-tab order (§4E): the close family first, then the reference group, then
- *  the editor-group group (split-editor spec §9). */
+// Reopen reverses a tab close, so it stays with the close actions before the reference group.
 const TAB_BASE = [
   'Close',
   'Close others',
   'Close to the right',
   'Close to the left',
   'Close all',
+  'Reopen closed tab',
   'Copy path',
   'Copy name',
   'Reveal in Explorer',
@@ -336,6 +336,16 @@ try {
     JSON.stringify(labels(htmlTab)) === JSON.stringify(HTML_TAB_ORDER),
     `html-editor-tab: order must be exactly ${JSON.stringify(HTML_TAB_ORDER)}, got ${JSON.stringify(labels(htmlTab))}`,
   );
+  for (const [name, rows] of [
+    ['editor-tab', tab],
+    ['html-editor-tab', htmlTab],
+  ]) {
+    const reopenIndex = labels(rows).indexOf('Reopen closed tab');
+    assert(
+      !rows[reopenIndex].sepBefore && rows[reopenIndex + 1].sepBefore,
+      `${name}: Reopen ends the close group, before the reference separator`,
+    );
+  }
   await closeMenu(page);
 
   log('All assertions passed ✓');
