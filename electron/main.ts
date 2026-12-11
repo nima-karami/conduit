@@ -3049,7 +3049,12 @@ app.whenReady().then(() => {
           });
           break;
         case 'fs:startNativeDrag':
-          dragOutHost.startNativeDrag(m, { senderContentsId: e.sender.id, reply: replyHere });
+          dragOutHost.startNativeDrag(m, {
+            senderContentsId: e.sender.id,
+            isMainFrame:
+              e.senderFrame === e.sender.mainFrame && windows.get(senderId) === senderWin,
+            reply: replyHere,
+          });
           break;
         case 'fs:armDragDownload':
           dragOutHost.armDragDownload(m, e.sender.id);

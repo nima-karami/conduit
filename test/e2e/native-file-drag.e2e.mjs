@@ -19,6 +19,7 @@ const external = join(project, 'external.txt');
 const destination = join(project, 'target');
 const moveTarget = join(project, 'move-target');
 const cancelFolder = join(project, 'cancel-target');
+const returnTarget = join(project, 'return-target');
 writeFileSync(file, 'dragged bytes');
 writeFileSync(extra, 'second file');
 writeFileSync(external, 'import bytes');
@@ -28,6 +29,7 @@ writeFileSync(join(folder, 'nested.txt'), 'nested bytes');
 mkdirSync(destination);
 mkdirSync(moveTarget);
 mkdirSync(cancelFolder);
+mkdirSync(returnTarget);
 writeFileSync(join(cancelFolder, 'spring-child.txt'), 'spring fixture');
 
 process.on('exit', () => rmSync(project, { recursive: true, force: true, maxRetries: 3 }));
@@ -43,6 +45,7 @@ await runScenario('native-file-drag', async ({ app, page, log }) => {
   await folderRow.click({ modifiers: ['Control'] });
   const mixed = [file, folder];
   await startFilesDrag(page, folderRow, mixed);
+  // This probe stops before the call to Electron. The real OS drag requires desktop input.
   const nativeLog = await app.evaluate(() => globalThis.__conduitNativeDragLog);
   assert(
     JSON.stringify([...nativeLog[0]].sort()) === JSON.stringify([...mixed].sort()),
@@ -79,6 +82,15 @@ await runScenario('native-file-drag', async ({ app, page, log }) => {
   await dropNativeFiles(page, [external], await nativeDropPoint(target));
   await waitFor(() => existsSync(join(destination, 'external.txt')), 'unmatched file is imported');
   assert(existsSync(external) && existsSync(file), 'an unmatched drop uses the OS-copy route');
+
+  await startFilesDrag(page, fileRow, [file]);
+  await page.evaluate(() => window.dispatchEvent(new DragEvent('dragleave')));
+  await dropNativeFiles(page, [file], await nativeDropPoint(row('return-target')));
+  await waitFor(
+    () => existsSync(join(returnTarget, 'drag.txt')),
+    'same file is imported after leaving',
+  );
+  assert(existsSync(file), 'the fresh OS drop of the original file copies instead of moving it');
 
   await openFromExplorer(page, 'editor.txt');
   const editor = page.locator('.viewer__monaco .view-line').first();

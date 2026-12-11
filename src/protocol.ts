@@ -1013,7 +1013,7 @@ export type HostToWebview =
       type: 'fs:nativeDragState';
       dragId: string;
       phase: 'refused';
-      reason: DragOutRefusal | 'failed';
+      reason: DragOutRefusal | 'failed' | 'busy';
     }
   | { type: 'fs:osClipboardResult'; requestId: number; ok: true }
   | {

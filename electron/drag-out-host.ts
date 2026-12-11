@@ -50,7 +50,7 @@ export interface DragOutHostDeps {
 export interface DragOutHost {
   startNativeDrag(
     m: Extract<WebviewToHost, { type: 'fs:startNativeDrag' }>,
-    ctx: DragOutRequestCtx,
+    ctx: DragOutRequestCtx & { isMainFrame: boolean },
   ): void;
   copyToOsClipboard(
     m: Extract<WebviewToHost, { type: 'fs:copyToOsClipboard' }>,
@@ -90,33 +90,49 @@ export function createDragOutHost(deps: DragOutHostDeps): DragOutHost {
     return gate.claim(windowId, deps.realpath(p), deps.now());
   };
 
+  const nativeDrags = new Set<number>();
   return {
     startNativeDrag(m, ctx) {
       const windowId = deps.appWindowIdFor(ctx.senderContentsId);
-      if (windowId === undefined || typeof m.dragId !== 'string' || !m.dragId) return;
+      if (!ctx.isMainFrame || windowId === undefined) {
+        deps.log('warn', 'native Files drag refused', {
+          reason: 'invalid-sender',
+          contentsId: ctx.senderContentsId,
+        });
+        return;
+      }
+      if (typeof m.dragId !== 'string' || !m.dragId) {
+        deps.log('warn', 'native Files drag refused', { reason: 'bad-request' });
+        return;
+      }
       const dragId = m.dragId;
-      const refuse = (reason: DragOutRefusal | 'failed') =>
+      const refuse = (reason: DragOutRefusal | 'failed' | 'busy', detail?: string) => {
+        deps.log('warn', 'native Files drag refused', { reason, ...(detail && { detail }) });
         ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'refused', reason });
+      };
+      if (nativeDrags.has(windowId)) return refuse('busy');
       if (typeof m.sessionId !== 'string') return refuse('bad-request');
       const folders = deps.sessionFolders(m.sessionId, windowId);
       if (!folders) return refuse('unknown-session');
       const verdict = deps.validate(m.paths, folders);
       if (!verdict.ok) return refuse(verdict.reason);
 
-      ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: verdict.paths });
-      if (deps.e2e) {
-        probes.native.push(verdict.paths);
-        return;
-      }
+      // Electron can dispatch nested application tasks during the native drag.
+      nativeDrags.add(windowId);
       try {
+        ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: verdict.paths });
+        if (deps.e2e) {
+          probes.native.push(verdict.paths);
+          return;
+        }
         deps.startNativeDrag(ctx.senderContentsId, verdict.paths);
+        if (deps.platform === 'win32') {
+          ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'returned' });
+        }
       } catch (error) {
-        deps.log('warn', 'native Files drag failed', { error: String(error) });
-        refuse('failed');
-        return;
-      }
-      if (deps.platform === 'win32') {
-        ctx.reply({ type: 'fs:nativeDragState', dragId, phase: 'returned' });
+        refuse('failed', String(error));
+      } finally {
+        nativeDrags.delete(windowId);
       }
     },
 

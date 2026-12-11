@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import {
   installNativeFileDrag,
+  isPendingNativeFileDrag,
   matchNativeFileDrop,
   sameNativeDragPaths,
   startNativeFileDrag,
 } from '../../webview/native-file-drag';
+import { __resetToastsForTest, getToastsSnapshot } from '../../webview/toast-store';
 
 const bridge = vi.hoisted(() => ({
   post: vi.fn<(msg: WebviewToHost) => void>(),
@@ -59,6 +61,7 @@ describe('same native Files drop', () => {
   });
   afterEach(() => {
     uninstall();
+    __resetToastsForTest();
     vi.useRealTimers();
     bridge.post.mockClear();
   });
@@ -81,6 +84,35 @@ describe('same native Files drop', () => {
     expect(matchNativeFileDrop(files)).toBeUndefined();
   });
 
+  it('does not claim Files dragover until the host accepts the request', () => {
+    const { dragId } = start([picked]);
+    const files = transfer(picked);
+    expect(isPendingNativeFileDrag(files)).toBe(false);
+    emit({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: [picked] });
+    expect(isPendingNativeFileDrag(files)).toBe(true);
+  });
+
+  it.each(['dragleave', 'blur', 'dragenter'])(
+    'does not match the original paths after a window boundary event (%s)',
+    (type) => {
+      const { dragId } = start([picked]);
+      emit({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: [picked] });
+      emit({ type: 'fs:nativeDragState', dragId, phase: 'returned' });
+      const event = new MouseEvent(type, { relatedTarget: null });
+      window.dispatchEvent(event);
+      expect(matchNativeFileDrop(transfer(picked))).toBeUndefined();
+    },
+  );
+
+  it('keeps the match between rows, then retires it on a window exit without a host return', () => {
+    const { dragId } = start([picked]);
+    emit({ type: 'fs:nativeDragState', dragId, phase: 'started', paths: [picked] });
+    window.dispatchEvent(new MouseEvent('dragleave', { relatedTarget: document.body }));
+    expect(matchNativeFileDrop(transfer(picked))?.grabbedPath).toBe(picked);
+    window.dispatchEvent(new MouseEvent('dragleave', { relatedTarget: null }));
+    expect(matchNativeFileDrop(transfer(picked))).toBeUndefined();
+  });
+
   it('ignores stale replies, then clears on refusal and the next pointer gesture', () => {
     const old = start();
     const current = start();
@@ -100,6 +132,9 @@ describe('same native Files drop', () => {
       reason: 'missing',
     });
     expect(refused.clear).toHaveBeenCalledOnce();
+    expect(getToastsSnapshot()).toMatchObject([
+      { message: expect.stringContaining('Could not drag'), variant: 'error' },
+    ]);
     expect(matchNativeFileDrop(transfer(picked, folder))).toBeUndefined();
   });
 });

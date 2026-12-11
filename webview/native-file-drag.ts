@@ -1,10 +1,13 @@
+import { platformFromNavigator } from '../src/drag-out-policy';
 import { pathForDroppedFile, post, subscribe } from './bridge';
+import { pushToast } from './toast-store';
 
 interface NativeFileDrag {
   id: string;
   paths: string[];
   grabbedPath: string;
   acceptedPaths?: string[];
+  returned?: boolean;
   clearHighlight(): void;
 }
 
@@ -41,13 +44,19 @@ export function sameNativeDragPaths(
 }
 
 export function isPendingNativeFileDrag(data: DataTransfer): boolean {
-  return active !== undefined && data.types.includes('Files');
+  return active?.acceptedPaths !== undefined && data.types.includes('Files');
 }
 
 export function matchNativeFileDrop(data: DataTransfer): NativeFileDrag | undefined {
   if (!active?.acceptedPaths || !data.types.includes('Files')) return;
   const paths = Array.from(data.files, pathForDroppedFile);
-  if (sameNativeDragPaths(active.acceptedPaths, paths, navigator.platform.startsWith('Win'))) {
+  if (
+    sameNativeDragPaths(
+      active.acceptedPaths,
+      paths,
+      platformFromNavigator(navigator.platform) === 'win32',
+    )
+  ) {
     return active;
   }
 }
@@ -56,9 +65,20 @@ export function installNativeFileDrag(window: Window): () => void {
   const unsubscribe = subscribe((msg) => {
     if (!active || msg.type !== 'fs:nativeDragState' || msg.dragId !== active.id) return;
     if (msg.phase === 'started') active.acceptedPaths = msg.paths;
-    else if (msg.phase === 'refused') clearDrag();
-    // Windows can return before Chromium dispatches the drop.
-    else active.clearHighlight();
+    else if (msg.phase === 'refused') {
+      clearDrag();
+      pushToast({
+        variant: 'error',
+        message:
+          msg.reason === 'busy'
+            ? 'Finish the current file drag, then try again.'
+            : 'Could not drag the selected files. Check that they still exist in this session’s folders.',
+      });
+    } else {
+      // Windows can return before Chromium dispatches the drop already inside the window.
+      active.returned = true;
+      active.clearHighlight();
+    }
   });
   const onDrop = (event: DragEvent) => {
     if (!active || !event.dataTransfer?.types.includes('Files')) return;
@@ -74,6 +94,24 @@ export function installNativeFileDrag(window: Window): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') clearDrag();
   };
+  const crossesWindow = (event: DragEvent) =>
+    !(event.relatedTarget instanceof Node && window.document.contains(event.relatedTarget));
+  const onDragLeave = (event: DragEvent) => {
+    if (
+      crossesWindow(event) ||
+      event.clientX < 0 ||
+      event.clientY < 0 ||
+      event.clientX >= window.innerWidth ||
+      event.clientY >= window.innerHeight
+    )
+      clearDrag();
+  };
+  const onDragEnter = (event: DragEvent) => {
+    if (active?.returned && crossesWindow(event)) clearDrag();
+  };
+  window.addEventListener('dragleave', onDragLeave, true);
+  window.addEventListener('dragenter', onDragEnter, true);
+  window.addEventListener('blur', clearDrag);
   window.addEventListener('drop', onDrop, true);
   window.addEventListener('pointerdown', clearDrag, true);
   window.addEventListener('pointermove', onPointerMove, true);
@@ -81,6 +119,9 @@ export function installNativeFileDrag(window: Window): () => void {
   return () => {
     clearDrag();
     unsubscribe();
+    window.removeEventListener('dragleave', onDragLeave, true);
+    window.removeEventListener('dragenter', onDragEnter, true);
+    window.removeEventListener('blur', clearDrag);
     window.removeEventListener('drop', onDrop, true);
     window.removeEventListener('pointerdown', clearDrag, true);
     window.removeEventListener('pointermove', onPointerMove, true);

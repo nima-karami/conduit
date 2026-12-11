@@ -55,6 +55,7 @@ function setup(over: Partial<DragOutHostDeps> = {}) {
   const replies: HostToWebview[] = [];
   const ctx = (senderContentsId = APP_CONTENTS) => ({
     senderContentsId,
+    isMainFrame: true,
     reply: (m: HostToWebview) => replies.push(m),
   });
   const advance = (ms: number) => {
@@ -332,6 +333,48 @@ describe('DragOutHost drag-download gate', () => {
 });
 
 describe('native Files drag', () => {
+  const request = {
+    type: 'fs:startNativeDrag',
+    dragId: 'native',
+    sessionId: 's1',
+    paths: [A],
+  } as const;
+
+  it('refuses a subframe even when its webContents belongs to the session owner', () => {
+    const startNativeDrag = vi.fn();
+    const { host, ctx, replies, log } = setup({ startNativeDrag });
+    host.startNativeDrag({ ...request, paths: [A] }, { ...ctx(), isMainFrame: false });
+    expect(startNativeDrag).not.toHaveBeenCalled();
+    expect(replies).toEqual([]);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.any(String),
+      expect.objectContaining({
+        reason: 'invalid-sender',
+      }),
+    );
+  });
+
+  it('refuses a nested start and releases the lock when the native call returns', () => {
+    const startNativeDrag = vi.fn(() => {
+      if (startNativeDrag.mock.calls.length === 1) {
+        host.startNativeDrag({ ...msg, dragId: 'nested' }, ctx());
+      }
+    });
+    const { host, ctx, replies } = setup({ startNativeDrag });
+    const msg = { ...request, paths: [A] };
+    host.startNativeDrag(msg, ctx());
+    expect(startNativeDrag).toHaveBeenCalledOnce();
+    expect(replies).toContainEqual({
+      type: 'fs:nativeDragState',
+      dragId: 'nested',
+      phase: 'refused',
+      reason: 'busy',
+    });
+    host.startNativeDrag({ ...msg, dragId: 'another' }, ctx());
+    expect(startNativeDrag).toHaveBeenCalledTimes(2);
+  });
+
   it('starts one native drag with the validated batch and announces it before entry', () => {
     const nativeStart = vi.fn();
     const { host, ctx, replies } = setup({

@@ -6,7 +6,9 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
-- Files-tree rows now drag files and folders, including multiple selections, to other apps. Dropping outside Conduit copies the items and leaves the originals in place.
+### Added
+
+- Drag files and folders, including multiple selections, from the Files tree. Dropping outside Conduit copies the items or links to them if the target offers that option. Dropping into another Conduit window imports a copy.
 
 ## [0.78.0] — 2026-12-11
 
