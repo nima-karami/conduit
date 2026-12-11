@@ -60,7 +60,8 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
   // once the reader is actually blocked on head (READY) or has finished (READ-DONE).
   const runReader = async (label, { bytes, bracketed = false, bounded = false }) => {
     const file = join(work, `${label}.bin`);
-    const enable = bracketed ? `printf '\\e[?2004h'; ` : '';
+    // This raw reader checks exact bytes, so turn off focus input before clicking the terminal.
+    const enable = `printf '\\e[?1004l\\e[?2004${bracketed ? 'h' : 'l'}'; `;
     const disable = bracketed ? `printf '\\e[?2004l'; ` : '';
     // A staged path's length varies. The bounded reader writes one byte at a time so a
     // timeout cannot discard a partial read. --foreground keeps it from stopping on SIGTTIN.
@@ -79,15 +80,14 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
     await page.waitForFunction((s) => (window.__capBy?.[s] ?? '').includes('READY'), sid, {
       timeout: 20000,
     });
-    if (bracketed) {
-      // The shell's printf has been written, but xterm parses it asynchronously. The paste is
-      // only bracketed once this session's xterm has processed DECSET 2004.
-      await page.waitForFunction(
-        (id) => window.__terms?.[id]?.modes?.bracketedPasteMode === true,
-        sid,
-        { timeout: 20000 },
-      );
-    }
+    await page.waitForFunction(
+      ({ id, bracketedMode }) => {
+        const modes = window.__terms?.[id]?.modes;
+        return modes?.bracketedPasteMode === bracketedMode && !modes.sendFocusMode;
+      },
+      { id: sid, bracketedMode: bracketed },
+      { timeout: 20_000 },
+    );
 
     await page.click(`.termhost[data-sessionid="${sid}"] .termpane`);
     await page.waitForFunction(

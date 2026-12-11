@@ -5,9 +5,10 @@ import { isAbsolute, join, resolve, sep } from 'node:path';
 import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
-import { assert, logicalLines, pollUntil, REPO, runScenario } from './harness.mjs';
+import { assert, logicalLines, pollUntil, REPO, runScenario, writeToTerminal } from './harness.mjs';
 import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
 import { ECHO_AGENT, linkView, networkState, startServer } from './net-helpers.mjs';
+import { bracketedPastes } from './paste-input.mjs';
 
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -97,10 +98,18 @@ await runScenario(
         ),
         'remote xterm never showed the echo program',
       );
+      // Exercise focus reporting even on hosts whose PTY does not enable it.
+      await writeToTerminal(page, key, '\x1b[?1004h\x1b[?2004h');
+      await page
+        .locator('.remote-pane-head')
+        .getByRole('button', { name: 'Close session' })
+        .focus();
       await page.evaluate((id) => {
-        window.__pasted = [];
+        window.__pasteInput = '';
         window.__remoteOutput = '';
-        window.__terms[id].onData((data) => window.__pasted.push(data));
+        window.__terms[id].onData((data) => {
+          window.__pasteInput += data;
+        });
         window.agentDeck.subscribe((event) => {
           if (event.type === 'remote:data') window.__remoteOutput += event.data;
         });
@@ -114,14 +123,17 @@ await runScenario(
       const runtime = process.env.XDG_RUNTIME_DIR;
       const attachmentParent =
         process.platform === 'linux' && runtime && isAbsolute(runtime) ? runtime : tmpdir();
+      const readInput = () => page.evaluate(() => window.__pasteInput);
       const checkImage = async (index, expected) => {
-        await page.waitForFunction((n) => window.__pasted.length > n, index);
-        const input = await page.evaluate((n) => window.__pasted[n], index);
-        const path = input
-          .replace('\x1b[200~', '')
-          .replace('\x1b[201~', '')
-          .trim()
-          .replace(/^"(.*)"$/, '$1');
+        let frame;
+        assert(
+          await pollUntil(async () => {
+            frame = bracketedPastes(await readInput())[index];
+            return frame !== undefined;
+          }, 30_000),
+          `image paste did not send a complete frame: ${JSON.stringify(await readInput())}`,
+        );
+        const path = frame.text.trim().replace(/^(['"])(.*)\1$/, '$2');
         assert(
           resolve(path).startsWith(
             join(
@@ -129,7 +141,7 @@ await runScenario(
               `conduit-images-${createHash('sha256').update(b.userData).update(':linked').digest('hex').slice(0, 24)}`,
             ) + sep,
           ),
-          `image path belongs to the wrong host: ${JSON.stringify(input)}`,
+          `image path belongs to the wrong host: ${JSON.stringify(frame.text)}`,
         );
         assert(
           readFileSync(path).toString('base64') === expected,
@@ -142,6 +154,7 @@ await runScenario(
       };
 
       await term.click();
+      await page.waitForFunction(() => window.__pasteInput.includes('\x1b[I'));
       await page.keyboard.press('Control+V');
       const firstPath = await checkImage(0, png);
       assert(
@@ -169,10 +182,6 @@ await runScenario(
       await paste.waitFor({ state: 'visible' });
       await page.keyboard.press('Enter');
       await checkImage(2, png);
-      assert(
-        await page.evaluate(() => window.__pasted.every((input) => !input.includes('\r'))),
-        'paste submitted the foreground program',
-      );
 
       const files = await page.evaluateHandle((data) => {
         const transfer = new DataTransfer();
@@ -197,6 +206,7 @@ await runScenario(
       await term.dispatchEvent('drop', { dataTransfer: files });
       await files.dispose();
       await checkImage(3, PNG);
+      assert(!(await readInput()).includes('\r'), 'paste submitted the foreground program');
 
       await b.c2.call('sessions.remove', { sessionId });
       assert(
