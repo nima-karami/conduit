@@ -26,7 +26,7 @@ export interface ToolCallContext {
 }
 export interface McpServerCoreDeps {
   serverInfo: { name: 'conduit'; version: string };
-  instructions: string;
+  instructions: string | (() => Promise<string>);
   /** [] for a connection without a valid token. */
   tools(): readonly ToolSchema[];
   /** null: the client cancelled this request; no reply is sent (MCP cancellation). */
@@ -101,7 +101,8 @@ export function createMcpServerCore(deps: McpServerCoreDeps): McpServerCore {
           protocolVersion: negotiateProtocolVersion(params.protocolVersion),
           capabilities: { tools: { listChanged: true } },
           serverInfo: deps.serverInfo,
-          instructions: deps.instructions,
+          instructions:
+            typeof deps.instructions === 'string' ? deps.instructions : await deps.instructions(),
         });
       case 'ping':
         return ok(id, {});

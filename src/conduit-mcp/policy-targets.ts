@@ -153,6 +153,15 @@ export function resolveTargets(
   deps: TargetDeps,
 ): PolicyTarget[] {
   switch (tool) {
+    case 'browse_library':
+    case 'read_library':
+    case 'search_library':
+      return oneString(tool === 'search_library' ? args.query : args.path).map((target) => ({
+        sessionId: null,
+        path: target,
+        folder: null,
+        projectId: null,
+      }));
     case 'close_session': {
       const children =
         args.children === true && caller.sessionId !== null

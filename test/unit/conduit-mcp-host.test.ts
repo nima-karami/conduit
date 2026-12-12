@@ -61,6 +61,14 @@ import {
 } from '../../src/conduit-mcp/tool-policy';
 import { RATE_LIMIT_PER_MIN } from '../../src/conduit-mcp/tools';
 import { type MessageRecord, THREAD_AGENT_LIMIT, toolError } from '../../src/conduit-mcp/types';
+import {
+  type BrowseResult,
+  INDEX_FALLBACK,
+  LIBRARY_LIMITS,
+  type LibraryPort,
+  type ReadResult,
+  type SearchResult,
+} from '../../src/contracts/library';
 import type { MonitorSession, RequestMirror } from '../../src/contracts/link-protocol';
 import type {
   ConnectMachineOk,
@@ -384,6 +392,7 @@ function session(id: string, extra: Partial<Session> = {}): Session {
 function harness(
   opts: {
     dir?: string;
+    library?: LibraryPort;
     network?: NetworkPort;
     registry?: AgentRegistry;
     messagingOn?: () => boolean;
@@ -723,6 +732,7 @@ function harness(
     }
   };
   host = createConduitMcpHost({
+    library: opts.library,
     dir,
     policyIo: opts.policyIo,
     grantsIo: opts.grantsIo,
@@ -1573,6 +1583,153 @@ describe('createConduitMcpHost — launch', () => {
     fs.writeFileSync(path.join(h.dir, 'launch', 'old.json'), '{}');
     await h.host.start();
     expect(fs.existsSync(path.join(h.dir, 'launch', 'old.json'))).toBe(false);
+  });
+});
+
+describe('Library tools over the endpoint', () => {
+  const fakeLibrary = () => ({
+    call: vi.fn<LibraryPort['call']>().mockResolvedValue({
+      ok: true,
+      value: { entries: [] },
+    }),
+    assign: vi.fn<LibraryPort['assign']>().mockResolvedValue({
+      ok: false,
+      error: { code: 'not_permitted', message: 'Collection unavailable' },
+    }),
+    indexText: vi.fn<LibraryPort['indexText']>(
+      async ({ sessionId }) => 'Library index for ' + sessionId,
+    ),
+    sessionGone: vi.fn<LibraryPort['sessionGone']>(),
+  });
+
+  it('dispatches each valid call with the session identity and records the library target', async () => {
+    const library = fakeLibrary();
+    const append = vi.fn();
+    const h = harness({
+      library,
+      activityIo: {
+        append,
+        read: () => '',
+        list: () => [],
+        remove: () => undefined,
+        readArgs: () => '',
+        writeArgs: () => undefined,
+      },
+    });
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    const c = await client(h.ep, token);
+    const path = 'Dev/notes/start.md';
+    for (const [name, op, args, target, value] of [
+      ['browse_library', 'browse', { path }, path, { entries: [] }],
+      ['search_library', 'search', { query: 'start' }, 'start', { hits: [], partial: false }],
+      ['read_library', 'read', { path }, path, { path, text: 'Start here', totalLines: 1 }],
+    ] satisfies [string, string, object, string, BrowseResult | ReadResult | SearchResult][]) {
+      library.call.mockResolvedValueOnce({ ok: true, value });
+      expect(await c.call(name, args)).toMatchObject({ isError: false, body: value });
+      expect(library.call).toHaveBeenLastCalledWith(
+        { sessionId: 's1', handle: 'fake-1' },
+        op,
+        args,
+        expect.any(AbortSignal),
+      );
+      expect(JSON.parse(append.mock.lastCall?.[1])).toMatchObject({ action: name, target });
+    }
+    expect((await c.call('read_library', { path, extra: true })).body.error.code).toBe(
+      'invalid_args',
+    );
+    expect(library.call).toHaveBeenCalledTimes(3);
+    library.call.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'binary', message: 'Binary file' },
+    });
+    expect((await c.call('read_library', { path })).body.error).toMatchObject({
+      code: 'binary',
+      message: 'Binary file',
+    });
+  });
+
+  it(
+    'initializes each connection with its session index and bounds a stalled lookup',
+    async () => {
+      const library = fakeLibrary();
+      const h = harness({ library });
+      await h.host.start();
+      for (const id of ['s1', 's2']) {
+        const { token } = await launch(h, id);
+        const c = await helloOnly(h.ep, token);
+        expect(await c.request(1, 'initialize')).toMatchObject({
+          result: { instructions: expect.stringContaining('Library index for ' + id) },
+        });
+      }
+      const { token } = await launch(h, 's3');
+      const c = await helloOnly(h.ep, token);
+      library.indexText.mockImplementationOnce(() => new Promise(() => {}));
+      expect(await c.request(1, 'initialize')).toMatchObject({
+        result: { instructions: expect.stringContaining(INDEX_FALLBACK) },
+      });
+      expect(library.indexText.mock.lastCall?.[1].aborted).toBe(true);
+      library.indexText.mockRejectedValueOnce(new Error('index fetch failed'));
+      expect(await c.request(2, 'initialize')).toMatchObject({
+        result: { instructions: expect.stringContaining(INDEX_FALLBACK) },
+      });
+    },
+    LIBRARY_LIMITS.indexFetchMs + 3000,
+  );
+
+  it('assigns collections to an opened child, reports refusal, and releases the assignment on deletion', async () => {
+    const library = fakeLibrary();
+    const h = harness({ library, kinds: { '/w/wt': 'dir' } });
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    await setHostPolicy(h, 's1', { open_session: { access: 'on' } });
+    const c = await client(h.ep, token);
+    const r = await c.call('open_session', {
+      path: 'wt',
+      agent: 'e2e-fake-mcp',
+      focus: false,
+      collections: ['Writing'],
+    });
+    expect(r.isError).toBe(false);
+    expect(r.body).toMatchObject({
+      session_id: 'n1',
+      library: { error: { code: 'not_permitted', message: 'Collection unavailable' } },
+    });
+    expect(library.assign).toHaveBeenCalledWith({ sessionId: 's1', handle: 'fake-1' }, 'n1', [
+      'Writing',
+    ]);
+    expect(h.sessions.has('n1')).toBe(true);
+    const invalid = await c.call('open_session', {
+      path: 'wt',
+      agent: 'e2e-fake-mcp',
+      collections: [42],
+    });
+    expect(invalid.body.error.code).toBe('invalid_args');
+    expect(h.opens).toHaveLength(1);
+    expect(library.assign).toHaveBeenCalledTimes(1);
+    await h.host.onSessionDeleted('n1');
+    expect(library.sessionGone).toHaveBeenCalledWith('n1');
+  });
+
+  it('offers empty discovery without a port and rejects a caller without a session', async () => {
+    const h = harness();
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    const c = await client(h.ep, token);
+    expect((await c.call('browse_library')).body).toEqual({ entries: [], message: INDEX_FALLBACK });
+    expect((await c.call('search_library', { query: 'notes' })).body).toEqual({
+      hits: [],
+      partial: false,
+      message: INDEX_FALLBACK,
+    });
+    expect((await c.call('read_library', { path: 'Notes/root.md' })).body.error.code).toBe(
+      'not_found',
+    );
+    const human = await client(h.ep, null);
+    expect((await human.call('browse_library')).body.error).toMatchObject({
+      code: 'invalid_args',
+      message: 'Library tools are for agent sessions.',
+    });
   });
 });
 

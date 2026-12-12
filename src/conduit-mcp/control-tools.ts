@@ -4,6 +4,7 @@ import { MAX_SESSION_LABEL_CHARS, normalizeSessionLabel } from '../session-agent
 // registry, command resolution, session creation and git are deps, so tests run on POSIX fakes.
 
 import * as path from 'node:path';
+import { type LibraryError, type LibraryPort, parseAssignArgs } from '../contracts/library';
 import { ROUTED_TOOLS } from '../contracts/link-protocol';
 import type { RemoteCaller } from '../contracts/remote-principal';
 import type { DomainOpenOutcome, DomainPort } from '../contracts/server-ports';
@@ -62,6 +63,7 @@ export interface OpenSessionOutput {
    * session is open and `id` is null with the reason (spec flexible-agent-contracts §3.2).
    */
   message?: OpenMessageOutput;
+  library?: { error: LibraryError };
 }
 export interface OpenMessageOutput {
   id: string | null;
@@ -96,6 +98,7 @@ export interface McpFileRequest {
 /** A stat failure of any errno is 'missing'. */
 export type PathKind = 'dir' | 'file' | 'other' | 'missing';
 export interface ControlDeps {
+  library?: LibraryPort;
   closeSession: DomainPort['closeSession'];
   /** Persisted home of a live session; undefined ⇒ not_in_session. */
   homeOf(sessionId: string): string | undefined;
@@ -289,6 +292,7 @@ interface OpenExtras {
 
 /** What only open_session carries (CON-148). */
 interface SessionExtras {
+  collections: string[] | undefined;
   model: string | undefined;
   message: string | undefined;
 }
@@ -338,6 +342,7 @@ function parseSessionArgs(
     'close_when_done',
     'model',
     'message',
+    'collections',
   ]);
   if (isFail(o)) return o;
   if (typeof o.agent !== 'string') return fail('invalid_args', 'agent must be a string');
@@ -349,7 +354,17 @@ function parseSessionArgs(
   if (isFail(model)) return model;
   const message = parseMessage(o.message);
   if (isFail(message)) return message;
-  return { ...common(o, label), agent: o.agent, closeWhenDone, model, message };
+  const collections =
+    o.collections === undefined ? undefined : parseAssignArgs({ collections: o.collections });
+  if (collections && !collections.ok) return fail('invalid_args', collections.error.message);
+  return {
+    ...common(o, label),
+    agent: o.agent,
+    closeWhenDone,
+    model,
+    message,
+    collections: collections?.value.collections,
+  };
 }
 
 function parseTerminalArgs(
@@ -798,6 +813,15 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
             path: abs,
           });
           const handle = deps.claimHandle(outcome.sessionId, tool);
+          const assignment =
+            a.collections !== undefined && isLocalWho(who)
+              ? await deps.library?.assign(
+                  { sessionId: who.sessionId, handle: caller.handle },
+                  outcome.sessionId,
+                  a.collections,
+                )
+              : undefined;
+          const library = assignment?.ok === false ? { library: { error: assignment.error } } : {};
           if (a.message === undefined) {
             const startup =
               tool === 'open_session'
@@ -813,6 +837,7 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
                 handle,
                 label: outcome.label,
                 agent,
+                ...library,
                 ...startup,
               },
             };
@@ -834,6 +859,7 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
               label: outcome.label,
               agent,
               message,
+              ...library,
               ...startup,
             },
           };
