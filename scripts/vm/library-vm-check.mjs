@@ -13,7 +13,7 @@ const run = promisify(execFile);
 const alias = 'conduit-vm';
 const repo = new URL('../../', import.meta.url);
 
-async function checkBootstrap(config) {
+async function checkBootstrapAndNetwork(config, ssh) {
   const { linkView, startServer } = await import('../../test/e2e/net-helpers.mjs');
   const { until } = await import('../../test/e2e/conduit-mcp-helpers.mjs');
   const node = new URL('build/vendor/node/node', repo);
@@ -28,18 +28,37 @@ async function checkBootstrap(config) {
   try {
     const result = await controller.c2.call('link.sshBootstrap', { target: alias });
     if (!result?.ok) throw new Error(`SSH bootstrap failed: ${JSON.stringify(result)}`);
-    const linked = await until(async () => {
-      const view = await linkView(controller.c2, result.machineId);
-      return view?.state === 'up' && view.transport === 'ssh';
-    }, 60_000);
-    if (!linked) throw new Error('The bootstrapped server did not link over SSH');
+    const view = () => linkView(controller.c2, result.machineId);
+    const isUp = async () => {
+      const link = await view();
+      return link?.state === 'up' && link.transport === 'ssh';
+    };
+    if (!(await until(isUp, 60_000))) {
+      throw new Error('The bootstrapped server did not link over SSH');
+    }
     console.log(`PASS remote bootstrap ${JSON.stringify(result.summary)} (SSH link up)`);
+
+    await checkNetworkDrop(ssh, view);
+    await waitForRecovery(ssh, isUp, until);
+    return true;
+  } catch (error) {
+    fail(error);
+    return false;
   } finally {
     await controller.stop();
   }
 }
 
-async function checkNetworkDrop(ssh) {
+function isSshTransportFailure(error) {
+  return (
+    error.code === 255 &&
+    /(?:timed out|connection refused|connection reset|no route to host|network is unreachable)/i.test(
+      error.stderr ?? '',
+    )
+  );
+}
+
+async function checkNetworkDrop(ssh, view) {
   await ssh('true');
   // The restore job must survive the SSH connection it is about to cut.
   await ssh(`
@@ -51,51 +70,70 @@ async function checkNetworkDrop(ssh) {
     sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=2s /usr/sbin/ip link set "$iface" down
   `);
 
-  const started = performance.now();
-  let failed = false;
-  try {
-    while (performance.now() - started < 25_000) {
-      const remaining = Math.ceil(25_000 - (performance.now() - started));
+  // Probe after the guest's timer is due, allowing for the timer's accuracy window.
+  const scheduledDrop = performance.now() + 2_000;
+  await delay(2_100);
+  let sshDown = false;
+  let linkDown = false;
+  while (performance.now() - scheduledDrop < 25_000) {
+    const remaining = Math.ceil(25_000 - (performance.now() - scheduledDrop));
+    if (!sshDown && remaining >= 5_000) {
       try {
-        await ssh('true', Math.min(5_000, remaining));
+        await ssh('true');
       } catch (error) {
-        if (error.code !== 255 && !error.killed) throw error;
-        if (performance.now() - started > 25_000) break;
-        failed = true;
-        console.log(
-          `PASS SSH probe failed after ${((performance.now() - started) / 1000).toFixed(1)}s`,
-        );
-        break;
+        if (!isSshTransportFailure(error)) throw error;
+        if (performance.now() - scheduledDrop < 25_000) {
+          sshDown = true;
+          console.log('PASS SSH probe saw a transport failure after the guest cut');
+        }
       }
-      await delay(250);
     }
-    if (!failed) throw new Error('SSH still answered after 25 seconds');
-  } finally {
-    await waitForRecovery(ssh, started + 60_000);
+    const link = await view();
+    if (!linkDown && link && link.state !== 'up' && performance.now() - scheduledDrop < 25_000) {
+      linkDown = true;
+      console.log(
+        `PASS Conduit link changed to ${link.state} after ${((performance.now() - scheduledDrop) / 1000).toFixed(1)}s`,
+      );
+    }
+    if (sshDown && linkDown) return;
+    await delay(250);
   }
+  throw new Error(
+    `Network drop not observed within 25 seconds (SSH: ${sshDown}, Conduit link: ${linkDown})`,
+  );
 }
 
-async function waitForRecovery(ssh, recoveryDeadline) {
-  for (;;) {
-    try {
-      await ssh('true');
-      console.log('PASS SSH recovered after the guest timer restored networking');
-      break;
-    } catch (error) {
-      if (performance.now() >= recoveryDeadline || (error.code !== 255 && !error.killed)) {
-        throw error;
+async function waitForRecovery(ssh, isUp, until) {
+  const recovered = await until(
+    async () => {
+      try {
+        await ssh('true');
+        return isUp();
+      } catch (error) {
+        if (!isSshTransportFailure(error)) throw error;
+        return false;
       }
-      await delay(1_000);
-    }
-  }
+    },
+    60_000,
+    1_000,
+  );
+  if (!recovered) throw new Error('SSH and Conduit link did not both recover');
+  console.log('PASS SSH recovered and Conduit link returned to up');
 }
 
 function checkLibraryForwarding() {
   console.log('NOT YET WIRED: Library forwarding');
+  return false;
 }
 
 function checkLibraryRefusal() {
   console.log('NOT YET WIRED: Library refusal');
+  return false;
+}
+
+function fail(error) {
+  console.error('FAIL', error);
+  process.exitCode = 1;
 }
 
 async function main() {
@@ -117,7 +155,7 @@ async function main() {
         alias,
         command,
       ],
-      { timeout },
+      { timeout, env: { ...process.env, LC_ALL: 'C' } },
     );
 
   await ssh('true');
@@ -135,18 +173,16 @@ async function main() {
   const previousTmp = process.env.TMPDIR;
   process.env.TMPDIR = scratch;
   try {
-    await checkBootstrap(config);
+    if (!(await checkBootstrapAndNetwork(config, ssh))) return;
   } finally {
     if (previousTmp === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = previousTmp;
     await rm(scratch, { recursive: true, force: true });
   }
-  await checkNetworkDrop(ssh);
-  checkLibraryForwarding();
-  checkLibraryRefusal();
+  const libraryChecks = [checkLibraryForwarding(), checkLibraryRefusal()];
+  const pending = libraryChecks.filter((passed) => !passed).length;
+  console.log(`SUMMARY: SSH and Conduit checks passed; ${pending} Library checks not yet wired`);
+  if (pending) process.exitCode = 3;
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+main().catch(fail);

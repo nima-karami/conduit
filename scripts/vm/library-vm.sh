@@ -23,9 +23,20 @@ import signal
 import socket
 import sys
 
+def read_prompt(conn):
+    reply = b""
+    while not reply.endswith(b"(qemu) "):
+        chunk = conn.recv(4096)
+        if not chunk:
+            raise ConnectionError("QEMU monitor closed before its prompt")
+        reply += chunk
+
+
 pidfile, monitor, action = sys.argv[1:]
 try:
     pid = int(Path(pidfile).read_text())
+    if not 0 < pid <= 2**31 - 1:
+        raise ValueError("PID is out of range")
     with os.fdopen(os.pidfd_open(pid)) as process:
         args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
         if not any(a == b"-pidfile" and b == os.fsencode(pidfile) for a, b in zip(args, args[1:])):
@@ -37,29 +48,62 @@ try:
                 with socket.socket(socket.AF_UNIX) as conn:
                     conn.settimeout(2)
                     conn.connect(monitor)
+                    read_prompt(conn)
                     conn.sendall(b"system_powerdown\n")
+                    read_prompt(conn)
             except OSError as error:
                 print(f"QEMU monitor: {error}", file=sys.stderr)
-            else:
-                if poll.poll(20_000):
-                    sys.exit(0)
+            if poll.poll(20_000):
+                sys.exit(0)
             signal.pidfd_send_signal(process.fileno(), signal.SIGTERM)
             if not poll.poll(5_000):
                 sys.exit("QEMU did not exit after SIGTERM")
+except ValueError:
+    print(f"Malformed QEMU pidfile: {pidfile}", file=sys.stderr)
+    sys.exit(3)
 except (FileNotFoundError, ProcessLookupError):
     sys.exit(int(action != "stop"))
 PY
 }
 
 prepare_base() {
-  [[ -f "$base" ]] && return
-  curl -fL --retry 2 "$image_url/SHA256SUMS" -o "$state/SHA256SUMS"
-  curl -fL --retry 2 "$image_url/$image" -o "$base.part"
-  local digest
-  digest=$(awk -v image="$image" '$2 == image || $2 == "*" image {print $1}' "$state/SHA256SUMS")
+  local sums="$state/SHA256SUMS" signature="$state/SHA256SUMS.gpg"
+  if [[ -f "$base" && -f "$signature" ]]; then
+    return
+  fi
+  if [[ ! -f "$base" || ! -f "$sums" ]]; then
+    curl -fL --retry 2 "$image_url/SHA256SUMS" -o "$sums.part"
+    mv -- "$sums.part" "$sums"
+  fi
+
+  local signed=false
+  if command -v gpgv >/dev/null; then
+    local keyring=/usr/share/keyrings/ubuntu-cloudimage-keyring.gpg
+    if [[ ! -r "$keyring" ]]; then
+      echo "Ubuntu cloud image signing keyring missing: $keyring (install ubuntu-cloudimage-keyring)." >&2
+      return 1
+    fi
+    curl -fL --retry 2 "$image_url/SHA256SUMS.gpg" -o "$signature.part"
+    gpgv --keyring "$keyring" "$signature.part" "$sums"
+    signed=true
+  else
+    echo 'Warning: gpgv is unavailable. Only the Ubuntu image checksum is verified.' >&2
+  fi
+
+  local digest candidate="$base"
+  digest=$(awk -v image="$image" '$2 == image || $2 == "*" image {print $1}' "$sums")
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "Missing Ubuntu checksum for $image" >&2; return 1; }
-  printf '%s  %s\n' "$digest" "$base.part" | sha256sum --check -
-  mv -- "$base.part" "$base"
+  if [[ ! -f "$base" ]]; then
+    candidate="$base.part"
+    curl -fL --retry 2 "$image_url/$image" -o "$candidate"
+  fi
+  printf '%s  %s\n' "$digest" "$candidate" | sha256sum --check -
+  if [[ "$candidate" != "$base" ]]; then
+    mv -- "$candidate" "$base"
+  fi
+  if "$signed"; then
+    mv -- "$signature.part" "$signature"
+  fi
 }
 
 prepare_guest() {
@@ -67,11 +111,16 @@ prepare_guest() {
   if [[ ! -f "$key" ]]; then
     ssh-keygen -q -t ed25519 -N '' -C conduit-vm -f "$key"
   fi
-  local version url checksum
-  read -r version url checksum < <(node -e '
+  local version url checksum pins
+  pins=$(node -e '
     const { version, url, sha256 } = require(process.argv[1])["linux-x64"].node;
     console.log(version, url, sha256);
   ' "$repo/build/runtime-pins.json")
+  read -r version url checksum <<< "$pins"
+  if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$url" =~ ^https://[[:alnum:]./_-]+$ || ! "$checksum" =~ ^[[:xdigit:]]{64}$ ]]; then
+    echo 'Invalid Linux x64 Node version, HTTPS download URL, or SHA-256 checksum.' >&2
+    return 1
+  fi
   cat > "$state/user-data" <<CLOUD
 #cloud-config
 ssh_pwauth: false
@@ -114,7 +163,9 @@ CLOUD
 }
 
 up() {
-  if ! qemu_control status; then
+  local qemu_status=0
+  qemu_control status || qemu_status=$?
+  if (( qemu_status == 1 )); then
     prepare_base
     prepare_guest
     rm -f -- "$pidfile" "$monitor"
@@ -136,6 +187,8 @@ CONFIG
       -serial "file:$state/console.log" \
       -drive "file=$disk,if=virtio,format=qcow2" -drive "file=$seed,media=cdrom,readonly=on,format=raw" \
       -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22" 9>&-
+  elif (( qemu_status != 0 )); then
+    return "$qemu_status"
   fi
   if ! timeout 180 bash -s -- "$config" <<'WAIT'
 until ssh -n -F "$1" -o BatchMode=yes -o ConnectTimeout=3 conduit-vm true 2>/dev/null; do
@@ -143,7 +196,7 @@ until ssh -n -F "$1" -o BatchMode=yes -o ConnectTimeout=3 conduit-vm true 2>/dev
 done
 WAIT
   then
-    echo "SSH did not answer within 180 seconds. See $state/console.log." >&2
+    echo "SSH did not answer within 180 seconds. See $state/console.log and run library-vm.sh down to stop QEMU." >&2
     return 1
   fi
   printf 'ssh -i %q -p %s conduit@127.0.0.1\n\n' "$key" "$(cat "$state/port")"
@@ -151,9 +204,13 @@ WAIT
 }
 
 down() {
-  if qemu_control status; then
-    qemu_control stop
-  fi
+  local qemu_status=0
+  qemu_control status || qemu_status=$?
+  case "$qemu_status" in
+    0) qemu_control stop ;;
+    1) ;;
+    *) return "$qemu_status" ;;
+  esac
   rm -f -- "$pidfile" "$monitor"
 }
 
@@ -169,6 +226,8 @@ case "${1:-}" in
         if qemu_control status; then
           printf 'Running (PID %s, SSH port %s)\n' "$(cat "$pidfile")" "$(cat "$state/port")"
         else
+          qemu_status=$?
+          if (( qemu_status != 1 )); then exit "$qemu_status"; fi
           echo 'Stopped'
         fi ;;
       reset)

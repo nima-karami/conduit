@@ -13,7 +13,13 @@ ssh -F ~/.cache/conduit-vm/ssh_config conduit-vm
 ```
 
 `up` verifies the Ubuntu 24.04 image against Ubuntu's published SHA256SUMS
-before caching it. The VM runs headless with two vCPUs and 2 GiB of RAM. SSH
+before caching it. With `gpgv` installed, it authenticates the checksum
+manifest against Ubuntu's cloud image signing keyring at
+`/usr/share/keyrings/ubuntu-cloudimage-keyring.gpg`. Without `gpgv`, it
+prints a warning and verifies the checksum alone.
+[Ubuntu documents its cloud image signatures and keyring](https://ubuntu.com/docs/public-images/public-images-reference/artifacts/#gpg-signatures).
+
+The VM runs headless with two vCPUs and 2 GiB of RAM. SSH
 uses a generated Ed25519 key for the guest user `conduit` and a loopback port
 selected at each boot. To add the VM from Conduit's Add Machine dialog,
 you can add this line to your own `~/.ssh/config` and enter `conduit-vm`
@@ -43,10 +49,13 @@ node scripts/vm/library-vm-check.mjs --ssh-config ~/.cache/conduit-vm/ssh_config
 
 The script checks SSH authentication, cloud-init's Node install, and that the
 remote server boots and links. It then drops the guest's network interface,
-expects an SSH probe to fail within 25 seconds, and verifies that SSH recovers
-after a 30-second guest timer restores the interface. The bootstrap can leave
-the installed remote runtime in the guest. Library forwarding and refusal
-report `NOT YET WIRED` until their integration checks are implemented.
+expects an SSH transport failure and Conduit's live link to drop within
+25 seconds, then checks that both recover after a 30-second guest timer
+restores the interface. The bootstrap can leave the installed remote runtime
+in the guest.
+
+The check exits 0 when all checks pass, 1 when a check fails, and 3 when the
+wired checks pass but Library forwarding or refusal reports `NOT YET WIRED`.
 
 ## Stop or remove the VM
 
