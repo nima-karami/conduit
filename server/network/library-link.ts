@@ -65,6 +65,7 @@ const serviceUnavailable = {
   message: 'The library could not answer the call.',
 } as const;
 const ASSIGN_SNAPSHOT_MS = 3000;
+const MAX_ASSIGN_WAITERS_PER_MACHINE = 8;
 const WIRE_ERROR_TEXT_MAX = 1024;
 
 function cleanErrorText(value: unknown): string {
@@ -122,21 +123,31 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
   const controller = () => deps.controllers()[0] ?? null;
   const unreachable = failure('unreachable', 'The library controller is unreachable.');
   const waiting = new Set<{ machineId: string; cancel(): void }>();
-  const waitForChild = (machineId: string, child: string): Promise<boolean> =>
-    new Promise((resolve) => {
-      const finish = (found: boolean) => {
-        waiting.delete(waiter);
-        unsubscribe();
+  const waitForChild = async (machineId: string, child: string): Promise<LibraryOutcome<null>> => {
+    let count = 0;
+    for (const waiter of waiting) {
+      if (waiter.machineId === machineId && ++count >= MAX_ASSIGN_WAITERS_PER_MACHINE)
+        return failure('rate_limited', 'Too many library assignments are waiting for sessions.');
+    }
+    return new Promise((resolve) => {
+      let unsubscribe: (() => void) | undefined;
+      const finish = (outcome: LibraryOutcome<null>) => {
+        if (!waiting.delete(waiter)) return;
+        unsubscribe?.();
         cancelTimer();
-        resolve(found);
+        resolve(outcome);
       };
-      const waiter = { machineId, cancel: () => finish(false) };
-      const unsubscribe = deps.onSnapshot((peer) => {
-        if (peer === machineId && deps.sessionsOf(machineId)?.includes(child)) finish(true);
-      });
-      const cancelTimer = deps.setTimer(waiter.cancel, ASSIGN_SNAPSHOT_MS);
+      const waiter = { machineId, cancel: () => finish(notFound) };
       waiting.add(waiter);
+      const cancelTimer = deps.setTimer(waiter.cancel, ASSIGN_SNAPSHOT_MS);
+      unsubscribe = deps.onSnapshot((peer) => {
+        if (peer === machineId && deps.sessionsOf(machineId)?.includes(child))
+          finish({ ok: true, value: null });
+      });
+      // A subscriber may receive a snapshot before the unsubscribe function is returned.
+      if (!waiting.has(waiter)) unsubscribe();
     });
+  };
   let stopped = false;
 
   const reply = (machineId: string, id: string, outcome: LibraryOutcome<object>) => {
@@ -212,8 +223,10 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
         if (!stopped) reply(machineId, frame.id, outcome);
       };
       const assign = async (child: string, collections: string[]) => {
-        if (!deps.sessionsOf(machineId)?.includes(child) && !(await waitForChild(machineId, child)))
-          return notFound;
+        if (!deps.sessionsOf(machineId)?.includes(child)) {
+          const waited = await waitForChild(machineId, child);
+          if (!waited.ok) return waited;
+        }
         const sessions = deps.sessionsOf(machineId);
         if (
           stopped ||

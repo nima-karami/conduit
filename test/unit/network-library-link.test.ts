@@ -200,22 +200,34 @@ describe('serving an SSH remote', () => {
     expect(library[input.op]).not.toHaveBeenCalled();
   });
 
+  function waitingSetup() {
+    const sessions = [caller.sessionId];
+    const listeners = new Set<(machineId: string) => void>();
+    const fixture = setup({
+      isDialedSsh: (machineId) => machineId === 'remote' || machineId === 'another-remote',
+      sessionsOf: () => sessions,
+      onSnapshot(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      setTimer(fn, ms) {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+    });
+    return { ...fixture, sessions, listeners };
+  }
+
+  const ghostAssign = {
+    ...call,
+    op: 'assign',
+    args: { child: 'child', collections: [] },
+  } as const;
+
   it.each([false, true])('waits for child snapshot (appears: %s)', async (appears) => {
     vi.useFakeTimers();
     try {
-      const sessions = [caller.sessionId];
-      const listeners = new Set<(machineId: string) => void>();
-      const { link, deps, library } = setup({
-        sessionsOf: () => sessions,
-        onSnapshot(listener) {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-        setTimer(fn, ms) {
-          const timer = setTimeout(fn, ms);
-          return () => clearTimeout(timer);
-        },
-      });
+      const { link, deps, library, sessions, listeners } = waitingSetup();
       link.serve('remote', { ...call, op: 'assign', args: { child: 'child', collections: [] } });
       await vi.advanceTimersByTimeAsync(200);
       expect(library.assign).not.toHaveBeenCalled();
@@ -244,6 +256,94 @@ describe('serving an SSH remote', () => {
       }
       expect(listeners.size).toBe(0);
       expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('limits snapshot waits per machine and releases a slot when a waiter finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, deps, library, listeners } = waitingSetup();
+      link.serve('remote', ghostAssign);
+      await vi.advanceTimersByTimeAsync(1);
+      for (let i = 2; i <= 9; i++) {
+        link.serve('remote', { ...ghostAssign, id: `assign-${i}` });
+      }
+      link.serve('another-remote', { ...ghostAssign, id: 'other-assign' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(deps.send).toHaveBeenCalledExactlyOnceWith('remote', {
+        t: 'library.result',
+        id: 'assign-9',
+        ok: false,
+        error: expect.objectContaining({ code: 'rate_limited' }),
+      });
+      expect(listeners.size).toBe(9);
+      expect(vi.getTimerCount()).toBe(9);
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(listeners.size).toBe(8);
+      link.serve('remote', { ...ghostAssign, id: 'assign-10' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(deps.send).toHaveBeenCalledTimes(2);
+      expect(listeners.size).toBe(9);
+      expect(vi.getTimerCount()).toBe(9);
+      expect(library.assign).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('handles a snapshot delivered during subscription', async () => {
+    const sessions = [caller.sessionId];
+    const unsubscribe = vi.fn();
+    const cancelTimer = vi.fn();
+    const { link, deps, library } = setup({
+      sessionsOf: () => sessions,
+      setTimer: () => cancelTimer,
+      onSnapshot(listener) {
+        sessions.push('child');
+        listener('remote');
+        listener('remote');
+        return unsubscribe;
+      },
+    });
+    link.serve('remote', ghostAssign);
+    await vi.waitFor(() =>
+      expect(deps.send).toHaveBeenCalledExactlyOnceWith(
+        'remote',
+        expect.objectContaining({ ok: true }),
+      ),
+    );
+    expect(library.assign).toHaveBeenCalledOnce();
+    expect(cancelTimer).toHaveBeenCalledOnce();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it.each(['stop', 'link down'] as const)('cleans up a snapshot wait on %s', async (event) => {
+    vi.useFakeTimers();
+    try {
+      const { link, deps, library, sessions, listeners } = waitingSetup();
+      link.serve('remote', ghostAssign);
+      expect(listeners.size).toBe(1);
+      expect(vi.getTimerCount()).toBe(1);
+      const [notify] = listeners;
+      if (event === 'stop') link.stop();
+      else link.linkChanged('remote', false);
+      expect(listeners.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      sessions.push('child');
+      notify('remote');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(library.assign).not.toHaveBeenCalled();
+      if (event === 'stop') expect(deps.send).not.toHaveBeenCalled();
+      else
+        expect(deps.send).toHaveBeenCalledExactlyOnceWith(
+          'remote',
+          expect.objectContaining({
+            ok: false,
+            error: expect.objectContaining({ code: 'not_found' }),
+          }),
+        );
     } finally {
       vi.useRealTimers();
     }
