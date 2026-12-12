@@ -49,6 +49,9 @@ const OBSERVER_ALLOWED: readonly ToolName[] = [
   'wait_request',
   'withdraw_request',
   'list_requests',
+  'browse_library',
+  'search_library',
+  'read_library',
 ];
 const LEAD_ALLOWED: readonly ToolName[] = [
   'connect_machine',

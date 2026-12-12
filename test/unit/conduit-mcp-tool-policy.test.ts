@@ -59,6 +59,7 @@ describe('tool-policy catalog', () => {
       'sessions',
       'editor',
       'machines',
+      'library',
     ]);
     expect(TOOL_GROUPS.flatMap((g) => g.tools)).toEqual([...TOOL_NAMES]);
   });

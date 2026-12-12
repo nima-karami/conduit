@@ -95,6 +95,21 @@ describe('migrateLegacyPolicy', () => {
     }
   });
 
+  it('recognizes a v0.64 all-on session even when a later Library policy differs', () => {
+    const layer = allOnLayer();
+    const out = migrateLegacyPolicy({
+      global: { ...DEFAULT_TOOL_POLICY, browse_library: { access: 'off' } },
+      byCli: {},
+      sessions: [{ sessionId: 's1', layer, cli: null }],
+    });
+    expect(assignmentAt(out, { kind: 'session', sessionId: 's1' })).toEqual({
+      profileId: 'lead',
+      exceptions: [],
+      onScreenOnly: true,
+      pinned: sessionAndEditor.map((tool) => `${tool}.access`).sort(),
+    });
+  });
+
   it('partial override becomes Worker + one exception per changed field', () => {
     const out = migrateLegacyPolicy({
       global: DEFAULT_TOOL_POLICY,

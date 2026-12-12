@@ -57,6 +57,13 @@ describe('createMcpServerCore', () => {
     expect(reply.result.instructions).toBe('peers are agents');
   });
 
+  it('initialize awaits the connection instructions', async () => {
+    const { reply } = await rpc(req(1, 'initialize'), {
+      instructions: async () => 'Session Library index',
+    });
+    expect(reply.result.instructions).toBe('Session Library index');
+  });
+
   it('initialize answers the newest supported for an unknown version', async () => {
     const { reply } = await rpc(req(1, 'initialize', { protocolVersion: '1999-01-01' }));
     expect(reply.result.protocolVersion).toBe(SUPPORTED_PROTOCOL_VERSIONS[0]);

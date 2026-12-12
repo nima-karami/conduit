@@ -12,6 +12,19 @@ import { readUserStatusLine } from '../claude-user-status-line';
 import { detectStuckScreen, type StuckScreen } from '../cli-stuck-screens';
 import type { CodexAction } from '../codex-rollout';
 import type { SessionContextRequest } from '../contracts/hook-protocol';
+import {
+  type BrowseResult,
+  INDEX_FALLBACK,
+  LIBRARY_LIMITS,
+  type LibraryPort,
+  type LibraryToolName,
+  OP_OF_TOOL,
+  parseBrowseArgs,
+  parseReadArgs,
+  parseSearchArgs,
+  type ReadResult,
+  type SearchResult,
+} from '../contracts/library';
 import type { RoutedTool, WireRecipientOutcome } from '../contracts/link-protocol';
 import type { NativeSelection, NativeSessionUi } from '../contracts/native-launch';
 import type { RemoteCaller } from '../contracts/remote-principal';
@@ -181,6 +194,7 @@ import {
   CLI_KINDS,
   type CliKind,
   gateToolCall,
+  isLibraryTool,
   isMessagingTool,
   isRequestTool,
   isToolName,
@@ -264,6 +278,7 @@ export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
   hookClientPath: string | null;
   hookLauncher?: string;
   guidePath?: string;
+  library?: LibraryPort;
   machineLabel?: () => string;
   /** Git Bash on Windows from its install paths (src/shells.ts), for the status line wrapper. */
   gitBashPath: () => string | undefined;
@@ -2022,6 +2037,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
 
   const controlDeps: ControlDeps = {
+    library: deps.library,
     ...deps.domain,
     selfName: () => deps.network?.selfName() ?? 'this machine',
     activateSession: (sessionId, raise) =>
@@ -2072,6 +2088,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     },
     now,
     info: (message, data) => deps.log.info('conduit-mcp', message, data),
+    warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
     realPath: async (absPath) => {
       try {
         return await fs.promises.realpath(absPath);
@@ -2611,6 +2628,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         if (!isToolName(name)) {
           return { ok: false, error: toolError('invalid_args', `unknown tool: ${name}`) };
         }
+        if (sessionId === null && isLibraryTool(name)) {
+          return {
+            ok: false,
+            error: toolError('invalid_args', 'Library tools are for agent sessions.'),
+          };
+        }
         const principal = sessionId && handle ? principalOf(sessionId) : null;
         if (!sessionId || !handle || principal === null) {
           return {
@@ -2789,6 +2812,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           }
           return result;
         };
+        if (isLibraryTool(name)) {
+          const committed = commitResolved();
+          if (!committed.ok) return { ok: false, error: commitFailure(committed.error) };
+          return sealHandled(await runLibrary(caller, name, args, inflight.signal));
+        }
         if (isRequestTool(name)) {
           const committed = commitResolved();
           if (!committed.ok) return { ok: false, error: commitFailure(committed.error) };
@@ -3217,6 +3245,28 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (out === null) return null;
     if ('error' in out) return { ok: false, error: out.error };
     return { ok: true, value: clampedTo === undefined ? out : { ...out, clamped_to: clampedTo } };
+  };
+
+  const runLibrary = async (
+    caller: { sessionId: string; handle: string },
+    tool: LibraryToolName,
+    args: unknown,
+    signal: AbortSignal,
+  ): Promise<Result<BrowseResult | ReadResult | SearchResult>> => {
+    const op = OP_OF_TOOL[tool];
+    const parse = { browse: parseBrowseArgs, search: parseSearchArgs, read: parseReadArgs }[op];
+    const parsed = parse(args);
+    if (!parsed.ok) return { ok: false, error: toolError(parsed.error.code, parsed.error.message) };
+    if (!deps.library) {
+      if (op === 'browse') return { ok: true, value: { entries: [], message: INDEX_FALLBACK } };
+      if (op === 'search')
+        return { ok: true, value: { hits: [], partial: false, message: INDEX_FALLBACK } };
+      return { ok: false, error: toolError('not_found', 'Library path not found.') };
+    }
+    const result = await deps.library.call(caller, op, parsed.value, signal);
+    if (result.ok) return result;
+    const { code, message, hint } = result.error;
+    return { ok: false, error: toolError(code, message, undefined, { hint }) };
   };
 
   const runMessaging = async (caller: Caller, name: ToolName, args: unknown, ctx: CallContext) => {
@@ -3854,7 +3904,33 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     let connectedAs: string | null = null;
     const core = createMcpServerCore({
       serverInfo: { name: 'conduit', version: VERSION },
-      instructions: CONDUIT_INSTRUCTIONS,
+      instructions: async () => {
+        const sessionId = current();
+        if (sessionId === null) return CONDUIT_INSTRUCTIONS;
+        const handle = handleOf(sessionId);
+        const prefix = CONDUIT_INSTRUCTIONS + '\n\n';
+        if (!deps.library || !handle) return prefix + INDEX_FALLBACK;
+        const controller = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let index = INDEX_FALLBACK;
+        try {
+          const timeout = new Promise<string>((resolve) => {
+            timer = setTimeout(() => {
+              resolve(INDEX_FALLBACK);
+              controller.abort();
+            }, LIBRARY_LIMITS.indexFetchMs);
+          });
+          index = await Promise.race([
+            deps.library.indexText({ sessionId, handle }, controller.signal),
+            timeout,
+          ]);
+        } catch (e) {
+          deps.log.debug('conduit-mcp', 'library index unavailable', { err: String(e) });
+        } finally {
+          clearTimeout(timer);
+        }
+        return current() === sessionId ? prefix + index : CONDUIT_INSTRUCTIONS;
+      },
       tools: () => {
         const sessionId = current();
         if (!sessionId) return [];
@@ -4723,6 +4799,14 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         dispatch({ t: 'session-gone', handle });
         scheduleBroadcast();
       } finally {
+        try {
+          deps.library?.sessionGone(sessionId);
+        } catch (e) {
+          deps.log.warn('conduit-mcp', 'library session cleanup failed', {
+            sessionId,
+            err: String(e),
+          });
+        }
         deleting.delete(sessionId);
       }
     },
