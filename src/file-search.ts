@@ -43,6 +43,7 @@ export function walkFiles(
 }
 
 interface AsyncWalkOptions {
+  signal?: AbortSignal;
   ignore?: ReadonlySet<string>;
   filter?: (dir: string, entries: fs.Dirent[]) => Promise<fs.Dirent[]>;
   onDirectory?: (dir: string) => void;
@@ -58,6 +59,7 @@ export async function walkFilesAsync(
   const walk = fileWalk(root, cap, options.ignore ?? SEARCH_IGNORE, prune);
   let step = walk.next();
   while (!step.done) {
+    options.signal?.throwIfAborted();
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(step.value, { withFileTypes: true });
@@ -65,7 +67,10 @@ export async function walkFilesAsync(
     } catch {
       entries = [];
     }
-    step = walk.next(options.filter ? await options.filter(step.value, entries) : entries);
+    options.signal?.throwIfAborted();
+    const filtered = options.filter ? await options.filter(step.value, entries) : entries;
+    options.signal?.throwIfAborted();
+    step = walk.next(filtered);
   }
   return step.value;
 }

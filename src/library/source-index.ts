@@ -55,6 +55,7 @@ export function sourceAccess(source: LibrarySource, privateRoot?: string, signal
   let git: ReturnType<typeof policy.git> | undefined;
   const checkIgnored = async (candidates: Parameters<typeof policy.ignored>[0]) => {
     if (!candidates.length) return new Set<string>();
+    if (signal?.aborted) return new Set(candidates.map(({ abs }) => abs));
     git ??= policy.git();
     return policy.ignored(candidates, await git);
   };
@@ -74,6 +75,7 @@ export function sourceAccess(source: LibrarySource, privateRoot?: string, signal
   }
 
   async function checkMany(rels: string[]): Promise<Result[]> {
+    if (signal?.aborted) return rels.map(() => ({ ok: false, reason: 'absent' }));
     const checked = rels.map(checkPath);
     const candidates = new Map<string, boolean>();
     for (const item of checked) {
@@ -85,6 +87,7 @@ export function sourceAccess(source: LibrarySource, privateRoot?: string, signal
     const blocked = await checkIgnored(
       [...candidates].map(([abs, directory]) => ({ abs, directory })),
     );
+    if (signal?.aborted) return rels.map(() => ({ ok: false, reason: 'absent' }));
     return checked.map((item) =>
       item.ok && (blocked.has(item.abs) || blocked.has(item.real))
         ? { ok: false, reason: 'never_served' }
@@ -136,13 +139,14 @@ export function sourceAccess(source: LibrarySource, privateRoot?: string, signal
 export async function createSourceIndex(
   source: LibrarySource,
   privateRoot?: string,
+  signal?: AbortSignal,
 ): Promise<SourceIndex> {
   const missing: SourceIndex = {
     entries: new Map(),
     status: { state: 'missing', capped: false, files: 0 },
   };
   const entries = new Map<string, IndexedEntry>();
-  const access = sourceAccess(source, privateRoot);
+  const access = sourceAccess(source, privateRoot, signal);
   const root = await access.check('');
   if (!root.ok) return missing;
   try {
@@ -164,6 +168,7 @@ export async function createSourceIndex(
   const dirs: string[] = [];
   const hits = await walkFilesAsync(source.path, LIBRARY_LIMITS.indexPerSource + 1, undefined, {
     ignore: new Set(),
+    signal,
     filter: async (dir, found) => {
       const rel = relative(dir);
       const checked = resolveInSource(source.path, rel);
@@ -183,6 +188,7 @@ export async function createSourceIndex(
   const fileRels = hits.slice(0, LIBRARY_LIMITS.indexPerSource).map(({ rel }) => rel);
   const rels = [...dirs.map(relative).filter(Boolean), ...fileRels];
   const validated = await access.checkMany(rels);
+  if (signal?.aborted) return missing;
   let files = 0;
   for (let i = 0; i < rels.length; i++) {
     const rel = rels[i];

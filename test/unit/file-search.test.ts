@@ -125,3 +125,20 @@ it('applies optional filtering before the cap and reports retained directories',
   expect(hits.map(({ rel }) => rel)).toEqual(['node_modules/pkg/bloat.js']);
   expect(directories).toContain(path.join('node_modules', 'pkg'));
 });
+
+it('stops before visiting more directories when its filter aborts', async () => {
+  const root = tmpTree();
+  const controller = new AbortController();
+  const visited: string[] = [];
+  await expect(
+    walkFilesAsync(root, undefined, undefined, {
+      signal: controller.signal,
+      filter: async (dir, entries) => {
+        visited.push(dir);
+        controller.abort();
+        return entries;
+      },
+    }),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(visited).toEqual([root]);
+});

@@ -7,12 +7,26 @@ import { validRelative } from './library-path';
 const secret =
   /^(?:\.env.*|.*\.(?:pem|key|p12|pfx)|id_rsa.*|id_ed25519.*|.*credentials.*|auth\.json|\.npmrc|\.netrc|\.pypirc)$/i;
 
+const credentialStores = new Set(['.aws', '.kube', '.mozilla', '.password-store']);
+const credentialPaths = [
+  ['.docker', 'config.json'],
+  ['.config', 'gh', 'hosts.yml'],
+  ...['google-chrome', 'chromium', 'bravesoftware'].map((name) => ['.config', name]),
+  ...['google', 'firefox', 'bravesoftware'].map((name) => ['library', 'application support', name]),
+  ...['local', 'roaming'].flatMap((dir) => [
+    ['appdata', dir, 'google', 'chrome'],
+    ['appdata', dir, 'chromium'],
+    ['appdata', dir, 'mozilla'],
+    ['appdata', dir, 'bravesoftware'],
+    ['appdata', dir, 'microsoft', 'edge'],
+  ]),
+];
+
 export function neverServedReason(
   absPath: string,
   _sourceRoot: string,
 ): 'never_served' | undefined {
-  const windows = /^[a-z]:|^\\\\/i.test(absPath);
-  const parts = (windows ? absPath.replaceAll('\\', '/').toLowerCase() : absPath).split('/');
+  const parts = absPath.replaceAll('\\', '/').toLowerCase().split('/');
   const checked = parts.map((part, i) => {
     if (part !== '.claude' && part !== '.codex') return part;
     if (
@@ -24,7 +38,15 @@ export function neverServedReason(
   });
   if (
     isDenied(checked.join('/')) ||
-    parts.some((part) => part.toLowerCase() === 'node_modules' || secret.test(part))
+    parts.some(
+      (part, i) =>
+        part === 'node_modules' ||
+        secret.test(part) ||
+        credentialStores.has(part) ||
+        credentialPaths.some((segments) =>
+          segments.every((segment, offset) => parts[i + offset] === segment),
+        ),
+    )
   )
     return 'never_served';
 }

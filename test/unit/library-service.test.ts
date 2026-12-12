@@ -154,7 +154,7 @@ test('saves atomically, checks sources and enforces assignment, ceiling and rev'
     reason: 'invalid',
     message: 'Already included through Docs.',
   });
-  expect(server.assign(remote, local, ['Notes'])).toMatchObject({
+  expect(server.assign(remote, { ...remote, sessionId: 'child' }, ['Notes'])).toMatchObject({
     error: { code: 'not_permitted' },
   });
   expect(server.assign(local, remote, ['Unknown'])).toMatchObject({ error: { code: 'not_found' } });
@@ -241,11 +241,92 @@ test('pages long files by line and distinguishes oversized pages from binary dat
 test('sharing a parent cannot expose the server-private Library config', async () => {
   const parent = structuredClone(config);
   parent.collections[0].sources[0].path = folder;
+  fs.mkdirSync(userData);
+  fs.writeFileSync(path.join(userData, 'server-secret'), 'private secret');
+  fs.writeFileSync(path.join(userData, 'identity.json'), 'private secret key');
   expect(server.save(parent).ok).toBe(true);
   await settled();
-  const result = await server.read(local, { path: 'Notes/Docs/state/library/library.json' });
-  expect(result).toEqual(await server.read(local, { path: 'Notes/Docs/absent' }));
-  assertNoLocation(result);
-  const hidden = await server.search(local, { query: 'library.json' });
+  expect(await server.checkSource(userData)).toMatchObject({ verdict: 'refused' });
+  expect(await server.checkSource(path.join(userData, 'server-secret'))).toMatchObject({
+    verdict: 'refused',
+  });
+  const privateSource = structuredClone(config);
+  privateSource.rev = 1;
+  privateSource.collections[0].sources[0].path = userData;
+  expect(server.save(privateSource)).toMatchObject({ ok: false, reason: 'invalid' });
+  const missing = await server.read(local, { path: 'Notes/Docs/absent' });
+  for (const name of ['library/library.json', 'server-secret', 'identity.json']) {
+    const result = await server.read(local, { path: `Notes/Docs/state/${name}` });
+    expect(result).toEqual(missing);
+    assertNoLocation(result);
+  }
+  const hidden = await server.search(local, { query: 'secret' });
   expect(hidden).toEqual({ ok: true, value: { hits: [], partial: false } });
+});
+
+test('a remote lead can assign only on its own machine', async () => {
+  expect(server.save(config).ok).toBe(true);
+  expect(server.assign(null, remote, ['Notes']).ok).toBe(true);
+  const missing = await server.read(remote, { path: 'Notes/Docs/absent' });
+  expect(server.assign(remote, { machine: 'other', sessionId: 's2' }, ['Notes'])).toEqual(missing);
+  expect(server.assign(remote, { machine: 'remote', sessionId: 's2' }, ['Notes']).ok).toBe(true);
+  await settled();
+});
+
+test('stop ends a walk already waiting on its first directory', async () => {
+  const original = fs.promises.readdir;
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const directories: string[] = [];
+  const readdir = vi.spyOn(fs.promises, 'readdir').mockImplementation(async (...args) => {
+    const dir = String(args[0]);
+    directories.push(dir);
+    if (dir === root) {
+      started.resolve();
+      await resume.promise;
+    }
+    return Reflect.apply(original, fs.promises, args);
+  });
+  try {
+    expect(server.save(config).ok).toBe(true);
+    await started.promise;
+    server.stop();
+    resume.resolve();
+    await original(root);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(directories).toEqual([root]);
+  } finally {
+    resume.resolve();
+    readdir.mockRestore();
+  }
+});
+
+test.each([
+  '.aws',
+  '.docker/config.json',
+  '.kube',
+  '.config/gh/hosts.yml',
+  '.gnupg',
+  '.password-store',
+  '.mozilla',
+  '.config/google-chrome',
+  '.config/chromium',
+  '.config/BraveSoftware',
+  'Library/Application Support/Google',
+  'Library/Application Support/Firefox',
+  'Library/Application Support/BraveSoftware',
+  'AppData/Roaming/Mozilla',
+  'AppData/Local/Google/Chrome',
+])('refuses credential source %s', async (rel) => {
+  const abs = path.join(root, rel);
+  if (/\.(json|yml)$/.test(rel)) {
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, 'private');
+  } else {
+    fs.mkdirSync(abs, { recursive: true });
+  }
+  expect(await server.checkSource(abs)).toEqual({
+    verdict: 'refused',
+    message: 'Conduit never shares credential folders.',
+  });
 });

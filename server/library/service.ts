@@ -105,7 +105,8 @@ export function createLibraryServer(deps: {
   const calls = new Map<string, number[]>();
   const jobs = new Map<string, IndexJob>();
   const listeners = new Set<() => void>();
-  let stopped = false;
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
   const notify = () => {
     for (const listener of listeners) listener();
   };
@@ -114,7 +115,7 @@ export function createLibraryServer(deps: {
     store.config.collections.some((collection) => sameName(collection.name, name))
       ? 'not_in_collections'
       : 'absent';
-  const active = (job: IndexJob) => !stopped && jobs.get(job.source.id) === job;
+  const active = (job: IndexJob) => !signal.aborted && jobs.get(job.source.id) === job;
   const home = realPathLeaf(deps.home);
   const { privateRoot } = store;
 
@@ -161,15 +162,16 @@ export function createLibraryServer(deps: {
     const source = job.source;
     const folder = source.kind === 'folder';
     const dir = folder ? source.path : path.dirname(source.path);
-    if (!resolveInSource(dir, '').ok) return;
+    if (isInsideRoot(dir, privateRoot) || !resolveInSource(dir, '').ok) return;
     try {
       job.watch = deps.watchDir(
         dir,
         {
           recursive: folder,
           ignore: (rel) =>
-            neverServedReason(path.join(dir, rel), dir) === 'never_served' &&
-            !['.claude', '.codex'].includes(path.basename(rel).toLowerCase()),
+            isInsideRoot(path.join(dir, rel), privateRoot) ||
+            (neverServedReason(path.join(dir, rel), dir) === 'never_served' &&
+              !['.claude', '.codex'].includes(path.basename(rel).toLowerCase())),
         },
         (_event, file) => {
           if (
@@ -198,7 +200,7 @@ export function createLibraryServer(deps: {
     job.dirty = false;
     arm(job);
     try {
-      const index = await createSourceIndex(job.source, privateRoot);
+      const index = await createSourceIndex(job.source, privateRoot, signal);
       if (active(job)) job.index = index;
     } catch {
       if (active(job))
@@ -247,7 +249,7 @@ export function createLibraryServer(deps: {
 
   async function browseEntries(collection: LibraryCollection, source: LibrarySource, rel: string) {
     const index = currentIndex(source);
-    const access = sourceAccess(source, privateRoot);
+    const access = sourceAccess(source, privateRoot, signal);
     const direct = await access.check(rel);
     const checked =
       direct.ok || direct.reason !== 'never_served' ? direct : await access.heading(rel);
@@ -326,7 +328,7 @@ export function createLibraryServer(deps: {
         const items = await Promise.all(
           collection.sources.map(async (candidate) => {
             const cached = currentIndex(candidate)?.entries.get('');
-            const access = sourceAccess(candidate, privateRoot);
+            const access = sourceAccess(candidate, privateRoot, signal);
             const rels = cached?.kind === 'skill' ? ['', 'SKILL.md'] : [''];
             const [root, skill] = await access.checkMany(rels);
             if (!root.ok) return [];
@@ -360,7 +362,7 @@ export function createLibraryServer(deps: {
     const { collection, source, rel } = location(collectionsOf(caller), parsed);
     if (!collection || !source)
       return finish(NOT_FOUND, collection ? 'absent' : collectionReason(parsed[0]));
-    const checked = await sourceAccess(source, privateRoot).check(rel);
+    const checked = await sourceAccess(source, privateRoot, signal).check(rel);
     if (!checked.ok) return finish(NOT_FOUND, checked.reason);
     const opened = openConfined(checked);
     if (!opened.ok) return finish(NOT_FOUND, opened.reason);
@@ -388,6 +390,8 @@ export function createLibraryServer(deps: {
     const finish = (outcome: LibraryOutcome<AssignResult>, reason?: RefusalReason) =>
       answer(lead, 'assign', null, outcome, reason);
     if (lead && !budget(lead)) return finish(rateLimited());
+    if (lead && lead.machine !== 'local' && child.machine !== lead.machine)
+      return finish(NOT_FOUND, 'not_in_collections');
     const allowed = lead ? new Set(collectionsOf(lead).map(({ id }) => id)) : undefined;
     const assigned = new Map<string, string>();
     for (const name of names) {
@@ -432,7 +436,7 @@ export function createLibraryServer(deps: {
         caller,
         'search',
         null,
-        success(await searchIndexes(sources, args, deps.now, privateRoot)),
+        success(await searchIndexes(sources, args, deps.now, privateRoot, signal)),
       );
     },
     indexText(caller) {
@@ -522,6 +526,7 @@ export function createLibraryServer(deps: {
       if (!path.isAbsolute(absPath)) return refused;
       const real = realPathLeaf(absPath);
       if (
+        isInsideRoot(absPath, privateRoot) ||
         isInsideRoot(real, privateRoot) ||
         neverServedReason(absPath, real) ||
         neverServedReason(real, real)
@@ -534,8 +539,12 @@ export function createLibraryServer(deps: {
       const index = await createSourceIndex(
         { id: '', name: 'Source', path: real, kind, exclude: [] },
         privateRoot,
-      );
-      if (index.status.state === 'missing') return refused;
+        signal,
+      ).catch((error: unknown) => {
+        if (signal.aborted) return undefined;
+        throw error;
+      });
+      if (!index || index.status.state === 'missing') return refused;
       const files = index.status.files;
       if (kind === 'folder' && (isInsideRoot(home, real) || path.parse(real).root === real)) {
         const count = index.status.capped ? `at least ${files}` : String(files);
@@ -553,14 +562,14 @@ export function createLibraryServer(deps: {
         .find(({ id }) => id === collectionId)
         ?.sources.find(({ id }) => id === sourceId);
       if (!source || (rel && !validRelative(rel))) return NOT_FOUND;
-      return previewSource(source, rel, privateRoot, currentIndex(source));
+      return previewSource(source, rel, privateRoot, signal, currentIndex(source));
     },
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     stop() {
-      stopped = true;
+      lifetime.abort();
       for (const job of jobs.values()) closeJob(job);
       jobs.clear();
       listeners.clear();
@@ -642,9 +651,10 @@ async function previewSource(
   source: LibrarySource,
   rel: string,
   privateRoot: string,
+  signal: AbortSignal,
   index?: SourceIndex,
 ): Promise<LibraryOutcome<PreviewEntry[]>> {
-  const access = sourceAccess(source, privateRoot);
+  const access = sourceAccess(source, privateRoot, signal);
   const direct = await access.check(rel);
   const container =
     direct.ok || direct.reason !== 'never_served' ? direct : await access.heading(rel);

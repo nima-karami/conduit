@@ -73,8 +73,8 @@ export class LibraryConfigStore {
   readonly privateRoot: string;
 
   constructor(userData: string) {
-    this.privateRoot = realPathLeaf(path.join(userData, 'library'));
-    this.#file = path.join(this.privateRoot, 'library.json');
+    this.privateRoot = realPathLeaf(userData);
+    this.#file = path.join(this.privateRoot, 'library', 'library.json');
     try {
       const config: LibraryConfig = JSON.parse(fs.readFileSync(this.#file, 'utf8'));
       if (!validate(config)) this.#config = config;
@@ -106,6 +106,8 @@ export class LibraryConfigStore {
       if (error) return invalid(error);
       for (const collection of config.collections) {
         for (const source of collection.sources) {
+          if (isInsideRoot(source.path, this.privateRoot))
+            return invalid('Conduit never shares its private data folder.');
           const existing = this.#config.collections
             .flatMap(({ sources }) => sources)
             .find(
@@ -115,7 +117,7 @@ export class LibraryConfigStore {
           if (existing) continue;
           const real = realPathLeaf(source.path);
           if (isInsideRoot(real, this.privateRoot))
-            return invalid('Conduit never shares its Library settings.');
+            return invalid('Conduit never shares its private data folder.');
           if (neverServedReason(real, real))
             return invalid('Conduit never shares credential folders.');
           const stat = fs.statSync(real);

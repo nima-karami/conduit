@@ -71,9 +71,11 @@ export async function searchIndexes(
   args: SearchArgs,
   now: () => number,
   privateRoot?: string,
+  stopSignal?: AbortSignal,
 ): Promise<SearchResult> {
   const started = now();
-  const signal = AbortSignal.timeout(LIBRARY_LIMITS.searchMs);
+  const timeout = AbortSignal.timeout(LIBRARY_LIMITS.searchMs);
+  const signal = stopSignal ? AbortSignal.any([timeout, stopSignal]) : timeout;
   const expired = () => signal.aborted || now() - started >= LIBRARY_LIMITS.searchMs;
   const query = args.query.toLowerCase();
   let partial = sources.some(

@@ -42,6 +42,14 @@ test('ranks skill metadata, paths and content in order, with path ties and bound
     ]);
     expect(result.hits[3].snippet).toContain('needle');
     expect(result.hits.every(({ snippet }) => snippet.length <= 240)).toBe(true);
+    index.status.capped = false;
+    let clockReads = 0;
+    const timed = await searchIndexes(
+      [{ name: 'Notes', source, index }],
+      { query: 'NEEDLE' },
+      () => (++clockReads > 3 ? 5001 : 0),
+    );
+    expect(timed).toEqual({ hits: [result.hits[0]], partial: true });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
