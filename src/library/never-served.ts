@@ -7,10 +7,12 @@ import { validRelative } from './library-path';
 const secret =
   /^(?:\.env.*|.*\.(?:pem|key|p12|pfx)|id_rsa.*|id_ed25519.*|.*credentials.*|auth\.json|\.npmrc|\.netrc|\.pypirc)$/i;
 
-const credentialStores = new Set(['.aws', '.kube', '.mozilla', '.password-store']);
+const credentialStores = new Set(['.aws', '.azure', '.kube', '.mozilla', '.password-store']);
 const credentialPaths = [
   ['.docker', 'config.json'],
-  ['.config', 'gh', 'hosts.yml'],
+  ['.config', 'gh'],
+  ['.config', 'gcloud'],
+  ['library', 'keychains'],
   ...['google-chrome', 'chromium', 'bravesoftware'].map((name) => ['.config', name]),
   ...['google', 'firefox', 'bravesoftware'].map((name) => ['library', 'application support', name]),
   ...['local', 'roaming'].flatMap((dir) => [
