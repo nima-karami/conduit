@@ -42,22 +42,30 @@ export function walkFiles(
   return step.value;
 }
 
+interface AsyncWalkOptions {
+  ignore?: ReadonlySet<string>;
+  filter?: (dir: string, entries: fs.Dirent[]) => Promise<fs.Dirent[]>;
+  onDirectory?: (dir: string) => void;
+}
+
 /** `prune(absDir)` true skips that directory (abs as built by path.join, so OS separators). */
 export async function walkFilesAsync(
   root: string,
   cap = DEFAULT_CAP,
   prune?: (absDir: string) => boolean,
+  options: AsyncWalkOptions = {},
 ): Promise<SearchHit[]> {
-  const walk = fileWalk(root, cap, SEARCH_IGNORE, prune);
+  const walk = fileWalk(root, cap, options.ignore ?? SEARCH_IGNORE, prune);
   let step = walk.next();
   while (!step.done) {
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(step.value, { withFileTypes: true });
+      options.onDirectory?.(step.value);
     } catch {
       entries = [];
     }
-    step = walk.next(entries);
+    step = walk.next(options.filter ? await options.filter(step.value, entries) : entries);
   }
   return step.value;
 }

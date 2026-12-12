@@ -112,3 +112,16 @@ describe('indexToSearchHits', () => {
     expect(adapted).toEqual(walked);
   });
 });
+
+it('applies optional filtering before the cap and reports retained directories', async () => {
+  const root = tmpTree();
+  const directories: string[] = [];
+  const hits = await walkFilesAsync(root, 1, undefined, {
+    ignore: new Set(),
+    filter: async (_dir, entries) =>
+      entries.filter((entry) => entry.isDirectory() || entry.name === 'bloat.js'),
+    onDirectory: (dir) => directories.push(path.relative(root, dir)),
+  });
+  expect(hits.map(({ rel }) => rel)).toEqual(['node_modules/pkg/bloat.js']);
+  expect(directories).toContain(path.join('node_modules', 'pkg'));
+});

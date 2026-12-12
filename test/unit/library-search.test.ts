@@ -1,0 +1,48 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { expect, test } from 'vitest';
+import { searchIndexes } from '../../src/library/search';
+import { createSourceIndex } from '../../src/library/source-index';
+
+test('ranks skill metadata, paths and content in order, with path ties and bounded snippets', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'library-search-'));
+  try {
+    fs.mkdirSync(path.join(root, 'z-skill'));
+    fs.writeFileSync(
+      path.join(root, 'z-skill', 'SKILL.md'),
+      '---\nname: Example\ndescription: A NEEDLE Skill\n---',
+    );
+    fs.writeFileSync(path.join(root, 'b-needle.md'), 'contains needle');
+    fs.writeFileSync(path.join(root, 'a-needle.md'), 'contains needle');
+    fs.writeFileSync(
+      path.join(root, 'a-content.md'),
+      `${'x'.repeat(350)} needle ${'x'.repeat(200)}`,
+    );
+    const source = {
+      id: 's-12345678',
+      name: 'Docs',
+      kind: 'folder' as const,
+      path: root,
+      exclude: [],
+    };
+    const index = await createSourceIndex(source);
+    index.status.capped = true;
+    const result = await searchIndexes(
+      [{ name: 'Notes', source, index }],
+      { query: 'NEEDLE' },
+      () => 0,
+    );
+    expect(result.partial).toBe(true);
+    expect(result.hits.map(({ path, line }) => [path, line])).toEqual([
+      ['Notes/Docs/z-skill/SKILL.md', undefined],
+      ['Notes/Docs/a-needle.md', undefined],
+      ['Notes/Docs/b-needle.md', undefined],
+      ['Notes/Docs/a-content.md', 1],
+    ]);
+    expect(result.hits[3].snippet).toContain('needle');
+    expect(result.hits.every(({ snippet }) => snippet.length <= 240)).toBe(true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
