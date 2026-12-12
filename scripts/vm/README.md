@@ -48,14 +48,17 @@ node scripts/vm/library-vm-check.mjs --ssh-config ~/.cache/conduit-vm/ssh_config
 ```
 
 The script checks SSH authentication, cloud-init's Node install, and that the
-remote server boots and links. It then drops the guest's network interface,
-expects an SSH transport failure and Conduit's live link to drop within
-25 seconds, then checks that both recover after a 30-second guest timer
-restores the interface. The bootstrap can leave the installed remote runtime
-in the guest.
+remote server boots and links. An agent session inside the guest then browses
+the controller's Library through the guest's MCP socket, reads the shared
+`SKILL.md`, and checks that `.env` and a traversal path return `not_found`.
+During a temporary network cut, a guest-local check requires the Library read
+to return `unreachable` while the guest interface and Conduit link are down.
+The script verifies SSH and Conduit recovery before retrieving that result.
 
-The check exits 0 when all checks pass, 1 when a check fails, and 3 when the
-wired checks pass but Library forwarding or refusal reports `NOT YET WIRED`.
+The check exits 0 when all checks pass and 1 on failure. It removes its
+temporary guest session and profile. The bootstrap can leave the installed
+remote runtime in the guest. After rebuilding Conduit at the same app version,
+use a fresh VM overlay if you need the guest to install the new build.
 
 ## Stop or remove the VM
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
+import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -12,6 +14,7 @@ import { parseArgs, promisify } from 'node:util';
 const run = promisify(execFile);
 const alias = 'conduit-vm';
 const repo = new URL('../../', import.meta.url);
+const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
 async function checkBootstrapAndNetwork(config, ssh) {
   const { linkView, startServer } = await import('../../test/e2e/net-helpers.mjs');
@@ -38,8 +41,7 @@ async function checkBootstrapAndNetwork(config, ssh) {
     }
     console.log(`PASS remote bootstrap ${JSON.stringify(result.summary)} (SSH link up)`);
 
-    await checkNetworkDrop(ssh, view);
-    await waitForRecovery(ssh, isUp, until);
+    await checkLibrary(controller, result, ssh, view, isUp, until);
     return true;
   } catch (error) {
     fail(error);
@@ -47,6 +49,174 @@ async function checkBootstrapAndNetwork(config, ssh) {
   } finally {
     await controller.stop();
   }
+}
+
+async function checkLibrary(controller, result, ssh, view, isUp, until) {
+  const skill = `---\nname: Branch guide\ndescription: Review changes\n---\nFixture ${randomUUID()}.`;
+  const source = join(controller.work, 'source');
+  const outside = join(controller.work, 'outside');
+  await Promise.all([mkdir(source), mkdir(outside)]);
+  await Promise.all([
+    writeFile(join(source, 'SKILL.md'), skill),
+    writeFile(join(source, 'notes.md'), 'Fixture release notes.'),
+    writeFile(join(source, '.env'), 'fixture-only'),
+    writeFile(join(outside, 'private.md'), 'outside the collection'),
+  ]);
+  const collectionId = 'c-00000001';
+  const sourceId = 's-00000001';
+  const initial = await controller.c2.call('library.get');
+  const saved = await controller.c2.call('library.save', {
+    next: {
+      rev: initial.config.rev,
+      collections: [
+        {
+          id: collectionId,
+          name: 'Team',
+          sources: [{ id: sourceId, name: 'docs', kind: 'folder', path: source, exclude: [] }],
+        },
+      ],
+      machineDefaults: { [result.machineId]: [collectionId] },
+    },
+  });
+  assert(saved.ok, JSON.stringify(saved));
+  assert(
+    await until(async () => {
+      const state = await controller.c2.call('library.get');
+      return state.sources[sourceId]?.state === 'ok';
+    }, 15_000),
+    'Controller Library fixture did not index',
+  );
+
+  const { machineId: controllerId } = await controller.c2.call('link.list');
+  const { stdout } = await ssh('mktemp -d "$HOME/.library-vm-check-XXXXXX"');
+  const remote = stdout.trim();
+  const outageUnit = `conduit-library-vm-check-${randomUUID()}`;
+  const guestCommand = (action) =>
+    [
+      result.ssh.node,
+      `${remote}/guest.mjs`,
+      action,
+      result.ssh.userData,
+      result.ssh.mainJs,
+      result.summary.version,
+      controllerId,
+    ]
+      .map(quote)
+      .join(' ');
+  const guest = async (action, timeout = 45_000) =>
+    JSON.parse((await ssh(guestCommand(action), timeout)).stdout);
+
+  try {
+    const inputs = [
+      ['guest.mjs', new URL('./library-vm-guest.mjs', import.meta.url)],
+      ['c2-peer.mjs', new URL('test/e2e/c2-peer.mjs', repo)],
+      ['fake-mcp-agent.mjs', new URL('test/e2e/fixtures/fake-mcp-agent.mjs', repo)],
+    ];
+    const upload = await Promise.all(
+      inputs.map(async ([name, path]) => {
+        const bytes = await readFile(path);
+        return `printf %s ${quote(bytes.toString('base64'))} | base64 -d > ${quote(`${remote}/${name}`)}`;
+      }),
+    );
+    await ssh(upload.join(' && '));
+    const { sessionId } = await guest('setup');
+    assert(
+      await until(async () => {
+        const link = await view();
+        return link?.snapshot?.sessions.some((row) => row.sessionId === sessionId);
+      }, 15_000),
+      'Controller did not see the guest session',
+    );
+    const online = await guest('read', 90_000);
+    for (const path of ['SKILL.md', 'notes.md']) {
+      assert(
+        online.browse.entries?.some((entry) => entry.path === `Team/docs/${path}`),
+        JSON.stringify(online.browse),
+      );
+    }
+    assert.equal(online.skill.text, skill, JSON.stringify(online.skill));
+    console.log('PASS guest MCP browsed the controller Library and read its SKILL.md');
+    for (const refusal of [online.env, online.traversal]) {
+      assert.equal(refusal.error?.code, 'not_found', JSON.stringify(refusal));
+    }
+    console.log('PASS guest MCP refused .env and traversal with not_found');
+
+    await checkNetworkDrop(ssh, view, guestCommand('outage'), outageUnit);
+    await waitForRecovery(ssh, isUp, until);
+    const outage = JSON.parse((await ssh(`cat ${quote(`${remote}/outage.json`)}`)).stdout);
+    assert.equal(outage.result?.error?.code, 'unreachable', JSON.stringify(outage));
+    console.log(
+      'PASS guest MCP returned unreachable while the guest NIC and controller link were down',
+    );
+  } catch (error) {
+    try {
+      await cleanupGuest(
+        controller,
+        result.machineId,
+        ssh,
+        until,
+        remote,
+        guestCommand,
+        outageUnit,
+      );
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Library check and fixture cleanup failed');
+    }
+    throw error;
+  }
+  await cleanupGuest(controller, result.machineId, ssh, until, remote, guestCommand, outageUnit);
+}
+
+async function cleanupGuest(controller, machineId, ssh, until, remote, guestCommand, outageUnit) {
+  const errors = [];
+  try {
+    const disconnected = await controller.c2.call('machines.disconnect', { machine: machineId });
+    assert(disconnected.ok, JSON.stringify(disconnected));
+  } catch (error) {
+    errors.push(new Error('Disconnect the controller from the guest', { cause: error }));
+  }
+  try {
+    await cleanupGuestFiles(ssh, until, remote, guestCommand, outageUnit);
+  } catch (error) {
+    const detail = error.stderr?.trim() || error.message;
+    errors.push(new Error(`Clean up the guest fixture: ${detail}`, { cause: error }));
+  }
+  if (errors.length) throw new AggregateError(errors, 'Library fixture cleanup failed');
+}
+
+async function cleanupGuestFiles(ssh, until, remote, guestCommand, outageUnit) {
+  const reachable = await until(
+    async () => {
+      try {
+        await ssh('true');
+        return true;
+      } catch (error) {
+        if (!isSshTransportFailure(error)) throw error;
+        return false;
+      }
+    },
+    45_000,
+    1_000,
+  );
+  if (!reachable) throw new Error(`Guest SSH unavailable for fixture cleanup: ${remote}`);
+  await ssh(
+    `
+      status=0
+      step() {
+        "$@" || { code=$?; if [ "$status" -eq 0 ]; then status=$code; fi; }
+      }
+      stop_unit() {
+        loaded=$(systemctl list-units --all --plain --no-legend "$1") || return "$?"
+        if [ -n "$loaded" ]; then sudo -n systemctl stop "$1"; fi
+      }
+      step stop_unit ${quote(`${outageUnit}.timer`)}
+      step stop_unit ${quote(`${outageUnit}.service`)}
+      if test -f ${quote(`${remote}/guest.mjs`)}; then step ${guestCommand('cleanup')}; fi
+      step rm -r -- ${quote(remote)}
+      exit "$status"
+    `,
+    30_000,
+  );
 }
 
 function isSshTransportFailure(error) {
@@ -58,7 +228,7 @@ function isSshTransportFailure(error) {
   );
 }
 
-async function checkNetworkDrop(ssh, view) {
+async function checkNetworkDrop(ssh, view, outageCommand, outageUnit) {
   await ssh('true');
   // The restore job must survive the SSH connection it is about to cut.
   await ssh(`
@@ -67,6 +237,7 @@ async function checkNetworkDrop(ssh, view) {
     iface=$(ip -4 route show default | awk 'NR == 1 {print $5}')
     test -n "$iface"
     sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=30s /usr/sbin/ip link set "$iface" up
+    sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=3s --unit=${quote(outageUnit)} --uid="$(id -u)" --property=RuntimeMaxSec=40s ${outageCommand} "$iface"
     sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=2s /usr/sbin/ip link set "$iface" down
   `);
 
@@ -121,16 +292,6 @@ async function waitForRecovery(ssh, isUp, until) {
   console.log('PASS SSH recovered and Conduit link returned to up');
 }
 
-function checkLibraryForwarding() {
-  console.log('NOT YET WIRED: Library forwarding');
-  return false;
-}
-
-function checkLibraryRefusal() {
-  console.log('NOT YET WIRED: Library refusal');
-  return false;
-}
-
 function fail(error) {
   console.error('FAIL', error);
   process.exitCode = 1;
@@ -163,7 +324,10 @@ async function main() {
   const pin = JSON.parse(await readFile(new URL('build/runtime-pins.json', repo), 'utf8'))[
     'linux-x64'
   ].node;
-  const { stdout } = await ssh('cloud-init status --wait && node --version', 180_000);
+  const { stdout } = await ssh(
+    'test "$(cat /var/lib/cloud/data/instance-id)" = conduit-vm && cloud-init status --wait && node --version',
+    180_000,
+  );
   if (stdout.trim().split('\n').at(-1) !== `v${pin.version}`) {
     throw new Error(`Guest Node version mismatch: ${stdout.trim()}`);
   }
@@ -179,10 +343,7 @@ async function main() {
     else process.env.TMPDIR = previousTmp;
     await rm(scratch, { recursive: true, force: true });
   }
-  const libraryChecks = [checkLibraryForwarding(), checkLibraryRefusal()];
-  const pending = libraryChecks.filter((passed) => !passed).length;
-  console.log(`SUMMARY: SSH and Conduit checks passed; ${pending} Library checks not yet wired`);
-  if (pending) process.exitCode = 3;
+  console.log('SUMMARY: SSH, Conduit link, and Library checks passed');
 }
 
 main().catch(fail);
