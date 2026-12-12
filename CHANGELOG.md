@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.79.0] — 2026-12-12
+
 ### Added
 
 - Drag files and folders, including multiple selections, from the Files tree. Dropping outside Conduit copies the items or links to them if the target offers that option. Dropping into another Conduit window imports a copy.
