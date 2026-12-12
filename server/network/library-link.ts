@@ -1,6 +1,8 @@
 import {
+  type AssignResult,
   LIBRARY_LIMITS,
   type LibraryCaller,
+  type LibraryError,
   type LibraryErrorCode,
   type LibraryOutcome,
   type LibraryServer,
@@ -11,9 +13,12 @@ import {
   parseSearchArgs,
 } from '../../src/contracts/library';
 import {
+  isBareHandle,
+  isWireSessionId,
   LIBRARY_MIN_MINOR,
   LINK_FRAME_MAX_BYTES,
   type LinkFrame,
+  parseLinkFrame,
 } from '../../src/contracts/link-protocol';
 import { frameSize } from '../../src/network/frame-codec';
 
@@ -28,6 +33,7 @@ export interface LibraryLinkDeps {
   peerMinor(machineId: string): number | null;
   linkState(machineId: string): 'up' | 'degraded' | 'down' | null;
   sessionsOf(machineId: string): string[] | null;
+  onSnapshot(listener: (machineId: string) => void): () => void;
   library(): LibraryServer | null;
   newId(): string;
   now(): number;
@@ -53,10 +59,37 @@ const failure = (code: LibraryErrorCode, message: string): LibraryOutcome<never>
   error: { code, message },
 });
 
+const notFound = failure('not_found', 'Library item not found.');
+const serviceUnavailable = {
+  code: 'unreachable',
+  message: 'The library could not answer the call.',
+} as const;
+const ASSIGN_SNAPSHOT_MS = 3000;
+const WIRE_ERROR_TEXT_MAX = 1024;
+
+function cleanErrorText(value: unknown): string {
+  return typeof value === 'string'
+    ? value.replace(/\p{Cc}/gu, '').slice(0, WIRE_ERROR_TEXT_MAX)
+    : '';
+}
+
+function wireError(id: string, error: LibraryError): ResultFrame {
+  const message = cleanErrorText(error.message) || serviceUnavailable.message;
+  const hint = cleanErrorText(error.hint);
+  const frame = {
+    t: 'library.result',
+    id,
+    ok: false,
+    error: { code: error.code, message, ...(hint ? { hint } : {}) },
+  } as const;
+  return parseLinkFrame(frame) ? frame : { ...frame, error: serviceUnavailable };
+}
+
 async function dispatch(
   library: LibraryServer,
   caller: LibraryCaller,
   { op, args }: CallFrame,
+  assign: (child: string, collections: string[]) => Promise<LibraryOutcome<AssignResult>>,
 ): Promise<LibraryOutcome<object>> {
   switch (op) {
     case 'browse': {
@@ -73,24 +106,13 @@ async function dispatch(
     }
     case 'assign': {
       const { child, ...collections } = args;
-      if (
-        typeof child !== 'string' ||
-        child.length === 0 ||
-        child.length > 64 ||
-        /\p{Cc}/u.test(child)
-      ) {
+      if (!isWireSessionId(child))
         return failure('invalid_args', 'child is not a valid session ID');
-      }
       const parsed = parseAssignArgs(collections);
-      return parsed.ok
-        ? library.assign(
-            caller,
-            { machine: caller.machine, sessionId: child },
-            parsed.value.collections,
-          )
-        : parsed;
+      return parsed.ok ? assign(child, parsed.value.collections) : parsed;
     }
     case 'index':
+      if (Object.keys(args).length > 0) return failure('invalid_args', 'index takes no arguments');
       return { ok: true, value: { text: library.indexText(caller) } };
   }
 }
@@ -99,13 +121,28 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
   const pending = new Map<string, { machineId: string; finish(outcome: Outcome): void }>();
   const controller = () => deps.controllers()[0] ?? null;
   const unreachable = failure('unreachable', 'The library controller is unreachable.');
-  const notFound = failure('not_found', 'Library item not found.');
+  const waiting = new Set<{ machineId: string; cancel(): void }>();
+  const waitForChild = (machineId: string, child: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      const finish = (found: boolean) => {
+        waiting.delete(waiter);
+        unsubscribe();
+        cancelTimer();
+        resolve(found);
+      };
+      const waiter = { machineId, cancel: () => finish(false) };
+      const unsubscribe = deps.onSnapshot((peer) => {
+        if (peer === machineId && deps.sessionsOf(machineId)?.includes(child)) finish(true);
+      });
+      const cancelTimer = deps.setTimer(waiter.cancel, ASSIGN_SNAPSHOT_MS);
+      waiting.add(waiter);
+    });
   let stopped = false;
 
   const reply = (machineId: string, id: string, outcome: LibraryOutcome<object>) => {
     const frame: ResultFrame = outcome.ok
       ? { t: 'library.result', id, ok: true, result: { ...outcome.value } }
-      : { t: 'library.result', id, ok: false, error: outcome.error };
+      : wireError(id, outcome.error);
     if (frameSize(frame) > LINK_FRAME_MAX_BYTES - 4096) {
       const error = { code: 'too_large', message: 'The library result is too large.' } as const;
       deps.send(machineId, { t: 'library.result', id, ok: false, error });
@@ -161,6 +198,10 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
         reply(machineId, frame.id, notFound);
         return;
       }
+      if (!isBareHandle(frame.handle)) {
+        reply(machineId, frame.id, failure('invalid_args', 'handle is not a valid bare handle'));
+        return;
+      }
       const library = deps.library();
       if (!library) {
         reply(machineId, frame.id, notFound);
@@ -170,8 +211,21 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
       const send = (outcome: LibraryOutcome<object>) => {
         if (!stopped) reply(machineId, frame.id, outcome);
       };
-      void dispatch(library, caller, frame).then(send, () =>
-        send(failure('unreachable', 'The library could not answer the call.')),
+      const assign = async (child: string, collections: string[]) => {
+        if (!deps.sessionsOf(machineId)?.includes(child) && !(await waitForChild(machineId, child)))
+          return notFound;
+        const sessions = deps.sessionsOf(machineId);
+        if (
+          stopped ||
+          !deps.isDialedSsh(machineId) ||
+          !sessions?.includes(caller.sessionId) ||
+          !sessions.includes(child)
+        )
+          return notFound;
+        return library.assign(caller, { machine: machineId, sessionId: child }, collections);
+      };
+      void dispatch(library, caller, frame, assign).then(send, () =>
+        send({ ok: false, error: serviceUnavailable }),
       );
     },
     onResult(machineId, frame) {
@@ -181,12 +235,16 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
     },
     linkChanged(machineId, live) {
       if (live) return;
+      for (const waiter of waiting) {
+        if (waiter.machineId === machineId) waiter.cancel();
+      }
       for (const call of pending.values()) {
         if (call.machineId === machineId) call.finish(unreachable);
       }
     },
     stop() {
       stopped = true;
+      for (const waiter of waiting) waiter.cancel();
       for (const call of pending.values()) call.finish(unreachable);
     },
   };

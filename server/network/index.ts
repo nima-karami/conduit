@@ -259,6 +259,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     );
   };
   const directory = createRemoteDirectory(() => identity.machineId);
+  const snapshotListeners = new Set<(machineId: string) => void>();
   /** The last state each link was seen in, to act once on up and down. */
   const seen = new Map<string, LinkState>();
   /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
@@ -344,6 +345,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     apply: (machineId, snapshot) => {
       directory.apply(machineId, snapshot);
+      for (const listener of snapshotListeners) listener(machineId);
       for (const l of portListeners) l();
       changed();
     },
@@ -618,6 +620,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     sessionsOf: (machineId) =>
       directory.snapshotOf(machineId)?.sessions.map((session) => session.sessionId) ?? null,
+    onSnapshot(listener) {
+      snapshotListeners.add(listener);
+      return () => snapshotListeners.delete(listener);
+    },
     library: () => library,
     newId: () => `l_${randomBytes(12).toString('hex')}`,
     now,

@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { createLibraryLink, type LibraryLinkDeps } from '../../server/network/library-link';
 import type { LibraryServer } from '../../src/contracts/library';
 import { LIBRARY_LIMITS } from '../../src/contracts/library';
-import { LIBRARY_MIN_MINOR, LINK_FRAME_MAX_BYTES } from '../../src/contracts/link-protocol';
+import {
+  LIBRARY_MIN_MINOR,
+  LINK_FRAME_MAX_BYTES,
+  parseLinkFrame,
+} from '../../src/contracts/link-protocol';
 
 const caller = { sessionId: 'session-1', handle: 'codex-1' };
 const args = { path: 'Writing/notes/intro.md' };
@@ -34,7 +38,8 @@ function setup(overrides: Partial<LibraryLinkDeps> = {}) {
     isDialedSsh: (machine: string) => machine === 'remote',
     peerMinor: () => LIBRARY_MIN_MINOR,
     linkState: () => 'up',
-    sessionsOf: () => [caller.sessionId],
+    sessionsOf: () => [caller.sessionId, 'child'],
+    onSnapshot: () => vi.fn(),
     library: () => library,
     newId: () => call.id,
     now: () => 0,
@@ -78,6 +83,14 @@ describe('forwarding to an SSH controller', () => {
     ).resolves.toMatchObject({ ok: false, error: { code: 'unreachable' } });
     expect(deps.send).not.toHaveBeenCalled();
     expect(deps.setTimer).not.toHaveBeenCalled();
+  });
+
+  it('keeps a call pending when a different link goes down', async () => {
+    const { link } = setup();
+    const pending = link.forward(caller, 'read', args, new AbortController().signal);
+    link.linkChanged('other', false);
+    link.onResult('controller', result);
+    await expect(pending).resolves.toEqual({ ok: true, value });
   });
 
   it('accepts an answer after the send reports backpressure', async () => {
@@ -187,6 +200,99 @@ describe('serving an SSH remote', () => {
     expect(library[input.op]).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('waits for child snapshot (appears: %s)', async (appears) => {
+    vi.useFakeTimers();
+    try {
+      const sessions = [caller.sessionId];
+      const listeners = new Set<(machineId: string) => void>();
+      const { link, deps, library } = setup({
+        sessionsOf: () => sessions,
+        onSnapshot(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        setTimer(fn, ms) {
+          const timer = setTimeout(fn, ms);
+          return () => clearTimeout(timer);
+        },
+      });
+      link.serve('remote', { ...call, op: 'assign', args: { child: 'child', collections: [] } });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(library.assign).not.toHaveBeenCalled();
+      expect(deps.send).not.toHaveBeenCalled();
+      if (appears) {
+        sessions.push('child');
+        for (const listener of listeners) listener('unrelated');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(library.assign).not.toHaveBeenCalled();
+        for (const listener of listeners) listener('remote');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(library.assign).toHaveBeenCalledOnce();
+        expect(deps.send).toHaveBeenCalledWith('remote', expect.objectContaining({ ok: true }));
+      } else {
+        await vi.advanceTimersByTimeAsync(2799);
+        expect(deps.send).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(library.assign).not.toHaveBeenCalled();
+        expect(deps.send).toHaveBeenCalledWith(
+          'remote',
+          expect.objectContaining({
+            ok: false,
+            error: expect.objectContaining({ code: 'not_found' }),
+          }),
+        );
+      }
+      expect(listeners.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([{ handle: 'invalid handle' }, { op: 'index', args: { unknown: 1 } }] as const)(
+    'rejects invalid frame fields %j',
+    async (fields) => {
+      const { link, deps, library } = setup();
+      link.serve('remote', { ...call, ...fields });
+      await vi.waitFor(() =>
+        expect(deps.send).toHaveBeenCalledWith(
+          'remote',
+          expect.objectContaining({
+            ok: false,
+            error: expect.objectContaining({ code: 'invalid_args' }),
+          }),
+        ),
+      );
+      expect(library.read).not.toHaveBeenCalled();
+      expect(library.indexText).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns a generic reply when the library rejects', async () => {
+    const { link, deps, library } = setup();
+    library.read.mockRejectedValue(new Error('/home/a/secret'));
+    link.serve('remote', call);
+    await vi.waitFor(() => expect(deps.send).toHaveBeenCalledOnce());
+    const sent = vi.mocked(deps.send).mock.calls[0][1];
+    expect(parseLinkFrame(sent)).toMatchObject({ ok: false, error: { code: 'unreachable' } });
+    expect(JSON.stringify(sent)).not.toContain('/home');
+  });
+
+  it.each([
+    { message: 'Permission required.', hint: 'Ask your owner.' },
+    { message: `${'x'.repeat(1100)}\n`, hint: '\n' },
+    { message: '\n', hint: 'Ask your owner.\u007f' },
+  ])('sends parseable not_permitted errors with supplied message and hint', async (fields) => {
+    const { link, deps, library } = setup();
+    const error = { code: 'not_permitted', ...fields } as const;
+    library.read.mockResolvedValue({ ok: false, error });
+    link.serve('remote', call);
+    await vi.waitFor(() => expect(deps.send).toHaveBeenCalledOnce());
+    const sent = vi.mocked(deps.send).mock.calls[0][1];
+    expect(parseLinkFrame(sent)).toMatchObject({ ok: false, error: { code: error.code } });
+    if (fields.message === 'Permission required.') expect(sent).toMatchObject({ error });
+  });
+
   it('dispatches assign and index with the authenticated caller', async () => {
     const { link, deps, library } = setup();
     link.serve('remote', {
@@ -196,13 +302,13 @@ describe('serving an SSH remote', () => {
     });
     link.serve('remote', { ...call, id: 'index-1', op: 'index', args: {} });
     const principal = { machine: 'remote', ...caller };
-    expect(library.assign).toHaveBeenCalledExactlyOnceWith(
-      principal,
-      { machine: 'remote', sessionId: 'child' },
-      ['Writing'],
-    );
-    expect(library.indexText).toHaveBeenCalledExactlyOnceWith(principal);
     await vi.waitFor(() => {
+      expect(library.assign).toHaveBeenCalledExactlyOnceWith(
+        principal,
+        { machine: 'remote', sessionId: 'child' },
+        ['Writing'],
+      );
+      expect(library.indexText).toHaveBeenCalledExactlyOnceWith(principal);
       expect(deps.send).toHaveBeenCalledWith('remote', { ...result, result: { collections: [] } });
       expect(deps.send).toHaveBeenCalledWith('remote', {
         ...result,
