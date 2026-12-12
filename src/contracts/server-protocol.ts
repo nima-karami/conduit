@@ -1,4 +1,12 @@
 import type { TerminalImageWire } from '../terminal-attachments';
+import type {
+  LibraryConfig,
+  LibraryOutcome,
+  LibraryUiState,
+  PreviewEntry,
+  SaveResult,
+  SourceCheck,
+} from './library';
 // C2 — app ↔ Conduit server: JSON-RPC 2.0, one message per line, on \\.\pipe\conduit-server-<h>.
 // Requests and the `term.*` notifications go app → server; event notifications go server → app. Of
 // this protocol only `hello`, `server.restart` and `server.stopAll` are frozen (D12): a version
@@ -391,6 +399,13 @@ export interface PickedAttachmentBytes {
 }
 
 export interface ServerMethods extends ConversationRecoveryMethods {
+  'library.get': { params: Record<string, never>; result: LibraryUiState };
+  'library.save': { params: { next: LibraryConfig }; result: SaveResult };
+  'library.checkSource': { params: { absPath: string }; result: SourceCheck };
+  'library.preview': {
+    params: { collectionId: string; sourceId: string; rel: string };
+    result: LibraryOutcome<PreviewEntry[]>;
+  };
   // ── frozen across versions ──
   hello: {
     params: {
@@ -771,6 +786,7 @@ export interface ServerEvents {
   'timers.fired': Reply<'timer:fired'>;
   'timers.changed': Reply<'timer:state'>;
   'server.stopping': { reason: 'update' | 'user' | 'idle' | 'stopAll' };
+  'library.changed': LibraryUiState;
   'network.changed': NetworkState;
   'remote.data': { viewId: string; data: string };
   'remote.fs.changed': { watchId: string; paths: string[] };

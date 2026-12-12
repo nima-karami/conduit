@@ -544,13 +544,16 @@ export function createLibraryServer(deps: {
       });
       if (!index || index.status.state === 'missing') return refused;
       const files = index.status.files;
-      if (kind === 'folder' && (isInsideRoot(home, real) || path.parse(real).root === real)) {
+      const containsHome = kind === 'folder' && isInsideRoot(home, real);
+      if (kind === 'folder' && (containsHome || path.parse(real).root === real)) {
         const count = index.status.capped ? `at least ${files}` : String(files);
+        const folder =
+          containsHome && isInsideRoot(real, home) ? 'your home folder' : 'this folder';
         return {
           verdict: 'warning',
           kind,
           files,
-          message: `This shares everything under this folder except credentials and secrets. Agents will see ${count} files.`,
+          message: `This shares everything under ${folder} except credentials and secrets. Agents will see ${count} files.`,
         };
       }
       return { verdict: 'ok', kind, files };

@@ -1,0 +1,169 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  LibraryConfig,
+  LibrarySource,
+  LibraryUiState,
+  SourceCheck,
+} from '../src/contracts/library';
+import { libraryBridge, subscribe } from './bridge';
+import { LIBRARY_STR as S } from './library-strings';
+import { pushToast } from './toast-store';
+
+type Edit = (config: LibraryConfig) => LibraryConfig | null;
+type CheckResult = Extract<SourceCheck, { verdict: 'ok' | 'warning' }>;
+
+export function libraryError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function useLibraryState(api = libraryBridge) {
+  const latest = useRef<LibraryUiState | null>(null);
+  const broadcasts = useRef(0);
+  const pending = useRef(false);
+  const lastEdit = useRef<Edit | null>(null);
+  const [state, setState] = useState<LibraryUiState | null>(null);
+  const [draft, setDraft] = useState<LibraryConfig | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [retryable, setRetryable] = useState(false);
+  const reloadRef = useRef<() => void>(() => {});
+
+  const accept = useCallback((next: LibraryUiState) => {
+    if (latest.current && latest.current.config.rev > next.config.rev) return;
+    latest.current = next;
+    setState(next);
+  }, []);
+
+  const refresh = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      if (!api) return;
+      const sequence = broadcasts.current;
+      const next = await api.get();
+      if (isActive() && sequence === broadcasts.current) accept(next);
+    },
+    [accept, api],
+  );
+
+  useEffect(() => {
+    if (!api) return;
+    let active = true;
+    const unsubscribe = subscribe((msg) => {
+      if (msg.type !== 'library:state') return;
+      broadcasts.current++;
+      accept(msg.state);
+    });
+    const reload = () => {
+      setError('');
+      void refresh(() => active).catch((cause: unknown) => {
+        if (active) setError(libraryError(cause));
+      });
+    };
+    reloadRef.current = reload;
+    reload();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [accept, api, refresh]);
+
+  async function save(edit: Edit): Promise<boolean> {
+    if (!api || !latest.current || pending.current) return false;
+    const next = edit(latest.current.config);
+    if (!next) return false;
+    pending.current = true;
+    setDraft(next);
+    setError('');
+    setNotice('');
+    setRetryable(false);
+    lastEdit.current = null;
+    try {
+      const result = await api.save(next);
+      if (!result.ok && result.reason === 'stale_rev') {
+        try {
+          await refresh();
+          setNotice(S.conflict);
+        } catch (cause) {
+          setError(`${S.conflictFailed} ${libraryError(cause)}`);
+        }
+        return false;
+      }
+      if (!result.ok) throw new Error(result.message);
+      // Save broadcasts the authoritative state; get also covers a missed event.
+      if (latest.current.config.rev < result.rev) {
+        try {
+          await refresh();
+        } catch (cause) {
+          setError(`${S.savedRefreshFailed} ${libraryError(cause)}`);
+        }
+        if (latest.current.config.rev < result.rev) {
+          accept({ ...latest.current, config: { ...next, rev: result.rev } });
+        }
+      }
+      return true;
+    } catch (cause) {
+      lastEdit.current = edit;
+      setRetryable(true);
+      setError(libraryError(cause));
+      return false;
+    } finally {
+      pending.current = false;
+      setDraft(null);
+    }
+  }
+
+  async function restoreSource(collectionId: string, source: LibrarySource) {
+    let failure: string | undefined = S.undoFailed;
+    const restored = await save((config) => {
+      const collection = config.collections.find(({ id }) => id === collectionId);
+      if (!collection) {
+        failure = S.collectionGone;
+        return null;
+      }
+      if (collection.sources.some(({ id }) => id === source.id)) {
+        failure = undefined;
+        return null;
+      }
+      return {
+        ...config,
+        collections: config.collections.map((entry) =>
+          entry === collection ? { ...entry, sources: [...entry.sources, source] } : entry,
+        ),
+      };
+    });
+    if (!restored && failure) pushToast({ variant: 'error', message: failure });
+  }
+
+  async function checkSource(path: string): Promise<CheckResult | null> {
+    if (!api) return null;
+    setError('');
+    setRetryable(false);
+    try {
+      const result = await api.checkSource(path);
+      if (result.verdict !== 'refused') return result;
+      setError(result.message);
+    } catch (cause) {
+      setError(libraryError(cause));
+    }
+    return null;
+  }
+
+  return {
+    state,
+    config: draft ?? state?.config,
+    saving: !!draft,
+    available: !!api,
+    error,
+    setError,
+    notice,
+    retry:
+      retryable && lastEdit.current
+        ? () => {
+            if (lastEdit.current) void save(lastEdit.current);
+          }
+        : undefined,
+    reload: () => reloadRef.current(),
+    save,
+    restoreSource,
+    checkSource,
+  };
+}

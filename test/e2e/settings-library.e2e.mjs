@@ -1,0 +1,131 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assert, runScenario } from './harness.mjs';
+
+async function click(page, locator) {
+  await locator.waitFor({ state: 'visible' });
+  await locator.scrollIntoViewIfNeeded();
+  const rect = await locator.boundingBox();
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  assert(rect && rect.width > 0 && rect.height > 0, 'Visible control has a bounding box');
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  assert(
+    x > 0 && x < viewport.width && y > 0 && y < viewport.height,
+    'Control center is inside the window',
+  );
+  assert(
+    await locator.evaluate(
+      (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
+      { x, y },
+    ),
+    'Click lands on the control',
+  );
+  await page.mouse.click(x, y);
+}
+
+await runScenario(
+  'settings-library',
+  async ({ app, page, log }) => {
+    const temp = mkdtempSync(join(tmpdir(), 'conduit-settings-library-'));
+    try {
+      const folder = join(temp, 'Notes');
+      mkdirSync(folder);
+      writeFileSync(join(folder, 'guide.md'), '# Guide');
+      writeFileSync(join(folder, '.env.example'), 'EXAMPLE=sample');
+      await click(page, page.locator('.footbtn[title^="Settings"]'));
+      const settings = page.getByRole('region', { name: 'Settings', exact: true });
+      await click(page, settings.getByRole('button', { name: 'Library', exact: true }));
+      const library = settings.getByRole('region', { name: 'Library', exact: true });
+      const button = (name) => library.getByRole('button', { name, exact: true });
+      await click(page, button('New collection'));
+      const name = library.getByRole('textbox', { name: 'Collection name' });
+      await click(page, name);
+      await page.keyboard.type('Writing');
+      await click(page, button('Save'));
+      const collection = () => library.getByRole('option', { name: /^Writing/ });
+      await collection().waitFor({ state: 'visible' });
+
+      const refused = join(temp, '.ssh');
+      mkdirSync(refused);
+      await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), refused);
+      await click(page, button('Add folder…'));
+      await library
+        .getByRole('alert')
+        .getByText('Conduit never shares credential folders.')
+        .waitFor({ state: 'visible' });
+      await collection().filter({ hasText: '0 sources' }).waitFor({ state: 'visible' });
+
+      await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), folder);
+      await click(page, button('Add folder…'));
+      await collection().filter({ hasText: '1 file' }).waitFor({ state: 'visible' });
+      await click(page, button('Preview'));
+      const tree = library.getByRole('tree', { name: 'What agents can read' });
+      await tree.getByRole('treeitem', { name: 'guide.md' }).waitFor({ state: 'visible' });
+      assert(
+        (await tree.getByText('.env.example', { exact: true }).count()) === 0,
+        'Excluded entry starts hidden',
+      );
+      await click(page, library.getByRole('switch', { name: 'Show excluded' }));
+      await tree
+        .getByRole('treeitem', { name: /\.env\.example Never shared/ })
+        .waitFor({ state: 'visible' });
+      await click(page, button('Preview'));
+
+      const combo = library.getByRole('combobox', { name: 'Add a collection for This machine' });
+      await click(page, combo);
+      await page.keyboard.type('Wri');
+      const listId = await combo.getAttribute('aria-controls');
+      assert(listId, 'Combobox references the open listbox');
+      const choices = library.locator(`[id=${JSON.stringify(listId)}]`);
+      await choices
+        .getByRole('option', { name: 'Writing', exact: true })
+        .waitFor({ state: 'visible' });
+      const inputBox = await combo.boundingBox();
+      const listBox = await choices.boundingBox();
+      assert(
+        inputBox &&
+          listBox &&
+          listBox.y >= inputBox.y + inputBox.height &&
+          listBox.x <= inputBox.x &&
+          listBox.x + listBox.width >= inputBox.x + inputBox.width,
+        'The choices are below and span the combobox input',
+      );
+      await page.keyboard.press('Enter');
+      await button('Remove Writing').waitFor({ state: 'visible' });
+      await library
+        .getByText('Can read up to 1 file', { exact: true })
+        .waitFor({ state: 'visible' });
+
+      await click(page, collection());
+      await page.keyboard.press('F2');
+      await name.waitFor({ state: 'visible' });
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('Field notes');
+      await page.keyboard.press('Enter');
+      const renamed = library.getByRole('option', { name: /^Field notes/ });
+      await renamed.waitFor({ state: 'visible' });
+      await click(page, renamed);
+      await page.keyboard.press('Delete');
+      const dialog = page.getByRole('alertdialog', { name: 'Delete collection?' });
+      await dialog.getByText(/1 machine and 0 sessions lose access/).waitFor({ state: 'visible' });
+      await click(page, dialog.getByRole('button', { name: 'Delete', exact: true }));
+      await renamed.waitFor({ state: 'detached' });
+      await library
+        .getByRole('status')
+        .getByText('Collection deleted.', { exact: true })
+        .waitFor({ state: 'attached' });
+      assert(
+        await button('New collection').evaluate((element) => document.activeElement === element),
+        'Focus returns to New collection',
+      );
+      log(
+        'Created, indexed, previewed, assigned, renamed and deleted a collection through Settings',
+      );
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  },
+  { openFolder: false },
+);

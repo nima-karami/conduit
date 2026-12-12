@@ -205,12 +205,13 @@ describe('Settings → MCP tab', () => {
     expect(groupTitles()).toEqual([MCP_STR.settingsTitle, A.title, S.suggestTitle]);
   });
 
-  it('nav labels are General, MCP, Links, Appearance, Shortcuts, Skills, About', async () => {
+  it('places Library beside Links in the Settings navigation', async () => {
     await mount();
     expect(navLabels()).toEqual([
       'General',
       'MCP',
       'Links',
+      'Library',
       'Appearance',
       'Shortcuts',
       'Skills',

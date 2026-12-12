@@ -35,3 +35,11 @@ it('allows only explicitly opted-in portable scenes on Linux', () => {
     'npm run shots -- links-',
   );
 });
+
+it('allows explicit Library captures on Linux', () => {
+  const library = ['settings-library', 'settings-library-preview', 'settings-library-warning'];
+  expect(selectScenes(library, 'linux', [...standardScenes, ...library]).scenes).toEqual(library);
+  expect(() =>
+    selectScenes([...library, 'workspace'], 'linux', [...standardScenes, ...library]),
+  ).toThrow('headless captures');
+});

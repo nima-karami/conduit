@@ -130,6 +130,31 @@ test('confines reads, masks all refusal reasons and exposes only logical targets
   });
 });
 
+test('names only the exact home folder in source warnings', async () => {
+  expect(assertNoLocation(await server.checkSource(root))).toMatchObject({
+    verdict: 'warning',
+    message: expect.stringContaining('under your home folder'),
+  });
+  expect(assertNoLocation(await server.checkSource(folder))).toMatchObject({
+    verdict: 'warning',
+    message: expect.stringContaining('under this folder'),
+  });
+});
+
+test('uses generic source warning copy at the drive root', async () => {
+  const driveRoot = fs.realpathSync.native(path.parse(folder).root);
+  const readdir = vi.spyOn(fs.promises, 'readdir').mockResolvedValue([]);
+  try {
+    expect(assertNoLocation(await server.checkSource(driveRoot))).toMatchObject({
+      verdict: 'warning',
+      message: expect.stringContaining('under this folder'),
+    });
+    expect(readdir).toHaveBeenCalledWith(driveRoot, { withFileTypes: true });
+  } finally {
+    readdir.mockRestore();
+  }
+});
+
 test('saves atomically, checks sources and enforces assignment, ceiling and rev', async () => {
   expect(assertNoLocation(await server.checkSource(path.join(root, '.ssh')))).toMatchObject({
     verdict: 'refused',

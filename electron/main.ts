@@ -5112,6 +5112,26 @@ app.whenReady().then(() => {
       installDownStatus,
     ),
   );
+  ipcMain.handle('library:get', () => callServer('library.get', {}));
+  ipcMain.handle('library:save', (event, next) => {
+    if (
+      !BrowserWindow.fromWebContents(event.sender) ||
+      event.senderFrame !== event.sender.mainFrame
+    )
+      throw new Error('Library settings require a Conduit window');
+    return callServer('library.save', { next });
+  });
+  ipcMain.handle('library:checkSource', (event, absPath) => {
+    if (
+      !BrowserWindow.fromWebContents(event.sender) ||
+      event.senderFrame !== event.sender.mainFrame
+    )
+      throw new Error('Library settings require a Conduit window');
+    return callServer('library.checkSource', { absPath });
+  });
+  ipcMain.handle('library:preview', (_e, collectionId, sourceId, rel) =>
+    callServer('library.preview', { collectionId, sourceId, rel }),
+  );
   ipcMain.handle('mcpSetup:status', () => callServer('mcp.setupStatus', {}));
   ipcMain.handle('mcpSetup:plan', (_e, request: unknown) =>
     callServer('mcp.setupPlan', { request }),
