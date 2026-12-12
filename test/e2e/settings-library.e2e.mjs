@@ -47,6 +47,16 @@ await runScenario(
       const collection = () => library.getByRole('option', { name: /^Writing/ });
       await collection().waitFor({ state: 'visible' });
 
+      const refused = join(temp, '.ssh');
+      mkdirSync(refused);
+      await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), refused);
+      await click(page, button('Add folder…'));
+      await library
+        .getByRole('alert')
+        .getByText('Conduit never shares credential folders.')
+        .waitFor({ state: 'visible' });
+      await collection().filter({ hasText: '0 sources' }).waitFor({ state: 'visible' });
+
       await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), folder);
       await click(page, button('Add folder…'));
       await collection().filter({ hasText: '1 file' }).waitFor({ state: 'visible' });
@@ -66,6 +76,22 @@ await runScenario(
       const combo = library.getByRole('combobox', { name: 'Add a collection for This machine' });
       await click(page, combo);
       await page.keyboard.type('Wri');
+      const listId = await combo.getAttribute('aria-controls');
+      assert(listId, 'Combobox references the open listbox');
+      const choices = library.locator(`[id=${JSON.stringify(listId)}]`);
+      await choices
+        .getByRole('option', { name: 'Writing', exact: true })
+        .waitFor({ state: 'visible' });
+      const inputBox = await combo.boundingBox();
+      const listBox = await choices.boundingBox();
+      assert(
+        inputBox &&
+          listBox &&
+          listBox.y >= inputBox.y + inputBox.height &&
+          listBox.x <= inputBox.x &&
+          listBox.x + listBox.width >= inputBox.x + inputBox.width,
+        'The choices are below and span the combobox input',
+      );
       await page.keyboard.press('Enter');
       await button('Remove Writing').waitFor({ state: 'visible' });
       await library

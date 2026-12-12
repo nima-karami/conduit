@@ -54,10 +54,17 @@ const wanted = argv.filter((a) => !a.startsWith('--'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Each scene gets `{ page, app, shot, click, clickText, type, key, repo }`
- * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
- */
+async function waitForOpenAnimations(page) {
+  await page.evaluate(async () => {
+    const animations = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming();
+      return timing && Number.isFinite(timing.endTime);
+    });
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+}
+
 async function captureLibrary({ page, app, shot, libraryHome }, scene) {
   const settings = page.getByRole('region', { name: 'Settings', exact: true });
   if (!(await settings.isVisible())) await page.locator('.footbtn[title^="Settings"]').click();
@@ -99,7 +106,10 @@ async function captureLibrary({ page, app, shot, libraryHome }, scene) {
     await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), libraryHome);
     await button('Add folder…').click();
     const warning = page.getByRole('alertdialog', { name: 'Share this folder?' });
-    await warning.waitFor({ state: 'visible' });
+    await warning
+      .getByText(/shares everything under your home folder/)
+      .waitFor({ state: 'visible' });
+    await waitForOpenAnimations(page);
     await shot(scene);
     await warning.getByRole('button', { name: 'Cancel', exact: true }).click();
   } else {
@@ -107,6 +117,10 @@ async function captureLibrary({ page, app, shot, libraryHome }, scene) {
   }
 }
 
+/**
+ * Each scene gets `{ page, app, shot, click, clickText, type, key, repo }`
+ * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
+ */
 const SCENES = {
   'settings-library': (ctx) => captureLibrary(ctx, 'settings-library'),
   'settings-library-preview': (ctx) => captureLibrary(ctx, 'settings-library-preview'),
@@ -1312,14 +1326,7 @@ async function captureLinks(theme, sceneNames, withOffline) {
     if (!captureAll && !sceneNames.includes(name)) return;
     const path = join(dest, `${name}.png`);
     if (!argv.includes('--skip-existing') || !existsSync(path)) {
-      await page.evaluate(async () => {
-        const animations = document.getAnimations().filter((animation) => {
-          const timing = animation.effect?.getComputedTiming();
-          return timing && Number.isFinite(timing.endTime);
-        });
-        await Promise.allSettled(animations.map((animation) => animation.finished));
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      });
+      await waitForOpenAnimations(page);
       const png = await captureHiddenWindow(electronApp);
       assert(png, `hidden window returned no pixels for ${name}`);
       writeFileSync(path, Buffer.from(png, 'base64'));

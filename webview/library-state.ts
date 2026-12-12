@@ -12,6 +12,7 @@ export function libraryError(error: unknown): string {
 
 export function useLibraryState(api = libraryBridge) {
   const latest = useRef<LibraryUiState | null>(null);
+  const broadcasts = useRef(0);
   const pending = useRef(false);
   const lastEdit = useRef<Edit | null>(null);
   const [state, setState] = useState<LibraryUiState | null>(null);
@@ -27,22 +28,29 @@ export function useLibraryState(api = libraryBridge) {
     setState(next);
   }, []);
 
+  const refresh = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      if (!api) return;
+      const sequence = broadcasts.current;
+      const next = await api.get();
+      if (isActive() && sequence === broadcasts.current) accept(next);
+    },
+    [accept, api],
+  );
+
   useEffect(() => {
     if (!api) return;
     let active = true;
     const unsubscribe = subscribe((msg) => {
-      if (msg.type === 'library:state') accept(msg.state);
+      if (msg.type !== 'library:state') return;
+      broadcasts.current++;
+      accept(msg.state);
     });
     const reload = () => {
       setError('');
-      void api.get().then(
-        (next) => {
-          if (active) accept(next);
-        },
-        (cause: unknown) => {
-          if (active) setError(libraryError(cause));
-        },
-      );
+      void refresh(() => active).catch((cause: unknown) => {
+        if (active) setError(libraryError(cause));
+      });
     };
     reloadRef.current = reload;
     reload();
@@ -50,7 +58,7 @@ export function useLibraryState(api = libraryBridge) {
       active = false;
       unsubscribe();
     };
-  }, [accept, api]);
+  }, [accept, api, refresh]);
 
   async function save(edit: Edit): Promise<boolean> {
     if (!api || !latest.current || pending.current) return false;
@@ -66,7 +74,7 @@ export function useLibraryState(api = libraryBridge) {
       const result = await api.save(next);
       if (!result.ok && result.reason === 'stale_rev') {
         try {
-          accept(await api.get());
+          await refresh();
           setNotice(S.conflict);
         } catch (cause) {
           setError(`${S.conflictFailed} ${libraryError(cause)}`);
@@ -77,10 +85,12 @@ export function useLibraryState(api = libraryBridge) {
       // Save broadcasts the authoritative state; get also covers a missed event.
       if (latest.current.config.rev < result.rev) {
         try {
-          accept(await api.get());
+          await refresh();
         } catch (cause) {
+          setError(`${S.savedRefreshFailed} ${libraryError(cause)}`);
+        }
+        if (latest.current.config.rev < result.rev) {
           accept({ ...latest.current, config: { ...next, rev: result.rev } });
-          setError(`${S.failed} ${libraryError(cause)}`);
         }
       }
       return true;

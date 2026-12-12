@@ -4,7 +4,6 @@ import {
   type LibraryCollection,
   type LibrarySource,
 } from '../../src/contracts/library';
-import { libraryBridge } from '../bridge';
 import { visibleLink } from '../guest-links-view-model';
 import { requestHost } from '../host-request';
 import { IconWarning } from '../icons';
@@ -13,6 +12,7 @@ import { LIBRARY_STR as S } from '../library-strings';
 import { useNetworkState } from '../network-store';
 import { pushToast } from '../toast-store';
 import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
+import { ContextMenu, type MenuState } from './context-menu';
 import { LibraryMachineDefaults } from './library-machine-defaults';
 import { LibraryPreview } from './library-preview';
 
@@ -38,6 +38,7 @@ export function LibrarySettings() {
   const [selected, select] = useState<string>();
   const [nameEdit, setNameEdit] = useState<{ id?: string; name: string }>();
   const [sourceEdit, setSourceEdit] = useState<{ id: string; excludes: string }>();
+  const [menu, setMenu] = useState<MenuState>();
   const [dialog, setDialog] = useState<ConfirmState>();
   const [checking, setChecking] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -103,6 +104,18 @@ export function LibrarySettings() {
   function rename(entry: LibraryCollection) {
     selectCollection(entry.id);
     setNameEdit({ id: entry.id, name: entry.name });
+  }
+
+  function openCollectionMenu(entry: LibraryCollection, x: number, y: number, keyboard = false) {
+    setMenu({
+      x,
+      y,
+      keyboard,
+      items: [
+        { label: S.rename, hint: 'F2', onClick: () => rename(entry) },
+        { label: S.delete, hint: 'Delete', danger: true, onClick: () => deleteCollection(entry) },
+      ],
+    });
   }
 
   function deleteCollection(entry: LibraryCollection) {
@@ -211,24 +224,10 @@ export function LibrarySettings() {
       message: S.removed(source.name),
       action: {
         label: S.undo,
-        run: async () => {
-          if (!libraryBridge) return;
-          try {
-            const { config: current } = await libraryBridge.get();
-            const owner = current.collections.find(({ id }) => id === entry.id);
-            if (!owner) throw new Error(S.collectionGone);
-            if (owner.sources.some(({ id }) => id === source.id)) return;
-            const result = await libraryBridge.save({
-              ...current,
-              collections: current.collections.map((item) =>
-                item.id === owner.id ? { ...item, sources: [...item.sources, source] } : item,
-              ),
-            });
-            if (!result.ok) throw new Error(result.message);
-          } catch (cause) {
-            pushToast({ variant: 'error', message: libraryError(cause) });
-          }
-        },
+        run: () =>
+          void editSources(entry.id, (sources) =>
+            sources.some(({ id }) => id === source.id) ? sources : [...sources, source],
+          ),
       },
     });
   }
@@ -259,111 +258,126 @@ export function LibrarySettings() {
       )}
       {config && (
         <>
-          <div className="set">
-            <div className="set__label">
-              <span className="set__title">{S.collections}</span>
-              {!collections.length && <span className="set__desc">{S.intro}</span>}
-            </div>
-            <button
-              ref={newRef}
-              type="button"
-              className="btn btn--primary"
-              disabled={busy}
-              onClick={() => setNameEdit({ name: '' })}
-            >
-              {S.newCollection}
-            </button>
-          </div>
-          {collections.length > 0 && (
-            <ul
-              ref={listRef}
-              className="settings-links__list"
-              role="listbox"
-              aria-label={S.collections}
-            >
-              {collections.map((entry, index) => {
-                const usage = state?.usage[entry.id];
-                const files = entry.sources.reduce(
-                  (total, source) => total + (state?.sources[source.id]?.files ?? 0),
-                  0,
-                );
-                return (
-                  <li className="settings-links__item" key={entry.id} role="presentation">
-                    <button
-                      type="button"
-                      className="settings-links__row"
-                      role="option"
-                      aria-selected={entry.id === collection?.id}
-                      tabIndex={entry.id === collection?.id ? 0 : -1}
-                      onClick={() => selectCollection(entry.id)}
-                      onDoubleClick={() => {
-                        if (!busy) rename(entry);
-                      }}
-                      onKeyDown={(event) => {
-                        const movement = {
-                          ArrowUp: index - 1,
-                          ArrowDown: index + 1,
-                          Home: 0,
-                          End: collections.length - 1,
-                        }[event.key];
-                        if (movement !== undefined) {
-                          event.preventDefault();
-                          const next = Math.max(0, Math.min(collections.length - 1, movement));
-                          selectCollection(collections[next].id);
-                          listRef.current
-                            ?.querySelectorAll<HTMLButtonElement>('[role="option"]')
-                            [next]?.focus();
-                        } else if (!busy && (event.key === 'F2' || event.key === 'Delete')) {
-                          event.preventDefault();
-                          if (event.key === 'F2') rename(entry);
-                          else deleteCollection(entry);
-                        }
-                      }}
-                    >
-                      <bdi className="connection-row__name">{entry.name}</bdi>
-                      <span className="set__desc">
-                        {S.sources(entry.sources.length)} · {S.files(files)} ·{' '}
-                        {S.machines(usage?.machines.length ?? 0)} ·{' '}
-                        {S.sessions(usage?.sessions ?? 0)}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {nameEdit && (
-            <form
-              className="settings-links__detail-row library-actions"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveName();
-              }}
-            >
-              <label className="set__label">
-                {S.collectionName}
-                <input
-                  className="modal__input"
-                  autoFocus
-                  required
-                  maxLength={LIBRARY_LIMITS.nameMax}
-                  value={nameEdit.name}
-                  onChange={(event) => setNameEdit({ ...nameEdit, name: event.target.value })}
-                />
-              </label>
-              <button type="submit" className="btn btn--primary" disabled={busy}>
-                {S.save}
-              </button>
+          <section className="settings-links__detail" aria-label={S.collections}>
+            <header className="settings-links__detail-row">
+              <div className="set__label">
+                <h3>{S.collections}</h3>
+                {!collections.length && <span className="set__desc">{S.intro}</span>}
+              </div>
               <button
+                ref={newRef}
                 type="button"
-                className="btn"
+                className="btn btn--primary"
                 disabled={busy}
-                onClick={() => setNameEdit(undefined)}
+                onClick={() => setNameEdit({ name: '' })}
               >
-                {S.cancel}
+                {S.newCollection}
               </button>
-            </form>
-          )}
+            </header>
+            {collections.length > 0 && (
+              <ul
+                ref={listRef}
+                className="settings-links__list"
+                role="listbox"
+                aria-label={S.collections}
+              >
+                {collections.map((entry, index) => {
+                  const usage = state?.usage[entry.id];
+                  const files = entry.sources.reduce(
+                    (total, source) => total + (state?.sources[source.id]?.files ?? 0),
+                    0,
+                  );
+                  return (
+                    <li key={entry.id} role="presentation">
+                      <button
+                        type="button"
+                        className="settings-links__row library-collection-row"
+                        role="option"
+                        aria-selected={entry.id === collection?.id}
+                        tabIndex={entry.id === collection?.id ? 0 : -1}
+                        onClick={() => selectCollection(entry.id)}
+                        onDoubleClick={() => {
+                          if (!busy) rename(entry);
+                        }}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          if (!busy) openCollectionMenu(entry, event.clientX, event.clientY);
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            !busy &&
+                            (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+                          ) {
+                            event.preventDefault();
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            openCollectionMenu(entry, rect.left, rect.bottom, true);
+                            return;
+                          }
+                          const movement = {
+                            ArrowUp: index - 1,
+                            ArrowDown: index + 1,
+                            Home: 0,
+                            End: collections.length - 1,
+                          }[event.key];
+                          if (movement !== undefined) {
+                            event.preventDefault();
+                            const next = Math.max(0, Math.min(collections.length - 1, movement));
+                            selectCollection(collections[next].id);
+                            listRef.current
+                              ?.querySelectorAll<HTMLButtonElement>('[role="option"]')
+                              [next]?.focus();
+                          } else if (!busy && (event.key === 'F2' || event.key === 'Delete')) {
+                            event.preventDefault();
+                            if (event.key === 'F2') rename(entry);
+                            else deleteCollection(entry);
+                          }
+                        }}
+                      >
+                        <bdi className="connection-row__name">{entry.name}</bdi>
+                        <span className="set__desc">
+                          {S.sources(entry.sources.length)} · {S.files(files)} ·{' '}
+                          {S.machines(usage?.machines.length ?? 0)} ·{' '}
+                          {S.sessions(usage?.sessions ?? 0)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {nameEdit && (
+              <form
+                className="settings-links__detail-row library-actions"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveName();
+                }}
+              >
+                <label className="set__label">
+                  {S.collectionName}
+                  <input
+                    className="modal__input"
+                    autoFocus
+                    required
+                    maxLength={LIBRARY_LIMITS.nameMax}
+                    value={nameEdit.name}
+                    onChange={(event) => setNameEdit({ ...nameEdit, name: event.target.value })}
+                  />
+                </label>
+                <button type="submit" className="btn btn--primary" disabled={busy}>
+                  {S.save}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => setNameEdit(undefined)}
+                >
+                  {S.cancel}
+                </button>
+              </form>
+            )}
+          </section>
           {collection && (
             <section className="settings-links__detail" aria-label={collection.name}>
               <header className="settings-links__detail-row">
@@ -547,6 +561,7 @@ export function LibrarySettings() {
           />
         </>
       )}
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(undefined)} />}
       {dialog && <ConfirmDialog state={dialog} onClose={() => setDialog(undefined)} />}
     </section>
   );

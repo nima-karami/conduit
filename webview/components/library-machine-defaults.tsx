@@ -29,11 +29,7 @@ export function LibraryMachineDefaults({
     <section className="settings-links__detail" aria-label={S.defaults}>
       <h3>{S.defaults}</h3>
       {machines.map((machine) => (
-        <div
-          className="set library-machine"
-          key={machine.id}
-          aria-disabled={machine.guest || undefined}
-        >
+        <div className="set set--centered library-machine" key={machine.id}>
           <div className="set__label">
             <span className="set__title">{machine.name}</span>
             <span className="set__desc">
@@ -93,8 +89,8 @@ function CollectionChips({
     <div className="library-machine-choices">
       <div className="ns-chiprow">
         {active.map((collection) => (
-          <span className="ns-chip" key={collection.id}>
-            <span className="library-chip-label">{collection.name}</span>
+          <span className="ns-chip ns-chip--label-only" key={collection.id}>
+            <span>{collection.name}</span>
             <button
               className="iconbtn ns-chip__remove"
               type="button"

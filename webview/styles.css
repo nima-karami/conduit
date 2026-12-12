@@ -1872,6 +1872,9 @@ body.resizing .panel__resize::after {
   font-weight: 600;
   white-space: nowrap;
 }
+.ns-chip--label-only {
+  padding-inline-start: 8px;
+}
 .ns-chip__body {
   display: inline-flex;
   align-items: center;
@@ -8649,6 +8652,9 @@ body.gh-resizing {
   gap: 24px;
   padding: var(--density-set-pad-v) 0;
   border-bottom: 1px solid var(--border);
+}
+.set--centered {
+  align-items: center;
 }
 .set:last-child {
   border-bottom: 0;
@@ -18974,11 +18980,13 @@ button.link-page__request-badge:hover {
    ═════════ end interaction state vocabulary ═════════════════════════════════ */
 
 /* Settings › Library */
-.settings-library .set {
-  align-items: center;
+.library-collection-row {
+  width: 100%;
 }
-.settings-library .settings-links__row[aria-selected="true"] {
-  background: var(--accent-soft);
+.library-collection-row[aria-selected="true"] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+  font-weight: 600;
 }
 .library-actions,
 .library-machine {
@@ -19004,9 +19012,6 @@ button.link-page__request-badge:hover {
 .library-machine-choices .modal__input {
   flex: 1 1 150px;
   min-width: 0;
-}
-.library-chip-label {
-  padding-inline-start: 8px;
 }
 .settings-library .library-tree-group {
   padding-inline-start: 18px;

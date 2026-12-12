@@ -120,3 +120,45 @@ it('keeps warnings available for confirmation and surfaces refusals without a sa
   expect(current.error).toBe('Private directory');
   expect(api.save).not.toHaveBeenCalled();
 });
+
+it('ignores an older-revision broadcast after newer state', async () => {
+  const api = makeApi();
+  await mount(api);
+  await act(async () => {
+    for (const listener of bridge.listeners) {
+      listener({ type: 'library:state', state: { ...empty(4), ceilings: { local: 4 } } });
+      listener({ type: 'library:state', state: { ...empty(3), ceilings: { local: 3 } } });
+    }
+  });
+  expect(current.state?.config.rev).toBe(4);
+  expect(current.state?.ceilings.local).toBe(4);
+});
+
+it('discards a same-revision get reply that lands after a broadcast', async () => {
+  const api = makeApi();
+  let settle: (state: LibraryUiState) => void = () => {};
+  api.get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+  );
+  await mount(api);
+  await act(async () => {
+    for (const listener of bridge.listeners) {
+      listener({ type: 'library:state', state: { ...empty(1), ceilings: { local: 2 } } });
+    }
+    settle({ ...empty(1), ceilings: { local: 1 } });
+  });
+  expect(current.state?.ceilings.local).toBe(2);
+});
+
+it('reports a successful save even when refreshing the authoritative state fails', async () => {
+  const api = makeApi();
+  api.get.mockResolvedValueOnce(empty(1)).mockRejectedValueOnce(new Error('Offline'));
+  api.save.mockResolvedValueOnce({ ok: true, rev: 2 });
+  await mount(api);
+  await act(async () => expect(await current.save(add)).toBe(true));
+  expect(current.config).toEqual(add(empty(2).config));
+  expect(current.error).toBe(`${S.savedRefreshFailed} Offline`);
+});

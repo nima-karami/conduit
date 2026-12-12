@@ -1,5 +1,9 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
-import type { LibraryCollection, PreviewEntry } from '../../src/contracts/library';
+import {
+  LIBRARY_LIMITS,
+  type LibraryCollection,
+  type PreviewEntry,
+} from '../../src/contracts/library';
 import { libraryBridge } from '../bridge';
 import { IconChevron, IconWarning } from '../icons';
 import { libraryError } from '../library-state';
@@ -18,6 +22,8 @@ export function LibraryPreview({
   const id = useId();
   const tree = useRef<HTMLUListElement>(null);
   const [excluded, showExcluded] = useState(false);
+  const sources = [...collection.sources].sort((a, b) => a.name.localeCompare(b.name));
+  const rootOverflow = sources.length - LIBRARY_LIMITS.browsePage;
 
   function navigate(event: KeyboardEvent<HTMLUListElement>) {
     if (!(event.target instanceof HTMLButtonElement)) return;
@@ -76,23 +82,45 @@ export function LibraryPreview({
           <Toggle value={excluded} onChange={showExcluded} labelledBy={`${id}-excluded`} />
         </div>
       </div>
-      <ul ref={tree} role="tree" aria-labelledby={id} onKeyDown={navigate}>
-        {[...collection.sources]
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map((source, index) => (
-            <PreviewNode
-              key={source.id}
-              collectionId={collection.id}
-              sourceId={source.id}
-              rel=""
-              name={source.name}
-              directory
-              revision={revision}
-              showExcluded={excluded}
-              level={1}
-              initiallyOpen={index === 0}
-            />
-          ))}
+      <ul
+        ref={tree}
+        role="tree"
+        aria-labelledby={id}
+        onKeyDown={navigate}
+        onFocus={(event) => {
+          if (!(event.target instanceof HTMLButtonElement)) return;
+          const previous = event.currentTarget.querySelector<HTMLButtonElement>(
+            '[role="treeitem"][tabindex="0"]',
+          );
+          if (previous && previous !== event.target) previous.tabIndex = -1;
+          event.target.tabIndex = 0;
+        }}
+        onBlur={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget)) return;
+          if (event.target instanceof HTMLButtonElement) event.target.tabIndex = -1;
+          const first = event.currentTarget.querySelector<HTMLButtonElement>('[role="treeitem"]');
+          if (first) first.tabIndex = 0;
+        }}
+      >
+        {sources.slice(0, LIBRARY_LIMITS.browsePage).map((source, index) => (
+          <PreviewNode
+            key={source.id}
+            collectionId={collection.id}
+            sourceId={source.id}
+            rel=""
+            name={source.name}
+            directory
+            revision={revision}
+            showExcluded={excluded}
+            level={1}
+            initiallyOpen={index === 0}
+          />
+        ))}
+        {rootOverflow > 0 && (
+          <li role="presentation">
+            <small>{S.more(rootOverflow)}</small>
+          </li>
+        )}
       </ul>
     </section>
   );
@@ -152,6 +180,7 @@ function PreviewNode({
     page && 'entries' in page
       ? page.entries.filter((entry) => showExcluded || !entry.excluded)
       : [];
+  const overflow = entries.length - LIBRARY_LIMITS.browsePage;
   return (
     <li role="presentation">
       <button
@@ -159,6 +188,7 @@ function PreviewNode({
         className="settings-links__row library-tree-node"
         data-excluded={!!reason}
         role="treeitem"
+        tabIndex={initiallyOpen ? 0 : -1}
         aria-level={level}
         aria-expanded={expandable ? expanded : undefined}
         aria-owns={loading && entries.length > 0 ? groupId : undefined}
@@ -183,7 +213,7 @@ function PreviewNode({
           )}
           {entries.length > 0 && (
             <ul id={groupId} role="group" className="library-tree-group">
-              {entries.map((entry) => (
+              {entries.slice(0, LIBRARY_LIMITS.browsePage).map((entry) => (
                 <PreviewNode
                   key={entry.rel}
                   collectionId={collectionId}
@@ -197,6 +227,11 @@ function PreviewNode({
                   reason={entry.excluded}
                 />
               ))}
+              {overflow > 0 && (
+                <li role="presentation">
+                  <small>{S.more(overflow)}</small>
+                </li>
+              )}
             </ul>
           )}
         </>
