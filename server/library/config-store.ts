@@ -11,6 +11,40 @@ const hasNames = (items: { name: string }[]): boolean =>
   items.every(({ name }) => validateName(name)) &&
   new Set(items.map(({ name }) => name.toLowerCase())).size === items.length;
 
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function isLibraryConfig(value: unknown): value is LibraryConfig {
+  return (
+    record(value) &&
+    typeof value.rev === 'number' &&
+    Number.isSafeInteger(value.rev) &&
+    value.rev >= 0 &&
+    Array.isArray(value.collections) &&
+    value.collections.every(
+      (collection) =>
+        record(collection) &&
+        typeof collection.id === 'string' &&
+        typeof collection.name === 'string' &&
+        Array.isArray(collection.sources) &&
+        collection.sources.every(
+          (source) =>
+            record(source) &&
+            typeof source.id === 'string' &&
+            typeof source.name === 'string' &&
+            (source.kind === 'folder' || source.kind === 'file') &&
+            typeof source.path === 'string' &&
+            Array.isArray(source.exclude) &&
+            source.exclude.every((glob) => typeof glob === 'string'),
+        ),
+    ) &&
+    record(value.machineDefaults) &&
+    Object.values(value.machineDefaults).every(
+      (ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string'),
+    )
+  );
+}
+
 function validate(config: LibraryConfig): string | undefined {
   if (
     !Number.isSafeInteger(config.rev) ||

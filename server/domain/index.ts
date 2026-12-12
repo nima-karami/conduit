@@ -1616,7 +1616,14 @@ export function createDomain(deps: DomainDeps): Domain {
         ? { ok: false, code: 'unknown_agent', message: `unknown agent: ${agentId}` }
         : { ok: false, code: 'brief_unavailable', message: r.error };
     }
-    await req.beforeStart?.(r.sessionId);
+    try {
+      await req.beforeStart?.(r.sessionId);
+    } catch (error) {
+      log.warn('session', 'MCP open pre-start callback failed', {
+        sessionId: r.sessionId,
+        err: String(error),
+      });
+    }
     // Windowless spawn (F3): hc's default size until an app asks for one.
     const started = await start(r.sessionId, false).catch((e: unknown) => {
       log.warn('session', 'MCP open start failed', { sessionId: r.sessionId, err: String(e) });

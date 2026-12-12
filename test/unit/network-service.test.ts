@@ -26,6 +26,7 @@ import {
   verifyProof,
 } from '../../server/network/identity';
 import { createNetwork, type NetworkDeps, type NetworkService } from '../../server/network/index';
+import { ASSIGN_SNAPSHOT_MS } from '../../server/network/library-link';
 import { openConnection } from '../../server/network/link-connection';
 import * as linkManager from '../../server/network/link-manager';
 import { openLinkStore } from '../../server/network/link-store';
@@ -67,6 +68,7 @@ afterEach(async () => {
 
 /** What a test server's ports answer with: its ssh config, its sessions, and its observer and events. */
 interface ServerOpts {
+  now?: () => number;
   identity?: Identity;
   seedSsh?: boolean;
   seedOwner?: boolean;
@@ -380,6 +382,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
   const states: NetworkState[] = [];
   const opened: Array<{ command: SessionCommand; folder: string }> = [];
   const net = createNetwork({
+    now: opts.now,
     dir,
     userData: root,
     instance: 'service-test',
@@ -1532,6 +1535,7 @@ describe('Library across a dialed SSH link', () => {
   it.skipIf(process.platform === 'win32')(
     'assigns a local lead’s routed child on the controller',
     async () => {
+      let clockOffset = 0;
       const remoteChild = { session_id: 'remote-child', handle: 'child' };
       const remoteOpen = vi.fn<McpNetworkPort['callAsRemote']>().mockResolvedValue({
         ok: true,
@@ -1553,6 +1557,7 @@ describe('Library across a dialed SSH link', () => {
       };
       const sessions: LocalMonitorSession[] = [];
       const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: { now: () => Date.now() + clockOffset },
         aDirectory: () => [lead],
         bCall: remoteOpen,
         b: { sessions },
@@ -1605,6 +1610,23 @@ describe('Library across a dialed SSH link', () => {
       b.net.localChanged();
       await until(() => snapshot()?.sessions.length === 0);
       expect(library.ui().usage['c-00000001']?.sessions).toBe(0);
+
+      expect(
+        await a.net
+          .port()
+          .call(bId, 'open_session', { ...open, collections: [] }, lead.handle, signal),
+      ).toMatchObject({ ok: true, value: { session_id: 'remote-child' } });
+      expect(assign).toHaveBeenLastCalledWith(
+        { machine: 'local', sessionId: lead.sessionId, handle: lead.handle },
+        { machine: bId, sessionId: 'remote-child' },
+        [],
+      );
+      const gone = vi.spyOn(library, 'sessionGone');
+      const previousSeq = snapshot()?.seq ?? 0;
+      clockOffset += 2 * ASSIGN_SNAPSHOT_MS + 1;
+      b.net.localChanged();
+      await until(() => (snapshot()?.seq ?? 0) > previousSeq);
+      expect(gone).toHaveBeenCalledWith({ machine: bId, sessionId: 'remote-child' });
     },
   );
 });

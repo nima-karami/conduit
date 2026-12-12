@@ -64,7 +64,7 @@ const serviceUnavailable = {
   code: 'unreachable',
   message: 'The library could not answer the call.',
 } as const;
-const ASSIGN_SNAPSHOT_MS = 3000;
+export const ASSIGN_SNAPSHOT_MS = 3000;
 const MAX_ASSIGN_WAITERS_PER_MACHINE = 8;
 const WIRE_ERROR_TEXT_MAX = 1024;
 
