@@ -59,6 +59,7 @@ import {
   type ToolName,
   type ToolPolicyPatch,
 } from '../../src/conduit-mcp/tool-policy';
+import { CONDUIT_INSTRUCTIONS } from '../../src/conduit-mcp/tool-schemas';
 import { RATE_LIMIT_PER_MIN } from '../../src/conduit-mcp/tools';
 import { type MessageRecord, THREAD_AGENT_LIMIT, toolError } from '../../src/conduit-mcp/types';
 import {
@@ -1711,6 +1712,60 @@ describe('Library tools over the endpoint', () => {
     expect(library.sessionGone).toHaveBeenCalledWith('n1');
   });
 
+  it.each(['rejected', 'unsupported'] as const)(
+    'keeps the child and its handle when Library assignment is %s',
+    async (failure) => {
+      const library = failure === 'rejected' ? fakeLibrary() : undefined;
+      library?.assign.mockRejectedValueOnce(new Error('link stopped'));
+      const h = harness({ library, kinds: { '/w/wt': 'dir' } });
+      await h.host.start();
+      const { token } = await launch(h, 's1');
+      await setHostPolicy(h, 's1', { open_session: { access: 'on' } });
+      const c = await client(h.ep, token);
+      const r = await c.call('open_session', {
+        path: 'wt',
+        agent: 'e2e-fake-mcp',
+        focus: false,
+        collections: ['Writing'],
+      });
+      expect(r).toMatchObject({
+        isError: false,
+        body: {
+          session_id: 'n1',
+          handle: 'fake-2',
+          library: {
+            error:
+              failure === 'rejected'
+                ? { code: 'unreachable', message: 'The Library could not be reached.' }
+                : {
+                    code: 'not_supported',
+                    message: 'Library sharing is not available for this open.',
+                  },
+          },
+        },
+      });
+      expect(h.sessions.has('n1')).toBe(true);
+    },
+  );
+
+  it('revokes the token even if the Library fails to release the session', async () => {
+    const library = fakeLibrary();
+    library.sessionGone.mockImplementationOnce(() => {
+      throw new Error('cleanup failed');
+    });
+    const h = harness({ library });
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    expect(h.tokens.rows()).toMatchObject({ rows: [{ sessionId: 's1' }] });
+    await h.host.onSessionDeleted('s1');
+    expect(library.sessionGone).toHaveBeenCalledWith('s1');
+    expect(h.tokens.rows()).toMatchObject({ state: 'loaded', rows: [] });
+    const c = await helloOnly(h.ep, token);
+    expect(await c.request(1, 'initialize')).toMatchObject({
+      result: { instructions: CONDUIT_INSTRUCTIONS },
+    });
+  });
+
   it('offers empty discovery without a port and rejects a caller without a session', async () => {
     const h = harness();
     await h.host.start();
@@ -1725,6 +1780,10 @@ describe('Library tools over the endpoint', () => {
     expect((await c.call('read_library', { path: 'Notes/root.md' })).body.error.code).toBe(
       'not_found',
     );
+    const hello = await helloOnly(h.ep, null);
+    expect(await hello.request(1, 'initialize')).toMatchObject({
+      result: { instructions: CONDUIT_INSTRUCTIONS },
+    });
     const human = await client(h.ep, null);
     expect((await human.call('browse_library')).body.error).toMatchObject({
       code: 'invalid_args',
@@ -11023,6 +11082,39 @@ describe('createConduitMcpHost — a remote lead (routed calls, CON-40 S2, plan 
         focus: false,
       }),
     ]);
+  });
+
+  it('returns a Library error when a remote lead requests collections', async () => {
+    const assign = vi.fn<LibraryPort['assign']>();
+    const h = await withLocal({
+      library: {
+        assign,
+        call: vi.fn<LibraryPort['call']>(),
+        indexText: vi.fn<LibraryPort['indexText']>(),
+        sessionGone: vi.fn<LibraryPort['sessionGone']>(),
+      },
+    });
+    const r = await h.host
+      .networkPort()
+      .callAsRemote(
+        LEAD,
+        'open_session',
+        { path: '/w/wt', agent: 'e2e-fake-mcp', collections: ['Writing'] },
+        LIVE,
+      );
+    expect(r).toMatchObject({
+      ok: true,
+      value: {
+        session_id: 'n1',
+        library: {
+          error: {
+            code: 'not_supported',
+            message: 'Library sharing is not available for this open.',
+          },
+        },
+      },
+    });
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('open_session with a relative path is invalid_args, and says where an absolute one goes', async () => {

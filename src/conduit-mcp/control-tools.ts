@@ -116,6 +116,7 @@ export interface ControlDeps {
   claimHandle(sessionId: string, tool: 'open_session' | 'open_terminal'): Handle | null;
   now(): number;
   info(message: string, data: Record<string, unknown>): void;
+  warn?(message: string, data: Record<string, unknown>): void;
   foldersOf(sessionId: string): { home: string; roots: string[] } | undefined;
   /** This machine's name, for the hint that sends a remote caller's ask to its owner. */
   selfName(): string;
@@ -726,6 +727,33 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
       ? deps.modelFlagOf(launch.agentId)
       : deps.commandModelFlag(launch.command.command);
 
+  const assignLibrary = async (
+    who: CallWho,
+    handle: Handle,
+    childSessionId: string,
+    collections: string[],
+  ): Promise<OpenSessionOutput['library']> => {
+    if (!deps.library || !isLocalWho(who)) {
+      return {
+        error: {
+          code: 'not_supported',
+          message: 'Library sharing is not available for this open.',
+        },
+      };
+    }
+    try {
+      const result = await deps.library.assign(
+        { sessionId: who.sessionId, handle },
+        childSessionId,
+        collections,
+      );
+      return result.ok ? undefined : { error: result.error };
+    } catch (e) {
+      deps.warn?.('library assignment failed', { sessionId: childSessionId, err: String(e) });
+      return { error: { code: 'unreachable', message: 'The Library could not be reached.' } };
+    }
+  };
+
   function prepareOpen(
     tool: 'open_session' | 'open_terminal',
     caller: Caller,
@@ -813,15 +841,10 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
             path: abs,
           });
           const handle = deps.claimHandle(outcome.sessionId, tool);
-          const assignment =
-            a.collections !== undefined && isLocalWho(who)
-              ? await deps.library?.assign(
-                  { sessionId: who.sessionId, handle: caller.handle },
-                  outcome.sessionId,
-                  a.collections,
-                )
-              : undefined;
-          const library = assignment?.ok === false ? { library: { error: assignment.error } } : {};
+          const library =
+            a.collections === undefined
+              ? undefined
+              : await assignLibrary(who, caller.handle, outcome.sessionId, a.collections);
           if (a.message === undefined) {
             const startup =
               tool === 'open_session'
@@ -837,7 +860,7 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
                 handle,
                 label: outcome.label,
                 agent,
-                ...library,
+                ...(library === undefined ? {} : { library }),
                 ...startup,
               },
             };
@@ -859,7 +882,7 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
               label: outcome.label,
               agent,
               message,
-              ...library,
+              ...(library === undefined ? {} : { library }),
               ...startup,
             },
           };

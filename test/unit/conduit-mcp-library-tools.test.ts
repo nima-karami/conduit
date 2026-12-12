@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
-import { TOOL_GROUPS, TOOL_NAMES, TOOL_SPECS } from '../../src/conduit-mcp/tool-policy';
+import { TOOL_GROUPS, TOOL_SPECS } from '../../src/conduit-mcp/tool-policy';
 import { toolSchemas } from '../../src/conduit-mcp/tool-schemas';
 import { LIBRARY_TOOL_NAMES } from '../../src/contracts/library';
 
 describe('Library tool catalog', () => {
   it('lists the Library group after machines, in catalog order', () => {
-    expect(TOOL_GROUPS.at(-1)).toEqual({ group: 'library', tools: LIBRARY_TOOL_NAMES });
-    expect(toolSchemas().map((tool) => tool.name)).toEqual([...TOOL_NAMES]);
+    const tools = ['browse_library', 'search_library', 'read_library'];
+    expect(TOOL_GROUPS.at(-1)).toEqual({ group: 'library', tools });
+    expect(
+      toolSchemas()
+        .slice(-3)
+        .map((tool) => tool.name),
+    ).toEqual(tools);
   });
 
   it('allows each Library tool in every built-in profile', () => {

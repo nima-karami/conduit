@@ -2088,6 +2088,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     },
     now,
     info: (message, data) => deps.log.info('conduit-mcp', message, data),
+    warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
     realPath: async (absPath) => {
       try {
         return await fs.promises.realpath(absPath);
@@ -3905,11 +3906,13 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       serverInfo: { name: 'conduit', version: VERSION },
       instructions: async () => {
         const sessionId = current();
-        const handle = sessionId === null ? undefined : handleOf(sessionId);
+        if (sessionId === null) return CONDUIT_INSTRUCTIONS;
+        const handle = handleOf(sessionId);
         const prefix = CONDUIT_INSTRUCTIONS + '\n\n';
-        if (!deps.library || sessionId === null || !handle) return prefix + INDEX_FALLBACK;
+        if (!deps.library || !handle) return prefix + INDEX_FALLBACK;
         const controller = new AbortController();
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let index = INDEX_FALLBACK;
         try {
           const timeout = new Promise<string>((resolve) => {
             timer = setTimeout(() => {
@@ -3917,17 +3920,16 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               controller.abort();
             }, LIBRARY_LIMITS.indexFetchMs);
           });
-          const index = await Promise.race([
+          index = await Promise.race([
             deps.library.indexText({ sessionId, handle }, controller.signal),
             timeout,
           ]);
-          return prefix + (current() === sessionId ? index : INDEX_FALLBACK);
         } catch (e) {
           deps.log.debug('conduit-mcp', 'library index unavailable', { err: String(e) });
-          return prefix + INDEX_FALLBACK;
         } finally {
           clearTimeout(timer);
         }
+        return current() === sessionId ? prefix + index : CONDUIT_INSTRUCTIONS;
       },
       tools: () => {
         const sessionId = current();
@@ -4768,7 +4770,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         scheduleBroadcast();
       }
       try {
-        deps.library?.sessionGone(sessionId);
         forgetBudget(sessionId);
         const closing = closingWhenDone.get(sessionId);
         if (closing) closing.deleted = true;
@@ -4798,6 +4799,14 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         dispatch({ t: 'session-gone', handle });
         scheduleBroadcast();
       } finally {
+        try {
+          deps.library?.sessionGone(sessionId);
+        } catch (e) {
+          deps.log.warn('conduit-mcp', 'library session cleanup failed', {
+            sessionId,
+            err: String(e),
+          });
+        }
         deleting.delete(sessionId);
       }
     },

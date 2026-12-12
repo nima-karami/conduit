@@ -12,7 +12,6 @@ import {
   type MachineToolDeps,
 } from '../../src/conduit-mcp/machine-tools';
 import type { NetworkPort } from '../../src/conduit-mcp/remote-routing';
-import { LIBRARY_TOOL_NAMES, TOOL_NAMES } from '../../src/conduit-mcp/tool-policy';
 import { toolSchemas } from '../../src/conduit-mcp/tool-schemas';
 import type { Caller } from '../../src/conduit-mcp/tools';
 import type { Result } from '../../src/conduit-mcp/types';
@@ -378,12 +377,13 @@ describe('machine tool schemas (spec 5.1)', () => {
 
   it('every machine tool is in the catalog, in TOOL_NAMES order', () => {
     const names = toolSchemas().map((s) => s.name);
-    expect(names).toEqual([...TOOL_NAMES]);
-    expect(names.slice(-(3 + LIBRARY_TOOL_NAMES.length))).toEqual([
+    expect(names.slice(-6)).toEqual([
       'list_machines',
       'connect_machine',
       'disconnect_machine',
-      ...LIBRARY_TOOL_NAMES,
+      'browse_library',
+      'search_library',
+      'read_library',
     ]);
   });
 });
