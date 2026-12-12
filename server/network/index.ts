@@ -9,10 +9,12 @@ import type {
   NetworkPort,
   RemotePolicySink,
 } from '../../src/conduit-mcp/remote-routing';
-import type { LibraryServer } from '../../src/contracts/library';
+import { toolError } from '../../src/conduit-mcp/types';
+import { type LibraryServer, parseAssignArgs } from '../../src/contracts/library';
 import {
   type Capabilities,
   GUEST_CAPABILITIES,
+  isWireSessionId,
   LINK_PROTOCOL,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
@@ -244,6 +246,25 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   let emitTimer: (() => void) | null = null;
   let mcp: McpNetworkPort | null = null;
   let library: LibraryServer | null = null;
+  const librarySessions = new Map<string, Set<string>>();
+  const routedLibrarySessions = new Map<string, Set<string>>();
+  const pruneLibrarySessions = (machine: string, next?: Set<string>): void => {
+    for (const sessionId of librarySessions.get(machine) ?? []) {
+      if (!next?.has(sessionId)) library?.sessionGone({ machine, sessionId });
+    }
+    if (next?.size) librarySessions.set(machine, next);
+    else librarySessions.delete(machine);
+
+    const routed = routedLibrarySessions.get(machine);
+    if (!routed) return;
+    if (next) {
+      for (const sessionId of next) routed.delete(sessionId);
+    } else {
+      for (const sessionId of routed) library?.sessionGone({ machine, sessionId });
+      routed.clear();
+    }
+    if (!routed.size) routedLibrarySessions.delete(machine);
+  };
   const portListeners = new Set<() => void>();
   const grantEligibilityListeners = new Set<() => void>();
   const grantEligibilitySeen = new Map<string, boolean>();
@@ -314,6 +335,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     const linkedNow = new Set(views.map((v) => v.machineId));
     for (const [machineId, before] of [...seen]) {
       if (linkedNow.has(machineId)) continue;
+      pruneLibrarySessions(machineId);
       seen.delete(machineId);
       capsSeen.delete(machineId);
       if (live(before)) messaging.linkDown(machineId);
@@ -344,7 +366,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     now,
     after,
     apply: (machineId, snapshot) => {
+      const previous = directory.snapshotOf(machineId);
       directory.apply(machineId, snapshot);
+      const current = directory.snapshotOf(machineId);
+      if (current && current !== previous && isDialedSsh(store.get(machineId)))
+        pruneLibrarySessions(machineId, new Set(current.sessions.map((s) => s.sessionId)));
       for (const listener of snapshotListeners) listener(machineId);
       for (const l of portListeners) l();
       changed();
@@ -790,6 +816,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
   });
   manager.onRevoked((machineId, revoked) => {
+    pruneLibrarySessions(machineId);
     messaging.revoked(machineId);
     closeIdleListener();
     if (revoked.trust === 'guest') guestAccess.revoked(revoked);
@@ -849,8 +876,74 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return () => portListeners.delete(listener);
     },
     listMachines: () => machines.list(),
-    call: (machineId, tool, args, principalHandle, signal) =>
-      calls.call(machineId, tool, args, principalHandle, signal),
+    async call(machineId, tool, args, principalHandle, signal) {
+      if (tool !== 'open_session' || args.collections === undefined)
+        return calls.call(machineId, tool, args, principalHandle, signal);
+
+      const { collections, ...openArgs } = args;
+      const parsed = parseAssignArgs({ collections });
+      if (!parsed.ok) return { ok: false, error: toolError('invalid_args', parsed.error.message) };
+
+      const leadSession = mcp?.localDirectory().find(({ handle }) => handle === principalHandle);
+      const lead = leadSession
+        ? { machine: 'local', sessionId: leadSession.sessionId, handle: principalHandle }
+        : null;
+      const opened = await calls.call(machineId, tool, openArgs, principalHandle, signal);
+      if (
+        !opened.ok ||
+        !('session_id' in opened.value) ||
+        !isWireSessionId(opened.value.session_id)
+      )
+        return opened;
+
+      if (
+        !library ||
+        !lead ||
+        !mcp
+          ?.localDirectory()
+          .some(({ handle, sessionId }) => handle === lead.handle && sessionId === lead.sessionId)
+      )
+        return {
+          ok: true,
+          value: {
+            ...opened.value,
+            library: {
+              error: {
+                code: 'not_supported',
+                message: 'Library sharing is not available for this open.',
+              },
+            },
+          },
+        };
+
+      if (!grantPeerEligible(machineId))
+        return {
+          ok: true,
+          value: {
+            ...opened.value,
+            library: {
+              error: { code: 'unreachable', message: 'The Library link is no longer available.' },
+            },
+          },
+        };
+
+      const sessionId = opened.value.session_id;
+      const assigned = library.assign(
+        lead,
+        { machine: machineId, sessionId },
+        parsed.value.collections,
+      );
+      if (!assigned.ok)
+        return { ok: true, value: { ...opened.value, library: { error: assigned.error } } };
+
+      // An open result may arrive before the snapshot that first lists its child.
+      if (!librarySessions.get(machineId)?.has(sessionId)) {
+        const routed = routedLibrarySessions.get(machineId) ?? new Set<string>();
+        routed.add(sessionId);
+        routedLibrarySessions.set(machineId, routed);
+      }
+      return opened;
+    },
     connectMachine: (machine, signal) => machines.connect(machine, signal),
     disconnectMachine: (machine) => machines.disconnect(machine),
     answerRemoteRequest: async (machineId, requestId, answer) => {

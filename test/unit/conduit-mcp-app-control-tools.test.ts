@@ -127,6 +127,7 @@ function harness(): Harness {
       throw new Error('not used');
     },
     now: () => 1_000_000,
+    warn: () => undefined,
     info: () => {},
     foldersOf: (id) =>
       h.targets.some((t) => t.sessionId === id)

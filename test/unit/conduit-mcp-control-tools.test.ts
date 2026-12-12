@@ -85,6 +85,7 @@ function harness(over: Partial<ControlDeps> = {}): Harness {
     },
     claimHandle: (id) => `h-${id}`,
     now: () => h.clock.t,
+    warn: () => undefined,
     info: (message, data) => h.logs.push({ message, data }),
     // The app-control tools' deps: the open tools never reach them.
     foldersOf: () => {

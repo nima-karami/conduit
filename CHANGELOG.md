@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Share skills and notes from this machine with agents on your other machines. Choose which collections each machine can read.
+
 ## [0.79.0] — 2026-12-12
 
 ### Added

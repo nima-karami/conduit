@@ -624,6 +624,7 @@ function harness(
           openedBy: req.openedBy,
         }),
       );
+      await req.beforeStart?.(id);
       return { ok: true as const, sessionId: id, label: `S ${id}` };
     },
     closeSession: async (id: string) => {
@@ -3340,6 +3341,36 @@ describe('owner policy previews', () => {
 });
 
 describe('owner Activity queries', () => {
+  it('records a Library note with its target, outcome and reason', () => {
+    const append = vi.fn();
+    const h = harness({
+      activityIo: {
+        append,
+        read: () => '',
+        list: () => [],
+        remove: () => undefined,
+        readArgs: () => '',
+        writeArgs: () => undefined,
+      },
+    });
+    h.host.recordNote({
+      action: 'library.read',
+      handle: 'fake-1',
+      machineId: 'm-12345678',
+      target: 'Team/docs/shortcut/private.md',
+      summary: 'not_found: symlink_out',
+      outcome: 'refused',
+    });
+    expect(JSON.parse(append.mock.lastCall?.[1])).toMatchObject({
+      lane: 'note',
+      action: 'library.read',
+      principal: { handle: 'fake-1', machineId: 'm-12345678' },
+      target: 'Team/docs/shortcut/private.md',
+      summary: 'not_found: symlink_out',
+      outcome: 'refused',
+    });
+  });
+
   it('returns Activity only through the renderer query and rejects malformed filters', async () => {
     const read = vi.fn(() => '');
     const h = harness({

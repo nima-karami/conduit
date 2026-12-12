@@ -319,6 +319,9 @@ export type McpRendererMessage = Extract<WebviewToHost, { type: `mcp:${string}` 
 /** A note row for a fact that has no session or call behind it (NET audit events). */
 export interface ActivityNote {
   action: string;
+  target?: string | null;
+  summary?: string;
+  outcome?: ActivityOutcome;
   machineId: string | null;
   handle: string | null;
   via?: 'space';
@@ -5721,11 +5724,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         cli: null,
         action: note.action,
         ...(note.via ? { via: note.via } : {}),
-        target: null,
-        summary: null,
+        target: note.target ?? null,
+        summary: note.summary ?? null,
         decision: null,
         decidedBy: 'conduit',
-        outcome: null,
+        outcome: note.outcome ?? null,
         durationMs: null,
         requestId: null,
         count: null,
