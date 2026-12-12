@@ -246,7 +246,14 @@ test('sharing a parent cannot expose the server-private Library config', async (
   fs.writeFileSync(path.join(userData, 'identity.json'), 'private secret key');
   expect(server.save(parent).ok).toBe(true);
   await settled();
-  expect(await server.checkSource(userData)).toMatchObject({ verdict: 'refused' });
+  const alias = path.join(folder, 'settings-alias');
+  fs.symlinkSync(userData, alias);
+  const privateRefusal = {
+    verdict: 'refused',
+    message: 'Conduit never shares its private data folder.',
+  };
+  expect(await server.checkSource(userData)).toEqual(privateRefusal);
+  expect(await server.checkSource(alias)).toEqual(privateRefusal);
   expect(await server.checkSource(path.join(userData, 'server-secret'))).toMatchObject({
     verdict: 'refused',
   });
@@ -303,6 +310,9 @@ test('stop ends a walk already waiting on its first directory', async () => {
 
 test.each([
   '.aws',
+  '.azure',
+  '.config/gcloud',
+  'Library/Keychains',
   '.docker/config.json',
   '.kube',
   '.config/gh/hosts.yml',
@@ -329,4 +339,20 @@ test.each([
     verdict: 'refused',
     message: 'Conduit never shares credential folders.',
   });
+});
+
+test('browse and read hide a credential directory and everything below it', async () => {
+  fs.mkdirSync(path.join(root, '.config', 'GH'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.config', 'GH', 'config.yml'), 'private');
+  fs.writeFileSync(path.join(root, '.config', 'public.md'), 'shared');
+  expect(server.save(config).ok).toBe(true);
+  await settled();
+  const list = await server.browse(local, { path: 'Notes/Docs/.config' });
+  expect(list).toMatchObject({
+    ok: true,
+    value: { entries: [{ path: 'Notes/Docs/.config/public.md' }] },
+  });
+  const missing = await server.read(local, { path: 'Notes/Docs/absent' });
+  expect(await server.browse(local, { path: 'Notes/Docs/.config/GH' })).toEqual(missing);
+  expect(await server.read(local, { path: 'Notes/Docs/.config/GH/config.yml' })).toEqual(missing);
 });

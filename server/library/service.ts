@@ -525,12 +525,10 @@ export function createLibraryServer(deps: {
       const refused = { verdict: 'refused', message: 'This source is unreadable.' } as const;
       if (!path.isAbsolute(absPath)) return refused;
       const real = realPathLeaf(absPath);
-      if (
-        isInsideRoot(absPath, privateRoot) ||
-        isInsideRoot(real, privateRoot) ||
-        neverServedReason(absPath, real) ||
-        neverServedReason(real, real)
-      ) {
+      if (isInsideRoot(absPath, privateRoot) || isInsideRoot(real, privateRoot)) {
+        return { verdict: 'refused', message: 'Conduit never shares its private data folder.' };
+      }
+      if (neverServedReason(absPath, real) || neverServedReason(real, real)) {
         return { verdict: 'refused', message: 'Conduit never shares credential folders.' };
       }
       const checked = resolveInSource(real, '');
