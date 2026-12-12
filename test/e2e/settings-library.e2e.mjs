@@ -25,6 +25,31 @@ async function click(page, locator) {
   await page.mouse.click(x, y);
 }
 
+async function assertSwitchPosition(toggle, checked) {
+  const rendered = await toggle.evaluate(async (element) => {
+    const knob = element.querySelector('.toggle__knob');
+    if (!knob) throw new Error('Settings switch knob not found');
+    element.getBoundingClientRect();
+    await Promise.allSettled(
+      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    );
+    const track = element.getBoundingClientRect();
+    const thumb = knob.getBoundingClientRect();
+    return {
+      checked: element.getAttribute('aria-checked'),
+      knobOnRight: thumb.left + thumb.width / 2 > track.left + track.width / 2,
+    };
+  });
+  assert(
+    rendered.checked === String(checked),
+    `Show excluded is ${checked ? 'checked' : 'unchecked'}`,
+  );
+  assert(
+    rendered.knobOnRight === checked,
+    'Show excluded knob is on the side indicated by its checked state',
+  );
+}
+
 await runScenario(
   'settings-library',
   async ({ app, page, log }) => {
@@ -67,10 +92,16 @@ await runScenario(
         (await tree.getByText('.env.example', { exact: true }).count()) === 0,
         'Excluded entry starts hidden',
       );
-      await click(page, library.getByRole('switch', { name: 'Show excluded' }));
+      const showExcluded = library.getByRole('switch', { name: 'Show excluded' });
+      await assertSwitchPosition(showExcluded, false);
+      await click(page, showExcluded);
       await tree
         .getByRole('treeitem', { name: /\.env\.example Never shared/ })
         .waitFor({ state: 'visible' });
+      await assertSwitchPosition(showExcluded, true);
+      await click(page, showExcluded);
+      await tree.getByText('.env.example', { exact: true }).waitFor({ state: 'detached' });
+      await assertSwitchPosition(showExcluded, false);
       await click(page, button('Preview'));
 
       const combo = library.getByRole('combobox', { name: 'Add a collection for This machine' });

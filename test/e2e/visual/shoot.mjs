@@ -98,6 +98,7 @@ async function captureLibrary({ page, app, shot, libraryHome }, scene) {
     await library
       .getByRole('treeitem', { name: /\.env\.example Never shared/ })
       .waitFor({ state: 'visible' });
+    await waitForOpenAnimations(page);
   } else if ((await preview.getAttribute('aria-expanded')) === 'true') {
     await preview.click();
   }
