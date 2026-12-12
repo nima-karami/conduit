@@ -831,7 +831,11 @@ export function createServices(o: ServicesOptions) {
         const machine = str(p, 'machine');
         const { sessionId } = p;
         if (!isWireSessionId(sessionId)) throw new RpcFault('invalid', 'Expected sessionId');
-        if (machine !== 'local' && !network?.hasLibrarySession(machine, sessionId))
+        const known =
+          machine === 'local'
+            ? domain.sessions.get(sessionId) !== undefined
+            : network?.hasLibrarySession(machine, sessionId);
+        if (!known)
           return {
             result: {
               ok: false,
