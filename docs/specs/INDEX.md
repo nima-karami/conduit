@@ -10,6 +10,7 @@ pollutes context; see ADR 0003). New specs are `YYYY-MM-DD-<slug>.md` with
 
 | Date | Spec |
 |------|------|
+| 2026-12-11 | [Library](2026-12-11-library.md) — CON-129: agents on any of my own machines read the skills, instructions and notes I add (home repo, skills folders, files), grouped into named collections given per machine or per session. Read on demand through `browse_library` / `search_library` / `read_library`, forwarded from SSH-added machines to their controller; read-only; credentials and secrets never served. (FULL) |
 | 2026-12-07 | [Connections UX](connections-ux.md) — CON-112: Connections panel, invites, connection tabs, and guest access controls. |
 | 2026-11-18 | [release-tree-proof](2026-11-18-release-tree-proof.md) — Prepare the versioned tree before full e2e and reuse clean GitHub proof by exact tree during Release. |
 | 2026-11-18 | [mcp-full-screen](2026-11-18-mcp-full-screen.md) — CON-57: Settings becomes a full-screen view with a Back button, and MCP + Permissions merge into one MCP section with tabs Settings / Roles / Agents / Grants / Activity (Activity moves out of the center pane). Roles = today's profiles (copy only), Agents = today's assignments with a role dropdown, a "N changes" chip and a drawer. UI only; no policy-model change. Run scope D1–D7 of the canvas; row-menu submenu, Customize drawer and the approval-card Allow menu follow. Decisions queued in §13. (FULL) |
