@@ -18510,7 +18510,8 @@ button.link-page__request-badge:hover {
 .library-machine-choices {
   flex: 1 1 240px;
 }
-.library-machine-choices .modal__input {
+.library-machine-choices .modal__input,
+.library-collection-chips .modal__input {
   flex: 1 1 150px;
   min-width: 0;
 }

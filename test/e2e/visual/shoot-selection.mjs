@@ -6,6 +6,7 @@ const LINUX_STANDARD_SCENES = new Set([
   'settings-library',
   'settings-library-preview',
   'settings-library-warning',
+  'settings-mcp-roles-library',
 ]);
 
 export function selectScenes(wanted, platform, standardScenes) {

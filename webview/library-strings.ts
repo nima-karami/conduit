@@ -6,6 +6,11 @@ const count = (n: number, singular: string, plural: string) =>
 
 export const LIBRARY_STR = {
   title: 'Library',
+  roleCollectionsTitle: 'Library collections',
+  roleCollectionsHint: "What agents with this role can read from this machine's Library.",
+  noRoleCollections: 'No collections. Agents with this role read nothing from the Library.',
+  noCollectionsYet: 'No collections yet.',
+  openLibrary: 'Open Settings › Library',
   intro:
     'Share skills, instructions and notes with agents on your machines. Nothing is shared until you add it.',
   loading: 'Loading Library…',
