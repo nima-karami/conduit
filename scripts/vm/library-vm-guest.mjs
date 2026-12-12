@@ -107,7 +107,46 @@ async function checkOutage(c2) {
   return response;
 }
 
+async function cleanup() {
+  const errors = [];
+  const attempt = async (label, step) => {
+    try {
+      return await step();
+    } catch (error) {
+      errors.push(new Error(label, { cause: error }));
+    }
+  };
+
+  await attempt('Restore guest agents.json', () => {
+    if (existsSync(savedAgents)) {
+      const original = JSON.parse(readFileSync(savedAgents, 'utf8'));
+      if (original === null) rmSync(agentsFile, { force: true });
+      else writeFileSync(agentsFile, original);
+    }
+  });
+
+  const c2 = await attempt('Connect to the guest server for cleanup', connect);
+  if (c2) {
+    try {
+      await attempt('Remove the guest fixture session', async () => {
+        if (existsSync(sessionFile)) {
+          const { sessionId } = JSON.parse(readFileSync(sessionFile, 'utf8'));
+          await c2.call('sessions.remove', { sessionId });
+        }
+      });
+      await attempt('Remove the controller record', () =>
+        c2.call('machines.remove', { machineId: controllerId }),
+      );
+    } finally {
+      c2.close();
+    }
+  }
+
+  if (errors.length) throw new AggregateError(errors, 'Guest fixture cleanup failed');
+}
+
 async function main() {
+  if (action === 'cleanup') return cleanup();
   if (action === 'setup') {
     const original = existsSync(agentsFile) ? readFileSync(agentsFile, 'utf8') : null;
     const profiles = original === null ? [] : JSON.parse(original);
@@ -152,22 +191,8 @@ async function main() {
       };
     }
     if (action === 'outage') return await checkOutage(c2);
-    if (action === 'cleanup') {
-      if (existsSync(sessionFile)) {
-        const { sessionId } = JSON.parse(readFileSync(sessionFile, 'utf8'));
-        await c2.call('sessions.remove', { sessionId });
-      }
-      await c2.call('machines.remove', { machineId: controllerId });
-    }
   } finally {
     c2.close();
-    if (action === 'cleanup' && existsSync(savedAgents)) {
-      const original = JSON.parse(readFileSync(savedAgents, 'utf8'));
-      if (original === null) rmSync(agentsFile, { force: true });
-      else writeFileSync(agentsFile, original);
-      const refreshed = await connect();
-      refreshed.close();
-    }
   }
 }
 

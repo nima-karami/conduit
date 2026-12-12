@@ -90,6 +90,7 @@ async function checkLibrary(controller, result, ssh, view, isUp, until) {
   const { machineId: controllerId } = await controller.c2.call('link.list');
   const { stdout } = await ssh('mktemp -d "$HOME/.library-vm-check-XXXXXX"');
   const remote = stdout.trim();
+  const outageUnit = `conduit-library-vm-check-${randomUUID()}`;
   const guestCommand = (action) =>
     [
       result.ssh.node,
@@ -140,7 +141,7 @@ async function checkLibrary(controller, result, ssh, view, isUp, until) {
     }
     console.log('PASS guest MCP refused .env and traversal with not_found');
 
-    await checkNetworkDrop(ssh, view, guestCommand('outage'));
+    await checkNetworkDrop(ssh, view, guestCommand('outage'), outageUnit);
     await waitForRecovery(ssh, isUp, until);
     const outage = JSON.parse((await ssh(`cat ${quote(`${remote}/outage.json`)}`)).stdout);
     assert.equal(outage.result?.error?.code, 'unreachable', JSON.stringify(outage));
@@ -148,19 +149,42 @@ async function checkLibrary(controller, result, ssh, view, isUp, until) {
       'PASS guest MCP returned unreachable while the guest NIC and controller link were down',
     );
   } catch (error) {
-    await cleanupGuest(controller, result.machineId, ssh, until, remote, guestCommand).catch(
-      (cleanupError) => {
-        console.error('Guest fixture cleanup also failed:', cleanupError);
-      },
-    );
+    try {
+      await cleanupGuest(
+        controller,
+        result.machineId,
+        ssh,
+        until,
+        remote,
+        guestCommand,
+        outageUnit,
+      );
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Library check and fixture cleanup failed');
+    }
     throw error;
   }
-  await cleanupGuest(controller, result.machineId, ssh, until, remote, guestCommand);
+  await cleanupGuest(controller, result.machineId, ssh, until, remote, guestCommand, outageUnit);
 }
 
-async function cleanupGuest(controller, machineId, ssh, until, remote, guestCommand) {
-  const disconnected = await controller.c2.call('machines.disconnect', { machine: machineId });
-  assert(disconnected.ok, JSON.stringify(disconnected));
+async function cleanupGuest(controller, machineId, ssh, until, remote, guestCommand, outageUnit) {
+  const errors = [];
+  try {
+    const disconnected = await controller.c2.call('machines.disconnect', { machine: machineId });
+    assert(disconnected.ok, JSON.stringify(disconnected));
+  } catch (error) {
+    errors.push(new Error('Disconnect the controller from the guest', { cause: error }));
+  }
+  try {
+    await cleanupGuestFiles(ssh, until, remote, guestCommand, outageUnit);
+  } catch (error) {
+    const detail = error.stderr?.trim() || error.message;
+    errors.push(new Error(`Clean up the guest fixture: ${detail}`, { cause: error }));
+  }
+  if (errors.length) throw new AggregateError(errors, 'Library fixture cleanup failed');
+}
+
+async function cleanupGuestFiles(ssh, until, remote, guestCommand, outageUnit) {
   const reachable = await until(
     async () => {
       try {
@@ -176,7 +200,21 @@ async function cleanupGuest(controller, machineId, ssh, until, remote, guestComm
   );
   if (!reachable) throw new Error(`Guest SSH unavailable for fixture cleanup: ${remote}`);
   await ssh(
-    `if test -f ${quote(`${remote}/guest.mjs`)}; then ${guestCommand('cleanup')}; fi && rm -r -- ${quote(remote)}`,
+    `
+      status=0
+      step() {
+        "$@" || { code=$?; if [ "$status" -eq 0 ]; then status=$code; fi; }
+      }
+      stop_unit() {
+        loaded=$(systemctl list-units --all --plain --no-legend "$1") || return "$?"
+        if [ -n "$loaded" ]; then sudo -n systemctl stop "$1"; fi
+      }
+      step stop_unit ${quote(`${outageUnit}.timer`)}
+      step stop_unit ${quote(`${outageUnit}.service`)}
+      if test -f ${quote(`${remote}/guest.mjs`)}; then step ${guestCommand('cleanup')}; fi
+      step rm -r -- ${quote(remote)}
+      exit "$status"
+    `,
     30_000,
   );
 }
@@ -190,7 +228,7 @@ function isSshTransportFailure(error) {
   );
 }
 
-async function checkNetworkDrop(ssh, view, outageCommand) {
+async function checkNetworkDrop(ssh, view, outageCommand, outageUnit) {
   await ssh('true');
   // The restore job must survive the SSH connection it is about to cut.
   await ssh(`
@@ -199,7 +237,7 @@ async function checkNetworkDrop(ssh, view, outageCommand) {
     iface=$(ip -4 route show default | awk 'NR == 1 {print $5}')
     test -n "$iface"
     sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=30s /usr/sbin/ip link set "$iface" up
-    sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=3s --uid="$(id -u)" --property=RuntimeMaxSec=40s ${outageCommand} "$iface"
+    sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=3s --unit=${quote(outageUnit)} --uid="$(id -u)" --property=RuntimeMaxSec=40s ${outageCommand} "$iface"
     sudo -n systemd-run --quiet --timer-property=AccuracySec=100ms --on-active=2s /usr/sbin/ip link set "$iface" down
   `);
 
