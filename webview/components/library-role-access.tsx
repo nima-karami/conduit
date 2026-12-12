@@ -14,17 +14,27 @@ export function LibraryRoleAccess({
   disabled?: boolean;
 }) {
   const title = useId();
+  const helper = useId();
+  const empty = useId();
   const library = useLibraryState();
   const { config } = library;
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  const selected = config?.roleCollections[role.id] ?? [];
+  const selected = (config?.roleCollections[role.id] ?? []).filter((id) =>
+    collections.some((collection) => collection.id === id),
+  );
+  const status =
+    library.notice || (library.available && !config && !library.error ? S.loading : '');
   return (
     <section className="settings-links__detail-group" aria-labelledby={title}>
       <span id={title} className="permissions-drawer__groupname">
         {S.roleCollectionsTitle}
       </span>
-      <small>{S.roleCollectionsHint}</small>
-      {library.notice && <small role="status">{library.notice}</small>}
+      <div>
+        <small id={helper}>{S.roleCollectionsHint}</small>
+        <div className="set__desc" role="status">
+          {status}
+        </div>
+      </div>
       {library.error && (
         <div className="set__field-error" role="alert">
           {library.error}{' '}
@@ -41,13 +51,13 @@ export function LibraryRoleAccess({
         </div>
       )}
       {!library.available && <small>{S.unavailable}</small>}
-      {library.available && !config && !library.error && <small role="status">{S.loading}</small>}
       {config &&
         (collections.length ? (
           <>
-            {!selected.length && <small>{S.noRoleCollections}</small>}
+            {!selected.length && <small id={empty}>{S.noRoleCollections}</small>}
             <LibraryCollectionChips
               owner={role.name}
+              describedBy={selected.length ? helper : `${helper} ${empty}`}
               collections={collections}
               selected={selected}
               disabled={disabled || library.saving}
@@ -67,7 +77,7 @@ export function LibraryRoleAccess({
           </>
         ) : (
           <>
-            <small>{S.noCollectionsYet}</small>
+            <small id={empty}>{S.noCollectionsYet}</small>
             {onOpenLibrary && (
               <button
                 className="permissions-drawer__link settings-links__activity"

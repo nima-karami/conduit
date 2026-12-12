@@ -6,19 +6,22 @@ type Change = (ids: string[]) => string[];
 
 export function LibraryCollectionChips({
   owner,
+  describedBy,
   collections,
   selected,
   disabled,
   onChange,
 }: {
   owner: string;
+  describedBy: string;
   collections: LibraryCollection[];
   selected: string[];
   disabled: boolean;
   onChange: (change: Change) => void;
 }) {
   const id = useId();
-  const [expanded, expand] = useState(false);
+  const [open, expand] = useState(false);
+  const expanded = open && !disabled;
   const [filter, setFilter] = useState('');
   const [highlight, setHighlight] = useState(0);
   const active = collections.filter((collection) => selected.includes(collection.id));
@@ -60,6 +63,8 @@ export function LibraryCollectionChips({
           className="modal__input"
           role="combobox"
           aria-label={S.addCollection(owner)}
+          aria-describedby={describedBy}
+          aria-disabled={disabled || undefined}
           placeholder={S.addCollectionPlaceholder}
           aria-autocomplete="list"
           aria-expanded={expanded}
@@ -67,10 +72,15 @@ export function LibraryCollectionChips({
           aria-activedescendant={expanded && option ? optionId(option) : undefined}
           value={filter}
           readOnly={disabled}
-          onFocus={() => expand(true)}
-          onClick={() => expand(true)}
+          onFocus={() => {
+            if (!disabled) expand(true);
+          }}
+          onClick={() => {
+            if (!disabled) expand(true);
+          }}
           onBlur={() => expand(false)}
           onChange={(event) => {
+            if (disabled) return;
             setFilter(event.target.value);
             setHighlight(0);
             expand(true);

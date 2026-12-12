@@ -4,16 +4,23 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type { LibraryConfig, LibraryUiState, SaveResult } from '../../src/contracts/library';
+import type { HostToWebview } from '../../src/protocol';
 import { PermissionsRoleDrawer } from '../../webview/components/permissions-role-drawer';
 import { LIBRARY_STR as S } from '../../webview/library-strings';
 
-const api = vi.hoisted(() => ({
-  get: vi.fn<() => Promise<LibraryUiState>>(),
-  save: vi.fn<(config: LibraryConfig) => Promise<SaveResult>>(),
+const { api, listeners } = vi.hoisted(() => ({
+  listeners: new Set<(message: HostToWebview) => void>(),
+  api: {
+    get: vi.fn<() => Promise<LibraryUiState>>(),
+    save: vi.fn<(config: LibraryConfig) => Promise<SaveResult>>(),
+  },
 }));
 vi.mock('../../webview/bridge', () => ({
   libraryBridge: api,
-  subscribe: () => () => {},
+  subscribe: (listener: (message: HostToWebview) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
 }));
 
 const worker = BUILT_IN_PROFILES.find((profile) => profile.id === 'worker');
@@ -49,7 +56,7 @@ afterEach(async () => {
   host.remove();
 });
 
-async function mount(onOpenLibrary = vi.fn()) {
+async function mount(onOpenLibrary = vi.fn(), libraryDisabled = false) {
   if (!worker) throw new Error('Worker role missing from built-in profiles');
   await act(async () =>
     root.render(
@@ -63,6 +70,7 @@ async function mount(onOpenLibrary = vi.fn()) {
         onDelete={vi.fn()}
         onViewAgents={vi.fn()}
         onOpenLibrary={onOpenLibrary}
+        libraryDisabled={libraryDisabled}
       />,
     ),
   );
@@ -140,4 +148,63 @@ it('links to Settings Library when there are no collections', async () => {
   expect(host.querySelector('[role="combobox"]')).toBeNull();
   await clickControl('.permissions-drawer__link');
   expect(open).toHaveBeenCalledOnce();
+});
+
+it('updates chips from a higher-revision broadcast without replacing the status region', async () => {
+  api.get.mockResolvedValueOnce(snapshot(config));
+  await mount();
+  const status = host.querySelector('[role="status"]');
+  expect(status).not.toBeNull();
+  await act(async () => {
+    for (const listener of listeners) {
+      listener({
+        type: 'library:state',
+        state: snapshot({
+          ...config,
+          rev: 2,
+          roleCollections: { ...config.roleCollections, worker: [release] },
+        }),
+      });
+    }
+  });
+  expect(host.querySelector('button[aria-label="Remove Writing"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Remove Release notes"]')).not.toBeNull();
+  expect(host.querySelector('[role="status"]')).toBe(status);
+});
+
+it('rolls back a failed removal and offers Retry', async () => {
+  api.get.mockResolvedValueOnce(snapshot(config));
+  const pending = Promise.withResolvers<SaveResult>();
+  api.save.mockReturnValueOnce(pending.promise);
+  await mount();
+  await clickControl('button[aria-label="Remove Writing"]');
+  expect(host.querySelector('button[aria-label="Remove Writing"]')).toBeNull();
+  await act(async () => pending.resolve({ ok: false, reason: 'invalid', message: 'Disk full' }));
+  expect(host.querySelector('button[aria-label="Remove Writing"]')).not.toBeNull();
+  const alert = host.querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain('Disk full');
+  expect(alert?.querySelector('button')?.textContent).toBe(S.retry);
+});
+
+it('describes an empty selection of deleted ids and keeps a disabled combobox closed', async () => {
+  api.get.mockResolvedValueOnce(
+    snapshot({
+      ...config,
+      roleCollections: { ...config.roleCollections, worker: ['c-33333333'] },
+    }),
+  );
+  await mount(vi.fn(), true);
+  const combo = host.querySelector<HTMLInputElement>('[role="combobox"]');
+  expect(combo?.getAttribute('aria-disabled')).toBe('true');
+  const descriptions = combo
+    ?.getAttribute('aria-describedby')
+    ?.split(' ')
+    .map((id) => document.getElementById(id)?.textContent);
+  expect(descriptions).toEqual([S.roleCollectionsHint, S.noRoleCollections]);
+  await act(async () => {
+    combo?.focus();
+    combo?.click();
+  });
+  expect(combo?.getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('[role="listbox"]')).toBeNull();
 });
