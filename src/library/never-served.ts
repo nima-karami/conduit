@@ -93,7 +93,7 @@ function rulesOf(text: string): Rule[] {
   return rules;
 }
 
-export type Exclusion = 'never_served' | 'excluded' | 'gitignored';
+type Exclusion = 'never_served' | 'excluded' | 'gitignored';
 type Candidate = { abs: string; directory: boolean };
 
 export function createSourcePolicy(
