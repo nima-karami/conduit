@@ -52,7 +52,7 @@ async function checkBootstrapAndNetwork(config, ssh) {
 function isSshTransportFailure(error) {
   return (
     error.code === 255 &&
-    /(?:timed out|connection refused|connection reset|no route to host|network is unreachable)/i.test(
+    /(?:timed out|connection refused|connection reset|connection closed|no route to host|network is unreachable)/i.test(
       error.stderr ?? '',
     )
   );

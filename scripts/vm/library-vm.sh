@@ -68,13 +68,10 @@ PY
 
 prepare_base() {
   local sums="$state/SHA256SUMS" signature="$state/SHA256SUMS.gpg"
-  if [[ -f "$base" && -f "$signature" ]]; then
+  if [[ -f "$base" && -f "$sums" && -f "$signature" ]]; then
     return
   fi
-  if [[ ! -f "$base" || ! -f "$sums" ]]; then
-    curl -fL --retry 2 "$image_url/SHA256SUMS" -o "$sums.part"
-    mv -- "$sums.part" "$sums"
-  fi
+  curl -fL --retry 2 "$image_url/SHA256SUMS" -o "$sums.part"
 
   local signed=false
   if command -v gpgv >/dev/null; then
@@ -84,23 +81,31 @@ prepare_base() {
       return 1
     fi
     curl -fL --retry 2 "$image_url/SHA256SUMS.gpg" -o "$signature.part"
-    gpgv --keyring "$keyring" "$signature.part" "$sums"
+    gpgv --keyring "$keyring" "$signature.part" "$sums.part"
     signed=true
   else
     echo 'Warning: gpgv is unavailable. Only the Ubuntu image checksum is verified.' >&2
   fi
 
   local digest candidate="$base"
-  digest=$(awk -v image="$image" '$2 == image || $2 == "*" image {print $1}' "$sums")
+  digest=$(awk -v image="$image" '$2 == image || $2 == "*" image {print $1}' "$sums.part")
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "Missing Ubuntu checksum for $image" >&2; return 1; }
   if [[ ! -f "$base" ]]; then
     candidate="$base.part"
     curl -fL --retry 2 "$image_url/$image" -o "$candidate"
   fi
-  printf '%s  %s\n' "$digest" "$candidate" | sha256sum --check -
+  if ! printf '%s  %s\n' "$digest" "$candidate" | sha256sum --check -; then
+    if [[ "$candidate" == "$base" ]]; then
+      echo "Cached base does not match Ubuntu's current checksum. Move $state aside to start with a fresh image." >&2
+    fi
+    return 1
+  fi
+  # Publish the signature last so an interrupted update cannot mark a mixed pair as complete.
+  rm -f -- "$signature"
   if [[ "$candidate" != "$base" ]]; then
     mv -- "$candidate" "$base"
   fi
+  mv -- "$sums.part" "$sums"
   if "$signed"; then
     mv -- "$signature.part" "$signature"
   fi
