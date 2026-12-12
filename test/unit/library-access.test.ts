@@ -11,6 +11,7 @@ test('explicit assignments replace defaults and ceilings union collection ids', 
       sources: [{ id, name: id, path: '/', kind: 'folder', exclude: [] }],
     })),
     machineDefaults: { machine: ['a'] },
+    roleCollections: {},
   };
   const assignments = new Map([
     [

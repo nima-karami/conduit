@@ -36,6 +36,8 @@ export type CollectionId = string; // `c-` + 8 lowercase hex
 export type SourceId = string; // `s-` + 8 lowercase hex
 /** Machine defaults are keyed by machine id, or `local` for this machine's own sessions. */
 export type MachineKey = 'local' | string;
+/** An MCP role (`Profile.id`): a built-in like `worker`, or a custom `p-…`. */
+export type RoleId = string;
 
 export interface LibrarySource {
   id: SourceId;
@@ -56,6 +58,12 @@ export interface LibraryConfig {
   rev: number;
   collections: LibraryCollection[];
   machineDefaults: Record<MachineKey, CollectionId[]>;
+  /**
+   * What each MCP role may read on this machine; a role not listed reads nothing. Kept here, not on
+   * `Profile`, so built-in roles need no copy and collection ids never travel in RemotePolicyDoc.
+   * The serving machine resolves the caller's role (session → peer → cli → default). See spec §3.
+   */
+  roleCollections: Record<RoleId, CollectionId[]>;
 }
 
 export type EntryKind = 'skill' | 'instructions' | 'doc' | 'folder';

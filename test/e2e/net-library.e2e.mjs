@@ -74,6 +74,7 @@ async function run() {
           },
         ],
         machineDefaults: { [bId]: [collectionId] },
+        roleCollections: {},
       },
     });
     assert(saved?.ok, JSON.stringify(saved));

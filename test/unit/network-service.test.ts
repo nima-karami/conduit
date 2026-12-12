@@ -1502,6 +1502,7 @@ describe('Library across a dialed SSH link', () => {
         rev: 0,
         collections: [{ id: 'c-00000001', name: 'Team', sources: [] }],
         machineDefaults: { local: ['c-00000001'] },
+        roleCollections: {},
       }),
     ).toMatchObject({ ok: true });
     return library;

@@ -76,6 +76,7 @@ async function checkLibrary(controller, result, ssh, view, isUp, until) {
         },
       ],
       machineDefaults: { [result.machineId]: [collectionId] },
+      roleCollections: {},
     },
   });
   assert(saved.ok, JSON.stringify(saved));

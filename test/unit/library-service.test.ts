@@ -42,7 +42,12 @@ beforeEach(() => {
     name: 'Notes',
     sources: [{ id: 's-12345678', name: 'Docs', kind: 'folder' as const, path: root, exclude: [] }],
   };
-  config = { rev: 0, collections: [collection], machineDefaults: { local: [collection.id] } };
+  config = {
+    rev: 0,
+    collections: [collection],
+    machineDefaults: { local: [collection.id] },
+    roleCollections: {},
+  };
   rows = [];
   callbacks = [];
   timestamp = 0;
@@ -380,4 +385,24 @@ test('browse and read hide a credential directory and everything below it', asyn
   const missing = await server.read(local, { path: 'Notes/Docs/absent' });
   expect(await server.browse(local, { path: 'Notes/Docs/.config/GH' })).toEqual(missing);
   expect(await server.read(local, { path: 'Notes/Docs/.config/GH/config.yml' })).toEqual(missing);
+});
+
+test('role access names only known collections and loses a deleted one', async () => {
+  expect(server.save({ ...config, roleCollections: { worker: ['c-ffffffff'] } })).toMatchObject({
+    ok: false,
+    reason: 'invalid',
+  });
+  expect(
+    server.save({ ...config, roleCollections: { worker: [config.collections[0].id] } }).ok,
+  ).toBe(true);
+  expect(server.ui().config.roleCollections).toEqual({ worker: [config.collections[0].id] });
+  expect(
+    server.save({
+      ...config,
+      rev: 1,
+      collections: [],
+      roleCollections: { worker: [config.collections[0].id] },
+    }).ok,
+  ).toBe(true);
+  expect(server.ui().config.roleCollections).toEqual({ worker: [] });
 });

@@ -22,7 +22,7 @@ vi.mock('../../webview/bridge', () => ({
 }));
 
 const empty = (rev: number): LibraryUiState => ({
-  config: { rev, collections: [], machineDefaults: {} },
+  config: { rev, collections: [], machineDefaults: {}, roleCollections: {} },
   sources: {},
   ceilings: {},
   usage: {},

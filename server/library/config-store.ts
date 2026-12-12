@@ -39,9 +39,12 @@ export function isLibraryConfig(value: unknown): value is LibraryConfig {
             source.exclude.every((glob) => typeof glob === 'string'),
         ),
     ) &&
-    record(value.machineDefaults) &&
-    Object.values(value.machineDefaults).every(
-      (ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string'),
+    [value.machineDefaults, value.roleCollections].every(
+      (map) =>
+        record(map) &&
+        Object.values(map).every(
+          (ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string'),
+        ),
     )
   );
 }
@@ -54,6 +57,9 @@ function validate(config: LibraryConfig): string | undefined {
     !config.machineDefaults ||
     typeof config.machineDefaults !== 'object' ||
     Array.isArray(config.machineDefaults) ||
+    !config.roleCollections ||
+    typeof config.roleCollections !== 'object' ||
+    Array.isArray(config.roleCollections) ||
     !hasNames(config.collections)
   )
     return 'Collections need unique valid names.';
@@ -100,10 +106,16 @@ function validate(config: LibraryConfig): string | undefined {
     )
   )
     return 'Unknown collection in machine defaults.';
+  if (
+    Object.values(config.roleCollections).some(
+      (ids) => !Array.isArray(ids) || ids.some((id) => !collections.has(id)),
+    )
+  )
+    return 'Unknown collection in role access.';
 }
 
 export class LibraryConfigStore {
-  #config: LibraryConfig = { rev: 0, collections: [], machineDefaults: {} };
+  #config: LibraryConfig = { rev: 0, collections: [], machineDefaults: {}, roleCollections: {} };
   #file: string;
   readonly privateRoot: string;
 
@@ -133,9 +145,10 @@ export class LibraryConfigStore {
       const deleted = new Set(
         this.#config.collections.map(({ id }) => id).filter((id) => !retained.has(id)),
       );
-      for (const [machine, ids] of Object.entries(config.machineDefaults)) {
-        if (Array.isArray(ids))
-          config.machineDefaults[machine] = ids.filter((id) => !deleted.has(id));
+      for (const map of [config.machineDefaults, config.roleCollections]) {
+        for (const [key, ids] of Object.entries(map)) {
+          if (Array.isArray(ids)) map[key] = ids.filter((id) => !deleted.has(id));
+        }
       }
       const error = validate(config);
       if (error) return invalid(error);
