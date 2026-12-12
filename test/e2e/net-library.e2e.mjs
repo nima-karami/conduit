@@ -40,7 +40,7 @@ async function run() {
     writeFileSync(join(outside, 'private.md'), 'outside the collection');
     symlinkSync(outside, join(root, 'shortcut'), process.platform === 'win32' ? 'junction' : 'dir');
 
-    phase('Share one collection with B');
+    phase('Link B and share a collection with Lead');
     const added = await a.c2.call('link.sshAdd', {
       ssh: {
         target: 'fake',
@@ -54,8 +54,6 @@ async function run() {
       await until(async () => (await linkView(b.c2, aId))?.state === 'up', 30_000),
       'B never linked to A',
     );
-    const peerAssignment = await assignProfileCas(a.c2, { kind: 'peer', machineId: bId }, 'lead');
-    assert(peerAssignment.reply?.result?.ok === true, JSON.stringify(peerAssignment));
     const source = await a.c2.call('library.checkSource', { absPath: root });
     assert(source?.verdict === 'ok' && source.kind === 'folder', JSON.stringify(source));
     const initial = await a.c2.call('library.get');
@@ -105,9 +103,15 @@ async function run() {
       'A never received the B session snapshot',
     );
 
-    phase('An agent on B browses, searches, and reads through MCP');
     const parent = 'Team/docs';
     const skillPath = `${parent}/SKILL.md`;
+    phase('B cannot read as the default Worker');
+    const unassigned = await callTool(b, agent, 'read_library', { path: skillPath });
+    assert(unassigned.error?.code === 'not_found', JSON.stringify(unassigned));
+
+    phase('Assign B to Lead, then browse, search, and read through MCP');
+    const peerAssignment = await assignProfileCas(a.c2, { kind: 'peer', machineId: bId }, 'lead');
+    assert(peerAssignment.reply?.result?.ok === true, JSON.stringify(peerAssignment));
     const browse = await callTool(b, agent, 'browse_library', { path: parent });
     assert(
       browse.entries?.some((entry) => entry.path === skillPath),

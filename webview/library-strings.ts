@@ -39,7 +39,7 @@ export const LIBRARY_STR = {
   rename: 'Rename',
   delete: 'Delete',
   deleteTitle: 'Delete collection?',
-  deleteMessage: (name: string) => `Delete "${name}"? Roles that read it lose access now.`,
+  deleteMessage: (name: string) => `Delete “${name}”? Roles that read it lose access now.`,
   deleted: 'Collection deleted.',
   remove: 'Remove',
   locate: 'Locate…',

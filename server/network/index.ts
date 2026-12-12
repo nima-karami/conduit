@@ -195,6 +195,7 @@ export interface NetworkService {
   /** The MCP host's side, set once it exists (the host is built after the network). */
   setMcp(port: McpNetworkPort): void;
   libraryLink: LibraryLink;
+  trustOf(machineId: string): LinkTrust | null;
   setLibrary(server: LibraryServer): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
@@ -1236,6 +1237,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       mcp = port;
     },
     libraryLink,
+    trustOf: (machineId) => store.get(machineId)?.trust ?? null,
     setLibrary(server) {
       library = server;
     },

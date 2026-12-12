@@ -116,7 +116,7 @@ await runScenario(
       await page.keyboard.press('Delete');
       const dialog = page.getByRole('alertdialog', { name: 'Delete collection?' });
       await dialog
-        .getByText('Delete "Field notes"? Roles that read it lose access now.', { exact: true })
+        .getByText('Delete “Field notes”? Roles that read it lose access now.', { exact: true })
         .waitFor({ state: 'visible' });
       await click(page, dialog.getByRole('button', { name: 'Delete', exact: true }));
       await renamed.waitFor({ state: 'detached' });

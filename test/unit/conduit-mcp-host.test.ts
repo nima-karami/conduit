@@ -1777,24 +1777,6 @@ describe('Library tools over the endpoint', () => {
     });
   });
 
-  it('points a not_permitted Library response to MCP roles', async () => {
-    const library = fakeLibrary();
-    library.call.mockResolvedValue({
-      ok: false,
-      error: { code: 'not_permitted', message: 'Collection unavailable' },
-    });
-    const h = harness({ library });
-    await h.host.start();
-    const { token } = await launch(h, 's1');
-    const c = await client(h.ep, token);
-    expect((await c.call('read_library', { path: 'Dev/notes/start.md' })).body.error).toMatchObject(
-      {
-        code: 'not_permitted',
-        hint: 'Ask the owner to grant Library access in MCP › Roles.',
-      },
-    );
-  });
-
   it(
     'initializes each connection with its session index and bounds a stalled lookup',
     async () => {

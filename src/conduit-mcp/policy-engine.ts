@@ -183,9 +183,9 @@ export type AssignmentPrincipal =
   | Pick<Extract<Principal, { kind: 'session' }>, 'kind' | 'sessionId' | 'launchedCli'>
   | Pick<RemotePrincipal, 'kind' | 'machineId' | 'controller'>;
 
-export function assignmentFor<P extends AssignmentPrincipal>(
+export function assignmentFor(
   state: PolicyState,
-  p: P,
+  p: AssignmentPrincipal,
   omitSession = false,
 ): { point: AssignmentPoint; assignment: Assignment } {
   if (state.failClosed) return { point: { kind: 'default' }, assignment: OBSERVER_ASSIGNMENT };

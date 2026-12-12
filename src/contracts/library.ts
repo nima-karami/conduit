@@ -8,7 +8,7 @@ export const OP_OF_TOOL: Record<LibraryToolName, LibraryOp> = {
   search_library: 'search',
   read_library: 'read',
 };
-/** Wire ops: the three reads plus the two calls a linked machine makes for its own sessions. */
+/** Wire ops: the three reads plus `index`, which a linked machine calls for its own sessions. */
 export const LIBRARY_WIRE_OPS = ['browse', 'search', 'read', 'index'] as const;
 export type LibraryWireOp = (typeof LIBRARY_WIRE_OPS)[number];
 

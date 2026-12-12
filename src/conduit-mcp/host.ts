@@ -3269,12 +3269,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     }
     const result = await deps.library.call(caller, op, parsed.value, signal);
     if (result.ok) return result;
-    const { code, message } = result.error;
-    const hint =
-      result.error.hint ??
-      (code === 'not_permitted'
-        ? 'Ask the owner to grant Library access in MCP › Roles.'
-        : undefined);
+    const { code, message, hint } = result.error;
     return { ok: false, error: toolError(code, message, undefined, { hint }) };
   };
 

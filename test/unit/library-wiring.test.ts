@@ -1,8 +1,9 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
-import { createServices } from '../../server/services';
+import { createLibraryRoleResolver, createServices } from '../../server/services';
+import type { LinkTrust, RemotePrincipal } from '../../src/contracts/remote-principal';
 import { NodeHcClient } from '../../src/hc-client';
 import { FakeHc } from '../../src/hc-client/testing/fake-hc';
 import { instanceNames } from '../../src/instance-names';
@@ -65,4 +66,40 @@ it('stores per-role collections through the Library RPC', async () => {
     await services.close();
     await fake.close();
   }
+});
+
+it('resolves Library roles lazily with the trust of the caller’s link', () => {
+  const libraryRoleOf = vi.fn((caller: string | RemotePrincipal) =>
+    typeof caller === 'string' || caller.trust === 'own' ? 'lead' : null,
+  );
+  let mcp: { libraryRoleOf: typeof libraryRoleOf } | undefined;
+  let trust: LinkTrust | null = 'own';
+  const trustOf = vi.fn(() => trust);
+  const roleOf = createLibraryRoleResolver(() => mcp, trustOf);
+  const caller = { machine: 'm-0123abcd', handle: 'worker-1', sessionId: 's1' };
+
+  expect(roleOf(caller)).toBeNull();
+  expect(trustOf).not.toHaveBeenCalled();
+  mcp = { libraryRoleOf };
+  expect(roleOf(caller)).toBe('lead');
+  expect(trustOf).toHaveBeenCalledWith(caller.machine);
+  expect(libraryRoleOf).toHaveBeenLastCalledWith({
+    kind: 'remote',
+    machineId: caller.machine,
+    handle: caller.handle,
+    trust: 'own',
+    controller: false,
+  });
+
+  trust = 'guest';
+  expect(roleOf(caller)).toBeNull();
+  expect(libraryRoleOf).toHaveBeenLastCalledWith(expect.objectContaining({ trust: 'guest' }));
+
+  trust = null;
+  libraryRoleOf.mockClear();
+  expect(roleOf(caller)).toBeNull();
+  expect(libraryRoleOf).not.toHaveBeenCalled();
+
+  expect(roleOf({ ...caller, machine: 'local' })).toBe('lead');
+  expect(libraryRoleOf).toHaveBeenLastCalledWith(caller.sessionId);
 });

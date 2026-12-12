@@ -13,12 +13,14 @@ import type { HcClient } from '../src/contracts/hc';
 import {
   type BrowseResult,
   INDEX_FALLBACK,
+  type LibraryCaller,
   type LibraryOp,
   type LibraryPort,
   parseBrowseArgs,
   parseReadArgs,
   parseSearchArgs,
   type ReadResult,
+  type RoleId,
   type SearchResult,
 } from '../src/contracts/library';
 import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
@@ -62,6 +64,27 @@ import { RpcFault, type RpcHandler, RpcProtocolFault } from './transport/pipe';
 
 /** C2 `sessions.changed` is coalesced to at most one per this (server-protocol.ts). */
 const STATUS_RESEND_MS = 150;
+
+export function createLibraryRoleResolver(
+  mcpOf: () => Pick<ServerMcp, 'libraryRoleOf'> | undefined,
+  trustOf: NetworkService['trustOf'],
+): (caller: LibraryCaller) => RoleId | null {
+  return (caller) => {
+    const mcp = mcpOf();
+    if (!mcp) return null;
+    if (caller.machine === 'local') return mcp.libraryRoleOf(caller.sessionId);
+    const trust = trustOf(caller.machine);
+    if (!trust) return null;
+    return mcp.libraryRoleOf({
+      kind: 'remote',
+      machineId: caller.machine,
+      handle: caller.handle,
+      trust,
+      // Library calls flow from the linked machine to its controller (Library spec §3).
+      controller: false,
+    });
+  };
+}
 
 export interface ServicesOptions {
   identityAdapters?: (
@@ -544,18 +567,10 @@ export function createServices(o: ServicesOptions) {
   const library = createLibraryServer({
     userData: o.userData,
     home: o.homeDir,
-    roleOf: (caller) =>
-      mcp?.libraryRoleOf(
-        caller.machine === 'local'
-          ? caller.sessionId
-          : {
-              kind: 'remote',
-              machineId: caller.machine,
-              handle: caller.handle,
-              trust: 'own',
-              controller: network?.libraryLink.controller() === caller.machine,
-            },
-      ) ?? null,
+    roleOf: createLibraryRoleResolver(
+      () => mcp,
+      (machineId) => network?.trustOf(machineId) ?? null,
+    ),
     now: Date.now,
     watchDir,
     record: ({ principal, op, target, outcome, reason }) => {

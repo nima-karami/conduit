@@ -103,8 +103,8 @@ export interface ServerMcp {
   launch: LaunchPort;
   /** For W4's runAddDir. */
   draft: DraftPort;
-  /** For the network's remote directory and monitor snapshot (Slice 5). */
   libraryRoleOf: ConduitMcpHost['libraryRoleOf'];
+  /** For the network's remote directory and monitor snapshot (Slice 5). */
   networkPort(): McpNetworkPort;
   /** NET's onRevoked: that peer's grants end. */
   peerRevoked(machineId: string): void;
