@@ -14,6 +14,7 @@ const hasNames = (items: { name: string }[]): boolean =>
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+// Reject malformed RPC input early. The store still validates what can be saved.
 export function isLibraryConfig(value: unknown): value is LibraryConfig {
   return (
     record(value) &&
