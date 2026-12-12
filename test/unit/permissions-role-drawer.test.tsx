@@ -49,7 +49,7 @@ const labels = (host: HTMLElement) =>
 it('shows a built-in read-only with only Duplicate role', async () => {
   const { host, props } = await mount(BUILT_IN_PROFILES[0]);
   expect(host.textContent).toContain(
-    "Built-in roles can't be edited. Duplicate it to make your own.",
+    "Built-in tool rules can't be edited. Duplicate this role to change them.",
   );
   expect(host.textContent).toContain('Built-in');
   expect(host.textContent).toContain('Used by 2 agents');

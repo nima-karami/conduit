@@ -231,6 +231,7 @@ export function SettingsPage({
   };
   useOverlayEntry('modal', onEscape);
 
+  const libraryNavRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -249,6 +250,7 @@ export function SettingsPage({
           {TAB_LABELS.map(({ id, label }) => (
             <button
               key={id}
+              ref={id === 'library' ? libraryNavRef : undefined}
               className={`settings__navitem ${tab === id ? 'settings__navitem--active' : ''}`}
               onClick={() => {
                 setAboutReleaseNotes(false);
@@ -284,6 +286,10 @@ export function SettingsPage({
             <McpSection
               tab={mcpTab}
               onTabChange={setMcpTab}
+              onOpenLibrary={() => {
+                setTab('library');
+                libraryNavRef.current?.focus();
+              }}
               settings={
                 <McpTab
                   agentSetup={agentSetup}

@@ -15,6 +15,7 @@ export type BackHandler = () => boolean;
 export interface McpSectionProps {
   tab: McpTabId;
   onTabChange(tab: McpTabId): void;
+  onOpenLibrary?(): void;
   settings: ReactNode;
   serverConnected: boolean;
   sessions: Session[];
@@ -33,6 +34,7 @@ export interface McpSectionProps {
 export function McpSection({
   tab,
   onTabChange,
+  onOpenLibrary,
   settings,
   serverConnected,
   sessions,
@@ -112,6 +114,7 @@ export function McpSection({
             sessions={sessions}
             registerBack={registerBack}
             onViewAgents={() => onTabChange('agents')}
+            onOpenLibrary={onOpenLibrary}
           />
         )}
         {(tab === 'agents' || tab === 'grants') && !policy && <p>Loading permissions…</p>}

@@ -174,7 +174,7 @@ export const MCP_STR = {
       pill: { allowed: 'Allowed', mixed: 'Mixed', denied: 'Denied' },
       builtInDescription: BUILT_IN_ROLE_DESCRIPTION,
       customDescription: 'Custom role.',
-      builtInNote: "Built-in roles can't be edited. Duplicate it to make your own.",
+      builtInNote: "Built-in tool rules can't be edited. Duplicate this role to change them.",
       duplicateRole: 'Duplicate role',
       duplicate: 'Duplicate',
       edit: 'Edit',

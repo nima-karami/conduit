@@ -48,12 +48,14 @@ export function PermissionsRoles({
   sessions,
   registerBack,
   onViewAgents,
+  onOpenLibrary,
 }: {
   serverConnected: boolean;
   mcp: ConduitMcpApi;
   sessions: Session[];
   registerBack(handler: BackHandler | null): void;
   onViewAgents(): void;
+  onOpenLibrary?(): void;
 }) {
   const policy = mcp.state?.policy;
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -557,6 +559,8 @@ export function PermissionsRoles({
                 onEdit={(profile) => start(profile, false)}
                 onDelete={startDeletion}
                 onViewAgents={onViewAgents}
+                onOpenLibrary={onOpenLibrary}
+                libraryDisabled={!serverConnected}
               />
             </div>
           )

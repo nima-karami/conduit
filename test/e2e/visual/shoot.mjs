@@ -118,11 +118,48 @@ async function captureLibrary({ page, app, shot, libraryHome }, scene) {
   }
 }
 
+async function captureRoleLibrary({ page, shot }) {
+  const settings = page.getByRole('region', { name: 'Settings', exact: true });
+  if (!(await settings.isVisible())) await page.locator('.footbtn[title^="Settings"]').click();
+  await settings.getByRole('button', { name: 'Library', exact: true }).click();
+  const library = settings.getByRole('region', { name: 'Library', exact: true });
+  const names = ['Writing', 'Release notes'];
+  for (const name of names) {
+    if (await library.getByRole('option', { name: new RegExp(`^${name} `) }).isVisible()) continue;
+    await library.getByRole('button', { name: 'New collection', exact: true }).click();
+    await library.getByRole('textbox', { name: 'Collection name' }).fill(name);
+    await library.getByRole('button', { name: 'Save', exact: true }).click();
+    await library
+      .getByRole('option', { name: new RegExp(`^${name} `) })
+      .waitFor({ state: 'visible' });
+  }
+  await settings.getByRole('button', { name: 'MCP', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Roles', exact: true }).click();
+  await settings.getByRole('row', { name: /^Worker/ }).click();
+  const drawer = settings.getByRole('complementary', { name: 'Worker', exact: true });
+  const access = drawer.getByRole('region', { name: 'Library collections', exact: true });
+  const combo = access.getByRole('combobox', { name: 'Add a collection for Worker' });
+  for (const name of names) {
+    const remove = access.getByRole('button', { name: `Remove ${name}`, exact: true });
+    if (await remove.isVisible()) continue;
+    await combo.click();
+    await access.getByRole('option', { name, exact: true }).click();
+    await remove.waitFor({ state: 'visible' });
+  }
+  await drawer.getByRole('heading', { name: 'Worker', exact: true }).click();
+  await waitForOpenAnimations(page);
+  await shot('settings-mcp-roles-library');
+}
+
+const isLibraryScene = (name) =>
+  name.startsWith('settings-library') || name === 'settings-mcp-roles-library';
+
 /**
  * Each scene gets `{ page, app, shot, click, clickText, type, key, repo }`
  * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
  */
 const SCENES = {
+  'settings-mcp-roles-library': captureRoleLibrary,
   'settings-library': (ctx) => captureLibrary(ctx, 'settings-library'),
   'settings-library-preview': (ctx) => captureLibrary(ctx, 'settings-library-preview'),
   'settings-library-warning': (ctx) => captureLibrary(ctx, 'settings-library-warning'),
@@ -775,7 +812,7 @@ async function runTheme(theme, sceneNames, repo) {
   const dest = join(outDir, label);
   mkdirSync(dest, { recursive: true });
 
-  const libraryScenes = sceneNames.some((name) => name.startsWith('settings-library'));
+  const libraryScenes = sceneNames.some(isLibraryScene);
   const userDataDir = seedProfile(theme, sceneNames.includes('image-diff') || libraryScenes);
   // The Library refuses sources in userData, so the warning scene needs a separate home.
   const libraryHome = libraryScenes
@@ -796,7 +833,7 @@ async function runTheme(theme, sceneNames, repo) {
   let shots = 0;
   const shot = async (name) => {
     const file = join(dest, `${name}.png`);
-    if (name.startsWith('settings-library')) {
+    if (isLibraryScene(name)) {
       const png = await captureHiddenWindow(app);
       assert(png, `Hidden window did not render ${name}`);
       writeFileSync(file, Buffer.from(png, 'base64'));
@@ -1504,10 +1541,7 @@ if (requestedLinks.length) {
 }
 if (scenes.length) {
   const repo = scenes.every(
-    (scene) =>
-      scene === 'sidebar-session-tree' ||
-      scene === 'image-diff' ||
-      scene.startsWith('settings-library'),
+    (scene) => scene === 'sidebar-session-tree' || scene === 'image-diff' || isLibraryScene(scene),
   )
     ? undefined
     : ensureFixtureRepo();
@@ -1519,4 +1553,4 @@ assert(
   'No screenshots captured. Remove --skip-existing to recapture existing screenshots.',
 );
 console.log('[shoot] done');
-if (scenes.some((scene) => scene.startsWith('settings-library'))) await finishScenario(0);
+if (scenes.some(isLibraryScene)) await finishScenario(0);

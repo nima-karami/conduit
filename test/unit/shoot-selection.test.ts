@@ -43,3 +43,8 @@ it('allows explicit Library captures on Linux', () => {
     selectScenes([...library, 'workspace'], 'linux', [...standardScenes, ...library]),
   ).toThrow('headless captures');
 });
+
+it('allows the explicit Library role drawer capture on Linux', () => {
+  const scene = 'settings-mcp-roles-library';
+  expect(selectScenes([scene], 'linux', [...standardScenes, scene]).scenes).toEqual([scene]);
+});
