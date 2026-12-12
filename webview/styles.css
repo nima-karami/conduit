@@ -18480,6 +18480,50 @@ button.link-page__request-badge:hover {
   justify-self: start;
 }
 
+/* Settings › Library */
+.library-collection-row {
+  width: 100%;
+}
+.library-collection-row:where([aria-selected="true"]) {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+  font-weight: 600;
+}
+.library-actions,
+.library-machine {
+  flex-wrap: wrap;
+}
+.library-source-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.library-source-name svg {
+  vertical-align: middle;
+}
+.library-excludes {
+  display: grid;
+  gap: 4px;
+}
+.library-excludes textarea {
+  resize: vertical;
+}
+.library-machine-choices {
+  flex: 1 1 240px;
+}
+.library-machine-choices .modal__input {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.settings-library .library-tree-group {
+  padding-inline-start: 18px;
+}
+.library-tree-node[data-excluded="true"] {
+  color: var(--text-dim);
+}
+.library-tree-chevron--expanded {
+  transform: rotate(90deg);
+}
+
 .permissions-activity__header {
   display: flex;
   align-items: center;
@@ -18979,47 +19023,3 @@ button.link-page__request-badge:hover {
    filling a gap, so they are gone rather than restated.
 
    ═════════ end interaction state vocabulary ═════════════════════════════════ */
-
-/* Settings › Library */
-.library-collection-row {
-  width: 100%;
-}
-.library-collection-row:where([aria-selected="true"]) {
-  background: var(--state-sel-bg);
-  color: var(--state-sel-fg);
-  font-weight: 600;
-}
-.library-actions,
-.library-machine {
-  flex-wrap: wrap;
-}
-.library-source-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.library-source-name svg {
-  vertical-align: middle;
-}
-.library-excludes {
-  display: grid;
-  gap: 4px;
-}
-.library-excludes textarea {
-  resize: vertical;
-}
-.library-machine-choices {
-  flex: 1 1 240px;
-}
-.library-machine-choices .modal__input {
-  flex: 1 1 150px;
-  min-width: 0;
-}
-.settings-library .library-tree-group {
-  padding-inline-start: 18px;
-}
-.library-tree-node[data-excluded="true"] {
-  color: var(--text-dim);
-}
-.library-tree-chevron--expanded {
-  transform: rotate(90deg);
-}
