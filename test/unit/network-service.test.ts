@@ -13,6 +13,8 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { watchDir } from '../../electron/watch-dir';
+import { createLibraryServer } from '../../server/library/service';
 import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import type { AuditEvent } from '../../server/network/audit-log';
 import { handleMachineCall } from '../../server/network/c2';
@@ -478,7 +480,12 @@ async function call<T>(net: NetworkService, method: string, params: unknown = {}
 async function linkedOverSsh(
   bDelivered: string[],
   cleanup: Array<() => Promise<void> | void>,
-  servers: { a?: ServerOpts; b?: ServerOpts } = {},
+  servers: {
+    a?: ServerOpts;
+    b?: ServerOpts;
+    aDirectory?: McpNetworkPort['localDirectory'];
+    bCall?: McpNetworkPort['callAsRemote'];
+  } = {},
 ): Promise<{ a: ReturnType<typeof server>; b: ReturnType<typeof server>; bId: string }> {
   const work = mkdtempSync(join(tmpdir(), 'ssh-add-'));
   cleanup.push(() => rmSync(work, { recursive: true, force: true }));
@@ -550,8 +557,8 @@ async function linkedOverSsh(
       connectionReplaced: () => undefined,
     }),
   });
-  a.net.setMcp(mcp([]));
-  b.net.setMcp(mcp(bDelivered));
+  a.net.setMcp({ ...mcp([]), ...(servers.aDirectory && { localDirectory: servers.aDirectory }) });
+  b.net.setMcp({ ...mcp(bDelivered), ...(servers.bCall && { callAsRemote: servers.bCall }) });
   await a.net.start();
   await b.net.start();
 
@@ -1471,6 +1478,133 @@ describe('a linked machine seen from the owner side', () => {
         data: expect.objectContaining({ viewId, state: 'exited' }),
         peer,
       });
+    },
+  );
+});
+
+describe('Library across a dialed SSH link', () => {
+  function withLibrary(a: ReturnType<typeof server>) {
+    const userData = join(a.dir, '..');
+    const library = createLibraryServer({
+      userData,
+      home: userData,
+      now: Date.now,
+      watchDir,
+      record: vi.fn(),
+    });
+    cleanup.push(() => library.stop());
+    a.net.setLibrary(library);
+    expect(
+      library.save({
+        rev: 0,
+        collections: [{ id: 'c-00000001', name: 'Team', sources: [] }],
+        machineDefaults: { local: ['c-00000001'] },
+      }),
+    ).toMatchObject({ ok: true });
+    return library;
+  }
+
+  it.skipIf(process.platform === 'win32').each(['machines.remove', 'link.revoke'])(
+    'prunes a dropped session, then remaining sessions on %s',
+    async (method) => {
+      const sessions = [monitoredSession('gone', '/work'), monitoredSession('kept', '/work')];
+      const { a, b, bId } = await linkedOverSsh([], cleanup, { b: { sessions } });
+      const library = withLibrary(a);
+      const usage = () => library.ui().usage['c-00000001']?.sessions;
+      const remoteSessions = () =>
+        a.net.state().links.find((link) => link.machineId === bId)?.snapshot?.sessions;
+      await until(() => remoteSessions()?.length === 2);
+      for (const { sessionId } of sessions)
+        expect(library.assign(null, { machine: bId, sessionId }, ['Team'])).toMatchObject({
+          ok: true,
+        });
+
+      sessions.shift();
+      b.net.localChanged();
+      await until(() => remoteSessions()?.length === 1);
+      expect(usage()).toBe(1);
+
+      await call(a.net, method, { machineId: bId });
+      expect(usage()).toBe(0);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'assigns a local lead’s routed child on the controller',
+    async () => {
+      const remoteChild = { session_id: 'remote-child', handle: 'child' };
+      const remoteOpen = vi.fn<McpNetworkPort['callAsRemote']>().mockResolvedValue({
+        ok: true,
+        value: remoteChild,
+      });
+      const lead = {
+        handle: 'lead-1',
+        sessionId: 'local-lead',
+        openedBy: null,
+        label: 'Lead',
+        agent: 'claude',
+        project: null,
+        home: '/work',
+        roots: [],
+        presence: 'idle' as const,
+        messaging: 'connected' as const,
+        connectable: true,
+        notices: 'typed' as const,
+      };
+      const sessions: LocalMonitorSession[] = [];
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        aDirectory: () => [lead],
+        bCall: remoteOpen,
+        b: { sessions },
+      });
+      const library = withLibrary(a);
+      const assign = vi.spyOn(library, 'assign');
+      const signal = new AbortController().signal;
+      const open = { agent: 'claude', path: '/work', collections: ['Team'] };
+      expect(await a.net.port().call(bId, 'open_session', open, lead.handle, signal)).toMatchObject(
+        {
+          ok: true,
+          value: { session_id: 'remote-child' },
+        },
+      );
+      expect(assign).toHaveBeenCalledWith(
+        { machine: 'local', sessionId: lead.sessionId, handle: lead.handle },
+        { machine: bId, sessionId: 'remote-child' },
+        ['Team'],
+      );
+      expect(remoteOpen).toHaveBeenCalledWith(
+        expect.anything(),
+        'open_session',
+        {
+          agent: 'claude',
+          path: '/work',
+        },
+        expect.any(AbortSignal),
+      );
+
+      const snapshot = () => a.net.state().links.find((link) => link.machineId === bId)?.snapshot;
+      const before = snapshot()?.seq ?? 0;
+      b.net.localChanged();
+      await until(() => (snapshot()?.seq ?? 0) > before);
+      expect(library.ui().usage['c-00000001']?.sessions).toBe(1);
+
+      sessions.push(monitoredSession(remoteChild.session_id, '/work'));
+      b.net.localChanged();
+      await until(() => snapshot()?.sessions.length === 1);
+
+      expect(
+        library.assign(null, { machine: 'local', sessionId: lead.sessionId }, []),
+      ).toMatchObject({ ok: true });
+      expect(await a.net.port().call(bId, 'open_session', open, lead.handle, signal)).toMatchObject(
+        {
+          ok: true,
+          value: { library: { error: { code: 'not_permitted' } } },
+        },
+      );
+      sessions.pop();
+      b.net.localChanged();
+      await until(() => snapshot()?.sessions.length === 0);
+      expect(library.ui().usage['c-00000001']?.sessions).toBe(0);
     },
   );
 });

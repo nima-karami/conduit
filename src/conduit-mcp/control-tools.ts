@@ -86,6 +86,7 @@ export interface McpOpenRequest {
   closeWhenDone: boolean;
   /** The CLI's model flag value; agents only (CON-148). */
   model?: string;
+  beforeStart?: (sessionId: string) => Promise<void>;
 }
 export type McpOpenOutcome = DomainOpenOutcome;
 export interface McpFileRequest {
@@ -116,7 +117,7 @@ export interface ControlDeps {
   claimHandle(sessionId: string, tool: 'open_session' | 'open_terminal'): Handle | null;
   now(): number;
   info(message: string, data: Record<string, unknown>): void;
-  warn?(message: string, data: Record<string, unknown>): void;
+  warn(message: string, data: Record<string, unknown>): void;
   foldersOf(sessionId: string): { home: string; roots: string[] } | undefined;
   /** This machine's name, for the hint that sends a remote caller's ask to its owner. */
   selfName(): string;
@@ -749,7 +750,7 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
       );
       return result.ok ? undefined : { error: result.error };
     } catch (e) {
-      deps.warn?.('library assignment failed', { sessionId: childSessionId, err: String(e) });
+      deps.warn('library assignment failed', { sessionId: childSessionId, err: String(e) });
       return { error: { code: 'unreachable', message: 'The Library could not be reached.' } };
     }
   };
@@ -809,6 +810,8 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
         alwaysAsk: bare,
         exec: async (token): Promise<Result<OpenSessionOutput>> => {
           let outcome: McpOpenOutcome;
+          let library: OpenSessionOutput['library'];
+          const collections = a.collections;
           try {
             outcome = await deps.openSession({
               callerSessionId: who.sessionId,
@@ -820,6 +823,13 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
               launch,
               closeWhenDone: a.closeWhenDone,
               model: a.model,
+              ...(collections === undefined
+                ? {}
+                : {
+                    beforeStart: async (sessionId) => {
+                      library = await assignLibrary(who, caller.handle, sessionId, collections);
+                    },
+                  }),
             });
           } catch (e) {
             return failed(tool, caller, e, abs);
@@ -841,10 +851,6 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
             path: abs,
           });
           const handle = deps.claimHandle(outcome.sessionId, tool);
-          const library =
-            a.collections === undefined
-              ? undefined
-              : await assignLibrary(who, caller.handle, outcome.sessionId, a.collections);
           if (a.message === undefined) {
             const startup =
               tool === 'open_session'

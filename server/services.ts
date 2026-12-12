@@ -1,6 +1,7 @@
 import fs, { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
+import { watchDir } from '../electron/watch-dir';
 import { atomicWriteFileSync } from '../src/atomic-write';
 import { decodePickedAttachments } from '../src/conduit-mcp/attachments';
 import { isCountedInput } from '../src/conduit-mcp/draft-input';
@@ -9,6 +10,20 @@ import { CLI_BINARIES } from '../src/conduit-mcp/install-types';
 import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
+import {
+  type AssignResult,
+  type BrowseResult,
+  INDEX_FALLBACK,
+  type LibraryConfig,
+  type LibraryOutcome,
+  type LibraryPort,
+  parseAssignArgs,
+  parseBrowseArgs,
+  parseReadArgs,
+  parseSearchArgs,
+  type ReadResult,
+  type SearchResult,
+} from '../src/contracts/library';
 import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
 import type {
   ServerAttentionSnapshot,
@@ -21,6 +36,7 @@ import type { AdoptedTerminal } from '../src/contracts/terminal-runtime';
 import { folderKey } from '../src/folder-key';
 import { HcDisconnectedError } from '../src/hc-client';
 import type { HostPlatform } from '../src/lsp-binary';
+import { stripUnprintable } from '../src/network/addresses';
 import { readE2eSshArgsPrefix } from '../src/network/ssh-argv';
 import { COMMAND_AGENT_ID } from '../src/session-command';
 import {
@@ -34,6 +50,7 @@ import type { AgentDefinition, SessionCommand } from '../src/types';
 import { createDomain, type DomainLog } from './domain';
 import { createClaudeHookFeed } from './domain/agent-identity';
 import { createCodexRolloutWatch } from './domain/codex-rollout-watch';
+import { createLibraryServer } from './library/service';
 import type { ShellCore } from './lifecycle/shell';
 import { type AppEventSink, createMcp, type McpServerDeps, type ServerMcp } from './mcp';
 import { activityAuditSink } from './mcp/activity-audit-sink';
@@ -499,7 +516,82 @@ export function createServices(o: ServicesOptions) {
     warn: (msg, data) => log.warn('conduit-mcp', msg, data),
   });
 
+  const library = createLibraryServer({
+    userData: o.userData,
+    home: o.homeDir,
+    now: Date.now,
+    watchDir,
+    record: ({ principal, op, target, outcome, reason }) => {
+      const separator = principal.lastIndexOf('@');
+      m().recordNote({
+        action: `library.${op}`,
+        machineId: principal.slice(separator + 1),
+        handle: stripUnprintable(principal.slice(0, separator)),
+        target,
+        outcome: outcome === 'answered' ? 'ok' : reason ? 'refused' : 'error',
+        summary: reason ? `${outcome}: ${reason}` : outcome,
+      });
+    },
+  });
+  network?.setLibrary(library);
+  const link = network?.libraryLink;
+  const libraryPort: LibraryPort = {
+    async call(caller, op, args, signal) {
+      if (link?.controller()) {
+        if (!record(args))
+          return {
+            ok: false,
+            error: { code: 'invalid_args', message: 'Expected Library arguments' },
+          };
+        return (await link.forward(caller, op, args, signal)) as LibraryOutcome<
+          BrowseResult | SearchResult | ReadResult
+        >;
+      }
+
+      const local = { machine: 'local', ...caller };
+      switch (op) {
+        case 'browse': {
+          const parsed = parseBrowseArgs(args);
+          return parsed.ok ? library.browse(local, parsed.value) : parsed;
+        }
+        case 'search': {
+          const parsed = parseSearchArgs(args);
+          return parsed.ok ? library.search(local, parsed.value) : parsed;
+        }
+        case 'read': {
+          const parsed = parseReadArgs(args);
+          return parsed.ok ? library.read(local, parsed.value) : parsed;
+        }
+      }
+    },
+    async assign(lead, sessionId, collections) {
+      if (link?.controller())
+        return (await link.forward(
+          lead,
+          'assign',
+          { child: sessionId, collections },
+          new AbortController().signal,
+        )) as LibraryOutcome<AssignResult>;
+      return library.assign(
+        { machine: 'local', ...lead },
+        { machine: 'local', sessionId },
+        collections,
+      );
+    },
+    async indexText(caller, signal) {
+      if (!link?.controller()) return library.indexText({ machine: 'local', ...caller });
+      const result = await link.forward(caller, 'index', {}, signal);
+      return result.ok && typeof result.value.text === 'string'
+        ? result.value.text
+        : INDEX_FALLBACK;
+    },
+    sessionGone(sessionId) {
+      if (!link?.controller()) library.sessionGone({ machine: 'local', sessionId });
+    },
+  };
+
   mcp = createMcp({
+    library: libraryPort,
     machineId,
     network: network?.port(),
     sessions: domain.sessions,
@@ -675,6 +767,30 @@ export function createServices(o: ServicesOptions) {
     }
     const p = paramsOf(request.params);
     switch (request.method) {
+      case 'library.get':
+        return { result: library.ui() };
+      case 'library.save': {
+        const next = p.next;
+        if (!record(next) || !Array.isArray(next.collections) || !record(next.machineDefaults))
+          throw new RpcFault('invalid', 'Expected Library config');
+        int(next, 'rev');
+        return { result: library.save(next as unknown as LibraryConfig) };
+      }
+      case 'library.checkSource':
+        return library.checkSource(str(p, 'absPath')).then((result) => ({ result }));
+      case 'library.preview': {
+        const rel = p.rel;
+        if (typeof rel !== 'string') throw new RpcFault('invalid', 'Expected rel');
+        return library
+          .preview(str(p, 'collectionId'), str(p, 'sourceId'), rel)
+          .then((result) => ({ result }));
+      }
+      case 'library.assign': {
+        const parsed = parseAssignArgs({ collections: p.collections });
+        if (!parsed.ok) throw new RpcFault('invalid', parsed.error.message);
+        const child = { machine: str(p, 'machine'), sessionId: str(p, 'sessionId') };
+        return { result: library.assign(null, child, parsed.value.collections) };
+      }
       case 'term.input': {
         const data = p.data;
         if (typeof data !== 'string') throw new RpcFault('invalid', 'Expected data');
@@ -776,6 +892,7 @@ export function createServices(o: ServicesOptions) {
         } catch (error) {
           log.error('mcp', `stop failed: ${String(error)}`);
         }
+        library.stop();
         await domain.dispose();
         attention.dispose();
         await runtime.close();

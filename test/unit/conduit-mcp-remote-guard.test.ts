@@ -63,6 +63,7 @@ function world(over: Partial<ControlDeps> = {}) {
     closeSession: async () => ({ ok: true }),
     claimHandle: () => null,
     now: () => 0,
+    warn: () => undefined,
     info: note('info'),
     foldersOf: () => undefined,
     addRoot: async (_id, p) => {
