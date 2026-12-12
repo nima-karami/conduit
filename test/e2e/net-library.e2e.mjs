@@ -1,3 +1,4 @@
+import { rejects } from 'node:assert/strict';
 import {
   existsSync,
   mkdirSync,
@@ -55,6 +56,12 @@ async function run() {
     const source = await a.c2.call('library.checkSource', { absPath: root });
     assert(source?.verdict === 'ok' && source.kind === 'folder', JSON.stringify(source));
     const initial = await a.c2.call('library.get');
+    await rejects(
+      a.c2.call('library.save', {
+        next: { ...initial.config, collections: [null] },
+      }),
+      /Expected Library config/,
+    );
     const collectionId = 'c-00000001';
     const saved = await a.c2.call('library.save', {
       next: {
@@ -120,7 +127,7 @@ async function run() {
     assert(
       await until(() => {
         if (!existsSync(activity)) return false;
-        const rows = readdirSync(activity)
+        const activityRows = readdirSync(activity)
           .filter((file) => file.endsWith('.jsonl'))
           .flatMap((file) =>
             readFileSync(join(activity, file), 'utf8')
@@ -128,8 +135,19 @@ async function run() {
               .split('\n')
               .filter(Boolean)
               .map((line) => JSON.parse(line)),
-          )
-          .filter((row) => row.principal.machineId === bId && row.action.startsWith('library.'));
+          );
+        const privatePaths = [a.work, a.userData].map((directory) =>
+          JSON.stringify(directory).slice(1, -1),
+        );
+        assert(
+          activityRows.every((row) =>
+            privatePaths.every((directory) => !JSON.stringify(row).includes(directory)),
+          ),
+          'a workspace or user-data path reached Activity',
+        );
+        const rows = activityRows.filter(
+          (row) => row.principal.machineId === bId && row.action.startsWith('library.'),
+        );
         const answered = ['browse', 'search', 'read'].every((op) =>
           rows.some((row) => row.action === `library.${op}` && row.outcome === 'ok'),
         );
@@ -141,16 +159,23 @@ async function run() {
               row.outcome === 'refused',
           ),
         );
-        assert(
-          rows.every((row) => !JSON.stringify(row).includes(root)),
-          'an absolute path reached Activity',
-        );
         return answered && refused;
       }, 10_000),
       'A did not record Library Activity',
     );
 
     phase('The owner can replace the default with a session assignment');
+    await rejects(
+      a.c2.call('library.assign', { machine: bId, sessionId: 'bad\nID', collections: [] }),
+      /Expected sessionId/,
+    );
+    for (const child of [
+      { machine: bId, sessionId: 'not-in-snapshot' },
+      { machine: 'm-ffffffff', sessionId: agent.sessionId },
+    ]) {
+      const missing = await a.c2.call('library.assign', { ...child, collections: [] });
+      assert(missing.error?.code === 'not_found', JSON.stringify(missing));
+    }
     const assigned = await a.c2.call('library.assign', {
       machine: bId,
       sessionId: agent.sessionId,
@@ -159,6 +184,29 @@ async function run() {
     assert(assigned?.ok, JSON.stringify(assigned));
     const withoutDefault = await callTool(b, agent, 'read_library', { path: skillPath });
     assert(withoutDefault.error?.code === 'not_found', JSON.stringify(withoutDefault));
+
+    const localAgent = await startAgent(a);
+    assert(
+      await until(async () => {
+        const view = await linkView(b.c2, aId);
+        return view?.snapshot?.sessions.some((row) => row.sessionId === localAgent.sessionId);
+      }, 15_000),
+      'B never received the A session snapshot',
+    );
+    const inbound = await b.c2.call('library.assign', {
+      machine: aId,
+      sessionId: localAgent.sessionId,
+      collections: [],
+    });
+    assert(inbound.error?.code === 'not_found', JSON.stringify(inbound));
+    const localAssignment = await a.c2.call('library.assign', {
+      machine: 'local',
+      sessionId: localAgent.sessionId,
+      collections: ['Team'],
+    });
+    assert(localAssignment.ok, JSON.stringify(localAssignment));
+    const localRead = await callTool(a, localAgent, 'read_library', { path: skillPath });
+    assert(localRead.text?.includes('Review the branch.'), JSON.stringify(localRead));
 
     phase('A disconnects the link and B reports the controller is unreachable');
     await a.c2.call('machines.disconnect', { machine: bId });

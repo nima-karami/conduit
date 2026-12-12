@@ -14,7 +14,7 @@ import {
   type AssignResult,
   type BrowseResult,
   INDEX_FALLBACK,
-  type LibraryConfig,
+  type LibraryOp,
   type LibraryOutcome,
   type LibraryPort,
   parseAssignArgs,
@@ -24,6 +24,7 @@ import {
   type ReadResult,
   type SearchResult,
 } from '../src/contracts/library';
+import { isWireSessionId } from '../src/contracts/link-protocol';
 import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
 import type {
   ServerAttentionSnapshot,
@@ -50,6 +51,7 @@ import type { AgentDefinition, SessionCommand } from '../src/types';
 import { createDomain, type DomainLog } from './domain';
 import { createClaudeHookFeed } from './domain/agent-identity';
 import { createCodexRolloutWatch } from './domain/codex-rollout-watch';
+import { isLibraryConfig } from './library/config-store';
 import { createLibraryServer } from './library/service';
 import type { ShellCore } from './lifecycle/shell';
 import { type AppEventSink, createMcp, type McpServerDeps, type ServerMcp } from './mcp';
@@ -103,6 +105,33 @@ export interface ServicesOptions {
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+function hasLibraryResultShape(
+  op: LibraryOp,
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & (BrowseResult | SearchResult | ReadResult) {
+  switch (op) {
+    case 'browse':
+      return (
+        Array.isArray(value.entries) &&
+        (value.nextCursor === undefined || typeof value.nextCursor === 'string') &&
+        (value.message === undefined || typeof value.message === 'string')
+      );
+    case 'search':
+      return (
+        Array.isArray(value.hits) &&
+        typeof value.partial === 'boolean' &&
+        (value.message === undefined || typeof value.message === 'string')
+      );
+    case 'read':
+      return (
+        typeof value.path === 'string' &&
+        typeof value.text === 'string' &&
+        typeof value.totalLines === 'number' &&
+        (value.nextOffset === undefined || typeof value.nextOffset === 'number')
+      );
+  }
+}
+
 const paramsOf = (params: unknown): Record<string, unknown> => (record(params) ? params : {});
 const str = (p: Record<string, unknown>, key: string): string => {
   const v = p[key];
@@ -528,7 +557,12 @@ export function createServices(o: ServicesOptions) {
         machineId: principal.slice(separator + 1),
         handle: stripUnprintable(principal.slice(0, separator)),
         target,
-        outcome: outcome === 'answered' ? 'ok' : reason ? 'refused' : 'error',
+        outcome:
+          outcome === 'answered'
+            ? 'ok'
+            : reason || outcome === 'rate_limited'
+              ? 'refused'
+              : 'error',
         summary: reason ? `${outcome}: ${reason}` : outcome,
       });
     },
@@ -543,12 +577,20 @@ export function createServices(o: ServicesOptions) {
             ok: false,
             error: { code: 'invalid_args', message: 'Expected Library arguments' },
           };
-        return (await link.forward(caller, op, args, signal)) as LibraryOutcome<
-          BrowseResult | SearchResult | ReadResult
-        >;
+        const result = await link.forward(caller, op, args, signal);
+        if (!result.ok) return result;
+        if (!hasLibraryResultShape(op, result.value))
+          return {
+            ok: false,
+            error: {
+              code: 'unreachable',
+              message: 'The Library controller returned an invalid result.',
+            },
+          };
+        return { ok: true, value: result.value };
       }
 
-      const local = { machine: 'local', ...caller };
+      const local = { ...caller, machine: 'local' };
       switch (op) {
         case 'browse': {
           const parsed = parseBrowseArgs(args);
@@ -573,13 +615,13 @@ export function createServices(o: ServicesOptions) {
           new AbortController().signal,
         )) as LibraryOutcome<AssignResult>;
       return library.assign(
-        { machine: 'local', ...lead },
+        { ...lead, machine: 'local' },
         { machine: 'local', sessionId },
         collections,
       );
     },
     async indexText(caller, signal) {
-      if (!link?.controller()) return library.indexText({ machine: 'local', ...caller });
+      if (!link?.controller()) return library.indexText({ ...caller, machine: 'local' });
       const result = await link.forward(caller, 'index', {}, signal);
       return result.ok && typeof result.value.text === 'string'
         ? result.value.text
@@ -771,10 +813,8 @@ export function createServices(o: ServicesOptions) {
         return { result: library.ui() };
       case 'library.save': {
         const next = p.next;
-        if (!record(next) || !Array.isArray(next.collections) || !record(next.machineDefaults))
-          throw new RpcFault('invalid', 'Expected Library config');
-        int(next, 'rev');
-        return { result: library.save(next as unknown as LibraryConfig) };
+        if (!isLibraryConfig(next)) throw new RpcFault('invalid', 'Expected Library config');
+        return { result: library.save(next) };
       }
       case 'library.checkSource':
         return library.checkSource(str(p, 'absPath')).then((result) => ({ result }));
@@ -788,8 +828,17 @@ export function createServices(o: ServicesOptions) {
       case 'library.assign': {
         const parsed = parseAssignArgs({ collections: p.collections });
         if (!parsed.ok) throw new RpcFault('invalid', parsed.error.message);
-        const child = { machine: str(p, 'machine'), sessionId: str(p, 'sessionId') };
-        return { result: library.assign(null, child, parsed.value.collections) };
+        const machine = str(p, 'machine');
+        const { sessionId } = p;
+        if (!isWireSessionId(sessionId)) throw new RpcFault('invalid', 'Expected sessionId');
+        if (machine !== 'local' && !network?.hasLibrarySession(machine, sessionId))
+          return {
+            result: {
+              ok: false,
+              error: { code: 'not_found', message: 'Library session not found.' },
+            },
+          };
+        return { result: library.assign(null, { machine, sessionId }, parsed.value.collections) };
       }
       case 'term.input': {
         const data = p.data;

@@ -73,7 +73,7 @@ import { createGitClient } from './git-client';
 import { createGitOps, createGitServe } from './git-serve';
 import { createGuestAccess } from './guest-access';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
-import { createLibraryLink, type LibraryLink } from './library-link';
+import { ASSIGN_SNAPSHOT_MS, createLibraryLink, type LibraryLink } from './library-link';
 import { createLinkManager, type LinkManager } from './link-manager';
 import { openLinkStore } from './link-store';
 import { type LinkListener, listenLinks, listenPairing, type NetLog } from './listener';
@@ -198,6 +198,7 @@ export interface NetworkService {
   setMcp(port: McpNetworkPort): void;
   libraryLink: LibraryLink;
   setLibrary(server: LibraryServer): void;
+  hasLibrarySession(machineId: string, sessionId: string): boolean;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
   projectMoveRefusal(
@@ -247,7 +248,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   let mcp: McpNetworkPort | null = null;
   let library: LibraryServer | null = null;
   const librarySessions = new Map<string, Set<string>>();
-  const routedLibrarySessions = new Map<string, Set<string>>();
+  const routedLibrarySessions = new Map<string, Map<string, number>>();
   const pruneLibrarySessions = (machine: string, next?: Set<string>): void => {
     for (const sessionId of librarySessions.get(machine) ?? []) {
       if (!next?.has(sessionId)) library?.sessionGone({ machine, sessionId });
@@ -257,11 +258,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
     const routed = routedLibrarySessions.get(machine);
     if (!routed) return;
-    if (next) {
-      for (const sessionId of next) routed.delete(sessionId);
-    } else {
-      for (const sessionId of routed) library?.sessionGone({ machine, sessionId });
-      routed.clear();
+    const staleBefore = now() - 2 * ASSIGN_SNAPSHOT_MS;
+    for (const [sessionId, openedAt] of routed) {
+      if (next?.has(sessionId)) routed.delete(sessionId);
+      else if (!next || openedAt <= staleBefore) {
+        library?.sessionGone({ machine, sessionId });
+        routed.delete(sessionId);
+      }
     }
     if (!routed.size) routedLibrarySessions.delete(machine);
   };
@@ -938,8 +941,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
       // An open result may arrive before the snapshot that first lists its child.
       if (!librarySessions.get(machineId)?.has(sessionId)) {
-        const routed = routedLibrarySessions.get(machineId) ?? new Set<string>();
-        routed.add(sessionId);
+        const routed = routedLibrarySessions.get(machineId) ?? new Map<string, number>();
+        routed.set(sessionId, now());
         routedLibrarySessions.set(machineId, routed);
       }
       return opened;
@@ -1326,6 +1329,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     setLibrary(server) {
       library = server;
     },
+    hasLibrarySession: (machineId, sessionId) =>
+      isDialedSsh(store.get(machineId)) &&
+      (librarySessions.get(machineId)?.has(sessionId) ?? false),
     localChanged,
     projectMoveRefusal: guestAccess.projectMoveRefusal,
     answerRemoteRequest: (machineId, requestId, answer) =>
