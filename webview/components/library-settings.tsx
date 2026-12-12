@@ -4,16 +4,13 @@ import {
   type LibraryCollection,
   type LibrarySource,
 } from '../../src/contracts/library';
-import { visibleLink } from '../guest-links-view-model';
 import { requestHost } from '../host-request';
 import { IconWarning } from '../icons';
 import { libraryError, useLibraryState } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
-import { useNetworkState } from '../network-store';
 import { pushToast } from '../toast-store';
 import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuState } from './context-menu';
-import { LibraryMachineDefaults } from './library-machine-defaults';
 import { LibraryPreview } from './library-preview';
 
 const PICK_TIMEOUT_MS = 30 * 60_000;
@@ -34,7 +31,6 @@ function sourceName(path: string, sources: LibrarySource[]): string {
 export function LibrarySettings() {
   const library = useLibraryState();
   const { config, state, save } = library;
-  const network = useNetworkState();
   const [selected, select] = useState<string>();
   const [nameEdit, setNameEdit] = useState<{ id?: string; name: string }>();
   const [sourceEdit, setSourceEdit] = useState<{ id: string; excludes: string }>();
@@ -50,15 +46,6 @@ export function LibrarySettings() {
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const collection = collections.find(({ id }) => id === selected) ?? collections[0];
   const busy = library.saving || checking;
-  const guests = network?.links.filter((link) => link.trust === 'guest' && visibleLink(link)) ?? [];
-  const machines = [
-    { id: 'local', name: S.thisMachine, guest: false },
-    ...(network?.machines ?? [])
-      .filter((machine) => !guests.some((guest) => guest.machineId === machine.machine_id))
-      .map((machine) => ({ id: machine.machine_id, name: machine.machine, guest: false })),
-    ...guests.map((guest) => ({ id: guest.machineId, name: guest.name, guest: true })),
-  ];
-
   useEffect(() => {
     if (!focusAfterDelete || library.saving) return;
     setFocusAfterDelete(false);
@@ -119,10 +106,9 @@ export function LibrarySettings() {
   }
 
   function deleteCollection(entry: LibraryCollection) {
-    const usage = state?.usage[entry.id];
     setDialog({
       title: S.deleteTitle,
-      message: S.deleteMessage(entry.name, usage?.machines.length ?? 0, usage?.sessions ?? 0),
+      message: S.deleteMessage(entry.name),
       confirmLabel: S.delete,
       danger: true,
       focusCancel: true,
@@ -132,12 +118,6 @@ export function LibrarySettings() {
         const deleted = await save((current) => ({
           ...current,
           collections: current.collections.filter(({ id }) => id !== entry.id),
-          machineDefaults: Object.fromEntries(
-            Object.entries(current.machineDefaults).map(([machine, ids]) => [
-              machine,
-              ids.filter((id) => id !== entry.id),
-            ]),
-          ),
         }));
         if (deleted) {
           if (next) selectCollection(next.id);
@@ -279,7 +259,6 @@ export function LibrarySettings() {
                 aria-label={S.collections}
               >
                 {collections.map((entry, index) => {
-                  const usage = state?.usage[entry.id];
                   const files = entry.sources.reduce(
                     (total, source) => total + (state?.sources[source.id]?.files ?? 0),
                     0,
@@ -332,9 +311,7 @@ export function LibrarySettings() {
                       >
                         <bdi className="connection-row__name">{entry.name}</bdi>
                         <span className="set__desc">
-                          {S.sources(entry.sources.length)} · {S.files(files)} ·{' '}
-                          {S.machines(usage?.machines.length ?? 0)} ·{' '}
-                          {S.sessions(usage?.sessions ?? 0)}
+                          {S.sources(entry.sources.length)} · {S.files(files)}
                         </span>
                       </button>
                     </li>
@@ -538,24 +515,6 @@ export function LibrarySettings() {
               )}
             </section>
           )}
-          <LibraryMachineDefaults
-            machines={machines}
-            collections={collections}
-            config={config}
-            ceilings={state?.ceilings}
-            disabled={busy}
-            onChange={(machine, change) =>
-              void save((current) => ({
-                ...current,
-                machineDefaults: {
-                  ...current.machineDefaults,
-                  [machine]: change(current.machineDefaults[machine] ?? []).filter((id) =>
-                    current.collections.some((entry) => entry.id === id),
-                  ),
-                },
-              }))
-            }
-          />
         </>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(undefined)} />}

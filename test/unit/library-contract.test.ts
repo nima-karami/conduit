@@ -3,7 +3,6 @@ import {
   LIBRARY_LIMITS,
   LIBRARY_TOOL_NAMES,
   OP_OF_TOOL,
-  parseAssignArgs,
   parseBrowseArgs,
   parseReadArgs,
   parseSearchArgs,
@@ -40,11 +39,5 @@ describe('library argument validation', () => {
       'invalid_args',
     );
     expect(code(parseReadArgs({ path: 'a', offset: 1.5 }))).toBe('invalid_args');
-  });
-
-  it('assign takes a bounded list of names', () => {
-    expect(code(parseAssignArgs({ collections: ['Conduit dev'] }))).toBe('ok');
-    expect(code(parseAssignArgs({ collections: [''] }))).toBe('invalid_args');
-    expect(code(parseAssignArgs({ collections: 'Conduit dev' }))).toBe('invalid_args');
   });
 });

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase, REPO } from './harness.mjs';
 import { callTool, linkView, networkState, startAgent, startServerPair } from './net-helpers.mjs';
+import { assignProfileCas } from './permissions-policy-helpers.mjs';
 
 const log = makeLog('net-library');
 
@@ -53,6 +54,8 @@ async function run() {
       await until(async () => (await linkView(b.c2, aId))?.state === 'up', 30_000),
       'B never linked to A',
     );
+    const peerAssignment = await assignProfileCas(a.c2, { kind: 'peer', machineId: bId }, 'lead');
+    assert(peerAssignment.reply?.result?.ok === true, JSON.stringify(peerAssignment));
     const source = await a.c2.call('library.checkSource', { absPath: root });
     assert(source?.verdict === 'ok' && source.kind === 'folder', JSON.stringify(source));
     const initial = await a.c2.call('library.get');
@@ -73,8 +76,7 @@ async function run() {
             sources: [{ id: 's-00000001', name: 'docs', kind: 'folder', path: root, exclude: [] }],
           },
         ],
-        machineDefaults: { [bId]: [collectionId] },
-        roleCollections: {},
+        roleCollections: { lead: [collectionId] },
       },
     });
     assert(saved?.ok, JSON.stringify(saved));
@@ -165,49 +167,25 @@ async function run() {
       'A did not record Library Activity',
     );
 
-    phase('The owner can replace the default with a session assignment');
-    await rejects(
-      a.c2.call('library.assign', { machine: bId, sessionId: 'bad\nID', collections: [] }),
-      /Expected sessionId/,
-    );
-    for (const child of [
-      { machine: bId, sessionId: 'not-in-snapshot' },
-      { machine: 'm-ffffffff', sessionId: agent.sessionId },
-    ]) {
-      const missing = await a.c2.call('library.assign', { ...child, collections: [] });
-      assert(missing.error?.code === 'not_found', JSON.stringify(missing));
-    }
-    const assigned = await a.c2.call('library.assign', {
-      machine: bId,
-      sessionId: agent.sessionId,
-      collections: [],
-    });
-    assert(assigned?.ok, JSON.stringify(assigned));
-    const withoutDefault = await callTool(b, agent, 'read_library', { path: skillPath });
-    assert(withoutDefault.error?.code === 'not_found', JSON.stringify(withoutDefault));
-
     const localAgent = await startAgent(a);
-    assert(
-      await until(async () => {
-        const view = await linkView(b.c2, aId);
-        return view?.snapshot?.sessions.some((row) => row.sessionId === localAgent.sessionId);
-      }, 15_000),
-      'B never received the A session snapshot',
+    const localAssignment = await assignProfileCas(
+      a.c2,
+      { kind: 'session', sessionId: localAgent.sessionId },
+      'lead',
+      { claimSessions: true },
     );
-    const inbound = await b.c2.call('library.assign', {
-      machine: aId,
-      sessionId: localAgent.sessionId,
-      collections: [],
-    });
-    assert(inbound.error?.code === 'not_found', JSON.stringify(inbound));
-    const localAssignment = await a.c2.call('library.assign', {
-      machine: 'local',
-      sessionId: localAgent.sessionId,
-      collections: ['Team'],
-    });
-    assert(localAssignment.ok, JSON.stringify(localAssignment));
+    assert(localAssignment.reply?.result?.ok === true, JSON.stringify(localAssignment));
     const localRead = await callTool(a, localAgent, 'read_library', { path: skillPath });
     assert(localRead.text?.includes('Review the branch.'), JSON.stringify(localRead));
+
+    phase('Removing the collection from the role revokes the next read');
+    const current = await a.c2.call('library.get');
+    const revoked = await a.c2.call('library.save', {
+      next: { ...current.config, roleCollections: { lead: [] } },
+    });
+    assert(revoked?.ok, JSON.stringify(revoked));
+    const denied = await callTool(b, agent, 'read_library', { path: skillPath });
+    assert(denied.error?.code === 'not_found', JSON.stringify(denied));
 
     phase('A disconnects the link and B reports the controller is unreachable');
     await a.c2.call('machines.disconnect', { machine: bId });

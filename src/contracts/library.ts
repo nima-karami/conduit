@@ -9,7 +9,7 @@ export const OP_OF_TOOL: Record<LibraryToolName, LibraryOp> = {
   read_library: 'read',
 };
 /** Wire ops: the three reads plus the two calls a linked machine makes for its own sessions. */
-export const LIBRARY_WIRE_OPS = ['browse', 'search', 'read', 'assign', 'index'] as const;
+export const LIBRARY_WIRE_OPS = ['browse', 'search', 'read', 'index'] as const;
 export type LibraryWireOp = (typeof LIBRARY_WIRE_OPS)[number];
 
 export const LIBRARY_LIMITS = {
@@ -34,8 +34,6 @@ export const LIBRARY_LIMITS = {
 
 export type CollectionId = string; // `c-` + 8 lowercase hex
 export type SourceId = string; // `s-` + 8 lowercase hex
-/** Machine defaults are keyed by machine id, or `local` for this machine's own sessions. */
-export type MachineKey = 'local' | string;
 /** An MCP role (`Profile.id`): a built-in like `worker`, or a custom `p-…`. */
 export type RoleId = string;
 
@@ -57,7 +55,6 @@ export interface LibraryCollection {
 export interface LibraryConfig {
   rev: number;
   collections: LibraryCollection[];
-  machineDefaults: Record<MachineKey, CollectionId[]>;
   /**
    * What each MCP role may read on this machine; a role not listed reads nothing. Kept here, not on
    * `Profile`, so built-in roles need no copy and collection ids never travel in RemotePolicyDoc.
@@ -117,14 +114,6 @@ export interface ReadResult {
   totalLines: number;
   nextOffset?: number;
 }
-export interface AssignArgs {
-  /** Collection names, as the owner sees them. */
-  collections: string[];
-}
-export interface AssignResult {
-  collections: string[];
-}
-
 /**
  * `not_found` covers absent, outside your collections, never-served, a symlink out of its source and
  * traversal alike, so a refusal never confirms a hidden path; the real reason goes only to Activity.
@@ -158,12 +147,12 @@ export type RefusalReason =
 
 /** Who is calling, as the library machine decided it: `machine` comes from the link, never a frame. */
 export interface LibraryCaller {
-  machine: MachineKey;
+  machine: string;
   sessionId: string;
   handle: string;
 }
 export interface SessionRef {
-  machine: MachineKey;
+  machine: string;
   sessionId: string;
 }
 
@@ -176,10 +165,6 @@ export interface SourceStatus {
 export interface LibraryUiState {
   config: LibraryConfig;
   sources: Record<SourceId, SourceStatus>;
-  /** Per collection: machines whose default includes it, and live sessions assigned to it. */
-  usage: Record<CollectionId, { machines: MachineKey[]; sessions: number }>;
-  /** Per machine: how many files its sessions can reach at most (default ∪ live assignments). */
-  ceilings: Record<MachineKey, number>;
 }
 export type SaveResult =
   | { ok: true; rev: number }
@@ -201,12 +186,6 @@ export interface LibraryServer {
   browse(caller: LibraryCaller, args: BrowseArgs): Promise<LibraryOutcome<BrowseResult>>;
   search(caller: LibraryCaller, args: SearchArgs): Promise<LibraryOutcome<SearchResult>>;
   read(caller: LibraryCaller, args: ReadArgs): Promise<LibraryOutcome<ReadResult>>;
-  /** `lead` null means the owner (New session, Settings): no holding check. */
-  assign(
-    lead: LibraryCaller | null,
-    child: SessionRef,
-    names: string[],
-  ): LibraryOutcome<AssignResult>;
   /** The library index line(s) for `initialize`, ≤ LIBRARY_LIMITS.indexBytes. */
   indexText(caller: LibraryCaller): string;
   sessionGone(ref: SessionRef): void;
@@ -230,11 +209,6 @@ export interface LibraryPort {
     args: unknown,
     signal: AbortSignal,
   ): Promise<LibraryOutcome<BrowseResult | SearchResult | ReadResult>>;
-  assign(
-    lead: { sessionId: string; handle: string },
-    childSessionId: string,
-    names: string[],
-  ): Promise<LibraryOutcome<AssignResult>>;
   indexText(caller: { sessionId: string; handle: string }, signal: AbortSignal): Promise<string>;
   sessionGone(sessionId: string): void;
 }
@@ -292,16 +266,4 @@ export function parseReadArgs(raw: unknown): LibraryOutcome<ReadArgs> {
   if (!optInt(raw.limit, 1, LIBRARY_LIMITS.readLines))
     return invalid(`limit must be between 1 and ${LIBRARY_LIMITS.readLines}`);
   return { ok: true, value: raw as unknown as ReadArgs };
-}
-
-export function parseAssignArgs(raw: unknown): LibraryOutcome<AssignArgs> {
-  if (!isRec(raw) || !onlyKeys(raw, ['collections'])) return invalid('unknown argument');
-  const c = raw.collections;
-  if (
-    !Array.isArray(c) ||
-    c.length > 64 ||
-    !c.every((n) => typeof n === 'string' && n.length >= 1 && n.length <= LIBRARY_LIMITS.nameMax)
-  )
-    return invalid('collections must be a list of collection names');
-  return { ok: true, value: { collections: c as string[] } };
 }

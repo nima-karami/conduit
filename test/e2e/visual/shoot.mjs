@@ -84,11 +84,6 @@ async function captureLibrary({ page, app, shot, libraryHome }, scene) {
     await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), notes);
     await button('Add folder…').click();
     await collection.filter({ hasText: '2 files' }).waitFor({ state: 'visible' });
-    await library.getByRole('combobox', { name: 'Add a collection for This machine' }).click();
-    await library.getByRole('option', { name: 'Writing', exact: true }).click();
-    await library
-      .getByText('Can read up to 2 files', { exact: true })
-      .waitFor({ state: 'visible' });
   }
   const preview = button('Preview');
   if (scene === 'settings-library-preview') {

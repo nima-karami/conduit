@@ -22,10 +22,8 @@ vi.mock('../../webview/bridge', () => ({
 }));
 
 const empty = (rev: number): LibraryUiState => ({
-  config: { rev, collections: [], machineDefaults: {}, roleCollections: {} },
+  config: { rev, collections: [], roleCollections: {} },
   sources: {},
-  ceilings: {},
-  usage: {},
 });
 const add = (config: LibraryConfig): LibraryConfig => ({
   ...config,
@@ -128,12 +126,18 @@ it('ignores an older-revision broadcast after newer state', async () => {
   await mount(api);
   await act(async () => {
     for (const listener of bridge.listeners) {
-      listener({ type: 'library:state', state: { ...empty(4), ceilings: { local: 4 } } });
-      listener({ type: 'library:state', state: { ...empty(3), ceilings: { local: 3 } } });
+      listener({
+        type: 'library:state',
+        state: { ...empty(4), sources: { notes: { state: 'ok', files: 4, capped: false } } },
+      });
+      listener({
+        type: 'library:state',
+        state: { ...empty(3), sources: { notes: { state: 'ok', files: 3, capped: false } } },
+      });
     }
   });
   expect(current.state?.config.rev).toBe(4);
-  expect(current.state?.ceilings.local).toBe(4);
+  expect(current.state?.sources.notes?.files).toBe(4);
 });
 
 it('discards a same-revision get reply that lands after a broadcast', async () => {
@@ -148,11 +152,14 @@ it('discards a same-revision get reply that lands after a broadcast', async () =
   await mount(api);
   await act(async () => {
     for (const listener of bridge.listeners) {
-      listener({ type: 'library:state', state: { ...empty(1), ceilings: { local: 2 } } });
+      listener({
+        type: 'library:state',
+        state: { ...empty(1), sources: { notes: { state: 'ok', files: 2, capped: false } } },
+      });
     }
-    settle({ ...empty(1), ceilings: { local: 1 } });
+    settle({ ...empty(1), sources: { notes: { state: 'ok', files: 1, capped: false } } });
   });
-  expect(current.state?.ceilings.local).toBe(2);
+  expect(current.state?.sources.notes?.files).toBe(2);
 });
 
 it('reports a successful save even when refreshing the authoritative state fails', async () => {

@@ -3,7 +3,6 @@ import * as path from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import type { DirWatch, watchDir } from '../../electron/watch-dir';
 import {
-  type AssignResult,
   type BrowseArgs,
   type BrowseResult,
   INDEX_FALLBACK,
@@ -20,11 +19,12 @@ import {
   type ReadArgs,
   type ReadResult,
   type RefusalReason,
+  type RoleId,
   type SessionRef,
   type SourceCheck,
   type SourceStatus,
 } from '../../src/contracts/library';
-import { ceilingFor, collectionsFor } from '../../src/library/access';
+import { collectionsForRole } from '../../src/library/access';
 import { openConfined, readPrefix, resolveInSource } from '../../src/library/confine';
 import { formatLibraryPath, parseLibraryPath, validRelative } from '../../src/library/library-path';
 import { neverServedReason } from '../../src/library/never-served';
@@ -99,9 +99,9 @@ export function createLibraryServer(deps: {
   record: (row: LibraryActivityRow) => void;
   watchDir: typeof watchDir;
   home: string;
+  roleOf(caller: LibraryCaller): RoleId | null;
 }): LibraryServer {
   const store = new LibraryConfigStore(deps.userData);
-  const assignments = new Map<string, Map<string, string[]>>();
   const calls = new Map<string, number[]>();
   const jobs = new Map<string, IndexJob>();
   const listeners = new Set<() => void>();
@@ -110,7 +110,8 @@ export function createLibraryServer(deps: {
   const notify = () => {
     for (const listener of listeners) listener();
   };
-  const collectionsOf = (caller: SessionRef) => collectionsFor(store.config, assignments, caller);
+  const sharedWith = (caller: LibraryCaller) =>
+    collectionsForRole(store.config, deps.roleOf(caller));
   const collectionReason = (name: string): RefusalReason =>
     store.config.collections.some((collection) => sameName(collection.name, name))
       ? 'not_in_collections'
@@ -295,7 +296,7 @@ export function createLibraryServer(deps: {
     if (!budget(caller)) return finish(rateLimited());
     if (parsed === null) return finish(NOT_FOUND, 'traversal');
     if (args.collection && !validRelative(args.collection)) return finish(NOT_FOUND, 'traversal');
-    const shared = collectionsOf(caller);
+    const shared = sharedWith(caller);
     const scoped = args.collection
       ? shared.filter(({ name }) => sameName(name, args.collection ?? ''))
       : shared;
@@ -359,7 +360,7 @@ export function createLibraryServer(deps: {
       answer(caller, 'read', target, outcome, reason);
     if (!budget(caller)) return finish(rateLimited());
     if (!parsed) return finish(NOT_FOUND, 'traversal');
-    const { collection, source, rel } = location(collectionsOf(caller), parsed);
+    const { collection, source, rel } = location(sharedWith(caller), parsed);
     if (!collection || !source)
       return finish(NOT_FOUND, collection ? 'absent' : collectionReason(parsed[0]));
     const checked = await sourceAccess(source, privateRoot, signal).check(rel);
@@ -382,48 +383,14 @@ export function createLibraryServer(deps: {
     }
   }
 
-  function assign(
-    lead: LibraryCaller | null,
-    child: SessionRef,
-    names: string[],
-  ): LibraryOutcome<AssignResult> {
-    const finish = (outcome: LibraryOutcome<AssignResult>, reason?: RefusalReason) =>
-      answer(lead, 'assign', null, outcome, reason);
-    if (lead && !budget(lead)) return finish(rateLimited());
-    if (lead && lead.machine !== 'local' && child.machine !== lead.machine)
-      return finish(NOT_FOUND, 'not_in_collections');
-    const allowed = lead ? new Set(collectionsOf(lead).map(({ id }) => id)) : undefined;
-    const assigned = new Map<string, string>();
-    for (const name of names) {
-      const collection = store.config.collections.find((item) => sameName(item.name, name));
-      if (!collection) return finish(NOT_FOUND, 'absent');
-      if (allowed && !allowed.has(collection.id)) {
-        return finish(
-          failure(
-            'not_permitted',
-            `Ask the owner to give this session ${collection.name} in Settings › Library or New session.`,
-          ),
-          'not_in_collections',
-        );
-      }
-      assigned.set(collection.id, collection.name);
-    }
-    const machine = assignments.get(child.machine) ?? new Map<string, string[]>();
-    machine.set(child.sessionId, [...assigned.keys()]);
-    assignments.set(child.machine, machine);
-    notify();
-    return finish(success({ collections: [...assigned.values()] }));
-  }
-
   watchSources();
 
   return {
     browse,
     read,
-    assign,
     async search(caller, args) {
       if (!budget(caller)) return answer(caller, 'search', null, rateLimited());
-      const shared = collectionsOf(caller);
+      const shared = sharedWith(caller);
       const scoped = args.collection
         ? shared.filter(({ name }) => sameName(name, args.collection ?? ''))
         : shared;
@@ -444,7 +411,7 @@ export function createLibraryServer(deps: {
         answer(caller, 'index', null, rateLimited());
         return INDEX_FALLBACK;
       }
-      const collections = collectionsOf(caller);
+      const collections = sharedWith(caller);
       answer(caller, 'index', null, success(null));
       if (!collections.length) return INDEX_FALLBACK;
       let text = `Library: you can read the collections ${collections.map(({ name }) => name).join(', ')}. Skills:`;
@@ -470,52 +437,16 @@ export function createLibraryServer(deps: {
       return text;
     },
     sessionGone(ref) {
-      const machine = assignments.get(ref.machine);
-      const removed = machine?.delete(ref.sessionId);
-      if (!machine?.size) assignments.delete(ref.machine);
       calls.delete(keyFor(ref));
-      if (removed) notify();
     },
     ui() {
       const config = store.config;
       const sources = Object.fromEntries([...jobs].map(([id, job]) => [id, status(job)]));
-      const machines = [
-        ...new Set(['local', ...Object.keys(config.machineDefaults), ...assignments.keys()]),
-      ];
-      const sessions = [...assignments.values()].flatMap((machine) => [...machine.values()]);
-      const usage = Object.fromEntries(
-        config.collections.map(({ id }) => [
-          id,
-          {
-            machines: machines.filter(
-              (key) =>
-                Object.hasOwn(config.machineDefaults, key) &&
-                config.machineDefaults[key].includes(id),
-            ),
-            sessions: sessions.filter((ids) => ids.includes(id)).length,
-          },
-        ]),
-      );
-      return structuredClone({
-        config,
-        sources,
-        usage,
-        ceilings: Object.fromEntries(
-          machines.map((machine) => [machine, ceilingFor(config, assignments, machine, sources)]),
-        ),
-      });
+      return structuredClone({ config, sources });
     },
     save(next) {
       const saved = store.save(next);
       if (saved.ok) {
-        const ids = new Set(store.config.collections.map(({ id }) => id));
-        for (const machine of assignments.values()) {
-          for (const [session, assigned] of machine)
-            machine.set(
-              session,
-              assigned.filter((id) => ids.has(id)),
-            );
-        }
         watchSources();
         notify();
       }
@@ -575,7 +506,6 @@ export function createLibraryServer(deps: {
       jobs.clear();
       listeners.clear();
       calls.clear();
-      assignments.clear();
     },
   };
 }

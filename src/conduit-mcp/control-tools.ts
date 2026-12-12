@@ -4,7 +4,6 @@ import { MAX_SESSION_LABEL_CHARS, normalizeSessionLabel } from '../session-agent
 // registry, command resolution, session creation and git are deps, so tests run on POSIX fakes.
 
 import * as path from 'node:path';
-import { type LibraryError, type LibraryPort, parseAssignArgs } from '../contracts/library';
 import { ROUTED_TOOLS } from '../contracts/link-protocol';
 import type { RemoteCaller } from '../contracts/remote-principal';
 import type { DomainOpenOutcome, DomainPort } from '../contracts/server-ports';
@@ -63,7 +62,6 @@ export interface OpenSessionOutput {
    * session is open and `id` is null with the reason (spec flexible-agent-contracts §3.2).
    */
   message?: OpenMessageOutput;
-  library?: { error: LibraryError };
 }
 export interface OpenMessageOutput {
   id: string | null;
@@ -86,7 +84,6 @@ export interface McpOpenRequest {
   closeWhenDone: boolean;
   /** The CLI's model flag value; agents only (CON-148). */
   model?: string;
-  beforeStart?: (sessionId: string) => Promise<void>;
 }
 export type McpOpenOutcome = DomainOpenOutcome;
 export interface McpFileRequest {
@@ -99,7 +96,6 @@ export interface McpFileRequest {
 /** A stat failure of any errno is 'missing'. */
 export type PathKind = 'dir' | 'file' | 'other' | 'missing';
 export interface ControlDeps {
-  library?: LibraryPort;
   closeSession: DomainPort['closeSession'];
   /** Persisted home of a live session; undefined ⇒ not_in_session. */
   homeOf(sessionId: string): string | undefined;
@@ -294,7 +290,6 @@ interface OpenExtras {
 
 /** What only open_session carries (CON-148). */
 interface SessionExtras {
-  collections: string[] | undefined;
   model: string | undefined;
   message: string | undefined;
 }
@@ -344,7 +339,6 @@ function parseSessionArgs(
     'close_when_done',
     'model',
     'message',
-    'collections',
   ]);
   if (isFail(o)) return o;
   if (typeof o.agent !== 'string') return fail('invalid_args', 'agent must be a string');
@@ -356,16 +350,12 @@ function parseSessionArgs(
   if (isFail(model)) return model;
   const message = parseMessage(o.message);
   if (isFail(message)) return message;
-  const collections =
-    o.collections === undefined ? undefined : parseAssignArgs({ collections: o.collections });
-  if (collections && !collections.ok) return fail('invalid_args', collections.error.message);
   return {
     ...common(o, label),
     agent: o.agent,
     closeWhenDone,
     model,
     message,
-    collections: collections?.value.collections,
   };
 }
 
@@ -728,33 +718,6 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
       ? deps.modelFlagOf(launch.agentId)
       : deps.commandModelFlag(launch.command.command);
 
-  const assignLibrary = async (
-    who: CallWho,
-    handle: Handle,
-    childSessionId: string,
-    collections: string[],
-  ): Promise<OpenSessionOutput['library']> => {
-    if (!deps.library || !isLocalWho(who)) {
-      return {
-        error: {
-          code: 'not_supported',
-          message: 'Library sharing is not available for this open.',
-        },
-      };
-    }
-    try {
-      const result = await deps.library.assign(
-        { sessionId: who.sessionId, handle },
-        childSessionId,
-        collections,
-      );
-      return result.ok ? undefined : { error: result.error };
-    } catch (e) {
-      deps.warn('library assignment failed', { sessionId: childSessionId, err: String(e) });
-      return { error: { code: 'unreachable', message: 'The Library could not be reached.' } };
-    }
-  };
-
   function prepareOpen(
     tool: 'open_session' | 'open_terminal',
     caller: Caller,
@@ -810,8 +773,6 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
         alwaysAsk: bare,
         exec: async (token): Promise<Result<OpenSessionOutput>> => {
           let outcome: McpOpenOutcome;
-          let library: OpenSessionOutput['library'];
-          const collections = a.collections;
           try {
             outcome = await deps.openSession({
               callerSessionId: who.sessionId,
@@ -823,13 +784,6 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
               launch,
               closeWhenDone: a.closeWhenDone,
               model: a.model,
-              ...(collections === undefined
-                ? {}
-                : {
-                    beforeStart: async (sessionId) => {
-                      library = await assignLibrary(who, caller.handle, sessionId, collections);
-                    },
-                  }),
             });
           } catch (e) {
             return failed(tool, caller, e, abs);
@@ -866,7 +820,6 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
                 handle,
                 label: outcome.label,
                 agent,
-                ...(library === undefined ? {} : { library }),
                 ...startup,
               },
             };
@@ -888,7 +841,6 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
               label: outcome.label,
               agent,
               message,
-              ...(library === undefined ? {} : { library }),
               ...startup,
             },
           };

@@ -1,5 +1,4 @@
 import {
-  type AssignResult,
   LIBRARY_LIMITS,
   type LibraryCaller,
   type LibraryError,
@@ -7,14 +6,12 @@ import {
   type LibraryOutcome,
   type LibraryServer,
   type LibraryWireOp,
-  parseAssignArgs,
   parseBrowseArgs,
   parseReadArgs,
   parseSearchArgs,
 } from '../../src/contracts/library';
 import {
   isBareHandle,
-  isWireSessionId,
   LIBRARY_MIN_MINOR,
   LINK_FRAME_MAX_BYTES,
   type LinkFrame,
@@ -33,10 +30,8 @@ export interface LibraryLinkDeps {
   peerMinor(machineId: string): number | null;
   linkState(machineId: string): 'up' | 'degraded' | 'down' | null;
   sessionsOf(machineId: string): string[] | null;
-  onSnapshot(listener: (machineId: string) => void): () => void;
   library(): LibraryServer | null;
   newId(): string;
-  now(): number;
   setTimer(fn: () => void, ms: number): () => void;
 }
 
@@ -64,8 +59,6 @@ const serviceUnavailable = {
   code: 'unreachable',
   message: 'The library could not answer the call.',
 } as const;
-export const ASSIGN_SNAPSHOT_MS = 3000;
-const MAX_ASSIGN_WAITERS_PER_MACHINE = 8;
 const WIRE_ERROR_TEXT_MAX = 1024;
 
 function cleanErrorText(value: unknown): string {
@@ -90,7 +83,6 @@ async function dispatch(
   library: LibraryServer,
   caller: LibraryCaller,
   { op, args }: CallFrame,
-  assign: (child: string, collections: string[]) => Promise<LibraryOutcome<AssignResult>>,
 ): Promise<LibraryOutcome<object>> {
   switch (op) {
     case 'browse': {
@@ -105,13 +97,6 @@ async function dispatch(
       const parsed = parseReadArgs(args);
       return parsed.ok ? library.read(caller, parsed.value) : parsed;
     }
-    case 'assign': {
-      const { child, ...collections } = args;
-      if (!isWireSessionId(child))
-        return failure('invalid_args', 'child is not a valid session ID');
-      const parsed = parseAssignArgs(collections);
-      return parsed.ok ? assign(child, parsed.value.collections) : parsed;
-    }
     case 'index':
       if (Object.keys(args).length > 0) return failure('invalid_args', 'index takes no arguments');
       return { ok: true, value: { text: library.indexText(caller) } };
@@ -122,32 +107,6 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
   const pending = new Map<string, { machineId: string; finish(outcome: Outcome): void }>();
   const controller = () => deps.controllers()[0] ?? null;
   const unreachable = failure('unreachable', 'The library controller is unreachable.');
-  const waiting = new Set<{ machineId: string; cancel(): void }>();
-  const waitForChild = async (machineId: string, child: string): Promise<LibraryOutcome<null>> => {
-    let count = 0;
-    for (const waiter of waiting) {
-      if (waiter.machineId === machineId && ++count >= MAX_ASSIGN_WAITERS_PER_MACHINE)
-        return failure('rate_limited', 'Too many library assignments are waiting for sessions.');
-    }
-    return new Promise((resolve) => {
-      let unsubscribe: (() => void) | undefined;
-      const finish = (outcome: LibraryOutcome<null>) => {
-        if (!waiting.delete(waiter)) return;
-        unsubscribe?.();
-        cancelTimer();
-        resolve(outcome);
-      };
-      const waiter = { machineId, cancel: () => finish(notFound) };
-      waiting.add(waiter);
-      const cancelTimer = deps.setTimer(waiter.cancel, ASSIGN_SNAPSHOT_MS);
-      unsubscribe = deps.onSnapshot((peer) => {
-        if (peer === machineId && deps.sessionsOf(machineId)?.includes(child))
-          finish({ ok: true, value: null });
-      });
-      // A subscriber may receive a snapshot before the unsubscribe function is returned.
-      if (!waiting.has(waiter)) unsubscribe();
-    });
-  };
   let stopped = false;
 
   const reply = (machineId: string, id: string, outcome: LibraryOutcome<object>) => {
@@ -222,22 +181,7 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
       const send = (outcome: LibraryOutcome<object>) => {
         if (!stopped) reply(machineId, frame.id, outcome);
       };
-      const assign = async (child: string, collections: string[]) => {
-        if (!deps.sessionsOf(machineId)?.includes(child)) {
-          const waited = await waitForChild(machineId, child);
-          if (!waited.ok) return waited;
-        }
-        const sessions = deps.sessionsOf(machineId);
-        if (
-          stopped ||
-          !deps.isDialedSsh(machineId) ||
-          !sessions?.includes(caller.sessionId) ||
-          !sessions.includes(child)
-        )
-          return notFound;
-        return library.assign(caller, { machine: machineId, sessionId: child }, collections);
-      };
-      void dispatch(library, caller, frame, assign).then(send, () =>
+      void dispatch(library, caller, frame).then(send, () =>
         send({ ok: false, error: serviceUnavailable }),
       );
     },
@@ -248,16 +192,12 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
     },
     linkChanged(machineId, live) {
       if (live) return;
-      for (const waiter of waiting) {
-        if (waiter.machineId === machineId) waiter.cancel();
-      }
       for (const call of pending.values()) {
         if (call.machineId === machineId) call.finish(unreachable);
       }
     },
     stop() {
       stopped = true;
-      for (const waiter of waiting) waiter.cancel();
       for (const call of pending.values()) call.finish(unreachable);
     },
   };

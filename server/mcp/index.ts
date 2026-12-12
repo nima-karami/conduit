@@ -104,6 +104,7 @@ export interface ServerMcp {
   /** For W4's runAddDir. */
   draft: DraftPort;
   /** For the network's remote directory and monitor snapshot (Slice 5). */
+  libraryRoleOf: ConduitMcpHost['libraryRoleOf'];
   networkPort(): McpNetworkPort;
   /** NET's onRevoked: that peer's grants end. */
   peerRevoked(machineId: string): void;
@@ -337,6 +338,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     },
     draft: { noteHostInput: (sessionId, data) => h.noteHostInput(sessionId, data) },
     closeWhenDone: (sessionId) => h.closeWhenDone(sessionId),
+    libraryRoleOf: (caller) => h.libraryRoleOf(caller),
     networkPort: () => h.networkPort(),
     peerRevoked: (machineId) => h.peerRevoked(machineId),
     recordNote: (note) => h.recordNote(note),

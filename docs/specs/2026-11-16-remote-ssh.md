@@ -285,7 +285,8 @@ starts B's supervisor through hc as the app does), never a second control path.
   actions in Review run as routed calls).
 - `policy.push` / `policy.pull` / `policy.changed` (RS-D16).
 - `request.mirror` / `request.answer` (F7).
-- `library.call` / `library.result` (minor 11, B→A only; CON-129 Library spec §3).
+- `library.call` / `library.result` (minor 11, B→A only; browse, search, read and index use the
+  caller’s MCP role; CON-129 Library spec §3).
 
 ### 5.4 Producers and consumers
 | Data / state | Produced by | Consumed by | Both in scope? |

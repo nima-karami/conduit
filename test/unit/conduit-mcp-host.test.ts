@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createLibraryServer } from '../../server/library/service';
 import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import { createShimEndpoint } from '../../server/mcp/endpoint';
 import { type Identity, loadIdentity } from '../../server/network/identity';
@@ -78,7 +79,7 @@ import type {
   MachineView,
 } from '../../src/contracts/machines';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
-import type { RemoteCaller } from '../../src/contracts/remote-principal';
+import type { RemoteCaller, RemotePrincipal } from '../../src/contracts/remote-principal';
 import type {
   McpHostDeps,
   NeedsYouFact,
@@ -624,7 +625,6 @@ function harness(
           openedBy: req.openedBy,
         }),
       );
-      await req.beforeStart?.(id);
       return { ok: true as const, sessionId: id, label: `S ${id}` };
     },
     closeSession: async (id: string) => {
@@ -1594,14 +1594,140 @@ describe('Library tools over the endpoint', () => {
       ok: true,
       value: { entries: [] },
     }),
-    assign: vi.fn<LibraryPort['assign']>().mockResolvedValue({
-      ok: false,
-      error: { code: 'not_permitted', message: 'Collection unavailable' },
-    }),
     indexText: vi.fn<LibraryPort['indexText']>(
       async ({ sessionId }) => 'Library index for ' + sessionId,
     ),
     sessionGone: vi.fn<LibraryPort['sessionGone']>(),
+  });
+
+  function roleLibrary(h: Harness, remote?: RemotePrincipal) {
+    const library = createLibraryServer({
+      userData: h.dir,
+      home: h.dir,
+      now: () => h.clock.t,
+      watchDir: () => ({ close: () => {} }),
+      record: () => {},
+      roleOf: ({ sessionId }) => h.host.libraryRoleOf(remote ?? sessionId),
+    });
+    const worker = { id: 'c-00000001', name: 'Worker notes', sources: [] };
+    const lead = { id: 'c-00000002', name: 'Lead notes', sources: [] };
+    expect(
+      library.save({
+        rev: 0,
+        collections: [worker, lead],
+        roleCollections: { worker: [worker.id], lead: [lead.id] },
+      }),
+    ).toMatchObject({ ok: true });
+    return library;
+  }
+
+  it('uses a local session role and sees an edit on the next Library call', async () => {
+    const h = harness();
+    await h.host.start();
+    await launch(h, 's1');
+    const library = roleLibrary(h);
+    const caller = { machine: 'local', sessionId: 's1', handle: 'fake-1' };
+    try {
+      const point = { kind: 'session' as const, sessionId: caller.sessionId };
+      await setProfile(h, point, 'lead');
+      expect(library.indexText(caller)).toContain('Lead notes');
+      await setProfile(h, point, 'worker');
+      expect(library.indexText(caller)).toContain('Worker notes');
+    } finally {
+      library.stop();
+    }
+  });
+
+  it.each([
+    {
+      name: 'peer assignment',
+      controller: false,
+      trust: 'own',
+      assigned: true,
+      failClosed: false,
+      role: 'lead',
+      text: 'Lead notes',
+    },
+    {
+      name: 'controller default',
+      controller: true,
+      trust: 'own',
+      assigned: false,
+      failClosed: false,
+      role: 'lead',
+      text: 'Lead notes',
+    },
+    {
+      name: 'own peer default',
+      controller: false,
+      trust: 'own',
+      assigned: false,
+      failClosed: false,
+      role: 'worker',
+      text: 'Worker notes',
+    },
+    {
+      name: 'fail-closed policy',
+      controller: true,
+      trust: 'own',
+      assigned: false,
+      failClosed: true,
+      role: 'observer',
+      text: INDEX_FALLBACK,
+    },
+    {
+      name: 'guest with a peer assignment',
+      controller: false,
+      trust: 'guest',
+      assigned: true,
+      failClosed: false,
+      role: null,
+      text: INDEX_FALLBACK,
+    },
+  ] as const)('uses the $name when resolving Library access', async (fixture) => {
+    const remote: RemotePrincipal = {
+      kind: 'remote',
+      machineId: 'm-0123abcd',
+      handle: 'remote-1',
+      trust: fixture.trust,
+      controller: fixture.controller,
+    };
+    const policy = serializePolicyFile({
+      version: 1,
+      profiles: [],
+      assignments: fixture.assigned
+        ? [
+            {
+              point: { kind: 'peer', machineId: remote.machineId },
+              assignment: { profileId: 'lead', exceptions: [], onScreenOnly: false },
+            },
+          ]
+        : [],
+      overrides: [],
+      migratedFrom: null,
+      notes: { onScreenOnlyOffered: [] },
+    });
+    const h = harness({
+      policyIo: {
+        read: () => (fixture.failClosed ? 'not a policy file' : policy),
+        writeSync: () => true,
+      },
+    });
+    await h.host.start();
+    const library = roleLibrary(h, remote);
+    try {
+      expect(h.host.libraryRoleOf(remote)).toBe(fixture.role);
+      const caller = {
+        machine: remote.machineId,
+        sessionId: 'remote-session',
+        handle: remote.handle,
+      };
+      const index = library.indexText(caller);
+      if (fixture.text === INDEX_FALLBACK) expect(index).toBe(INDEX_FALLBACK);
+      else expect(index).toContain(fixture.text);
+    } finally {
+      library.stop();
+    }
   });
 
   it('dispatches each valid call with the session identity and records the library target', async () => {
@@ -1651,6 +1777,24 @@ describe('Library tools over the endpoint', () => {
     });
   });
 
+  it('points a not_permitted Library response to MCP roles', async () => {
+    const library = fakeLibrary();
+    library.call.mockResolvedValue({
+      ok: false,
+      error: { code: 'not_permitted', message: 'Collection unavailable' },
+    });
+    const h = harness({ library });
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    const c = await client(h.ep, token);
+    expect((await c.call('read_library', { path: 'Dev/notes/start.md' })).body.error).toMatchObject(
+      {
+        code: 'not_permitted',
+        hint: 'Ask the owner to grant Library access in MCP › Roles.',
+      },
+    );
+  });
+
   it(
     'initializes each connection with its session index and bounds a stalled lookup',
     async () => {
@@ -1677,76 +1821,6 @@ describe('Library tools over the endpoint', () => {
       });
     },
     LIBRARY_LIMITS.indexFetchMs + 3000,
-  );
-
-  it('assigns collections to an opened child, reports refusal, and releases the assignment on deletion', async () => {
-    const library = fakeLibrary();
-    const h = harness({ library, kinds: { '/w/wt': 'dir' } });
-    await h.host.start();
-    const { token } = await launch(h, 's1');
-    await setHostPolicy(h, 's1', { open_session: { access: 'on' } });
-    const c = await client(h.ep, token);
-    const r = await c.call('open_session', {
-      path: 'wt',
-      agent: 'e2e-fake-mcp',
-      focus: false,
-      collections: ['Writing'],
-    });
-    expect(r.isError).toBe(false);
-    expect(r.body).toMatchObject({
-      session_id: 'n1',
-      library: { error: { code: 'not_permitted', message: 'Collection unavailable' } },
-    });
-    expect(library.assign).toHaveBeenCalledWith({ sessionId: 's1', handle: 'fake-1' }, 'n1', [
-      'Writing',
-    ]);
-    expect(h.sessions.has('n1')).toBe(true);
-    const invalid = await c.call('open_session', {
-      path: 'wt',
-      agent: 'e2e-fake-mcp',
-      collections: [42],
-    });
-    expect(invalid.body.error.code).toBe('invalid_args');
-    expect(h.opens).toHaveLength(1);
-    expect(library.assign).toHaveBeenCalledTimes(1);
-    await h.host.onSessionDeleted('n1');
-    expect(library.sessionGone).toHaveBeenCalledWith('n1');
-  });
-
-  it.each(['rejected', 'unsupported'] as const)(
-    'keeps the child and its handle when Library assignment is %s',
-    async (failure) => {
-      const library = failure === 'rejected' ? fakeLibrary() : undefined;
-      library?.assign.mockRejectedValueOnce(new Error('link stopped'));
-      const h = harness({ library, kinds: { '/w/wt': 'dir' } });
-      await h.host.start();
-      const { token } = await launch(h, 's1');
-      await setHostPolicy(h, 's1', { open_session: { access: 'on' } });
-      const c = await client(h.ep, token);
-      const r = await c.call('open_session', {
-        path: 'wt',
-        agent: 'e2e-fake-mcp',
-        focus: false,
-        collections: ['Writing'],
-      });
-      expect(r).toMatchObject({
-        isError: false,
-        body: {
-          session_id: 'n1',
-          handle: 'fake-2',
-          library: {
-            error:
-              failure === 'rejected'
-                ? { code: 'unreachable', message: 'The Library could not be reached.' }
-                : {
-                    code: 'not_supported',
-                    message: 'Library sharing is not available for this open.',
-                  },
-          },
-        },
-      });
-      expect(h.sessions.has('n1')).toBe(true);
-    },
   );
 
   it('revokes the token even if the Library fails to release the session', async () => {
@@ -11113,39 +11187,6 @@ describe('createConduitMcpHost — a remote lead (routed calls, CON-40 S2, plan 
         focus: false,
       }),
     ]);
-  });
-
-  it('returns a Library error when a remote lead requests collections', async () => {
-    const assign = vi.fn<LibraryPort['assign']>();
-    const h = await withLocal({
-      library: {
-        assign,
-        call: vi.fn<LibraryPort['call']>(),
-        indexText: vi.fn<LibraryPort['indexText']>(),
-        sessionGone: vi.fn<LibraryPort['sessionGone']>(),
-      },
-    });
-    const r = await h.host
-      .networkPort()
-      .callAsRemote(
-        LEAD,
-        'open_session',
-        { path: '/w/wt', agent: 'e2e-fake-mcp', collections: ['Writing'] },
-        LIVE,
-      );
-    expect(r).toMatchObject({
-      ok: true,
-      value: {
-        session_id: 'n1',
-        library: {
-          error: {
-            code: 'not_supported',
-            message: 'Library sharing is not available for this open.',
-          },
-        },
-      },
-    });
-    expect(assign).not.toHaveBeenCalled();
   });
 
   it('open_session with a relative path is invalid_args, and says where an absolute one goes', async () => {

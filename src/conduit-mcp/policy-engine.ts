@@ -1,5 +1,5 @@
 // Precedence is POL §4.3: floors, explicit denies, grants, then the most specific assignment.
-import type { Capability } from '../contracts/remote-principal';
+import type { Capability, RemotePrincipal } from '../contracts/remote-principal';
 import { folderKey } from '../folder-key';
 import {
   effectiveRule,
@@ -179,9 +179,13 @@ const OBSERVER_ASSIGNMENT: Assignment = {
   onScreenOnly: false,
 };
 
-export function assignmentFor(
+export type AssignmentPrincipal =
+  | Pick<Extract<Principal, { kind: 'session' }>, 'kind' | 'sessionId' | 'launchedCli'>
+  | Pick<RemotePrincipal, 'kind' | 'machineId' | 'controller'>;
+
+export function assignmentFor<P extends AssignmentPrincipal>(
   state: PolicyState,
-  p: Principal,
+  p: P,
   omitSession = false,
 ): { point: AssignmentPoint; assignment: Assignment } {
   if (state.failClosed) return { point: { kind: 'default' }, assignment: OBSERVER_ASSIGNMENT };

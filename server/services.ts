@@ -11,20 +11,16 @@ import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
 import {
-  type AssignResult,
   type BrowseResult,
   INDEX_FALLBACK,
   type LibraryOp,
-  type LibraryOutcome,
   type LibraryPort,
-  parseAssignArgs,
   parseBrowseArgs,
   parseReadArgs,
   parseSearchArgs,
   type ReadResult,
   type SearchResult,
 } from '../src/contracts/library';
-import { isWireSessionId } from '../src/contracts/link-protocol';
 import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
 import type {
   ServerAttentionSnapshot,
@@ -548,6 +544,18 @@ export function createServices(o: ServicesOptions) {
   const library = createLibraryServer({
     userData: o.userData,
     home: o.homeDir,
+    roleOf: (caller) =>
+      mcp?.libraryRoleOf(
+        caller.machine === 'local'
+          ? caller.sessionId
+          : {
+              kind: 'remote',
+              machineId: caller.machine,
+              handle: caller.handle,
+              trust: 'own',
+              controller: network?.libraryLink.controller() === caller.machine,
+            },
+      ) ?? null,
     now: Date.now,
     watchDir,
     record: ({ principal, op, target, outcome, reason }) => {
@@ -606,20 +614,6 @@ export function createServices(o: ServicesOptions) {
           return parsed.ok ? library.read(local, parsed.value) : parsed;
         }
       }
-    },
-    async assign(lead, sessionId, collections) {
-      if (link?.controller())
-        return (await link.forward(
-          lead,
-          'assign',
-          { child: sessionId, collections },
-          new AbortController().signal,
-        )) as LibraryOutcome<AssignResult>;
-      return library.assign(
-        { ...lead, machine: 'local' },
-        { machine: 'local', sessionId },
-        collections,
-      );
     },
     async indexText(caller, signal) {
       if (!link?.controller()) return library.indexText({ ...caller, machine: 'local' });
@@ -825,25 +819,6 @@ export function createServices(o: ServicesOptions) {
         return library
           .preview(str(p, 'collectionId'), str(p, 'sourceId'), rel)
           .then((result) => ({ result }));
-      }
-      case 'library.assign': {
-        const parsed = parseAssignArgs({ collections: p.collections });
-        if (!parsed.ok) throw new RpcFault('invalid', parsed.error.message);
-        const machine = str(p, 'machine');
-        const { sessionId } = p;
-        if (!isWireSessionId(sessionId)) throw new RpcFault('invalid', 'Expected sessionId');
-        const known =
-          machine === 'local'
-            ? domain.sessions.get(sessionId) !== undefined
-            : network?.hasLibrarySession(machine, sessionId);
-        if (!known)
-          return {
-            result: {
-              ok: false,
-              error: { code: 'not_found', message: 'Library session not found.' },
-            },
-          };
-        return { result: library.assign(null, { machine, sessionId }, parsed.value.collections) };
       }
       case 'term.input': {
         const data = p.data;

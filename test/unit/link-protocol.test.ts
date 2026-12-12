@@ -1106,12 +1106,18 @@ describe('library frames (protocol 1.11)', () => {
   });
 
   it('accepts every wire op and both result variants', () => {
-    for (const op of ['browse', 'search', 'read', 'assign', 'index'])
+    for (const op of ['browse', 'search', 'read', 'index'])
       expect(parseLinkFrame({ ...call, op })).not.toBeNull();
     expect(parseLinkFrame(err)).toEqual(err);
     expect(
       parseLinkFrame({ ...err, error: { ...err.error, hint: 'Try browse_library.' } }),
     ).not.toBeNull();
+  });
+
+  it('rejects the retired assign operation', () => {
+    expect(
+      parseLinkFrame({ ...call, op: 'assign', args: { child: 's2', collections: [] } }),
+    ).toBeNull();
   });
 
   it("never carries a machine: the machine is the link's own", () => {
