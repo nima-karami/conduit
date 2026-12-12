@@ -1,6 +1,12 @@
 const OFFLINE_SCENES = new Set(['links-all', 'links-panel-slow', 'links-person-offline-banner']);
 
-const LINUX_STANDARD_SCENES = new Set(['sidebar-session-tree', 'image-diff']);
+const LINUX_STANDARD_SCENES = new Set([
+  'sidebar-session-tree',
+  'image-diff',
+  'settings-library',
+  'settings-library-preview',
+  'settings-library-warning',
+]);
 
 export function selectScenes(wanted, platform, standardScenes) {
   const links = wanted.filter((name) => name.startsWith('links-'));

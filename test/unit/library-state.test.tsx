@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type {
+  LibraryConfig,
+  LibraryUiState,
+  SaveResult,
+  SourceCheck,
+} from '../../src/contracts/library';
+import type { HostToWebview } from '../../src/protocol';
+import { useLibraryState } from '../../webview/library-state';
+import { LIBRARY_STR as S } from '../../webview/library-strings';
+
+const bridge = vi.hoisted(() => ({ listeners: new Set<(message: HostToWebview) => void>() }));
+vi.mock('../../webview/bridge', () => ({
+  subscribe: (listener: (message: HostToWebview) => void) => {
+    bridge.listeners.add(listener);
+    return () => bridge.listeners.delete(listener);
+  },
+}));
+
+const empty = (rev: number): LibraryUiState => ({
+  config: { rev, collections: [], machineDefaults: {} },
+  sources: {},
+  ceilings: {},
+  usage: {},
+});
+const add = (config: LibraryConfig): LibraryConfig => ({
+  ...config,
+  collections: [...config.collections, { id: 'c-12345678', name: 'Notes', sources: [] }],
+});
+const makeApi = () => ({
+  get: vi.fn<() => Promise<LibraryUiState>>().mockResolvedValue(empty(1)),
+  save: vi.fn<(draft: LibraryConfig) => Promise<SaveResult>>(),
+  checkSource: vi.fn<(path: string) => Promise<SourceCheck>>(),
+  preview: vi.fn(),
+});
+
+let root: ReturnType<typeof createRoot>;
+let current: ReturnType<typeof useLibraryState>;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  root = createRoot(document.createElement('div'));
+});
+afterEach(async () => act(() => root.unmount()));
+
+async function mount(api: ReturnType<typeof makeApi>) {
+  function Probe() {
+    current = useLibraryState(api);
+    return null;
+  }
+  await act(async () => root.render(<Probe />));
+}
+
+it('saves with the displayed revision and accepts the authoritative broadcast', async () => {
+  const api = makeApi();
+  api.save.mockImplementation(async (config) => {
+    const state = { ...empty(2), config: { ...config, rev: 2 } };
+    for (const listener of bridge.listeners) listener({ type: 'library:state', state });
+    return { ok: true, rev: 2 };
+  });
+  await mount(api);
+  await act(async () => expect(await current.save(add)).toBe(true));
+  expect(api.save).toHaveBeenCalledWith(add(empty(1).config));
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(current.config).toEqual(add(empty(2).config));
+});
+
+it('reloads a stale edit and announces that another window changed the Library', async () => {
+  const api = makeApi();
+  api.get.mockResolvedValueOnce(empty(1)).mockResolvedValueOnce(empty(2));
+  api.save.mockResolvedValue({ ok: false, reason: 'stale_rev', message: 'Stale revision' });
+  await mount(api);
+  await act(async () => expect(await current.save(add)).toBe(false));
+  expect(current.config).toEqual(empty(2).config);
+  expect(current.notice).toBe(S.conflict);
+});
+
+it('rolls back a rejected optimistic edit and exposes its cause', async () => {
+  const api = makeApi();
+  let settle: (result: SaveResult) => void = () => {};
+  api.save.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+  );
+  await mount(api);
+  await act(async () => {
+    void current.save(add);
+  });
+  expect(current.config).toEqual(add(empty(1).config));
+  expect(current.saving).toBe(true);
+  await act(async () => settle({ ok: false, reason: 'invalid', message: 'Duplicate name' }));
+  expect(current.saving).toBe(false);
+  expect(current.config).toEqual(empty(1).config);
+  expect(current.error).toBe('Duplicate name');
+  expect(current.retry).toBeTypeOf('function');
+});
+
+it('keeps warnings available for confirmation and surfaces refusals without a save', async () => {
+  const api = makeApi();
+  api.checkSource
+    .mockResolvedValueOnce({ verdict: 'ok', kind: 'file', files: 1 })
+    .mockResolvedValueOnce({ verdict: 'warning', kind: 'folder', files: 2, message: 'Shares home' })
+    .mockResolvedValueOnce({ verdict: 'refused', message: 'Private directory' });
+  await mount(api);
+  await act(async () =>
+    expect(await current.checkSource('/notes.md')).toMatchObject({ verdict: 'ok' }),
+  );
+  await act(async () =>
+    expect(await current.checkSource('/home')).toMatchObject({
+      verdict: 'warning',
+      message: 'Shares home',
+    }),
+  );
+  await act(async () => expect(await current.checkSource('/private')).toBeNull());
+  expect(current.error).toBe('Private directory');
+  expect(api.save).not.toHaveBeenCalled();
+});

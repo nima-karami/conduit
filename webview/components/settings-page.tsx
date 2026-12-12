@@ -42,6 +42,7 @@ import { CHROME_STR } from '../chrome-strings';
 import { AGENT_SETUP_STR, MCP_STR, type McpTabId } from '../conduit-mcp-strings';
 import { visibleLink } from '../guest-links-view-model';
 import { IconCheck, IconChevron, IconDownload, IconRefreshCw } from '../icons';
+import { LIBRARY_STR } from '../library-strings';
 import { useNetworkState } from '../network-store';
 import { useSettings } from '../settings';
 import { DEFAULT_CUSTOM, validateShader } from '../shader-source';
@@ -52,6 +53,7 @@ import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
 import { AgentSetupGroup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
+import { LibrarySettings } from './library-settings';
 import { ConnectionTile, linkStatus } from './links-panel';
 import { McpProjectEntries } from './mcp-project-entries';
 import { type BackHandler, McpSection } from './mcp-section';
@@ -74,6 +76,7 @@ export type SettingsTab =
   | 'shortcuts'
   | 'skills'
   | 'links'
+  | 'library'
   | 'about';
 type Tab = SettingsTab;
 
@@ -200,6 +203,7 @@ export function SettingsPage({
     { id: 'general', label: 'General' },
     { id: 'mcp', label: MCP_STR.install.tab },
     { id: 'links', label: 'Links' },
+    { id: 'library', label: LIBRARY_STR.title },
     { id: 'appearance', label: 'Appearance' },
     { id: 'shortcuts', label: 'Shortcuts' },
     { id: 'skills', label: 'Skills' },
@@ -316,6 +320,7 @@ export function SettingsPage({
               }
             />
           )}
+          {tab === 'library' && <LibrarySettings />}
           {tab === 'shortcuts' && <ShortcutsTab settings={settings} update={update} />}
           {tab === 'skills' && <Skills projectPath={projectPath} />}
           {tab === 'about' &&

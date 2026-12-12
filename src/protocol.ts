@@ -41,6 +41,7 @@ import type {
 import type { SearchFileResult, SearchQuery, TruncatedBy } from './content-search';
 import type { ResolveConversationResume } from './contracts/agent-identity';
 import type { DisplayFacts } from './contracts/frames';
+import type { LibraryUiState } from './contracts/library';
 import type { GitOp, GitReqArgs, GitResult } from './contracts/link-protocol';
 import type { AgentSetupStep, MachineActionResult, MachineMode } from './contracts/machines';
 import type { CodexPostureView } from './contracts/native-launch';
@@ -699,6 +700,7 @@ export type HostToWebview =
       requestId: number;
       outcome: 'saved' | 'cancelled' | 'failed' | 'mark-failed';
     }
+  | { type: 'library:state'; state: LibraryUiState }
   | { type: 'network:state'; state: NetworkState }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).

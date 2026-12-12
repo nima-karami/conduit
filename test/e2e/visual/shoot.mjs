@@ -58,7 +58,59 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Each scene gets `{ page, app, shot, click, clickText, type, key, repo }`
  * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
  */
+async function captureLibrary({ page, app, shot, libraryHome }, scene) {
+  const settings = page.getByRole('region', { name: 'Settings', exact: true });
+  if (!(await settings.isVisible())) await page.locator('.footbtn[title^="Settings"]').click();
+  await settings.getByRole('button', { name: 'Library', exact: true }).click();
+  const library = settings.getByRole('region', { name: 'Library', exact: true });
+  const button = (name) => library.getByRole('button', { name, exact: true });
+  const collection = library.getByRole('option', { name: /^Writing/ });
+  if (!(await collection.isVisible())) {
+    const notes = join(libraryHome, 'Notes');
+    mkdirSync(notes, { recursive: true });
+    writeFileSync(join(notes, 'Style guide.md'), '# Style guide');
+    writeFileSync(join(notes, 'Release checklist.md'), '# Release checklist');
+    writeFileSync(join(notes, '.env.example'), 'EXAMPLE=sample');
+    await button('New collection').click();
+    await library.getByRole('textbox', { name: 'Collection name' }).fill('Writing');
+    await button('Save').click();
+    await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), notes);
+    await button('Add folder…').click();
+    await collection.filter({ hasText: '2 files' }).waitFor({ state: 'visible' });
+    await library.getByRole('combobox', { name: 'Add a collection for This machine' }).click();
+    await library.getByRole('option', { name: 'Writing', exact: true }).click();
+    await library
+      .getByText('Can read up to 2 files', { exact: true })
+      .waitFor({ state: 'visible' });
+  }
+  const preview = button('Preview');
+  if (scene === 'settings-library-preview') {
+    if ((await preview.getAttribute('aria-expanded')) === 'false') await preview.click();
+    const excluded = library.getByRole('switch', { name: 'Show excluded' });
+    if ((await excluded.getAttribute('aria-checked')) === 'false') await excluded.click();
+    await library
+      .getByRole('treeitem', { name: /\.env\.example Never shared/ })
+      .waitFor({ state: 'visible' });
+  } else if ((await preview.getAttribute('aria-expanded')) === 'true') {
+    await preview.click();
+  }
+  await library.evaluate((section) => section.closest('.settings__pane').scrollTo(0, 0));
+  if (scene === 'settings-library-warning') {
+    await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), libraryHome);
+    await button('Add folder…').click();
+    const warning = page.getByRole('alertdialog', { name: 'Share this folder?' });
+    await warning.waitFor({ state: 'visible' });
+    await shot(scene);
+    await warning.getByRole('button', { name: 'Cancel', exact: true }).click();
+  } else {
+    await shot(scene);
+  }
+}
+
 const SCENES = {
+  'settings-library': (ctx) => captureLibrary(ctx, 'settings-library'),
+  'settings-library-preview': (ctx) => captureLibrary(ctx, 'settings-library-preview'),
+  'settings-library-warning': (ctx) => captureLibrary(ctx, 'settings-library-warning'),
   async 'sidebar-session-tree'({ page, shot }) {
     const dirs = mkdtempSync(join(tmpdir(), 'conduit-sidebar-shots-'));
     const rows = [];
@@ -708,17 +760,34 @@ async function runTheme(theme, sceneNames, repo) {
   const dest = join(outDir, label);
   mkdirSync(dest, { recursive: true });
 
-  const userDataDir = seedProfile(theme, sceneNames.includes('image-diff'));
+  const libraryScenes = sceneNames.some((name) => name.startsWith('settings-library'));
+  const userDataDir = seedProfile(theme, sceneNames.includes('image-diff') || libraryScenes);
+  // The Library refuses sources in userData, so the warning scene needs a separate home.
+  const libraryHome = libraryScenes
+    ? mkdtempSync(join(tmpdir(), 'conduit-library-shots-'))
+    : undefined;
+  const home = isolatedHome(userDataDir);
   // The MCP tab reads the agent CLIs' configs: an isolated home keeps them off the real files.
   const { app, page, cleanup } = await launchApp({
-    env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
+    env: {
+      CONDUIT_E2E: '1',
+      ...home.env,
+      ...(libraryHome ? { HOME: libraryHome, USERPROFILE: libraryHome } : {}),
+    },
     userDataDir,
     openFolder: repo !== undefined,
   });
 
   let shots = 0;
   const shot = async (name) => {
-    await page.screenshot({ path: join(dest, `${name}.png`) });
+    const file = join(dest, `${name}.png`);
+    if (name.startsWith('settings-library')) {
+      const png = await captureHiddenWindow(app);
+      assert(png, `Hidden window did not render ${name}`);
+      writeFileSync(file, Buffer.from(png, 'base64'));
+    } else {
+      await page.screenshot({ path: file });
+    }
     shots++;
     console.log(`  ${label}/${name}.png`);
   };
@@ -875,12 +944,14 @@ async function runTheme(theme, sceneNames, repo) {
         sleep,
         repo,
         sessionId,
+        libraryHome,
       });
       assert(shots > previousShots, `Scene produced no screenshots: ${name}`);
     }
   } finally {
     await closeApp(app, page).catch(() => {});
     await cleanup();
+    if (libraryHome) rmSync(libraryHome, { recursive: true, force: true });
   }
 }
 
@@ -1393,6 +1464,7 @@ const {
   assert,
   captureHiddenWindow,
   closeApp,
+  finishScenario,
   launchApp,
   openChangesTab,
   openHistory,
@@ -1423,7 +1495,12 @@ if (requestedLinks.length) {
   if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
 }
 if (scenes.length) {
-  const repo = scenes.every((scene) => scene === 'sidebar-session-tree' || scene === 'image-diff')
+  const repo = scenes.every(
+    (scene) =>
+      scene === 'sidebar-session-tree' ||
+      scene === 'image-diff' ||
+      scene.startsWith('settings-library'),
+  )
     ? undefined
     : ensureFixtureRepo();
   if (repo !== undefined) console.log(`[shoot] fixture: ${repo}`);
@@ -1434,3 +1511,4 @@ assert(
   'No screenshots captured. Remove --skip-existing to recapture existing screenshots.',
 );
 console.log('[shoot] done');
+if (scenes.some((scene) => scene.startsWith('settings-library'))) await finishScenario(0);

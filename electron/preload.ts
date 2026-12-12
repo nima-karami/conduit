@@ -10,6 +10,14 @@ import type {
   SetupResult,
   SetupStatus,
 } from '../src/conduit-mcp/setup-types';
+import type {
+  LibraryConfig,
+  LibraryOutcome,
+  LibraryUiState,
+  PreviewEntry,
+  SaveResult,
+  SourceCheck,
+} from '../src/contracts/library';
 import type { DndOpts, DndResult } from '../src/fs-dnd';
 import type { ImportConflictPolicy, ImportResult } from '../src/fs-import';
 import type { FsMutationRequest, MutationResult } from '../src/fs-mutations';
@@ -98,6 +106,18 @@ const api = {
     },
   },
   /** Conduit's entry in the agent CLIs' configs. The host re-validates every request. */
+  library: {
+    get: (): Promise<LibraryUiState> => ipcRenderer.invoke('library:get'),
+    save: (next: LibraryConfig): Promise<SaveResult> => ipcRenderer.invoke('library:save', next),
+    checkSource: (absPath: string): Promise<SourceCheck> =>
+      ipcRenderer.invoke('library:checkSource', absPath),
+    preview: (
+      collectionId: string,
+      sourceId: string,
+      rel: string,
+    ): Promise<LibraryOutcome<PreviewEntry[]>> =>
+      ipcRenderer.invoke('library:preview', collectionId, sourceId, rel),
+  },
   mcpSetup: {
     status(): Promise<SetupStatus> {
       return ipcRenderer.invoke('mcpSetup:status');

@@ -5112,6 +5112,14 @@ app.whenReady().then(() => {
       installDownStatus,
     ),
   );
+  ipcMain.handle('library:get', () => callServer('library.get', {}));
+  ipcMain.handle('library:save', (_e, next) => callServer('library.save', { next }));
+  ipcMain.handle('library:checkSource', (_e, absPath) =>
+    callServer('library.checkSource', { absPath }),
+  );
+  ipcMain.handle('library:preview', (_e, collectionId, sourceId, rel) =>
+    callServer('library.preview', { collectionId, sourceId, rel }),
+  );
   ipcMain.handle('mcpSetup:status', () => callServer('mcp.setupStatus', {}));
   ipcMain.handle('mcpSetup:plan', (_e, request: unknown) =>
     callServer('mcp.setupPlan', { request }),

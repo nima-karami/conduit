@@ -567,6 +567,7 @@ export function createServices(o: ServicesOptions) {
       });
     },
   });
+  const offLibrary = library.onChange(() => emit('library.changed', library.ui()));
   network?.setLibrary(library);
   const link = network?.libraryLink;
   const libraryPort: LibraryPort = {
@@ -945,6 +946,7 @@ export function createServices(o: ServicesOptions) {
         } catch (error) {
           log.error('mcp', `stop failed: ${String(error)}`);
         }
+        offLibrary();
         library.stop();
         await domain.dispose();
         attention.dispose();

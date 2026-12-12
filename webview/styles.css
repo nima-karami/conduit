@@ -18972,3 +18972,48 @@ button.link-page__request-badge:hover {
    filling a gap, so they are gone rather than restated.
 
    ═════════ end interaction state vocabulary ═════════════════════════════════ */
+
+/* Settings › Library */
+.settings-library .set {
+  align-items: center;
+}
+.settings-library .settings-links__row[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+.library-actions,
+.library-machine {
+  flex-wrap: wrap;
+}
+.library-source-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.library-source-name svg {
+  vertical-align: middle;
+}
+.library-excludes {
+  display: grid;
+  gap: 4px;
+}
+.library-excludes textarea {
+  resize: vertical;
+}
+.library-machine-choices {
+  flex: 1 1 240px;
+}
+.library-machine-choices .modal__input {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.library-chip-label {
+  padding-inline-start: 8px;
+}
+.settings-library .library-tree-group {
+  padding-inline-start: 18px;
+}
+.library-tree-node[data-excluded="true"] {
+  color: var(--text-dim);
+}
+.library-tree-chevron--expanded {
+  transform: rotate(90deg);
+}
