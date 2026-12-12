@@ -31,10 +31,7 @@ function outcome(state: PolicyState, sessionId: string, family: NativeFamily): O
   const { assignment } = assignmentFor(state, {
     kind: 'session',
     sessionId,
-    handle: '',
     launchedCli: family,
-    homeFolder: null,
-    projectId: null,
   });
   if (assignment.applyNative !== true) return null;
   const profile = profileById(state, assignment.profileId);

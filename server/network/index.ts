@@ -9,12 +9,10 @@ import type {
   NetworkPort,
   RemotePolicySink,
 } from '../../src/conduit-mcp/remote-routing';
-import { toolError } from '../../src/conduit-mcp/types';
-import { type LibraryServer, parseAssignArgs } from '../../src/contracts/library';
+import type { LibraryServer } from '../../src/contracts/library';
 import {
   type Capabilities,
   GUEST_CAPABILITIES,
-  isWireSessionId,
   LINK_PROTOCOL,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
@@ -73,7 +71,7 @@ import { createGitClient } from './git-client';
 import { createGitOps, createGitServe } from './git-serve';
 import { createGuestAccess } from './guest-access';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
-import { ASSIGN_SNAPSHOT_MS, createLibraryLink, type LibraryLink } from './library-link';
+import { createLibraryLink, type LibraryLink } from './library-link';
 import { createLinkManager, type LinkManager } from './link-manager';
 import { openLinkStore } from './link-store';
 import { type LinkListener, listenLinks, listenPairing, type NetLog } from './listener';
@@ -197,8 +195,8 @@ export interface NetworkService {
   /** The MCP host's side, set once it exists (the host is built after the network). */
   setMcp(port: McpNetworkPort): void;
   libraryLink: LibraryLink;
+  trustOf(machineId: string): LinkTrust | null;
   setLibrary(server: LibraryServer): void;
-  hasLibrarySession(machineId: string, sessionId: string): boolean;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
   projectMoveRefusal(
@@ -248,25 +246,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   let mcp: McpNetworkPort | null = null;
   let library: LibraryServer | null = null;
   const librarySessions = new Map<string, Set<string>>();
-  const routedLibrarySessions = new Map<string, Map<string, number>>();
   const pruneLibrarySessions = (machine: string, next?: Set<string>): void => {
     for (const sessionId of librarySessions.get(machine) ?? []) {
       if (!next?.has(sessionId)) library?.sessionGone({ machine, sessionId });
     }
     if (next?.size) librarySessions.set(machine, next);
     else librarySessions.delete(machine);
-
-    const routed = routedLibrarySessions.get(machine);
-    if (!routed) return;
-    const staleBefore = now() - 2 * ASSIGN_SNAPSHOT_MS;
-    for (const [sessionId, openedAt] of routed) {
-      if (next?.has(sessionId)) routed.delete(sessionId);
-      else if (!next || openedAt <= staleBefore) {
-        library?.sessionGone({ machine, sessionId });
-        routed.delete(sessionId);
-      }
-    }
-    if (!routed.size) routedLibrarySessions.delete(machine);
   };
   const portListeners = new Set<() => void>();
   const grantEligibilityListeners = new Set<() => void>();
@@ -283,7 +268,6 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     );
   };
   const directory = createRemoteDirectory(() => identity.machineId);
-  const snapshotListeners = new Set<(machineId: string) => void>();
   /** The last state each link was seen in, to act once on up and down. */
   const seen = new Map<string, LinkState>();
   /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
@@ -374,7 +358,6 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const current = directory.snapshotOf(machineId);
       if (current && current !== previous && isDialedSsh(store.get(machineId)))
         pruneLibrarySessions(machineId, new Set(current.sessions.map((s) => s.sessionId)));
-      for (const listener of snapshotListeners) listener(machineId);
       for (const l of portListeners) l();
       changed();
     },
@@ -649,13 +632,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     sessionsOf: (machineId) =>
       directory.snapshotOf(machineId)?.sessions.map((session) => session.sessionId) ?? null,
-    onSnapshot(listener) {
-      snapshotListeners.add(listener);
-      return () => snapshotListeners.delete(listener);
-    },
     library: () => library,
     newId: () => `l_${randomBytes(12).toString('hex')}`,
-    now,
     setTimer: after,
   });
   const fsClient = createFsClient({
@@ -879,74 +857,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return () => portListeners.delete(listener);
     },
     listMachines: () => machines.list(),
-    async call(machineId, tool, args, principalHandle, signal) {
-      if (tool !== 'open_session' || args.collections === undefined)
-        return calls.call(machineId, tool, args, principalHandle, signal);
-
-      const { collections, ...openArgs } = args;
-      const parsed = parseAssignArgs({ collections });
-      if (!parsed.ok) return { ok: false, error: toolError('invalid_args', parsed.error.message) };
-
-      const leadSession = mcp?.localDirectory().find(({ handle }) => handle === principalHandle);
-      const lead = leadSession
-        ? { machine: 'local', sessionId: leadSession.sessionId, handle: principalHandle }
-        : null;
-      const opened = await calls.call(machineId, tool, openArgs, principalHandle, signal);
-      if (
-        !opened.ok ||
-        !('session_id' in opened.value) ||
-        !isWireSessionId(opened.value.session_id)
-      )
-        return opened;
-
-      if (
-        !library ||
-        !lead ||
-        !mcp
-          ?.localDirectory()
-          .some(({ handle, sessionId }) => handle === lead.handle && sessionId === lead.sessionId)
-      )
-        return {
-          ok: true,
-          value: {
-            ...opened.value,
-            library: {
-              error: {
-                code: 'not_supported',
-                message: 'Library sharing is not available for this open.',
-              },
-            },
-          },
-        };
-
-      if (!grantPeerEligible(machineId))
-        return {
-          ok: true,
-          value: {
-            ...opened.value,
-            library: {
-              error: { code: 'unreachable', message: 'The Library link is no longer available.' },
-            },
-          },
-        };
-
-      const sessionId = opened.value.session_id;
-      const assigned = library.assign(
-        lead,
-        { machine: machineId, sessionId },
-        parsed.value.collections,
-      );
-      if (!assigned.ok)
-        return { ok: true, value: { ...opened.value, library: { error: assigned.error } } };
-
-      // An open result may arrive before the snapshot that first lists its child.
-      if (!librarySessions.get(machineId)?.has(sessionId)) {
-        const routed = routedLibrarySessions.get(machineId) ?? new Map<string, number>();
-        routed.set(sessionId, now());
-        routedLibrarySessions.set(machineId, routed);
-      }
-      return opened;
-    },
+    call: calls.call,
     connectMachine: (machine, signal) => machines.connect(machine, signal),
     disconnectMachine: (machine) => machines.disconnect(machine),
     answerRemoteRequest: async (machineId, requestId, answer) => {
@@ -1326,12 +1237,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       mcp = port;
     },
     libraryLink,
+    trustOf: (machineId) => store.get(machineId)?.trust ?? null,
     setLibrary(server) {
       library = server;
     },
-    hasLibrarySession: (machineId, sessionId) =>
-      isDialedSsh(store.get(machineId)) &&
-      (librarySessions.get(machineId)?.has(sessionId) ?? false),
     localChanged,
     projectMoveRefusal: guestAccess.projectMoveRefusal,
     answerRemoteRequest: (machineId, requestId, answer) =>

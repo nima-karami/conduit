@@ -11,20 +11,18 @@ import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
 import {
-  type AssignResult,
   type BrowseResult,
   INDEX_FALLBACK,
+  type LibraryCaller,
   type LibraryOp,
-  type LibraryOutcome,
   type LibraryPort,
-  parseAssignArgs,
   parseBrowseArgs,
   parseReadArgs,
   parseSearchArgs,
   type ReadResult,
+  type RoleId,
   type SearchResult,
 } from '../src/contracts/library';
-import { isWireSessionId } from '../src/contracts/link-protocol';
 import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
 import type {
   ServerAttentionSnapshot,
@@ -66,6 +64,27 @@ import { RpcFault, type RpcHandler, RpcProtocolFault } from './transport/pipe';
 
 /** C2 `sessions.changed` is coalesced to at most one per this (server-protocol.ts). */
 const STATUS_RESEND_MS = 150;
+
+export function createLibraryRoleResolver(
+  mcpOf: () => Pick<ServerMcp, 'libraryRoleOf'> | undefined,
+  trustOf: NetworkService['trustOf'],
+): (caller: LibraryCaller) => RoleId | null {
+  return (caller) => {
+    const mcp = mcpOf();
+    if (!mcp) return null;
+    if (caller.machine === 'local') return mcp.libraryRoleOf(caller.sessionId);
+    const trust = trustOf(caller.machine);
+    if (!trust) return null;
+    return mcp.libraryRoleOf({
+      kind: 'remote',
+      machineId: caller.machine,
+      handle: caller.handle,
+      trust,
+      // Library calls flow from the linked machine to its controller (Library spec §3).
+      controller: false,
+    });
+  };
+}
 
 export interface ServicesOptions {
   identityAdapters?: (
@@ -548,6 +567,10 @@ export function createServices(o: ServicesOptions) {
   const library = createLibraryServer({
     userData: o.userData,
     home: o.homeDir,
+    roleOf: createLibraryRoleResolver(
+      () => mcp,
+      (machineId) => network?.trustOf(machineId) ?? null,
+    ),
     now: Date.now,
     watchDir,
     record: ({ principal, op, target, outcome, reason }) => {
@@ -606,20 +629,6 @@ export function createServices(o: ServicesOptions) {
           return parsed.ok ? library.read(local, parsed.value) : parsed;
         }
       }
-    },
-    async assign(lead, sessionId, collections) {
-      if (link?.controller())
-        return (await link.forward(
-          lead,
-          'assign',
-          { child: sessionId, collections },
-          new AbortController().signal,
-        )) as LibraryOutcome<AssignResult>;
-      return library.assign(
-        { ...lead, machine: 'local' },
-        { machine: 'local', sessionId },
-        collections,
-      );
     },
     async indexText(caller, signal) {
       if (!link?.controller()) return library.indexText({ ...caller, machine: 'local' });
@@ -825,25 +834,6 @@ export function createServices(o: ServicesOptions) {
         return library
           .preview(str(p, 'collectionId'), str(p, 'sourceId'), rel)
           .then((result) => ({ result }));
-      }
-      case 'library.assign': {
-        const parsed = parseAssignArgs({ collections: p.collections });
-        if (!parsed.ok) throw new RpcFault('invalid', parsed.error.message);
-        const machine = str(p, 'machine');
-        const { sessionId } = p;
-        if (!isWireSessionId(sessionId)) throw new RpcFault('invalid', 'Expected sessionId');
-        const known =
-          machine === 'local'
-            ? domain.sessions.get(sessionId) !== undefined
-            : network?.hasLibrarySession(machine, sessionId);
-        if (!known)
-          return {
-            result: {
-              ok: false,
-              error: { code: 'not_found', message: 'Library session not found.' },
-            },
-          };
-        return { result: library.assign(null, { machine, sessionId }, parsed.value.collections) };
       }
       case 'term.input': {
         const data = p.data;

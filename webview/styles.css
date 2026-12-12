@@ -18489,8 +18489,7 @@ button.link-page__request-badge:hover {
   color: var(--state-sel-fg);
   font-weight: 600;
 }
-.library-actions,
-.library-machine {
+.library-actions {
   flex-wrap: wrap;
 }
 .library-source-name {
@@ -18507,10 +18506,6 @@ button.link-page__request-badge:hover {
 .library-excludes textarea {
   resize: vertical;
 }
-.library-machine-choices {
-  flex: 1 1 240px;
-}
-.library-machine-choices .modal__input,
 .library-collection-chips .modal__input {
   flex: 1 1 150px;
   min-width: 0;

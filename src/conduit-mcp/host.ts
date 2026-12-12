@@ -23,11 +23,12 @@ import {
   parseReadArgs,
   parseSearchArgs,
   type ReadResult,
+  type RoleId,
   type SearchResult,
 } from '../contracts/library';
 import type { RoutedTool, WireRecipientOutcome } from '../contracts/link-protocol';
 import type { NativeSelection, NativeSessionUi } from '../contracts/native-launch';
-import type { RemoteCaller } from '../contracts/remote-principal';
+import type { RemoteCaller, RemotePrincipal } from '../contracts/remote-principal';
 import type { DraftPort, LaunchPort, McpHostDeps, ObservedEntry } from '../contracts/server-ports';
 import type { CliBindingRecord, TokenRecord } from '../contracts/session-identity';
 import type { LaunchIds } from '../contracts/terminal-runtime';
@@ -368,6 +369,7 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
     pickedAttachments?: readonly AttachmentSnapshot[],
   ): Promise<void>;
   tick(): Promise<void>;
+  libraryRoleOf(caller: string | RemotePrincipal): RoleId | null;
   networkPort(): McpNetworkPort;
   /** A peer's link was revoked: its grants end. */
   peerRevoked(machineId: string): void;
@@ -2040,7 +2042,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
 
   const controlDeps: ControlDeps = {
-    library: deps.library,
     ...deps.domain,
     selfName: () => deps.network?.selfName() ?? 'this machine',
     activateSession: (sessionId, raise) =>
@@ -4488,6 +4489,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     }
   });
   return {
+    libraryRoleOf(caller) {
+      const principal = typeof caller === 'string' ? principalOf(caller) : caller;
+      if (!principal || (principal.kind === 'remote' && principal.trust !== 'own')) return null;
+      return policyService.profileFor(principal).id;
+    },
     async start() {
       if (stopped) return;
       policyService.start();

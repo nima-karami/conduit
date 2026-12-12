@@ -32,14 +32,11 @@ const config: LibraryConfig = {
     { id: writing, name: 'Writing', sources: [] },
     { id: release, name: 'Release notes', sources: [] },
   ],
-  machineDefaults: {},
   roleCollections: { worker: [writing], lead: [release] },
 };
 const snapshot = (next: LibraryConfig): LibraryUiState => ({
   config: next,
   sources: {},
-  usage: {},
-  ceilings: {},
 });
 
 let host: HTMLElement;

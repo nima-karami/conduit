@@ -16,6 +16,7 @@ let config: LibraryConfig;
 let rows: LibraryActivityRow[];
 let callbacks: (() => void)[];
 let timestamp: number;
+let remoteRole: string | null;
 
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'library-service-'));
@@ -45,16 +46,17 @@ beforeEach(() => {
   config = {
     rev: 0,
     collections: [collection],
-    machineDefaults: { local: [collection.id] },
-    roleCollections: {},
+    roleCollections: { worker: [collection.id] },
   };
   rows = [];
   callbacks = [];
   timestamp = 0;
+  remoteRole = null;
   server = createLibraryServer({
     userData,
     now: () => timestamp,
     home: root,
+    roleOf: (caller) => (caller.machine === 'local' ? 'worker' : remoteRole),
     record: (row) => rows.push(row),
     watchDir: (_dir, _opts, onChange) => {
       callbacks.push(() => onChange('change', null));
@@ -85,10 +87,7 @@ test('confines reads, masks all refusal reasons and exposes only logical targets
     value: { entries: [], message: 'No collections are shared with this session.' },
   });
   const denied = await server.read(remote, { path: 'Notes/Docs/note.md' });
-  expect(server.assign(null, remote, ['Notes'])).toEqual({
-    ok: true,
-    value: { collections: ['Notes'] },
-  });
+  remoteRole = 'worker';
   for (const p of [
     'absent',
     '../note.md',
@@ -160,7 +159,7 @@ test('uses generic source warning copy at the drive root', async () => {
   }
 });
 
-test('saves atomically, checks sources and enforces assignment, ceiling and rev', async () => {
+test('saves atomically, checks sources and enforces revision', async () => {
   expect(assertNoLocation(await server.checkSource(path.join(root, '.ssh')))).toMatchObject({
     verdict: 'refused',
   });
@@ -184,18 +183,11 @@ test('saves atomically, checks sources and enforces assignment, ceiling and rev'
     reason: 'invalid',
     message: 'Already included through Docs.',
   });
-  expect(server.assign(remote, { ...remote, sessionId: 'child' }, ['Notes'])).toMatchObject({
-    error: { code: 'not_permitted' },
-  });
-  expect(server.assign(local, remote, ['Unknown'])).toMatchObject({ error: { code: 'not_found' } });
-  expect(server.assign(local, remote, ['Notes'])).toMatchObject({ ok: true });
   await settled();
-  expect(server.ui().ceilings).toEqual({ local: 4, remote: 4 });
-  expect(assertNoLocation(server.indexText(remote))).toContain('Example — Test skill');
-  expect(server.ui().usage['c-12345678'].sessions).toBe(1);
-  server.sessionGone(remote);
+  expect(assertNoLocation(server.indexText(local))).toContain(
+    'Notes. Skills:\nExample — Test skill',
+  );
   expect(server.indexText(remote)).toBe(INDEX_FALLBACK);
-  expect(server.ui().usage['c-12345678'].sessions).toBe(0);
   expect(JSON.parse(fs.readFileSync(path.join(userData, 'library/library.json'), 'utf8')).rev).toBe(
     1,
   );
@@ -239,13 +231,12 @@ test('rate limits by machine and session', async () => {
   expect((await server.browse(remote, {})).ok).toBe(true);
 });
 
-test('a deletion clears defaults and assignments immediately', async () => {
+test('deletion removes the collection from its role immediately', async () => {
   expect(server.save(config).ok).toBe(true);
-  expect(server.assign(local, remote, ['Notes']).ok).toBe(true);
   await settled();
   expect(server.save({ ...config, rev: 1, collections: [] })).toEqual({ ok: true, rev: 2 });
-  expect(server.ui().config.machineDefaults).toEqual({ local: [] });
-  expect(server.indexText(remote)).toBe(INDEX_FALLBACK);
+  expect(server.ui().config.roleCollections).toEqual({ worker: [] });
+  expect(server.indexText(local)).toBe(INDEX_FALLBACK);
   expect(await server.read(local, { path: 'Notes/Docs/note.md' })).toMatchObject({
     error: { code: 'not_found' },
   });
@@ -299,15 +290,6 @@ test('sharing a parent cannot expose the server-private Library config', async (
   }
   const hidden = await server.search(local, { query: 'secret' });
   expect(hidden).toEqual({ ok: true, value: { hits: [], partial: false } });
-});
-
-test('a remote lead can assign only on its own machine', async () => {
-  expect(server.save(config).ok).toBe(true);
-  expect(server.assign(null, remote, ['Notes']).ok).toBe(true);
-  const missing = await server.read(remote, { path: 'Notes/Docs/absent' });
-  expect(server.assign(remote, { machine: 'other', sessionId: 's2' }, ['Notes'])).toEqual(missing);
-  expect(server.assign(remote, { machine: 'remote', sessionId: 's2' }, ['Notes']).ok).toBe(true);
-  await settled();
 });
 
 test('stop ends a walk already waiting on its first directory', async () => {

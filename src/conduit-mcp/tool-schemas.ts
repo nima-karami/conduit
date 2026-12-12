@@ -283,12 +283,6 @@ function controlSchemas(): ToolSchema[] {
             maxLength: MAX_MODEL_CHARS,
             description: "The agent's model name, as its CLI takes it.",
           },
-          collections: {
-            type: 'array',
-            maxItems: 64,
-            items: { type: 'string', maxLength: LIBRARY_LIMITS.nameMax },
-            description: 'Library collection names to share with this session.',
-          },
           message: {
             type: 'string',
             maxLength: MAX_OPEN_MESSAGE_CHARS,

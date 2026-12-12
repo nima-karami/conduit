@@ -10,6 +10,7 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { assignProfileCas } from '../../test/e2e/permissions-policy-helpers.mjs';
 
 const run = promisify(execFile);
 const alias = 'conduit-vm';
@@ -64,6 +65,12 @@ async function checkLibrary(controller, result, ssh, view, isUp, until) {
   ]);
   const collectionId = 'c-00000001';
   const sourceId = 's-00000001';
+  const assignment = await assignProfileCas(
+    controller.c2,
+    { kind: 'peer', machineId: result.machineId },
+    'lead',
+  );
+  assert.equal(assignment.reply?.result?.ok, true, JSON.stringify(assignment));
   const initial = await controller.c2.call('library.get');
   const saved = await controller.c2.call('library.save', {
     next: {
@@ -75,8 +82,7 @@ async function checkLibrary(controller, result, ssh, view, isUp, until) {
           sources: [{ id: sourceId, name: 'docs', kind: 'folder', path: source, exclude: [] }],
         },
       ],
-      machineDefaults: { [result.machineId]: [collectionId] },
-      roleCollections: {},
+      roleCollections: { lead: [collectionId] },
     },
   });
   assert(saved.ok, JSON.stringify(saved));

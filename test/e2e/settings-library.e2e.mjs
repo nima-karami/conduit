@@ -104,31 +104,6 @@ await runScenario(
       await assertSwitchPosition(showExcluded, false);
       await click(page, button('Preview'));
 
-      const combo = library.getByRole('combobox', { name: 'Add a collection for This machine' });
-      await click(page, combo);
-      await page.keyboard.type('Wri');
-      const listId = await combo.getAttribute('aria-controls');
-      assert(listId, 'Combobox references the open listbox');
-      const choices = library.locator(`[id=${JSON.stringify(listId)}]`);
-      await choices
-        .getByRole('option', { name: 'Writing', exact: true })
-        .waitFor({ state: 'visible' });
-      const inputBox = await combo.boundingBox();
-      const listBox = await choices.boundingBox();
-      assert(
-        inputBox &&
-          listBox &&
-          listBox.y >= inputBox.y + inputBox.height &&
-          listBox.x <= inputBox.x &&
-          listBox.x + listBox.width >= inputBox.x + inputBox.width,
-        'The choices are below and span the combobox input',
-      );
-      await page.keyboard.press('Enter');
-      await button('Remove Writing').waitFor({ state: 'visible' });
-      await library
-        .getByText('Can read up to 1 file', { exact: true })
-        .waitFor({ state: 'visible' });
-
       await click(page, collection());
       await page.keyboard.press('F2');
       await name.waitFor({ state: 'visible' });
@@ -140,7 +115,9 @@ await runScenario(
       await click(page, renamed);
       await page.keyboard.press('Delete');
       const dialog = page.getByRole('alertdialog', { name: 'Delete collection?' });
-      await dialog.getByText(/1 machine and 0 sessions lose access/).waitFor({ state: 'visible' });
+      await dialog
+        .getByText('Delete “Field notes”? Roles that read it lose access now.', { exact: true })
+        .waitFor({ state: 'visible' });
       await click(page, dialog.getByRole('button', { name: 'Delete', exact: true }));
       await renamed.waitFor({ state: 'detached' });
       await library
@@ -151,9 +128,7 @@ await runScenario(
         await button('New collection').evaluate((element) => document.activeElement === element),
         'Focus returns to New collection',
       );
-      log(
-        'Created, indexed, previewed, assigned, renamed and deleted a collection through Settings',
-      );
+      log('Created, indexed, previewed, renamed and deleted a collection through Settings');
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
