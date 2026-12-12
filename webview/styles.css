@@ -18754,6 +18754,7 @@ button.link-page__request-badge:hover {
     .palette__row--active,
     .ctxmenu__item--active,
     .settings__navitem--active,
+    .library-collection-row[aria-selected="true"],
     .relnotes__ver--active,
     .cmp-combo__row--active,
     .gh__row--selected,
@@ -18983,7 +18984,7 @@ button.link-page__request-badge:hover {
 .library-collection-row {
   width: 100%;
 }
-.library-collection-row[aria-selected="true"] {
+.library-collection-row:where([aria-selected="true"]) {
   background: var(--state-sel-bg);
   color: var(--state-sel-fg);
   font-weight: 600;

@@ -224,10 +224,7 @@ export function LibrarySettings() {
       message: S.removed(source.name),
       action: {
         label: S.undo,
-        run: () =>
-          void editSources(entry.id, (sources) =>
-            sources.some(({ id }) => id === source.id) ? sources : [...sources, source],
-          ),
+        run: () => void library.restoreSource(entry.id, source),
       },
     });
   }

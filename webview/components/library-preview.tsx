@@ -22,7 +22,9 @@ export function LibraryPreview({
   const id = useId();
   const tree = useRef<HTMLUListElement>(null);
   const [excluded, showExcluded] = useState(false);
+  const [focused, setFocused] = useState<{ key: string; revision: number }>();
   const sources = [...collection.sources].sort((a, b) => a.name.localeCompare(b.name));
+  const active = focused?.revision === revision ? focused.key : `${sources[0]?.id}/`;
   const rootOverflow = sources.length - LIBRARY_LIMITS.browsePage;
 
   function navigate(event: KeyboardEvent<HTMLUListElement>) {
@@ -89,17 +91,11 @@ export function LibraryPreview({
         onKeyDown={navigate}
         onFocus={(event) => {
           if (!(event.target instanceof HTMLButtonElement)) return;
-          const previous = event.currentTarget.querySelector<HTMLButtonElement>(
-            '[role="treeitem"][tabindex="0"]',
-          );
-          if (previous && previous !== event.target) previous.tabIndex = -1;
-          event.target.tabIndex = 0;
+          const key = event.target.dataset.treeKey;
+          if (key) setFocused({ key, revision });
         }}
         onBlur={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget)) return;
-          if (event.target instanceof HTMLButtonElement) event.target.tabIndex = -1;
-          const first = event.currentTarget.querySelector<HTMLButtonElement>('[role="treeitem"]');
-          if (first) first.tabIndex = 0;
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
         }}
       >
         {sources.slice(0, LIBRARY_LIMITS.browsePage).map((source, index) => (
@@ -112,6 +108,7 @@ export function LibraryPreview({
             directory
             revision={revision}
             showExcluded={excluded}
+            active={active}
             level={1}
             initiallyOpen={index === 0}
           />
@@ -134,6 +131,7 @@ function PreviewNode({
   directory,
   revision,
   showExcluded,
+  active,
   level,
   initiallyOpen,
   reason,
@@ -145,11 +143,13 @@ function PreviewNode({
   directory: boolean;
   revision: number;
   showExcluded: boolean;
+  active: string;
   level: number;
   initiallyOpen?: boolean;
   reason?: PreviewEntry['excluded'];
 }) {
   const groupId = useId();
+  const key = `${sourceId}/${rel}`;
   const [expanded, expand] = useState(initiallyOpen ?? false);
   const [loaded, setLoaded] = useState<{ revision: number; value: Load }>();
   const expandable = directory && !reason;
@@ -188,7 +188,8 @@ function PreviewNode({
         className="settings-links__row library-tree-node"
         data-excluded={!!reason}
         role="treeitem"
-        tabIndex={initiallyOpen ? 0 : -1}
+        data-tree-key={key}
+        tabIndex={active === key ? 0 : -1}
         aria-level={level}
         aria-expanded={expandable ? expanded : undefined}
         aria-owns={loading && entries.length > 0 ? groupId : undefined}
@@ -223,6 +224,7 @@ function PreviewNode({
                   directory={entry.kind === 'folder'}
                   revision={revision}
                   showExcluded={showExcluded}
+                  active={active}
                   level={level + 1}
                   reason={entry.excluded}
                 />

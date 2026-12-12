@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LibraryConfig, LibraryUiState, SourceCheck } from '../src/contracts/library';
+import type {
+  LibraryConfig,
+  LibrarySource,
+  LibraryUiState,
+  SourceCheck,
+} from '../src/contracts/library';
 import { libraryBridge, subscribe } from './bridge';
 import { LIBRARY_STR as S } from './library-strings';
+import { pushToast } from './toast-store';
 
 type Edit = (config: LibraryConfig) => LibraryConfig | null;
 type CheckResult = Extract<SourceCheck, { verdict: 'ok' | 'warning' }>;
@@ -105,6 +111,28 @@ export function useLibraryState(api = libraryBridge) {
     }
   }
 
+  async function restoreSource(collectionId: string, source: LibrarySource) {
+    let failure: string | undefined = S.undoFailed;
+    const restored = await save((config) => {
+      const collection = config.collections.find(({ id }) => id === collectionId);
+      if (!collection) {
+        failure = S.collectionGone;
+        return null;
+      }
+      if (collection.sources.some(({ id }) => id === source.id)) {
+        failure = undefined;
+        return null;
+      }
+      return {
+        ...config,
+        collections: config.collections.map((entry) =>
+          entry === collection ? { ...entry, sources: [...entry.sources, source] } : entry,
+        ),
+      };
+    });
+    if (!restored && failure) pushToast({ variant: 'error', message: failure });
+  }
+
   async function checkSource(path: string): Promise<CheckResult | null> {
     if (!api) return null;
     setError('');
@@ -135,6 +163,7 @@ export function useLibraryState(api = libraryBridge) {
         : undefined,
     reload: () => reloadRef.current(),
     save,
+    restoreSource,
     checkSource,
   };
 }

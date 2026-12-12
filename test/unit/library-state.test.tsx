@@ -11,6 +11,7 @@ import type {
 import type { HostToWebview } from '../../src/protocol';
 import { useLibraryState } from '../../webview/library-state';
 import { LIBRARY_STR as S } from '../../webview/library-strings';
+import { __resetToastsForTest, getToastsSnapshot } from '../../webview/toast-store';
 
 const bridge = vi.hoisted(() => ({ listeners: new Set<(message: HostToWebview) => void>() }));
 vi.mock('../../webview/bridge', () => ({
@@ -43,6 +44,7 @@ let current: ReturnType<typeof useLibraryState>;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   root = createRoot(document.createElement('div'));
+  __resetToastsForTest();
 });
 afterEach(async () => act(() => root.unmount()));
 
@@ -161,4 +163,36 @@ it('reports a successful save even when refreshing the authoritative state fails
   await act(async () => expect(await current.save(add)).toBe(true));
   expect(current.config).toEqual(add(empty(2).config));
   expect(current.error).toBe(`${S.savedRefreshFailed} Offline`);
+});
+
+const removedSource = {
+  id: 's-12345678',
+  name: 'Notes',
+  kind: 'folder' as const,
+  path: '/notes',
+  exclude: [],
+};
+
+it('shows an error toast if Undo targets a deleted collection', async () => {
+  const api = makeApi();
+  await mount(api);
+  await act(async () => current.restoreSource('c-12345678', removedSource));
+  expect(api.save).not.toHaveBeenCalled();
+  expect(getToastsSnapshot()).toMatchObject([{ variant: 'error', message: S.collectionGone }]);
+});
+
+it('shows an error toast if Undo cannot start while another save is pending', async () => {
+  const api = makeApi();
+  const pending = Promise.withResolvers<SaveResult>();
+  api.save.mockReturnValueOnce(pending.promise);
+  await mount(api);
+  await act(async () => {
+    void current.save(add);
+  });
+  await act(async () => current.restoreSource('c-12345678', removedSource));
+  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(getToastsSnapshot()).toMatchObject([{ variant: 'error', message: S.undoFailed }]);
+  await act(async () =>
+    pending.resolve({ ok: false, reason: 'invalid', message: 'Test save ended' }),
+  );
 });

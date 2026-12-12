@@ -38,8 +38,10 @@ it('bounds a directory and keeps one tab stop as focus moves through its rows', 
     expect(nodes).toHaveLength(LIBRARY_LIMITS.browsePage + 1);
     expect(host.textContent).toContain('+7 more');
     expect(tabStops()).toEqual([nodes[0]]);
-    nodes[0].focus();
-    nodes[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await act(async () => {
+      nodes[0].focus();
+      nodes[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
     expect(document.activeElement).toBe(nodes[1]);
     expect(tabStops()).toEqual([nodes[1]]);
   } finally {

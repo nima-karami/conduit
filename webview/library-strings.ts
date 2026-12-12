@@ -36,6 +36,8 @@ export const LIBRARY_STR = {
   added: (n: number) => `Added ${LIBRARY_STR.files(n)}.`,
   removed: (source: string) => `Removed ${source}.`,
   undo: 'Undo',
+  undoFailed: 'Could not restore the source. Wait for any current save or add the source again.',
+  collectionGone: 'Could not restore the source because its collection was deleted.',
   rename: 'Rename',
   delete: 'Delete',
   deleteTitle: 'Delete collection?',
