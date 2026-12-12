@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import {
   LIBRARY_LIMITS,
   type LibraryCollection,
@@ -9,6 +10,7 @@ import { IconWarning } from '../icons';
 import { libraryError, useLibraryState } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
 import { pushToast } from '../toast-store';
+import { useConduitMcp } from '../use-conduit-mcp';
 import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuState } from './context-menu';
 import { LibraryPreview } from './library-preview';
@@ -28,9 +30,10 @@ function sourceName(path: string, sources: LibrarySource[]): string {
   return candidate;
 }
 
-export function LibrarySettings() {
+export function LibrarySettings({ onManageAccess }: { onManageAccess: () => void }) {
   const library = useLibraryState();
   const { config, state, save } = library;
+  const policy = useConduitMcp().state?.policy;
   const [selected, select] = useState<string>();
   const [nameEdit, setNameEdit] = useState<{ id?: string; name: string }>();
   const [sourceEdit, setSourceEdit] = useState<{ id: string; excludes: string }>();
@@ -46,6 +49,13 @@ export function LibrarySettings() {
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const collection = collections.find(({ id }) => id === selected) ?? collections[0];
   const busy = library.saving || checking;
+  const roles = [...BUILT_IN_PROFILES, ...(policy?.profiles.filter((role) => !role.builtIn) ?? [])];
+  const readersFor = (collectionId: string) =>
+    roles
+      .filter(({ id }) => config?.roleCollections[id]?.includes(collectionId))
+      .map(({ name }) => name)
+      .sort((a, b) => a.localeCompare(b));
+  const readers = collection ? readersFor(collection.id) : [];
   useEffect(() => {
     if (!focusAfterDelete || library.saving) return;
     setFocusAfterDelete(false);
@@ -108,7 +118,7 @@ export function LibrarySettings() {
   function deleteCollection(entry: LibraryCollection) {
     setDialog({
       title: S.deleteTitle,
-      message: S.deleteMessage(entry.name),
+      message: S.deleteMessage(entry.name, readersFor(entry.id)),
       confirmLabel: S.delete,
       danger: true,
       focusCancel: true,
@@ -311,7 +321,8 @@ export function LibrarySettings() {
                       >
                         <bdi className="connection-row__name">{entry.name}</bdi>
                         <span className="set__desc">
-                          {S.sources(entry.sources.length)} · {S.files(files)}
+                          {S.sources(entry.sources.length)} · {S.files(files)} ·{' '}
+                          {S.roles(readersFor(entry.id).length)}
                         </span>
                       </button>
                     </li>
@@ -375,6 +386,14 @@ export function LibrarySettings() {
                   </button>
                 </div>
               </header>
+              <div className="settings-links__detail-row library-actions">
+                <p className="set__desc">
+                  {readers.length ? S.readableBy(readers) : S.noRolesRead}
+                </p>
+                <button className="permissions-drawer__link" type="button" onClick={onManageAccess}>
+                  {S.manageAccess}
+                </button>
+              </div>
               {!collection.sources.length && <p>{S.empty}</p>}
               {collection.sources.map((source) => {
                 const status = state?.sources[source.id];

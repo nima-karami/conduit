@@ -231,6 +231,7 @@ export function SettingsPage({
   };
   useOverlayEntry('modal', onEscape);
 
+  const mcpNavRef = useRef<HTMLButtonElement>(null);
   const libraryNavRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -250,7 +251,7 @@ export function SettingsPage({
           {TAB_LABELS.map(({ id, label }) => (
             <button
               key={id}
-              ref={id === 'library' ? libraryNavRef : undefined}
+              ref={id === 'library' ? libraryNavRef : id === 'mcp' ? mcpNavRef : undefined}
               className={`settings__navitem ${tab === id ? 'settings__navitem--active' : ''}`}
               onClick={() => {
                 setAboutReleaseNotes(false);
@@ -326,7 +327,15 @@ export function SettingsPage({
               }
             />
           )}
-          {tab === 'library' && <LibrarySettings />}
+          {tab === 'library' && (
+            <LibrarySettings
+              onManageAccess={() => {
+                setMcpTab('roles');
+                setTab('mcp');
+                mcpNavRef.current?.focus();
+              }}
+            />
+          )}
           {tab === 'shortcuts' && <ShortcutsTab settings={settings} update={update} />}
           {tab === 'skills' && <Skills projectPath={projectPath} />}
           {tab === 'about' &&

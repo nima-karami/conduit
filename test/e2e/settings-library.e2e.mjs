@@ -104,6 +104,57 @@ await runScenario(
       await assertSwitchPosition(showExcluded, false);
       await click(page, button('Preview'));
 
+      await library
+        .getByText('No role can read this yet', { exact: true })
+        .waitFor({ state: 'visible' });
+      await collection().filter({ hasText: '0 roles' }).waitFor({ state: 'visible' });
+      const settingsBefore = await settings.elementHandle();
+      await click(page, button('Manage access in MCP ›'));
+      const rolesTab = settings.getByRole('tab', { name: 'Roles', exact: true });
+      const rolesPanel = settings.getByRole('tabpanel', { name: 'Roles', exact: true });
+      await rolesPanel.waitFor({ state: 'visible' });
+      assert(
+        (await rolesTab.getAttribute('aria-selected')) === 'true',
+        'Manage access selects Roles',
+      );
+      assert(
+        await settings.evaluate((element, previous) => element === previous, settingsBefore),
+        'Manage access stays in the mounted Settings page',
+      );
+      await settingsBefore.dispose();
+      const tabBox = await rolesTab.boundingBox();
+      const panelBox = await rolesPanel.boundingBox();
+      const settingsBox = await settings.boundingBox();
+      assert(
+        tabBox &&
+          panelBox &&
+          settingsBox &&
+          panelBox.y >= tabBox.y + tabBox.height &&
+          panelBox.x >= settingsBox.x &&
+          panelBox.x + panelBox.width <= settingsBox.x + settingsBox.width,
+        'Roles panel is positioned below its tab within Settings',
+      );
+
+      for (const role of ['Lead', 'Worker']) {
+        await click(page, rolesPanel.getByRole('row', { name: new RegExp(`^${role}`) }));
+        const drawer = rolesPanel.getByRole('complementary', { name: role, exact: true });
+        const access = drawer.getByRole('region', { name: 'Library collections', exact: true });
+        const picker = access.getByRole('combobox', { name: `Add a collection for ${role}` });
+        await click(page, picker);
+        await click(page, access.getByRole('option', { name: 'Writing', exact: true }));
+        await access
+          .getByRole('button', { name: 'Remove Writing', exact: true })
+          .waitFor({ state: 'visible' });
+        await picker
+          .and(access.locator('input:not([aria-disabled="true"])'))
+          .waitFor({ state: 'visible' });
+      }
+      await click(page, settings.getByRole('button', { name: 'Library', exact: true }));
+      await library
+        .getByText('Readable by Lead, Worker', { exact: true })
+        .waitFor({ state: 'visible' });
+      await collection().filter({ hasText: '2 roles' }).waitFor({ state: 'visible' });
+
       await click(page, collection());
       await page.keyboard.press('F2');
       await name.waitFor({ state: 'visible' });
@@ -116,7 +167,7 @@ await runScenario(
       await page.keyboard.press('Delete');
       const dialog = page.getByRole('alertdialog', { name: 'Delete collection?' });
       await dialog
-        .getByText('Delete “Field notes”? Roles that read it lose access now.', { exact: true })
+        .getByText('Delete “Field notes”? Lead and Worker lose access now.', { exact: true })
         .waitFor({ state: 'visible' });
       await click(page, dialog.getByRole('button', { name: 'Delete', exact: true }));
       await renamed.waitFor({ state: 'detached' });
@@ -128,7 +179,9 @@ await runScenario(
         await button('New collection').evaluate((element) => document.activeElement === element),
         'Focus returns to New collection',
       );
-      log('Created, indexed, previewed, renamed and deleted a collection through Settings');
+      log(
+        'Created and previewed a collection, managed role access in place, then renamed and deleted it',
+      );
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }

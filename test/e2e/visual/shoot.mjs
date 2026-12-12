@@ -72,18 +72,33 @@ async function captureLibrary({ page, app, shot, libraryHome }, scene) {
   const library = settings.getByRole('region', { name: 'Library', exact: true });
   const button = (name) => library.getByRole('button', { name, exact: true });
   const collection = library.getByRole('option', { name: /^Writing/ });
+  await button('New collection').waitFor({ state: 'visible' });
   if (!(await collection.isVisible())) {
+    await button('New collection').click();
+    await library.getByRole('textbox', { name: 'Collection name' }).fill('Writing');
+    await button('Save').click();
+    await collection.waitFor({ state: 'visible' });
+  }
+  await collection.click();
+  const indexed = collection.filter({ hasText: '2 files' });
+  if (!(await indexed.isVisible())) {
     const notes = join(libraryHome, 'Notes');
     mkdirSync(notes, { recursive: true });
     writeFileSync(join(notes, 'Style guide.md'), '# Style guide');
     writeFileSync(join(notes, 'Release checklist.md'), '# Release checklist');
     writeFileSync(join(notes, '.env.example'), 'EXAMPLE=sample');
-    await button('New collection').click();
-    await library.getByRole('textbox', { name: 'Collection name' }).fill('Writing');
-    await button('Save').click();
     await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), notes);
     await button('Add folder…').click();
-    await collection.filter({ hasText: '2 files' }).waitFor({ state: 'visible' });
+    await indexed.waitFor({ state: 'visible' });
+  }
+  const readers = library.getByText('Readable by Lead, Worker', { exact: true });
+  if (!(await readers.isVisible())) {
+    await button('Manage access in MCP ›').click();
+    await assignCaptureCollections(settings, 'Lead', ['Writing']);
+    await assignCaptureCollections(settings, 'Worker', ['Writing']);
+    await settings.getByRole('button', { name: 'Library', exact: true }).click();
+    await collection.click();
+    await readers.waitFor({ state: 'visible' });
   }
   const preview = button('Preview');
   if (scene === 'settings-library-preview') {
@@ -119,6 +134,9 @@ async function captureRoleLibrary({ page, shot }) {
   await settings.getByRole('button', { name: 'Library', exact: true }).click();
   const library = settings.getByRole('region', { name: 'Library', exact: true });
   const names = ['Writing', 'Release notes'];
+  await library
+    .getByRole('button', { name: 'New collection', exact: true })
+    .waitFor({ state: 'visible' });
   for (const name of names) {
     if (await library.getByRole('option', { name: new RegExp(`^${name} `) }).isVisible()) continue;
     await library.getByRole('button', { name: 'New collection', exact: true }).click();
@@ -130,20 +148,29 @@ async function captureRoleLibrary({ page, shot }) {
   }
   await settings.getByRole('button', { name: 'MCP', exact: true }).click();
   await settings.getByRole('tab', { name: 'Roles', exact: true }).click();
-  await settings.getByRole('row', { name: /^Worker/ }).click();
-  const drawer = settings.getByRole('complementary', { name: 'Worker', exact: true });
+  const drawer = await assignCaptureCollections(settings, 'Worker', names);
+  await drawer.getByRole('heading', { name: 'Worker', exact: true }).click();
+  await waitForOpenAnimations(page);
+  await shot('settings-mcp-roles-library');
+}
+
+async function assignCaptureCollections(settings, role, names) {
+  await settings.getByRole('row', { name: new RegExp(`^${role}`) }).click();
+  const drawer = settings.getByRole('complementary', { name: role, exact: true });
   const access = drawer.getByRole('region', { name: 'Library collections', exact: true });
-  const combo = access.getByRole('combobox', { name: 'Add a collection for Worker' });
+  const combo = access.getByRole('combobox', { name: `Add a collection for ${role}` });
+  await combo.waitFor({ state: 'visible' });
   for (const name of names) {
     const remove = access.getByRole('button', { name: `Remove ${name}`, exact: true });
     if (await remove.isVisible()) continue;
     await combo.click();
     await access.getByRole('option', { name, exact: true }).click();
     await remove.waitFor({ state: 'visible' });
+    await combo
+      .and(access.locator('input:not([aria-disabled="true"])'))
+      .waitFor({ state: 'visible' });
   }
-  await drawer.getByRole('heading', { name: 'Worker', exact: true }).click();
-  await waitForOpenAnimations(page);
-  await shot('settings-mcp-roles-library');
+  return drawer;
 }
 
 const isLibraryScene = (name) =>
