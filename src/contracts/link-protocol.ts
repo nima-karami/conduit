@@ -1225,6 +1225,9 @@ const PRINTABLE = /^[^\p{Cc}]*$/u;
 const isPrintableCapped = (v: unknown, max: number): boolean =>
   str(v) && v.length >= 1 && v.length <= max && PRINTABLE.test(v);
 
+// One rule for every session id that crosses a link, so a lane-local check can't drift from it.
+export const isWireSessionId = (v: unknown): v is string => isPrintableCapped(v, FS_SESSION_ID_MAX);
+
 const isCallId = (v: unknown): boolean => isPrintableCapped(v, CALL_ID_MAX);
 const POLICY_ID_MAX = 64;
 

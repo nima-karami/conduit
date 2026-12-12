@@ -6,6 +6,7 @@ import {
   GIT_MIN_MINOR,
   HELLO_PROOF_MIN_MINOR,
   helloPlatform,
+  isWireSessionId,
   LIBRARY_MIN_MINOR,
   LINK_PROTOCOL,
   type LinkFrame,
@@ -1130,5 +1131,15 @@ describe('library frames (protocol 1.11)', () => {
     expect(parseLinkFrame({ ...err, error: { ...err.error, path: '/home/u/.ssh' } })).toBeNull();
     expect(parseLinkFrame({ ...err, result: {} })).toBeNull();
     expect(parseLinkFrame({ ...SAMPLES['library.result'], ok: 'yes' })).toBeNull();
+  });
+});
+
+describe('isWireSessionId', () => {
+  it('accepts printable ids up to the cap and refuses empty, oversized or control-bearing ones', () => {
+    expect(isWireSessionId('ameq5kob37s')).toBe(true);
+    expect(isWireSessionId('')).toBe(false);
+    expect(isWireSessionId('a'.repeat(65))).toBe(false);
+    expect(isWireSessionId('a\u0007b')).toBe(false);
+    expect(isWireSessionId(42)).toBe(false);
   });
 });
