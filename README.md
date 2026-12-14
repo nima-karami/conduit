@@ -119,7 +119,7 @@ folder asks for **Workspace Trust** first.
   and reset the layout or settings.
 
 On Windows, user files live in `%APPDATA%\Conduit` (`%APPDATA%\Conduit (dev)` for
-`npm start`). `settings.json` stores app settings and `server-settings.json` stores background service settings.
+`npm start`). `settings.json` stores app settings and `server-settings.json` stores background service settings, and `sessions.json` the open sessions.
 `agents.json` is an optional array of agent definitions. An entry that runs a detected
 CLI replaces its auto-detected launcher.
 
