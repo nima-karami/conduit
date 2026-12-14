@@ -10,7 +10,7 @@ type Fault =
   | { kind: 'error'; code: MachineErrorCode };
 
 /**
- * Add a machine (docs/specs/2026-11-16-remote-ssh.md §9.1, §9.2). Hosts from the ssh config fill
+ * Add a machine (docs/specs/archive/2026-11-16-remote-ssh.md §9.1, §9.2). Hosts from the ssh config fill
  * the field and submit; a typed target does the same. Esc and the scrim close it through the
  * overlay stack, which is why this has no key handler of its own.
  */

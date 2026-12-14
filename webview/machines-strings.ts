@@ -1,5 +1,5 @@
 // User-facing strings for Links, the Add machine dialog and remote panes: one place
-// for the future i18n seam (docs/specs/2026-11-16-remote-ssh.md §9.3), in SIDEBAR_STR's style.
+// for the future i18n seam (docs/specs/archive/2026-11-16-remote-ssh.md §9.3), in SIDEBAR_STR's style.
 
 import type { Presence } from '../src/conduit-mcp/types';
 import type { MachineError, MachineErrorCode, MachineState } from '../src/contracts/machines';
