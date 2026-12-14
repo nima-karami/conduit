@@ -1,4 +1,4 @@
-// see docs/specs/2026-12-11-library.md §3 and docs/plans/2026-12-12-library.plan.md (Contracts)
+// see docs/specs/archive/2026-12-11-library.md §3
 
 export const LIBRARY_TOOL_NAMES = ['browse_library', 'search_library', 'read_library'] as const;
 export type LibraryToolName = (typeof LIBRARY_TOOL_NAMES)[number];

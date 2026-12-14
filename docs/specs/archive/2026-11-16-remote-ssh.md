@@ -221,7 +221,7 @@ starts B's supervisor through hc as the app does), never a second control path.
 - **One exception, the Library (CON-129):** the remote sends `library.call` to its controller for its
   own sessions. It is a read of the controller's shared collections, answered only for sessions the
   controller sees in that remote's snapshot; it is never a routed tool call and grants no `drive`. See
-  `docs/specs/2026-12-11-library.md` §3.
+  `docs/specs/archive/2026-12-11-library.md` §3.
 
 ### 4.6 Policy (POL / CON-24)
 - `connect_machine`, `disconnect_machine` join POL's profile table: Observer deny · Worker ask · Lead

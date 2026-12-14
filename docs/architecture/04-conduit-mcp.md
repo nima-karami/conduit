@@ -124,6 +124,7 @@ schemas in [src/conduit-mcp/tool-schemas.ts](../../src/conduit-mcp/tool-schemas.
 | Screen | `read_screen`, `send_input`, `focus_session` | Yes | [screen-tools.ts](../../src/conduit-mcp/screen-tools.ts) |
 | Views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` | Yes | [app-control-tools.ts](../../src/conduit-mcp/app-control-tools.ts) |
 | Machines | `list_machines`, `connect_machine`, `disconnect_machine` | No | [machine-tools.ts](../../src/conduit-mcp/machine-tools.ts) |
+| Library | `browse_library`, `search_library`, `read_library` | No | [server/library/service.ts](../../server/library/service.ts) |
 
 "Needs a window" matters for unattended work. The first three families and the machine tools
 run with every window closed. Tools that show something run in the window that owns the
@@ -261,6 +262,50 @@ Every decision is recorded with its trace: which floor, deny, grant or rule deci
 ([activity-log.ts](../../src/conduit-mcp/activity-log.ts)). A second lane records what agents
 did natively, observed through Claude hooks and the Codex rollout log. No message bodies or
 file contents are kept. The log is capped by age and size.
+
+## Library
+
+The Library lets an agent read skills, instructions and notes that live on the owner's main
+machine, including when the agent runs on a linked machine that has none of that setup. The
+design is the [Library spec](../specs/archive/2026-12-11-library.md).
+
+```mermaid
+flowchart LR
+  subgraph B["Linked machine"]
+    AG["Agent"] --> SB["Server B"]
+  end
+  subgraph A["Library machine"]
+    SA["Server A<br/>server/library/service.ts"]
+    CFG[("Collections, sources,<br/>role → collections")]
+    IDX["Source index<br/>src/library/source-index.ts"]
+    CONF["Confinement + never-served list<br/>src/library/confine.ts"]
+    DISK[(Folders and files)]
+    SA --> CFG
+    SA --> IDX
+    SA --> CONF --> DISK
+  end
+  SB -- "forwarded over the SSH link" --> SA
+  SA -- "entries, hits or file content" --> SB
+```
+
+- **Model.** The owner adds **sources** (a folder or one file) and groups them into named
+  **collections** ([src/contracts/library.ts](../../src/contracts/library.ts)). A role is
+  given collections in Settings › MCP › Roles
+  ([src/library/access.ts](../../src/library/access.ts)). A role with none reads nothing.
+- **Read on demand.** Nothing is copied to the other machine. A call from a linked machine
+  is forwarded to the library machine, which decides and answers
+  ([server/network/library-link.ts](../../server/network/library-link.ts)). An edit is in
+  the next read everywhere.
+- **Read-only, and confined.** Every path is resolved and checked against its source, with
+  links followed. Files that look like credentials are never served, whatever the collection
+  says ([src/library/never-served.ts](../../src/library/never-served.ts)). A refusal does
+  not reveal whether a hidden path exists.
+- **Discovery.** A session's MCP instructions end with an index of its collections and the
+  name and description of each skill found in them
+  ([src/library/skill-meta.ts](../../src/library/skill-meta.ts)).
+- **Rejected:** copying skills onto each machine (they go stale), access for guests,
+  per-file rules on the built-in roles (named collections are easier to reason about), and
+  agent writes. These are decisions D1 to D4 in the spec.
 
 ## Installing into each CLI
 
