@@ -112,11 +112,11 @@ describe('bundled skills', () => {
       name: 'Conduit Interactive Plan',
       description:
         "Write feature plans as plain Markdown to .conduit/plans/<slug>.md; Conduit renders them as an editable document with live ts and mermaid blocks. Read .conduit/plans/<slug>.comments.json each turn and address the human's comments.",
-      version: '1.0.0',
+      version: '1.1.0',
     });
 
     const deprecated = frontmatterOf('conduit-plan');
-    expect(deprecated?.version).toBe('1.1.0');
+    expect(deprecated?.version).toBe('1.2.0');
     expect(deprecated?.description).toMatch(
       /^Deprecated — superseded by Conduit Interactive Plan\. /,
     );

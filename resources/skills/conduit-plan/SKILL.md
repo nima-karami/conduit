@@ -1,7 +1,7 @@
 ---
 name: Conduit Plan
 description: Deprecated — superseded by Conduit Interactive Plan. Use Markdown plans and anchored comments.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Conduit Plan

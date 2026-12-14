@@ -1,7 +1,7 @@
 ---
 name: Conduit Interactive Plan
 description: Write feature plans as plain Markdown to .conduit/plans/<slug>.md; Conduit renders them as an editable document with live ts and mermaid blocks. Read .conduit/plans/<slug>.comments.json each turn and address the human's comments.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Conduit Interactive Plan
@@ -77,9 +77,9 @@ export declare function replayOutbox(entries: readonly OutboxEntry[]): Promise<n
 ```
 ````
 
-Prefer self-contained signatures. The worker checks each fence at a virtual file path under
-`.conduit/plans/.blocks/`, so relative imports resolve from there against the indexed TypeScript
-project. Declare a type in the fence if its import cannot resolve.
+Don't write imports: declare every type a fence uses inside the fence. The worker checks each
+fence at a virtual path under `.conduit/plans/.blocks/`, so an import only resolves when the
+project index is loaded, and you can't see the error the human sees when it doesn't.
 
 Other fences (`js`, `json`, `sh`, …) are editable in Monaco with syntax highlighting. TypeScript
 diagnostics apply only to `ts` and `tsx`.
