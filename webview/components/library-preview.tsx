@@ -1,243 +1,308 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 import {
   LIBRARY_LIMITS,
   type LibraryCollection,
+  type LibrarySource,
   type PreviewEntry,
+  type SourceStatus,
 } from '../../src/contracts/library';
 import { libraryBridge } from '../bridge';
-import { IconChevron, IconWarning } from '../icons';
+import { IconChevron } from '../icons';
+import { agentPath, collectionFileCount, matchingExclude, rowExclude } from '../library-browser';
 import { libraryError } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
-import { Toggle } from './toggle';
 
-type Load = { entries: PreviewEntry[] } | { error: string };
+export type LibraryRowAction = (
+  collection: LibraryCollection,
+  source: LibrarySource,
+  entry: PreviewEntry | undefined,
+  event: MouseEvent<HTMLButtonElement>,
+  rowId: string,
+) => void;
+
+type BrowseProps = {
+  collection: LibraryCollection;
+  statuses?: Record<string, SourceStatus>;
+  revision: number;
+  onAction: LibraryRowAction;
+  busy: boolean;
+  menuRow?: string;
+};
 
 export function LibraryPreview({
-  collection,
-  revision,
-}: {
-  collection: LibraryCollection;
-  revision: number;
-}) {
-  const id = useId();
-  const tree = useRef<HTMLUListElement>(null);
-  const [excluded, showExcluded] = useState(false);
-  const [focused, setFocused] = useState<{ key: string; revision: number }>();
-  const sources = [...collection.sources].sort((a, b) => a.name.localeCompare(b.name));
-  const active = focused?.revision === revision ? focused.key : `${sources[0]?.id}/`;
-  const rootOverflow = sources.length - LIBRARY_LIMITS.browsePage;
-
-  function navigate(event: KeyboardEvent<HTMLUListElement>) {
-    if (!(event.target instanceof HTMLButtonElement)) return;
-    const items = Array.from(
-      tree.current?.querySelectorAll<HTMLButtonElement>('[role="treeitem"]') ?? [],
-    );
-    const index = items.indexOf(event.target);
-    const treeItem = event.target;
-    const expanded = treeItem.getAttribute('aria-expanded');
-    let destination: HTMLButtonElement | undefined;
-    switch (event.key) {
-      case 'ArrowDown':
-        destination = items[index + 1];
-        break;
-      case 'ArrowUp':
-        destination = items[index - 1];
-        break;
-      case 'Home':
-        destination = items[0];
-        break;
-      case 'End':
-        destination = items.at(-1);
-        break;
-      case 'ArrowRight':
-        if (expanded === 'false') treeItem.click();
-        else if (
-          expanded === 'true' &&
-          Number(items[index + 1]?.getAttribute('aria-level')) >
-            Number(treeItem.getAttribute('aria-level'))
-        ) {
-          destination = items[index + 1];
-        }
-        break;
-      case 'ArrowLeft':
-        if (expanded === 'true') treeItem.click();
-        else {
-          const parent = treeItem
-            .closest('ul[role="group"]')
-            ?.parentElement?.querySelector<HTMLButtonElement>(':scope > [role="treeitem"]');
-          parent?.focus();
-        }
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-    destination?.focus();
-  }
-
-  return (
-    <section className="settings-links__detail-group" aria-labelledby={id}>
-      <div className="settings-links__detail-row">
-        <h4 id={id}>{S.previewTitle}</h4>
-        <div className="set__control">
-          <span id={`${id}-excluded`}>{S.showExcluded}</span>
-          <Toggle value={excluded} onChange={showExcluded} labelledBy={`${id}-excluded`} />
-        </div>
-      </div>
-      <ul
-        ref={tree}
-        role="tree"
-        aria-labelledby={id}
-        onKeyDown={navigate}
-        onFocus={(event) => {
-          if (!(event.target instanceof HTMLButtonElement)) return;
-          const key = event.target.dataset.treeKey;
-          if (key) setFocused({ key, revision });
-        }}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
-        }}
-      >
-        {sources.slice(0, LIBRARY_LIMITS.browsePage).map((source, index) => (
-          <PreviewNode
-            key={source.id}
-            collectionId={collection.id}
-            sourceId={source.id}
-            rel=""
-            name={source.name}
-            directory
-            revision={revision}
-            showExcluded={excluded}
-            active={active}
-            level={1}
-            initiallyOpen={index === 0}
-          />
-        ))}
-        {rootOverflow > 0 && (
-          <li role="presentation">
-            <small>{S.more(rootOverflow)}</small>
-          </li>
-        )}
-      </ul>
-    </section>
+  view,
+  ...props
+}: BrowseProps & { view?: { role: string; readable: boolean } }) {
+  const roots = props.collection.sources.slice(0, LIBRARY_LIMITS.browsePage);
+  const overflow = props.collection.sources.length - roots.length;
+  const sources = (
+    <>
+      {roots.map((source, index) => (
+        <PreviewNode
+          key={source.id}
+          {...props}
+          source={source}
+          depth={view ? 1 : 0}
+          initiallyOpen={index === 0}
+        />
+      ))}
+      {overflow > 0 && <PreviewMessage>{S.more(overflow)}</PreviewMessage>}
+    </>
+  );
+  return view ? (
+    <CollectionGroup {...props} {...view}>
+      {sources}
+    </CollectionGroup>
+  ) : (
+    sources
   );
 }
 
-function PreviewNode({
-  collectionId,
-  sourceId,
-  rel,
-  name,
-  directory,
-  revision,
-  showExcluded,
-  active,
-  level,
-  initiallyOpen,
-  reason,
+function CollectionGroup({
+  collection,
+  statuses,
+  role,
+  readable,
+  children,
+}: BrowseProps & { role: string; readable: boolean; children: ReactNode }) {
+  const [expanded, expand] = useState(true);
+  return (
+    <>
+      <tr className="library-root library-collection-group" data-excluded={!readable}>
+        <td>
+          <TreeLabel
+            depth={0}
+            collapsed={!readable}
+            expanded={readable ? expanded : undefined}
+            toggle={readable ? () => expand(!expanded) : undefined}
+          >
+            {collection.name}{' '}
+            <small>
+              {readable
+                ? `collection · ${S.sources(collection.sources.length)}`
+                : `not readable by ${role}`}
+            </small>
+          </TreeLabel>
+        </td>
+        <td />
+        <td>{readable ? collectionFileCount(collection, statuses).toLocaleString() : '—'}</td>
+        <td />
+      </tr>
+      {readable && expanded && children}
+    </>
+  );
+}
+
+function TreeLabel({
+  depth,
+  children,
+  expanded,
+  toggle,
+  collapsed,
 }: {
-  collectionId: string;
-  sourceId: string;
-  rel: string;
-  name: string;
-  directory: boolean;
-  revision: number;
-  showExcluded: boolean;
-  active: string;
-  level: number;
-  initiallyOpen?: boolean;
-  reason?: PreviewEntry['excluded'];
+  depth: number;
+  children: ReactNode;
+  expanded?: boolean;
+  toggle?: () => void;
+  collapsed?: boolean;
 }) {
-  const groupId = useId();
-  const key = `${sourceId}/${rel}`;
+  const style = { paddingInlineStart: 8 + depth * 18 };
+  return toggle ? (
+    <button
+      type="button"
+      className="library-tree-label"
+      style={style}
+      aria-expanded={expanded}
+      onClick={toggle}
+    >
+      <IconChevron size={12} className={expanded ? 'library-tree-chevron--expanded' : undefined} />
+      <span>{children}</span>
+    </button>
+  ) : (
+    <span className="library-tree-label" style={style}>
+      {collapsed && <IconChevron size={12} />}
+      <span>{children}</span>
+    </span>
+  );
+}
+
+function PreviewMessage({ children }: { children: ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={4}>
+        <small className="library-tree-message" role="status">
+          {children}
+        </small>
+      </td>
+    </tr>
+  );
+}
+
+function sharedReason(source: LibrarySource, entry?: PreviewEntry) {
+  switch (entry?.excluded) {
+    case 'never_served':
+      return ['Never shared', 'secrets'];
+    case 'gitignored':
+      return ['Never shared', 'in .gitignore'];
+    case 'binary':
+      return ['Listed, never read', 'binary'];
+    case 'excluded':
+      return [
+        'Excluded',
+        matchingExclude(source, entry.rel || source.path.split(/[\\/]/).at(-1) || source.name),
+      ];
+    default:
+      return undefined;
+  }
+}
+
+function PreviewNode({
+  collection,
+  source,
+  statuses,
+  revision,
+  entry,
+  depth,
+  initiallyOpen,
+  onAction,
+  busy,
+  menuRow,
+}: BrowseProps & {
+  source: LibrarySource;
+  entry?: PreviewEntry;
+  depth: number;
+  initiallyOpen?: boolean;
+}) {
   const [expanded, expand] = useState(initiallyOpen ?? false);
-  const [loaded, setLoaded] = useState<{ revision: number; value: Load }>();
-  const expandable = directory && !reason;
-  const loading = expanded && expandable;
-  const page = loaded?.revision === revision ? loaded.value : undefined;
+  const [loaded, setLoaded] = useState<
+    { revision: number; entries: PreviewEntry[] } | { revision: number; error: string }
+  >();
+  const rel = entry?.rel ?? '';
+  const status = statuses?.[source.id];
+  const missing = status?.state === 'missing';
+  const exactFolderExclude =
+    !!rel &&
+    !!entry &&
+    ['folder', 'skill'].includes(entry.kind) &&
+    source.exclude.includes(rowExclude(rel, true));
+  const visibleEntry =
+    exactFolderExclude && !entry.excluded ? { ...entry, excluded: 'excluded' as const } : entry;
+  const fileSource = !entry && source.kind === 'file';
+  const expandable = entry
+    ? ['folder', 'skill'].includes(entry.kind) && !visibleEntry?.excluded
+    : !missing && !fileSource;
+  const open = expanded && expandable;
+  const load = open || (fileSource && !missing);
+  const collectionId = collection.id;
+  const sourceId = source.id;
 
   useEffect(() => {
-    if (!loading || !libraryBridge) return;
+    if (!load || !libraryBridge) return;
     let active = true;
     void libraryBridge.preview(collectionId, sourceId, rel).then(
       (result) => {
         if (active)
-          setLoaded({
-            revision,
-            value: result.ok ? { entries: result.value } : { error: result.error.message },
-          });
+          setLoaded(
+            result.ok
+              ? { revision, entries: result.value }
+              : { revision, error: result.error.message },
+          );
       },
       (error: unknown) => {
-        if (active) setLoaded({ revision, value: { error: libraryError(error) } });
+        if (active) setLoaded({ revision, error: libraryError(error) });
       },
     );
     return () => {
       active = false;
     };
-  }, [collectionId, loading, rel, revision, sourceId]);
+  }, [collectionId, sourceId, rel, load, revision]);
 
-  const entries =
-    page && 'entries' in page
-      ? page.entries.filter((entry) => showExcluded || !entry.excluded)
-      : [];
-  const overflow = entries.length - LIBRARY_LIMITS.browsePage;
+  const page = loaded?.revision === revision ? loaded : undefined;
+  const entries = page && 'entries' in page ? page.entries : [];
+  const knownFileExclude =
+    fileSource &&
+    !missing &&
+    matchingExclude(source, source.path.split(/[\\/]/).at(-1) || source.name);
+  const fileEntry: PreviewEntry | undefined =
+    fileSource && !missing
+      ? (entries[0] ??
+        (knownFileExclude ? { rel: '', kind: 'doc', excluded: 'excluded' } : undefined))
+      : undefined;
+  const shownEntry = visibleEntry ?? fileEntry;
+  const name = rel.split('/').at(-1) || source.name;
+  const reason = sharedReason(source, shownEntry);
+  const path =
+    reason || missing || (fileSource && !fileEntry)
+      ? undefined
+      : agentPath(collection, source, rel);
+  const rowId = `${collection.id}/${source.id}/${rel}`;
   return (
-    <li role="presentation">
-      <button
-        type="button"
-        className="settings-links__row library-tree-node"
-        data-excluded={!!reason}
-        role="treeitem"
-        data-tree-key={key}
-        tabIndex={active === key ? 0 : -1}
-        aria-level={level}
-        aria-expanded={expandable ? expanded : undefined}
-        aria-owns={loading && entries.length > 0 ? groupId : undefined}
-        onClick={expandable ? () => expand(!expanded) : undefined}
+    <>
+      <tr
+        className={entry ? undefined : 'library-root'}
+        data-excluded={!!reason || missing}
+        onKeyDown={(event) => {
+          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+            event.preventDefault();
+            event.currentTarget.querySelector<HTMLButtonElement>('.library-row-more')?.click();
+          }
+        }}
       >
-        {expandable && (
-          <IconChevron
-            size={13}
-            className={expanded ? 'library-tree-chevron--expanded' : undefined}
-          />
-        )}
-        {reason && <IconWarning size={13} />}
-        <bdi>{name}</bdi>
-        {reason && <small>{S.reasons[reason]}</small>}
-      </button>
-      {loading && (
-        <>
-          {(!page || !entries.length) && (
-            <small role="status">
-              {!page ? S.previewLoading : 'error' in page ? page.error : S.previewEmpty}
-            </small>
-          )}
-          {entries.length > 0 && (
-            <ul id={groupId} role="group" className="library-tree-group">
-              {entries.slice(0, LIBRARY_LIMITS.browsePage).map((entry) => (
-                <PreviewNode
-                  key={entry.rel}
-                  collectionId={collectionId}
-                  sourceId={sourceId}
-                  rel={entry.rel}
-                  name={entry.rel.split('/').at(-1) || name}
-                  directory={entry.kind === 'folder'}
-                  revision={revision}
-                  showExcluded={showExcluded}
-                  active={active}
-                  level={level + 1}
-                  reason={entry.excluded}
-                />
-              ))}
-              {overflow > 0 && (
-                <li role="presentation">
-                  <small>{S.more(overflow)}</small>
-                </li>
-              )}
-            </ul>
-          )}
-        </>
+        <td>
+          <TreeLabel
+            depth={depth}
+            expanded={expandable ? expanded : undefined}
+            toggle={expandable ? () => expand(!expanded) : undefined}
+          >
+            <bdi>{name}</bdi>
+            {!entry && <small title={source.path}>{source.path}</small>}
+          </TreeLabel>
+        </td>
+        <td>
+          <code title={path}>{path ?? '—'}</code>
+        </td>
+        <td>{!entry && status && status.files.toLocaleString()}</td>
+        <td>
+          <div className="library-shared">
+            {reason && (
+              <span>
+                <span className="library-tag">{reason[0]}</span>
+                {reason[1] && <small> · {reason[1]}</small>}
+              </span>
+            )}
+            <button
+              type="button"
+              className="iconbtn library-more library-row-more"
+              aria-label={entry ? `Actions for ${name}` : `Source actions for ${name}`}
+              aria-haspopup="menu"
+              aria-expanded={menuRow === rowId}
+              disabled={busy}
+              onClick={(event) => onAction(collection, source, shownEntry, event, rowId)}
+            >
+              ⋯
+            </button>
+          </div>
+        </td>
+      </tr>
+      {open && !entries.length && (
+        <PreviewMessage>
+          {!page ? S.previewLoading : 'error' in page ? page.error : S.previewEmpty}
+        </PreviewMessage>
       )}
-    </li>
+      {open &&
+        entries
+          .slice(0, LIBRARY_LIMITS.browsePage)
+          .map((child) => (
+            <PreviewNode
+              key={child.rel}
+              {...{ collection, source, statuses, revision, onAction, busy, menuRow }}
+              entry={child}
+              depth={depth + 1}
+            />
+          ))}
+      {open && entries.length > LIBRARY_LIMITS.browsePage && (
+        <PreviewMessage>{S.more(entries.length - LIBRARY_LIMITS.browsePage)}</PreviewMessage>
+      )}
+    </>
   );
 }

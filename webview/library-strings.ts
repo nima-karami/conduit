@@ -1,4 +1,3 @@
-import { LIBRARY_LIMITS } from '../src/contracts/library';
 import { countNoun } from '../src/menu-selection';
 
 const count = (n: number, singular: string, plural: string) =>
@@ -6,13 +5,12 @@ const count = (n: number, singular: string, plural: string) =>
 
 export const LIBRARY_STR = {
   title: 'Library',
-  roleCollectionsTitle: 'Library collections',
-  roleCollectionsHint: "What agents with this role can read from this machine's Library.",
-  noRoleCollections: 'No collections. Agents with this role read nothing from the Library.',
+  roleCollectionsTitle: 'Library collections it can read',
+  roleCollectionsHint: (machine?: string) =>
+    `Collections on ${machine || 'this computer'} this role can browse, search and read.`,
   noCollectionsYet: 'No collections yet.',
   openLibrary: 'Open Settings › Library',
-  intro:
-    'Share skills, instructions and notes with agents on your machines. Nothing is shared until you add it.',
+  intro: 'Folders and files on this computer that agents can read. Read-only, always.',
   loading: 'Loading Library…',
   unavailable: 'Library settings are available in the Conduit app.',
   savedRefreshFailed: 'Library settings were saved. Could not refresh the Library.',
@@ -22,8 +20,6 @@ export const LIBRARY_STR = {
   retry: 'Retry',
   collections: 'Collections',
   collectionName: 'Collection name',
-  newCollection: 'New collection',
-  empty: 'Add a folder or file to this collection.',
   addFolder: 'Add folder…',
   addFile: 'Add file…',
   check: 'Checking source…',
@@ -33,9 +29,6 @@ export const LIBRARY_STR = {
   duplicate: (source: string) => `Already included through ${source}.`,
   sources: (n: number) => count(n, 'source', 'sources'),
   files: (n: number) => count(n, 'file', 'files'),
-  scanning: (n: number) => `Scanning… ${LIBRARY_STR.files(n)}`,
-  missing: (kind: string) => (kind === 'folder' ? 'Folder not found' : 'File not found'),
-  capped: `Showing the first ${LIBRARY_LIMITS.indexPerSource.toLocaleString()} files`,
   added: (n: number) => `Added ${LIBRARY_STR.files(n)}.`,
   removed: (source: string) => `Removed ${source}.`,
   undo: 'Undo',
@@ -44,35 +37,16 @@ export const LIBRARY_STR = {
   rename: 'Rename',
   delete: 'Delete',
   deleteTitle: 'Delete collection?',
-  roles: (n: number) => count(n, 'role', 'roles'),
-  readableBy: (names: string[]) => `Readable by ${names.join(', ')}`,
-  noRolesRead: 'No role can read this yet',
-  manageAccess: 'Manage access in MCP ›',
   deleteMessage: (name: string, roles: string[]) =>
     roles.length
       ? `Delete “${name}”? ${new Intl.ListFormat().format(roles)} ${roles.length === 1 ? 'loses' : 'lose'} access now.`
       : `Delete “${name}”?`,
   deleted: 'Collection deleted.',
-  remove: 'Remove',
   locate: 'Locate…',
-  editExcludes: 'Edit excludes',
   excludes: 'Exclude patterns, one per line',
   save: 'Save',
   cancel: 'Cancel',
-  preview: 'Preview',
-  previewTitle: 'What agents can read',
-  showExcluded: 'Show excluded',
   previewLoading: 'Loading preview…',
   previewEmpty: 'No files to show.',
-  reasons: {
-    never_served: 'Never shared',
-    excluded: 'Excluded by a pattern',
-    gitignored: 'Ignored by Git',
-    binary: 'Binary file',
-  },
-  addCollectionPlaceholder: 'Add collection…',
-  addCollection: (owner: string) => `Add a collection for ${owner}`,
-  removeCollection: (collection: string) => `Remove ${collection}`,
-  noMatches: 'No collections match.',
   pickerTimeout: 'The source picker did not respond.',
 };

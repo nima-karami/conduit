@@ -1,25 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
+import { type DragEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
+import type { ProfileId } from '../../src/conduit-mcp/policy-types';
 import {
   LIBRARY_LIMITS,
   type LibraryCollection,
   type LibrarySource,
 } from '../../src/contracts/library';
+import { pathForDroppedFile } from '../bridge';
 import { requestHost } from '../host-request';
 import { IconWarning } from '../icons';
+import {
+  agentPath,
+  collectionFileCount,
+  collectionReaders,
+  locateSource,
+  roleCanRead,
+  rowExclude,
+  toggleExclude,
+} from '../library-browser';
 import { libraryError, useLibraryState } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
+import { useNetworkState } from '../network-store';
 import { pushToast } from '../toast-store';
 import { useConduitMcp } from '../use-conduit-mcp';
 import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuState } from './context-menu';
-import { LibraryPreview } from './library-preview';
+import { LibraryPreview, type LibraryRowAction } from './library-preview';
 
 const PICK_TIMEOUT_MS = 30 * 60_000;
 const idPart = () => crypto.randomUUID().slice(0, 8);
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? 'Folder';
 
-function sourceName(path: string, sources: LibrarySource[]): string {
+function sourceName(path: string, sources: readonly { name: string }[]): string {
   const base = basename(path).replace(/^\.+/, '').slice(0, LIBRARY_LIMITS.nameMax) || 'Source';
   const used = new Set(sources.map((source) => source.name.toLowerCase()));
   let candidate = base;
@@ -30,45 +42,97 @@ function sourceName(path: string, sources: LibrarySource[]): string {
   return candidate;
 }
 
-export function LibrarySettings({ onManageAccess }: { onManageAccess: () => void }) {
+export function LibrarySettings({
+  initialId,
+  onManageAccess,
+  onActivity,
+  registerBack,
+}: {
+  initialId?: string;
+  onManageAccess: (collection: LibraryCollection) => void;
+  onActivity: () => void;
+  registerBack: (back: (() => boolean) | null) => void;
+}) {
   const library = useLibraryState();
   const { config, state, save } = library;
   const policy = useConduitMcp().state?.policy;
-  const [selected, select] = useState<string>();
-  const [nameEdit, setNameEdit] = useState<{ id?: string; name: string }>();
-  const [sourceEdit, setSourceEdit] = useState<{ id: string; excludes: string }>();
-  const [menu, setMenu] = useState<MenuState>();
+  const network = useNetworkState();
+  const [selected, select] = useState(initialId);
+  const [nameEdit, setNameEdit] = useState<{ id: string; name: string; creating?: boolean }>();
+  const [sourceEdit, setSourceEdit] = useState<{
+    collectionId: string;
+    id: string;
+    excludes: string;
+  }>();
+  const [menu, setMenu] = useState<MenuState & { rowId?: string }>();
   const [dialog, setDialog] = useState<ConfirmState>();
   const [checking, setChecking] = useState(false);
-  const [preview, setPreview] = useState(false);
+  const [viewRole, setViewRole] = useState<ProfileId>();
   const [announcement, announce] = useState('');
-  const [focusAfterDelete, setFocusAfterDelete] = useState(false);
+  const [focusList, setFocusList] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
 
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  const collection = collections.find(({ id }) => id === selected) ?? collections[0];
+  const draft =
+    nameEdit?.creating && !collections.some(({ id }) => id === nameEdit.id)
+      ? { id: '', name: nameEdit.name, sources: [] }
+      : undefined;
+  const collection =
+    draft ?? collections.find(({ id }) => id === (nameEdit?.id ?? selected)) ?? collections[0];
   const busy = library.saving || checking;
   const roles = [...BUILT_IN_PROFILES, ...(policy?.profiles.filter((role) => !role.builtIn) ?? [])];
-  const readersFor = (collectionId: string) =>
-    roles
-      .filter(({ id }) => config?.roleCollections[id]?.includes(collectionId))
-      .map(({ name }) => name)
-      .sort((a, b) => a.localeCompare(b));
+  const readersFor = (id: string) => collectionReaders(config, roles, id).map(({ name }) => name);
   const readers = collection ? readersFor(collection.id) : [];
+  const role = roles.find(({ id }) => id === viewRole);
+  const readable = role ? collections.filter(({ id }) => roleCanRead(config, role.id, id)) : [];
+  const linkedMachines = role
+    ? (network?.links
+        .filter(
+          (link) =>
+            link.trust === 'own' &&
+            !link.revokedBy &&
+            policy?.assignments.some(
+              ({ point, assignment }) =>
+                point.kind === 'peer' &&
+                point.machineId === link.machineId &&
+                assignment.profileId === role.id,
+            ),
+        )
+        .map(({ name }) => name) ?? [])
+    : [];
+  const missing = collections.flatMap((entry) =>
+    entry.sources
+      .filter(({ id }) => state?.sources[id]?.state === 'missing')
+      .map((source) => ({ entry, source })),
+  );
+  const excludes = collection?.sources.flatMap(({ exclude }) => exclude) ?? [];
+  const [dropTarget, setDropTarget] = useState<'collections' | 'tree'>();
   useEffect(() => {
-    if (!focusAfterDelete || library.saving) return;
-    setFocusAfterDelete(false);
+    registerBack(() => {
+      if (sourceEdit || nameEdit) {
+        setSourceEdit(undefined);
+        setNameEdit(undefined);
+        setFocusList(true);
+      } else if (viewRole) setViewRole(undefined);
+      else return false;
+      return true;
+    });
+    return () => registerBack(null);
+  }, [registerBack, nameEdit, sourceEdit, viewRole]);
+
+  useEffect(() => {
+    if (!focusList || library.saving) return;
+    setFocusList(false);
     (
       listRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? newRef.current
     )?.focus();
-  }, [focusAfterDelete, library.saving]);
+  }, [focusList, library.saving]);
 
   function selectCollection(id: string) {
     select(id);
     setNameEdit(undefined);
     setSourceEdit(undefined);
-    setPreview(false);
   }
 
   function editSources(collectionId: string, edit: (sources: LibrarySource[]) => LibrarySource[]) {
@@ -84,22 +148,30 @@ export function LibrarySettings({ onManageAccess }: { onManageAccess: () => void
   }
 
   async function saveName() {
-    if (!nameEdit) return;
+    if (!nameEdit || busy) return;
     const editing = nameEdit;
-    const id = editing.id ?? `c-${idPart()}`;
+    const { id, creating } = editing;
     const name = editing.name.trim();
+    if (!name) {
+      library.setError('Enter a collection name.');
+      return;
+    }
     const saved = await save((current) => {
-      if (editing.id && !current.collections.some((entry) => entry.id === id)) return null;
-      const next = editing.id
-        ? current.collections.map((entry) => (entry.id === id ? { ...entry, name } : entry))
-        : [...current.collections, { id, name, sources: [] }];
+      if (!creating && !current.collections.some((entry) => entry.id === id)) return null;
+      const next = creating
+        ? [...current.collections, { id, name, sources: [] }]
+        : current.collections.map((entry) => (entry.id === id ? { ...entry, name } : entry));
       return { ...current, collections: next };
     });
-    if (saved) selectCollection(id);
+    if (saved) {
+      selectCollection(id);
+      setFocusList(true);
+    }
   }
 
   function rename(entry: LibraryCollection) {
     selectCollection(entry.id);
+    setViewRole(undefined);
     setNameEdit({ id: entry.id, name: entry.name });
   }
 
@@ -125,16 +197,46 @@ export function LibrarySettings({ onManageAccess }: { onManageAccess: () => void
       onConfirm: async () => {
         const index = collections.findIndex(({ id }) => id === entry.id);
         const next = collections[index + 1] ?? collections[index - 1];
-        const deleted = await save((current) => ({
-          ...current,
-          collections: current.collections.filter(({ id }) => id !== entry.id),
-        }));
+        let restoreRoles: string[] = [];
+        let removed = entry;
+        const deleted = await save((current) => {
+          const existing = current.collections.find(({ id }) => id === entry.id);
+          if (!existing) return null;
+          removed = existing;
+          restoreRoles = Object.keys(current.roleCollections).filter((id) =>
+            roleCanRead(current, id, entry.id),
+          );
+          return {
+            ...current,
+            collections: current.collections.filter(({ id }) => id !== entry.id),
+          };
+        });
         if (deleted) {
           if (next) selectCollection(next.id);
           else select(undefined);
-          announce(S.deleted);
+          pushToast({
+            variant: 'info',
+            message: S.deleted,
+            action: {
+              label: S.undo,
+              run: () =>
+                void save((current) => {
+                  if (current.collections.some(({ id }) => id === removed.id)) return null;
+                  const roleCollections = { ...current.roleCollections };
+                  for (const id of restoreRoles)
+                    roleCollections[id] = [
+                      ...new Set([...(roleCollections[id] ?? []), removed.id]),
+                    ];
+                  return {
+                    ...current,
+                    roleCollections,
+                    collections: [...current.collections, removed],
+                  };
+                }),
+            },
+          });
         }
-        setFocusAfterDelete(true);
+        setFocusList(true);
       },
     });
   }
@@ -160,50 +262,211 @@ export function LibrarySettings({ onManageAccess }: { onManageAccess: () => void
               PICK_TIMEOUT_MS,
             );
       if (!picked) throw new Error(S.pickerTimeout);
-      const path = picked.path;
-      if (!path) return;
-      const verdict = await library.checkSource(path);
-      if (!verdict) return;
-      const duplicate = entry.sources.find(
-        (source) => source.id !== replace?.id && source.path === path,
-      );
-      if (duplicate) {
-        library.setError(S.duplicate(duplicate.name));
-        return;
-      }
-      const add = async () => {
-        const added = await editSources(entry.id, (sources) => {
-          const source: LibrarySource = {
-            id: replace?.id ?? `s-${idPart()}`,
-            name: replace?.name ?? sourceName(path, sources),
-            kind: verdict.kind,
-            path,
-            exclude: replace?.exclude ?? [],
-          };
-          return replace
-            ? sources.map((item) => (item.id === replace.id ? source : item))
-            : [...sources, source];
-        });
-        if (added) announce(S.added(verdict.files));
-      };
-      if (verdict.verdict === 'warning') {
-        setDialog({
-          title: S.confirmSource,
-          message: verdict.message,
-          confirmLabel: S.addAnyway,
-          secondaryLabel: S.pickAnother,
-          onSecondary: () => void pickSource(entry, kind, replace),
-          onConfirm: () => void add(),
-          focusCancel: true,
-        });
-      } else {
-        await add();
-      }
+      if (picked.path) await addPath(entry, picked.path, replace);
     } catch (cause) {
       library.setError(libraryError(cause));
     } finally {
       setChecking(false);
     }
+  }
+
+  async function addPath(
+    entry: LibraryCollection | undefined,
+    path: string,
+    replace?: LibrarySource,
+  ) {
+    const verdict = await library.checkSource(path);
+    if (!verdict) return;
+    if ((!entry && verdict.kind !== 'folder') || (replace && replace.kind !== verdict.kind)) {
+      library.setError(
+        !entry ? 'Drop a folder to create a collection.' : 'Choose a replacement of the same type.',
+      );
+      return;
+    }
+    const duplicate = entry?.sources.find(
+      (source) => source.id !== replace?.id && source.path === path,
+    );
+    if (duplicate) {
+      library.setError(S.duplicate(duplicate.name));
+      return;
+    }
+    if (verdict.verdict === 'warning') {
+      const choice = await new Promise<'add' | 'cancel' | 'another'>((resolve) =>
+        setDialog({
+          title: S.confirmSource,
+          message: verdict.message,
+          confirmLabel: S.addAnyway,
+          ...(entry && {
+            secondaryLabel: S.pickAnother,
+            onSecondary: () => resolve('another'),
+          }),
+          onConfirm: () => resolve('add'),
+          onCancel: () => resolve('cancel'),
+          focusCancel: true,
+        }),
+      );
+      if (choice === 'another' && entry) await pickSource(entry, verdict.kind, replace);
+      if (choice !== 'add') return;
+    }
+
+    const createSource = (sources: LibrarySource[]): LibrarySource => ({
+      id: `s-${idPart()}`,
+      name: sourceName(path, sources),
+      kind: verdict.kind,
+      path,
+      exclude: [],
+    });
+    let added: boolean;
+    if (entry) {
+      added = await editSources(entry.id, (sources) =>
+        replace
+          ? sources.map((item) => (item.id === replace.id ? locateSource(item, path) : item))
+          : [...sources, createSource(sources)],
+      );
+    } else {
+      const id = `c-${idPart()}`;
+      added = await save((current) => {
+        const source = createSource([]);
+        return {
+          ...current,
+          collections: [
+            ...current.collections,
+            { id, name: sourceName(path, current.collections), sources: [source] },
+          ],
+        };
+      });
+      if (added) {
+        setViewRole(undefined);
+        selectCollection(id);
+      }
+    }
+    if (added) announce(S.added(verdict.files));
+  }
+
+  async function drop(event: DragEvent, entry?: LibraryCollection) {
+    event.preventDefault();
+    setDropTarget(undefined);
+    if (busy || (entry && !entry.id)) return;
+    const paths = [...event.dataTransfer.files].map(pathForDroppedFile).filter(Boolean);
+    setChecking(true);
+    try {
+      for (const path of [...new Set(paths)]) await addPath(entry, path);
+    } catch (cause) {
+      library.setError(libraryError(cause));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function dragOver(event: DragEvent, target: typeof dropTarget) {
+    if (busy || !event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropTarget(target);
+  }
+
+  function dragLeave(event: DragEvent) {
+    if (
+      !(event.relatedTarget instanceof Node) ||
+      !event.currentTarget.contains(event.relatedTarget)
+    )
+      setDropTarget(undefined);
+  }
+
+  function editExcludes(entry: LibraryCollection, source: LibrarySource, extra?: string) {
+    setSourceEdit({
+      collectionId: entry.id,
+      id: source.id,
+      excludes: [...new Set([...source.exclude, ...(extra ? [extra] : [])])].join('\n'),
+    });
+  }
+
+  async function excludeRow(entry: LibraryCollection, source: LibrarySource, pattern: string) {
+    const apply = (enabled: boolean) =>
+      editSources(entry.id, (sources) =>
+        sources.map((item) =>
+          item.id === source.id ? toggleExclude(item, pattern, enabled) : item,
+        ),
+      );
+    if (!(await apply(true))) return;
+    pushToast({
+      variant: 'info',
+      message: `Excluded ${pattern}.`,
+      action: { label: S.undo, run: () => void apply(false) },
+    });
+  }
+
+  const rowMenu: LibraryRowAction = (entry, source, item, event, rowId) => {
+    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+    const folder = item?.kind === 'folder' || item?.kind === 'skill';
+    const rel = item && (item.rel || basename(source.path));
+    const ext = folder
+      ? undefined
+      : rel
+          ?.split('/')
+          .at(-1)
+          ?.match(/\.([^./]+)$/)?.[1];
+    const pattern = rel ? rowExclude(rel, folder) : undefined;
+    const sourceActions: MenuState['items'] = item?.rel
+      ? []
+      : [
+          { label: 'Edit excludes…', onClick: () => editExcludes(entry, source) },
+          { label: S.locate, onClick: () => void pickSource(entry, source.kind, source) },
+          { label: 'Remove source', danger: true, onClick: () => void removeSource(entry, source) },
+        ];
+    const entryActions: MenuState['items'] = item
+      ? [
+          {
+            label: folder ? 'Exclude this folder' : 'Exclude this file',
+            detail: pattern,
+            disabled: !pattern || source.exclude.includes(pattern),
+            onClick: () => {
+              if (pattern) void excludeRow(entry, source, pattern);
+            },
+          },
+          {
+            label: 'Exclude files like this…',
+            disabled: !ext,
+            onClick: () => {
+              if (ext) editExcludes(entry, source, `**/*.${ext}`);
+            },
+          },
+          {
+            label: 'Copy agent path',
+            disabled: !!item.excluded,
+            onClick: () =>
+              void navigator.clipboard
+                .writeText(agentPath(entry, source, item.rel))
+                .catch((error: unknown) => library.setError(libraryError(error))),
+          },
+        ]
+      : [];
+    setMenu({
+      x: left,
+      y: bottom,
+      rowId,
+      keyboard: event.detail === 0,
+      items: [...sourceActions, ...entryActions],
+    });
+  };
+
+  function openViewMenu(event: MouseEvent<HTMLButtonElement>) {
+    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+    setMenu({
+      x: left,
+      y: bottom,
+      keyboard: event.detail === 0,
+      items: roles.map(({ id, name }) => ({
+        label: name,
+        checked: role?.id === id,
+        radio: true,
+        onClick: () => {
+          setNameEdit(undefined);
+          setSourceEdit(undefined);
+          setViewRole(id);
+        },
+      })),
+    });
   }
 
   async function removeSource(entry: LibraryCollection, source: LibrarySource) {
@@ -219,9 +482,29 @@ export function LibrarySettings({ onManageAccess }: { onManageAccess: () => void
     });
   }
 
+  const editCollection = config?.collections.find(({ id }) => id === sourceEdit?.collectionId);
+  const editSource = editCollection?.sources.find(({ id }) => id === sourceEdit?.id);
+  const browseProps = {
+    statuses: state?.sources,
+    revision: state?.config.rev ?? 0,
+    onAction: rowMenu,
+    menuRow: menu?.rowId,
+    busy,
+  };
+  const accessLink = readers.length
+    ? 'Change in MCP › Roles ›'
+    : 'Choose who reads it in MCP › Roles ›';
+  const focusCollection = () =>
+    (
+      listRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? newRef.current
+    )?.focus();
+
   return (
-    <section className="settings-links settings-library" aria-label={S.title}>
-      <h2>{S.title}</h2>
+    <section className="settings-library" aria-label={S.title}>
+      <header className="library-page-heading">
+        <h2>{S.title}</h2>
+        <p className="set__desc">{S.intro}</p>
+      </header>
       <div role="status" className="sr-only">
         {announcement}
       </div>
@@ -237,304 +520,443 @@ export function LibrarySettings({ onManageAccess }: { onManageAccess: () => void
         </div>
       )}
       {!library.available && <p>{S.unavailable}</p>}
-      {library.available && !config && !library.error && (
-        <div className="mcpmsg-skeleton" role="status" aria-label={S.loading}>
-          <span className="mcpmsg-skeleton__row" />
-          <span className="mcpmsg-skeleton__row" />
-        </div>
-      )}
+      {library.available && !config && !library.error && <p role="status">{S.loading}</p>}
       {config && (
-        <>
-          <section className="settings-links__detail" aria-label={S.collections}>
-            <header className="settings-links__detail-row">
-              <div className="set__label">
-                <h3>{S.collections}</h3>
-                {!collections.length && <span className="set__desc">{S.intro}</span>}
-              </div>
-              <button
-                ref={newRef}
-                type="button"
-                className="btn btn--primary"
-                disabled={busy}
-                onClick={() => setNameEdit({ name: '' })}
-              >
-                {S.newCollection}
-              </button>
-            </header>
-            {collections.length > 0 && (
-              <ul
-                ref={listRef}
-                className="settings-links__list"
-                role="listbox"
-                aria-label={S.collections}
-              >
-                {collections.map((entry, index) => {
-                  const files = entry.sources.reduce(
-                    (total, source) => total + (state?.sources[source.id]?.files ?? 0),
-                    0,
-                  );
-                  return (
-                    <li key={entry.id} role="presentation">
-                      <button
-                        type="button"
-                        className="settings-links__row library-collection-row"
-                        role="option"
-                        aria-selected={entry.id === collection?.id}
-                        tabIndex={entry.id === collection?.id ? 0 : -1}
-                        onClick={() => selectCollection(entry.id)}
-                        onDoubleClick={() => {
-                          if (!busy) rename(entry);
-                        }}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          if (!busy) openCollectionMenu(entry, event.clientX, event.clientY);
-                        }}
-                        onKeyDown={(event) => {
-                          if (
-                            !busy &&
-                            (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
-                          ) {
-                            event.preventDefault();
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            openCollectionMenu(entry, rect.left, rect.bottom, true);
-                            return;
-                          }
-                          const movement = {
-                            ArrowUp: index - 1,
-                            ArrowDown: index + 1,
-                            Home: 0,
-                            End: collections.length - 1,
-                          }[event.key];
-                          if (movement !== undefined) {
-                            event.preventDefault();
-                            const next = Math.max(0, Math.min(collections.length - 1, movement));
-                            selectCollection(collections[next].id);
-                            listRef.current
-                              ?.querySelectorAll<HTMLButtonElement>('[role="option"]')
-                              [next]?.focus();
-                          } else if (!busy && (event.key === 'F2' || event.key === 'Delete')) {
-                            event.preventDefault();
-                            if (event.key === 'F2') rename(entry);
-                            else deleteCollection(entry);
-                          }
-                        }}
-                      >
-                        <bdi className="connection-row__name">{entry.name}</bdi>
-                        <span className="set__desc">
-                          {S.sources(entry.sources.length)} · {S.files(files)} ·{' '}
-                          {S.roles(readersFor(entry.id).length)}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {nameEdit && (
-              <form
-                className="settings-links__detail-row library-actions"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void saveName();
-                }}
-              >
-                <label className="set__label">
-                  {S.collectionName}
-                  <input
-                    className="modal__input"
-                    autoFocus
-                    required
-                    maxLength={LIBRARY_LIMITS.nameMax}
-                    value={nameEdit.name}
-                    onChange={(event) => setNameEdit({ ...nameEdit, name: event.target.value })}
-                  />
-                </label>
-                <button type="submit" className="btn btn--primary" disabled={busy}>
-                  {S.save}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => setNameEdit(undefined)}
-                >
-                  {S.cancel}
-                </button>
-              </form>
-            )}
-          </section>
-          {collection && (
-            <section className="settings-links__detail" aria-label={collection.name}>
-              <header className="settings-links__detail-row">
-                <h3>{collection.name}</h3>
-                <div className="settings-links__detail-actions library-actions">
-                  <button
-                    className="btn btn--sm"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => rename(collection)}
-                  >
-                    {S.rename}
-                  </button>
-                  <button
-                    className="btn btn--sm"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => deleteCollection(collection)}
-                  >
-                    {S.delete}
-                  </button>
-                </div>
-              </header>
-              <div className="settings-links__detail-row library-actions">
-                <p className="set__desc">
-                  {readers.length ? S.readableBy(readers) : S.noRolesRead}
-                </p>
-                <button className="permissions-drawer__link" type="button" onClick={onManageAccess}>
-                  {S.manageAccess}
-                </button>
-              </div>
-              {!collection.sources.length && <p>{S.empty}</p>}
-              {collection.sources.map((source) => {
-                const status = state?.sources[source.id];
-                const files = status?.files ?? 0;
+        <div className="library-browser">
+          <aside
+            className="library-sidebar"
+            data-drop={dropTarget === 'collections'}
+            onDragOver={(event) => dragOver(event, 'collections')}
+            onDragLeave={dragLeave}
+            onDrop={(event) => void drop(event)}
+          >
+            <h3>{S.collections}</h3>
+            <ul
+              ref={listRef}
+              className="library-collections"
+              role="listbox"
+              aria-label={S.collections}
+            >
+              {collections.map((entry, index) => {
+                const canRead = !role || roleCanRead(config, role.id, entry.id);
+                const isMissing = missing.some(({ entry: problem }) => problem.id === entry.id);
                 return (
-                  <div
-                    className="settings-links__detail-group"
-                    key={source.id}
-                    role="group"
-                    aria-label={source.name}
-                  >
-                    <div className="settings-links__detail-row library-actions">
-                      <div className="library-source-name">
-                        <strong>{source.name}</strong>
-                        <small title={source.path}>{source.path}</small>
-                        <small role={status?.state === 'missing' ? 'status' : undefined}>
-                          {status?.state === 'missing' ? (
-                            <>
-                              <IconWarning size={12} /> {S.missing(source.kind)}
-                            </>
-                          ) : status?.capped ? (
-                            S.capped
-                          ) : status?.state === 'ok' ? (
-                            S.files(files)
-                          ) : (
-                            S.scanning(files)
-                          )}
-                        </small>
-                      </div>
-                      <div className="settings-links__detail-actions library-actions">
-                        {status?.state === 'missing' && (
-                          <button
-                            className="btn btn--sm"
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void pickSource(collection, source.kind, source)}
-                          >
-                            {S.locate}
-                          </button>
-                        )}
-                        <button
-                          className="btn btn--sm"
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            setSourceEdit({ id: source.id, excludes: source.exclude.join('\n') })
-                          }
-                        >
-                          {S.editExcludes}
-                        </button>
-                        <button
-                          className="btn btn--sm"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void removeSource(collection, source)}
-                        >
-                          {S.remove}
-                        </button>
-                      </div>
-                    </div>
-                    {sourceEdit?.id === source.id && (
-                      <form
-                        onSubmit={async (event) => {
+                  <li key={entry.id} role="presentation" className="library-collection-item">
+                    <button
+                      type="button"
+                      className="library-collection-row"
+                      role="option"
+                      aria-selected={entry.id === collection?.id}
+                      tabIndex={entry.id === collection?.id ? 0 : -1}
+                      onClick={() => selectCollection(entry.id)}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        if (!busy) openCollectionMenu(entry, event.clientX, event.clientY);
+                      }}
+                      onKeyDown={(event) => {
+                        const next = {
+                          ArrowUp: index - 1,
+                          ArrowDown: index + 1,
+                          Home: 0,
+                          End: collections.length - 1,
+                        }[event.key];
+                        if (next !== undefined) {
                           event.preventDefault();
-                          const exclude = sourceEdit.excludes
-                            .split('\n')
-                            .map((line) => line.trim())
-                            .filter(Boolean);
-                          if (
-                            await editSources(collection.id, (sources) =>
-                              sources.map((item) =>
-                                item.id === source.id ? { ...item, exclude } : item,
-                              ),
-                            )
-                          )
-                            setSourceEdit(undefined);
-                        }}
-                      >
-                        <label className="library-excludes">
-                          {S.excludes}
-                          <textarea
-                            className="modal__input"
-                            autoFocus
-                            rows={3}
-                            value={sourceEdit.excludes}
-                            onChange={(event) =>
-                              setSourceEdit({ id: source.id, excludes: event.target.value })
-                            }
-                          />
-                        </label>
-                        <div className="settings-links__detail-actions">
-                          <button
-                            className="btn"
-                            type="button"
-                            onClick={() => setSourceEdit(undefined)}
-                          >
-                            {S.cancel}
-                          </button>
-                          <button className="btn btn--primary" type="submit" disabled={busy}>
-                            {S.save}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
+                          const target = Math.max(0, Math.min(collections.length - 1, next));
+                          selectCollection(collections[target].id);
+                          listRef.current
+                            ?.querySelectorAll<HTMLButtonElement>('button[role="option"]')
+                            [target]?.focus();
+                        } else if (!busy && (event.key === 'F2' || event.key === 'Delete')) {
+                          event.preventDefault();
+                          if (event.key === 'F2') rename(entry);
+                          else deleteCollection(entry);
+                        } else if (
+                          !busy &&
+                          (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+                        ) {
+                          event.preventDefault();
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          openCollectionMenu(entry, rect.left, rect.bottom, true);
+                        }
+                      }}
+                    >
+                      <span className="library-collection-name">
+                        <strong>{entry.name}</strong>
+                        <small>{S.files(collectionFileCount(entry, state?.sources))}</small>
+                      </span>
+                      <small>
+                        {canRead
+                          ? readersFor(entry.id).join(' · ') || 'No role reads it yet'
+                          : `${role?.name} can't read`}
+                      </small>
+                      {isMissing && <span className="library-tag">Source missing</span>}
+                    </button>
+                    <button
+                      className="iconbtn library-more"
+                      type="button"
+                      aria-label={`Collection actions for ${entry.name}`}
+                      aria-haspopup="menu"
+                      disabled={busy}
+                      onClick={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        openCollectionMenu(entry, rect.left, rect.bottom, event.detail === 0);
+                      }}
+                    >
+                      ⋯
+                    </button>
+                  </li>
                 );
               })}
-              <div className="settings-links__detail-actions library-actions">
-                {checking && <small role="status">{S.check}</small>}
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void pickSource(collection, 'folder')}
-                >
-                  {S.addFolder}
-                </button>
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void pickSource(collection, 'file')}
-                >
-                  {S.addFile}
-                </button>
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={!collection.sources.length}
-                  aria-expanded={preview}
-                  onClick={() => setPreview(!preview)}
-                >
-                  {S.preview}
-                </button>
-              </div>
-              {preview && collection.sources.length > 0 && (
-                <LibraryPreview collection={collection} revision={state?.config.rev ?? 0} />
+              {draft && (
+                <li role="option" aria-selected="true" className="library-collection-row">
+                  <strong>{draft.name || 'Untitled'}</strong>
+                  <small>No role reads it yet</small>
+                </li>
               )}
-            </section>
-          )}
-        </>
+            </ul>
+            <footer className="library-sidebar-footer">
+              <button
+                ref={newRef}
+                className="btn btn--sm"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setViewRole(undefined);
+                  setSourceEdit(undefined);
+                  setNameEdit({ id: `c-${idPart()}`, name: 'Untitled', creating: true });
+                }}
+              >
+                + New collection
+              </button>
+              <small>Or drop a folder here</small>
+            </footer>
+          </aside>
+          <section
+            className="library-detail"
+            aria-label={
+              role ? `Viewing as ${role.name}` : (collection?.name ?? 'Collection browser')
+            }
+          >
+            <header className="library-detail-header">
+              <div className="library-detail-title">
+                {role ? (
+                  <h3>
+                    Viewing as {role.name} <span className="library-tag">View as</span>
+                  </h3>
+                ) : nameEdit ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void saveName();
+                    }}
+                  >
+                    <input
+                      className="modal__input"
+                      aria-label={S.collectionName}
+                      autoFocus
+                      onFocus={(event) => event.currentTarget.select()}
+                      required
+                      readOnly={busy}
+                      maxLength={LIBRARY_LIMITS.nameMax}
+                      value={nameEdit.name}
+                      onChange={(event) => setNameEdit({ ...nameEdit, name: event.target.value })}
+                    />
+                    <button className="sr-only" type="submit" disabled={busy}>
+                      {S.save}
+                    </button>
+                  </form>
+                ) : (
+                  collection && <h3>{collection.name}</h3>
+                )}
+                {role ? (
+                  <p className="set__desc">
+                    Exactly what a {role.name} session can browse, search and read:{' '}
+                    {readable.length} collections ·{' '}
+                    {S.files(
+                      readable.reduce(
+                        (sum, entry) => sum + collectionFileCount(entry, state?.sources),
+                        0,
+                      ),
+                    )}
+                    .
+                    {linkedMachines.length > 0 &&
+                      ` Includes every session on ${new Intl.ListFormat('en').format(linkedMachines)}.`}
+                  </p>
+                ) : (
+                  collection && (
+                    <>
+                      <p className="set__desc">
+                        {S.sources(collection.sources.length)} ·{' '}
+                        {S.files(collectionFileCount(collection, state?.sources))}
+                      </p>
+                      <p className="library-readers">
+                        {readers.length ? (
+                          <>
+                            Read by <strong>{new Intl.ListFormat('en').format(readers)}</strong>
+                          </>
+                        ) : (
+                          'No role reads this yet'
+                        )}
+                        {collection.id && (
+                          <>
+                            {' '}
+                            ·{' '}
+                            <button
+                              className="permissions-drawer__link"
+                              type="button"
+                              onClick={() => onManageAccess(collection)}
+                            >
+                              {accessLink}
+                            </button>
+                          </>
+                        )}
+                      </p>
+                    </>
+                  )
+                )}
+              </div>
+              <div className="library-toolbar">
+                <button
+                  className="btn btn--sm"
+                  type="button"
+                  aria-haspopup="menu"
+                  onClick={openViewMenu}
+                >
+                  {role ? `View as: ${role.name} ▾` : 'View as ▾'}
+                </button>
+                {role ? (
+                  <button
+                    className="btn btn--sm"
+                    type="button"
+                    onClick={() => setViewRole(undefined)}
+                  >
+                    Exit view
+                  </button>
+                ) : (
+                  collection && (
+                    <>
+                      <button
+                        className="btn btn--sm"
+                        type="button"
+                        disabled={busy || !collection.id}
+                        onClick={() => void pickSource(collection, 'folder')}
+                      >
+                        {S.addFolder}
+                      </button>
+                      <button
+                        className="btn btn--sm"
+                        type="button"
+                        disabled={busy || !collection.id}
+                        onClick={() => void pickSource(collection, 'file')}
+                      >
+                        {S.addFile}
+                      </button>
+                      <button
+                        className="iconbtn library-more"
+                        type="button"
+                        aria-label="Collection actions"
+                        aria-haspopup="menu"
+                        disabled={busy || !collection.id}
+                        onClick={(event) => {
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          openCollectionMenu(
+                            collection,
+                            rect.left,
+                            rect.bottom,
+                            event.detail === 0,
+                          );
+                        }}
+                      >
+                        ⋯
+                      </button>
+                    </>
+                  )
+                )}
+              </div>
+            </header>
+            {missing.length > 0 && (
+              <section className="library-problems" aria-label="Problems">
+                <strong>
+                  <IconWarning size={13} /> {missing.length}{' '}
+                  {missing.length === 1 ? 'problem' : 'problems'}
+                </strong>
+                {missing.map(({ entry, source }) => {
+                  const names = readersFor(entry.id);
+                  return (
+                    <div key={source.id} className="library-problem">
+                      <span>
+                        <strong>{entry.name}</strong> · source <code>{source.path}</code> is
+                        missing.
+                        {names.length > 0 &&
+                          ` Agents who can read ${entry.name} (${new Intl.ListFormat('en').format(names)}) get ‘source missing’.`}
+                      </span>
+                      <button
+                        className="btn btn--sm"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void pickSource(entry, source.kind, source)}
+                      >
+                        {S.locate}
+                      </button>
+                      <button
+                        className="btn btn--sm"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void removeSource(entry, source)}
+                      >
+                        Remove source
+                      </button>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+            <div
+              className="library-tree-scroll"
+              data-drop={dropTarget === 'tree'}
+              onDragOver={role || !collection?.id ? undefined : (event) => dragOver(event, 'tree')}
+              onDragLeave={dragLeave}
+              onDrop={role || !collection?.id ? undefined : (event) => void drop(event, collection)}
+            >
+              <table className="library-tree" aria-label="Library files">
+                <colgroup>
+                  <col />
+                  <col />
+                  <col />
+                  <col />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Agents see</th>
+                    <th scope="col">Files</th>
+                    <th scope="col">Shared?</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {role
+                    ? [
+                        ...readable,
+                        ...collections.filter((entry) => !readable.includes(entry)),
+                      ].map((entry) => (
+                        <LibraryPreview
+                          key={`${role.id}/${entry.id}`}
+                          collection={entry}
+                          {...browseProps}
+                          view={{ role: role.name, readable: readable.includes(entry) }}
+                        />
+                      ))
+                    : collection && (
+                        <LibraryPreview
+                          key={collection.id}
+                          collection={collection}
+                          {...browseProps}
+                        />
+                      )}
+                </tbody>
+              </table>
+              {!role && !collection?.sources.length && (
+                <div className="library-drop-zone">
+                  {collection
+                    ? 'Drop folders or files here, or Add folder… / Add file…'
+                    : 'Create a collection to add folders or files.'}
+                </div>
+              )}
+            </div>
+            {sourceEdit && editCollection && editSource && (
+              <form
+                className="library-excludes"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const exclude = sourceEdit.excludes
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter(Boolean);
+                  if (
+                    await editSources(editCollection.id, (sources) =>
+                      sources.map((item) =>
+                        item.id === editSource.id ? { ...item, exclude } : item,
+                      ),
+                    )
+                  ) {
+                    setSourceEdit(undefined);
+                    focusCollection();
+                  }
+                }}
+              >
+                <label>
+                  {S.excludes} · {editSource.name}
+                  <textarea
+                    className="modal__input"
+                    rows={3}
+                    autoFocus
+                    value={sourceEdit.excludes}
+                    onChange={(event) =>
+                      setSourceEdit({ ...sourceEdit, excludes: event.target.value })
+                    }
+                  />
+                </label>
+                <div className="library-toolbar">
+                  <button
+                    className="btn btn--sm"
+                    type="button"
+                    onClick={() => {
+                      setSourceEdit(undefined);
+                      focusCollection();
+                    }}
+                  >
+                    {S.cancel}
+                  </button>
+                  <button className="btn btn--sm btn--primary" type="submit" disabled={busy}>
+                    {S.save}
+                  </button>
+                </div>
+              </form>
+            )}
+            <footer className="library-footer">
+              {!role && collection && (
+                <span>
+                  Excludes · {excludes.join(', ') || 'none yet'}
+                  {collection.sources.length > 0 && (
+                    <>
+                      {' '}
+                      ·{' '}
+                      <button
+                        type="button"
+                        className="permissions-drawer__link"
+                        disabled={busy}
+                        onClick={(event) => {
+                          if (collection.sources.length === 1)
+                            editExcludes(collection, collection.sources[0]);
+                          else {
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setMenu({
+                              x: rect.left,
+                              y: rect.bottom,
+                              keyboard: event.detail === 0,
+                              heading: { title: 'Choose a source' },
+                              items: collection.sources.map((source) => ({
+                                label: source.name,
+                                onClick: () => editExcludes(collection, source),
+                              })),
+                            });
+                          }
+                        }}
+                      >
+                        Add a pattern…
+                      </button>
+                    </>
+                  )}
+                </span>
+              )}
+              {checking && <span role="status">{S.check}</span>}
+              <button type="button" className="permissions-drawer__link" onClick={onActivity}>
+                See reads in MCP › Activity ›
+              </button>
+            </footer>
+          </section>
+        </div>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(undefined)} />}
       {dialog && <ConfirmDialog state={dialog} onClose={() => setDialog(undefined)} />}

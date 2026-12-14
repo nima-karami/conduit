@@ -2,7 +2,7 @@ import { assert, runScenario } from './harness.mjs';
 
 async function click(page, locator) {
   await locator.waitFor({ state: 'visible' });
-  await locator.scrollIntoViewIfNeeded();
+  await locator.click({ trial: true });
   const rect = await locator.boundingBox();
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   assert(rect && rect.width > 0 && rect.height > 0, 'Visible control has a bounding box');
@@ -17,7 +17,7 @@ async function click(page, locator) {
       (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
       { x, y },
     ),
-    'Click lands on the control',
+    `Click lands on ${locator}`,
   );
   await page.mouse.click(x, y);
 }
@@ -27,55 +27,70 @@ await runScenario(
   async ({ page, log }) => {
     await click(page, page.locator('.footbtn[title^="Settings"]'));
     const settings = page.getByRole('region', { name: 'Settings', exact: true });
-    const mcp = settings.getByRole('button', { name: 'MCP', exact: true });
-    const roles = settings.getByRole('tab', { name: 'Roles', exact: true });
-    const worker = settings.getByRole('row', { name: /^Worker/ });
-    const drawer = settings.getByRole('complementary', { name: 'Worker', exact: true });
-    const access = drawer.getByRole('region', { name: 'Library collections', exact: true });
-
-    await click(page, mcp);
-    await click(page, roles);
-    await click(page, worker);
-    await access.getByText('No collections yet.', { exact: true }).waitFor({ state: 'visible' });
-    await click(page, access.getByRole('button', { name: 'Open Settings › Library' }));
+    await click(page, settings.getByRole('button', { name: 'Library', exact: true }));
     const library = settings.getByRole('region', { name: 'Library', exact: true });
-    await click(page, library.getByRole('button', { name: 'New collection' }));
-    await click(page, library.getByRole('textbox', { name: 'Collection name' }));
-    await page.keyboard.type('Writing');
-    await click(page, library.getByRole('button', { name: 'Save', exact: true }));
-    await library.getByRole('option', { name: /^Writing/ }).waitFor({ state: 'visible' });
-
-    await click(page, mcp);
-    await click(page, worker);
-    const combo = access.getByRole('combobox', { name: 'Add a collection for Worker' });
-    await click(page, combo);
-    await page.keyboard.type('Wri');
-    const choices = access.getByRole('listbox', { name: 'Collections' });
-    await choices.getByRole('option', { name: 'Writing' }).waitFor({ state: 'visible' });
-    const input = await combo.boundingBox();
-    const list = await choices.boundingBox();
-    assert(
-      input &&
-        list &&
-        list.y >= input.y + input.height &&
-        list.x <= input.x &&
-        list.x + list.width >= input.x + input.width,
-      'Role Library options sit below their input',
-    );
+    await click(page, library.getByRole('button', { name: '+ New collection' }));
+    await library.getByRole('textbox', { name: 'Collection name' }).waitFor({ state: 'visible' });
+    await page.keyboard.type('Design refs');
     await page.keyboard.press('Enter');
-    const remove = access.getByRole('button', { name: 'Remove Writing' });
-    await remove.waitFor({ state: 'visible' });
-    await click(page, drawer.getByRole('button', { name: 'Close', exact: true }));
-    await drawer.waitFor({ state: 'hidden' });
-    await click(page, worker);
-    await remove.waitFor({ state: 'visible' });
-    await click(page, remove);
-    await access
-      .getByText('No collections. Agents with this role read nothing from the Library.', {
-        exact: true,
-      })
+    await click(
+      page,
+      library.getByRole('button', { name: 'Choose who reads it in MCP › Roles ›' }),
+    );
+    const roles = settings.getByRole('tabpanel', { name: 'Roles', exact: true });
+    const worker = roles.getByRole('row', { name: /^Worker/ });
+    await worker.getByRole('cell', { name: 'None', exact: true }).waitFor({ state: 'visible' });
+    const drawer = roles.getByRole('complementary', { name: 'Worker', exact: true });
+    if (!(await drawer.isVisible())) await click(page, worker);
+    const checklist = drawer.getByRole('group', { name: 'Library collections it can read' });
+    const box = checklist.getByRole('checkbox', { name: 'Design refs' });
+    const back = settings.getByRole('button', { name: '‹ Back to Library · Design refs' });
+    const backRect = await back.boundingBox();
+    const titleRect = await settings
+      .getByRole('heading', { name: 'MCP', exact: true })
+      .boundingBox();
+    const tableRect = await roles.getByRole('table').boundingBox();
+    const checklistRect = await checklist.boundingBox();
+    assert(
+      backRect && titleRect && backRect.y + backRect.height <= titleRect.y,
+      'Back link sits above the MCP title',
+    );
+    assert(
+      tableRect && checklistRect && checklistRect.x >= tableRect.x + tableRect.width,
+      'The checklist sits beside the role table',
+    );
+    await click(page, box);
+    await worker
+      .getByRole('cell', { name: 'Design refs', exact: true })
       .waitFor({ state: 'visible' });
-    log('Worker Library permissions saved, reopened and removed');
+    await click(
+      page,
+      page
+        .locator('.toast')
+        .filter({ hasText: 'Worker can now read Design refs.' })
+        .getByRole('button', { name: 'Undo' }),
+    );
+    await worker.getByRole('cell', { name: 'None', exact: true }).waitFor({ state: 'visible' });
+    assert(!(await box.isChecked()), 'Undo clears the checkbox');
+    await click(page, box);
+    await worker
+      .getByRole('cell', { name: 'Design refs', exact: true })
+      .waitFor({ state: 'visible' });
+    await click(page, back);
+    const collection = library.getByRole('option', { name: /^Design refs/ });
+    await collection.waitFor({ state: 'visible' });
+    assert(
+      (await collection.getAttribute('aria-selected')) === 'true',
+      'Back restores the collection selection',
+    );
+    await library.getByText('Read by Worker', { exact: false }).waitFor({ state: 'visible' });
+    await click(page, library.getByRole('button', { name: 'See reads in MCP › Activity ›' }));
+    await settings
+      .getByRole('tabpanel', { name: 'Activity', exact: true })
+      .waitFor({ state: 'visible' });
+    log(
+      'Set and undid Worker access, returned to the same collection, and followed the Activity link',
+    );
   },
   { openFolder: false },
 );

@@ -5,7 +5,7 @@ import { assert, runScenario } from './harness.mjs';
 
 async function click(page, locator) {
   await locator.waitFor({ state: 'visible' });
-  await locator.scrollIntoViewIfNeeded();
+  await locator.click({ trial: true });
   const rect = await locator.boundingBox();
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   assert(rect && rect.width > 0 && rect.height > 0, 'Visible control has a bounding box');
@@ -20,34 +20,9 @@ async function click(page, locator) {
       (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
       { x, y },
     ),
-    'Click lands on the control',
+    `Click lands on ${locator}`,
   );
   await page.mouse.click(x, y);
-}
-
-async function assertSwitchPosition(toggle, checked) {
-  const rendered = await toggle.evaluate(async (element) => {
-    const knob = element.querySelector('.toggle__knob');
-    if (!knob) throw new Error('Settings switch knob not found');
-    element.getBoundingClientRect();
-    await Promise.allSettled(
-      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
-    );
-    const track = element.getBoundingClientRect();
-    const thumb = knob.getBoundingClientRect();
-    return {
-      checked: element.getAttribute('aria-checked'),
-      knobOnRight: thumb.left + thumb.width / 2 > track.left + track.width / 2,
-    };
-  });
-  assert(
-    rendered.checked === String(checked),
-    `Show excluded is ${checked ? 'checked' : 'unchecked'}`,
-  );
-  assert(
-    rendered.knobOnRight === checked,
-    'Show excluded knob is on the side indicated by its checked state',
-  );
 }
 
 await runScenario(
@@ -56,21 +31,32 @@ await runScenario(
     const temp = mkdtempSync(join(tmpdir(), 'conduit-settings-library-'));
     try {
       const folder = join(temp, 'Notes');
-      mkdirSync(folder);
+      const rounds = join(folder, 'rounds');
+      mkdirSync(rounds, { recursive: true });
       writeFileSync(join(folder, 'guide.md'), '# Guide');
       writeFileSync(join(folder, '.env.example'), 'EXAMPLE=sample');
+      writeFileSync(join(rounds, 'outline.md'), '# Outline');
       await click(page, page.locator('.footbtn[title^="Settings"]'));
       const settings = page.getByRole('region', { name: 'Settings', exact: true });
       await click(page, settings.getByRole('button', { name: 'Library', exact: true }));
       const library = settings.getByRole('region', { name: 'Library', exact: true });
       const button = (name) => library.getByRole('button', { name, exact: true });
-      await click(page, button('New collection'));
+      await click(page, button('+ New collection'));
       const name = library.getByRole('textbox', { name: 'Collection name' });
-      await click(page, name);
+      await name.waitFor({ state: 'visible' });
+      assert(
+        await name.evaluate((element) => document.activeElement === element),
+        'New collection focuses its name',
+      );
+      await page.keyboard.press('Escape');
+      await name.waitFor({ state: 'hidden' });
+      await click(page, button('+ New collection'));
+      await name.waitFor({ state: 'visible' });
       await page.keyboard.type('Writing');
-      await click(page, button('Save'));
-      const collection = () => library.getByRole('option', { name: /^Writing/ });
-      await collection().waitFor({ state: 'visible' });
+      await page.keyboard.press('Enter');
+      const collection = library.getByRole('option', { name: /^Writing/ });
+      await name.waitFor({ state: 'hidden' });
+      await collection.waitFor({ state: 'visible' });
 
       const refused = join(temp, '.ssh');
       mkdirSync(refused);
@@ -80,107 +66,76 @@ await runScenario(
         .getByRole('alert')
         .getByText('Conduit never shares credential folders.')
         .waitFor({ state: 'visible' });
-      await collection().filter({ hasText: '0 sources' }).waitFor({ state: 'visible' });
+      await collection.filter({ hasText: '0 files' }).waitFor({ state: 'visible' });
 
       await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), folder);
       await click(page, button('Add folder…'));
-      await collection().filter({ hasText: '1 file' }).waitFor({ state: 'visible' });
-      await click(page, button('Preview'));
-      const tree = library.getByRole('tree', { name: 'What agents can read' });
-      await tree.getByRole('treeitem', { name: 'guide.md' }).waitFor({ state: 'visible' });
-      assert(
-        (await tree.getByText('.env.example', { exact: true }).count()) === 0,
-        'Excluded entry starts hidden',
-      );
-      const showExcluded = library.getByRole('switch', { name: 'Show excluded' });
-      await assertSwitchPosition(showExcluded, false);
-      await click(page, showExcluded);
+      await collection.filter({ hasText: '2 files' }).waitFor({ state: 'visible' });
+      const tree = library.getByRole('table', { name: 'Library files' });
+      await tree.getByText('Writing/Notes/guide.md', { exact: true }).waitFor({ state: 'visible' });
       await tree
-        .getByRole('treeitem', { name: /\.env\.example Never shared/ })
+        .getByRole('row', { name: /\.env\.example.*Never shared/ })
         .waitFor({ state: 'visible' });
-      await assertSwitchPosition(showExcluded, true);
-      await click(page, showExcluded);
-      await tree.getByText('.env.example', { exact: true }).waitFor({ state: 'detached' });
-      await assertSwitchPosition(showExcluded, false);
-      await click(page, button('Preview'));
-
-      await library
-        .getByText('No role can read this yet', { exact: true })
-        .waitFor({ state: 'visible' });
-      await collection().filter({ hasText: '0 roles' }).waitFor({ state: 'visible' });
-      const settingsBefore = await settings.elementHandle();
-      await click(page, button('Manage access in MCP ›'));
-      const rolesTab = settings.getByRole('tab', { name: 'Roles', exact: true });
-      const rolesPanel = settings.getByRole('tabpanel', { name: 'Roles', exact: true });
-      await rolesPanel.waitFor({ state: 'visible' });
+      const listBox = await library.getByRole('listbox').boundingBox();
+      const treeBox = await tree.boundingBox();
       assert(
-        (await rolesTab.getAttribute('aria-selected')) === 'true',
-        'Manage access selects Roles',
-      );
-      assert(
-        await settings.evaluate((element, previous) => element === previous, settingsBefore),
-        'Manage access stays in the mounted Settings page',
-      );
-      await settingsBefore.dispose();
-      const tabBox = await rolesTab.boundingBox();
-      const panelBox = await rolesPanel.boundingBox();
-      const settingsBox = await settings.boundingBox();
-      assert(
-        tabBox &&
-          panelBox &&
-          settingsBox &&
-          panelBox.y >= tabBox.y + tabBox.height &&
-          panelBox.x >= settingsBox.x &&
-          panelBox.x + panelBox.width <= settingsBox.x + settingsBox.width,
-        'Roles panel is positioned below its tab within Settings',
+        listBox && treeBox && treeBox.x >= listBox.x + listBox.width,
+        'The tree sits to the right of the collections',
       );
 
-      for (const role of ['Lead', 'Worker']) {
-        await click(page, rolesPanel.getByRole('row', { name: new RegExp(`^${role}`) }));
-        const drawer = rolesPanel.getByRole('complementary', { name: role, exact: true });
-        const access = drawer.getByRole('region', { name: 'Library collections', exact: true });
-        const picker = access.getByRole('combobox', { name: `Add a collection for ${role}` });
-        await click(page, picker);
-        await click(page, access.getByRole('option', { name: 'Writing', exact: true }));
-        await access
-          .getByRole('button', { name: 'Remove Writing', exact: true })
-          .waitFor({ state: 'visible' });
-        await picker
-          .and(access.locator('input:not([aria-disabled="true"])'))
-          .waitFor({ state: 'visible' });
-      }
-      await click(page, settings.getByRole('button', { name: 'Library', exact: true }));
-      await library
-        .getByText('Readable by Lead, Worker', { exact: true })
-        .waitFor({ state: 'visible' });
-      await collection().filter({ hasText: '2 roles' }).waitFor({ state: 'visible' });
+      const rowActions = button('Actions for rounds');
+      await tree.getByRole('button', { name: 'rounds', exact: true }).press('Shift+F10');
+      assert(
+        (await rowActions.getAttribute('aria-expanded')) === 'true',
+        'Keyboard opens the row actions',
+      );
+      await click(page, page.getByRole('menuitem', { name: /Exclude this folder/ }));
+      const excluded = tree.getByRole('row', { name: /rounds.*Excluded/ });
+      await excluded.waitFor({ state: 'visible' });
+      assert(
+        (await excluded.getAttribute('data-excluded')) === 'true',
+        'The excluded folder is greyed',
+      );
+      await click(
+        page,
+        page
+          .locator('.toast')
+          .filter({ hasText: 'Excluded rounds/**.' })
+          .getByRole('button', { name: 'Undo' }),
+      );
+      await tree.getByText('Writing/Notes/rounds', { exact: true }).waitFor({ state: 'visible' });
 
-      await click(page, collection());
+      await click(page, button('View as ▾'));
+      await click(page, page.getByRole('menuitemradio', { name: 'Worker' }));
+      const unreadable = tree.getByRole('row', { name: /Writing.*not readable by Worker/ });
+      await unreadable.waitFor({ state: 'visible' });
+      assert(
+        (await unreadable.getAttribute('data-excluded')) === 'true',
+        'Unreadable collections are greyed',
+      );
+      await tree.getByText('Writing/Notes/guide.md', { exact: true }).waitFor({ state: 'hidden' });
+      await click(page, button('Exit view'));
+      await click(page, collection);
       await page.keyboard.press('F2');
       await name.waitFor({ state: 'visible' });
-      await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('Field notes');
       await page.keyboard.press('Enter');
       const renamed = library.getByRole('option', { name: /^Field notes/ });
-      await renamed.waitFor({ state: 'visible' });
       await click(page, renamed);
       await page.keyboard.press('Delete');
       const dialog = page.getByRole('alertdialog', { name: 'Delete collection?' });
-      await dialog
-        .getByText('Delete “Field notes”? Lead and Worker lose access now.', { exact: true })
-        .waitFor({ state: 'visible' });
       await click(page, dialog.getByRole('button', { name: 'Delete', exact: true }));
       await renamed.waitFor({ state: 'detached' });
-      await library
-        .getByRole('status')
-        .getByText('Collection deleted.', { exact: true })
-        .waitFor({ state: 'attached' });
-      assert(
-        await button('New collection').evaluate((element) => document.activeElement === element),
-        'Focus returns to New collection',
+      await click(
+        page,
+        page
+          .locator('.toast')
+          .filter({ hasText: 'Collection deleted.' })
+          .getByRole('button', { name: 'Undo' }),
       );
+      await renamed.waitFor({ state: 'visible' });
       log(
-        'Created and previewed a collection, managed role access in place, then renamed and deleted it',
+        'Created a collection, checked source refusal, excluded and restored a folder, switched roles, renamed and restored the collection',
       );
     } finally {
       rmSync(temp, { recursive: true, force: true });

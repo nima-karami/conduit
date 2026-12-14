@@ -65,112 +65,132 @@ async function waitForOpenAnimations(page) {
   });
 }
 
-async function captureLibrary({ page, app, shot, libraryHome }, scene) {
+async function seedLibraryScene({ page, libraryHome }, missing) {
+  const folders = ['claude-skills', 'nimbus-skills', 'notes', 'home-repo', 'design'];
+  if (missing) folders.push('moved-notes');
+  for (const name of folders) mkdirSync(join(libraryHome, name), { recursive: true });
+  for (const dir of ['code-review', 'design-iterations', 'feature-spec', 'humanize-writing']) {
+    const path = join(libraryHome, 'claude-skills', dir);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'SKILL.md'), `# ${dir}`);
+  }
+  for (const dir of ['kit', 'rounds', 'flows', 'system', 'tools']) {
+    const path = join(libraryHome, 'design', dir);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'README.md'), `# ${dir}`);
+  }
+  writeFileSync(join(libraryHome, 'claude-skills', '.env.local'), 'EXAMPLE=sample');
+  writeFileSync(join(libraryHome, 'nimbus-skills', 'README.md'), '# Nimbus');
+  writeFileSync(join(libraryHome, 'nimbus-skills', 'banner.png'), Buffer.from([0, 8, 9]));
+  writeFileSync(join(libraryHome, 'notes', 'Release checklist.md'), '# Release checklist');
+  writeFileSync(join(libraryHome, 'home-repo', 'README.md'), '# Home repo');
+  writeFileSync(join(libraryHome, 'UX.md'), '# UX');
+  const source = (id, name, kind = 'folder', path = name) => ({
+    id: `s-0000000${id}`,
+    name,
+    kind,
+    path: join(libraryHome, path),
+    exclude: [],
+  });
+  const collections = [
+    {
+      id: 'c-00000001',
+      name: 'Skills',
+      sources: [source(1, 'claude-skills'), source(2, 'nimbus-skills')],
+    },
+    {
+      id: 'c-00000002',
+      name: 'Notes',
+      sources: [source(3, 'notes', 'folder', missing ? 'moved-notes' : 'notes')],
+    },
+    { id: 'c-00000003', name: 'Home repo', sources: [source(4, 'home-repo')] },
+    {
+      id: 'c-00000004',
+      name: 'Design refs',
+      sources: [source(5, 'design'), source(6, 'UX.md', 'file')],
+    },
+  ];
+  const result = await page.evaluate(
+    async ({ collections, missing }) => {
+      const { config } = await window.agentDeck.library.get();
+      return window.agentDeck.library.save({
+        ...config,
+        collections,
+        roleCollections: {
+          lead: ['c-00000001', 'c-00000002', 'c-00000003'],
+          worker: missing ? ['c-00000001', 'c-00000004'] : ['c-00000001'],
+        },
+      });
+    },
+    { collections, missing },
+  );
+  assert(result.ok, `Library fixture save failed: ${JSON.stringify(result)}`);
+  if (missing) rmSync(join(libraryHome, 'moved-notes'), { recursive: true });
+}
+
+async function captureLibrary(ctx, scene) {
+  const { page, app, shot, libraryHome } = ctx;
+  const viewAs = scene === 'settings-library-view-as';
+  await seedLibraryScene(ctx, viewAs);
   const settings = page.getByRole('region', { name: 'Settings', exact: true });
   if (!(await settings.isVisible())) await page.locator('.footbtn[title^="Settings"]').click();
   await settings.getByRole('button', { name: 'Library', exact: true }).click();
   const library = settings.getByRole('region', { name: 'Library', exact: true });
   const button = (name) => library.getByRole('button', { name, exact: true });
-  const collection = library.getByRole('option', { name: /^Writing/ });
-  await button('New collection').waitFor({ state: 'visible' });
-  if (!(await collection.isVisible())) {
-    await button('New collection').click();
-    await library.getByRole('textbox', { name: 'Collection name' }).fill('Writing');
-    await button('Save').click();
-    await collection.waitFor({ state: 'visible' });
-  }
-  await collection.click();
-  const indexed = collection.filter({ hasText: '2 files' });
-  if (!(await indexed.isVisible())) {
-    const notes = join(libraryHome, 'Notes');
-    mkdirSync(notes, { recursive: true });
-    writeFileSync(join(notes, 'Style guide.md'), '# Style guide');
-    writeFileSync(join(notes, 'Release checklist.md'), '# Release checklist');
-    writeFileSync(join(notes, '.env.example'), 'EXAMPLE=sample');
-    await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), notes);
-    await button('Add folder…').click();
-    await indexed.waitFor({ state: 'visible' });
-  }
-  const readers = library.getByText('Readable by Lead, Worker', { exact: true });
-  if (!(await readers.isVisible())) {
-    await button('Manage access in MCP ›').click();
-    await assignCaptureCollections(settings, 'Lead', ['Writing']);
-    await assignCaptureCollections(settings, 'Worker', ['Writing']);
-    await settings.getByRole('button', { name: 'Library', exact: true }).click();
-    await collection.click();
-    await readers.waitFor({ state: 'visible' });
-  }
-  const preview = button('Preview');
-  if (scene === 'settings-library-preview') {
-    if ((await preview.getAttribute('aria-expanded')) === 'false') await preview.click();
-    const excluded = library.getByRole('switch', { name: 'Show excluded' });
-    if ((await excluded.getAttribute('aria-checked')) === 'false') await excluded.click();
+  const collection = (name) => library.getByRole('option', { name: new RegExp(`^${name}`) });
+  if (await button('Exit view').isVisible()) await button('Exit view').click();
+  await collection(
+    scene === 'settings-library-exclude' || scene === 'settings-mcp-roles-library'
+      ? 'Design refs'
+      : 'Skills',
+  ).click();
+
+  if (scene === 'settings-library-exclude') {
+    const actions = button('Actions for rounds');
+    await actions.locator('xpath=ancestor::tr').hover();
+    await actions.click();
+    await page.getByRole('menuitem', { name: /Exclude this folder/ }).waitFor({ state: 'visible' });
+  } else if (viewAs) {
+    await button('View as ▾').click();
+    await page.getByRole('menuitemradio', { name: 'Worker' }).click();
     await library
-      .getByRole('treeitem', { name: /\.env\.example Never shared/ })
+      .getByRole('region', { name: 'Problems' })
+      .getByText(/moved-notes/)
       .waitFor({ state: 'visible' });
-    await waitForOpenAnimations(page);
-  } else if ((await preview.getAttribute('aria-expanded')) === 'true') {
-    await preview.click();
-  }
-  await library.evaluate((section) => section.closest('.settings__pane').scrollTo(0, 0));
-  if (scene === 'settings-library-warning') {
+    await library
+      .getByRole('row', { name: /Home repo.*not readable by Worker/ })
+      .waitFor({ state: 'visible' });
+  } else if (scene === 'settings-mcp-roles-library') {
+    await button('Choose who reads it in MCP › Roles ›').click();
+    const drawer = settings.getByRole('complementary', { name: 'Worker', exact: true });
+    if (!(await drawer.isVisible())) await settings.getByRole('row', { name: /^Worker/ }).click();
+    await drawer.getByRole('checkbox', { name: 'Design refs' }).check();
+    await settings
+      .getByRole('row', { name: /^Worker/ })
+      .getByRole('cell', { name: 'Design refs, Skills' })
+      .waitFor({ state: 'visible' });
+  } else if (scene === 'settings-library-warning') {
     await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), libraryHome);
     await button('Add folder…').click();
-    const warning = page.getByRole('alertdialog', { name: 'Share this folder?' });
-    await warning
+    await page
+      .getByRole('alertdialog', { name: 'Share this folder?' })
       .getByText(/shares everything under your home folder/)
       .waitFor({ state: 'visible' });
-    await waitForOpenAnimations(page);
-    await shot(scene);
-    await warning.getByRole('button', { name: 'Cancel', exact: true }).click();
   } else {
-    await shot(scene);
-  }
-}
-
-async function captureRoleLibrary({ page, shot }) {
-  const settings = page.getByRole('region', { name: 'Settings', exact: true });
-  if (!(await settings.isVisible())) await page.locator('.footbtn[title^="Settings"]').click();
-  await settings.getByRole('button', { name: 'Library', exact: true }).click();
-  const library = settings.getByRole('region', { name: 'Library', exact: true });
-  const names = ['Writing', 'Release notes'];
-  await library
-    .getByRole('button', { name: 'New collection', exact: true })
-    .waitFor({ state: 'visible' });
-  for (const name of names) {
-    if (await library.getByRole('option', { name: new RegExp(`^${name} `) }).isVisible()) continue;
-    await library.getByRole('button', { name: 'New collection', exact: true }).click();
-    await library.getByRole('textbox', { name: 'Collection name' }).fill(name);
-    await library.getByRole('button', { name: 'Save', exact: true }).click();
+    await library.getByText('.env.local', { exact: true }).waitFor({ state: 'visible' });
     await library
-      .getByRole('option', { name: new RegExp(`^${name} `) })
-      .waitFor({ state: 'visible' });
+      .locator('.library-tree-label')
+      .getByText('nimbus-skills', { exact: true })
+      .click();
+    await library.getByText('banner.png', { exact: true }).waitFor({ state: 'visible' });
   }
-  await settings.getByRole('button', { name: 'MCP', exact: true }).click();
-  await settings.getByRole('tab', { name: 'Roles', exact: true }).click();
-  const drawer = await assignCaptureCollections(settings, 'Worker', names);
-  await drawer.getByRole('heading', { name: 'Worker', exact: true }).click();
   await waitForOpenAnimations(page);
-  await shot('settings-mcp-roles-library');
-}
-
-async function assignCaptureCollections(settings, role, names) {
-  await settings.getByRole('row', { name: new RegExp(`^${role}`) }).click();
-  const drawer = settings.getByRole('complementary', { name: role, exact: true });
-  const access = drawer.getByRole('region', { name: 'Library collections', exact: true });
-  const combo = access.getByRole('combobox', { name: `Add a collection for ${role}` });
-  await combo.waitFor({ state: 'visible' });
-  for (const name of names) {
-    const remove = access.getByRole('button', { name: `Remove ${name}`, exact: true });
-    if (await remove.isVisible()) continue;
-    await combo.click();
-    await access.getByRole('option', { name, exact: true }).click();
-    await remove.waitFor({ state: 'visible' });
-    await combo
-      .and(access.locator('input:not([aria-disabled="true"])'))
-      .waitFor({ state: 'visible' });
-  }
-  return drawer;
+  await shot(scene);
+  if (scene === 'settings-library-warning')
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click();
 }
 
 const isLibraryScene = (name) =>
@@ -181,10 +201,21 @@ const isLibraryScene = (name) =>
  * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
  */
 const SCENES = {
-  'settings-mcp-roles-library': captureRoleLibrary,
-  'settings-library': (ctx) => captureLibrary(ctx, 'settings-library'),
-  'settings-library-preview': (ctx) => captureLibrary(ctx, 'settings-library-preview'),
-  'settings-library-warning': (ctx) => captureLibrary(ctx, 'settings-library-warning'),
+  async 'settings-mcp-roles-library'(ctx) {
+    await captureLibrary(ctx, 'settings-mcp-roles-library');
+  },
+  async 'settings-library'(ctx) {
+    await captureLibrary(ctx, 'settings-library');
+  },
+  async 'settings-library-exclude'(ctx) {
+    await captureLibrary(ctx, 'settings-library-exclude');
+  },
+  async 'settings-library-view-as'(ctx) {
+    await captureLibrary(ctx, 'settings-library-view-as');
+  },
+  async 'settings-library-warning'(ctx) {
+    await captureLibrary(ctx, 'settings-library-warning');
+  },
   async 'sidebar-session-tree'({ page, shot }) {
     const dirs = mkdtempSync(join(tmpdir(), 'conduit-sidebar-shots-'));
     const rows = [];
@@ -1515,7 +1546,11 @@ const {
   scenes,
   links: requestedLinks,
   withOffline,
-} = selectScenes(wanted, process.platform, ['empty', ...Object.keys(SCENES)]);
+} = process.platform === 'linux' &&
+wanted.length &&
+wanted.every((name) => isLibraryScene(name) && Object.hasOwn(SCENES, name))
+  ? { scenes: wanted, links: [], withOffline: false }
+  : selectScenes(wanted, process.platform, ['empty', ...Object.keys(SCENES)]);
 const [
   { isolatedHome, until },
   { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type {
   AssignmentPoint,
@@ -11,6 +11,8 @@ import type {
 import { TOOL_NAMES } from '../../src/conduit-mcp/tool-policy';
 import type { Session } from '../../src/types';
 import { MCP_STR } from '../conduit-mcp-strings';
+import { collectionReaders, LibraryNavigation } from '../library-browser';
+import { useLibraryState } from '../library-state';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import type { BackHandler } from './mcp-section';
 import { PermissionsProfileEditor } from './permissions-profile-editor';
@@ -58,6 +60,9 @@ export function PermissionsRoles({
   onOpenLibrary?(): void;
 }) {
   const policy = mcp.state?.policy;
+  const libraryOrigin = useContext(LibraryNavigation);
+  const { config: libraryConfig } = useLibraryState();
+  const openedFor = useRef<string | undefined>(undefined);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [pending, setPending] = useState(false);
@@ -69,6 +74,17 @@ export function PermissionsRoles({
   editingRef.current = editing;
   const roles = policy ? [...BUILT_IN_PROFILES, ...policy.profiles.filter((p) => !p.builtIn)] : [];
   const selected = roles.find((p) => p.id === selectedId) ?? null;
+  useEffect(() => {
+    if (!libraryOrigin || !libraryConfig || !policy || openedFor.current === libraryOrigin.id)
+      return;
+    openedFor.current = libraryOrigin.id;
+    const profiles = [
+      ...BUILT_IN_PROFILES,
+      ...policy.profiles.filter((profile) => !profile.builtIn),
+    ];
+    const readers = collectionReaders(libraryConfig, profiles, libraryOrigin.id);
+    setSelectedId((readers.find(({ id }) => id === 'worker') ?? readers[0])?.id ?? 'worker');
+  }, [libraryConfig, libraryOrigin, policy]);
   // Esc ladder, spec 2026-11-18-mcp-full-screen §2.
   useEffect(() => {
     registerBack(() => {
@@ -511,6 +527,7 @@ export function PermissionsRoles({
       >
         <PermissionsRoleList
           profiles={roles}
+          libraryConfig={libraryConfig ?? undefined}
           selectedId={(editing ? editing.draft.id : selected?.id) ?? null}
           usage={usage}
           newAgentRole={newAgentRole}

@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import type { AgentCli } from '../../src/conduit-mcp/install-types';
+import type { LibraryCollection } from '../../src/contracts/library';
 import type { AutoResumeMode } from '../../src/contracts/scheduler';
 import type { LogLevel } from '../../src/logging';
 import type { FileManagerStatus } from '../../src/os-integration/status';
@@ -42,6 +43,7 @@ import { CHROME_STR } from '../chrome-strings';
 import { AGENT_SETUP_STR, MCP_STR, type McpTabId } from '../conduit-mcp-strings';
 import { visibleLink } from '../guest-links-view-model';
 import { IconCheck, IconChevron, IconDownload, IconRefreshCw } from '../icons';
+import { LibraryNavigation } from '../library-browser';
 import { LIBRARY_STR } from '../library-strings';
 import { useNetworkState } from '../network-store';
 import { useSettings } from '../settings';
@@ -220,6 +222,15 @@ export function SettingsPage({
     setAboutReleaseNotes(true);
   }, []);
 
+  const [libraryOrigin, setLibraryOrigin] = useState<LibraryCollection>();
+  const [librarySelection, setLibrarySelection] = useState<string>();
+  function returnToLibrary() {
+    setLibrarySelection(libraryOrigin?.id);
+    setLibraryOrigin(undefined);
+    setTab('library');
+    libraryNavRef.current?.focus();
+  }
+
   const nestedBack = useRef<BackHandler | null>(null);
   const registerBack = useCallback((handler: BackHandler | null) => {
     nestedBack.current = handler;
@@ -255,6 +266,7 @@ export function SettingsPage({
               className={`settings__navitem ${tab === id ? 'settings__navitem--active' : ''}`}
               onClick={() => {
                 setAboutReleaseNotes(false);
+                setLibraryOrigin(undefined);
                 setTab(id);
               }}
             >
@@ -271,7 +283,7 @@ export function SettingsPage({
 
         <div
           ref={paneRef}
-          className={`settings__pane${aboutReleaseNotes ? ' settings__pane--relnotes' : ''}${tab === 'mcp' ? ' settings__pane--mcp' : ''}`}
+          className={`settings__pane${aboutReleaseNotes ? ' settings__pane--relnotes' : ''}${tab === 'mcp' ? ' settings__pane--mcp' : ''}${tab === 'library' ? ' settings__pane--library' : ''}`}
         >
           {tab === 'appearance' && <Appearance settings={settings} update={update} />}
           {tab === 'general' && (
@@ -284,37 +296,45 @@ export function SettingsPage({
             />
           )}
           {tab === 'mcp' && (
-            <McpSection
-              tab={mcpTab}
-              onTabChange={setMcpTab}
-              onOpenLibrary={() => {
-                setTab('library');
-                libraryNavRef.current?.focus();
-              }}
-              settings={
-                <McpTab
-                  agentSetup={agentSetup}
-                  settings={settings}
-                  update={update}
-                  projectPath={projectPath}
-                  focusCli={focusCli}
-                  onFocusCliSpent={spendFocusCli}
-                  serverConnected={serverConnected}
-                />
-              }
-              serverConnected={serverConnected}
-              sessions={permissionSessions ?? []}
-              exceptionSeed={activityExceptionSeed}
-              onExceptionSeedConsumed={onActivityExceptionSeedConsumed}
-              focusedAgentKey={agentKey}
-              onFocusAgentSpent={spendAgentKey}
-              onOpenSessionActivity={onOpenSessionActivity}
-              onRelaunchPermissionSession={onRelaunchPermissionSession}
-              activityScope={activityScope}
-              activityMachines={activityMachines}
-              onAddActivityException={onAddActivityException}
-              registerBack={registerBack}
-            />
+            <LibraryNavigation.Provider value={libraryOrigin}>
+              {libraryOrigin && (
+                <button
+                  type="button"
+                  className="permissions-drawer__link library-return"
+                  onClick={returnToLibrary}
+                >
+                  ‹ Back to Library · {libraryOrigin.name}
+                </button>
+              )}
+              <McpSection
+                tab={mcpTab}
+                onTabChange={setMcpTab}
+                onOpenLibrary={returnToLibrary}
+                settings={
+                  <McpTab
+                    agentSetup={agentSetup}
+                    settings={settings}
+                    update={update}
+                    projectPath={projectPath}
+                    focusCli={focusCli}
+                    onFocusCliSpent={spendFocusCli}
+                    serverConnected={serverConnected}
+                  />
+                }
+                serverConnected={serverConnected}
+                sessions={permissionSessions ?? []}
+                exceptionSeed={activityExceptionSeed}
+                onExceptionSeedConsumed={onActivityExceptionSeedConsumed}
+                focusedAgentKey={agentKey}
+                onFocusAgentSpent={spendAgentKey}
+                onOpenSessionActivity={onOpenSessionActivity}
+                onRelaunchPermissionSession={onRelaunchPermissionSession}
+                activityScope={activityScope}
+                activityMachines={activityMachines}
+                onAddActivityException={onAddActivityException}
+                registerBack={registerBack}
+              />
+            </LibraryNavigation.Provider>
           )}
           {tab === 'links' && (
             <LinksTab
@@ -329,7 +349,16 @@ export function SettingsPage({
           )}
           {tab === 'library' && (
             <LibrarySettings
-              onManageAccess={() => {
+              initialId={librarySelection}
+              registerBack={registerBack}
+              onActivity={() => {
+                setLibraryOrigin(undefined);
+                setMcpTab('activity');
+                setTab('mcp');
+                mcpNavRef.current?.focus();
+              }}
+              onManageAccess={(collection) => {
+                setLibraryOrigin(collection);
                 setMcpTab('roles');
                 setTab('mcp');
                 mcpNavRef.current?.focus();

@@ -8,7 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Added
 
-- Share skills and notes from this machine with agents on your other machines. Choose which collections each machine can read.
+- Browse your shared Library as a file tree, see which files agents can read, and exclude files or folders from their row menus. Set collection access for each role in MCP › Roles and check it with View as.
 
 ## [0.79.0] — 2026-12-12
 
