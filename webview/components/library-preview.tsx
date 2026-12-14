@@ -34,7 +34,7 @@ type BrowseProps = {
   onAction: LibraryRowAction;
   busy: boolean;
   menuRow?: string;
-  refreshing?: boolean;
+  committedSources?: ReadonlyMap<string, LibrarySource>;
 };
 
 export function LibraryTree({ children }: { children: ReactNode }) {
@@ -293,6 +293,10 @@ function sharedReason(source: LibrarySource, entry?: PreviewEntry) {
   }
 }
 
+function sourcePreviewVersion(source: LibrarySource) {
+  return JSON.stringify([source.path, source.exclude]);
+}
+
 function PreviewNode({
   collection,
   source,
@@ -304,7 +308,7 @@ function PreviewNode({
   onAction,
   busy,
   menuRow,
-  refreshing,
+  committedSources,
   pendingEntry,
 }: BrowseProps & {
   source: LibrarySource;
@@ -316,6 +320,7 @@ function PreviewNode({
   const [expanded, expand] = useState(initiallyOpen ?? false);
   const [loaded, setLoaded] = useState<{
     revision: number;
+    sourceVersion: string;
     value: { entries: PreviewEntry[] } | { error: string };
   }>();
   const rel = entry?.rel ?? '';
@@ -339,32 +344,43 @@ function PreviewNode({
   const collectionId = collection.id;
   const sourceId = source.id;
 
+  const committedSource = committedSources ? committedSources.get(sourceId) : source;
+  const expectedVersion = sourcePreviewVersion(source);
+  const committedVersion = committedSource && sourcePreviewVersion(committedSource);
+
   useEffect(() => {
-    if (!load || !libraryBridge) return;
+    if (!load || !libraryBridge || committedVersion === undefined) return;
     let active = true;
     void libraryBridge.preview(collectionId, sourceId, rel).then(
       (result) => {
         if (active)
           setLoaded({
             revision,
+            sourceVersion: committedVersion,
             value: result.ok ? { entries: result.value } : { error: result.error.message },
           });
       },
       (error: unknown) => {
-        if (active) setLoaded({ revision, value: { error: libraryError(error) } });
+        if (active)
+          setLoaded({
+            revision,
+            sourceVersion: committedVersion,
+            value: { error: libraryError(error) },
+          });
       },
     );
     return () => {
       active = false;
     };
-  }, [collectionId, sourceId, rel, load, revision]);
+  }, [collectionId, sourceId, rel, load, revision, committedVersion]);
 
   const page =
     loaded && (loaded.revision === revision || 'entries' in loaded.value)
       ? loaded.value
       : undefined;
   const entries = page && 'entries' in page ? page.entries : [];
-  const previewPending = refreshing || loaded?.revision !== revision;
+  const previewPending =
+    committedVersion !== expectedVersion || loaded?.sourceVersion !== expectedVersion;
   const pending = pendingEntry || (fileSource && !missing && previewPending);
   const knownFileExclude =
     fileSource &&
@@ -439,17 +455,24 @@ function PreviewNode({
         </PreviewMessage>
       )}
       {open &&
-        entries
-          .slice(0, LIBRARY_LIMITS.browsePage)
-          .map((child) => (
-            <PreviewNode
-              key={child.rel}
-              {...{ collection, source, statuses, revision, onAction, busy, menuRow, refreshing }}
-              entry={child}
-              pendingEntry={previewPending}
-              depth={depth + 1}
-            />
-          ))}
+        entries.slice(0, LIBRARY_LIMITS.browsePage).map((child) => (
+          <PreviewNode
+            key={child.rel}
+            {...{
+              collection,
+              source,
+              statuses,
+              revision,
+              onAction,
+              busy,
+              menuRow,
+              committedSources,
+            }}
+            entry={child}
+            pendingEntry={previewPending}
+            depth={depth + 1}
+          />
+        ))}
       {open && entries.length > LIBRARY_LIMITS.browsePage && (
         <PreviewMessage>{S.more(entries.length - LIBRARY_LIMITS.browsePage)}</PreviewMessage>
       )}

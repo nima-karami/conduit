@@ -109,15 +109,21 @@ async function key(target: HTMLTableRowElement, key: string, shiftKey = false) {
   );
 }
 
-it('exposes only options through the listbox and keeps collection actions outside it', async () => {
+it('uses the visible list for options and keeps collection actions outside every option', async () => {
   await mount();
-  const listbox = host.querySelector('[role="listbox"]');
-  const owned = listbox
-    ?.getAttribute('aria-owns')
-    ?.split(' ')
-    .map((id) => document.getElementById(id));
-  expect(owned?.map((option) => option?.getAttribute('role'))).toEqual(['option']);
-  expect(listbox?.contains(button('Collection actions for Notes'))).toBe(false);
+  const listbox = host.querySelector('ul[role="listbox"]');
+  expect(listbox?.classList.contains('library-collections')).toBe(true);
+  expect(listbox?.classList.contains('sr-only')).toBe(false);
+  expect(listbox?.hasAttribute('aria-owns')).toBe(false);
+  expect(
+    Array.from(listbox?.children ?? []).map((option) => [
+      option.tagName,
+      option.getAttribute('role'),
+    ]),
+  ).toEqual([['LI', 'option']]);
+  const actions = button('Collection actions for Notes');
+  expect(actions.closest('[role="listbox"], [role="option"]')).toBeNull();
+  expect(actions.tabIndex).toBe(-1);
 });
 
 it('rejects Locate replacements with the wrong kind or another source path', async () => {
@@ -209,4 +215,43 @@ it('navigates the tree and keeps expansion and row focus through exclusion and U
   expect(state.config.collections[0].sources[0].exclude).toEqual(source.exclude);
   expect(c.dataset.excluded).toBe('false');
   expect(document.activeElement).toBe(c);
+});
+
+it('keeps expanded preview paths readable while renaming the collection', async () => {
+  const refresh = Promise.withResolvers<void>();
+  const renamed = Promise.withResolvers<void>();
+  preview.mockImplementation(async (_collection, _source, rel) => {
+    if (state.config.rev === 2) await refresh.promise;
+    return { ok: true, value: rel ? [] : [{ rel: 'a.md', kind: 'doc' }] };
+  });
+  save.mockImplementationOnce(async (config: LibraryConfig) => {
+    await renamed.promise;
+    state = { ...state, config: { ...config, rev: 2 } };
+    return { ok: true, rev: 2 };
+  });
+  await mount();
+  const option = host.querySelector('[role="option"]');
+  await act(async () =>
+    option?.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true })),
+  );
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Collection name"]');
+  if (!input) throw new Error('Missing collection name editor');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+      input,
+      'Renamed',
+    );
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () =>
+    input.form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  );
+  const file = treeRow('a.md');
+  expect(file.dataset.excluded).toBe('false');
+  expect(file.querySelector('code')?.textContent).toBe('Renamed/Docs/a.md');
+  await act(async () => renamed.resolve());
+  expect(file.dataset.excluded).toBe('false');
+  expect(file.querySelector('code')?.textContent).toBe('Renamed/Docs/a.md');
+  expect(file.textContent).not.toContain('Checking…');
+  await act(async () => refresh.resolve());
 });

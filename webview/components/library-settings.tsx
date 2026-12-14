@@ -1,4 +1,4 @@
-import { type DragEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { type DragEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type { ProfileId } from '../../src/conduit-mcp/policy-types';
 import {
@@ -68,7 +68,6 @@ export function LibrarySettings({
   registerBack: (back: (() => boolean) | null) => void;
 }) {
   const library = useLibraryState();
-  const collectionOptionPrefix = useId();
   const { config, state, save } = library;
   const policy = useConduitMcp().state?.policy;
   const network = useNetworkState();
@@ -142,7 +141,7 @@ export function LibrarySettings({
     if (!focusList || library.saving || !config) return;
     setFocusList(false);
     (
-      listRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? newRef.current
+      listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? newRef.current
     )?.focus();
   }, [config, focusList, library.saving]);
 
@@ -547,14 +546,18 @@ export function LibrarySettings({
     statuses: state?.sources,
     revision: state?.config.rev ?? 0,
     onAction: rowMenu,
-    refreshing: library.saving,
+    committedSources: new Map(
+      state?.config.collections.flatMap(({ sources }) =>
+        sources.map((source) => [source.id, source]),
+      ),
+    ),
     menuRow: menu?.rowId,
     busy,
   };
   const accessLink = readers.length ? S.changeAccess : S.chooseAccess;
   const focusCollection = () =>
     (
-      listRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? newRef.current
+      listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? newRef.current
     )?.focus();
 
   return (
@@ -589,28 +592,22 @@ export function LibrarySettings({
             onDrop={(event) => void drop(event)}
           >
             <h3>{S.collections}</h3>
-            <div
-              role="listbox"
-              aria-label={S.collections}
-              className="sr-only"
-              aria-owns={
-                [
-                  ...collections.map(({ id }) => `${collectionOptionPrefix}-${id}`),
-                  ...(draft ? [`${collectionOptionPrefix}-draft`] : []),
-                ].join(' ') || undefined
-              }
-            />
-            <ul ref={listRef} className="library-collections" role="presentation">
-              {collections.map((entry, index) => {
-                const canRead = !role || roleCanRead(config, role.id, entry.id);
-                const isMissing = missing.some(({ entry: problem }) => problem.id === entry.id);
-                return (
-                  <li key={entry.id} role="presentation" className="library-collection-item">
-                    <button
-                      type="button"
+            <div className="library-collection-grid">
+              <ul
+                ref={listRef}
+                className="library-collections"
+                role="listbox"
+                aria-label={S.collections}
+                style={{ gridRow: `1 / span ${Math.max(1, collections.length + Number(!!draft))}` }}
+              >
+                {collections.map((entry, index) => {
+                  const canRead = !role || roleCanRead(config, role.id, entry.id);
+                  const isMissing = missing.some(({ entry: problem }) => problem.id === entry.id);
+                  return (
+                    <li
+                      key={entry.id}
                       className="library-collection-row"
                       role="option"
-                      id={`${collectionOptionPrefix}-${entry.id}`}
                       aria-selected={entry.id === collection?.id}
                       tabIndex={entry.id === collection?.id ? 0 : -1}
                       onClick={() => selectCollection(entry.id)}
@@ -625,12 +622,15 @@ export function LibrarySettings({
                           Home: 0,
                           End: collections.length - 1,
                         }[event.key];
-                        if (next !== undefined) {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          selectCollection(entry.id);
+                        } else if (next !== undefined) {
                           event.preventDefault();
                           const target = Math.max(0, Math.min(collections.length - 1, next));
                           selectCollection(collections[target].id);
                           listRef.current
-                            ?.querySelectorAll<HTMLButtonElement>('button[role="option"]')
+                            ?.querySelectorAll<HTMLElement>('[role="option"]')
                             [target]?.focus();
                         } else if (!busy && (event.key === 'F2' || event.key === 'Delete')) {
                           event.preventDefault();
@@ -656,36 +656,41 @@ export function LibrarySettings({
                           : S.roleCantRead(role?.name ?? '')}
                       </small>
                       {isMissing && <span className="library-tag">{S.sourceMissing}</span>}
-                    </button>
-                    <button
-                      className="iconbtn library-more"
-                      type="button"
-                      aria-label={S.collectionActions(entry.name)}
-                      tabIndex={-1}
-                      aria-haspopup="menu"
-                      disabled={busy}
-                      onClick={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        openCollectionMenu(entry, rect.left, rect.bottom, event.detail === 0);
-                      }}
-                    >
-                      ⋯
-                    </button>
+                    </li>
+                  );
+                })}
+                {draft && (
+                  <li role="option" aria-selected="true" className="library-collection-row">
+                    <strong>{draft.name || S.untitled}</strong>
+                    <small>{S.noReadersShort}</small>
                   </li>
-                );
-              })}
-              {draft && (
-                <li
-                  id={`${collectionOptionPrefix}-draft`}
-                  role="option"
-                  aria-selected="true"
-                  className="library-collection-row"
+                )}
+              </ul>
+              {collections.map((entry, index) => (
+                <div
+                  key={entry.id}
+                  className="library-collection-actions"
+                  data-selected={entry.id === collection?.id}
+                  style={{ gridRow: index + 1 }}
                 >
-                  <strong>{draft.name || S.untitled}</strong>
-                  <small>{S.noReadersShort}</small>
-                </li>
-              )}
-            </ul>
+                  <button
+                    className="iconbtn library-more"
+                    type="button"
+                    aria-label={S.collectionActions(entry.name)}
+                    aria-hidden="true"
+                    tabIndex={-1}
+                    aria-haspopup="menu"
+                    disabled={busy}
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      openCollectionMenu(entry, rect.left, rect.bottom, event.detail === 0);
+                    }}
+                  >
+                    ⋯
+                  </button>
+                </div>
+              ))}
+            </div>
             <footer className="library-sidebar-footer">
               <button
                 ref={newRef}
