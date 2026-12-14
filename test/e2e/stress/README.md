@@ -12,10 +12,11 @@ npm run test:stress                          # the whole lane
 node test/e2e/stress/run-stress.mjs arch     # only scenarios matching a filter term
 ```
 
-Kill orphaned electrons first if a prior run was interrupted:
-`cmd //c "taskkill /F /IM electron.exe /T"`.
+After an interrupted run, identify the orphaned test process by its PID and test profile before
+terminating its process tree.
 
-The runner prints a per-scenario table and writes `docs/runs/2026-07-07-stress-load/baseline.json`.
+The runner prints a per-scenario table and updates `docs/runs/2026-07-07-stress-load/baseline.json`
+when scenarios emit performance rows.
 
 ## The metric
 
