@@ -48,12 +48,11 @@ Some paths force serial work no matter how disjoint the feature *logic* is:
 
 Every executor brief carries, beyond `build-and-verify`'s own inputs:
 
-- **The worktree junction rule.** Worktrees live outside the checkout (one inside it breaks
-  `biome check .`), with `node_modules` as a directory junction to the main checkout's
-  (`cmd /c mklink /J`). Delete
-  the junction (as a link, never recursively) before `git worktree remove`, which follows it
-  and empties the shared install — recovery is `npm ci` + `node node_modules/electron/install.js`
-  in the main checkout. A slice that adds dependencies gets a real install instead.
+- **Worktree dependencies.** Put worktrees outside the main checkout so repo-wide checks
+  don't scan them. For slices with unchanged dependencies, link `node_modules` to the main
+  checkout (a directory junction on Windows or a symlink on Linux). Unlink it before
+  removing the worktree: `git worktree remove` follows the link and empties the shared
+  `node_modules` (recover with `npm ci` and `node node_modules/electron/install.js`). A slice that changes dependencies gets its own install.
 - **The e2e rule.** `npm run e2e:remote -- <failed + affected names>` or `-- --affected`;
   excluded scenarios via `npm run e2e -- <name>`, one at a time; never a local full-suite loop.
 - **The heavy-run rule.** Parallel executors must not overlap local `npm run verify` /

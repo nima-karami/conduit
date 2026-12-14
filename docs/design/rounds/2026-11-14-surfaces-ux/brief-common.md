@@ -1,5 +1,7 @@
 # Design round: Conduit's surface system · UX · 3 directions
 
+This brief records the 2026-11-14 design round.
+
 **Target.** How Conduit shows things across the whole app. Where a decision appears, where a
 state or problem appears, where the result of your own action appears, where a focused task
 happens (starting a session, answering a question), and where long work happens. Today this
@@ -13,7 +15,7 @@ every screen uses. Your direction (in your own brief) says which set and how the
   first; keyboard secondary), §4 register, §5 places, §6 flows, §8 words, §9 rules.
 - The product, read-only, for real names, data and copy: `webview/components/` (top-bar,
   sidebar, center-pane, right-pane, status-bar, toasts, approval-card, server-banner,
-  new-session-modal, settings-modal), `webview/*-strings.ts`.
+  new-session-modal, settings-page), `webview/*-strings.ts`.
 - The kit: `docs/design/kit/wireframe.css`, `docs/design/kit/frame.html`.
 
 ## Do not read

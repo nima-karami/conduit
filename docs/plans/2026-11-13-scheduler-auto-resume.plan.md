@@ -1,6 +1,6 @@
 # Scheduler and auto-resume (CON-11) — implementation plan
 
-**Spec:** `docs/specs/2026-11-13-scheduler-auto-resume.md`  **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-13-scheduler-auto-resume.md`  **Tier:** FULL
 **Spike:** `docs/runs/2026-11-13-con-11/spike.md` (decisions D1–D3 in `docs/runs/2026-11-13-con-11/blockers.md`)
 
 ## Goal

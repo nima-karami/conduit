@@ -1,6 +1,6 @@
 # Remote over SSH, slice 11: remote rules (CON-46) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` §4.7, §5.3 `policy.*`, §6 (rules row), §8, §11 S11, RS-D16 · **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` §4.7, §5.3 `policy.*`, §6 (rules row), §8, §11 S11, RS-D16 · **Tier:** FULL
 **Builds on:** CON-24 policy (`src/conduit-mcp/policy-*.ts`), CON-40 routed principals, and the CON-42 link pattern (`server/network/requests.ts`).
 
 ## Goal

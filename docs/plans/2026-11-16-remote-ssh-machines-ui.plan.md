@@ -1,6 +1,6 @@
 # Remote over SSH, slice 6: machines UI and remote panes (CON-41) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.2 removed, §4.3 F1/F5/F6, §9.1–9.3, §10 row 6, §11 S6 rows) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.2 removed, §4.3 F1/F5/F6, §9.1–9.3, §10 row 6, §11 S6 rows) **Tier:** FULL
 **Builds on (merged on `CON-35-remote-ssh` d0d7716d):** slice 4 machines registry (`MachineView`, `createMachines`, `machines.openNeedsPerson`), slice 5 routed tools (`MonitorSession.openedBy` for minor ≥ 2), CON-27 view relay + drive (`remote.attach/detach/input/resize/close` C2, `remote.data/state` events).
 
 ## Goal

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · arriving</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">▢ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-btn">Files</span>
+  <span class="wf-btn">Changes <span class="wf-count">6</span></span>
+  <span class="wf-btn">Messages <span class="wf-count">14</span></span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:264px 1fr;">
+
+<!-- wf-locked:sidebar -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <div class="wf-spread"><span class="wf-label">Spaces</span><span class="wf-muted">+ ⋯</span></div>
+  <div class="wf-list">
+    <div class="is-selected wf-spread"><span>▦ All</span><span class="wf-small wf-muted">8 agents</span></div>
+    <div class="wf-spread"><span>C Conduit</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>N Nimbus</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>No space</span><span class="wf-small wf-muted"></span></div>
+  </div>
+  <div class="wf-spread"><span class="wf-label">Agents · 8 live</span><span class="wf-muted">⌕ + ⋯</span></div>
+  <div class="wf-stack-s">
+    <span class="wf-label">Needs you</span>
+    <div class="wf-spread"><span>Three-process lead <span class="wf-small wf-muted">· Conduit</span></span><span class="wf-small">12m ◉</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>app lane</span><span class="wf-small">1m ◉</span></div>
+    <span class="wf-label">Done</span>
+    <div class="wf-spread"><span>Release notes</span><span class="wf-small">3m ◎</span></div>
+    <span class="wf-label">Working</span>
+    <div class="wf-spread"><span>api-server <span class="wf-small wf-muted">· Nimbus</span></span><span class="wf-small">31m ●</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>server lane</span><span class="wf-small">8m ●</span></div>
+    <span class="wf-label">Idle</span>
+    <div class="wf-spread"><span>scratch</span><span class="wf-small">1h ○</span></div>
+    <span class="wf-label">Stopped (2) ›</span>
+  </div>
+  <div class="wf-grow"></div>
+  <span class="wf-small">⚙ Settings</span>
+</div>
+<!-- /wf-locked:sidebar -->
+
+<div class="wf-region" style="display:grid; grid-template-columns:150px 1fr;">
+  <div class="wf-panel wf-pad-s wf-stack-s" style="padding-top:16px;">
+    <div class="wf-spread wf-pad-s" style="padding-top:0;"><span class="wf-h2">Settings</span><span class="wf-muted">✕</span></div>
+    <div class="wf-list"><div>General</div><div>MCP</div><div class="is-selected">Library</div><div>Links</div><div>Appearance</div><div>Shortcuts</div><div>Skills</div><div>About</div></div>
+  </div>
+  <div class="wf-pad wf-stack" style="overflow:hidden; padding:20px 24px;">
+<div class="wf-spread"><div class="wf-stack-s"><span class="wf-h1">Library</span>
+  <span class="wf-small wf-muted">Folders and files agents can read through Conduit. Read-only: agents browse, search and read, never write.</span></div>
+  <div class="wf-row"><span class="wf-btn">Access by role ›</span><span class="wf-btn is-primary">+ New collection</span></div></div><div style="display:grid; grid-template-columns:20px 150px 1fr 70px 110px 150px 120px; gap:12px; align-items:center; padding:0 12px 6px;"><span></span><span class="wf-label">Collection</span><span class="wf-label">Sources</span><span class="wf-label">Files</span><span class="wf-label">Excludes</span><span class="wf-label">Read by</span><span class="wf-label">State</span></div><div class="wf-list"><div style="display:grid; grid-template-columns:20px 150px 1fr 70px 110px 150px 120px; gap:12px; align-items:center;"><span class="wf-muted">▾</span><b>Skills</b><span class="wf-small">2 sources</span><span>214</span><span class="wf-muted">—</span><span class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Lead</span> <span class="wf-tag">Worker</span></span><span class="wf-small">● Indexed · 2m</span></div><div style="display:grid; grid-template-columns:20px 150px 1fr 70px 110px 150px 120px; gap:12px; align-items:center;"><span></span><span class="wf-small wf-muted" style="padding-left:12px;">↳ claude-skills</span><span class="wf-mono wf-small">~/.claude/skills</span><span class="wf-small">128</span><span class="wf-small wf-mono"></span><span></span><span class="wf-small"></span></div><div style="display:grid; grid-template-columns:20px 150px 1fr 70px 110px 150px 120px; gap:12px; align-items:center;"><span></span><span class="wf-small wf-muted" style="padding-left:12px;">↳ nimbus-skills</span><span class="wf-mono wf-small">~/projects/nimbus-skills</span><span class="wf-small">86</span><span class="wf-small wf-mono"></span><span></span><span class="wf-small"></span></div><div style="display:grid; grid-template-columns:20px 150px 1fr 70px 110px 150px 120px; gap:12px; align-items:center;"><span class="wf-muted">▸</span><b>Notes</b><span class="wf-mono wf-small">~/notes</span><span>1,180</span><span class="wf-muted">—</span><span class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Lead</span></span><span class="wf-small">● Indexed · 2m</span></div><div style="display:grid; grid-template-columns:20px 150px 1fr 70px 110px 150px 120px; gap:12px; align-items:center;"><span class="wf-muted">▸</span><b>Home repo</b><span class="wf-mono wf-small">~/projects/home</span><span>96</span><span class="wf-mono wf-small">drafts/**</span><span class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Lead</span> <span class="wf-tag">Reviewer</span></span><span class="wf-small">● Indexed · 2m</span></div><div style="display:grid; grid-template-columns:20px 150px 1fr 70px 110px 150px 120px; gap:12px; align-items:center;"><span class="wf-muted">+</span><span class="wf-muted">New collection…</span><span class="wf-small wf-muted">Type a name, or drop a folder or file here</span></div></div><div class="wf-spread wf-small wf-muted"><span>3 collections · 1,490 files · read by 3 roles</span><span>Last read 4m ago · api-server read <span class="wf-mono">Skills/claude-skills/code-review/SKILL.md</span> · Activity ›</span></div>
+<div class="wf-stack-s"><span class="wf-label">Who can read · edited in MCP › Roles</span>
+<div class="wf-small">Read by shows each collection's roles. Click any role tag to open the access grid with that row in view.</div></div><div class="wf-box wf-small wf-muted wf-stack-s">
+  <span><b>Never shared, whatever you set:</b> credentials and secrets (<span class="wf-mono">.env*</span>, keys, <span class="wf-mono">~/.ssh</span>), <span class="wf-mono">node_modules</span>, <span class="wf-mono">.gitignore</span>d files. Binary files are listed, never read.</span>
+  <span>Guests (other people's computers) never read the Library. Every read is recorded in MCP › Activity.</span>
+</div>
+  </div>
+</div>
+</div>
+
+<!-- wf-locked:statusbar -->
+<div class="wf-status">
+  <span>▭ This computer</span><span>⎇ feat/three-process</span><span>worktree tp-main</span><span>● 8 agents</span>
+  <span class="wf-tag is-solid">2 need you</span>
+  <span class="wf-grow"></span><span>Ctrl+Shift+P commands</span>
+</div>
+<!-- /wf-locked:statusbar -->
+<div class="wf-note" style="left:1060px; top:96px;">One access grid: Library is a plain table; Read by is shown here and edited in one grid in MCP › Roles.</div>
+</div>
+</body>
+</html>

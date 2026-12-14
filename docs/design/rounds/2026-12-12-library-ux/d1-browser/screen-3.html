@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · Giving access</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">▢ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-btn">Files</span>
+  <span class="wf-btn">Changes <span class="wf-count">6</span></span>
+  <span class="wf-btn">Messages <span class="wf-count">14</span></span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:264px 1fr 300px;">
+
+<!-- wf-locked:sidebar -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <div class="wf-spread"><span class="wf-label">Spaces</span><span class="wf-muted">+ ⋯</span></div>
+  <div class="wf-list">
+    <div class="is-selected wf-spread"><span>▦ All</span><span class="wf-small wf-muted">8 agents</span></div>
+    <div class="wf-spread"><span>C Conduit</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>N Nimbus</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>No space</span><span class="wf-small wf-muted"></span></div>
+  </div>
+  <div class="wf-spread"><span class="wf-label">Agents · 8 live</span><span class="wf-muted">⌕ + ⋯</span></div>
+  <div class="wf-stack-s">
+    <span class="wf-label">Needs you</span>
+    <div class="wf-spread"><span>Three-process lead <span class="wf-small wf-muted">· Conduit</span></span><span class="wf-small">12m ◉</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>app lane</span><span class="wf-small">1m ◉</span></div>
+    <span class="wf-label">Done</span>
+    <div class="wf-spread"><span>Release notes</span><span class="wf-small">3m ◎</span></div>
+    <span class="wf-label">Working</span>
+    <div class="wf-spread"><span>api-server <span class="wf-small wf-muted">· Nimbus</span></span><span class="wf-small">31m ●</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>server lane</span><span class="wf-small">8m ●</span></div>
+    <span class="wf-label">Idle</span>
+    <div class="wf-spread"><span>scratch</span><span class="wf-small">1h ○</span></div>
+    <span class="wf-label">Stopped (2) ›</span>
+  </div>
+  <div class="wf-grow"></div>
+  <span class="wf-small">⚙ Settings</span>
+</div>
+<!-- /wf-locked:sidebar -->
+
+<div class="wf-region" style="display:grid; grid-template-columns:150px 220px 1fr;">
+<div class="wf-region wf-panel wf-pad-s wf-stack-s">
+<span class="wf-small wf-muted">‹ Back</span>
+<span class="wf-label" style="margin-top:6px;">Settings</span>
+<div style="padding:4px 8px;">General</div>
+<div class="wf-box is-selected" style="padding:4px 8px;"><b>MCP</b></div>
+<div style="padding:4px 8px;">Library</div>
+<div style="padding:4px 8px;">Links</div>
+<div style="padding:4px 8px;">Appearance</div>
+<div style="padding:4px 8px;">Shortcuts</div>
+<div style="padding:4px 8px;">Skills</div>
+<div style="padding:4px 8px;">About</div>
+</div>
+<div class="wf-region wf-pad" style="grid-column:2 / 4; display:flex; flex-direction:column; gap:12px;">
+<span class="wf-small"><u>‹ Library · Design refs</u> <span class="wf-muted">you came from here</span></span>
+<div class="wf-stack-s"><span class="wf-h2">MCP</span><span class="wf-small wf-muted">How agents talk to Conduit, and what they are allowed to do.</span></div>
+<div class="wf-tabs"><span class="wf-tab">Settings</span><span class="wf-tab is-active">Roles</span><span class="wf-tab">Agents</span><span class="wf-tab">Grants</span><span class="wf-tab">Activity</span></div>
+<div class="wf-spread"><span class="wf-small wf-muted">A role is a named set of tool permissions and the Library collections it can read.</span><span class="wf-btn">New role</span></div>
+<div class="wf-list">
+<div style="display:grid; grid-template-columns:110px 70px 150px 1fr; gap:8px; padding:6px 8px;" class="wf-label"><span>Role</span><span>Type</span><span>Used by</span><span>Library</span></div>
+<div style="display:grid; grid-template-columns:110px 70px 150px 1fr; gap:8px; padding:8px;"><span><b>Lead</b></span><span class="wf-small wf-muted">Built-in</span><span class="wf-small">2 agents</span><span class="wf-small">Skills · Notes · Home repo</span></div>
+<div class="wf-box is-selected" style="display:grid; grid-template-columns:110px 70px 150px 1fr; gap:8px; padding:8px;"><span><b>Worker</b></span><span class="wf-small wf-muted">Built-in</span><span class="wf-small">4 agents · TimePlay Laptop</span><span class="wf-small">Skills · <b>Design refs</b></span></div>
+<div style="display:grid; grid-template-columns:110px 70px 150px 1fr; gap:8px; padding:8px;"><span><b>Observer</b></span><span class="wf-small wf-muted">Built-in</span><span class="wf-small">0 agents</span><span class="wf-small"><span class="wf-muted">None</span></span></div>
+<div style="display:grid; grid-template-columns:110px 70px 150px 1fr; gap:8px; padding:8px;"><span><b>Reviewer</b></span><span class="wf-small wf-muted">Custom</span><span class="wf-small">1 agent</span><span class="wf-small">Home repo</span></div>
+</div>
+<div class="wf-small wf-muted">Linked computers run as one role: TimePlay Laptop → Worker (change it in Links). Guests never read the Library.</div>
+<div class="wf-grow"></div>
+</div>
+</div>
+
+<div class="wf-region wf-pad wf-stack">
+<div class="wf-spread"><span class="wf-h3">Worker <span class="wf-tag">Built-in</span></span><span class="wf-muted">✕</span></div>
+<span class="wf-small wf-muted">Does assigned work. Used by 4 agents, including TimePlay Laptop’s 2 sessions. <u>View agents</u></span>
+<div class="wf-stack-s"><span class="wf-label">Library · can read</span>
+<div class="wf-spread wf-small"><span><span class="wf-check is-on"></span> Skills</span><span class="wf-muted">214 files</span></div>
+<div class="wf-spread wf-small"><span><span class="wf-check"></span> Notes</span><span class="wf-muted">1,180 files</span></div>
+<div class="wf-spread wf-small"><span><span class="wf-check"></span> Home repo</span><span class="wf-muted">96 files</span></div>
+<div class="wf-spread wf-small wf-box is-selected" style="padding:4px 6px;"><span><span class="wf-check is-on"></span> <b>Design refs</b></span><span class="wf-muted">27 files</span></div>
+<span class="wf-small wf-muted">Applies at once, even on a built-in role. Open sessions read it on their next call.</span>
+</div>
+<hr class="wf-divider">
+<div class="wf-stack-s"><span class="wf-label">Tools · locked on built-ins</span>
+<div class="wf-spread wf-small"><span>▸ Messages</span><span class="wf-tag">Allowed</span></div>
+<div class="wf-spread wf-small"><span>▸ Sessions</span><span class="wf-tag">Mixed</span></div>
+<div class="wf-spread wf-small"><span>▸ Library</span><span class="wf-tag">Allowed</span></div>
+<div class="wf-spread wf-small"><span>▸ Windows</span><span class="wf-tag">Denied</span></div>
+</div>
+<span class="wf-btn" style="align-self:flex-start;">Duplicate role</span>
+</div>
+
+</div>
+
+<!-- wf-locked:statusbar -->
+<div class="wf-status">
+  <span>▭ This computer</span><span>⎇ feat/three-process</span><span>worktree tp-main</span><span>● 8 agents</span>
+  <span class="wf-tag is-solid">2 need you</span>
+  <span class="wf-grow"></span><span>Ctrl+Shift+P commands</span>
+</div>
+<!-- /wf-locked:statusbar -->
+<div class="wf-overlay wf-spread wf-small" style="right:16px; bottom:40px; width:360px; padding:10px 12px;"><span>Worker can now read <b>Design refs</b></span><span class="wf-btn">Undo</span></div>
+<div class="wf-note" style="left:560px; top:470px;">Who reads = a checklist on the role; the Library only links here</div>
+
+</div>
+</body>
+</html>

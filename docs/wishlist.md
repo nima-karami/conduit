@@ -20,18 +20,9 @@ Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live 
   their environment (`hc` 0.1.16, `api/run.rs:221–224`). Options validated 2026-11-04: run the
   core session-less, or an upstream fix.
 
-- **Agents on different machines talk to each other (2026-11-04, user).** Two people (e.g. Nima
-  and James), each running Conduit, authorize their agents to message each other and share
-  information across machines — today's messaging (`send_message`, inbox, handles) is local to
-  one Conduit server. Open questions for the spec: transport (relay vs. direct, NAT), identity
-  and the authorization handshake (who approves, per-agent or per-person, revocation), what can
-  be shared (messages only vs. files/attachments/session context), policy integration with the
-  existing MCP tool policies, and what a remote peer looks like in `list_sessions`. Relates to
-  the tasks+messaging spec awaiting D1–D12.
-
 - **Repo identity under path aliases.** A repo opened through a symlink, junction, subst/mapped
   drive or macOS `/var`→`/private/var` is keyed lexically, while git reports a linked worktree's
-  gitdir canonically, so `RepoPathMap.classify`/`isCovered` can miss and double-watch `.git`.
+  gitdir canonically, so `RepoPathMap.classify` and the repo tracker's `isCovered` can miss and double-watch `.git`.
   Root fix: dual-key lexical + real, like `folderKeysOf(folders, realKeys)`
   (`src/folder-validation.ts`). Realpath-ing git output alone was tried and rejected in review
   (2026-11-04): it breaks the lexical match for normal aliased repos.
@@ -48,23 +39,18 @@ Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live 
 
 - **`readBlob` swallows non-ENOENT read errors for most persisted-state files.**
   `readBlob` (`src/config.ts`) treats "unreadable" and "absent" identically, and
-  `electron/main.ts` still reads `sessions.json`, `docs.json`, `repos.json`, `windows.json`,
-  `review-marks.json`, `timed-messages` and `settings.json` through it (`projects.json` and the
+  the app still reads `docs.json`, `repos.json`, `windows.json`, `review-marks.json` and
+  `settings.json` through it. The background service also uses it for `sessions.json`,
+  `scheduler.json` and the legacy `timed-messages.json` (`projects.json` and the
   launchers file already use `readFileState`, which keeps the distinction). Each caller has its
   own dirty/persist gate, so no known path loses data today — but the shared helper is one gate
   away from repeating the 0.11.1 incident (empty in-memory state flushed over an intact file).
   Move the remaining callers to `readFileState`, with a durability test per caller.
 
-- **`Segmented` (settings modal) and `SegmentedRadios` (Review scope) are twins.**
+- **`Segmented` (Settings page) and `SegmentedRadios` (Review scope) are twins.**
   `webview/components/segmented-radios.tsx` is a proper `role="radiogroup"` with arrow-key
-  navigation; `settings-modal.tsx`'s older `Segmented` is the same control without the a11y.
-  Folding the latter into the former is an accessibility win, but it changes settings-modal
-  semantics.
-
-- **`goto-index.e2e.mjs` cannot pass from any worktree under a dot-directory.** It asserts the
-  resolved path contains no `/.<dot-dir>/` segment, so every run from `.claude/worktrees/**` fails
-  by construction while being green in a normal checkout. Worth a guard or a scenario fix so a
-  worktree lane doesn't read it as a navigation regression.
+  navigation; `settings-page.tsx`'s older `Segmented` is the same control without the a11y.
+  Use the shared control if its arrow-key behaviour fits Settings.
 
 - **Diff contrast is unmeasured at a lowered `codeOpacity`.** Every floor in the 2026-08-31
   review-fidelity work is asserted at the default opacity, where the diff body is opaque and a

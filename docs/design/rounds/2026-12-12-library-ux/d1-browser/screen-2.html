@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · Making one</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">▢ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-btn">Files</span>
+  <span class="wf-btn">Changes <span class="wf-count">6</span></span>
+  <span class="wf-btn">Messages <span class="wf-count">14</span></span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:264px 1fr 300px;">
+
+<!-- wf-locked:sidebar -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <div class="wf-spread"><span class="wf-label">Spaces</span><span class="wf-muted">+ ⋯</span></div>
+  <div class="wf-list">
+    <div class="is-selected wf-spread"><span>▦ All</span><span class="wf-small wf-muted">8 agents</span></div>
+    <div class="wf-spread"><span>C Conduit</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>N Nimbus</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>No space</span><span class="wf-small wf-muted"></span></div>
+  </div>
+  <div class="wf-spread"><span class="wf-label">Agents · 8 live</span><span class="wf-muted">⌕ + ⋯</span></div>
+  <div class="wf-stack-s">
+    <span class="wf-label">Needs you</span>
+    <div class="wf-spread"><span>Three-process lead <span class="wf-small wf-muted">· Conduit</span></span><span class="wf-small">12m ◉</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>app lane</span><span class="wf-small">1m ◉</span></div>
+    <span class="wf-label">Done</span>
+    <div class="wf-spread"><span>Release notes</span><span class="wf-small">3m ◎</span></div>
+    <span class="wf-label">Working</span>
+    <div class="wf-spread"><span>api-server <span class="wf-small wf-muted">· Nimbus</span></span><span class="wf-small">31m ●</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>server lane</span><span class="wf-small">8m ●</span></div>
+    <span class="wf-label">Idle</span>
+    <div class="wf-spread"><span>scratch</span><span class="wf-small">1h ○</span></div>
+    <span class="wf-label">Stopped (2) ›</span>
+  </div>
+  <div class="wf-grow"></div>
+  <span class="wf-small">⚙ Settings</span>
+</div>
+<!-- /wf-locked:sidebar -->
+
+<div class="wf-region" style="display:grid; grid-template-columns:150px 220px 1fr;">
+<div class="wf-region wf-panel wf-pad-s wf-stack-s">
+<span class="wf-small wf-muted">‹ Back</span>
+<span class="wf-label" style="margin-top:6px;">Settings</span>
+<div style="padding:4px 8px;">General</div>
+<div style="padding:4px 8px;">MCP</div>
+<div class="wf-box is-selected" style="padding:4px 8px;"><b>Library</b></div>
+<div style="padding:4px 8px;">Links</div>
+<div style="padding:4px 8px;">Appearance</div>
+<div style="padding:4px 8px;">Shortcuts</div>
+<div style="padding:4px 8px;">Skills</div>
+<div style="padding:4px 8px;">About</div>
+</div>
+<div class="wf-region wf-pad-s" style="display:flex; flex-direction:column; gap:8px;">
+<div class="wf-spread"><span class="wf-label">Collections</span><span class="wf-muted">+</span></div>
+<div class="wf-stack-s">
+<div class=" wf-stack-s" style="padding:6px 8px; gap:2px;"><span>▣ Skills</span><span class="wf-small wf-muted">214 files · Lead · Worker</span></div>
+<div class=" wf-stack-s" style="padding:6px 8px; gap:2px;"><span>▣ Notes</span><span class="wf-small wf-muted">1,180 files · Lead</span></div>
+<div class=" wf-stack-s" style="padding:6px 8px; gap:2px;"><span>▣ Home repo</span><span class="wf-small wf-muted">96 files · Lead · Reviewer</span></div>
+<div class="wf-box is-selected wf-stack-s" style="padding:6px 8px;"><span class="wf-input" style="padding:2px 6px;">▣ Design refs|</span><span class="wf-small wf-muted">173 files · No role yet</span></div>
+</div>
+<span class="wf-small wf-muted" style="padding:0 8px;">+ New collection</span>
+<hr class="wf-divider">
+<span class="wf-label">Always</span>
+<div class="wf-stack-s" style="padding:0 8px;"><span class="wf-small">⊘ Never shared</span><span class="wf-small wf-muted">Credentials, keys, ~/.ssh, node_modules, .gitignored files. Binaries listed, never read.</span></div>
+<div class="wf-grow"></div>
+<div class="wf-box wf-small wf-muted" style="padding:8px;">Drop a folder here to make a new collection</div>
+</div>
+<div class="wf-region wf-pad" style="display:flex; flex-direction:column; gap:10px;">
+<div class="wf-spread"><span class="wf-h2">Design refs</span><span class="wf-row"><span class="wf-btn">+ Add folder or file</span><span class="wf-btn">⋯</span></span></div>
+<span class="wf-small wf-muted">173 files from 2 sources · No role can read it yet · <u>Give access in MCP › Roles ›</u></span>
+<div class="wf-row"><span class="wf-input wf-grow">⌕ Filter Design refs</span><span class="wf-small"><span class="wf-check is-on"></span> Show what isn’t shared</span></div>
+<div>
+<div class="wf-spread wf-label" style="padding:4px 8px;"><span>Name</span><span>Files</span></div><hr class="wf-divider">
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 8px;"><span>▾ ▢ <b>design</b> <span class="wf-muted">~/projects/conduit/docs/design</span></span><span class="wf-muted">172</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▸ ▢ kit/</span><span class="wf-muted">4</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▸ ▢ system/</span><span class="wf-muted">18</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▸ ▢ tools/</span><span class="wf-muted">3</span></div>
+<div class="wf-spread wf-small wf-box is-selected" style="padding:3px 8px 3px 26px;"><span>▸ ▢ rounds/</span><span class="wf-muted">146  ⋯</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▫ README.md</span><span class="wf-muted">1</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 8px;"><span>▫ <b>UX.md</b> <span class="wf-muted">~/…/docs/UX.md</span> <span class="wf-tag">Just added</span></span><span class="wf-muted">1</span></div>
+</div>
+<div class="wf-box wf-small wf-muted" style="padding:16px 8px;">Drop folders or files here, or + Add</div>
+<div class="wf-grow"></div>
+</div>
+</div>
+
+<div class="wf-region wf-pad wf-stack">
+<div class="wf-spread"><span class="wf-h3">Info</span><span class="wf-small wf-muted">rounds/</span></div>
+<div class="wf-stack-s"><span class="wf-label">Real path</span><span class="wf-small">~/projects/conduit/docs/design/rounds</span></div>
+<div class="wf-stack-s"><span class="wf-label">Agents would see</span><span class="wf-mono">Design refs/design/rounds/…</span><span class="wf-small">146 files · 31 folders</span></div>
+<div class="wf-stack-s"><span class="wf-label">Exclude</span><span class="wf-small wf-muted">Pick how much from the row’s menu. Excluded items stay in the list, greyed, with Include again.</span></div>
+<hr class="wf-divider">
+<div class="wf-stack-s"><span class="wf-label">Sources</span><span class="wf-small">design · folder · 172</span><span class="wf-small">UX.md · single file · 1</span></div>
+</div>
+
+</div>
+
+<!-- wf-locked:statusbar -->
+<div class="wf-status">
+  <span>▭ This computer</span><span>⎇ feat/three-process</span><span>worktree tp-main</span><span>● 8 agents</span>
+  <span class="wf-tag is-solid">2 need you</span>
+  <span class="wf-grow"></span><span>Ctrl+Shift+P commands</span>
+</div>
+<!-- /wf-locked:statusbar -->
+<div class="wf-overlay wf-stack-s wf-small" style="left:880px; top:312px; width:250px; padding:8px; z-index:3;">
+<span class="wf-label">rounds/ · 146 files</span>
+<div class="wf-box is-selected wf-spread" style="padding:4px 8px;"><b>Exclude this folder</b> <span class="wf-muted">rounds/**</span></div>
+<div class="wf-spread" style="padding:4px 8px;">Exclude its *.png <span class="wf-muted">rounds/**/*.png</span></div>
+<div style="padding:4px 8px;">Exclude by pattern…</div>
+<hr class="wf-divider">
+<div style="padding:4px 8px;">Show in Files</div>
+<div style="padding:4px 8px;">Copy agent path</div>
+</div>
+<div class="wf-note" style="left:880px; top:470px;">Exclude by acting on the item: right-click or ⋯ on a row</div>
+
+</div>
+</body>
+</html>

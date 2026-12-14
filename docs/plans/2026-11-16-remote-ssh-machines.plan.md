@@ -1,6 +1,6 @@
 # Remote over SSH, slice 4: machines and connect tools (CON-39) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.1, §4.2 steps 1 and 6, §4.3 F1/F3, §4.6, §5.1, §5.2, §6, §7, §11 S4 rows) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.1, §4.2 steps 1 and 6, §4.3 F1/F3, §4.6, §5.1, §5.2, §6, §7, §11 S4 rows) **Tier:** FULL
 **Builds on:** slices 2 and 3 (merged on `CON-35-remote-ssh`): `addSshPeer`, `bootstrap`/`link.sshBootstrap`, `SshFailure`, `BootstrapResult`, `controlDir`, `sshArgv`.
 
 ## Goal

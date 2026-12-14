@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Conduit · Settings wireframe</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">◐ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">⌕ Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-muted">◷ ▤ ⎇ ▭</span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:184px 1fr;">
+
+<!-- settings-nav: keep exactly; only move is-selected to the page you are on -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <span class="wf-small">‹ Back to Conduit</span>
+  <div class="wf-list">
+    <div>General</div>
+    <div>MCP</div>
+    <div>Links</div>
+    <div class="is-selected">Library</div>
+    <div>Appearance</div>
+    <div>Shortcuts</div>
+    <div>Skills</div>
+    <div>About</div>
+  </div>
+</div>
+<!-- /settings-nav -->
+
+<div class="wf-region wf-pad wf-stack" style="padding:20px 24px;">
+  <div class="wf-stack-s">
+    <span class="wf-h1">Library</span>
+    <span class="wf-muted">Folders and files on this computer that agents can read through Conduit. Read-only; agents see <span class="wf-mono">collection/source/path</span>, never the real path.</span>
+  </div>
+
+  <div class="wf-box wf-spread" style="padding:10px 12px;">
+    <div class="wf-stack-s" style="gap:2px;">
+      <span><b>⚠ notes is missing.</b> <span class="wf-mono">~/notes</span> was moved or deleted. Agents that can read # Notes get “source unavailable”.</span>
+      <span class="wf-small wf-muted">Locate it again and agents keep the same paths (<span class="wf-mono">Notes/notes/…</span>).</span>
+    </div>
+    <div class="wf-row"><span class="wf-btn is-primary">Locate folder…</span><span class="wf-btn">Stop sharing</span></div>
+  </div>
+
+  <div class="wf-spread">
+    <div class="wf-row">
+      <span class="wf-btn">See as: <b>Worker</b> ▾</span>
+      <span class="wf-small">Lists exactly what a Worker session can open: 3 agents here, and every session from TimePlay Laptop.</span>
+    </div>
+    <span class="wf-btn is-quiet">Back to all shared items</span>
+  </div>
+
+  <div style="display:grid; grid-template-columns:1fr 420px; gap:20px; min-height:0;">
+    <div class="wf-box wf-stack-s" style="padding:0;">
+      <div class="wf-panel wf-spread" style="padding:8px 12px;"><span class="wf-label">What Worker sees</span><span class="wf-small wf-muted">2 collections · 278 files</span></div>
+      <div class="wf-list wf-mono">
+        <div>▾ Skills/</div>
+        <div style="padding-left:32px;">▸ skills/ <span class="wf-muted">132</span></div>
+        <div style="padding-left:32px;">▸ nimbus-skills/ <span class="wf-muted">82</span></div>
+        <div>▾ Design refs/</div>
+        <div style="padding-left:32px;">▾ design/ <span class="wf-muted">63</span></div>
+        <div style="padding-left:52px;">kit/wireframe.css</div>
+        <div style="padding-left:52px;">system/tokens.md</div>
+        <div style="padding-left:52px;" class="wf-muted">rounds/ — left out by your exclude</div>
+        <div style="padding-left:32px;">UX.md</div>
+        <div class="wf-muted">Notes/ — not readable by Worker</div>
+        <div class="wf-muted">Home repo/ — not readable by Worker</div>
+      </div>
+    </div>
+
+    <div class="wf-stack">
+      <div class="wf-box wf-stack">
+        <span class="wf-h3">Try it as Worker</span>
+        <span class="wf-input">⌕ tokens</span>
+        <div class="wf-stack-s wf-small">
+          <span class="wf-mono">Design refs/design/system/tokens.md</span>
+          <span class="wf-mono">Skills/nimbus-skills/ui/tokens.md</span>
+          <span class="wf-muted">2 results · nothing from Notes or Home repo</span>
+        </div>
+        <hr class="wf-divider">
+        <span class="wf-input wf-mono">read Notes/notes/inbox.md</span>
+        <div class="wf-quote wf-small"><b>Refused:</b> Worker can't read # Notes. <span class="wf-muted">Agents get this same answer.</span></div>
+      </div>
+      <div class="wf-box wf-stack-s wf-small">
+        <span class="wf-h3">Hidden from every role</span>
+        <span><span class="wf-mono">.env*</span>, keys, <span class="wf-mono">node_modules</span>, <span class="wf-mono">.gitignore</span>d files: 7 matched in shared folders.</span>
+        <span class="wf-muted">Binary files are listed, never read.</span>
+      </div>
+      <div class="wf-spread wf-small">
+        <span>Worker read 12 files today</span>
+        <span class="wf-btn is-quiet">MCP › Activity →</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+<div class="wf-overlay wf-stack-s" style="left:580px; top:190px; width:400px; padding:12px;">
+  <span class="wf-h3">Locate notes</span>
+  <span class="wf-input wf-mono">~/archive/notes</span>
+  <span class="wf-small">1,180 files · matches the missing folder. Agents keep <span class="wf-mono">Notes/notes/…</span></span>
+  <div class="wf-row" style="justify-content:flex-end;"><span class="wf-btn">Choose another…</span><span class="wf-btn is-primary">Use this folder</span></div>
+</div>
+<div class="wf-note" style="left:250px; top:830px;">"See as" swaps the flat list for the role's own collection/source/path tree; a missing source pins a fix to the top whatever role you view as.</div>
+</div>
+</body>
+</html>

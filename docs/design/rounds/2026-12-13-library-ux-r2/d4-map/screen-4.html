@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · checking what Worker sees</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">◐ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">⌕ Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-muted">◷ ▤ ⎇ ▭</span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:184px 1fr;">
+
+<!-- settings-nav: keep exactly; only move is-selected to the page you are on -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <span class="wf-small">‹ Back to Conduit</span>
+  <div class="wf-list">
+    <div>General</div>
+    <div>MCP</div>
+    <div>Links</div>
+    <div class="is-selected">Library</div>
+    <div>Appearance</div>
+    <div>Shortcuts</div>
+    <div>Skills</div>
+    <div>About</div>
+  </div>
+</div>
+<!-- /settings-nav -->
+
+<div class="wf-region wf-pad wf-stack" style="padding:20px 16px">
+  <div class="wf-spread">
+    <div class="wf-stack-s"><span class="wf-h2">Library</span>
+    <span class="wf-small wf-muted">Showing the path of <b>TimePlay Laptop</b> · click empty space to clear</span></div>
+    <div class="wf-row"><span class="wf-btn is-primary">+ New collection</span></div>
+  </div>
+  <div class="wf-box wf-spread" style="padding:8px 12px">
+    <span class="wf-small"><b>⚠ Notes › notes: <span class="wf-mono">~/notes</span> is missing.</b> Found a match at <span class="wf-mono">~/Documents/notes</span> · 1,180 files</span>
+    <div class="wf-row"><span class="wf-btn is-primary">Use this folder</span><span class="wf-btn">Locate…</span><span class="wf-btn is-quiet">Remove source</span></div>
+  </div>
+  <div class="wf-row" style="align-items:flex-start;gap:20px">
+    <div style="position:relative;width:768px;height:380px">
+<span class="wf-label" style="position:absolute;left:0px;top:0px;width:120px">Computers ›</span>
+<span class="wf-label" style="position:absolute;left:170px;top:0px;width:96px">Roles ›</span>
+<span class="wf-label" style="position:absolute;left:316px;top:0px;width:176px">Collections ›</span>
+<span class="wf-label" style="position:absolute;left:542px;top:0px;width:226px">Sources</span>
+<div class="wf-divider" style="position:absolute;left:120px;top:36px;width:14px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:132px;top:36px;width:1px;height:8px"></div>
+<div class="wf-divider" style="position:absolute;left:132px;top:42px;width:38px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:120px;top:43px;width:20px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:138px;top:43px;width:1px;height:59px"></div>
+<div class="wf-divider" style="position:absolute;left:138px;top:100px;width:32px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:120px;top:53px;width:27px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:145px;top:53px;width:1px;height:131px"></div>
+<div class="wf-divider" style="position:absolute;left:145px;top:182px;width:25px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:120px;top:60px;width:34px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:152px;top:60px;width:1px;height:174px"></div>
+<div class="wf-divider" style="position:absolute;left:152px;top:232px;width:18px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:266px;top:36px;width:14px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:278px;top:36px;width:38px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:266px;top:42px;width:19px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:283px;top:42px;width:1px;height:98px"></div>
+<div class="wf-divider" style="position:absolute;left:283px;top:138px;width:33px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:266px;top:48px;width:24px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:288px;top:48px;width:1px;height:162px"></div>
+<div class="wf-divider" style="position:absolute;left:288px;top:208px;width:28px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:266px;top:182px;width:40px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:304px;top:182px;width:1px;height:38px"></div>
+<div class="wf-divider" style="position:absolute;left:304px;top:218px;width:12px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:492px;top:138px;width:24px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:514px;top:138px;width:1px;height:12px"></div>
+<div class="wf-divider" style="position:absolute;left:514px;top:148px;width:28px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:492px;top:224px;width:30px;height:0px"></div>
+<div class="wf-divider" style="position:absolute;left:520px;top:220px;width:1px;height:6px"></div>
+<div class="wf-divider" style="position:absolute;left:520px;top:220px;width:22px;height:0px"></div>
+<div class="wf-count" style="position:absolute;left:120px;top:115px;width:40px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:158px;top:110px;width:3px;height:8px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:158px;top:109px;width:12px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:266px;top:104px;width:30px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:294px;top:46px;width:3px;height:61px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:294px;top:45px;width:22px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:266px;top:122px;width:35px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:299px;top:123px;width:3px;height:189px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:299px;top:309px;width:17px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:492px;top:42px;width:14px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:504px;top:43px;width:3px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:504px;top:43px;width:38px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:492px;top:60px;width:19px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:509px;top:61px;width:3px;height:33px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:509px;top:91px;width:33px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:492px;top:300px;width:35px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:525px;top:292px;width:3px;height:11px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:525px;top:291px;width:17px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:492px;top:318px;width:40px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:530px;top:319px;width:3px;height:23px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-count" style="position:absolute;left:530px;top:339px;width:12px;height:3px;min-width:0px;padding:0px;display:block"></div>
+<div class="wf-box wf-muted" style="position:absolute;left:0px;top:24px;width:120px;height:48px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">Awby</span></div></div></div>
+<div class="wf-box is-selected" style="position:absolute;left:0px;top:88px;width:120px;height:78px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">TimePlay Laptop</span></div><span class="wf-small">as Worker</span></div></div>
+<div class="wf-box wf-muted" style="position:absolute;left:0px;top:174px;width:120px;height:40px;padding:8px 10px;overflow:hidden"><span class="wf-small">Guests</span></div>
+<div class="wf-box wf-muted" style="position:absolute;left:170px;top:24px;width:96px;height:36px;padding:8px 10px;overflow:hidden"><span class="wf-small">Lead</span></div>
+<div class="wf-box" style="position:absolute;left:170px;top:88px;width:96px;height:52px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">Worker</span></div></div></div>
+<div class="wf-box wf-muted" style="position:absolute;left:170px;top:164px;width:96px;height:36px;padding:8px 10px;overflow:hidden"><span class="wf-small">Reviewer</span></div>
+<div class="wf-box wf-muted" style="position:absolute;left:170px;top:214px;width:96px;height:36px;padding:8px 10px;overflow:hidden"><span class="wf-small">Observer</span></div>
+<div class="wf-box" style="position:absolute;left:316px;top:24px;width:176px;height:56px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">Skills</span></div><span class="wf-small">214 files</span></div></div>
+<div class="wf-box wf-muted" style="position:absolute;left:316px;top:110px;width:176px;height:56px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">Notes</span></div><span class="wf-small">⚠ Source missing</span></div></div>
+<div class="wf-box wf-muted" style="position:absolute;left:316px;top:196px;width:176px;height:56px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">Home repo</span></div><span class="wf-small">96 files</span></div></div>
+<div class="wf-box" style="position:absolute;left:316px;top:282px;width:176px;height:56px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">Design refs</span></div><span class="wf-small">64 files</span></div></div>
+<div class="wf-box" style="position:absolute;left:542px;top:24px;width:226px;height:40px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">skills</span><span class="wf-small wf-muted">180</span></div></div></div>
+<div class="wf-box" style="position:absolute;left:542px;top:72px;width:226px;height:40px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">nimbus-skills</span><span class="wf-small wf-muted">34</span></div></div></div>
+<div class="wf-box is-selected" style="position:absolute;left:542px;top:120px;width:226px;height:56px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">⚠ notes</span></div><span class="wf-mono">~/notes not found</span></div></div>
+<div class="wf-box wf-muted" style="position:absolute;left:542px;top:200px;width:226px;height:40px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">home</span><span class="wf-small wf-muted">96</span></div></div></div>
+<div class="wf-box" style="position:absolute;left:542px;top:272px;width:226px;height:40px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">design</span><span class="wf-small wf-muted">63</span></div></div></div>
+<div class="wf-box" style="position:absolute;left:542px;top:320px;width:226px;height:40px;padding:8px 10px;overflow:hidden"><div class="wf-stack-s" style="gap:2px"><div class="wf-spread"><span class="wf-h3">UX.md</span><span class="wf-small wf-muted">1</span></div></div></div>
+</div>
+    <div class="wf-box wf-stack" style="width:400px;padding:14px;gap:10px">
+  <div class="wf-spread"><span class="wf-h3">What TimePlay Laptop can read</span><span class="wf-muted">✕</span></div>
+  <span class="wf-small">Runs as <b>Worker</b> · 2 collections · 278 files · read-only</span>
+  <div class="wf-box wf-stack-s" style="padding:8px 10px;gap:3px">
+    <div class="wf-spread"><span class="wf-mono">▾ Skills/</span><span class="wf-small wf-muted">214</span></div>
+    <div class="wf-spread" style="padding-left:16px"><span class="wf-mono">▸ skills/</span><span class="wf-small wf-muted">180</span></div>
+    <div class="wf-spread" style="padding-left:16px"><span class="wf-mono">▸ nimbus-skills/</span><span class="wf-small wf-muted">34</span></div>
+    <div class="wf-spread"><span class="wf-mono">▾ Design refs/</span><span class="wf-small wf-muted">64</span></div>
+    <div class="wf-spread" style="padding-left:16px"><span class="wf-mono">▸ design/</span><span class="wf-small wf-muted">63</span></div>
+    <div class="wf-spread" style="padding-left:16px"><span class="wf-mono">UX.md</span><span class="wf-small wf-muted">1</span></div>
+  </div>
+  <div class="wf-stack-s"><span class="wf-label">Can't read</span>
+    <span class="wf-small">Notes · Lead only</span>
+    <span class="wf-small">Home repo · Lead, Reviewer</span>
+    <span class="wf-small wf-muted">Excluded: <span class="wf-mono">design/rounds/**</span> (412 files), secrets, node_modules</span>
+  </div>
+  <hr class="wf-divider">
+  <div class="wf-spread"><span class="wf-small wf-muted">Last read: 4 min ago · Skills/skills/…</span><span class="wf-btn is-quiet">Activity ›</span></div>
+</div>
+  </div>
+</div>
+
+</div>
+<div class="wf-note" style="left:230px;top:690px">Click a computer or role: its whole path lights up and the panel lists exactly what it can open. A missing source is marked on the map and fixed from the strip.</div>
+</div>
+</body>
+</html>

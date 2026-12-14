@@ -10,30 +10,31 @@ spec/ADR/test, not here.
 - **Fix root causes, no band-aids**: no specificity escalation, source-order reliance,
   `!important`, magic offsets, swallowed errors, `as any`/`@ts-ignore`. If a reusable thing forces
   consumers to override it, fix the thing. If the clean fix is bigger, say so and let the user choose.
-- **Gate: `npm run verify`** (also pre-commit and CI). Never disable, narrow or defer a check.
+- **Gate: `npm run verify`**. Pre-commit runs `lint-staged`. Never disable, narrow or defer a check.
   Inner loop: `npm run verify:quick`. CI runs on **ubuntu** — never rely on win32 behaviour
   (`path`, `\`, drive-letter casing, `process.platform`) in a unit test; normalise in the code.
-- **E2E runs remotely**: `npm run e2e:remote` (`--affected` default, `--full`, or names). Locally
-  only ONE scenario by exact name: `npm run e2e -- <name>`. Launch only via `launchElectron`, exit
-  only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/<name>.e2e.mjs`, not a
+- **E2E runs remotely**: `npm run e2e:remote` (`--affected` default, `-- --full`, or `-- <names>`).
+  On Windows or Linux, build first and run ONE exact name with `npm run e2e -- <name>`.
+  Launch only via `launchElectron` and exit only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/<name>.e2e.mjs`, not a
   "needs human smoke". Quarantine only by a reviewed edit to `test/e2e/quarantine.json`.
 - **A loaded machine fails PTY e2es like a broken PTY does.** Confirm a local failure remotely
-  before bisecting. Never kill processes by name — the user's own Claude sessions run in `cmd.exe`.
+  before bisecting. Never kill processes by name. The user's sessions may share those names.
 - **Docs layout is ADR 0003.** Find specs via `docs/specs/INDEX.md`; never glob the archive.
   User-facing changes go in `CHANGELOG.md`.
 
 ## Gotchas
 
 **Host / platform**
-- Bridge global is `window.agentDeck` (legacy name; renaming is cross-cutting). All state lives in
-  the main process. Without the bridge the renderer runs a fake shell (`webview/bridge.ts`) — guard
-  host APIs for `undefined`.
+- Bridge global is `window.agentDeck` (legacy name; renaming is cross-cutting). The renderer runs a fake
+  shell without the bridge (`webview/bridge.ts`). Guard host APIs for `undefined`.
 - Spawn git only via `runGitBin` (`src/git-exec.ts`, sets `GIT_OPTIONAL_LOCKS=0`); otherwise our
   own `git status` rewrites the index and the watcher loops.
 - Watch directories only via `watchDir` (`electron/watch-dir.ts`): a deleted watched dir loops
   ~80k events/s on Windows and pins the dir.
-- `node-pty` is `@lydell/node-pty`, **pinned exactly** (pre-release, ConPTY-only — it ignores
-  `useConpty`). Bump only with a remote `--full` e2e run.
+- Terminal state spans the Electron app, Conduit server and `hc` (ADR 0007). The server owns
+  the active terminal attach and writes, while Electron observes output directly from `hc`.
+  Keep those roles when changing resize or input. Packaged builds use the `hc` pin in
+  `build/runtime-pins.json` on all three packaged platforms.
 - Keep the GPU switches in `electron/main.ts` (`ignore-gpu-blocklist`, `enable-unsafe-swiftshader`).
   `disableDomainBlockingFor3DAPIs` is deliberately NOT called (web-tab safety).
 - User config is in `app.getPath('userData')` (`agents.json`, `sessions.json`); the board is
@@ -49,7 +50,7 @@ spec/ADR/test, not here.
   gesture per open — keeps them from being a page→OS-browser channel.
 
 **Terminal**
-- PTY size must equal the xterm's size, and every `Terminal` needs the host's `windowsPty`
+- PTY size must equal the xterm's size, and each Windows `Terminal` needs the host's `windowsPty`
   (without it a rows-grow loses lines to ConPTY's repaint).
 - The persisted scrollback ring holds exactly what the terminal was shown; bytes we inject
   mid-stream are framed `ESC7…ESC8` (xterm runs DECRC on `?1049l`, `ESC[r` homes the cursor).

@@ -1,6 +1,6 @@
 # Remote over SSH, slice 2: stdio link (CON-37) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.2 steps 1, 5–7; §5.5; §8; RS-D3, RS-D8) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.2 steps 1, 5–7; §5.5; §8; RS-D3, RS-D8) **Tier:** FULL
 **Gates:** `docs/runs/2026-11-16-CON-35/gates.md` (stdio byte-transparent over sshd; dead link in 16–18 s; MaxSessions 10)
 
 ## Goal

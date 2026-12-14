@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Conduit · Settings wireframe</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">◐ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">⌕ Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-muted">◷ ▤ ⎇ ▭</span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:184px 1fr;">
+
+<!-- settings-nav: keep exactly; only move is-selected to the page you are on -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <span class="wf-small">‹ Back to Conduit</span>
+  <div class="wf-list">
+    <div>General</div>
+    <div class="is-selected">MCP</div>
+    <div>Links</div>
+    <div>Library</div>
+    <div>Appearance</div>
+    <div>Shortcuts</div>
+    <div>Skills</div>
+    <div>About</div>
+  </div>
+</div>
+<!-- /settings-nav -->
+
+<!--MCP-->
+<div class="wf-region wf-pad wf-stack" style="padding:20px 24px;">
+  <div class="wf-stack-s">
+    <span class="wf-small">‹ Back to Library <span class="wf-muted">(opened from # Design refs › Readable by › Change…)</span></span>
+    <span class="wf-h1">MCP</span>
+    <span class="wf-muted">How agents talk to Conduit, and what they are allowed to do.</span>
+  </div>
+  <div class="wf-tabs">
+    <span class="wf-tab">Settings</span>
+    <span class="wf-tab is-active">Roles</span>
+    <span class="wf-tab">Agents</span>
+    <span class="wf-tab">Grants</span>
+    <span class="wf-tab">Activity</span>
+  </div>
+
+  <div style="display:grid; grid-template-columns:1fr 440px; gap:0; min-height:0;">
+    <div class="wf-stack" style="padding-right:20px;">
+      <div class="wf-spread"><span class="wf-h2">Roles</span><span class="wf-btn">New role</span></div>
+      <span class="wf-muted">A role is a named set of tool permissions. Duplicate a built-in to make your own.</span>
+      <div class="wf-list">
+        <div style="display:grid; grid-template-columns:1.3fr 0.8fr 1fr 1.6fr; gap:12px;">
+          <span class="wf-label">Role</span><span class="wf-label">Type</span><span class="wf-label">Used by</span><span class="wf-label">Library</span>
+        </div>
+        <div style="display:grid; grid-template-columns:1.3fr 0.8fr 1fr 1.6fr; gap:12px;">
+          <span class="wf-h3">Observer</span><span>Built-in</span><span>0 agents</span><span class="wf-muted">Nothing</span>
+        </div>
+        <div class="is-selected" style="display:grid; grid-template-columns:1.3fr 0.8fr 1fr 1.6fr; gap:12px;">
+          <div class="wf-stack-s" style="gap:2px;"><span class="wf-h3">Worker</span><span class="wf-small">New agents start here</span></div>
+          <span>Built-in</span>
+          <div class="wf-stack-s" style="gap:2px;"><span>3 agents</span><span class="wf-small wf-muted">+ TimePlay Laptop</span></div>
+          <span>Skills · <b>Design refs</b></span>
+        </div>
+        <div style="display:grid; grid-template-columns:1.3fr 0.8fr 1fr 1.6fr; gap:12px;">
+          <span class="wf-h3">Lead</span><span>Built-in</span><span>1 agent</span><span>All 4</span>
+        </div>
+        <div style="display:grid; grid-template-columns:1.3fr 0.8fr 1fr 1.6fr; gap:12px;">
+          <span class="wf-h3">Reviewer</span><span>Custom</span><span>1 agent</span><span>Home repo</span>
+        </div>
+      </div>
+      <span class="wf-small wf-muted">Guests (other people's computers) never read the Library.</span>
+    </div>
+
+    <div class="wf-stack" style="padding-left:4px; min-height:0;">
+      <div class="wf-box wf-stack" style="min-height:0;">
+        <div class="wf-spread"><div class="wf-row"><span class="wf-h2">Worker</span><span class="wf-tag">Built-in</span></div><span>✕</span></div>
+        <span class="wf-small">The standard tool policy for day-to-day work.</span>
+        <span class="wf-small">Used by 3 agents · and every session from <b>TimePlay Laptop</b> (linked computer)</span>
+        <hr class="wf-divider">
+        <div class="wf-stack-s">
+          <div class="wf-spread"><span class="wf-h3">Can read from the Library</span><span class="wf-small wf-muted">2 of 4</span></div>
+          <div class="wf-list wf-small">
+            <div class="wf-spread"><span><span class="wf-check is-on"></span> # Skills</span><span class="wf-muted">214 files</span></div>
+            <div class="wf-spread is-selected"><span><span class="wf-check is-on"></span> <b># Design refs</b></span><span class="wf-muted">64 files</span></div>
+            <div class="wf-spread"><span><span class="wf-check"></span> # Notes</span><span class="wf-muted">1,180 files</span></div>
+            <div class="wf-spread"><span><span class="wf-check"></span> # Home repo</span><span class="wf-muted">96 files</span></div>
+          </div>
+          <span class="wf-small wf-muted">Library access can be changed on built-in roles; their tool rules can't.</span>
+        </div>
+        <hr class="wf-divider">
+        <div class="wf-list wf-small">
+          <div class="wf-spread"><span>▸ Messaging</span><span class="wf-tag">Allowed</span></div>
+          <div class="wf-spread"><span>▸ Requests</span><span class="wf-tag">Allowed</span></div>
+          <div class="wf-spread"><span>▸ Sessions</span><span class="wf-tag">Mixed</span></div>
+          <div class="wf-spread"><span>▸ Editor &amp; views</span><span class="wf-tag">Allowed</span></div>
+          <div class="wf-spread"><span>▸ Machines</span><span class="wf-tag">Mixed</span></div>
+          <div class="wf-spread"><span>▸ Library</span><span class="wf-tag">Allowed</span></div>
+        </div>
+        <div class="wf-row" style="justify-content:flex-end;"><span class="wf-btn">Duplicate role</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+<div class="wf-overlay wf-row" style="left:520px; bottom:20px; padding:8px 12px; gap:16px;">
+  <span class="wf-small">Worker can now read <b>Design refs</b> · applies to TimePlay Laptop now</span>
+  <span class="wf-btn is-quiet">Undo</span>
+</div>
+<div class="wf-note" style="left:250px; top:560px;">Path: Library › a label's "Readable by" › MCP › Roles with that role's drawer open. The drawer's Library section lists collections as checkboxes; the Roles table gains a Library column.</div>
+</div>
+</body>
+</html>

@@ -61,7 +61,7 @@ export function buildLaunchSpec(req: LaunchRequest): LaunchPlan {
  * Stripped unconditionally:
  *   - TERM_PROGRAM, TERM_PROGRAM_VERSION
  *   - All keys starting with VSCODE_ or CURSOR_
- *   - CONDUIT_SESSION_TOKEN and CONDUIT_MCP_ENDPOINT: see docs/specs/2026-10-26-conduit-mcp-cursor.md §3.2.
+ *   - CONDUIT_SESSION_TOKEN and CONDUIT_MCP_ENDPOINT: see docs/specs/archive/2026-10-26-conduit-mcp-cursor.md §3.2.
  *
  * Stripped conditionally (only when editor-prefix vars are present):
  *   - GIT_ASKPASS: editors inject their own askpass shim, which arrives via the

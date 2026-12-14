@@ -1,6 +1,6 @@
 # Remote over SSH, slice 9: edit files on B (CON-44) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.3 F9, §4.4 `attach_folder` row, §5.3 `fs.write { path, data, expect }`, §11 S9, RS-D17) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.3 F9, §4.4 `attach_folder` row, §5.3 `fs.write { path, data, expect }`, §11 S9, RS-D17) **Tier:** FULL
 **Builds on:** CON-43 (fs frames, `fs-serve`/`fs-client`, confinement + deny-list, `'remote-file'` tabs rendered read-only on their own Monaco model by CON-43 R).
 
 ## Goal
