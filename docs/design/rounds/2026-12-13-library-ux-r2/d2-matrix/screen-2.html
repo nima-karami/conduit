@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · making one</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">◐ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">⌕ Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-muted">◷ ▤ ⎇ ▭</span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:184px 1fr;">
+
+<!-- settings-nav: keep exactly; only move is-selected to the page you are on -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <span class="wf-small">‹ Back to Conduit</span>
+  <div class="wf-list">
+    <div>General</div>
+    <div>MCP</div>
+    <div>Links</div>
+    <div class="is-selected">Library</div>
+    <div>Appearance</div>
+    <div>Shortcuts</div>
+    <div>Skills</div>
+    <div>About</div>
+  </div>
+</div>
+<!-- /settings-nav -->
+
+<div class="wf-region wf-stack" style="padding:24px 32px;">
+  <div class="wf-stack-s"><span class="wf-h1">Library</span><span class="wf-muted">Folders and files on this computer that agents can browse, search and read. Agents never write here.</span></div>
+  <div class="wf-spread" style="margin-top:8px;">
+    <div class="wf-row"><span class="wf-h3">Collections</span><span class="wf-small wf-muted">4 · 1,506 files · on Awby</span></div>
+    <div class="wf-row"><span class="wf-input" style="width:220px;">⌕ Filter collections and paths</span><span class="wf-btn is-primary">+ Add collection</span></div>
+  </div>
+
+  <div class="wf-list">
+<div style="display:grid; grid-template-columns:170px 1fr 80px 190px 150px 24px; gap:12px; align-items:start;"><span class="wf-label">Name</span><span class="wf-label">Sources</span><span class="wf-label">Files</span><span class="wf-label">Readers · set in MCP ›</span><span class="wf-label">State</span><span></span></div>
+<div style="display:grid; grid-template-columns:170px 1fr 80px 190px 150px 24px; gap:12px; align-items:start;"><span class="wf-h3">Skills</span><div class="wf-stack-s"><div class="wf-row" style="align-items:baseline;"><span style="min-width:110px;">skills</span><span class="wf-mono wf-muted wf-grow">~/.claude/skills</span><span class="wf-small wf-muted">188</span></div><div class="wf-row" style="align-items:baseline;"><span style="min-width:110px;">nimbus-skills</span><span class="wf-mono wf-muted wf-grow">~/projects/nimbus-skills</span><span class="wf-small wf-muted">26</span></div></div><span>214</span><div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Lead</span><span class="wf-tag">Worker</span></div><span class="wf-small">● Ready · read 4m ago</span><span class="wf-muted">⋯</span></div>
+<div style="display:grid; grid-template-columns:170px 1fr 80px 190px 150px 24px; gap:12px; align-items:start;"><span class="wf-h3">Notes</span><div class="wf-stack-s"><div class="wf-row" style="align-items:baseline;"><span style="min-width:110px;">notes</span><span class="wf-mono wf-muted wf-grow">~/notes</span><span class="wf-small wf-muted">1,180</span></div></div><span>1,180</span><div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Lead</span></div><span class="wf-small">● Ready · read 1h ago</span><span class="wf-muted">⋯</span></div>
+<div style="display:grid; grid-template-columns:170px 1fr 80px 190px 150px 24px; gap:12px; align-items:start;"><span class="wf-h3">Home repo</span><div class="wf-stack-s"><div class="wf-row" style="align-items:baseline;"><span style="min-width:110px;">home</span><span class="wf-mono wf-muted wf-grow">~/projects/home</span><span class="wf-small wf-muted">96</span></div><div class="wf-small wf-muted" style="padding-left:118px;">excludes <span class="wf-mono">drafts/**</span></div></div><span>96</span><div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Lead</span><span class="wf-tag">Reviewer</span></div><span class="wf-small">● Ready · read 2d ago</span><span class="wf-muted">⋯</span></div>
+  </div>
+    <div class="wf-box is-selected wf-stack" style="margin:4px 0;">
+      <div style="display:grid; grid-template-columns:170px 1fr 80px 190px 150px 24px; gap:12px; align-items:start;">
+        <span class="wf-input">Design refs</span>
+        <div class="wf-stack-s">
+          <div class="wf-row"><span class="wf-small wf-muted" style="width:48px;">Folder</span><span class="wf-input" style="width:110px;">design</span><span class="wf-mono wf-grow">~/projects/conduit/docs/design</span><span class="wf-small">15</span><span class="wf-muted">✕</span></div>
+          <div class="wf-row" style="padding-left:56px;"><span class="wf-small wf-muted">excludes</span><span class="wf-input wf-mono" style="width:130px;">rounds/**</span><span class="wf-small wf-muted">hides 157</span><span class="wf-btn is-quiet wf-small">+ Exclude</span></div>
+          <div class="wf-row"><span class="wf-small wf-muted" style="width:48px;">File</span><span class="wf-input" style="width:110px;">UX.md</span><span class="wf-mono wf-grow">~/projects/conduit/docs/UX.md</span><span class="wf-small">1</span><span class="wf-muted">✕</span></div>
+          <div class="wf-row"><span class="wf-btn">+ Folder…</span><span class="wf-btn">+ File…</span><span class="wf-small wf-muted">or drop them on this row</span></div>
+        </div>
+        <span>16</span>
+        <div class="wf-stack-s"><span class="wf-small wf-muted">No role yet</span><span class="wf-btn is-quiet" style="padding:0;">Set access ›</span></div>
+        <span class="wf-small">◐ New · not saved</span>
+        <span></span>
+      </div>
+      <hr class="wf-divider">
+      <div style="display:grid; grid-template-columns:1fr 260px; gap:24px;">
+        <div class="wf-stack-s">
+          <span class="wf-label">Agents will see · 16 files</span>
+          <span class="wf-mono">Design refs/design/kit/wireframe.css</span>
+          <span class="wf-mono">Design refs/design/kit/frame.html</span>
+          <span class="wf-mono">Design refs/design/system/README.md</span>
+          <span class="wf-mono">Design refs/design/tools/kit-lint.py</span>
+          <span class="wf-mono wf-muted">… 11 more in design/</span>
+          <span class="wf-mono">Design refs/UX.md</span>
+        </div>
+        <div class="wf-stack-s">
+          <span class="wf-label">Not shared</span>
+          <span class="wf-small">157 files under <span class="wf-mono">rounds/**</span> (your exclude)</span>
+          <span class="wf-small wf-muted">No secrets or binaries found.</span>
+          <div class="wf-grow"></div>
+          <div class="wf-row" style="justify-content:flex-end;"><span class="wf-btn is-quiet">Discard</span><span class="wf-btn is-primary">Save row</span></div>
+        </div>
+      </div>
+    </div>
+
+  <div class="wf-note" style="right:40px; top:150px;">Making a collection is adding a row, edited in place. It reads for no role until a box is ticked in the grid.</div>
+</div>
+
+</div>
+</div>
+</body>
+</html>

@@ -182,6 +182,7 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
     'timers.fired': (data) => d.broadcast({ type: 'timer:fired', ...data }),
     'timers.changed': (data) => d.broadcast({ type: 'timer:state', ...data }),
     // Consumed by the Machines UI (CON-28).
+    'library.changed': (state) => d.broadcast({ type: 'library:state', state }),
     'network.changed': (state) => d.broadcast({ type: 'network:state', state }),
     'remote.data': (data) => d.remotePanes.data(data),
     'remote.fs.changed': (data) => d.remoteFiles.changed(data),

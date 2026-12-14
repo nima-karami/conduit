@@ -17,6 +17,7 @@ import type {
 } from './policy-types';
 import {
   type Access,
+  LIBRARY_TOOL_NAMES,
   type PolicyField,
   TOOL_NAMES,
   TOOL_SPECS,
@@ -51,6 +52,7 @@ const OBSERVER_ALLOWED: readonly ToolName[] = [
   'wait_request',
   'withdraw_request',
   'list_requests',
+  ...LIBRARY_TOOL_NAMES,
 ];
 
 function workerRule(tool: ToolName): ToolRule {

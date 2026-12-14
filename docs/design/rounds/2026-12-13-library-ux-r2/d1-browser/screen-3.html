@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>d1-browser · Giving access</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">◐ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">⌕ Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-muted">◷ ▤ ⎇ ▭</span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:184px 1fr;">
+
+<!-- settings-nav: keep exactly; only move is-selected to the page you are on -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <span class="wf-small">‹ Back to Conduit</span>
+  <div class="wf-list">
+    <div>General</div>
+    <div class="is-selected">MCP</div>
+    <div>Links</div>
+    <div>Library</div>
+    <div>Appearance</div>
+    <div>Shortcuts</div>
+    <div>Skills</div>
+    <div>About</div>
+  </div>
+</div>
+<!-- /settings-nav -->
+
+<div class="wf-region wf-pad wf-stack" style="padding:20px 24px;"><div class="wf-row wf-small"><span class="wf-btn is-quiet" style="padding:0;">‹ Back to Library · Design refs</span></div><div class="wf-stack-s"><span class="wf-h1">MCP</span><span class="wf-muted">How agents talk to Conduit, and what they are allowed to do.</span></div><div class="wf-tabs"><span class="wf-tab">Settings</span><span class="wf-tab is-active">Roles</span><span class="wf-tab">Agents</span><span class="wf-tab">Grants</span><span class="wf-tab">Activity</span></div><div style="display:grid; grid-template-columns:minmax(0,1fr) 420px; gap:0;"><div class="wf-region wf-stack" style="padding-right:20px;"><div class="wf-spread"><span class="wf-h2">Roles</span><span class="wf-btn">New role</span></div><span class="wf-small wf-muted">A role is a named set of tool permissions. Duplicate a built-in to make your own.</span><div class="wf-list"><div class="wf-label" style="display:grid; grid-template-columns:150px 80px 150px minmax(0,1fr); gap:12px; padding:6px 10px;"><span>Role</span><span>Type</span><span>Used by</span><span>Library</span></div><div class="wf-small" style="display:grid; grid-template-columns:150px 80px 150px minmax(0,1fr); gap:12px; padding:9px 10px;"><span><b>Observer</b></span><span>Built-in</span><span>0 agents</span><span><span class="wf-muted">None</span></span></div><div class="wf-small is-selected" style="display:grid; grid-template-columns:150px 80px 150px minmax(0,1fr); gap:12px; padding:9px 10px;"><span><b>Worker</b><div class=wf-muted>New agents start here</div></span><span>Built-in</span><span>3 agents · TimePlay Laptop</span><span>Skills, Design refs</span></div><div class="wf-small" style="display:grid; grid-template-columns:150px 80px 150px minmax(0,1fr); gap:12px; padding:9px 10px;"><span><b>Lead</b></span><span>Built-in</span><span>2 agents</span><span>Skills, Notes, Home repo</span></div><div class="wf-small" style="display:grid; grid-template-columns:150px 80px 150px minmax(0,1fr); gap:12px; padding:9px 10px;"><span><b>Reviewer</b></span><span>Custom</span><span>1 agent</span><span>Home repo</span></div></div></div><div class="wf-stack" style="padding-left:20px;"><div class="wf-spread"><span class="wf-row"><span class="wf-h2">Worker</span><span class="wf-tag">Built-in</span></span><span class="wf-muted">✕</span></div><span class="wf-small">The standard tool policy for day-to-day work.</span><span class="wf-small">Used by 3 agents, and every session on <b>TimePlay Laptop</b></span><hr class="wf-divider"><div class="wf-stack-s"><div class="wf-spread"><span class="wf-h3">Library collections it can read</span></div><span class="wf-small wf-muted">Collections on Awby this role can browse, search and read.</span><div><div class="wf-spread wf-small" style="padding:5px 0;"><span class="wf-row"><span class="wf-check is-on"></span><span>Skills</span></span><span class="wf-muted">214 files</span></div><div class="wf-spread wf-small" style="padding:5px 0;"><span class="wf-row"><span class="wf-check"></span><span>Notes</span></span><span class="wf-muted">1,180 files</span></div><div class="wf-spread wf-small" style="padding:5px 0;"><span class="wf-row"><span class="wf-check"></span><span>Home repo</span></span><span class="wf-muted">96 files</span></div><div class="wf-spread wf-small" style="padding:5px 0;"><span class="wf-row"><span class="wf-check is-on"></span><span><b>Design refs</b></span><span class="wf-tag is-solid">Just now</span></span><span class="wf-muted">72 files</span></div></div><span class="wf-small wf-muted">Guests never read the Library.</span></div><div class="wf-list"><div class="wf-spread wf-small" style="padding:7px 0;"><span>▸ <b>Messaging</b></span><span class="wf-row"><span class="wf-muted">6 allow</span><span class="wf-tag">Allowed</span></span></div><div class="wf-spread wf-small" style="padding:7px 0;"><span>▸ <b>Requests</b></span><span class="wf-row"><span class="wf-muted">4 allow</span><span class="wf-tag">Allowed</span></span></div><div class="wf-spread wf-small" style="padding:7px 0;"><span>▸ <b>Sessions</b></span><span class="wf-row"><span class="wf-muted">3 allow · 4 ask · 1 deny</span><span class="wf-tag">Mixed</span></span></div><div class="wf-spread wf-small" style="padding:7px 0;"><span>▸ <b>Editor &amp; views</b></span><span class="wf-row"><span class="wf-muted">6 allow</span><span class="wf-tag">Allowed</span></span></div><div class="wf-spread wf-small" style="padding:7px 0;"><span>▸ <b>Machines</b></span><span class="wf-row"><span class="wf-muted">1 allow · 2 ask</span><span class="wf-tag">Mixed</span></span></div><div class="wf-spread wf-small" style="padding:7px 0;"><span>▸ <b>Library</b></span><span class="wf-row"><span class="wf-muted">3 allow</span><span class="wf-tag">Allowed</span></span></div></div><div class="wf-row" style="justify-content:flex-end;"><span class="wf-btn">Duplicate role</span></div></div></div>
+</div>
+<div class="wf-overlay wf-row" style="left:300px; bottom:24px; padding:10px 14px; gap:16px;"><span class="wf-small">Worker can now read <b>Design refs</b>. TimePlay Laptop sees it on its next read.</span><span class="wf-btn is-quiet" style="padding:0;">Undo</span></div><div class="wf-note" style="left:1210px; top:300px;">Access is set in one place: the role drawer's Library checklist. Library only links here.</div>
+</div>
+</div>
+</body>
+</html>

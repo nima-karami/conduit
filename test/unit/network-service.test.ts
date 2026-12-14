@@ -13,6 +13,8 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { watchDir } from '../../electron/watch-dir';
+import { createLibraryServer } from '../../server/library/service';
 import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import type { AuditEvent } from '../../server/network/audit-log';
 import { handleMachineCall } from '../../server/network/c2';
@@ -65,6 +67,7 @@ afterEach(async () => {
 
 /** What a test server's ports answer with: its ssh config, its sessions, and its observer and events. */
 interface ServerOpts {
+  now?: () => number;
   identity?: Identity;
   seedSsh?: boolean;
   seedOwner?: boolean;
@@ -378,6 +381,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
   const states: NetworkState[] = [];
   const opened: Array<{ command: SessionCommand; folder: string }> = [];
   const net = createNetwork({
+    now: opts.now,
     dir,
     userData: root,
     instance: 'service-test',
@@ -478,7 +482,12 @@ async function call<T>(net: NetworkService, method: string, params: unknown = {}
 async function linkedOverSsh(
   bDelivered: string[],
   cleanup: Array<() => Promise<void> | void>,
-  servers: { a?: ServerOpts; b?: ServerOpts } = {},
+  servers: {
+    a?: ServerOpts;
+    b?: ServerOpts;
+    aDirectory?: McpNetworkPort['localDirectory'];
+    bCall?: McpNetworkPort['callAsRemote'];
+  } = {},
 ): Promise<{ a: ReturnType<typeof server>; b: ReturnType<typeof server>; bId: string }> {
   const work = mkdtempSync(join(tmpdir(), 'ssh-add-'));
   cleanup.push(() => rmSync(work, { recursive: true, force: true }));
@@ -550,8 +559,8 @@ async function linkedOverSsh(
       connectionReplaced: () => undefined,
     }),
   });
-  a.net.setMcp(mcp([]));
-  b.net.setMcp(mcp(bDelivered));
+  a.net.setMcp({ ...mcp([]), ...(servers.aDirectory && { localDirectory: servers.aDirectory }) });
+  b.net.setMcp({ ...mcp(bDelivered), ...(servers.bCall && { callAsRemote: servers.bCall }) });
   await a.net.start();
   await b.net.start();
 
@@ -1471,6 +1480,53 @@ describe('a linked machine seen from the owner side', () => {
         data: expect.objectContaining({ viewId, state: 'exited' }),
         peer,
       });
+    },
+  );
+});
+
+describe('Library across a dialed SSH link', () => {
+  function withLibrary(a: ReturnType<typeof server>) {
+    const userData = join(a.dir, '..');
+    const library = createLibraryServer({
+      userData,
+      home: userData,
+      now: Date.now,
+      watchDir,
+      record: vi.fn(),
+      roleOf: () => 'worker',
+    });
+    cleanup.push(() => library.stop());
+    a.net.setLibrary(library);
+    expect(
+      library.save({
+        rev: 0,
+        collections: [{ id: 'c-00000001', name: 'Team', sources: [] }],
+        roleCollections: { worker: ['c-00000001'] },
+      }),
+    ).toMatchObject({ ok: true });
+    return library;
+  }
+
+  it.skipIf(process.platform === 'win32').each(['machines.remove', 'link.revoke'])(
+    'prunes a dropped session, then remaining sessions on %s',
+    async (method) => {
+      const sessions = [monitoredSession('gone', '/work'), monitoredSession('kept', '/work')];
+      const { a, b, bId } = await linkedOverSsh([], cleanup, { b: { sessions } });
+      const library = withLibrary(a);
+      const gone = vi.spyOn(library, 'sessionGone');
+      const remoteSessions = () =>
+        a.net.state().links.find((link) => link.machineId === bId)?.snapshot?.sessions;
+      await until(() => remoteSessions()?.length === 2);
+      sessions.shift();
+      b.net.localChanged();
+      await until(() => remoteSessions()?.length === 1);
+      expect(gone.mock.calls).toEqual([[{ machine: bId, sessionId: 'gone' }]]);
+
+      await call(a.net, method, { machineId: bId });
+      expect(gone.mock.calls).toEqual([
+        [{ machine: bId, sessionId: 'gone' }],
+        [{ machine: bId, sessionId: 'kept' }],
+      ]);
     },
   );
 });

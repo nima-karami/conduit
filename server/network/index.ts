@@ -9,6 +9,7 @@ import type {
   NetworkPort,
   RemotePolicySink,
 } from '../../src/conduit-mcp/remote-routing';
+import type { LibraryServer } from '../../src/contracts/library';
 import {
   type Capabilities,
   GUEST_CAPABILITIES,
@@ -62,7 +63,7 @@ import {
   machineMetaOf,
 } from './bootstrap';
 import { handleNetworkCall } from './c2';
-import { createCalls, isDialedSsh } from './calls';
+import { createCalls, isDialedSsh, isInboundSsh } from './calls';
 import { createDrive, type Drive, type DriveDeps } from './drive';
 import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
@@ -70,6 +71,7 @@ import { createGitClient } from './git-client';
 import { createGitOps, createGitServe } from './git-serve';
 import { createGuestAccess } from './guest-access';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
+import { createLibraryLink, type LibraryLink } from './library-link';
 import { createLinkManager, type LinkManager } from './link-manager';
 import { openLinkStore } from './link-store';
 import { type LinkListener, listenLinks, listenPairing, type NetLog } from './listener';
@@ -192,6 +194,9 @@ export interface NetworkService {
   port(): NetworkPort;
   /** The MCP host's side, set once it exists (the host is built after the network). */
   setMcp(port: McpNetworkPort): void;
+  libraryLink: LibraryLink;
+  trustOf(machineId: string): LinkTrust | null;
+  setLibrary(server: LibraryServer): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
   projectMoveRefusal(
@@ -239,6 +244,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
 
   let emitTimer: (() => void) | null = null;
   let mcp: McpNetworkPort | null = null;
+  let library: LibraryServer | null = null;
+  const librarySessions = new Map<string, Set<string>>();
+  const pruneLibrarySessions = (machine: string, next?: Set<string>): void => {
+    for (const sessionId of librarySessions.get(machine) ?? []) {
+      if (!next?.has(sessionId)) library?.sessionGone({ machine, sessionId });
+    }
+    if (next?.size) librarySessions.set(machine, next);
+    else librarySessions.delete(machine);
+  };
   const portListeners = new Set<() => void>();
   const grantEligibilityListeners = new Set<() => void>();
   const grantEligibilitySeen = new Map<string, boolean>();
@@ -301,18 +315,21 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       relay.linkChanged(v.machineId);
       drive.linkChanged(v.machineId);
       calls.linkChanged(v.machineId);
+      libraryLink.linkChanged(v.machineId, live(v.state));
       if (!live(v.state)) fsServe.linkDown(v.machineId);
     }
     // A forgotten link has no view left, so the hooks run for the id it had and its maps are cleared.
     const linkedNow = new Set(views.map((v) => v.machineId));
     for (const [machineId, before] of [...seen]) {
       if (linkedNow.has(machineId)) continue;
+      pruneLibrarySessions(machineId);
       seen.delete(machineId);
       capsSeen.delete(machineId);
       if (live(before)) messaging.linkDown(machineId);
       relay.linkChanged(machineId);
       drive.linkChanged(machineId);
       fsServe.linkDown(machineId);
+      libraryLink.linkChanged(machineId, false);
     }
     calls.settleAbsent(views.map((v) => v.machineId));
     fsClient.linksChanged(views);
@@ -336,7 +353,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     now,
     after,
     apply: (machineId, snapshot) => {
+      const previous = directory.snapshotOf(machineId);
       directory.apply(machineId, snapshot);
+      const current = directory.snapshotOf(machineId);
+      if (current && current !== previous && isDialedSsh(store.get(machineId)))
+        pruneLibrarySessions(machineId, new Set(current.sessions.map((s) => s.sessionId)));
       for (const l of portListeners) l();
       changed();
     },
@@ -438,6 +459,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
           .serveCall(machineId, f)
           .catch((err: unknown) => deps.log.error('call failed', { message: String(err) }));
       else if (f.t === 'call.result') calls.onResult(machineId, f);
+      else if (f.t === 'library.call') libraryLink.serve(machineId, f);
+      else if (f.t === 'library.result') libraryLink.onResult(machineId, f);
       else if (f.t === 'fs.res' || f.t === 'fs.changed') fsClient.onFrame(machineId, f);
       else if (f.t === 'git.res') gitClient.onFrame(machineId, f);
       else if (f.t === 'fs.req' || f.t === 'fs.write' || f.t === 'fs.watch' || f.t === 'fs.unwatch')
@@ -592,6 +615,26 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     newId: () => `c_${randomBytes(12).toString('hex')}`,
     after,
     log: (message, data) => deps.log.info(message, data),
+  });
+  const libraryLink = createLibraryLink({
+    send: (machineId, frame) => manager.send(machineId, frame),
+    controllers: () =>
+      manager
+        .views()
+        .filter((view) => isInboundSsh(store.get(view.machineId)))
+        .map((view) => view.machineId),
+    isDialedSsh: (machineId) => isDialedSsh(store.get(machineId)),
+    peerMinor: (machineId) => manager.peerMinor(machineId),
+    linkState: (machineId) => {
+      const state = manager.view(machineId)?.state;
+      if (state === undefined) return null;
+      return state === 'up' || state === 'degraded' ? state : 'down';
+    },
+    sessionsOf: (machineId) =>
+      directory.snapshotOf(machineId)?.sessions.map((session) => session.sessionId) ?? null,
+    library: () => library,
+    newId: () => `l_${randomBytes(12).toString('hex')}`,
+    setTimer: after,
   });
   const fsClient = createFsClient({
     linkOf: (machineId) => store.get(machineId),
@@ -754,6 +797,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
   });
   manager.onRevoked((machineId, revoked) => {
+    pruneLibrarySessions(machineId);
     messaging.revoked(machineId);
     closeIdleListener();
     if (revoked.trust === 'guest') guestAccess.revoked(revoked);
@@ -813,8 +857,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return () => portListeners.delete(listener);
     },
     listMachines: () => machines.list(),
-    call: (machineId, tool, args, principalHandle, signal) =>
-      calls.call(machineId, tool, args, principalHandle, signal),
+    call: calls.call,
     connectMachine: (machine, signal) => machines.connect(machine, signal),
     disconnectMachine: (machine) => machines.disconnect(machine),
     answerRemoteRequest: async (machineId, requestId, answer) => {
@@ -1136,6 +1179,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       relay.stop();
       drive.stop();
       calls.stop();
+      libraryLink.stop();
       fsClient.stop();
       gitClient.stop();
       requests.stop();
@@ -1191,6 +1235,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     port: () => networkPort,
     setMcp(port) {
       mcp = port;
+    },
+    libraryLink,
+    trustOf: (machineId) => store.get(machineId)?.trust ?? null,
+    setLibrary(server) {
+      library = server;
     },
     localChanged,
     projectMoveRefusal: guestAccess.projectMoveRefusal,

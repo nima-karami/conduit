@@ -1,7 +1,9 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useContext } from 'react';
 import type { Profile, ProfileId } from '../../src/conduit-mcp/policy-types';
 import { TOOL_GROUPS } from '../../src/conduit-mcp/tool-policy';
+import type { LibraryConfig } from '../../src/contracts/library';
 import { MCP_STR } from '../conduit-mcp-strings';
+import { LibraryNavigation, roleCanRead, roleCollectionNames } from '../library-browser';
 import { groupCounts, groupState, groupText } from './permissions-role-summary';
 
 export interface PermissionsRoleListProps {
@@ -12,8 +14,9 @@ export interface PermissionsRoleListProps {
   readOnly: boolean;
   onSelect(profile: Profile): void;
   onNew(): void;
-  /** A drawer is open beside the list: show Role, Type and Used by only (canvas D3). */
+  /** A drawer is open beside the list: hide tool group columns (canvas D3). */
   compact?: boolean;
+  libraryConfig?: LibraryConfig;
 }
 
 const STR = MCP_STR.sections.roles;
@@ -27,7 +30,9 @@ export function PermissionsRoleList({
   onSelect,
   onNew,
   compact = false,
+  libraryConfig,
 }: PermissionsRoleListProps) {
+  const libraryOrigin = useContext(LibraryNavigation);
   const onKeyDown = (event: KeyboardEvent, profile: Profile) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
@@ -55,6 +60,7 @@ export function PermissionsRoleList({
             <th scope="col">{STR.columns.role}</th>
             <th scope="col">{STR.columns.type}</th>
             <th scope="col">{STR.columns.usedBy}</th>
+            <th scope="col">{STR.columns.library}</th>
             {TOOL_GROUPS.map(({ group }) => (
               <th scope="col" key={group} className="permissions-role-list__group">
                 {MCP_STR.tools.group[group]}
@@ -67,6 +73,9 @@ export function PermissionsRoleList({
             <tr
               key={profile.id}
               className="permissions-role-list__row"
+              data-library-reader={
+                libraryOrigin ? roleCanRead(libraryConfig, profile.id, libraryOrigin.id) : undefined
+              }
               tabIndex={0}
               aria-current={profile.id === selectedId ? 'true' : undefined}
               onClick={() => onSelect(profile)}
@@ -80,6 +89,7 @@ export function PermissionsRoleList({
               </th>
               <td>{profile.builtIn ? STR.builtIn : STR.custom}</td>
               <td>{STR.usedByCount(usage.get(profile.id) ?? 0)}</td>
+              <td>{roleCollectionNames(libraryConfig, profile.id)}</td>
               {TOOL_GROUPS.map(({ group, tools }) => {
                 const counts = groupCounts(profile, tools);
                 const state = groupState(counts);

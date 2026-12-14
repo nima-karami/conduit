@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · making one</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">▢ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-btn">Files</span>
+  <span class="wf-btn">Changes <span class="wf-count">6</span></span>
+  <span class="wf-btn">Messages <span class="wf-count">14</span></span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:264px 1fr 340px;">
+
+<!-- wf-locked:sidebar -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <div class="wf-spread"><span class="wf-label">Spaces</span><span class="wf-muted">+ ⋯</span></div>
+  <div class="wf-list">
+    <div class="is-selected wf-spread"><span>▦ All</span><span class="wf-small wf-muted">8 agents</span></div>
+    <div class="wf-spread"><span>C Conduit</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>N Nimbus</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>No space</span><span class="wf-small wf-muted"></span></div>
+  </div>
+  <div class="wf-spread"><span class="wf-label">Agents · 8 live</span><span class="wf-muted">⌕ + ⋯</span></div>
+  <div class="wf-stack-s">
+    <span class="wf-label">Needs you</span>
+    <div class="wf-spread"><span>Three-process lead <span class="wf-small wf-muted">· Conduit</span></span><span class="wf-small">12m ◉</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>app lane</span><span class="wf-small">1m ◉</span></div>
+    <span class="wf-label">Done</span>
+    <div class="wf-spread"><span>Release notes</span><span class="wf-small">3m ◎</span></div>
+    <span class="wf-label">Working</span>
+    <div class="wf-spread"><span>api-server <span class="wf-small wf-muted">· Nimbus</span></span><span class="wf-small">31m ●</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>server lane</span><span class="wf-small">8m ●</span></div>
+    <span class="wf-label">Idle</span>
+    <div class="wf-spread"><span>scratch</span><span class="wf-small">1h ○</span></div>
+    <span class="wf-label">Stopped (2) ›</span>
+  </div>
+  <div class="wf-grow"></div>
+  <span class="wf-small">⚙ Settings</span>
+</div>
+<!-- /wf-locked:sidebar -->
+
+<div class="wf-region" style="display:grid; grid-template-columns:168px 1fr;">
+  <div class="wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:8px;">
+    <span class="wf-h2" style="padding:4px 4px 8px;">Settings</span>
+    <div class="wf-list"><div>General</div><div>MCP</div><div class="is-selected">Library</div><div>Links</div><div>Appearance</div><div>Shortcuts</div><div>Skills</div><div>About</div></div>
+  </div>
+  <div class="wf-pad wf-stack" style="overflow:hidden;">
+    <div class="wf-spread"><span class="wf-h1">Library</span><span class="wf-row"><span class="wf-btn is-primary">+ Share folder or file…</span></span></div>
+    <span class="wf-small wf-muted">Folders and files agents can read through Conduit, never write. Agents see <span class="wf-mono">collection/source/path</span>, never the real path.</span>
+    <div class="wf-row" style="flex-wrap:wrap;"><span class="wf-label">Collections</span><span class="wf-tag is-solid">All · 5</span> <span class="wf-tag">Skills · 2</span> <span class="wf-tag">Notes · 1</span> <span class="wf-tag">Home repo · 1</span> <span class="wf-tag">Design refs · 1</span><span class="wf-small wf-muted">+ Collection</span></div>
+    <div class="wf-stack-s"><div style="display:grid; grid-template-columns:1fr 150px 128px 20px; gap:12px; padding:0 12px;">
+      <span class="wf-label">Shared folder or file</span><span class="wf-label">Collections</span><span class="wf-label">Readable by</span><span></span></div>
+    <div class="wf-list"><div class="is-selected" style="display:grid; grid-template-columns:1fr 150px 128px 20px; gap:12px; align-items:start;">
+      <div class="wf-stack-s" style="gap:2px;"><span><b>design</b></span><span class="wf-small wf-mono wf-muted">~/projects/conduit/docs/design</span><span class="wf-small wf-muted">88 files · shared just now</span><div class="wf-stack-s" style="margin-top:6px;">
+        <div class="wf-row wf-small"><span class="wf-muted">Excludes</span><span class="wf-tag">rounds/** ✕</span><span class="wf-muted">+ pattern</span></div>
+        <span class="wf-small wf-muted">88 files shared · 231 hidden by rounds/**</span></div></div>
+      <div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Design refs</span><span class="wf-small wf-muted">+ label</span></div>
+      <span class="wf-small"><span class="wf-muted">No role yet</span></span>
+      <span class="wf-muted">⋯</span>
+    </div><div style="display:grid; grid-template-columns:1fr 150px 128px 20px; gap:12px; align-items:start;">
+      <div class="wf-stack-s" style="gap:2px;"><span><b>skills</b></span><span class="wf-small wf-mono wf-muted">~/.claude/skills</span><span class="wf-small wf-muted">162 files</span></div>
+      <div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Skills</span><span class="wf-small wf-muted">+ label</span></div>
+      <span class="wf-small">Lead · Worker</span>
+      <span class="wf-muted">⋯</span>
+    </div><div style="display:grid; grid-template-columns:1fr 150px 128px 20px; gap:12px; align-items:start;">
+      <div class="wf-stack-s" style="gap:2px;"><span><b>nimbus-skills</b></span><span class="wf-small wf-mono wf-muted">~/projects/nimbus-skills</span><span class="wf-small wf-muted">52 files</span></div>
+      <div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Skills</span><span class="wf-small wf-muted">+ label</span></div>
+      <span class="wf-small">Lead · Worker</span>
+      <span class="wf-muted">⋯</span>
+    </div><div style="display:grid; grid-template-columns:1fr 150px 128px 20px; gap:12px; align-items:start;">
+      <div class="wf-stack-s" style="gap:2px;"><span><b>notes</b></span><span class="wf-small wf-mono wf-muted">~/notes</span><span class="wf-small wf-muted">1,180 files</span></div>
+      <div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Notes</span><span class="wf-small wf-muted">+ label</span></div>
+      <span class="wf-small">Lead</span>
+      <span class="wf-muted">⋯</span>
+    </div><div style="display:grid; grid-template-columns:1fr 150px 128px 20px; gap:12px; align-items:start;">
+      <div class="wf-stack-s" style="gap:2px;"><span><b>home</b></span><span class="wf-small wf-mono wf-muted">~/projects/home</span><span class="wf-small wf-muted">96 files · excludes drafts/**</span></div>
+      <div class="wf-row" style="flex-wrap:wrap; gap:4px;"><span class="wf-tag">Home repo</span><span class="wf-small wf-muted">+ label</span></div>
+      <span class="wf-small">Lead · Reviewer</span>
+      <span class="wf-muted">⋯</span>
+    </div></div></div>
+  </div>
+</div>
+<div class="wf-region wf-pad-s wf-stack-s">
+  <div class="wf-spread"><span class="wf-h3">Files</span><span class="wf-small wf-muted">~/projects/conduit</span></div>
+  <div class="wf-stack-s wf-small">
+    <span>▸ .conduit</span><span>▸ design</span><span>▾ docs</span>
+    <span style="padding-left:16px;">▸ adr</span>
+    <span style="padding-left:16px;">▾ design <span class="wf-muted">· in Library</span></span>
+    <span style="padding-left:32px;">▸ kit</span><span style="padding-left:32px;">▸ rounds</span><span style="padding-left:32px;">▸ system</span><span style="padding-left:32px;">▸ tools</span>
+    <span style="padding-left:16px;">▸ plans</span><span style="padding-left:16px;">▸ runs</span><span style="padding-left:16px;">▸ specs</span>
+    <span style="padding-left:16px;">UI.md</span>
+    <div class="wf-box is-selected" style="padding:2px 16px;">UX.md</div>
+    <span>▸ electron</span><span>▸ src</span><span>▸ test</span><span>▸ webview</span><span>CHANGELOG.md</span><span>package.json</span>
+  </div>
+</div>
+</div>
+
+<!-- wf-locked:statusbar -->
+<div class="wf-status">
+  <span>▭ This computer</span><span>⎇ feat/three-process</span><span>worktree tp-main</span><span>● 8 agents</span>
+  <span class="wf-tag is-solid">2 need you</span>
+  <span class="wf-grow"></span><span>Ctrl+Shift+P commands</span>
+</div>
+<!-- /wf-locked:statusbar -->
+<div class="wf-overlay wf-pad wf-stack" style="left:684px; top:340px; width:404px;">
+  <div class="wf-spread"><span class="wf-h2">Share UX.md in Library</span><span class="wf-muted">✕</span></div>
+  <span class="wf-small wf-muted">From Files › right-click UX.md › Share in Library…</span>
+  <span class="wf-small wf-mono wf-muted">~/projects/conduit/docs/UX.md · 1 file</span>
+  <div class="wf-stack-s"><span class="wf-label">Name agents see</span><span class="wf-input">UX.md</span></div>
+  <div class="wf-stack-s"><span class="wf-label">Collections</span>
+    <div class="wf-input wf-row"><span class="wf-tag">Design refs ✕</span><span class="wf-muted">Type to add or make one…</span></div>
+    <div class="wf-list wf-box wf-small" style="padding:0;">
+      <div class="is-selected wf-spread"><span>Design refs</span><span class="wf-muted">1 source · no role yet</span></div>
+      <div class="wf-spread"><span>Skills</span><span class="wf-muted">Lead · Worker</span></div>
+      <div class="wf-spread"><span>Home repo</span><span class="wf-muted">Lead · Reviewer</span></div>
+    </div></div>
+  <span class="wf-small">Agents will see <span class="wf-mono">Design refs/UX.md</span>. Nobody reads Design refs yet · <u>Set in MCP › Roles ›</u></span>
+  <div class="wf-row" style="justify-content:flex-end;"><span class="wf-btn">Cancel</span><span class="wf-btn is-primary">Share</span></div>
+</div>
+<div class="wf-overlay wf-row wf-pad-s wf-small" style="left:448px; top:824px; width:400px;">
+  <span class="wf-grow">Shared <b>design</b> · made collection <b>Design refs</b></span><span class="wf-btn is-quiet">Undo</span></div><div class="wf-note" style="left:448px; top:770px;">Share from anywhere a folder appears; typing a new label makes the collection.</div>
+</div>
+</body>
+</html>

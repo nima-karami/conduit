@@ -1,6 +1,7 @@
 import type { Profile, ToolRule } from '../../src/conduit-mcp/policy-types';
 import { TOOL_GROUPS } from '../../src/conduit-mcp/tool-policy';
 import { MCP_STR } from '../conduit-mcp-strings';
+import { LibraryRoleAccess } from './library-role-access';
 import { PermissionsDrawer } from './permissions-drawer';
 import { groupCounts, groupState, groupText } from './permissions-role-summary';
 
@@ -13,6 +14,8 @@ export interface PermissionsRoleDrawerProps {
   onEdit(profile: Profile): void;
   onDelete(profile: Profile): void;
   onViewAgents(): void;
+  onOpenLibrary?(): void;
+  libraryDisabled?: boolean;
 }
 
 const STR = MCP_STR.sections.roles;
@@ -36,6 +39,8 @@ export function PermissionsRoleDrawer({
   onEdit,
   onDelete,
   onViewAgents,
+  onOpenLibrary,
+  libraryDisabled,
 }: PermissionsRoleDrawerProps) {
   const description = profile.builtIn
     ? (STR.builtInDescription[profile.id] ?? STR.customDescription)
@@ -99,8 +104,9 @@ export function PermissionsRoleDrawer({
           </>
         )}
       </p>
-      {profile.builtIn && <p className="permissions-drawer__note">{STR.builtInNote}</p>}
+      <LibraryRoleAccess role={profile} onOpenLibrary={onOpenLibrary} disabled={libraryDisabled} />
       <div className="permissions-drawer__groups">
+        {profile.builtIn && <p className="permissions-drawer__note">{STR.builtInNote}</p>}
         {TOOL_GROUPS.map(({ group, tools }) => {
           const counts = groupCounts(profile, tools);
           return (

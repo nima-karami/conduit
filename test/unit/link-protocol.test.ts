@@ -6,6 +6,8 @@ import {
   GIT_MIN_MINOR,
   HELLO_PROOF_MIN_MINOR,
   helloPlatform,
+  isWireSessionId,
+  LIBRARY_MIN_MINOR,
   LINK_PROTOCOL,
   type LinkFrame,
   type MonitorSession,
@@ -230,13 +232,29 @@ const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
   'policy.pushed': { t: 'policy.pushed', id: 'p-1', ok: true, rev: 4 },
   'policy.revoke': { t: 'policy.revoke', id: 'p-2', grantId: 'g-1' },
   'hello.proof': { t: 'hello.proof', sig: `${'A'.repeat(86)}==` },
+  'library.call': {
+    t: 'library.call',
+    id: 'l-1',
+    op: 'read',
+    sessionId: 's-1',
+    handle: 'codex-1',
+    args: { path: 'Conduit dev/agent-home/skills/x/SKILL.md' },
+  },
+  'library.result': {
+    t: 'library.result',
+    id: 'l-1',
+    ok: true,
+    result: { path: 'Conduit dev/agent-home/skills/x/SKILL.md', text: 'hi', totalLines: 1 },
+  },
 };
 
 const FRAME_TYPES = Object.keys(SAMPLES) as LinkFrame['t'][];
 // `call` takes any JSON object as args and `call.result` any object as result, so the generic
 // wrong-type sweep (which sets each field to `{}`) is not a rejection for them; they have their
 // own explicit wrong-type cases below.
-const SWEPT_TYPES = FRAME_TYPES.filter((t) => t !== 'call' && t !== 'call.result');
+const SWEPT_TYPES = FRAME_TYPES.filter(
+  (t) => t !== 'call' && t !== 'call.result' && t !== 'library.call' && t !== 'library.result',
+);
 
 describe('parseLinkFrame', () => {
   it.each(FRAME_TYPES)('accepts a valid %s frame unchanged', (t) => {
@@ -445,7 +463,7 @@ describe('call and call.result frames (protocol 1.2)', () => {
   });
 
   it('exposes the minor version and the seven routed tools', () => {
-    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 10 });
+    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 11 });
     expect([...ROUTED_TOOLS]).toEqual([
       'list_agents',
       'open_session',
@@ -1070,5 +1088,64 @@ it('deduplicates guest directory handles before the frame reaches consumers', ()
   expect(parseLinkFrame({ t: 'guest.directory', sessions: [first, second] })).toEqual({
     t: 'guest.directory',
     sessions: [first],
+  });
+});
+
+describe('library frames (protocol 1.11)', () => {
+  const call = SAMPLES['library.call'];
+  const err = {
+    t: 'library.result',
+    id: 'l-1',
+    ok: false,
+    error: { code: 'not_found', message: 'No such path in your collections.' },
+  };
+
+  it('serves library calls from minor 11, the minor that introduced them', () => {
+    expect(LIBRARY_MIN_MINOR).toBe(11);
+    expect(LIBRARY_MIN_MINOR).toBeLessThanOrEqual(LINK_PROTOCOL.minor);
+  });
+
+  it('accepts every wire op and both result variants', () => {
+    for (const op of ['browse', 'search', 'read', 'index'])
+      expect(parseLinkFrame({ ...call, op })).not.toBeNull();
+    expect(parseLinkFrame(err)).toEqual(err);
+    expect(
+      parseLinkFrame({ ...err, error: { ...err.error, hint: 'Try browse_library.' } }),
+    ).not.toBeNull();
+  });
+
+  it('rejects the retired assign operation', () => {
+    expect(
+      parseLinkFrame({ ...call, op: 'assign', args: { child: 's2', collections: [] } }),
+    ).toBeNull();
+  });
+
+  it("never carries a machine: the machine is the link's own", () => {
+    expect(parseLinkFrame({ ...call, machine: 'm-12345678' })).toBeNull();
+  });
+
+  it('rejects unknown ops, long ids and handles, oversized args and non-object args', () => {
+    expect(parseLinkFrame({ ...call, op: 'write' })).toBeNull();
+    expect(parseLinkFrame({ ...call, id: 'x'.repeat(65) })).toBeNull();
+    expect(parseLinkFrame({ ...call, handle: 'h'.repeat(65) })).toBeNull();
+    expect(parseLinkFrame({ ...call, args: { path: 'p'.repeat(4097) } })).toBeNull();
+    expect(parseLinkFrame({ ...call, args: ['a'] })).toBeNull();
+  });
+
+  it('rejects error codes outside the library set, extra error keys and mixed variants', () => {
+    expect(parseLinkFrame({ ...err, error: { code: 'refused', message: 'x' } })).toBeNull();
+    expect(parseLinkFrame({ ...err, error: { ...err.error, path: '/home/u/.ssh' } })).toBeNull();
+    expect(parseLinkFrame({ ...err, result: {} })).toBeNull();
+    expect(parseLinkFrame({ ...SAMPLES['library.result'], ok: 'yes' })).toBeNull();
+  });
+});
+
+describe('isWireSessionId', () => {
+  it('accepts printable ids up to the cap and refuses empty, oversized or control-bearing ones', () => {
+    expect(isWireSessionId('ameq5kob37s')).toBe(true);
+    expect(isWireSessionId('')).toBe(false);
+    expect(isWireSessionId('a'.repeat(65))).toBe(false);
+    expect(isWireSessionId('a\u0007b')).toBe(false);
+    expect(isWireSessionId(42)).toBe(false);
   });
 });

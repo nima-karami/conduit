@@ -19,6 +19,8 @@ const AUDITED: Record<string, string> = {
   'webview/components/editor-groups.tsx': 'drop zones mount only during a tab drag, act only on it',
   'webview/components/files-view.tsx': 'scroller sets dropEffect; + Add folder only stops it',
   'webview/components/folder-section.tsx': 'rows and sections set dropEffect',
+  'webview/components/library-settings.tsx':
+    'the collection list and editable tree set dropEffect copy on Files drags only',
   'webview/components/project-group-header.tsx': 'sidebar handlers, own drags only',
   'webview/components/remote-pane.tsx': 'sets dropEffect on Files drags when Drive is writable',
   'webview/components/session-card.tsx':

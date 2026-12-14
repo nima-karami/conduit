@@ -1,0 +1,52 @@
+{
+  "title": "Library collections: UX round 1",
+  "intro": "How you manage the Library: collections of folders agents can read, and which roles read them. Four mechanisms, the same four moments. Access is set in MCP › Roles in all of them. Pick the best per moment and overall, then reveal.",
+  "moments": [
+    "Arriving: three collections, what they hold, who reads them",
+    "Making Design refs from a folder and a file, excluding rounds/**",
+    "Letting TimePlay Laptop's Workers read it",
+    "Checking what a Worker sees; Notes' folder is missing"
+  ],
+  "directions": [
+    {
+      "id": "d1-browser",
+      "summary": "Finder-like browser: collections on the left, the real tree agents see on the right; add and exclude in the tree",
+      "shots": [
+        "d1-browser/shots/screen-1.png",
+        "d1-browser/shots/screen-2.png",
+        "d1-browser/shots/screen-3.png",
+        "d1-browser/shots/screen-4.png"
+      ]
+    },
+    {
+      "id": "d2-matrix",
+      "summary": "One access grid: the Library is a dense editable table; MCP › Roles has a collections × roles checkbox grid",
+      "shots": [
+        "d2-matrix/shots/screen-1.png",
+        "d2-matrix/shots/screen-2.png",
+        "d2-matrix/shots/screen-3.png",
+        "d2-matrix/shots/screen-4.png"
+      ]
+    },
+    {
+      "id": "d3-folder-first",
+      "summary": "Folder first: share folders (also from Files), then label them; collections are labels over one flat list",
+      "shots": [
+        "d3-folder-first/shots/screen-1.png",
+        "d3-folder-first/shots/screen-2.png",
+        "d3-folder-first/shots/screen-3.png",
+        "d3-folder-first/shots/screen-4.png"
+      ]
+    },
+    {
+      "id": "d4-map",
+      "summary": "Access map: Computers → Roles → Collections → Sources joined by lines; click to trace, connect to grant",
+      "shots": [
+        "d4-map/shots/screen-1.png",
+        "d4-map/shots/screen-2.png",
+        "d4-map/shots/screen-3.png",
+        "d4-map/shots/screen-4.png"
+      ]
+    }
+  ]
+}

@@ -218,6 +218,10 @@ starts B's supervisor through hc as the app does), never a second control path.
   `monitor` back and **never** `drive` or routed calls on the controller, unless that machine is added
   the other way round with its own SSH key. Several controllers may connect to one remote; each is its
   own principal with its own outbox.
+- **One exception, the Library (CON-129):** the remote sends `library.call` to its controller for its
+  own sessions. It is a read of the controller's shared collections, answered only for sessions the
+  controller sees in that remote's snapshot; it is never a routed tool call and grants no `drive`. See
+  `docs/specs/2026-12-11-library.md` §3.
 
 ### 4.6 Policy (POL / CON-24)
 - `connect_machine`, `disconnect_machine` join POL's profile table: Observer deny · Worker ask · Lead
@@ -281,6 +285,8 @@ starts B's supervisor through hc as the app does), never a second control path.
   actions in Review run as routed calls).
 - `policy.push` / `policy.pull` / `policy.changed` (RS-D16).
 - `request.mirror` / `request.answer` (F7).
+- `library.call` / `library.result` (minor 11, B→A only; browse, search, read and index use the
+  caller’s MCP role; CON-129 Library spec §3).
 
 ### 5.4 Producers and consumers
 | Data / state | Produced by | Consumed by | Both in scope? |
@@ -342,7 +348,9 @@ sessions, PTYs and files. Tool calls are never replayed after a drop; messages a
   install scripts, values as argv or base64, never spliced into cmd/PowerShell text); pinned checksums
   for its binaries; vendor installers only from each vendor's documented command, shown before it
   runs; the directional link (§4.5); policy at both ends (§4.6); CON-27's frame validation, caps and
-  printable-string rules; `fs.*` confinement; no forwarding.
+  printable-string rules; `fs.*` confinement; no forwarding. The Library (CON-129) is the one call a
+  remote originates toward its controller: read-only, confined and never-served-checked on the
+  controller, per session in the remote's snapshot.
 - **Surface vs CON-27:** removed — pairing port, TLS listener and bind allowlist, self-signed
   certificates, commit-reveal transcript, owner-key transfer, LAN exposure, firewall prompts. Added —
   the bootstrap (downloads and runs binaries), the stdio bridge, routed calls, remote file reads and

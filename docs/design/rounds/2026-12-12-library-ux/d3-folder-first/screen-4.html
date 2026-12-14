@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · what an agent sees</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">▢ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-btn">Files</span>
+  <span class="wf-btn">Changes <span class="wf-count">6</span></span>
+  <span class="wf-btn">Messages <span class="wf-count">14</span></span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:264px 1fr 340px;">
+
+<!-- wf-locked:sidebar -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <div class="wf-spread"><span class="wf-label">Spaces</span><span class="wf-muted">+ ⋯</span></div>
+  <div class="wf-list">
+    <div class="is-selected wf-spread"><span>▦ All</span><span class="wf-small wf-muted">8 agents</span></div>
+    <div class="wf-spread"><span>C Conduit</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>N Nimbus</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>No space</span><span class="wf-small wf-muted"></span></div>
+  </div>
+  <div class="wf-spread"><span class="wf-label">Agents · 8 live</span><span class="wf-muted">⌕ + ⋯</span></div>
+  <div class="wf-stack-s">
+    <span class="wf-label">Needs you</span>
+    <div class="wf-spread"><span>Three-process lead <span class="wf-small wf-muted">· Conduit</span></span><span class="wf-small">12m ◉</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>app lane</span><span class="wf-small">1m ◉</span></div>
+    <span class="wf-label">Done</span>
+    <div class="wf-spread"><span>Release notes</span><span class="wf-small">3m ◎</span></div>
+    <span class="wf-label">Working</span>
+    <div class="wf-spread"><span>api-server <span class="wf-small wf-muted">· Nimbus</span></span><span class="wf-small">31m ●</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>server lane</span><span class="wf-small">8m ●</span></div>
+    <span class="wf-label">Idle</span>
+    <div class="wf-spread"><span>scratch</span><span class="wf-small">1h ○</span></div>
+    <span class="wf-label">Stopped (2) ›</span>
+  </div>
+  <div class="wf-grow"></div>
+  <span class="wf-small">⚙ Settings</span>
+</div>
+<!-- /wf-locked:sidebar -->
+
+<div class="wf-region" style="display:grid; grid-template-columns:168px 1fr;">
+  <div class="wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:8px;">
+    <span class="wf-h2" style="padding:4px 4px 8px;">Settings</span>
+    <div class="wf-list"><div>General</div><div>MCP</div><div class="is-selected">Library</div><div>Links</div><div>Appearance</div><div>Shortcuts</div><div>Skills</div><div>About</div></div>
+  </div>
+  <div class="wf-pad wf-stack" style="overflow:hidden;">
+    <div class="wf-spread"><span class="wf-h1">Library</span><span class="wf-row"><span class="wf-btn">See as: <b>Worker</b> ▾</span><span class="wf-btn is-primary">+ Share folder or file…</span></span></div>
+    <span class="wf-small wf-muted">Folders and files agents can read through Conduit, never write. Agents see <span class="wf-mono">collection/source/path</span>, never the real path.</span>
+    <div class="wf-box is-selected wf-row">
+      <span class="wf-tag is-solid">Missing</span>
+      <span class="wf-grow wf-small"><b>notes</b> · <span class="wf-mono">~/notes</span> no longer exists. Agents reading Notes get "source missing".</span>
+      <span class="wf-btn is-primary">Locate folder…</span><span class="wf-btn">Remove</span>
+    </div>
+    <div class="wf-spread"><span class="wf-h3">What a Worker sees</span><span class="wf-small wf-muted">exactly the paths its tools return · <u>Back to the list</u></span></div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+    <div class="wf-box wf-mono wf-stack-s" style="padding:12px 16px;">
+      <span>▾ Skills/ <span class="wf-small wf-muted">214 files</span></span>
+      <span style="padding-left:20px;">▸ skills/ <span class="wf-small wf-muted">162</span></span>
+      <span style="padding-left:20px;">▸ nimbus-skills/ <span class="wf-small wf-muted">52</span></span>
+      <span>▾ Design refs/ <span class="wf-small wf-muted">89 files</span></span>
+      <span style="padding-left:20px;">▾ design/ <span class="wf-small wf-muted">88</span></span>
+      <span class="wf-small wf-muted" style="padding-left:40px;">rounds/** excluded</span>
+      <span style="padding-left:40px;">▸ kit/</span>
+      <span style="padding-left:40px;">▸ system/</span>
+      <span style="padding-left:40px;">▸ tools/</span>
+      <span style="padding-left:20px;">UX.md</span>
+      <hr class="wf-divider">
+      <span class="wf-small wf-muted">Not readable by Worker: Notes · Home repo</span>
+    </div>
+    <div class="wf-stack-s">
+      <span class="wf-label">Try it as Worker</span>
+      <span class="wf-input">search: SKILL.md</span>
+      <div class="wf-list wf-small wf-mono">
+        <div>Skills/skills/humanize-writing/SKILL.md</div>
+        <div>Skills/skills/layered-brief/SKILL.md</div>
+        <div>Skills/nimbus-skills/feature-spec/SKILL.md</div>
+        <div class="wf-muted">+ 11 more</div>
+      </div>
+      <span class="wf-input">read: Notes/notes/2026-12-10.md</span>
+      <div class="wf-box wf-small">Refused · Worker can't read Notes</div>
+    </div></div>
+  </div>
+</div>
+<div class="wf-region wf-pad wf-stack">
+  <div class="wf-spread"><span class="wf-h3">Who runs as Worker</span><span class="wf-small"><u>Roles ›</u></span></div>
+  <div class="wf-stack-s wf-small">
+    <div class="wf-spread"><span>▭ TimePlay Laptop</span><span class="wf-muted">all its sessions</span></div>
+    <div class="wf-spread"><span>api-server · server lane · app lane</span><span class="wf-muted">this computer</span></div>
+  </div>
+  <hr class="wf-divider">
+  <span class="wf-label">Worker's reads · last 24h</span>
+  <div class="wf-stack-s wf-small">
+    <span>41 reads · 3 searches · <b>1 refused</b></span>
+    <span class="wf-muted">refused · TimePlay Laptop › docs lane · Notes/notes/inbox.md · 1h</span>
+    <span><u>Open in Activity ›</u></span>
+  </div>
+  <hr class="wf-divider">
+  <span class="wf-label">Never shown to any agent</span>
+  <span class="wf-small wf-muted">.env* and keys · node_modules · .gitignored files · binaries listed, not read</span>
+</div>
+</div>
+
+<!-- wf-locked:statusbar -->
+<div class="wf-status">
+  <span>▭ This computer</span><span>⎇ feat/three-process</span><span>worktree tp-main</span><span>● 8 agents</span>
+  <span class="wf-tag is-solid">2 need you</span>
+  <span class="wf-grow"></span><span>Ctrl+Shift+P commands</span>
+</div>
+<!-- /wf-locked:statusbar -->
+<div class="wf-overlay wf-pad wf-stack" style="left:560px; top:596px; width:460px;">
+  <div class="wf-spread"><span class="wf-h2">Locate notes</span><span class="wf-muted">✕</span></div>
+  <span class="wf-small wf-muted"><span class="wf-mono">~/notes</span> was moved. Point the source at its new place; its collections, excludes and name stay.</span>
+  <div class="wf-list wf-small">
+    <div class="is-selected wf-spread"><span class="wf-mono">~/Documents/notes</span><span>1,180 files · same names ✓</span></div>
+    <div class="wf-spread"><span class="wf-mono">~/archive/notes-2025</span><span class="wf-muted">212 files</span></div>
+  </div>
+  <span class="wf-small">Agents keep the same paths: <span class="wf-mono">Notes/notes/…</span></span>
+  <div class="wf-row" style="justify-content:flex-end;"><span class="wf-btn">Browse…</span><span class="wf-btn is-primary">Use ~/Documents/notes</span></div>
+</div><div class="wf-note" style="left:1116px; top:820px;">"See as" swaps the list for the agent's own paths; problems stay pinned on top.</div>
+</div>
+</body>
+</html>

@@ -94,7 +94,7 @@ Each region has one job. Today's layout: `[evidence: webview/app.tsx:6018-6150; 
 | **Floating stack** | Things that arrive unasked and need a decision or an acknowledgement | Approval card, toasts, update card `[evidence: webview/components/toasts.tsx:54-120]` | Appears by itself |
 | **Request pop-up / request tab** | Answer one request with room to read it | Header · Context · Answer · Footer; pop-up for light requests, tab beside the agent's terminal for heavy ones `[owner, 2026-11-14; CON-10 iter-7]` | Click a request in Needs you |
 | **Dialogs** | One focused task | New session, Confirm, Schedule `[evidence: webview/components/modal-layer.tsx]` | From a menu, button or palette |
-| **Settings** | Configure Conduit | General, MCP, Links, Appearance, Shortcuts, Skills, About. MCP has Settings, Roles, Agents, Grants and Activity. Use MCP to manage Conduit entries, skills and session-start hooks for agent CLIs. `[evidence: webview/components/settings-page.tsx:199-207; webview/conduit-mcp-strings.ts:83; CHANGELOG 0.75.0]` | Sidebar gear; Back returns to the workspace |
+| **Settings** | Configure Conduit | General, MCP, Links, Library, Appearance, Shortcuts, Skills, About. Library is a browser of collections and the tree agents see; who reads which collection is set in MCP › Roles. MCP has Settings, Roles, Agents, Grants and Activity. Use MCP to manage Conduit entries, skills and session-start hooks for agent CLIs. `[evidence: webview/components/settings-page.tsx:199-207; webview/conduit-mcp-strings.ts:83; CHANGELOG 0.75.0]` | Sidebar gear; Back returns to the workspace |
 | **Command palette** | Reach anything by typing | Sessions, agents, files; `>` for commands `[evidence: webview/components/command-palette.tsx]` | The omnibar, Mod+P, Mod+Shift+P |
 | **Tray** | State while no window is open | N agents running, M need you, Open Conduit, Stop all agents… `[evidence: src/tray-strings.ts]` | Windows notification area |
 
@@ -212,6 +212,7 @@ Badge counts are not capped today `[evidence: webview/conduit-mcp-view-model.ts:
 
 | Date | Decision | By | Why |
 |---|---|---|---|
+| 2026-12-13 | Library (CON-129): Settings › Library is a Finder-like browser (collections list + the real tree agents see, exclude in the tree, View as a role); who reads what is set in MCP › Roles (Library column + drawer checklist), editable on built-in roles too | owner | UX round 2 (`docs/design/rounds/2026-12-13-library-ux-r2/verdict.md`); round 1 rejected for not matching today's Settings page |
 | 2026-11-17 | Permissions (CON-18 wireframes, 5 iterations) approved as drawn, except: a session's permissions open in a **dialog**, not a side panel | owner | Setting one session's permissions is a focused, occasional task; a side panel was the wrong weight for it |
 | 2026-11-17 | A hand-started agent is capped at Worker unless you choose otherwise; the owner may explicitly choose any profile | owner | A self-reported agent kind cannot be verified, but an explicit session choice remains available |
 | 2026-11-17 | Edit a session’s permissions from the window that owns the session. A connected owner window can edit profiles, defaults, agent-kind assignments and linked-machine policies. | CON-25 | Session edits use the session’s current owner. The shared policy uses the current version and an explicit review for native launch changes. |

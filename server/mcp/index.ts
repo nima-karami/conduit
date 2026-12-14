@@ -17,6 +17,7 @@ import type {
 import type { McpNetworkPort } from '../../src/conduit-mcp/remote-routing';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import type { HookPost } from '../../src/contracts/hook-protocol';
+import type { LibraryPort } from '../../src/contracts/library';
 import type {
   DraftPort,
   LaunchPort,
@@ -75,6 +76,7 @@ export interface McpServerDeps extends Omit<McpHostDeps, 'tokens'> {
   /** The copied Claude hook client; null = no hooks injected (spec 2026-11-13 §3). */
   hookClientPath: string | null;
   hookLauncher?: string;
+  library?: LibraryPort;
   guidePath?: string;
   machineLabel?: () => string;
   gitBashPath: () => string | undefined;
@@ -101,6 +103,7 @@ export interface ServerMcp {
   launch: LaunchPort;
   /** For W4's runAddDir. */
   draft: DraftPort;
+  libraryRoleOf: ConduitMcpHost['libraryRoleOf'];
   /** For the network's remote directory and monitor snapshot (Slice 5). */
   networkPort(): McpNetworkPort;
   /** NET's onRevoked: that peer's grants end. */
@@ -268,6 +271,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     emit,
     machineId: deps.machineId,
     network: deps.network,
+    library: deps.library,
     dir: deps.dir,
     endpointPath: deps.endpointPath,
     execPath: deps.shim.execPath,
@@ -334,6 +338,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     },
     draft: { noteHostInput: (sessionId, data) => h.noteHostInput(sessionId, data) },
     closeWhenDone: (sessionId) => h.closeWhenDone(sessionId),
+    libraryRoleOf: (caller) => h.libraryRoleOf(caller),
     networkPort: () => h.networkPort(),
     peerRevoked: (machineId) => h.peerRevoked(machineId),
     recordNote: (note) => h.recordNote(note),

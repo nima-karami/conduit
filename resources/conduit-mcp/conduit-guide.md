@@ -34,3 +34,10 @@ Use `list_sessions` to find your handle (marked `self`), peers, and their roots.
 - `list_machines` shows linked machines and their state. `connect_machine` takes `machine` (name, ID, or SSH Host), reuses an active connection, and can install Conduit on a new machine. It waits up to 120 seconds. If you get `ssh_needs_person`, ask the human to connect it from Links. `disconnect_machine` leaves the machine added and its sessions running, with automatic reconnect paused until you connect again.
 - Pass `machine` to `list_agents`, `open_session`, or `open_terminal` to run there. Use a linked session address in `session` for `read_screen`, `send_input`, a single `close_session`, or `attach_folder`. Include a linked address in `wait_sessions` to observe it.
 - Linked actions also depend on the link capability and the target machine's rules. Respect approval and refusal results. Read the error's `hint` when present.
+
+## Library
+
+The Library contains skills, instructions and notes the human shares with your session. Use
+`browse_library` to explore its collections and `search_library` to find matching entries. Pass a
+path from either tool to `read_library` to read a file. Access is read-only and limited to the
+collections your session's MCP role may read.

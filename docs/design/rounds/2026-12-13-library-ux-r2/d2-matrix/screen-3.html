@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · giving access</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">◐ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">⌕ Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-muted">◷ ▤ ⎇ ▭</span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:184px 1fr;">
+
+<!-- settings-nav: keep exactly; only move is-selected to the page you are on -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <span class="wf-small">‹ Back to Conduit</span>
+  <div class="wf-list">
+    <div>General</div>
+    <div class="is-selected">MCP</div>
+    <div>Links</div>
+    <div>Library</div>
+    <div>Appearance</div>
+    <div>Shortcuts</div>
+    <div>Skills</div>
+    <div>About</div>
+  </div>
+</div>
+<!-- /settings-nav -->
+
+<div class="wf-region wf-stack" style="padding:24px 32px;">
+  <div class="wf-stack-s"><span class="wf-h1">MCP</span><span class="wf-muted">How agents talk to Conduit, and what they are allowed to do.</span></div>
+  <div class="wf-tabs"><span class="wf-tab">Settings</span><span class="wf-tab is-active">Roles</span><span class="wf-tab">Agents</span><span class="wf-tab">Grants</span><span class="wf-tab">Activity</span></div>
+  <div class="wf-spread">
+    <div class="wf-row"><span class="wf-h2">Roles</span><span class="wf-btn">Tool rules</span><span class="wf-btn is-primary">Library access</span></div>
+    <span class="wf-btn">New role</span>
+  </div>
+  <span class="wf-small wf-muted">Which collections each role can read. Tick a box to let every session with that role read it. Guests never read the Library.</span>
+
+  <div class="wf-row wf-small"><span class="wf-muted">Opened from</span><span class="wf-btn is-quiet" style="padding:0;">Library › Design refs</span><span class="wf-muted">· click a role name to see what it reads</span></div>
+<div class="wf-list">
+<div style="display:grid; grid-template-columns:190px repeat(4, 1fr) 70px; gap:8px; align-items:center;"><span class="wf-label">Collection</span><div class="wf-stack-s" style="align-items:center; gap:2px;"><span class="wf-h3">Observer</span><span class="wf-tag">Built-in</span></div><div class="wf-stack-s" style="align-items:center; gap:2px;"><span class="wf-h3">Worker</span><span class="wf-tag">Built-in</span></div><div class="wf-stack-s" style="align-items:center; gap:2px;"><span class="wf-h3">Lead</span><span class="wf-tag">Built-in</span></div><div class="wf-stack-s" style="align-items:center; gap:2px;"><span class="wf-h3">Reviewer</span><span class="wf-tag">Custom</span></div><span class="wf-small wf-muted">+ Role</span></div>
+<div style="display:grid; grid-template-columns:190px repeat(4, 1fr) 70px; gap:8px; align-items:center;"><span class="wf-small wf-muted">Runs as it</span><div style="display:flex; justify-content:center;"><span class="wf-small">—</span></div><div style="display:flex; justify-content:center;"><span class="wf-small">TimePlay Laptop<br>+ 2 sessions here</span></div><div style="display:flex; justify-content:center;"><span class="wf-small">3 sessions here</span></div><div style="display:flex; justify-content:center;"><span class="wf-small">1 session here</span></div><span></span></div>
+<div style="display:grid; grid-template-columns:190px repeat(4, 1fr) 70px; gap:8px; align-items:center;"><div class="wf-stack-s" style="gap:0;"><span class="wf-h3">Skills</span><span class="wf-small wf-muted">214 files</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check is-on"></span><span class="wf-small">214</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check is-on"></span><span class="wf-small">214</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><span></span></div>
+<div style="display:grid; grid-template-columns:190px repeat(4, 1fr) 70px; gap:8px; align-items:center;"><div class="wf-stack-s" style="gap:0;"><span class="wf-h3">Notes</span><span class="wf-small wf-muted">1,180 files</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check is-on"></span><span class="wf-small">1,180</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><span></span></div>
+<div style="display:grid; grid-template-columns:190px repeat(4, 1fr) 70px; gap:8px; align-items:center;"><div class="wf-stack-s" style="gap:0;"><span class="wf-h3">Home repo</span><span class="wf-small wf-muted">96 files</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check is-on"></span><span class="wf-small">96</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check is-on"></span><span class="wf-small">96</span></div><span></span></div>
+<div style="display:grid; grid-template-columns:190px repeat(4, 1fr) 70px; gap:8px; align-items:center;"><div class="wf-stack-s" style="gap:0;"><span class="wf-h3">Design refs ◂</span><span class="wf-small wf-muted">16 files</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><div class="wf-box is-selected" style="padding:4px;"><div class="wf-row" style="justify-content:center;"><span class="wf-check is-on"></span><span class="wf-small">16</span></div></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><div class="wf-row" style="justify-content:center;"><span class="wf-check"></span><span class="wf-small wf-muted">—</span></div><span></span></div>
+<div style="display:grid; grid-template-columns:190px repeat(4, 1fr) 70px; gap:8px; align-items:center;"><span class="wf-label">Readable</span><div style="display:flex; justify-content:center;"><span class="wf-small">0 files</span></div><div style="display:flex; justify-content:center;"><span class="wf-small">230 files</span></div><div style="display:flex; justify-content:center;"><span class="wf-small">1,490 files</span></div><div style="display:flex; justify-content:center;"><span class="wf-small">96 files</span></div><span></span></div>
+</div>
+
+  <span class="wf-small wf-muted">Notes stays unticked for Worker, so TimePlay Laptop still can't read it.</span>
+  <div class="wf-note" style="right:40px; top:170px;">Library's "Set access ›" lands here with the row marked. One checkbox per role × collection; the "Runs as it" row shows TimePlay Laptop is Worker.</div>
+</div>
+
+</div>
+<div class="wf-overlay wf-row wf-pad-s" style="left:520px; bottom:24px; width:640px; padding:10px 16px;">
+  <span class="wf-grow">Worker can now read <b>Design refs</b>. TimePlay Laptop's sessions see it on their next read.</span>
+  <span class="wf-btn">Undo</span>
+</div>
+</div>
+</body>
+</html>

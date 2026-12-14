@@ -54,11 +54,175 @@ const wanted = argv.filter((a) => !a.startsWith('--'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function waitForOpenAnimations(page) {
+  await page.evaluate(async () => {
+    const animations = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming();
+      return timing && Number.isFinite(timing.endTime);
+    });
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+}
+
+async function seedLibraryScene({ page, libraryHome }, missing) {
+  const folders = ['claude-skills', 'nimbus-skills', 'notes', 'home-repo', 'design'];
+  if (missing) folders.push('moved-notes');
+  for (const name of folders) mkdirSync(join(libraryHome, name), { recursive: true });
+  for (const dir of ['code-review', 'design-iterations', 'feature-spec', 'humanize-writing']) {
+    const path = join(libraryHome, 'claude-skills', dir);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'SKILL.md'), `# ${dir}`);
+  }
+  for (const dir of ['kit', 'rounds', 'flows', 'system', 'tools']) {
+    const path = join(libraryHome, 'design', dir);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'README.md'), `# ${dir}`);
+  }
+  writeFileSync(join(libraryHome, 'claude-skills', '.env.local'), 'EXAMPLE=sample');
+  writeFileSync(join(libraryHome, 'nimbus-skills', 'README.md'), '# Nimbus');
+  writeFileSync(join(libraryHome, 'nimbus-skills', 'banner.png'), Buffer.from([0, 8, 9]));
+  writeFileSync(join(libraryHome, 'notes', 'Release checklist.md'), '# Release checklist');
+  writeFileSync(join(libraryHome, 'home-repo', 'README.md'), '# Home repo');
+  writeFileSync(join(libraryHome, 'UX.md'), '# UX');
+  const source = (id, name, kind = 'folder', path = name) => ({
+    id: `s-0000000${id}`,
+    name,
+    kind,
+    path: join(libraryHome, path),
+    exclude: [],
+  });
+  const collections = [
+    {
+      id: 'c-00000001',
+      name: 'Skills',
+      sources: [source(1, 'claude-skills'), source(2, 'nimbus-skills')],
+    },
+    {
+      id: 'c-00000002',
+      name: 'Notes',
+      sources: [source(3, 'notes', 'folder', missing ? 'moved-notes' : 'notes')],
+    },
+    { id: 'c-00000003', name: 'Home repo', sources: [source(4, 'home-repo')] },
+    {
+      id: 'c-00000004',
+      name: 'Design refs',
+      sources: [source(5, 'design'), source(6, 'UX.md', 'file')],
+    },
+  ];
+  const result = await page.evaluate(
+    async ({ collections, missing }) => {
+      const { config } = await window.agentDeck.library.get();
+      return window.agentDeck.library.save({
+        ...config,
+        collections,
+        roleCollections: {
+          lead: ['c-00000001', 'c-00000002', 'c-00000003'],
+          worker: missing ? ['c-00000001', 'c-00000004'] : ['c-00000001'],
+        },
+      });
+    },
+    { collections, missing },
+  );
+  assert(result.ok, `Library fixture save failed: ${JSON.stringify(result)}`);
+  if (missing) rmSync(join(libraryHome, 'moved-notes'), { recursive: true });
+}
+
+async function captureLibrary(ctx, scene) {
+  const { page, app, shot, libraryHome } = ctx;
+  const viewAs = scene === 'settings-library-view-as';
+  await seedLibraryScene(ctx, viewAs);
+  const settings = page.getByRole('region', { name: 'Settings', exact: true });
+  if (!(await settings.isVisible())) await page.locator('.footbtn[title^="Settings"]').click();
+  await settings.getByRole('button', { name: 'Library', exact: true }).click();
+  const library = settings.getByRole('region', { name: 'Library', exact: true });
+  const button = (name) => library.getByRole('button', { name, exact: true });
+  const collection = (name) => library.getByRole('option', { name: new RegExp(`^${name}`) });
+  if (await button('Exit view').isVisible()) await button('Exit view').click();
+  await collection(
+    scene === 'settings-library-exclude' || scene === 'settings-mcp-roles-library'
+      ? 'Design refs'
+      : 'Skills',
+  ).click();
+
+  if (scene === 'settings-library-exclude') {
+    const actions = button('Actions for rounds');
+    await actions.locator('xpath=ancestor::tr').hover();
+    await actions.click();
+    await page.getByRole('menuitem', { name: /Exclude this folder/ }).waitFor({ state: 'visible' });
+    assert(
+      await page.getByRole('menu').evaluate((menu) => {
+        const rect = menu.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth;
+      }),
+      'The row menu fits inside the window',
+    );
+  } else if (viewAs) {
+    await button('View as ▾').click();
+    await page.getByRole('menuitemradio', { name: 'Worker' }).click();
+    await library
+      .getByRole('region', { name: 'Problems' })
+      .getByText(/moved-notes/)
+      .waitFor({ state: 'visible' });
+    await library
+      .getByRole('row', { name: /Home repo.*not readable by Worker/ })
+      .waitFor({ state: 'visible' });
+  } else if (scene === 'settings-mcp-roles-library') {
+    await button('Choose who reads it in MCP › Roles ›').click();
+    const drawer = settings.getByRole('complementary', { name: 'Worker', exact: true });
+    if (!(await drawer.isVisible())) await settings.getByRole('row', { name: /^Worker/ }).click();
+    await drawer.getByRole('checkbox', { name: 'Design refs' }).check();
+    await settings
+      .getByRole('row', { name: /^Worker/ })
+      .getByRole('cell', { name: 'Design refs, Skills' })
+      .waitFor({ state: 'visible' });
+  } else if (scene === 'settings-library-warning') {
+    await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), libraryHome);
+    await button('Add folder…').click();
+    await page
+      .getByRole('alertdialog', { name: 'Share this folder?' })
+      .getByText(/shares everything under your home folder/)
+      .waitFor({ state: 'visible' });
+  } else {
+    await library.getByText('.env.local', { exact: true }).waitFor({ state: 'visible' });
+    await library
+      .locator('.library-tree-label')
+      .getByText('nimbus-skills', { exact: true })
+      .click();
+    await library.getByText('banner.png', { exact: true }).waitFor({ state: 'visible' });
+  }
+  await waitForOpenAnimations(page);
+  await shot(scene);
+  if (scene === 'settings-library-warning')
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click();
+}
+
+const isLibraryScene = (name) =>
+  name.startsWith('settings-library') || name === 'settings-mcp-roles-library';
+
 /**
  * Each scene gets `{ page, app, shot, click, clickText, type, key, repo }`
  * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
  */
 const SCENES = {
+  async 'settings-mcp-roles-library'(ctx) {
+    await captureLibrary(ctx, 'settings-mcp-roles-library');
+  },
+  async 'settings-library'(ctx) {
+    await captureLibrary(ctx, 'settings-library');
+  },
+  async 'settings-library-exclude'(ctx) {
+    await captureLibrary(ctx, 'settings-library-exclude');
+  },
+  async 'settings-library-view-as'(ctx) {
+    await captureLibrary(ctx, 'settings-library-view-as');
+  },
+  async 'settings-library-warning'(ctx) {
+    await captureLibrary(ctx, 'settings-library-warning');
+  },
   async 'sidebar-session-tree'({ page, shot }) {
     const dirs = mkdtempSync(join(tmpdir(), 'conduit-sidebar-shots-'));
     const rows = [];
@@ -708,17 +872,34 @@ async function runTheme(theme, sceneNames, repo) {
   const dest = join(outDir, label);
   mkdirSync(dest, { recursive: true });
 
-  const userDataDir = seedProfile(theme, sceneNames.includes('image-diff'));
+  const libraryScenes = sceneNames.some(isLibraryScene);
+  const userDataDir = seedProfile(theme, sceneNames.includes('image-diff') || libraryScenes);
+  // The Library refuses sources in userData, so the warning scene needs a separate home.
+  const libraryHome = libraryScenes
+    ? mkdtempSync(join(tmpdir(), 'conduit-library-shots-'))
+    : undefined;
+  const home = isolatedHome(userDataDir);
   // The MCP tab reads the agent CLIs' configs: an isolated home keeps them off the real files.
   const { app, page, cleanup } = await launchApp({
-    env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
+    env: {
+      CONDUIT_E2E: '1',
+      ...home.env,
+      ...(libraryHome ? { HOME: libraryHome, USERPROFILE: libraryHome } : {}),
+    },
     userDataDir,
     openFolder: repo !== undefined,
   });
 
   let shots = 0;
   const shot = async (name) => {
-    await page.screenshot({ path: join(dest, `${name}.png`) });
+    const file = join(dest, `${name}.png`);
+    if (isLibraryScene(name)) {
+      const png = await captureHiddenWindow(app);
+      assert(png, `Hidden window did not render ${name}`);
+      writeFileSync(file, Buffer.from(png, 'base64'));
+    } else {
+      await page.screenshot({ path: file });
+    }
     shots++;
     console.log(`  ${label}/${name}.png`);
   };
@@ -875,12 +1056,14 @@ async function runTheme(theme, sceneNames, repo) {
         sleep,
         repo,
         sessionId,
+        libraryHome,
       });
       assert(shots > previousShots, `Scene produced no screenshots: ${name}`);
     }
   } finally {
     await closeApp(app, page).catch(() => {});
     await cleanup();
+    if (libraryHome) rmSync(libraryHome, { recursive: true, force: true });
   }
 }
 
@@ -1241,14 +1424,7 @@ async function captureLinks(theme, sceneNames, withOffline) {
     if (!captureAll && !sceneNames.includes(name)) return;
     const path = join(dest, `${name}.png`);
     if (!argv.includes('--skip-existing') || !existsSync(path)) {
-      await page.evaluate(async () => {
-        const animations = document.getAnimations().filter((animation) => {
-          const timing = animation.effect?.getComputedTiming();
-          return timing && Number.isFinite(timing.endTime);
-        });
-        await Promise.allSettled(animations.map((animation) => animation.finished));
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      });
+      await waitForOpenAnimations(page);
       const png = await captureHiddenWindow(electronApp);
       assert(png, `hidden window returned no pixels for ${name}`);
       writeFileSync(path, Buffer.from(png, 'base64'));
@@ -1377,7 +1553,11 @@ const {
   scenes,
   links: requestedLinks,
   withOffline,
-} = selectScenes(wanted, process.platform, ['empty', ...Object.keys(SCENES)]);
+} = process.platform === 'linux' &&
+wanted.length &&
+wanted.every((name) => isLibraryScene(name) && Object.hasOwn(SCENES, name))
+  ? { scenes: wanted, links: [], withOffline: false }
+  : selectScenes(wanted, process.platform, ['empty', ...Object.keys(SCENES)]);
 const [
   { isolatedHome, until },
   { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
@@ -1393,6 +1573,7 @@ const {
   assert,
   captureHiddenWindow,
   closeApp,
+  finishScenario,
   launchApp,
   openChangesTab,
   openHistory,
@@ -1423,7 +1604,9 @@ if (requestedLinks.length) {
   if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
 }
 if (scenes.length) {
-  const repo = scenes.every((scene) => scene === 'sidebar-session-tree' || scene === 'image-diff')
+  const repo = scenes.every(
+    (scene) => scene === 'sidebar-session-tree' || scene === 'image-diff' || isLibraryScene(scene),
+  )
     ? undefined
     : ensureFixtureRepo();
   if (repo !== undefined) console.log(`[shoot] fixture: ${repo}`);
@@ -1434,3 +1617,4 @@ assert(
   'No screenshots captured. Remove --skip-existing to recapture existing screenshots.',
 );
 console.log('[shoot] done');
+if (scenes.some(isLibraryScene)) await finishScenario(0);

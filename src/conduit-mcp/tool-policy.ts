@@ -1,8 +1,11 @@
 // Node-free: the renderer imports the catalog and resolution for Settings and the session dialog.
 // Model: docs/specs/archive/2026-10-30-conduit-mcp-tool-policy.md §3.
+import { LIBRARY_TOOL_NAMES, type LibraryToolName } from '../contracts/library';
 import type { ClientKind } from './client-info';
 import type { PolicyDecision } from './policy-types';
 import { type ToolError, toolError } from './types';
+
+export { LIBRARY_TOOL_NAMES };
 
 export const MESSAGING_TOOL_NAMES = [
   'list_sessions',
@@ -43,16 +46,18 @@ export const TOOL_NAMES = [
   ...SESSION_TOOL_NAMES,
   ...EDITOR_TOOL_NAMES,
   ...MACHINE_TOOL_NAMES,
+  ...LIBRARY_TOOL_NAMES,
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
-export type ToolGroup = 'messaging' | 'requests' | 'sessions' | 'editor' | 'machines';
+export type ToolGroup = 'messaging' | 'requests' | 'sessions' | 'editor' | 'machines' | 'library';
 export const TOOL_GROUPS: readonly { group: ToolGroup; tools: readonly ToolName[] }[] = [
   { group: 'messaging', tools: MESSAGING_TOOL_NAMES },
   { group: 'requests', tools: REQUEST_TOOL_NAMES },
   { group: 'sessions', tools: SESSION_TOOL_NAMES },
   { group: 'editor', tools: EDITOR_TOOL_NAMES },
   { group: 'machines', tools: MACHINE_TOOL_NAMES },
+  { group: 'library', tools: LIBRARY_TOOL_NAMES },
 ];
 
 export const ACCESS_VALUES = ['off', 'ask', 'on'] as const;
@@ -130,6 +135,13 @@ const VIEW_SPEC: ToolSpec<RateBudget> = {
   access: ACCESS_VALUES,
   budget: 'show',
   defaults: { access: 'on', when: 'viewing' },
+};
+
+const LIBRARY_SPEC: ToolSpec<'show'> = {
+  fields: ['access'],
+  access: ['off', 'on'],
+  budget: 'show',
+  defaults: { access: 'on' },
 };
 
 /** Typed per tool so a control tool's budget is never null. */
@@ -224,6 +236,9 @@ export const TOOL_SPECS: Readonly<{
     budget: 'act',
     defaults: { access: 'ask' },
   },
+  browse_library: LIBRARY_SPEC,
+  search_library: LIBRARY_SPEC,
+  read_library: LIBRARY_SPEC,
 };
 
 const defaultsCopy = (): GlobalPolicy => {
@@ -265,6 +280,12 @@ export function isRequestTool(t: ToolName): boolean {
 const MACHINES: ReadonlySet<ToolName> = new Set(MACHINE_TOOL_NAMES);
 export function isMachineTool(t: ToolName): boolean {
   return MACHINES.has(t);
+}
+
+const LIBRARY: ReadonlySet<ToolName> = new Set(LIBRARY_TOOL_NAMES);
+
+export function isLibraryTool(t: ToolName): t is LibraryToolName {
+  return LIBRARY.has(t);
 }
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -483,7 +504,7 @@ export function gateToolCall(i: {
   if (!i.messagingOn && i.tool !== 'list_agents')
     return toolError('messaging_off', 'Conduit messaging is turned off');
   if (i.decision.decision === 'deny') return toolDisabled(i.tool);
-  if (isMessagingTool(i.tool) || isRequestTool(i.tool)) return null;
+  if (isMessagingTool(i.tool) || isRequestTool(i.tool) || isLibraryTool(i.tool)) return null;
   const serverAction = SERVER_ACTIONS.has(i.tool) || i.routed === true;
   // REQ-D21c: with no app at all, an always-ask may wait for one, but only for a server action, which
   // can run once approved without a window (docs/specs/archive/2026-11-14-user-input-requests.md §4.3).

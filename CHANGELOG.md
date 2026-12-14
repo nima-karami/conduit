@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Share skills, notes, and files from this computer with agents, including agents on your other machines. Library access is read-only and set by MCP role. Browse collections as a file tree, exclude items from their row menus, and check what each role can read with View as.
+
 ## [0.79.0] — 2026-12-12
 
 ### Added

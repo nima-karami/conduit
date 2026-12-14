@@ -93,7 +93,8 @@ later program"; this feature is that program.
 - **link:** a pairwise record on both servers (peer server key, peer owner key, trust level,
   peer-name, last-known addresses, enabled capabilities). **Non-transitive:** B never forwards
   traffic that didn't start on B; only owner-level events (revocations, owner-key rotation) travel
-  between own servers.
+  between own servers. A Library read (CON-129) is not forwarding: the remote's own session originates
+  it, and the controller answers from its own library.
 - **Capabilities** (CON-18 action groups) a link enables:
   - `messaging`: `list_sessions`, `send_message`, inbox across the link.
   - `monitor`: humans see sessions, presence, output, attention; agents see remote presence and may

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Conduit · Settings wireframe</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">◐ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">⌕ Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-muted">◷ ▤ ⎇ ▭</span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:184px 1fr;">
+
+<!-- settings-nav: keep exactly; only move is-selected to the page you are on -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <span class="wf-small">‹ Back to Conduit</span>
+  <div class="wf-list">
+    <div>General</div>
+    <div>MCP</div>
+    <div>Links</div>
+    <div class="is-selected">Library</div>
+    <div>Appearance</div>
+    <div>Shortcuts</div>
+    <div>Skills</div>
+    <div>About</div>
+  </div>
+</div>
+<!-- /settings-nav -->
+
+<div class="wf-region wf-pad wf-stack" style="padding:20px 24px;">
+  <div class="wf-stack-s">
+    <span class="wf-h1">Library</span>
+    <span class="wf-muted">Folders and files on this computer that agents can read through Conduit. Read-only; agents see <span class="wf-mono">collection/source/path</span>, never the real path.</span>
+  </div>
+
+  <div style="display:grid; grid-template-columns:1fr 330px; gap:20px; min-height:0;">
+    <div class="wf-stack">
+      <div class="wf-spread">
+        <div class="wf-row">
+          <span class="wf-btn is-primary">Share folder…</span>
+          <span class="wf-btn">Share file…</span>
+        </div>
+        <div class="wf-row">
+          <span class="wf-btn">See as: Owner ▾</span>
+          <span class="wf-input" style="width:240px;">⌕ Filter shared items</span>
+        </div>
+      </div>
+
+      <div class="wf-row" style="flex-wrap:wrap;">
+        <span class="wf-label">Collections</span>
+        <span class="wf-tag is-solid">All · 4 sources</span>
+        <span class="wf-tag"># Skills 2</span>
+        <span class="wf-tag"># Notes 1</span>
+        <span class="wf-tag"># Home repo 1</span>
+        <span class="wf-small wf-muted">Click a label to filter · type a new label on any row to make a collection</span>
+      </div>
+
+      <div class="wf-box" style="padding:0;">
+        <div class="wf-list">
+          <div class="wf-panel" style="display:grid; grid-template-columns:2.2fr 1.4fr 1.3fr 80px; gap:12px;">
+            <span class="wf-label">Shared folder or file</span><span class="wf-label">Collections</span><span class="wf-label">Readable by</span><span class="wf-label">Files</span>
+          </div>
+          <div style="display:grid; grid-template-columns:2.2fr 1.4fr 1.3fr 80px; gap:12px; align-items:start;">
+            <div class="wf-stack-s" style="gap:2px;"><span class="wf-h3">▸ skills</span><span class="wf-mono wf-muted">~/.claude/skills</span></div>
+            <div class="wf-row"><span class="wf-tag"># Skills</span></div>
+            <span class="wf-small">Lead · Worker</span>
+            <span class="wf-small">132</span>
+          </div>
+          <div style="display:grid; grid-template-columns:2.2fr 1.4fr 1.3fr 80px; gap:12px; align-items:start;">
+            <div class="wf-stack-s" style="gap:2px;"><span class="wf-h3">▸ nimbus-skills</span><span class="wf-mono wf-muted">~/projects/nimbus-skills</span></div>
+            <div class="wf-row"><span class="wf-tag"># Skills</span></div>
+            <span class="wf-small">Lead · Worker</span>
+            <span class="wf-small">82</span>
+          </div>
+          <div style="display:grid; grid-template-columns:2.2fr 1.4fr 1.3fr 80px; gap:12px; align-items:start;">
+            <div class="wf-stack-s" style="gap:2px;"><span class="wf-h3">▸ notes</span><span class="wf-mono wf-muted">~/notes</span></div>
+            <div class="wf-row"><span class="wf-tag"># Notes</span></div>
+            <span class="wf-small">Lead</span>
+            <span class="wf-small">1,180</span>
+          </div>
+          <div style="display:grid; grid-template-columns:2.2fr 1.4fr 1.3fr 80px; gap:12px; align-items:start;">
+            <div class="wf-stack-s" style="gap:2px;"><span class="wf-h3">▸ home</span><span class="wf-mono wf-muted">~/projects/home</span><span class="wf-small wf-muted">Excludes <span class="wf-mono">drafts/**</span></span></div>
+            <div class="wf-row"><span class="wf-tag"># Home repo</span></div>
+            <span class="wf-small">Lead · Reviewer</span>
+            <span class="wf-small">96</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="wf-row wf-small wf-muted">
+        <span>Never shared, whatever you set: <span class="wf-mono">.env*</span>, keys, <span class="wf-mono">~/.ssh</span>, <span class="wf-mono">node_modules</span>, <span class="wf-mono">.gitignore</span>d files. Binary files are listed, never read.</span>
+      </div>
+    </div>
+
+    <div class="wf-stack">
+      <div class="wf-box wf-stack">
+        <div class="wf-spread"><span class="wf-h3">Collections</span><span class="wf-small wf-muted">3 labels</span></div>
+        <div class="wf-stack-s">
+          <div class="wf-spread"><span class="wf-h3"># Skills</span><span class="wf-small">214 files</span></div>
+          <span class="wf-small wf-muted">2 sources · read by Lead, Worker</span>
+        </div>
+        <hr class="wf-divider">
+        <div class="wf-stack-s">
+          <div class="wf-spread"><span class="wf-h3"># Notes</span><span class="wf-small">1,180 files</span></div>
+          <span class="wf-small wf-muted">1 source · read by Lead</span>
+        </div>
+        <hr class="wf-divider">
+        <div class="wf-stack-s">
+          <div class="wf-spread"><span class="wf-h3"># Home repo</span><span class="wf-small">96 files</span></div>
+          <span class="wf-small wf-muted">1 source · read by Lead, Reviewer</span>
+        </div>
+      </div>
+
+      <div class="wf-box wf-stack">
+        <span class="wf-h3">Who reads what</span>
+        <div class="wf-stack-s wf-small">
+          <div class="wf-spread"><span><b>Lead</b></span><span>Skills · Notes · Home repo</span></div>
+          <div class="wf-spread"><span><b>Worker</b> <span class="wf-muted">· TimePlay Laptop</span></span><span>Skills</span></div>
+          <div class="wf-spread"><span><b>Reviewer</b></span><span>Home repo</span></div>
+          <div class="wf-spread"><span><b>Observer</b></span><span class="wf-muted">Nothing</span></div>
+          <div class="wf-spread"><span><b>Guests</b></span><span class="wf-muted">Never</span></div>
+        </div>
+        <span class="wf-btn is-quiet" style="align-self:flex-start; padding-left:0;">Change in MCP › Roles →</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+<div class="wf-note" style="left:880px; top:150px;">Mechanism: one flat list of shared things; collections are labels on rows, and filters above.</div>
+</div>
+</body>
+</html>

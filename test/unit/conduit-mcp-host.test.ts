@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createLibraryServer } from '../../server/library/service';
 import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import { createShimEndpoint } from '../../server/mcp/endpoint';
 import { type Identity, loadIdentity } from '../../server/network/identity';
@@ -59,8 +60,17 @@ import {
   type ToolName,
   type ToolPolicyPatch,
 } from '../../src/conduit-mcp/tool-policy';
+import { CONDUIT_INSTRUCTIONS } from '../../src/conduit-mcp/tool-schemas';
 import { RATE_LIMIT_PER_MIN } from '../../src/conduit-mcp/tools';
 import { type MessageRecord, THREAD_AGENT_LIMIT, toolError } from '../../src/conduit-mcp/types';
+import {
+  type BrowseResult,
+  INDEX_FALLBACK,
+  LIBRARY_LIMITS,
+  type LibraryPort,
+  type ReadResult,
+  type SearchResult,
+} from '../../src/contracts/library';
 import type { MonitorSession, RequestMirror } from '../../src/contracts/link-protocol';
 import type {
   ConnectMachineOk,
@@ -69,7 +79,7 @@ import type {
   MachineView,
 } from '../../src/contracts/machines';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
-import type { RemoteCaller } from '../../src/contracts/remote-principal';
+import type { RemoteCaller, RemotePrincipal } from '../../src/contracts/remote-principal';
 import type {
   McpHostDeps,
   NeedsYouFact,
@@ -384,6 +394,7 @@ function session(id: string, extra: Partial<Session> = {}): Session {
 function harness(
   opts: {
     dir?: string;
+    library?: LibraryPort;
     network?: NetworkPort;
     registry?: AgentRegistry;
     messagingOn?: () => boolean;
@@ -723,6 +734,7 @@ function harness(
     }
   };
   host = createConduitMcpHost({
+    library: opts.library,
     dir,
     policyIo: opts.policyIo,
     grantsIo: opts.grantsIo,
@@ -1573,6 +1585,267 @@ describe('createConduitMcpHost — launch', () => {
     fs.writeFileSync(path.join(h.dir, 'launch', 'old.json'), '{}');
     await h.host.start();
     expect(fs.existsSync(path.join(h.dir, 'launch', 'old.json'))).toBe(false);
+  });
+});
+
+describe('Library tools over the endpoint', () => {
+  const fakeLibrary = () => ({
+    call: vi.fn<LibraryPort['call']>().mockResolvedValue({
+      ok: true,
+      value: { entries: [] },
+    }),
+    indexText: vi.fn<LibraryPort['indexText']>(
+      async ({ sessionId }) => 'Library index for ' + sessionId,
+    ),
+    sessionGone: vi.fn<LibraryPort['sessionGone']>(),
+  });
+
+  function roleLibrary(h: Harness, remote?: RemotePrincipal) {
+    const library = createLibraryServer({
+      userData: h.dir,
+      home: h.dir,
+      now: () => h.clock.t,
+      watchDir: () => ({ close: () => {} }),
+      record: () => {},
+      roleOf: ({ sessionId }) => h.host.libraryRoleOf(remote ?? sessionId),
+    });
+    const worker = { id: 'c-00000001', name: 'Worker notes', sources: [] };
+    const lead = { id: 'c-00000002', name: 'Lead notes', sources: [] };
+    expect(
+      library.save({
+        rev: 0,
+        collections: [worker, lead],
+        roleCollections: { worker: [worker.id], lead: [lead.id] },
+      }),
+    ).toMatchObject({ ok: true });
+    return library;
+  }
+
+  it('uses a local session role and sees an edit on the next Library call', async () => {
+    const h = harness();
+    await h.host.start();
+    await launch(h, 's1');
+    const library = roleLibrary(h);
+    const caller = { machine: 'local', sessionId: 's1', handle: 'fake-1' };
+    try {
+      const point = { kind: 'session' as const, sessionId: caller.sessionId };
+      await setProfile(h, point, 'lead');
+      expect(library.indexText(caller)).toContain('Lead notes');
+      await setProfile(h, point, 'worker');
+      expect(library.indexText(caller)).toContain('Worker notes');
+    } finally {
+      library.stop();
+    }
+  });
+
+  it.each([
+    {
+      name: 'peer assignment',
+      controller: false,
+      trust: 'own',
+      assigned: true,
+      failClosed: false,
+      role: 'lead',
+      text: 'Lead notes',
+    },
+    {
+      name: 'controller default',
+      controller: true,
+      trust: 'own',
+      assigned: false,
+      failClosed: false,
+      role: 'lead',
+      text: 'Lead notes',
+    },
+    {
+      name: 'own peer default',
+      controller: false,
+      trust: 'own',
+      assigned: false,
+      failClosed: false,
+      role: 'worker',
+      text: 'Worker notes',
+    },
+    {
+      name: 'fail-closed policy',
+      controller: true,
+      trust: 'own',
+      assigned: false,
+      failClosed: true,
+      role: 'observer',
+      text: INDEX_FALLBACK,
+    },
+    {
+      name: 'guest with a peer assignment',
+      controller: false,
+      trust: 'guest',
+      assigned: true,
+      failClosed: false,
+      role: null,
+      text: INDEX_FALLBACK,
+    },
+  ] as const)('uses the $name when resolving Library access', async (fixture) => {
+    const remote: RemotePrincipal = {
+      kind: 'remote',
+      machineId: 'm-0123abcd',
+      handle: 'remote-1',
+      trust: fixture.trust,
+      controller: fixture.controller,
+    };
+    const policy = serializePolicyFile({
+      version: 1,
+      profiles: [],
+      assignments: fixture.assigned
+        ? [
+            {
+              point: { kind: 'peer', machineId: remote.machineId },
+              assignment: { profileId: 'lead', exceptions: [], onScreenOnly: false },
+            },
+          ]
+        : [],
+      overrides: [],
+      migratedFrom: null,
+      notes: { onScreenOnlyOffered: [] },
+    });
+    const h = harness({
+      policyIo: {
+        read: () => (fixture.failClosed ? 'not a policy file' : policy),
+        writeSync: () => true,
+      },
+    });
+    await h.host.start();
+    const library = roleLibrary(h, remote);
+    try {
+      expect(h.host.libraryRoleOf(remote)).toBe(fixture.role);
+      const caller = {
+        machine: remote.machineId,
+        sessionId: 'remote-session',
+        handle: remote.handle,
+      };
+      const index = library.indexText(caller);
+      if (fixture.text === INDEX_FALLBACK) expect(index).toBe(INDEX_FALLBACK);
+      else expect(index).toContain(fixture.text);
+    } finally {
+      library.stop();
+    }
+  });
+
+  it('dispatches each valid call with the session identity and records the library target', async () => {
+    const library = fakeLibrary();
+    const append = vi.fn();
+    const h = harness({
+      library,
+      activityIo: {
+        append,
+        read: () => '',
+        list: () => [],
+        remove: () => undefined,
+        readArgs: () => '',
+        writeArgs: () => undefined,
+      },
+    });
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    const c = await client(h.ep, token);
+    const path = 'Dev/notes/start.md';
+    for (const [name, op, args, target, value] of [
+      ['browse_library', 'browse', { path }, path, { entries: [] }],
+      ['search_library', 'search', { query: 'start' }, 'start', { hits: [], partial: false }],
+      ['read_library', 'read', { path }, path, { path, text: 'Start here', totalLines: 1 }],
+    ] satisfies [string, string, object, string, BrowseResult | ReadResult | SearchResult][]) {
+      library.call.mockResolvedValueOnce({ ok: true, value });
+      expect(await c.call(name, args)).toMatchObject({ isError: false, body: value });
+      expect(library.call).toHaveBeenLastCalledWith(
+        { sessionId: 's1', handle: 'fake-1' },
+        op,
+        args,
+        expect.any(AbortSignal),
+      );
+      expect(JSON.parse(append.mock.lastCall?.[1])).toMatchObject({ action: name, target });
+    }
+    expect((await c.call('read_library', { path, extra: true })).body.error.code).toBe(
+      'invalid_args',
+    );
+    expect(library.call).toHaveBeenCalledTimes(3);
+    library.call.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'binary', message: 'Binary file' },
+    });
+    expect((await c.call('read_library', { path })).body.error).toMatchObject({
+      code: 'binary',
+      message: 'Binary file',
+    });
+  });
+
+  it(
+    'initializes each connection with its session index and bounds a stalled lookup',
+    async () => {
+      const library = fakeLibrary();
+      const h = harness({ library });
+      await h.host.start();
+      for (const id of ['s1', 's2']) {
+        const { token } = await launch(h, id);
+        const c = await helloOnly(h.ep, token);
+        expect(await c.request(1, 'initialize')).toMatchObject({
+          result: { instructions: expect.stringContaining('Library index for ' + id) },
+        });
+      }
+      const { token } = await launch(h, 's3');
+      const c = await helloOnly(h.ep, token);
+      library.indexText.mockImplementationOnce(() => new Promise(() => {}));
+      expect(await c.request(1, 'initialize')).toMatchObject({
+        result: { instructions: expect.stringContaining(INDEX_FALLBACK) },
+      });
+      expect(library.indexText.mock.lastCall?.[1].aborted).toBe(true);
+      library.indexText.mockRejectedValueOnce(new Error('index fetch failed'));
+      expect(await c.request(2, 'initialize')).toMatchObject({
+        result: { instructions: expect.stringContaining(INDEX_FALLBACK) },
+      });
+    },
+    LIBRARY_LIMITS.indexFetchMs + 3000,
+  );
+
+  it('revokes the token even if the Library fails to release the session', async () => {
+    const library = fakeLibrary();
+    library.sessionGone.mockImplementationOnce(() => {
+      throw new Error('cleanup failed');
+    });
+    const h = harness({ library });
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    expect(h.tokens.rows()).toMatchObject({ rows: [{ sessionId: 's1' }] });
+    await h.host.onSessionDeleted('s1');
+    expect(library.sessionGone).toHaveBeenCalledWith('s1');
+    expect(h.tokens.rows()).toMatchObject({ state: 'loaded', rows: [] });
+    const c = await helloOnly(h.ep, token);
+    expect(await c.request(1, 'initialize')).toMatchObject({
+      result: { instructions: CONDUIT_INSTRUCTIONS },
+    });
+  });
+
+  it('offers empty discovery without a port and rejects a caller without a session', async () => {
+    const h = harness();
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    const c = await client(h.ep, token);
+    expect((await c.call('browse_library')).body).toEqual({ entries: [], message: INDEX_FALLBACK });
+    expect((await c.call('search_library', { query: 'notes' })).body).toEqual({
+      hits: [],
+      partial: false,
+      message: INDEX_FALLBACK,
+    });
+    expect((await c.call('read_library', { path: 'Notes/root.md' })).body.error.code).toBe(
+      'not_found',
+    );
+    const hello = await helloOnly(h.ep, null);
+    expect(await hello.request(1, 'initialize')).toMatchObject({
+      result: { instructions: CONDUIT_INSTRUCTIONS },
+    });
+    const human = await client(h.ep, null);
+    expect((await human.call('browse_library')).body.error).toMatchObject({
+      code: 'invalid_args',
+      message: 'Library tools are for agent sessions.',
+    });
   });
 });
 
@@ -3124,6 +3397,36 @@ describe('owner policy previews', () => {
 });
 
 describe('owner Activity queries', () => {
+  it('records a Library note with its target, outcome and reason', () => {
+    const append = vi.fn();
+    const h = harness({
+      activityIo: {
+        append,
+        read: () => '',
+        list: () => [],
+        remove: () => undefined,
+        readArgs: () => '',
+        writeArgs: () => undefined,
+      },
+    });
+    h.host.recordNote({
+      action: 'library.read',
+      handle: 'fake-1',
+      machineId: 'm-12345678',
+      target: 'Team/docs/shortcut/private.md',
+      summary: 'not_found: symlink_out',
+      outcome: 'refused',
+    });
+    expect(JSON.parse(append.mock.lastCall?.[1])).toMatchObject({
+      lane: 'note',
+      action: 'library.read',
+      principal: { handle: 'fake-1', machineId: 'm-12345678' },
+      target: 'Team/docs/shortcut/private.md',
+      summary: 'not_found: symlink_out',
+      outcome: 'refused',
+    });
+  });
+
   it('returns Activity only through the renderer query and rejects malformed filters', async () => {
     const read = vi.fn(() => '');
     const h = harness({

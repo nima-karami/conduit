@@ -377,6 +377,13 @@ describe('machine tool schemas (spec 5.1)', () => {
 
   it('every machine tool is in the catalog, in TOOL_NAMES order', () => {
     const names = toolSchemas().map((s) => s.name);
-    expect(names.slice(-3)).toEqual(['list_machines', 'connect_machine', 'disconnect_machine']);
+    expect(names.slice(-6)).toEqual([
+      'list_machines',
+      'connect_machine',
+      'disconnect_machine',
+      'browse_library',
+      'search_library',
+      'read_library',
+    ]);
   });
 });

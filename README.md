@@ -115,6 +115,10 @@ folder asks for **Workspace Trust** first.
 - **MCP, Links and Skills** — manage agent permissions and installations, linked people
   and machines, and bundled agent skills. Install skills for your user or a project where
   supported.
+- **Library** — share folders and files on this computer with agents, read-only, including
+  agents on your other machines. Group them into collections, see exactly what agents get
+  (secrets and binaries are never served), exclude items, and view the Library as a role.
+  Which roles read which collections is set in **MCP › Roles**.
 - **About** — check for updates, read release notes, set log verbosity, copy diagnostics
   and reset the layout or settings.
 
@@ -145,6 +149,7 @@ assignments can opt in to supported native launch permissions.
 | Work with sessions and terminals | `open_session`, `open_terminal`, `focus_session`, `close_session`, `read_screen`, `send_input`, `attach_folder` |
 | Open and close views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` |
 | Manage machine links | `list_machines`, `connect_machine`, `disconnect_machine` |
+| Read the Library their role allows | `browse_library`, `search_library`, `read_library` |
 
 ## Development
 

@@ -1,3 +1,4 @@
+import { LIBRARY_LIMITS } from '../contracts/library';
 import { MAX_ARGS, MAX_COMMAND_BYTES, MAX_MODEL_CHARS } from '../session-command';
 import { MAX_CLOSE_PATHS, MAX_CLOSE_SESSIONS, MAX_URL_BYTES } from './app-control-tools';
 import { MAX_LABEL_CHARS, MAX_OPEN_FILE_PATHS, MAX_OPEN_MESSAGE_CHARS } from './control-tools';
@@ -516,6 +517,56 @@ const MACHINE_SCHEMAS: readonly ToolSchema[] = [
   },
 ];
 
+const LIBRARY_PATH = {
+  type: 'string',
+  maxLength: 1024,
+  description: 'A library path from browse_library or search_library.',
+} as const;
+const LIBRARY_COLLECTION = { type: 'string', maxLength: LIBRARY_LIMITS.nameMax };
+
+const LIBRARY_SCHEMAS: readonly ToolSchema[] = [
+  {
+    name: 'browse_library',
+    description: 'Browse collections of skills, instructions and notes shared with this session.',
+    inputSchema: {
+      ...OBJECT,
+      properties: {
+        collection: LIBRARY_COLLECTION,
+        path: LIBRARY_PATH,
+        cursor: { type: 'string', maxLength: 256 },
+      },
+    },
+  },
+  {
+    name: 'search_library',
+    description:
+      'Find skills, instructions and notes in the shared Library. Use the returned paths with read_library.',
+    inputSchema: {
+      ...OBJECT,
+      properties: {
+        query: { type: 'string', maxLength: LIBRARY_LIMITS.queryChars },
+        collection: LIBRARY_COLLECTION,
+        kind: { type: 'string', enum: ['skill', 'instructions', 'doc', 'folder'] },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'read_library',
+    description:
+      'Read shared Library text at a path from browse_library or search_library. Offset is a zero-based line number.',
+    inputSchema: {
+      ...OBJECT,
+      properties: {
+        path: LIBRARY_PATH,
+        offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+        limit: { type: 'integer', minimum: 1, maximum: LIBRARY_LIMITS.readLines },
+      },
+      required: ['path'],
+    },
+  },
+];
+
 /** Every tool in TOOL_NAMES order; callers filter to the effective set. */
 export function toolSchemas(): ToolSchema[] {
   const all = [
@@ -524,6 +575,7 @@ export function toolSchemas(): ToolSchema[] {
     ...controlSchemas(),
     ...APP_CONTROL_SCHEMAS,
     ...MACHINE_SCHEMAS,
+    ...LIBRARY_SCHEMAS,
   ];
   const byName = new Map(all.map((s) => [s.name, s]));
   return TOOL_NAMES.map((n) => {

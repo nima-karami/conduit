@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · Checking what an agent sees</title>
+<link rel="stylesheet" href="../../../kit/wireframe.css">
+</head>
+<body class="wf">
+<div class="wf-frame">
+
+<!-- wf-locked:topbar -->
+<div class="wf-bar">
+  <span class="wf-h3">▢ Conduit</span>
+  <span class="wf-muted">‹ ›</span>
+  <div class="wf-grow" style="display:flex; justify-content:center;">
+    <span class="wf-input" style="width:420px;">Search sessions, agents, files…</span>
+  </div>
+  <span class="wf-btn">Files</span>
+  <span class="wf-btn">Changes <span class="wf-count">6</span></span>
+  <span class="wf-btn">Messages <span class="wf-count">14</span></span>
+  <span class="wf-muted">— ▢ ✕</span>
+</div>
+<!-- /wf-locked:topbar -->
+
+<div class="wf-body" style="grid-template-columns:264px 1fr 300px;">
+
+<!-- wf-locked:sidebar -->
+<div class="wf-region wf-panel wf-pad-s" style="display:flex; flex-direction:column; gap:12px;">
+  <div class="wf-spread"><span class="wf-label">Spaces</span><span class="wf-muted">+ ⋯</span></div>
+  <div class="wf-list">
+    <div class="is-selected wf-spread"><span>▦ All</span><span class="wf-small wf-muted">8 agents</span></div>
+    <div class="wf-spread"><span>C Conduit</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>N Nimbus</span><span class="wf-small wf-muted">main</span></div>
+    <div class="wf-spread"><span>No space</span><span class="wf-small wf-muted"></span></div>
+  </div>
+  <div class="wf-spread"><span class="wf-label">Agents · 8 live</span><span class="wf-muted">⌕ + ⋯</span></div>
+  <div class="wf-stack-s">
+    <span class="wf-label">Needs you</span>
+    <div class="wf-spread"><span>Three-process lead <span class="wf-small wf-muted">· Conduit</span></span><span class="wf-small">12m ◉</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>app lane</span><span class="wf-small">1m ◉</span></div>
+    <span class="wf-label">Done</span>
+    <div class="wf-spread"><span>Release notes</span><span class="wf-small">3m ◎</span></div>
+    <span class="wf-label">Working</span>
+    <div class="wf-spread"><span>api-server <span class="wf-small wf-muted">· Nimbus</span></span><span class="wf-small">31m ●</span></div>
+    <div class="wf-spread" style="padding-left:16px;"><span>server lane</span><span class="wf-small">8m ●</span></div>
+    <span class="wf-label">Idle</span>
+    <div class="wf-spread"><span>scratch</span><span class="wf-small">1h ○</span></div>
+    <span class="wf-label">Stopped (2) ›</span>
+  </div>
+  <div class="wf-grow"></div>
+  <span class="wf-small">⚙ Settings</span>
+</div>
+<!-- /wf-locked:sidebar -->
+
+<div class="wf-region" style="display:grid; grid-template-columns:150px 220px 1fr;">
+<div class="wf-region wf-panel wf-pad-s wf-stack-s">
+<span class="wf-small wf-muted">‹ Back</span>
+<span class="wf-label" style="margin-top:6px;">Settings</span>
+<div style="padding:4px 8px;">General</div>
+<div style="padding:4px 8px;">MCP</div>
+<div class="wf-box is-selected" style="padding:4px 8px;"><b>Library</b></div>
+<div style="padding:4px 8px;">Links</div>
+<div style="padding:4px 8px;">Appearance</div>
+<div style="padding:4px 8px;">Shortcuts</div>
+<div style="padding:4px 8px;">Skills</div>
+<div style="padding:4px 8px;">About</div>
+</div>
+<div class="wf-region wf-pad-s" style="display:flex; flex-direction:column; gap:8px;">
+<span class="wf-label">View as</span>
+<span class="wf-input wf-spread"><span>◉ Worker</span><span>▾</span></span>
+<div class="wf-spread"><span class="wf-label">Collections</span><span class="wf-muted">+</span></div>
+<div class="wf-stack-s">
+<div class=" wf-stack-s" style="padding:6px 8px; gap:2px;"><span>▣ Skills</span><span class="wf-small wf-muted">214 files</span></div>
+<div class=" wf-stack-s wf-muted" style="padding:6px 8px; gap:2px;"><span>⊘ Notes</span><span class="wf-small wf-muted">⚠ source missing · Worker can’t read</span></div>
+<div class=" wf-stack-s wf-muted" style="padding:6px 8px; gap:2px;"><span>⊘ Home repo</span><span class="wf-small wf-muted">Worker can’t read</span></div>
+<div class=" wf-stack-s" style="padding:6px 8px; gap:2px;"><span>▣ Design refs</span><span class="wf-small wf-muted">27 files</span></div>
+</div>
+<span class="wf-small wf-muted" style="padding:0 8px;">+ New collection</span>
+<hr class="wf-divider">
+<span class="wf-label">Always</span>
+<div class="wf-stack-s" style="padding:0 8px;"><span class="wf-small">⊘ Never shared</span><span class="wf-small wf-muted">Credentials, keys, ~/.ssh, node_modules, .gitignored files. Binaries listed, never read.</span></div>
+<div class="wf-grow"></div>
+<div class="wf-box wf-small wf-muted" style="padding:8px;">Drop a folder here to make a new collection</div>
+</div>
+<div class="wf-region wf-pad" style="display:flex; flex-direction:column; gap:10px;">
+<div class="wf-spread"><span class="wf-h2">What Worker reads</span><span class="wf-btn">Exit view as</span></div>
+<span class="wf-small wf-muted">241 files in 2 collections · 4 sessions: api-server, server lane, and 2 on TimePlay Laptop · <u>Change in MCP › Roles ›</u></span>
+<div class="wf-row"><span class="wf-input wf-grow">⌕ Search as Worker</span><span class="wf-small"><span class="wf-check is-on"></span> Show what Worker can’t read</span></div>
+<div>
+<div class="wf-spread wf-label" style="padding:4px 8px;"><span>Path agents see</span><span>Files</span></div><hr class="wf-divider">
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 8px;"><span>▾ ▣ <span class="wf-mono"><b>Skills/</b></span></span><span class="wf-muted">214</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▸ ▢ <span class="wf-mono">skills/</span></span><span class="wf-muted">132</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▸ ▢ <span class="wf-mono">nimbus-skills/</span></span><span class="wf-muted">82</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 8px;"><span>▾ ▣ <span class="wf-mono"><b>Design refs/</b></span></span><span class="wf-muted">27</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▾ ▢ <span class="wf-mono">design/</span></span><span class="wf-muted">26</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 44px;"><span>▸ ▢ <span class="wf-mono">kit/</span></span><span class="wf-muted">4</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 44px;"><span>▸ ▢ <span class="wf-mono">system/</span></span><span class="wf-muted">18</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 44px;"><span>▸ ▢ <span class="wf-mono">tools/</span></span><span class="wf-muted">3</span></div>
+<div class="wf-spread wf-small wf-muted" style="padding:3px 8px 3px 44px;"><span>⊘ <span class="wf-mono">rounds/</span></span><span class="wf-small">excluded by you · rounds/**</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 44px;"><span>▫ <span class="wf-mono">README.md</span></span><span class="wf-muted">1</span></div>
+<div class="wf-spread wf-small" style="padding:3px 8px 3px 26px;"><span>▫ <span class="wf-mono">UX.md</span></span><span class="wf-muted">1</span></div>
+<div class="wf-spread wf-small wf-muted" style="padding:3px 8px 3px 8px;"><span>⊘ <span class="wf-mono">Notes/</span></span><span class="wf-small">Worker can’t read · source missing</span></div>
+<div class="wf-spread wf-small wf-muted" style="padding:3px 8px 3px 8px;"><span>⊘ <span class="wf-mono">Home repo/</span></span><span class="wf-small">Worker can’t read</span></div>
+</div>
+<div class="wf-grow"></div>
+<span class="wf-small wf-muted">Read-only. Agents browse, search and read these paths; they never see ~/ paths.</span>
+</div>
+</div>
+
+<div class="wf-region wf-pad wf-stack">
+<div class="wf-spread"><span class="wf-h3">Problems <span class="wf-count">1</span></span></div>
+<div class="wf-box wf-stack-s">
+<span><b>⚠ Notes: source missing</b></span>
+<span class="wf-small">~/notes isn’t there any more. Since yesterday 16:40, reads of Notes are refused.</span>
+<span class="wf-small wf-muted">Found a folder with the same files:</span>
+<span class="wf-small wf-mono">~/Documents/notes · 1,180 files</span>
+<div class="wf-row"><span class="wf-btn is-primary">Use this folder</span><span class="wf-btn">Locate…</span></div>
+<span class="wf-small"><u>Remove source</u></span>
+</div>
+<hr class="wf-divider">
+<div class="wf-stack-s"><span class="wf-label">Worker reads today</span>
+<span class="wf-small">api-server · Skills/skills/feature-spec/SKILL.md · 2m</span>
+<span class="wf-small">server lane · TimePlay · search “tokens” in Design refs · 6m</span>
+<span class="wf-small wf-muted">Refused: server lane → Notes/ · role can’t read · 1h</span>
+<span class="wf-small"><u>Open in Activity ›</u></span>
+</div>
+</div>
+
+</div>
+
+<!-- wf-locked:statusbar -->
+<div class="wf-status">
+  <span>▭ This computer</span><span>⎇ feat/three-process</span><span>worktree tp-main</span><span>● 8 agents</span>
+  <span class="wf-tag is-solid">2 need you</span>
+  <span class="wf-grow"></span><span>Ctrl+Shift+P commands</span>
+</div>
+<!-- /wf-locked:statusbar -->
+<div class="wf-note" style="left:640px; top:60px;">View as a role: the same tree, filtered to agent paths</div>
+
+</div>
+</body>
+</html>

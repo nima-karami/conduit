@@ -11,6 +11,12 @@ import type {
 } from '../protocol';
 import type { TerminalImageWire } from '../terminal-attachments';
 import type { SessionAttentionFacts } from '../types';
+import {
+  LIBRARY_LIMITS,
+  LIBRARY_WIRE_OPS,
+  type LibraryErrorCode,
+  type LibraryWireOp,
+} from './library';
 import type { GuestSessionDirectoryRow } from './network-state';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from './remote-policy';
 import type { Capabilities, Capability } from './remote-principal';
@@ -29,7 +35,10 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 8 added the routed attach_folder tool (CON-44).
 // minor 9 added the hello's `nonce` and the `hello.proof` frame (plan 2026-11-16-remote-ssh-followups, F1).
 // minor 10 acknowledges image staging separately from terminal input.
-export const LINK_PROTOCOL = { major: 1, minor: 10 } as const;
+// minor 11 added `library.call` / `library.result`, sent by an ssh remote to its controller (CON-129).
+export const LINK_PROTOCOL = { major: 1, minor: 11 } as const;
+/** The lowest peer minor that serves library calls; below it the caller gets `not_supported`. */
+export const LIBRARY_MIN_MINOR = 11;
 export const DRIVE_ATTACHMENTS_MIN_MINOR = 10;
 export const TERMINAL_IMAGE_BYTES = 8 * 1024 * 1024;
 export const TERMINAL_IMAGE_COUNT = 8;
@@ -284,6 +293,25 @@ export type LinkFrame =
       id: string;
       ok: false;
       error: { code: string; message: string; retryable: boolean; hint?: string };
+    }
+  /**
+   * A remote's library call for one of its own sessions, sent to its ssh controller, which answers
+   * from its library (CON-129). The machine is the link's own; only the session id and handle travel.
+   */
+  | {
+      t: 'library.call';
+      id: string;
+      op: LibraryWireOp;
+      sessionId: string;
+      handle: string;
+      args: Record<string, unknown>;
+    }
+  | { t: 'library.result'; id: string; ok: true; result: Record<string, unknown> }
+  | {
+      t: 'library.result';
+      id: string;
+      ok: false;
+      error: { code: LibraryErrorCode; message: string; hint?: string };
     }
   /** A file request from A's owner, served only on an inbound ssh controller link (plan CON-43). */
   | { t: 'fs.req'; id: string; op: FsOp; sessionId: string; path: string }
@@ -692,6 +720,22 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
         : null;
     case 'call.result':
       return parseCallResult(raw);
+    case 'library.call':
+      return frame(
+        raw,
+        'library.call',
+        ['id', 'op', 'sessionId', 'handle', 'args'],
+        (r) =>
+          isCallId(r.id) &&
+          oneOf(r.op, LIBRARY_WIRE_OPS) &&
+          isPrintableCapped(r.sessionId, FS_SESSION_ID_MAX) &&
+          isPrintableCapped(r.handle, HANDLE_MAX) &&
+          isLibraryArgs(r.args),
+      )
+        ? raw
+        : null;
+    case 'library.result':
+      return parseLibraryResult(raw);
     case 'request.mirror':
       return frame(
         raw,
@@ -1181,6 +1225,9 @@ const PRINTABLE = /^[^\p{Cc}]*$/u;
 const isPrintableCapped = (v: unknown, max: number): boolean =>
   str(v) && v.length >= 1 && v.length <= max && PRINTABLE.test(v);
 
+// One rule for every session id that crosses a link, so a lane-local check can't drift from it.
+export const isWireSessionId = (v: unknown): v is string => isPrintableCapped(v, FS_SESSION_ID_MAX);
+
 const isCallId = (v: unknown): boolean => isPrintableCapped(v, CALL_ID_MAX);
 const POLICY_ID_MAX = 64;
 
@@ -1191,6 +1238,39 @@ function isCallArgs(v: unknown): boolean {
 /** The principal on the wire is a handle only; the machine id is always the link's own. */
 function isCallPrincipal(v: unknown): boolean {
   return hasKeys(v, ['handle']) && isPrintableCapped(v.handle, HANDLE_MAX);
+}
+
+const LIBRARY_ERROR_CODES: readonly LibraryErrorCode[] = [
+  'not_found',
+  'binary',
+  'too_large',
+  'invalid_args',
+  'not_permitted',
+  'rate_limited',
+  'unreachable',
+  'timed_out',
+  'not_supported',
+];
+const LIBRARY_MESSAGE_MAX = 1024;
+/** Library args are small by design (a path, a query); the serving side still validates them fully. */
+function isLibraryArgs(v: unknown): boolean {
+  return isRec(v) && utf8.encode(JSON.stringify(v)).length <= LIBRARY_LIMITS.argsMaxBytes;
+}
+function isLibraryError(v: unknown): boolean {
+  if (!isRec(v) || !oneOf(v.code, LIBRARY_ERROR_CODES)) return false;
+  if (!isPrintableCapped(v.message, LIBRARY_MESSAGE_MAX)) return false;
+  const keys = Object.keys(v);
+  if (!keys.every((k) => k === 'code' || k === 'message' || k === 'hint')) return false;
+  return v.hint === undefined || isPrintableCapped(v.hint, LIBRARY_MESSAGE_MAX);
+}
+/** `ok` picks the variant; each variant has exactly its own field, so the other is an extra key. */
+function parseLibraryResult(r: Rec): LinkFrame | null {
+  if (!isCallId(r.id) || !bool(r.ok)) return null;
+  if (r.ok)
+    return frame(r, 'library.result', ['id', 'ok', 'result'], (x) => isRec(x.result)) ? r : null;
+  return frame(r, 'library.result', ['id', 'ok', 'error'], (x) => isLibraryError(x.error))
+    ? r
+    : null;
 }
 
 /** `ok` picks the variant; each variant has exactly its own field, so the other is an extra key. */

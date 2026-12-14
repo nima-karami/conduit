@@ -17,6 +17,14 @@ import type {
 } from '../src/conduit-mcp/setup-types';
 import { emptyPolicyUi } from '../src/conduit-mcp/ui-types';
 import { type ContentSearchDeps, type Dirent, searchContent } from '../src/content-search';
+import type {
+  LibraryConfig,
+  LibraryOutcome,
+  LibraryUiState,
+  PreviewEntry,
+  SaveResult,
+  SourceCheck,
+} from '../src/contracts/library';
 import type { DndOpts, DndResult } from '../src/fs-dnd';
 import type { ImportConflictPolicy, ImportResult } from '../src/fs-import';
 import type { FsMutationRequest, MutationResult } from '../src/fs-mutations';
@@ -109,6 +117,16 @@ interface HostBridge {
       dest: SkillDestination,
       projectRoot: string | null,
     ): Promise<SkillInstallResult>;
+  };
+  library?: {
+    get(): Promise<LibraryUiState>;
+    save(next: LibraryConfig): Promise<SaveResult>;
+    checkSource(absPath: string): Promise<SourceCheck>;
+    preview(
+      collectionId: string,
+      sourceId: string,
+      rel: string,
+    ): Promise<LibraryOutcome<PreviewEntry[]>>;
   };
   mcpSetup?: {
     status(): Promise<SetupStatus>;
@@ -368,6 +386,8 @@ export async function mcpInstallAct(req: McpInstallRequest): Promise<McpInstallR
   if (result.ok) for (const cb of [...mcpInstallListeners]) cb();
   return result;
 }
+
+export const libraryBridge = host?.library;
 
 export const agentSetupStatus = () => host?.mcpSetup?.status() ?? Promise.resolve(null);
 

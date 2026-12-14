@@ -1,6 +1,7 @@
 import fs, { promises as fsPromises, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
+import { watchDir } from '../electron/watch-dir';
 import { atomicWriteFileSync } from '../src/atomic-write';
 import { decodePickedAttachments } from '../src/conduit-mcp/attachments';
 import { isCountedInput } from '../src/conduit-mcp/draft-input';
@@ -9,6 +10,19 @@ import { CLI_BINARIES } from '../src/conduit-mcp/install-types';
 import type { AgentIdentityAdapter } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
 import type { HcClient } from '../src/contracts/hc';
+import {
+  type BrowseResult,
+  INDEX_FALLBACK,
+  type LibraryCaller,
+  type LibraryOp,
+  type LibraryPort,
+  parseBrowseArgs,
+  parseReadArgs,
+  parseSearchArgs,
+  type ReadResult,
+  type RoleId,
+  type SearchResult,
+} from '../src/contracts/library';
 import { LINKS_MOVE_UNAVAILABLE_MESSAGE } from '../src/contracts/network-state';
 import type {
   ServerAttentionSnapshot,
@@ -21,6 +35,7 @@ import type { AdoptedTerminal } from '../src/contracts/terminal-runtime';
 import { folderKey } from '../src/folder-key';
 import { HcDisconnectedError } from '../src/hc-client';
 import type { HostPlatform } from '../src/lsp-binary';
+import { stripUnprintable } from '../src/network/addresses';
 import { readE2eSshArgsPrefix } from '../src/network/ssh-argv';
 import { COMMAND_AGENT_ID } from '../src/session-command';
 import {
@@ -34,6 +49,8 @@ import type { AgentDefinition, SessionCommand } from '../src/types';
 import { createDomain, type DomainLog } from './domain';
 import { createClaudeHookFeed } from './domain/agent-identity';
 import { createCodexRolloutWatch } from './domain/codex-rollout-watch';
+import { isLibraryConfig } from './library/config-store';
+import { createLibraryServer } from './library/service';
 import type { ShellCore } from './lifecycle/shell';
 import { type AppEventSink, createMcp, type McpServerDeps, type ServerMcp } from './mcp';
 import { activityAuditSink } from './mcp/activity-audit-sink';
@@ -47,6 +64,27 @@ import { RpcFault, type RpcHandler, RpcProtocolFault } from './transport/pipe';
 
 /** C2 `sessions.changed` is coalesced to at most one per this (server-protocol.ts). */
 const STATUS_RESEND_MS = 150;
+
+export function createLibraryRoleResolver(
+  mcpOf: () => Pick<ServerMcp, 'libraryRoleOf'> | undefined,
+  trustOf: NetworkService['trustOf'],
+): (caller: LibraryCaller) => RoleId | null {
+  return (caller) => {
+    const mcp = mcpOf();
+    if (!mcp) return null;
+    if (caller.machine === 'local') return mcp.libraryRoleOf(caller.sessionId);
+    const trust = trustOf(caller.machine);
+    if (!trust) return null;
+    return mcp.libraryRoleOf({
+      kind: 'remote',
+      machineId: caller.machine,
+      handle: caller.handle,
+      trust,
+      // Library calls flow from the linked machine to its controller (Library spec §3).
+      controller: false,
+    });
+  };
+}
 
 export interface ServicesOptions {
   identityAdapters?: (
@@ -86,6 +124,33 @@ export interface ServicesOptions {
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+function hasLibraryResultShape(
+  op: LibraryOp,
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & (BrowseResult | SearchResult | ReadResult) {
+  switch (op) {
+    case 'browse':
+      return (
+        Array.isArray(value.entries) &&
+        (value.nextCursor === undefined || typeof value.nextCursor === 'string') &&
+        (value.message === undefined || typeof value.message === 'string')
+      );
+    case 'search':
+      return (
+        Array.isArray(value.hits) &&
+        typeof value.partial === 'boolean' &&
+        (value.message === undefined || typeof value.message === 'string')
+      );
+    case 'read':
+      return (
+        typeof value.path === 'string' &&
+        typeof value.text === 'string' &&
+        typeof value.totalLines === 'number' &&
+        (value.nextOffset === undefined || typeof value.nextOffset === 'number')
+      );
+  }
+}
+
 const paramsOf = (params: unknown): Record<string, unknown> => (record(params) ? params : {});
 const str = (p: Record<string, unknown>, key: string): string => {
   const v = p[key];
@@ -499,7 +564,86 @@ export function createServices(o: ServicesOptions) {
     warn: (msg, data) => log.warn('conduit-mcp', msg, data),
   });
 
+  const library = createLibraryServer({
+    userData: o.userData,
+    home: o.homeDir,
+    roleOf: createLibraryRoleResolver(
+      () => mcp,
+      (machineId) => network?.trustOf(machineId) ?? null,
+    ),
+    now: Date.now,
+    watchDir,
+    record: ({ principal, op, target, outcome, reason }) => {
+      const separator = principal.lastIndexOf('@');
+      m().recordNote({
+        action: `library.${op}`,
+        machineId: principal.slice(separator + 1),
+        handle: stripUnprintable(principal.slice(0, separator)),
+        target,
+        outcome:
+          outcome === 'answered'
+            ? 'ok'
+            : reason || outcome === 'rate_limited'
+              ? 'refused'
+              : 'error',
+        summary: reason ? `${outcome}: ${reason}` : outcome,
+      });
+    },
+  });
+  const offLibrary = library.onChange(() => emit('library.changed', library.ui()));
+  network?.setLibrary(library);
+  const link = network?.libraryLink;
+  const libraryPort: LibraryPort = {
+    async call(caller, op, args, signal) {
+      if (link?.controller()) {
+        if (!record(args))
+          return {
+            ok: false,
+            error: { code: 'invalid_args', message: 'Expected Library arguments' },
+          };
+        const result = await link.forward(caller, op, args, signal);
+        if (!result.ok) return result;
+        if (!hasLibraryResultShape(op, result.value))
+          return {
+            ok: false,
+            error: {
+              code: 'unreachable',
+              message: 'The Library controller returned an invalid result.',
+            },
+          };
+        return { ok: true, value: result.value };
+      }
+
+      const local = { ...caller, machine: 'local' };
+      switch (op) {
+        case 'browse': {
+          const parsed = parseBrowseArgs(args);
+          return parsed.ok ? library.browse(local, parsed.value) : parsed;
+        }
+        case 'search': {
+          const parsed = parseSearchArgs(args);
+          return parsed.ok ? library.search(local, parsed.value) : parsed;
+        }
+        case 'read': {
+          const parsed = parseReadArgs(args);
+          return parsed.ok ? library.read(local, parsed.value) : parsed;
+        }
+      }
+    },
+    async indexText(caller, signal) {
+      if (!link?.controller()) return library.indexText({ ...caller, machine: 'local' });
+      const result = await link.forward(caller, 'index', {}, signal);
+      return result.ok && typeof result.value.text === 'string'
+        ? result.value.text
+        : INDEX_FALLBACK;
+    },
+    sessionGone(sessionId) {
+      if (!link?.controller()) library.sessionGone({ machine: 'local', sessionId });
+    },
+  };
+
   mcp = createMcp({
+    library: libraryPort,
     machineId,
     network: network?.port(),
     sessions: domain.sessions,
@@ -675,6 +819,22 @@ export function createServices(o: ServicesOptions) {
     }
     const p = paramsOf(request.params);
     switch (request.method) {
+      case 'library.get':
+        return { result: library.ui() };
+      case 'library.save': {
+        const next = p.next;
+        if (!isLibraryConfig(next)) throw new RpcFault('invalid', 'Expected Library config');
+        return { result: library.save(next) };
+      }
+      case 'library.checkSource':
+        return library.checkSource(str(p, 'absPath')).then((result) => ({ result }));
+      case 'library.preview': {
+        const rel = p.rel;
+        if (typeof rel !== 'string') throw new RpcFault('invalid', 'Expected rel');
+        return library
+          .preview(str(p, 'collectionId'), str(p, 'sourceId'), rel)
+          .then((result) => ({ result }));
+      }
       case 'term.input': {
         const data = p.data;
         if (typeof data !== 'string') throw new RpcFault('invalid', 'Expected data');
@@ -776,6 +936,8 @@ export function createServices(o: ServicesOptions) {
         } catch (error) {
           log.error('mcp', `stop failed: ${String(error)}`);
         }
+        offLibrary();
+        library.stop();
         await domain.dispose();
         attention.dispose();
         await runtime.close();

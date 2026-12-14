@@ -18,6 +18,7 @@ import {
   isExpiring,
 } from './grant-store';
 import {
+  type AssignmentPrincipal,
   assignmentFor,
   decide as decideEngine,
   isLiveGrant,
@@ -108,6 +109,7 @@ export type RemoteApplyResult =
     };
 
 export interface PolicyService {
+  profileFor(principal: AssignmentPrincipal): Profile;
   start(): void;
   stop(): Promise<void>;
   decide(input: Omit<PolicyInput, 'now'>): PolicyDecision;
@@ -1225,6 +1227,11 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
 
     legacyLowerPoint(launchedCli) {
       return legacyLowerPoint(stateNow(), launchedCli);
+    },
+
+    profileFor(principal) {
+      const state = stateNow();
+      return profileById(state, assignmentFor(state, principal).assignment.profileId) ?? OBSERVER;
     },
 
     profileName(id) {

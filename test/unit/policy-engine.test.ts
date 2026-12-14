@@ -25,7 +25,7 @@ import type {
   ProfileId,
   Reason,
 } from '../../src/conduit-mcp/policy-types';
-import { TOOL_NAMES, type ToolName } from '../../src/conduit-mcp/tool-policy';
+import { LIBRARY_TOOL_NAMES, TOOL_NAMES, type ToolName } from '../../src/conduit-mcp/tool-policy';
 import { type Capabilities, principalAddress } from '../../src/contracts/remote-principal';
 
 const NOW = Date.parse('2026-11-14T12:00:00Z');
@@ -998,6 +998,13 @@ describe('decide', () => {
 });
 
 describe('visibleTools', () => {
+  it.each(BUILT_IN_PROFILES.map(({ id }) => id))('lists Library tools for %s', (id) => {
+    const listed = visibleTools(state({ default: assignment(id) }), session(), NOW);
+    expect(listed.filter((tool) => LIBRARY_TOOL_NAMES.some((name) => name === tool))).toEqual([
+      ...LIBRARY_TOOL_NAMES,
+    ]);
+  });
+
   it('hides an anywhere deny', () => {
     const assignments = {
       default: assignment('worker', [

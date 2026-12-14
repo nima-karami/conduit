@@ -9,6 +9,7 @@
     "webview/ts.worker.ts",
     "src/content-search-worker.ts",
     "tools/*.mjs",
+    "scripts/vm/library-vm-check.mjs",
     "esbuild.mjs",
     "test/unit/*.test.ts",
     "test/unit/*.test.tsx",
@@ -18,7 +19,14 @@
     "test/e2e/fixtures/*.cjs"
   ],
   "ignoreDependencies": ["electron-updater", "dompurify"],
-  "ignorePatterns": ["out/**", "dist/**", "designs/**", "node_modules/**", "docs/design/**"],
+  "ignorePatterns": [
+    "out/**",
+    "dist/**",
+    "designs/**",
+    "node_modules/**",
+    "docs/design/**",
+    "scripts/vm/library-vm-guest.mjs"
+  ],
   "ignoreExports": [
     {
       "file": "src/protocol.ts",

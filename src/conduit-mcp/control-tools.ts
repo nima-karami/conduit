@@ -113,6 +113,7 @@ export interface ControlDeps {
   claimHandle(sessionId: string, tool: 'open_session' | 'open_terminal'): Handle | null;
   now(): number;
   info(message: string, data: Record<string, unknown>): void;
+  warn(message: string, data: Record<string, unknown>): void;
   foldersOf(sessionId: string): { home: string; roots: string[] } | undefined;
   /** This machine's name, for the hint that sends a remote caller's ask to its owner. */
   selfName(): string;
@@ -349,7 +350,13 @@ function parseSessionArgs(
   if (isFail(model)) return model;
   const message = parseMessage(o.message);
   if (isFail(message)) return message;
-  return { ...common(o, label), agent: o.agent, closeWhenDone, model, message };
+  return {
+    ...common(o, label),
+    agent: o.agent,
+    closeWhenDone,
+    model,
+    message,
+  };
 }
 
 function parseTerminalArgs(
