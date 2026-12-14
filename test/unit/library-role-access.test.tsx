@@ -188,3 +188,38 @@ it('keeps the checklist disabled when disconnected', async () => {
   await clickControl(writingBox);
   expect(api.save).not.toHaveBeenCalled();
 });
+
+it('reports a pending-save Undo and lets the user retry after the save settles', async () => {
+  const pending = Promise.withResolvers<SaveResult>();
+  api.get
+    .mockResolvedValueOnce(snapshot(config))
+    .mockResolvedValueOnce(
+      snapshot({
+        ...config,
+        rev: 2,
+        roleCollections: { lead: [release], worker: [writing, release] },
+      }),
+    )
+    .mockResolvedValueOnce(
+      snapshot({ ...config, rev: 3, roleCollections: { lead: [release], worker: [release] } }),
+    )
+    .mockResolvedValueOnce(
+      snapshot({ ...config, rev: 4, roleCollections: { lead: [release], worker: [] } }),
+    );
+  api.save
+    .mockResolvedValueOnce({ ok: true, rev: 2 })
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ ok: true, rev: 4 });
+  await mount();
+  await clickControl(releaseBox);
+  const firstUndo = pushToast.mock.calls[0][0].action;
+  await clickControl(writingBox);
+  await act(async () => firstUndo.run());
+  expect(api.save).toHaveBeenCalledTimes(2);
+  expect(pushToast.mock.calls.at(-1)?.[0].message).toBe(S.undoRetry);
+  const retry = pushToast.mock.calls.at(-1)?.[0].action;
+  await act(async () => pending.resolve({ ok: true, rev: 3 }));
+  await act(async () => retry.run());
+  expect(checked(releaseBox)).toBe(false);
+  expect(checked(writingBox)).toBe(false);
+});

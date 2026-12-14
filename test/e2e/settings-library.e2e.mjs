@@ -71,7 +71,7 @@ await runScenario(
       await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), folder);
       await click(page, button('Add folder…'));
       await collection.filter({ hasText: '2 files' }).waitFor({ state: 'visible' });
-      const tree = library.getByRole('table', { name: 'Library files' });
+      const tree = library.getByRole('treegrid', { name: 'Library files' });
       await tree.getByText('Writing/Notes/guide.md', { exact: true }).waitFor({ state: 'visible' });
       await tree
         .getByRole('row', { name: /\.env\.example.*Never shared/ })
@@ -100,7 +100,7 @@ await runScenario(
         page,
         page
           .locator('.toast')
-          .filter({ hasText: 'Excluded rounds/**.' })
+          .filter({ hasText: 'Excluded /rounds/**.' })
           .getByRole('button', { name: 'Undo' }),
       );
       await tree.getByText('Writing/Notes/rounds', { exact: true }).waitFor({ state: 'visible' });

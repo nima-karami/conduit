@@ -1,4 +1,11 @@
-import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   LIBRARY_LIMITS,
   type LibraryCollection,
@@ -28,6 +35,96 @@ type BrowseProps = {
   busy: boolean;
   menuRow?: string;
 };
+
+export function LibraryTree({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    const table = ref.current;
+    if (!table) return;
+    const ensureTabStop = () => {
+      if (!table.querySelector('[data-tree-row][tabindex="0"]')) {
+        const first = table.querySelector<HTMLElement>('[data-tree-row]');
+        if (first) first.tabIndex = 0;
+      }
+    };
+    ensureTabStop();
+    const observer = new MutationObserver(ensureTabStop);
+    observer.observe(table, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
+  function navigate(event: KeyboardEvent<HTMLTableElement>) {
+    if (!(event.target instanceof HTMLElement)) return;
+    const row = event.target.closest<HTMLTableRowElement>('[data-tree-row]');
+    if (!row) return;
+    const rows = [...event.currentTarget.querySelectorAll<HTMLTableRowElement>('[data-tree-row]')];
+    const index = rows.indexOf(row);
+    const depth = Number(row.getAttribute('aria-level'));
+    const expanded = row.getAttribute('aria-expanded');
+    const toggle = () => row.querySelector<HTMLButtonElement>('.library-tree-label')?.click();
+    let target: HTMLElement | undefined;
+    switch (event.key) {
+      case 'ArrowUp':
+        target = rows[index - 1];
+        break;
+      case 'ArrowDown':
+        target = rows[index + 1];
+        break;
+      case 'Home':
+        target = rows[0];
+        break;
+      case 'End':
+        target = rows.at(-1);
+        break;
+      case 'ArrowRight':
+        if (expanded === 'false') toggle();
+        else if (expanded === 'true' && Number(rows[index + 1]?.getAttribute('aria-level')) > depth)
+          target = rows[index + 1];
+        break;
+      case 'ArrowLeft':
+        if (expanded === 'true') toggle();
+        else
+          target = rows
+            .slice(0, index)
+            .findLast((item) => Number(item.getAttribute('aria-level')) < depth);
+        break;
+      case 'Enter':
+        if (event.target !== row) return;
+        toggle();
+        break;
+      case 'ContextMenu':
+      case 'F10':
+        if (event.key === 'F10' && !event.shiftKey) return;
+        row.querySelector<HTMLButtonElement>('.library-row-more')?.click();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    target?.focus();
+  }
+
+  return (
+    <table
+      ref={ref}
+      className="library-tree"
+      role="treegrid"
+      aria-label={S.treeLabel}
+      onKeyDown={navigate}
+      onFocus={(event) => {
+        const row = event.target.closest<HTMLTableRowElement>('[data-tree-row]');
+        if (!row) return;
+        for (const item of event.currentTarget.querySelectorAll<HTMLTableRowElement>(
+          '[data-tree-row][tabindex="0"]',
+        ))
+          item.tabIndex = -1;
+        row.tabIndex = 0;
+      }}
+    >
+      {children}
+    </table>
+  );
+}
 
 export function LibraryPreview({
   view,
@@ -68,7 +165,14 @@ function CollectionGroup({
   const [expanded, expand] = useState(true);
   return (
     <>
-      <tr className="library-root library-collection-group" data-excluded={!readable}>
+      <tr
+        className="library-root library-collection-group"
+        data-tree-row={collection.id}
+        data-excluded={!readable}
+        tabIndex={-1}
+        aria-level={1}
+        aria-expanded={readable ? expanded : undefined}
+      >
         <td>
           <TreeLabel
             depth={0}
@@ -113,6 +217,7 @@ function TreeLabel({
       className="library-tree-label"
       style={style}
       aria-expanded={expanded}
+      tabIndex={-1}
       onClick={toggle}
     >
       <IconChevron size={12} className={expanded ? 'library-tree-chevron--expanded' : undefined} />
@@ -174,9 +279,10 @@ function PreviewNode({
   initiallyOpen?: boolean;
 }) {
   const [expanded, expand] = useState(initiallyOpen ?? false);
-  const [loaded, setLoaded] = useState<
-    { revision: number; entries: PreviewEntry[] } | { revision: number; error: string }
-  >();
+  const [loaded, setLoaded] = useState<{
+    revision: number;
+    value: { entries: PreviewEntry[] } | { error: string };
+  }>();
   const rel = entry?.rel ?? '';
   const status = statuses?.[source.id];
   const missing = status?.state === 'missing';
@@ -184,7 +290,9 @@ function PreviewNode({
     !!rel &&
     !!entry &&
     ['folder', 'skill'].includes(entry.kind) &&
-    source.exclude.includes(rowExclude(rel, true));
+    source.exclude.some(
+      (pattern) => pattern === rowExclude(rel, true) || pattern === rowExclude(rel, true).slice(1),
+    );
   const visibleEntry =
     exactFolderExclude && !entry.excluded ? { ...entry, excluded: 'excluded' as const } : entry;
   const fileSource = !entry && source.kind === 'file';
@@ -202,14 +310,13 @@ function PreviewNode({
     void libraryBridge.preview(collectionId, sourceId, rel).then(
       (result) => {
         if (active)
-          setLoaded(
-            result.ok
-              ? { revision, entries: result.value }
-              : { revision, error: result.error.message },
-          );
+          setLoaded({
+            revision,
+            value: result.ok ? { entries: result.value } : { error: result.error.message },
+          });
       },
       (error: unknown) => {
-        if (active) setLoaded({ revision, error: libraryError(error) });
+        if (active) setLoaded({ revision, value: { error: libraryError(error) } });
       },
     );
     return () => {
@@ -217,7 +324,10 @@ function PreviewNode({
     };
   }, [collectionId, sourceId, rel, load, revision]);
 
-  const page = loaded?.revision === revision ? loaded : undefined;
+  const page =
+    loaded && (loaded.revision === revision || 'entries' in loaded.value)
+      ? loaded.value
+      : undefined;
   const entries = page && 'entries' in page ? page.entries : [];
   const knownFileExclude =
     fileSource &&
@@ -230,7 +340,9 @@ function PreviewNode({
       : undefined;
   const shownEntry = visibleEntry ?? fileEntry;
   const name = rel.split('/').at(-1) || source.name;
-  const reason = sharedReason(source, shownEntry);
+  const reason =
+    sharedReason(source, shownEntry) ??
+    (fileSource && page && 'error' in page ? [page.error] : undefined);
   const path =
     reason || missing || (fileSource && !fileEntry)
       ? undefined
@@ -241,12 +353,10 @@ function PreviewNode({
       <tr
         className={entry ? undefined : 'library-root'}
         data-excluded={!!reason || missing}
-        onKeyDown={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-            event.preventDefault();
-            event.currentTarget.querySelector<HTMLButtonElement>('.library-row-more')?.click();
-          }
-        }}
+        data-tree-row={rowId}
+        tabIndex={-1}
+        aria-level={depth + 1}
+        aria-expanded={expandable ? expanded : undefined}
       >
         <td>
           <TreeLabel
@@ -275,6 +385,7 @@ function PreviewNode({
               className="iconbtn library-more library-row-more"
               aria-label={entry ? `Actions for ${name}` : `Source actions for ${name}`}
               aria-haspopup="menu"
+              tabIndex={-1}
               aria-expanded={menuRow === rowId}
               disabled={busy}
               onClick={(event) => onAction(collection, source, shownEntry, event, rowId)}

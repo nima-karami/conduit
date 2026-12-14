@@ -228,7 +228,7 @@ export function SettingsPage({
     setLibrarySelection(libraryOrigin?.id);
     setLibraryOrigin(undefined);
     setTab('library');
-    libraryNavRef.current?.focus();
+    if (!libraryOrigin) libraryNavRef.current?.focus();
   }
 
   const nestedBack = useRef<BackHandler | null>(null);
@@ -297,7 +297,7 @@ export function SettingsPage({
           )}
           {tab === 'mcp' && (
             <LibraryNavigation.Provider value={libraryOrigin}>
-              {libraryOrigin && (
+              {libraryOrigin && mcpTab === 'roles' && (
                 <button
                   type="button"
                   className="permissions-drawer__link library-return"

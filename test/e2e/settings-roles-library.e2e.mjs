@@ -80,6 +80,10 @@ await runScenario(
     const collection = library.getByRole('option', { name: /^Design refs/ });
     await collection.waitFor({ state: 'visible' });
     assert(
+      await collection.evaluate((row) => row === document.activeElement),
+      'Back focuses the collection row',
+    );
+    assert(
       (await collection.getAttribute('aria-selected')) === 'true',
       'Back restores the collection selection',
     );
@@ -88,6 +92,7 @@ await runScenario(
     await settings
       .getByRole('tabpanel', { name: 'Activity', exact: true })
       .waitFor({ state: 'visible' });
+    await back.waitFor({ state: 'hidden' });
     log(
       'Set and undid Worker access, returned to the same collection, and followed the Activity link',
     );

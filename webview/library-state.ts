@@ -16,6 +16,16 @@ export function libraryError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export async function runLibraryUndo(undo: () => Promise<boolean>) {
+  if (!(await undo())) {
+    pushToast({
+      variant: 'error',
+      message: S.undoRetry,
+      action: { label: S.retry, run: () => void runLibraryUndo(undo) },
+    });
+  }
+}
+
 export function useLibraryState(api = libraryBridge) {
   const latest = useRef<LibraryUiState | null>(null);
   const broadcasts = useRef(0);

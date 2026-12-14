@@ -67,8 +67,10 @@ export function agentPath(collection: LibraryCollection, source: LibrarySource, 
 }
 
 export function rowExclude(rel: string, folder: boolean) {
-  const literal = rel.replace(/[*?[\]\\]/g, '\\$&');
-  return folder ? `${literal}/**` : literal;
+  const literal = rel
+    .replace(/[*?[\]\\]/g, '\\$&')
+    .replace(/ +$/, (spaces) => spaces.replaceAll(' ', '\\ '));
+  return folder ? `/${literal}/**` : `/${literal}`;
 }
 
 export function toggleExclude(source: LibrarySource, pattern: string, enabled: boolean) {
@@ -79,8 +81,17 @@ export function toggleExclude(source: LibrarySource, pattern: string, enabled: b
 export function matchingExclude(source: LibrarySource, rel: string) {
   const filename = rel.split('/').at(-1) ?? '';
   return source.exclude.find((pattern) => {
-    if (pattern === rowExclude(rel, false) || pattern === rowExclude(rel, true)) return true;
-    if (pattern.endsWith('/**') && rel.startsWith(pattern.slice(0, -2))) return true;
+    const literal = rowExclude(rel, false);
+    if (pattern === literal || pattern === `${literal}/**` || pattern === `${literal.slice(1)}/**`)
+      return true;
+    if (pattern === filename || pattern === rel) return true;
+    if (
+      pattern.endsWith('/**') &&
+      rowExclude(rel, false).startsWith(
+        pattern.startsWith('/') ? pattern.slice(0, -2) : `/${pattern.slice(0, -2)}`,
+      )
+    )
+      return true;
     return pattern.startsWith('**/*.') && filename.endsWith(pattern.slice(4));
   });
 }

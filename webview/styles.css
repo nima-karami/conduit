@@ -18928,10 +18928,19 @@ button.link-page__request-badge:hover {
   gap: 6px;
 }
 .library-problem {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  flex-wrap: wrap;
   gap: 6px;
+}
+.library-problem-actions {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.library-tree [data-tree-row]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
 }
 .library-problem code {
   white-space: normal;

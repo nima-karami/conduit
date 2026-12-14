@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { Profile } from '../../src/conduit-mcp/policy-types';
 import { collectionFileCount, roleCanRead, setRoleCollection } from '../library-browser';
-import { useLibraryState } from '../library-state';
+import { runLibraryUndo, useLibraryState } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
 import { useNetworkState } from '../network-store';
 import { pushToast } from '../toast-store';
@@ -30,8 +30,8 @@ export function LibraryRoleAccess({
     if (!(await apply(enabled))) return;
     pushToast({
       variant: 'info',
-      message: `${role.name} can ${enabled ? 'now' : 'no longer'} read ${name}.`,
-      action: { label: S.undo, run: () => void apply(!enabled) },
+      message: S.roleAccessChanged(role.name, name, enabled),
+      action: { label: S.undo, run: () => void runLibraryUndo(() => apply(!enabled)) },
     });
   }
 
@@ -98,7 +98,7 @@ export function LibraryRoleAccess({
             )}
           </>
         ))}
-      <small>Guests never read the Library.</small>
+      <small>{S.guestsNeverRead}</small>
     </section>
   );
 }

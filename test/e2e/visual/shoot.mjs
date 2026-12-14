@@ -150,6 +150,13 @@ async function captureLibrary(ctx, scene) {
     await actions.locator('xpath=ancestor::tr').hover();
     await actions.click();
     await page.getByRole('menuitem', { name: /Exclude this folder/ }).waitFor({ state: 'visible' });
+    assert(
+      await page.getByRole('menu').evaluate((menu) => {
+        const rect = menu.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth;
+      }),
+      'The row menu fits inside the window',
+    );
   } else if (viewAs) {
     await button('View as ▾').click();
     await page.getByRole('menuitemradio', { name: 'Worker' }).click();
