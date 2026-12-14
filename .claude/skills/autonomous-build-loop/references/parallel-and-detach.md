@@ -51,7 +51,8 @@ Every executor brief carries, beyond `build-and-verify`'s own inputs:
 - **Worktree dependencies.** Put worktrees outside the main checkout so repo-wide checks
   don't scan them. For slices with unchanged dependencies, link `node_modules` to the main
   checkout (a directory junction on Windows or a symlink on Linux). Unlink it before
-  removing the worktree. A slice that changes dependencies gets its own install.
+  removing the worktree: `git worktree remove` follows the link and empties the shared
+  `node_modules` (recover with `npm ci` and `node node_modules/electron/install.js`). A slice that changes dependencies gets its own install.
 - **The e2e rule.** `npm run e2e:remote -- <failed + affected names>` or `-- --affected`;
   excluded scenarios via `npm run e2e -- <name>`, one at a time; never a local full-suite loop.
 - **The heavy-run rule.** Parallel executors must not overlap local `npm run verify` /

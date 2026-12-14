@@ -34,7 +34,7 @@ spec/ADR/test, not here.
 - Terminal state spans the Electron app, Conduit server and `hc` (ADR 0007). The server owns
   the active terminal attach and writes, while Electron observes output directly from `hc`.
   Keep those roles when changing resize or input. Packaged builds use the `hc` pin in
-  `build/runtime-pins.json` across all three release platforms.
+  `build/runtime-pins.json` on all three packaged platforms.
 - Keep the GPU switches in `electron/main.ts` (`ignore-gpu-blocklist`, `enable-unsafe-swiftshader`).
   `disableDomainBlockingFor3DAPIs` is deliberately NOT called (web-tab safety).
 - User config is in `app.getPath('userData')` (`agents.json`, `sessions.json`); the board is
