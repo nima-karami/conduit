@@ -20,7 +20,7 @@ side in **real embedded terminals**, grouped into Spaces, with git, review and a
 </div>
 
 > **Status:** early but functional, Windows and Linux releases (`v0.79.0`). Conduit is also an
-> experiment in autonomous AI development — see [How this project is built](#how-this-project-is-built).
+> experiment in agentic development — see [How this project is built](#how-this-project-is-built).
 
 ## Why
 
@@ -163,11 +163,14 @@ Run `npm run dist` to package for Windows or `npm run dist:linux` to package for
 Linux x64. The app, background service and terminal runtime are separate processes.
 See [ADR 0007](./docs/adr/0007-three-process-split-and-terminal-runtime.md).
 
+For how the whole system fits together, start at the
+[architecture overview](./docs/architecture/README.md).
+
 ## How this project is built
 
-Conduit is an experiment in **loop engineering**: the code is written, tested and reviewed by AI
-agents in autonomous build loops. The human role is direction — filing bugs, making product calls,
-approving releases. **The code itself is not human-reviewed.** What stands in for review:
+Conduit is an experiment in **agentic development**: AI agents specify, plan, write, test and
+review the work, and coordinate with each other through Conduit itself. The human role is
+direction — filing bugs, making product and design calls, approving releases. **The code itself is not human-reviewed.** What stands in for review:
 
 - Run `npm run verify` for the local gate. CI runs its own build, tests, code checks and
   security scans. The pre-commit hook runs lint-staged.
@@ -176,7 +179,7 @@ approving releases. **The code itself is not human-reviewed.** What stands in fo
 - The [spec index](./docs/specs/INDEX.md), [architecture decisions](./docs/adr) and
   [run reports](./docs/runs) are public.
 
-Bug reports are welcome — they are what the next loop run is fed.
+Bug reports are welcome — they become the agents' next work.
 
 ## License
 
