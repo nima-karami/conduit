@@ -1,10 +1,10 @@
 ---
 name: Conduit Architecture
 description: Read and update a project's architecture diagram — the .conduit/architecture.json Conduit renders as a drill-down canvas of components with named typed ports. Propose changes via .conduit/architecture.proposed.json so the human reviews a diff and accepts.
-version: 1.2.0
+version: 1.3.0
 ---
 
-# Conduit Architecture skill
+# Conduit Architecture
 
 This skill teaches you to read and evolve Conduit's **architecture diagram** for a project.
 The diagram is a structured JSON document, `.conduit/architecture.json`, that Conduit renders as
@@ -12,20 +12,15 @@ a navigable canvas of components (nodes) and relationships (edges), with **drill
 can own a nested graph. It is the shared, round-trippable answer to "what is this system?" that
 both the human (in the app) and you (from the terminal) read and write.
 
-## Ownership: the human owns it, you PROPOSE
+## Propose changes
 
-`.conduit/architecture.json` is **human-owned source of truth**. You do **not** overwrite it.
-When you want to change the diagram, write your proposed *next* whole document to the sibling
-**`.conduit/architecture.proposed.json`**. Conduit detects it, shows the human a **diff** against
-the canonical file, and on **accept** replaces `architecture.json` with your proposal atomically
-(on **reject** it's discarded). See ADR 0002 §3.
+Read the canonical diagram from `.conduit/architecture.json`. If needed, check the legacy
+`architecture.json` at the project root. Conduit can load it when the canonical file is absent
+or invalid.
 
-- **Read** `.conduit/architecture.json` to understand the current diagram.
-- **Write** `.conduit/architecture.proposed.json` to suggest changes — never edit the canonical
-  file directly.
-- It's a **whole-document** proposal, not a patch: emit the complete `ArchDoc`, not a delta.
-- If `.conduit/architecture.json` is absent, the project has no diagram yet — propose one from
-  scratch (a single root graph is a fine start).
+Write the complete proposed document to `.conduit/architecture.proposed.json`. The human can
+choose **Review changes** to inspect and edit the proposal on the canvas, then **Apply changes**
+to save the reviewed diagram or **Discard** to drop it. Leave the canonical file to the human.
 
 ## The envelope
 
@@ -64,11 +59,10 @@ drill into another graph via `childGraph`:
           "subtitle": "React webview",  // optional
           "description": "Free prose goes here.", // optional — your narrative field
           "kind": "frontend",
-          "x": 0, "y": 0,
           "childGraph": "graph-ui"    // optional: this node drills into another graph
         },
-        { "id": "n-api", "title": "API", "kind": "gateway", "x": 240, "y": 0 },
-        { "id": "n-db", "title": "Postgres", "kind": "database", "x": 480, "y": 0 }
+        { "id": "n-api", "title": "API", "kind": "gateway" },
+        { "id": "n-db", "title": "Postgres", "kind": "database" }
       ],
       "edges": [
         { "id": "e1", "source": "n-ui", "target": "n-api", "label": "HTTP" },
@@ -78,7 +72,7 @@ drill into another graph via `childGraph`:
     "graph-ui": {                       // the nested canvas behind n-ui
       "id": "graph-ui",
       "title": "UI / Renderer",
-      "nodes": [ { "id": "n-router", "title": "Router", "kind": "library", "x": 0, "y": 0 } ],
+      "nodes": [ { "id": "n-router", "title": "Router", "kind": "library" } ],
       "edges": []
     }
   }
@@ -87,7 +81,8 @@ drill into another graph via `childGraph`:
 
 ### Node `kind` — pick from this fixed set
 
-Each kind has its own color + icon. **Any other value silently becomes `service`**, so use one of:
+Each kind has its own color and icon. Conduit migrates legacy values such as `ui` to
+`frontend` and uses `service` for unknown values. Use a current kind.
 
 `service`, `gateway`, `frontend`, `database`, `cache`, `queue`, `worker`, `storage`, `library`,
 `external`, `group`.
@@ -101,7 +96,7 @@ Wire an output port to an input port so the graph reads as a dataflow an agent c
 
 ```jsonc
 {
-  "id": "n-auth", "title": "Auth service", "kind": "service", "x": 300, "y": 80,
+  "id": "n-auth", "title": "Auth service", "kind": "service",
   "inputs":  [ { "id": "p-in-creds", "name": "credentials", "type": { "kind": "ref", "interfaceId": "i-login" } } ],
   "outputs": [ { "id": "p-out-user", "name": "user", "type": { "kind": "ref", "interfaceId": "i-user" } },
                { "id": "p-out-err",  "name": "error", "type": { "kind": "primitive", "name": "string" } } ]
@@ -168,13 +163,12 @@ These are validated when Conduit loads your proposal. Violations don't error lou
 silently sanitized, so the diagram won't look like what you wrote:
 
 1. **`rootGraph` must be a key in `graphs`.** If it isn't, the **entire document is rejected** and
-   the app falls back to a seed. Double-check this one.
+   Conduit ignores the invalid proposal.
 2. **Node `id`s are STABLE and the contract.** Edges reference nodes by id, and the review diff
    anchors to ids. Reuse the same id when you rename or move a node; only assign a new id for a
    genuinely new node. Ids must be unique within a graph.
-3. **Every edge's `source` and `target` must be node ids in the SAME graph.** An edge pointing at
-   a missing id (or a node in another graph) is **dropped**. Cross-graph links aren't a thing —
-   use `childGraph` for nesting instead.
+3. **Keep edges within one graph.** Use node ids from that graph or the child graph's boundary ids.
+   Edges with missing endpoints or nonexistent ports on real nodes are dropped.
 4. **`childGraph` must be a key in `graphs`.** A dangling reference is **cleared** (the drill-in
    affordance disappears), so add the target graph in the same proposal.
 5. **Layout is NOT your job — omit `x`/`y`.** You can't see the canvas, so don't guess coordinates.
@@ -187,13 +181,12 @@ silently sanitized, so the diagram won't look like what you wrote:
 
 ## Workflow
 
-1. **Read** `.conduit/architecture.json` (unwrap `data`). If absent, you're starting fresh.
+1. **Read** `.conduit/architecture.json` (unwrap `data`). Check the legacy path before starting a new graph.
 2. **Build the next full `ArchDoc`** in memory: reuse existing ids, add/remove nodes and edges,
    write prose into `description`, keep `rootGraph` valid.
-3. **Validate** against `architecture.schema.json` and re-check the five rules above.
+3. **Validate** against `architecture.schema.json` and check the rules above.
 4. **Write** the whole envelope to `.conduit/architecture.proposed.json`.
-5. Tell the human you've proposed a diagram change; they accept/reject the diff in Conduit. Don't
-   also touch `architecture.json` in the same turn.
+5. Tell the human you've proposed a diagram change; they review it on the canvas.
 
 ## When to use
 
@@ -201,3 +194,6 @@ Use this whenever you're asked to map, document, or update a project's architect
 change you're making alters the system's shape (a new service, a new dependency, a split module).
 Keep the diagram a faithful, high-level model — structure the human can navigate, with detail
 pushed into nested graphs and `description` prose, not a sprawling single canvas.
+
+The canvas shows a 500-node budget per graph and reduces card detail as the graph grows. Use nested
+graphs to keep each view readable.

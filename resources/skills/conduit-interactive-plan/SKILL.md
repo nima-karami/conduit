@@ -4,7 +4,7 @@ description: Write feature plans as plain Markdown to .conduit/plans/<slug>.md; 
 version: 1.0.0
 ---
 
-# Conduit Interactive Plan skill
+# Conduit Interactive Plan
 
 This skill teaches you to write a feature plan the human can edit **in place**. The plan is one
 plain Markdown file. Conduit opens it as a document: prose is a rich-text editor, a `ts` fence is a
@@ -13,8 +13,8 @@ rename and rewire.
 
 You need no Conduit-specific markup. Write good Markdown; the app supplies the editors.
 
-The human edits the same file you wrote, comments on individual blocks, and presses **Send** to
-paste their changes and comments back at you. Your job each turn is to read those comments, revise
+The human edits the same file you wrote, comments on individual blocks, and uses **Send to agent** to
+paste changes and comments into your terminal. They press Enter to submit. Your job each turn is to read those comments, revise
 the file, and reply.
 
 ## Where the plan lives
@@ -23,12 +23,11 @@ One plan is one file at `<projectRoot>/.conduit/plans/<slug>.md`.
 
 The slug is the filename without the extension and must match `/^[a-z0-9][a-z0-9_-]{0,63}$/i`:
 start with a letter or digit, then letters, digits, `-` or `_`, up to 64 characters. The extension
-must be lowercase `.md`. A file that misses either rule still opens — as a read-only Markdown
-preview, not as a plan.
+must be lowercase `.md`. Keep the file within the 2 MiB plan limit.
 
 Pick a slug that names the feature: `.conduit/plans/offline-sync.md`.
 
-Frontmatter is optional and preserved as written. Only two keys mean anything:
+Conduit preserves optional YAML frontmatter. You can record the title and status there.
 
 ```md
 ---
@@ -37,7 +36,7 @@ status: draft
 ---
 ```
 
-`status` is `draft` or `agreed`. Everything after the frontmatter is the plan.
+Use `draft` or `agreed` as a writing convention. The editor uses the Markdown body.
 
 ## The three block kinds
 
@@ -74,16 +73,16 @@ export interface OutboxEntry {
   queuedAt: string; // ISO-8601 UTC
 }
 
-export function replayOutbox(entries: readonly OutboxEntry[]): Promise<number>;
+export declare function replayOutbox(entries: readonly OutboxEntry[]): Promise<number>;
 ```
 ````
 
-**Never write an `import` statement.** Each fence is compiled on its own, outside your source tree,
-so no module specifier resolves and the block shows a red error. If a signature needs a type from
-elsewhere, declare it in the same fence.
+Prefer self-contained signatures. The worker checks each fence at a virtual file path under
+`.conduit/plans/.blocks/`, so relative imports resolve from there against the indexed TypeScript
+project. Declare a type in the fence if its import cannot resolve.
 
-Any other language (`js`, `json`, `sh`, …) gets syntax highlighting only — no type checking, no
-editor. Use those for commands and payloads, not for contracts.
+Other fences (`js`, `json`, `sh`, …) are editable in Monaco with syntax highlighting. TypeScript
+diagnostics apply only to `ts` and `tsx`.
 
 ### Diagrams — a `mermaid` fence
 
@@ -105,34 +104,29 @@ flowchart LR
 ```
 ````
 
-The supported subset, exactly:
+The structural editor supports these forms.
 
 - Header `flowchart <dir>` or `graph <dir>`, one of `TB`, `TD`, `BT`, `LR`, `RL`.
-- Nodes: `id`, `id[label]`, `id(label)`, `id([label])`, `id[[label]]`, `id{label}`, `id((label))`.
-  An id is `[A-Za-z0-9_][A-Za-z0-9_-]*`.
-- Labels may be quoted: `id["a label, with punctuation"]`. A `"` **inside** a label is written as
-  the entity `#quot;` — a bare quote ends the label and breaks the parse.
-- Edges: `-->`, `---`, `-.->`, `==>`, `<-->`. Chains work: `a --> b --> c`.
-- Edge labels: `a -->|batch| b` or `a -- batch --> b`. **Every token is whitespace-separated**:
-  `a-->b` and `a -->|x|b` are out of the subset.
-- `subgraph id [title]`, `subgraph id`, or `subgraph "title"` (the id is slugged from the title),
-  closed by `end`, nestable.
-- `%%` comment lines are accepted but **dropped** — they do not survive a structural edit.
-- `classDef`, `class`, `style`, `click` and `linkStyle` lines are kept verbatim as an opaque
-  trailer.
+- Node IDs match `[A-Za-z0-9_][A-Za-z0-9_-]*`. Use a bare ID or a shape such as
+  `id[label]`, `id(label)`, `id([label])`, `id[[label]]`, `id{label}`, `id((label))`,
+  `id[(label)]` for a cylinder, or `id{{label}}` for a hexagon. Flag and slanted bracket
+  forms keep their original spelling in the source.
+- Quote labels with punctuation as in `id["a label, with punctuation"]`. Use `#quot;` for
+  a quote within the label and `#35;` for a literal hash.
+- Connect with `-->`, `---`, `-.->`, `==>`, or `<-->`. Chains and labels work, as in
+  `a --> b --> c`, `a -->|batch| b`, or `a -- batch --> b`. Leave whitespace between each
+  endpoint and its connector.
+- Nest `subgraph id [title]`, `subgraph id`, or `subgraph "title"` blocks closed by `end`.
+  A title-only header gets an ID derived from the title.
 
-Everything else is out: `&` fan-out, `:::class`, `~~~`, `{{hexagon}}`, `>flag]`, `direction` inside
-a subgraph, and any line the rules above don't cover. An unsupported fence is not an error — the
-block renders as a read-only picture with an **Edit as text** button, and the human loses the
-structural editor for it.
+Structural edits patch the statements involved and preserve untouched source, including `%%`
+comments, spacing, and styles. `linkStyle` indices follow their edges. Removing a node can also
+update its `style`, `class`, and `click` references.
 
-One shape is worse than unsupported: `db[(Store)]` **parses**, as a rectangle whose label is the
-literal text `(Store)`, and a structural edit writes it back as `db["(Store)"]`. Stay inside the
-six shapes listed above.
-
-**Never write positions, and never write `classDef` unless you mean them.** Layout is computed on
-every render and dragging is session-only, so coordinates are neither read nor written. A `classDef`
-you add is preserved forever, in every rewrite, as styling the human did not ask for.
+Syntax such as `&` fan-out, `:::class`, invisible links (`~~~` inside the diagram), and a
+`direction` line inside a subgraph falls back to a rendered preview with **Edit as text**.
+Use the source editor for those diagrams. Node drags on the canvas are temporary. Write the
+relationships and let Conduit lay them out.
 
 ## Every turn: read the comments
 
@@ -185,8 +179,8 @@ For each open comment:
 }
 ```
 
-Give your reply `"status": "resolved"` too. An `open` comment counts as unanswered in the human's
-Send badge and is pasted straight back at you on their next Send.
+Give your reply `"status": "resolved"` too. Send includes open comments that have yet to be sent
+(`sentAt` is absent). Preserve that field on existing comments.
 
 Rules the app applies silently — get these wrong and content disappears without an error:
 
@@ -199,7 +193,8 @@ Rules the app applies silently — get these wrong and content disappears withou
   file reads as **no comments at all** and every thread vanishes.
 - Every comment needs all of `id`, `author` (`human` | `agent`), `text`, `anchor`
   (`{ index, hash, snippet }`), `status` (`open` | `resolved`) and `createdAt` (ISO-8601 UTC). An
-  entry missing one is dropped on load. `text` is Markdown, 4 KB max.
+  entry missing one is dropped on load. Keep Markdown comment text within the editor's
+  4,096-character limit.
 - If the file does not exist there are no comments yet. Create it only when you have a reply to
   write.
 
@@ -211,7 +206,7 @@ Rules the app applies silently — get these wrong and content disappears withou
 Plan: .conduit/plans/offline-sync.md — I edited it and left comments.
 Changed blocks (2):
 - §3 code (ts):
-export function replayOutbox(entries: readonly OutboxEntry[]): Promise<number>;
+export declare function replayOutbox(entries: readonly OutboxEntry[]): Promise<number>;
 - §1 prose "The client replays its outbox on reconnect":
 The client replays its outbox on reconnect, newest first.
 Removed blocks: 1
@@ -221,9 +216,8 @@ Please revise the plan file, reply to each comment in .conduit/plans/offline-syn
 ```
 
 **Changed blocks** are the blocks *the human* rewrote, quoted verbatim as they now stand on disk.
-They are already in the file — do not re-apply them. They are there so you know what the human
-decided and can make the rest of the plan consistent with it. Blocks you changed yourself are never
-listed back to you.
+The pasted text is already in the file. Read it to understand the human's decisions and make the
+rest of the plan consistent with them.
 
 `§n` is the block's position in the file, counting from 1 — so `§3` is `anchor.index` 2.
 `Removed blocks: n` appears when the human deleted blocks; it is a count, not a list.
@@ -233,17 +227,11 @@ since they pressed Send.
 
 ## Do not rewrite blocks you were not asked to change
 
-A block has no id in the file. Its identity **is its content**: a hash of the block's text. Rewrite
-a block and it becomes a different block — every comment anchored to it detaches, and the human's
-question survives with nothing to point at.
+Conduit first matches a comment's block hash, then looks nearby for a similar block. If it finds
+neither, it keeps the comment as detached.
 
-So: change the blocks the feedback is about, and leave the rest byte-for-byte. Do not reformat, do
-not re-wrap prose, do not reorder sections, do not "tidy" a diagram while fixing a sentence.
-Untouched bytes are how the human sees what you actually did — their diff of the file is the
-feedback loop.
-
-A full-file rewrite is the failure mode this rule names: it detaches every comment and marks every
-block as changed, burying the one edit that mattered.
+Change the blocks the feedback is about and preserve the rest byte-for-byte. A broad rewrite can
+detach comments and make the human's next review harder to follow.
 
 ## When to use
 
