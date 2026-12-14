@@ -24,45 +24,15 @@ Three rules apply to every subsystem here.
 3. **Nothing blocks the main process.** It also forwards terminal output for every window, so
    a slow synchronous file walk freezes every terminal.
 
-```mermaid
-flowchart LR
-  subgraph Renderer
-    FT[Files tree]
-    ED[Monaco editor + TS worker]
-    CH[Changes / Review / History]
-    SE[Search]
-    PV[Preview and web tabs]
-    BD[Board / Canvas / Plans]
-  end
-  subgraph Main["Electron main"]
-    FS["File service + mutations"]
-    WA["Watchers (watchDir)"]
-    RTK["Repo tracker → git"]
-    LSP["Language server manager"]
-    IDX["Project file index"]
-    PP["Preview protocol + guest guards"]
-    CF[".conduit artifact store"]
-  end
-  DISK[(Project folders)]
-  LS["gopls, rust-analyzer, …"]
-
-  FT <--> FS
-  ED <--> FS
-  ED <--> LSP
-  CH <--> RTK
-  SE <--> IDX
-  PV <--> PP
-  BD <--> CF
-  FS <--> DISK
-  WA --> DISK
-  WA --> RTK
-  WA --> FT
-  RTK --> DISK
-  IDX --> DISK
-  LSP <--> LS
-  PP --> DISK
-  CF <--> DISK
-```
+| In the window | Service in the main process | Works on |
+|---|---|---|
+| Files tree, editor | File service and mutations | Project folders |
+| Live refresh everywhere | Watchers, through `watchDir` | Project folders |
+| Changes, Review, History | Repository tracker, which runs Git | Git repositories |
+| Code navigation | Language server manager | `gopls`, `rust-analyzer` and others |
+| Quick open, find in files | Project file index | Project folders |
+| HTML preview, web tabs | Preview protocol and guest guards | Project folders, the web |
+| Board, Canvas, Plans | `.conduit` artifact store | The project's `.conduit` folder |
 
 ## Files and watching
 
@@ -107,20 +77,19 @@ TypeScript and JavaScript with nothing to install.
 
 ```mermaid
 sequenceDiagram
-  participant R as Renderer (Monaco)
+  participant R as Monaco (renderer)
   participant W as TS worker
   participant M as Electron main
-
-  R->>M: indexProject (for the opened file)
-  M->>M: List files from the Git index.<br/>Compute the opened file's import closure
-  M-->>R: Chunk 0: tsconfig + the import closure
+  R->>M: indexProject (the opened file)
+  Note over M: List files from the Git index.<br/>Find the file's import closure
+  M-->>R: Chunk 0: tsconfig and the import closure
   R->>W: addExtraLib (batched)
-  Note over R,W: Navigation works for nearby files now
+  Note over R,W: Navigation works for nearby files
   M-->>R: Later chunks: the rest of the project
   R->>W: addExtraLib (batched)
   R->>W: Go to definition
   W-->>R: A location in another file
-  R->>R: Editor opener creates a model for that file on demand
+  Note over R: Create a model for that file
 ```
 
 - **Sources are libraries, not models.** Project files are given to the worker as extra
@@ -165,12 +134,12 @@ reading an agent's diff, across several repositories and worktrees per session.
 [electron/repo-tracker-host.ts](../../electron/repo-tracker-host.ts)).
 
 ```mermaid
-flowchart LR
-  W[Watch event: a path changed] --> MAP[Map the path to its repository]
-  MAP --> SCH["Scheduler<br/>src/repo-refresh-scheduler.ts"]
-  SCH -->|"one run per repo at a time,<br/>at most 4 at once, cooldown with a trailing run"| GIT["git status / diff<br/>via runGitBin"]
-  GIT --> DELTA[repoDelta event]
-  DELTA --> UI[Changes, branch chips, editor markers]
+flowchart TB
+  W["Watch event: a path changed"] --> MAP["Map the path to its repository"]
+  MAP --> SCH["Scheduler: one run per repository,<br/>at most 4 at once, a cooldown between runs"]
+  SCH --> GIT["git status and diff, through runGitBin"]
+  GIT --> D["repoDelta event to the window"]
+  D --> UI["Changes, branch chips, editor markers"]
 ```
 
 - **One way to run Git.** Everything goes through `runGitBin` in
@@ -223,16 +192,15 @@ into the operating system. Decision record:
 everything.
 
 ```mermaid
-flowchart TD
-  U["conduit-preview://TOKEN/path/to/file.html"] --> P["Preview protocol handler<br/>electron/preview-protocol.ts"]
-  P --> T{"Does TOKEN name an open root?"}
-  T -->|no| X[Refuse]
-  T -->|yes| C{"Is the path inside THAT root,<br/>after resolving links?"}
-  C -->|no| X
-  C -->|yes| S[Serve the file]
-  S --> N{"The page requests a network resource"}
-  N -->|"host not allowed for this guest"| B[Block, offer Allow]
-  N -->|allowed| OK[Load]
+flowchart TB
+  U["Request for<br/>conduit-preview://TOKEN/path"] --> T{"Does TOKEN name<br/>an open root?"}
+  T -->|no| X1([Refuse])
+  T -->|yes| C{"Is the path inside that<br/>root, links resolved?"}
+  C -->|no| X2([Refuse])
+  C -->|yes| S["Serve the file"]
+  S --> N{"The page asks for a<br/>network resource.<br/>Host allowed?"}
+  N -->|no| B["Block, and offer Allow"]
+  N -->|yes| OK["Load it"]
 ```
 
 - **One opaque token per project root, used as the URL's host.** Each root is therefore its

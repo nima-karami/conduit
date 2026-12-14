@@ -22,34 +22,18 @@ running app.
 ## Build pipeline
 
 ```mermaid
-flowchart LR
-  subgraph Sources
-    E["electron/ + src/"]
-    W["webview/"]
-    S["server/ + src/"]
-    T["native/tray<br/>Rust"]
-  end
-  subgraph esbuild["esbuild.mjs"]
-    M[out/main.js<br/>out/preload.js]
-    R[out/webview.js + workers<br/>out/index.html with CSP]
-    SV[out/server/main.js<br/>out/server/supervise.js]
-  end
-  subgraph Pinned["build/fetch-runtime.mjs"]
-    N[node 24.x]
-    H[conduit-hc]
-  end
-  E --> M
-  W --> R
-  S --> SV
-  T -->|tools/tray-build.mjs<br/>Windows only| TR[conduit-tray.exe]
-  P[build/runtime-pins.json<br/>url + sha256] --> Pinned
-  M & R --> ASAR[app.asar]
-  SV & N & H & TR --> RT[resources/runtime/]
-  ASAR & RT --> EB[electron-builder]
-  CHK[build/check-runtime.mjs<br/>beforePack] -.guards.-> EB
-  EB --> WIN[Windows NSIS .exe]
-  EB --> LIN[Linux .deb + AppImage]
-  EB --> MAC[macOS arm64 dmg<br/>unsigned, test only]
+flowchart TB
+  SRC["Source<br/>electron/, webview/, server/, src/"] --> ESB["esbuild.mjs"]
+  ESB --> APPB["App bundles<br/>main, preload, renderer, workers"]
+  ESB --> SRVB["Server bundles<br/>server and supervisor"]
+  PINS["runtime-pins.json<br/>URL and SHA-256"] --> FETCH["fetch-runtime.mjs"]
+  FETCH --> RT["Pinned Node<br/>and conduit-hc"]
+  TRAY["Tray helper (Rust)<br/>Windows only"]
+  APPB --> EB["electron-builder<br/>guarded by check-runtime.mjs"]
+  SRVB --> EB
+  RT --> EB
+  TRAY --> EB
+  EB --> OUT["Windows .exe, Linux .deb and AppImage, macOS test build"]
 ```
 
 - **Bundles.** [esbuild.mjs](../../esbuild.mjs) builds everything in one parallel pass: the
@@ -118,14 +102,12 @@ explicitly not a gate.
 
 ## Testing
 
-```mermaid
-flowchart TB
-  U["Unit — test/unit<br/>600+ files, runs in verify"]
-  E["End-to-end — test/e2e/*.e2e.mjs<br/>real app, real PTYs, remote runners"]
-  V["Visual scenes — test/e2e/visual<br/>screens in three themes vs design references"]
-  S["Stress — test/e2e/stress<br/>many sessions, advisory timings"]
-  U --> E --> V --> S
-```
+| Layer | Where | What it proves | When it runs |
+|---|---|---|---|
+| Unit | [test/unit](../../test/unit), 980+ files | Logic, and structural rules read from the source | In `verify`, on every change |
+| End-to-end | [test/e2e](../../test/e2e) | The real app with real PTYs behaves | On remote runners, before merge |
+| Visual scenes | [test/e2e/visual](../../test/e2e/visual) | Each screen matches its design reference in three themes | When a screen is added or redesigned |
+| Stress | [test/e2e/stress](../../test/e2e/stress) | Many sessions at once; timings are advisory | On demand |
 
 ### End-to-end tests run remotely
 
@@ -138,20 +120,19 @@ Locally you run one named scenario. Everything else goes to GitHub Actions:
 
 ```mermaid
 sequenceDiagram
-  participant Dev as Developer or agent
-  participant Tool as tools/e2e-remote.mjs
-  participant GH as GitHub Actions (e2e.yml)
-  participant Shard as Windows shards (up to 16)
-
-  Dev->>Tool: npm run e2e:remote
-  Tool->>Tool: Require a clean tree, diff against main
-  Tool->>GH: Push HEAD to ci/e2e/<sha>-<rand>, dispatch with a nonce
-  GH->>GH: prepare — map changed files to scenarios,<br/>plan shards from past timings
-  GH->>Shard: build, fetch runtime, run-smoke --retry --quarantine
-  Shard-->>GH: per-scenario results
-  GH->>GH: report — merge results, store a proof for this tree if clean
-  Tool->>GH: Poll, download the result artifact
-  Tool-->>Dev: PASS / FAIL / FLAKY per scenario, exit code
+  autonumber
+  participant D as Developer or agent
+  participant T as e2e-remote tool
+  participant G as GitHub Actions
+  D->>T: npm run e2e:remote
+  Note over T: Require a clean tree.<br/>Diff against main
+  T->>G: Push HEAD to a ci/e2e ref and dispatch
+  Note over G: prepare: map changes to scenarios,<br/>plan up to 16 shards
+  Note over G: shards, on Windows: build, fetch the runtime,<br/>run with retry and quarantine
+  Note over G: report: merge results,<br/>store a proof for this tree if clean
+  T->>G: Poll
+  G-->>T: Result artifact
+  T-->>D: PASS, FAIL or FLAKY per scenario
 ```
 
 - **Affected selection.** [test/e2e/ci-affected.mjs](../../test/e2e/ci-affected.mjs) maps
@@ -178,25 +159,21 @@ gets a scene, and its captures are compared with the reference image under
 
 ```mermaid
 sequenceDiagram
-  participant Dev as Maintainer
-  participant Rel as tools/release.mjs
-  participant CI as GitHub Actions
-  participant GHR as GitHub Releases
-  participant App as Installed app (electron/updater.ts)
-
-  Dev->>Rel: npm run release
-  Rel->>Rel: Bump version, move Unreleased notes<br/>into a dated CHANGELOG section,<br/>commit on release/vX.Y.Z
-  Dev->>CI: npm run e2e:remote -- --full
-  CI-->>CI: Store a full-suite proof keyed by the git tree
-  Dev->>Rel: fast-forward main, npm run release -- tag
-  Rel->>CI: Look up the proof for this exact tree
-  Rel->>Rel: Create the annotated tag only if the proof exists
-  Dev->>CI: Push tag → release.yml
-  CI->>CI: verify gate, release notes from CHANGELOG
-  CI->>GHR: Windows .exe + latest.yml, then Linux .deb, AppImage + latest-linux.yml
-  App->>GHR: Check at startup and every 4 hours
-  GHR-->>App: Download in the background
-  App->>App: Install on quit. Agents keep running in the server
+  autonumber
+  participant M as Maintainer
+  participant C as CI
+  participant R as Releases
+  participant A as Installed app
+  Note over M: npm run release:<br/>bump, date the changelog,<br/>commit on release/vX.Y.Z
+  M->>C: e2e:remote --full
+  C-->>M: Proof stored for the tree
+  Note over M: Fast-forward main.<br/>Tag only if the proof exists
+  M->>C: Push the tag
+  Note over C: Verify gate, release notes,<br/>build the installers
+  C->>R: Publish the installers
+  A->>R: Check at start, then every 4 h
+  R-->>A: Download in the background
+  Note over A: Install on quit.<br/>Agents keep running
 ```
 
 - **Tree proof (B5).** The tag step in [tools/release.mjs](../../tools/release.mjs) refuses to

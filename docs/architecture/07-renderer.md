@@ -28,27 +28,12 @@ page, `window.agentDeck`. The name is historical; renaming it would touch most o
 renderer. The window runs with context isolation on and Node integration off.
 
 ```mermaid
-flowchart LR
-  subgraph Renderer
-    C[Components and stores]
-    B["webview/bridge.ts<br/>+ message bus"]
-    MK["webview/mock.ts<br/>(when not hosted)"]
-  end
-  subgraph Preload
-    P["window.agentDeck"]
-  end
-  subgraph Main["Electron main"]
-    H["Message dispatch<br/>electron/main.ts"]
-    I["invoke handlers"]
-  end
-  C <--> B
-  B -->|"post(msg)"| P
-  P -->|"'to-host'"| H
-  H -->|"'to-webview'"| P
-  P -->|"subscribe(cb)"| B
-  C -->|"typed calls: writeFile, gitAction, lsp, fsMutate…"| P
-  P -->|invoke| I
-  B -. "no host present" .-> MK
+flowchart TB
+  C["Components and stores"] --> B["webview/bridge.ts<br/>and the message bus"]
+  B -->|"hosted"| P["window.agentDeck<br/>from the preload script"]
+  B -.->|"not hosted"| MK["Fake host<br/>webview/mock.ts"]
+  P <-->|"messages: post and subscribe"| H["Message dispatch<br/>in Electron main"]
+  P -->|"typed calls: writeFile,<br/>gitAction, lsp, fsMutate"| I["Call handlers<br/>in Electron main"]
 ```
 
 There are three kinds of traffic:
@@ -93,22 +78,18 @@ The renderer's requests are treated as untrusted input. The main process:
 ```mermaid
 sequenceDiagram
   autonumber
-  participant UI as New session dialog
-  participant Br as Bridge
+  participant U as New session dialog
   participant M as Electron main
   participant S as Conduit server
   participant W as Every window
-
-  UI->>Br: requestHost(openRepo {path, agent, Space, requestId})
-  Br->>M: 'to-host'
-  M->>M: Identify the sending window. Validate the path
-  M->>S: sessions.create (C2)
+  U->>M: openRepo (path, agent, Space, requestId)
+  Note over M: Identify the sending window.<br/>Validate the path
+  M->>S: sessions.create
   S-->>M: session
-  M->>M: Record that this window owns the session
-  M->>W: state (each window gets only its own sessions)
-  M-->>Br: openRepo:result {requestId}
-  Br-->>UI: promise resolves
-  UI->>M: term:start (once the terminal pane has a size)
+  Note over M: Record which window owns it
+  M->>W: state, each window its own sessions
+  M-->>U: openRepo:result (requestId)
+  U->>M: term:start, once the pane has a size
 ```
 
 The dialog does not add the session to its own state. It waits for the host's `state` message

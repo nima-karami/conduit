@@ -30,27 +30,20 @@ The rule is federation: **servers talk to servers**. An app only ever talks to i
 server.
 
 ```mermaid
-flowchart LR
-  subgraph A["Machine A — where you sit"]
+flowchart TB
+  subgraph A["Machine A: where you sit"]
     AppA["Electron app"]
-    SrvA["Conduit server"]
-    HcA["conduit-hc"]
-    AppA <-->|C2| SrvA
-    SrvA <--> HcA
-    AppA -.->|observe| HcA
+    SrvA["Server A"]
+    AppA <-->|"C2"| SrvA
   end
-  subgraph B["Machine B — your other machine"]
-    SrvB["Conduit server<br/>(headless, same code)"]
-    HcB["conduit-hc"]
+  subgraph B["Machine B: your other machine"]
+    SrvB["Server B<br/>headless, same code"]
     AgB["Agents on B"]
-    SrvB <--> HcB
-    HcB <--> AgB
+    SrvB -->|"runs, through conduit-hc"| AgB
   end
-  subgraph G["A guest's machine"]
-    SrvG["Their Conduit server"]
-  end
-  SrvA <==>|"link over SSH stdio"| SrvB
-  SrvA <==>|"link over TLS 1.3,<br/>pinned certificates, messages only"| SrvG
+  G["A guest's Conduit server"]
+  SrvA <-->|"link over SSH"| SrvB
+  SrvA <-->|"link over TLS, messages only"| G
 ```
 
 - The remote side is the same server described in [1. Process model](01-process-model.md),
@@ -80,22 +73,18 @@ stream, so it does not know which transport it is on.
 ```mermaid
 sequenceDiagram
   autonumber
-  actor You
+  actor Y as You
   participant A as Server A
-  participant SSH as ssh (your client)
   participant B as Machine B
-
-  You->>A: Add machine: an SSH host name
-  A->>SSH: One-shot probes: shell family, OS, what is installed
-  SSH->>B: run fixed scripts
-  A->>SSH: Install a pinned Node, conduit-hc and the server bundle<br/>into B's user folder. Verify SHA-256
-  A->>SSH: Start the server on B (scheduled task or systemd scope)
-  A->>SSH: ssh -T … node main.js --link-stdio
-  SSH->>B: Bridge: read the server's per-start secret,<br/>connect to its local socket
-  B-->>A: hello (machine id, server key, protocol version)
-  A-->>B: hello
-  A->>B: hello.proof — signature over both ids and the peer's nonce
-  B->>A: hello.proof
+  Y->>A: Add machine (an SSH host name)
+  A->>B: ssh: probe the shell, the OS, what is installed
+  A->>B: ssh: install pinned Node, conduit-hc and the server
+  A->>B: ssh: start the server
+  A->>B: ssh -T … --link-stdio, which opens the stream
+  Note over B: The bridge presents the server's secret,<br/>then pipes the stream to the server
+  B-->>A: hello (machine id, key, version)
+  A->>B: hello, then a signed proof
+  B-->>A: signed proof
   Note over A,B: Link is up. B's identity is pinned on A
 ```
 
@@ -161,20 +150,10 @@ Redials back off from one second to a minute, and a wake from sleep redials at o
 
 ## What works over a link
 
-```mermaid
-flowchart TB
-  subgraph Own["Own machine over SSH"]
-    O1["See its sessions in your sidebar"]
-    O2["Watch and type into its terminals"]
-    O3["Open sessions there from an agent or the UI"]
-    O4["Browse and edit files, review Git changes"]
-    O5["Answer its agents' questions"]
-    O6["Set the rules it enforces"]
-  end
-  subgraph Guest["Guest over TLS"]
-    G1["Exchange messages and files with the sessions you shared"]
-  end
-```
+| Link to | What you can do over it |
+|---|---|
+| Your own machine, over SSH | See its sessions in your sidebar. Watch and type into its terminals. Open sessions there, from an agent or the UI. Browse and edit files and review Git changes. Answer its agents' questions. Set the rules it enforces |
+| A guest, over TLS | Exchange messages and files with the sessions you shared. Nothing else |
 
 - **Remote sessions and routed tools.** An agent on A calls `open_session` with a machine
   name. The call crosses as a `call` frame carrying only the caller's handle. B rebuilds the

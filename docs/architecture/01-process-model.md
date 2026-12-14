@@ -30,25 +30,16 @@ relaunched.
 
 ```mermaid
 flowchart TB
-  subgraph App["Electron app"]
-    Main["Main process<br/>electron/main.ts"]
-    Rend["Renderer(s)"]
-  end
-  subgraph Holder["conduit-hc: holder + core"]
-    PTYs["Agent PTYs"]
-    SupT["Supervisor, run as a terminal"]
-  end
-  Sup["Supervisor<br/>server/supervise.ts"]
-  Srv["Conduit server<br/>server/main.ts"]
-  Tray["Tray helper (Windows)<br/>native/tray"]
-
-  Main --- Rend
-  SupT --- Sup
-  Sup -->|"child process + IPC,<br/>exit code is the protocol"| Srv
-  Sup -->|stdio, JSON lines| Tray
-  Main <-->|C2| Srv
-  Main -.->|"C3 control, C5 observe"| Holder
-  Srv <-->|C3| Holder
+  Sup["Supervisor<br/>runs as a terminal inside conduit-hc"]
+  App["Electron app<br/>main process and windows"]
+  Srv["Conduit server"]
+  Tray["Tray helper<br/>Windows only"]
+  HC["conduit-hc<br/>holds every terminal"]
+  Sup -->|"counts and menu"| Tray
+  Sup -->|"starts and restarts"| Srv
+  App <-->|"C2: requests and events"| Srv
+  Srv -->|"C3: write, resize, spawn"| HC
+  App -.->|"C5: watch output"| HC
 ```
 
 | Process | Entry | Owns | Must never |
@@ -133,27 +124,24 @@ The app's view of the service is a state machine in
 ```mermaid
 sequenceDiagram
   autonumber
-  participant App as Electron main
-  participant HC as conduit-hc
-  participant Sup as Supervisor
-  participant Srv as Server
-
-  App->>App: Single-instance lock
-  App->>App: Copy the runtime into user data if this version is new
-  App->>HC: Is a supervisor terminal already running?
-  alt none
-    App->>HC: Start the core, then run the supervisor as a terminal
-    HC->>Sup: spawn
-    Sup->>Srv: spawn (bundled Node)
-    Srv->>Srv: Bind the pipe (the lock), write the secret
-    Srv->>Srv: Load state files, compose services
-    Srv->>HC: Connect, subscribe, reconcile sessions with live terminals
+  participant A as App
+  participant H as conduit-hc
+  participant U as Supervisor
+  participant S as Server
+  Note over A: Take the single-instance lock.<br/>Copy the runtime if this version is new
+  A->>H: Is a supervisor running?
+  opt No supervisor
+    A->>H: Run the supervisor as a terminal
+    H->>U: spawn
+    U->>S: spawn, on the bundled Node
+    Note over S: Bind the pipe, which is the lock.<br/>Write the secret. Load state
+    S->>H: Subscribe and reconcile
   end
-  App->>Srv: hello (secret, version)
-  Srv-->>App: version order
-  App->>Srv: events.subscribe
-  Srv-->>App: snapshot
-  App->>HC: Attach observers for the panes on screen
+  A->>S: hello (secret, version)
+  S-->>A: version order
+  A->>S: events.subscribe
+  S-->>A: snapshot
+  A->>H: Attach observers
 ```
 
 If `hc` cannot start the supervisor, the app falls back to starting it as a detached process.
@@ -185,21 +173,20 @@ too" ([server/lifecycle/shell.ts](../../server/lifecycle/shell.ts)).
 
 ```mermaid
 sequenceDiagram
-  participant App
-  participant Sup as Supervisor
-  participant Srv as Server (new)
-  participant HC as conduit-hc
-
-  Note over Srv: The old server exits unexpectedly
-  App->>App: C2 closed → show "Reconnecting", drop keystrokes
-  Sup->>Sup: Backoff 1 s, 2 s, 5 s, 10 s, 30 s
-  Sup->>Srv: spawn
-  Srv->>Srv: Load the token store and session files
-  Srv->>HC: List live terminals
-  Srv->>Srv: Reconcile: adopt live launches, mark lost ones,<br/>keep unknown ones as "unconfirmed"
-  App->>Srv: hello, events.subscribe
-  Srv-->>App: snapshot
-  App->>App: Resume input
+  participant A as App
+  participant U as Supervisor
+  participant S as New server
+  participant H as conduit-hc
+  Note over A: The old server is gone.<br/>Show "Reconnecting", drop keystrokes
+  Note over U: Wait 1, 2, 5, 10 or 30 seconds
+  U->>S: spawn
+  Note over S: Load tokens and sessions
+  S->>H: List live terminals
+  H-->>S: terminals
+  Note over S: Adopt live launches. Mark lost ones.<br/>Unknown ones stay unconfirmed
+  A->>S: hello, events.subscribe
+  S-->>A: snapshot
+  Note over A: Resume input
 ```
 
 - **Reconcile** ([server/runtime/runtime.ts](../../server/runtime/runtime.ts)) matches the

@@ -56,27 +56,21 @@ These are the forces every later page refers back to.
 ## System context
 
 ```mermaid
-flowchart LR
+flowchart TB
   Owner([Owner])
-  Guest([Guest on another machine])
-  subgraph Machine["The owner's machine"]
-    Conduit[Conduit]
-    CLIs["Agent CLIs<br/>claude, codex, cursor-agent, opencode, shells"]
-    Repo[(Project folders<br/>and Git repos)]
-  end
-  Remote["Another machine<br/>headless Conduit server"]
+  Guest([Guest, on their own machine])
+  Conduit[Conduit]
+  CLIs["Agent CLIs<br/>claude, codex, cursor-agent, opencode, shells"]
+  Remote["Your other machine<br/>headless Conduit server"]
+  Repo[("Project folders<br/>and Git repos")]
   Providers[(Model providers)]
-  GH[(GitHub Releases)]
-
-  Owner -->|watches, types, reviews, answers| Conduit
-  Conduit -->|runs in terminals| CLIs
-  CLIs -->|MCP tool calls| Conduit
-  CLIs -->|their own auth| Providers
-  CLIs -->|read and write| Repo
-  Conduit -->|reads, watches, diffs| Repo
-  Conduit <-->|SSH link| Remote
-  Guest <-->|paired TLS link, messages only| Conduit
-  Conduit -->|update check| GH
+  Owner -->|"watches, types, reviews, answers"| Conduit
+  Guest -->|"exchanges messages over a paired link"| Conduit
+  Conduit -->|"runs each in a terminal"| CLIs
+  CLIs -.->|"tool calls (MCP)"| Conduit
+  Conduit -->|"link over SSH"| Remote
+  CLIs -->|"read and write"| Repo
+  CLIs -->|"their own login"| Providers
 ```
 
 Two things are deliberately absent from this picture. Conduit never talks to a model provider:
@@ -86,32 +80,25 @@ the agent CLIs do, with the user's own credentials. And there is no Conduit clou
 
 ```mermaid
 flowchart TB
-  subgraph App["Electron app — the window. Safe to quit."]
-    R["Renderer (webview/)<br/>React, xterm.js, Monaco"]
-    M["Main process (electron/)<br/>windows, files, Git, language servers, updater"]
-    R <-->|"preload bridge<br/>src/protocol.ts"| M
+  subgraph App["Electron app: the window, safe to quit"]
+    R["Renderer<br/>React, xterm.js, Monaco"]
+    M["Main process<br/>windows, files, Git, language servers"]
+    R <-->|"bridge: requests and state"| M
   end
-
-  subgraph Service["Background service — outlives the app"]
-    SUP["Supervisor<br/>server/supervise.ts"]
-    S["Conduit server (server/)<br/>sessions, attention, MCP host,<br/>policy, scheduler, links, scrollback"]
-    SUP -->|restarts on crash| S
+  subgraph Svc["Background service: outlives the app"]
+    S["Conduit server<br/>sessions, attention, MCP host, policy, links"]
   end
-
-  subgraph HC["Terminal runtime — conduit-hc (pinned, third-party)"]
-    H["Holds every PTY and its screen"]
+  subgraph RT["Terminal runtime: conduit-hc"]
+    H["Every PTY and its screen"]
   end
-
-  A["Agent CLI in a PTY"]
-  SH["MCP shim<br/>one per agent CLI"]
-
-  M <-->|"C2: JSON-RPC over a local pipe<br/>requests and events"| S
-  M -.->|"observe only: terminal output"| H
-  S <-->|"sole writer: input, resize, spawn"| H
-  H <--> A
-  A -->|spawns| SH
-  SH <-->|"local socket, per-session token"| S
-  S <-->|"link protocol over SSH or TLS"| X["Conduit server<br/>on another machine"]
+  A["Agent CLI"]
+  SH["MCP shim"]
+  M <-->|"C2: requests and events"| S
+  S -->|"input, resize, spawn"| H
+  H -.->|"output, read-only"| M
+  H <-->|"PTY"| A
+  A -->|"spawns"| SH
+  SH -->|"tool calls, with a session token"| S
 ```
 
 Read it as three lifetimes:
@@ -152,37 +139,27 @@ closed". It touches every major part.
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  participant CLI as Agent CLI
-  participant Shim as MCP shim
-  participant Srv as Conduit server
-  participant Tray as Tray / OS notification
-  participant App as Electron app
-  actor Owner
-
-  CLI->>Shim: tools/call request_input
-  Shim->>Srv: forward over the local socket, with the session token
-  Srv->>Srv: Resolve the token to a session.<br/>Policy: asking the human is always allowed
-  Srv->>Srv: Store the request, mark the session "Needs you"
-  Srv->>Tray: Count + notification (no window open)
-  Note over CLI,Srv: The call stays open up to the client's time budget
-  Owner->>App: Opens Conduit
-  App->>Srv: hello, events.subscribe → snapshot
-  App->>Owner: Needs you shows the question
-  Owner->>App: Answers
-  App->>Srv: Answer the request
+  participant A as Agent CLI
+  participant S as Conduit server
+  actor O as Owner
+  A->>S: request_input, through the MCP shim
+  Note over S: Token to session. Store the request.<br/>Mark the session "Needs you"
+  S-->>O: Tray count and OS notification
+  Note over A,S: The call stays open
+  O->>S: Opens Conduit and answers
   alt The call is still waiting
-    Srv-->>Shim: Tool result with the answer
-    Shim-->>CLI: Result
-  else The call already timed out
-    Srv->>Srv: Queue the answer in the agent's inbox
-    Srv->>CLI: Type a short notice into the terminal:<br/>"New messages. Use read_inbox."
+    S-->>A: Tool result with the answer
+  else The call timed out
+    S-->>A: Notice typed into the terminal
+    A->>S: read_inbox
+    S-->>A: The answer
   end
 ```
 
-Steps 1 to 4 are [4. Conduit MCP](04-conduit-mcp.md). Step 5 is the attention routing in
-[3. Sessions and agents](03-sessions-and-agents.md). Steps 7 and 8 are the reconnect in
-[1. Process model](01-process-model.md). The last step uses the single-writer rule in
+The tool call and its policy check are [4. Conduit MCP](04-conduit-mcp.md). The tray count
+and notification are the attention routing in
+[3. Sessions and agents](03-sessions-and-agents.md). Opening Conduit again is the reconnect in
+[1. Process model](01-process-model.md). The typed notice uses the single-writer rule in
 [2. Terminal data path](02-terminal.md).
 
 ## Design principles

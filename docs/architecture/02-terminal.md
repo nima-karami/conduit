@@ -21,39 +21,30 @@ Read [1. Process model](01-process-model.md) first: the three processes are assu
 
 ## Components
 
+**Input**
+
 ```mermaid
 flowchart LR
-  subgraph Renderer
-    X["xterm.js<br/>webview/components/terminal-pane.tsx"]
-  end
-  subgraph Main["Electron main"]
-    TH["Terminal host<br/>electron/terminal-host.ts"]
-    TL["Observer link<br/>electron/terminal-link.ts"]
-  end
-  subgraph Server
-    RT["Runtime<br/>server/runtime/runtime.ts"]
-    TY["Typing port + PTY writer<br/>server/runtime/typing.ts<br/>src/pty-writer.ts"]
-    SB["Scrollback ring<br/>server/scrollback/index.ts"]
-    SC["Headless screen model<br/>server/runtime/screens.ts"]
-  end
-  HC["conduit-hc<br/>PTY + screen"]
-  P["Agent CLI"]
-
-  X -- "term:input / term:resize" --> TH
-  TH -- "C2: term.input, term.resize" --> TY
-  TY --> RT
-  RT -- "active attach: write, resize" --> HC
-  HC <--> P
-  HC -- "active attach: output" --> RT
-  RT --> SB
-  RT --> SC
-  HC -. "observe attach: output" .-> TL
-  TL --> TH
-  TH -- "term:data" --> X
+  X["xterm.js<br/>renderer"] -->|"keys, size"| TH["Terminal host<br/>Electron main"]
+  TH -->|"term.input<br/>term.resize"| SV["Server runtime<br/>the only writer"]
+  SV -->|"write<br/>resize"| HC["conduit-hc<br/>PTY and screen"]
+  HC -->|"PTY"| P["Agent CLI"]
 ```
 
-Solid arrows are the control path. The dotted arrow is the display path. They are separate on
-purpose.
+**Output**
+
+```mermaid
+flowchart LR
+  P["Agent CLI"] -->|"PTY"| HC["conduit-hc<br/>PTY and screen"]
+  HC -->|"to the observer"| TH["Terminal host<br/>Electron main"]
+  TH -->|"term:data"| X["xterm.js<br/>renderer"]
+  HC -->|"to the server"| SV["Server runtime"]
+  SV -->|"record"| REC["Scrollback ring and<br/>headless screen model"]
+```
+
+Input goes through the server. Output reaches the window without passing through the
+server, on purpose. The files behind each box are linked in the sections
+below.
 
 ## Input: keystroke to PTY
 
@@ -118,18 +109,16 @@ own handlers.
 ```mermaid
 sequenceDiagram
   participant X as xterm (renderer)
-  participant TH as Terminal host (main)
+  participant T as Terminal host
   participant S as Server
-  participant HC as conduit-hc
-  participant P as Program
-
-  X->>X: Pane resized → fit, but only if visible and the font is measured
-  X->>TH: term:resize (cols, rows)
-  TH->>S: term.resize
-  S->>HC: resize the PTY
-  HC->>P: SIGWINCH / ConPTY resize
-  HC-->>S: size event
-  S->>S: Start a new scrollback segment at this size
+  participant H as conduit-hc
+  Note over X: Pane resized. Fit only if visible<br/>and the font is measured
+  X->>T: term:resize (cols, rows)
+  T->>S: term.resize
+  S->>H: Resize the PTY
+  Note over H: The program is told its new size
+  H-->>S: size event
+  Note over S: Start a new scrollback segment
 ```
 
 - **The renderer measures; the server applies.** The app never resizes the PTY itself. As an

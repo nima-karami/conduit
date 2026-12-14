@@ -25,22 +25,10 @@ back after a restart.
 erDiagram
   SPACE ||--o{ SESSION : groups
   LAUNCHER ||--o{ SESSION : "launched from"
-  SESSION ||--o{ SESSION : "opened (lead → helper)"
-  SESSION ||--o| CONVERSATION : resumes
   SESSION ||--o{ LAUNCH : "one per start"
   LAUNCH ||--|| TOKEN : "identity for MCP"
-  LAUNCH ||--o| TERMINAL : "runs in (hc)"
+  LAUNCH ||--o| TERMINAL : "runs in"
 
-  SPACE {
-    string id
-    string name
-    int order
-  }
-  LAUNCHER {
-    string id
-    string command
-    string kind
-  }
   SESSION {
     string id
     string name
@@ -108,28 +96,19 @@ window.
 ```mermaid
 sequenceDiagram
   autonumber
-  participant UI as Renderer
-  participant App as Electron main
-  participant Dom as Server domain
-  participant MCP as MCP host
-  participant Id as Agent identity adapter
-  participant RT as Runtime → conduit-hc
-
-  UI->>App: openRepo (folder, launcher, Space, brief)
-  App->>Dom: sessions.create
-  Dom->>Dom: Validate agent, folder, brief. Record the session
-  Dom-->>App: sessions.opened event
-  UI->>App: term:start with the pane's size
-  App->>Dom: sessions.start
-  Dom->>Dom: Wait for reconcile and the folder check
-  Dom->>Dom: Build the launch spec: command, args, env, cwd
-  Dom->>Id: Plan: fresh, resume or attach?
-  Dom->>Dom: Persist generation + launch id BEFORE spawning
-  Dom->>MCP: Prepare launch: reserve a token, add MCP wiring and hooks
-  Dom->>Id: Add identity args (session id or resume id)
-  Dom->>RT: Spawn the terminal
-  RT-->>Dom: Running
-  Dom-->>App: sessions.changed
+  participant W as Window
+  participant S as Server
+  participant H as conduit-hc
+  W->>S: sessions.create (folder, launcher, Space)
+  Note over S: Validate. Record the session
+  S-->>W: sessions.opened
+  W->>S: sessions.start (pane size)
+  Note over S: Build the launch spec.<br/>Plan: fresh, resume or attach
+  Note over S: Persist generation and launch id
+  Note over S: Reserve a token. Add MCP wiring,<br/>hooks and identity arguments
+  S->>H: Spawn the terminal
+  H-->>S: Running
+  S-->>W: sessions.changed
 ```
 
 The steps that carry the design:
@@ -180,29 +159,27 @@ The question the product exists to answer is "which one needs me?". The answer i
 from several sources, in a fixed order of trust.
 
 ```mermaid
-flowchart TD
-  subgraph Sources
-    O["Program's own status report<br/>(OSC 7501, decoded by hc)"]
-    H["Output heuristics<br/>src/session-activity.ts"]
-    K["Stuck-screen rules<br/>src/cli-stuck-screens.ts"]
-    L["Limit signals from hooks and rollout<br/>server/domain/limit-monitor.ts"]
-    Q["Open requests and permission asks<br/>(MCP)"]
-    B["Terminal bell"]
-  end
-  A["Attention service<br/>server/attention/index.ts"]
-  O -->|preferred when present| A
-  H -->|"fallback only when the program does not report"| A
+flowchart TB
+  O["The program's own<br/>status report<br/>(preferred)"]
+  H["Output heuristics<br/>and bell<br/>(fallback)"]
+  K["Stuck-screen<br/>rules"]
+  L["Limit signals<br/>from hooks and<br/>the rollout log"]
+  A["Attention service<br/>busy, needs attention, reason, completions"]
+  Q["Open requests and<br/>permission asks"]
+  SB["Sidebar state and<br/>Needs you list"]
+  OS["OS notification<br/>if no window is focused"]
+  TR["Tray counts"]
+  O --> A
+  H --> A
   K --> A
   L --> A
-  B --> A
-  A --> F["Per-session facts:<br/>busy, needsAttention, reason, completions"]
-  F --> SB["Sidebar state<br/>src/sidebar-state.ts"]
+  A --> SB
   Q --> SB
-  F --> E["attention.edge event"]
-  E --> OS["OS notification + taskbar flash<br/>(only if no window is focused)"]
-  F --> TR["Tray counts<br/>src/tray-counts.ts"]
-  SB --> NY["Needs you list<br/>src/attention.ts"]
+  A --> OS
+  A --> TR
 ```
+
+The attention service is [server/attention/index.ts](../../server/attention/index.ts).
 
 ### Sources, in order of trust
 

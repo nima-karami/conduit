@@ -27,33 +27,26 @@ The tool list for users is in [README.md](../../README.md). The guide agents rea
 ## Architecture
 
 ```mermaid
-flowchart LR
-  subgraph PTY["Agent's terminal"]
+flowchart TB
+  subgraph PTY["In the agent's terminal"]
     CLI["Agent CLI"]
-    SH["Shim<br/>conduit-mcp-shim.cjs"]
-    HK["Hook client<br/>conduit-hook.cjs"]
+    SH["Shim"]
+    CLI -->|"MCP over stdio"| SH
   end
-  subgraph Server["Conduit server"]
-    EP["Shim endpoint<br/>server/mcp/endpoint.ts"]
-    TK[("tokens.json<br/>hashes only")]
-    HOST["MCP host<br/>src/conduit-mcp/host.ts"]
-    POL["Policy<br/>policy-engine.ts"]
-    MSG[("messages.log + blobs")]
-    REQ[("requests.json")]
-    ACT[("activity log")]
+  subgraph Server["In the Conduit server"]
+    EP["Shim endpoint"]
+    HOST["MCP host"]
+    POL["Policy"]
+    ST[("Messages and requests")]
+    ACT[("Activity log")]
+    EP -->|"token hash to session"| HOST
+    HOST -->|"every call"| POL
+    HOST --> ST
+    POL --> ACT
   end
   APP["Owner's window"]
-
-  CLI -- "stdio (MCP)" --> SH
-  SH -- "local socket: hello{token}, then JSON-RPC" --> EP
-  HK -- "same socket: hook events" --> EP
-  EP --> TK
-  EP --> HOST
-  HOST --> POL
-  HOST --> MSG
-  HOST --> REQ
-  POL --> ACT
-  HOST -- "UI steps, asks" --> APP
+  SH -->|"local socket, with the session token"| EP
+  HOST -->|"asks and UI steps"| APP
 ```
 
 - **The host runs inside the server.** [server/mcp/index.ts](../../server/mcp/index.ts)
@@ -75,30 +68,25 @@ flowchart LR
 ```mermaid
 sequenceDiagram
   autonumber
-  participant CLI as Agent CLI
-  participant Shim
-  participant EP as Endpoint
-  participant Host as MCP host
-  participant Pol as Policy
-  participant App as Owner's window
-
-  Note over CLI,Host: At launch the server reserved a random token<br/>and put it in the terminal's environment
-  CLI->>Shim: tools/call open_session {...}
-  Shim->>EP: forward (connection opened with hello{token})
-  EP->>Host: line + connection
-  Host->>Host: sha256(token) → session, checked on every use
-  Host->>Pol: decide(caller, tool, targets)
+  participant A as Agent CLI
+  participant H as MCP host
+  participant P as Policy
+  actor O as Owner
+  A->>H: tools/call open_session, through the shim
+  Note over H: Token hash to session
+  H->>P: decide (caller, tool, targets)
   alt allow
-    Host->>Host: run the tool
+    P-->>H: allow
   else ask
-    Host->>App: Approval card / Needs you item
-    App-->>Host: Allow once / Allow for… / Deny
-    Host->>Pol: re-decide at commit time
-    Host->>Host: run or refuse
+    P-->>H: ask
+    H->>O: Approval card
+    O-->>H: Allow or Deny
+    H->>P: Decide again at commit
+    P-->>H: allow or deny
   else deny
-    Host->>Host: refuse with a stable code and a hint
+    P-->>H: deny
   end
-  Host-->>CLI: result (may end with "you have unread messages")
+  H-->>A: Result, or a refusal with a stable code
 ```
 
 - **Identity (M2).** The token is 32 random bytes generated per launch. Only its hash is
@@ -142,18 +130,19 @@ Priorities are `fyi`, `normal` and `urgent`.
 it there is something to read, Conduit types a fixed one-line notice into its terminal:
 
 ```mermaid
-flowchart TD
-  M[New message for agent B] --> G{Notice gate}
-  G -->|"B is mid-turn, or the human is typing,<br/>or the screen shows a prompt"| W[Wait and retry]
-  G -->|safe| N["Type: '[conduit] New messages…<br/>Use the conduit read_inbox tool'"]
-  N --> E{Recheck before Enter}
-  E -->|still safe| S[Submit]
-  E -->|changed| W
-  S --> R[B calls read_inbox]
-  M --> U["Also: any tool result B receives<br/>ends with an unread-message line"]
-  W -->|"urgent, or unread after a re-notice"| H[Escalate to the human]
+flowchart TB
+  M["New message for agent B"] --> G{"Safe to type into<br/>B's terminal?"}
+  G -->|yes| N["Type the fixed notice:<br/>new messages, use read_inbox"]
+  G -->|no| W["Wait, then check again"]
+  N --> E{"Still safe?"}
+  E -->|yes| S["Press Enter"]
+  E -->|no| W
+  S --> R["B calls read_inbox"]
+  W -->|"urgent, or still unread"| H["Tell the human"]
 ```
 
+- **A second channel.** Every tool result an agent receives also ends with an unread-message
+  line, so an agent that cannot take notices still finds out.
 - **The notice carries no message content** ([notice-text.ts](../../src/conduit-mcp/notice-text.ts)).
   Peer-written text is never typed into a terminal, so one agent cannot inject keystrokes
   into another (M6).
@@ -210,21 +199,20 @@ Every tool call is decided by one function,
 ### The decision pipeline
 
 ```mermaid
-flowchart TD
-  C[Tool call: who, tool, targets] --> F{Floors}
-  F -->|"master switch off,<br/>or a remote caller lacks the capability"| D[Deny]
-  F -->|"a local agent messaging or asking the human"| A[Allow]
-  F --> X{Explicit denies}
-  X -->|"a matching exception or session denial"| D
-  X --> G{Grants}
-  G -->|"a live grant matches who, tool and scope"| A
-  G --> R{Role of the most specific assignment}
-  R -->|on| A
-  R -->|off| D
-  R -->|ask| Q[Ask the human]
-  Q -->|"Allow once"| A
-  Q -->|"Allow for… (creates a grant)"| A
-  Q -->|Deny| D
+flowchart TB
+  C["Tool call: who, tool, targets"] --> F{"1. Floors"}
+  F -->|"switch off, or a remote<br/>caller lacks the capability"| D1([Deny])
+  F -->|"a local agent messaging<br/>or asking the human"| A1([Allow])
+  F -->|"neither"| X{"2. Explicit denies"}
+  X -->|"an exception or<br/>session denial matches"| D2([Deny])
+  X -->|"none"| G{"3. Grants"}
+  G -->|"a live grant matches"| A2([Allow])
+  G -->|"none"| R{"4. Role of the most<br/>specific assignment"}
+  R -->|on| A3([Allow])
+  R -->|off| D3([Deny])
+  R -->|ask| Q["Ask the human"]
+  Q -->|"Allow once, or Allow for…"| A4([Allow])
+  Q -->|Deny| D4([Deny])
 ```
 
 - **Roles.** A role (called a profile in code) maps each tool to off, ask or on, with two
@@ -270,22 +258,14 @@ machine, including when the agent runs on a linked machine that has none of that
 design is the [Library spec](../specs/archive/2026-12-11-library.md).
 
 ```mermaid
-flowchart LR
-  subgraph B["Linked machine"]
-    AG["Agent"] --> SB["Server B"]
-  end
-  subgraph A["Library machine"]
-    SA["Server A<br/>server/library/service.ts"]
-    CFG[("Collections, sources,<br/>role → collections")]
-    IDX["Source index<br/>src/library/source-index.ts"]
-    CONF["Confinement + never-served list<br/>src/library/confine.ts"]
-    DISK[(Folders and files)]
-    SA --> CFG
-    SA --> IDX
-    SA --> CONF --> DISK
-  end
-  SB -- "forwarded over the SSH link" --> SA
-  SA -- "entries, hits or file content" --> SB
+flowchart TB
+  AG["Agent on a linked machine"] -->|"read_library"| SB["That machine's server"]
+  SB -->|"forwarded over the SSH link"| SA["Library machine's server"]
+  SA --> ACC{"Does the caller's role<br/>include this collection?"}
+  ACC -->|no| REF1([Refuse, revealing nothing])
+  ACC -->|yes| CONF{"Inside the source, and<br/>not a credential file?"}
+  CONF -->|no| REF2([Refuse])
+  CONF -->|yes| OUT["Return entries, hits or content"]
 ```
 
 - **Model.** The owner adds **sources** (a folder or one file) and groups them into named
