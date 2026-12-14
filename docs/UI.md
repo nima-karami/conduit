@@ -118,6 +118,7 @@ Existing components are in `webview/components/` and `webview/styles.css`.
 - Colour is never the only signal: state marks differ in shape and carry words.
 - **Known gaps** `[evidence: inventory 2026-11-14]`:
   - The command palette has no dialog or listbox roles.
+  - The Settings nav doesn't expose which section is selected (no tabs, `aria-current` or `aria-pressed`).
   - There's no skip link.
 
 ## 6. Do's and don'ts
