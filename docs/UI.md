@@ -14,7 +14,7 @@ structure, iOS and Apple for calm and clarity, Notion for readable text `[owner,
 ## 2. Tokens
 
 **Rule:** a theme owns colour, shape and material; density owns spacing and size
-`[evidence: styles.css:1-4; enforced by test/unit/theme-tokens.test.ts:163]`.
+`[evidence: styles.css:1-4; enforced by test/unit/theme-tokens.test.ts:163-168]`.
 
 **Themes:** Aero Dark (default), Aero (light) and Neon `[evidence: webview/themes.ts:20-45]`. A theme
 also picks fonts, the code surface and the icon pack unless the user pinned them. Conduit doesn't
@@ -40,7 +40,7 @@ follow the OS light/dark setting (no `prefers-color-scheme`), and that's intende
 | focus | layered ring | layered ring | `--focus-ring`; `Highlight` under forced colours |
 
 Neon: near-black violet ground (#07060d), cyan accent (#00f0ff), magenta attention (#ff2d9b), glows
-in place of shadows, scanlines, all radii 0 and a chamfered corner `[evidence: styles.css:409-600]`.
+in place of shadows, scanlines, all radii 0 and a chamfered corner `[evidence: styles.css:410-655]`.
 
 Other token families: interaction states `--state-*` (hover is a neutral wash; accent means
 selected or on `[evidence: docs/specs/archive/2026-08-01-interaction-state-vocabulary.md]`), diff
@@ -49,7 +49,7 @@ and change, syntax `--syn-*`, agent identity marks `--mark-*`, timer.
 | Type role | Family + fallback | Weight | Size | Line height | Token |
 |---|---|---|---|---|---|
 | UI text | Figtree (Aero), Chakra Petch (Neon); pickable: Hanken Grotesk, Inter, IBM Plex Sans, System UI | 400 / 500 buttons / 600 emphasis | 13 Comfortable, 11.5 Compact, × font scale 0.9 / 1 / 1.12 / 1.25 | — | `--density-font`, `--font-scale` |
-| Mono and terminal | IBM Plex Mono (Aero), JetBrains Mono (Neon); pickable: Fira Code; fallback Cascadia Mono | 400 | follows the UI scale | — | theme font setting |
+| Mono and terminal | IBM Plex Mono (Aero), JetBrains Mono (Neon); pickable: Fira Code; fallback Cascadia Mono | 400 | Terminal and editor each default to 13 px, with their own zoom from 8–32 px | — | `terminalFontSize`, `editorFontSize` `[evidence: src/settings.ts:169-174]` |
 | Band label | UI family | 700 | 12 / 11 | — | `--label-case`, `--label-track`, `--label-weight` |
 | Named type scale | — | — | **none today**; sizes are literals (11, 12, 11.5, 10.5, 12.5, 10, 13) × font scale | — | `[proposed]` a 5-step scale: 10.5 · 11.5 · 13 · 15 · 18, each × `--font-scale` |
 
@@ -68,7 +68,7 @@ and change, syntax `--syn-*`, agent identity marks `--mark-*`, timer.
 999; Neon 0 `[evidence: styles.css:97-114]`.
 
 **Elevation:** `--elev-1/2/3` (Aero Dark: 0 1px 3px .45 / 0 2px 14px .5 / 0 6px 20px .55); Aero is
-lighter, Neon has none. Layers: modal 60, toast 80, popover 200, theatre 300.
+lighter, Neon has none. Layers: page 50, modal 60, toast 80, popover 200, theatre 300.
 
 **Motion:** short transitions, mostly 0.12 s ease; the modal pops in 0.14 s. Reduced motion is
 honoured two ways: the OS setting and the in-app Reduce motion setting (`data-reduce-motion`). The
@@ -77,8 +77,7 @@ animated background pauses when the window is unfocused, hidden or idle for 60 s
 
 ## 3. Components
 
-Existing components are in `webview/components/` and `styles.css`. New ones from the approved
-CON-10 design are marked `[proposed]`.
+Existing components are in `webview/components/` and `webview/styles.css`.
 
 | Component | Role | Anatomy · variants | States | Do / don't |
 |---|---|---|---|---|
@@ -88,14 +87,15 @@ CON-10 design are marked `[proposed]`.
 | Select `.selectfield`, popover, context menu `.ctxmenu` | Choose from a list; actions on a thing | Items, checks, separators, submenus | active, checked, disabled | Every context-menu action also has a visible path (UX rule) |
 | Modal `.modal` + confirm | One focused task | Title, body, actions | — | Confirm only what can't be undone |
 | Toast `.toast` | A brief result | Message + one action (Undo, Renew) | info, error | Silence means success; no "Saved!" toasts |
+| Settings page | Configure Conduit | Back, left navigation, section content | Section selected | MCP uses tabs and side panels for role and agent details |
 | Tabs `.tab` | Switch documents | Icon, name, close | active, dirty, overflow | The terminal tab is always first |
 | Agent row and state mark `AgentMark` | One agent in the sidebar | Glyph, name, age, state mark, hover actions | Needs you, Working, Done, Idle, Stopped, selected | State shown by mark shape and words, not colour alone |
 | Chip (branch, timer, scope) | A small status you can act on | Icon + short text | rest, hover | — |
 | Empty state `EmptyState` | Say why it's empty and the next step | Line + one action | inline, pane, panel | One action, not a menu |
 | Banner (server, agent scope, MCP setup, proposal) | Trouble or a suggestion in place | Message + fix buttons | — | Says the fix, with a button |
-| Request card `[proposed]` | One request in Needs you | Type icon (Approve check, Answer bubble "?", Review page), Conduit chip when Conduit wrote it, session + agent, one-line ask, why now (countdown, urgent, machine, size) | rest, selected, waiting | Two lines; no kind tags; never answered in place `[evidence: CON-10 iter-7]` |
-| Request pop-up / tab `[proposed]` | Answer one request | Header · Context · Answer (options, own words, Send) · Footer (this request · the queue) | open, sending, ended (withdrawn, answered elsewhere) | Permission options start unselected; Send is plain "Send" |
-| Session pill `[proposed]` | A blocked agent's state in its terminal header | Icon + "Waiting on you · 0:46 · 1 request" | — | One per session; links to its request |
+| Request card | One request in Needs you | Type icon (Approve check, Answer bubble "?", Review page), Conduit chip when Conduit wrote it, session + agent, one-line ask, why now (countdown, urgent, machine, size) | rest, selected, waiting | Two lines; no kind tags; never answered in place `[evidence: webview/components/needs-you-panel.tsx; webview/components/request-type-icon.tsx]` |
+| Request pop-up / tab | Answer one request | Header · Context · Answer (options, own words, Send) · Footer (this request · the queue) | open, sending, ended (withdrawn, answered elsewhere) | Permission options start unselected; Send is plain "Send" |
+| Session pill | A blocked agent's state in its terminal header | "Waiting on you", with a countdown while waiting and a count for multiple requests | — | One per session; links to its request |
 
 ## 4. Icons and imagery
 
@@ -104,7 +104,7 @@ CON-10 design are marked `[proposed]`.
 - **Agent marks:** `--mark-*` per CLI (`src/agent-icon.ts`). File-type icons: none, minimal or coloured.
 - **Backgrounds:** None, Aurora, Mesh, Grid, Flow or Shader, with intensity, surface opacity and blur.
   Decorative only: never carries meaning.
-- `[proposed]` The three request-type icons have distinct silhouettes, so they read without colour.
+- The three request-type icons have distinct silhouettes `[evidence: webview/components/request-type-icon.tsx]`.
 
 ## 5. Accessibility floor
 
@@ -112,13 +112,13 @@ CON-10 design are marked `[proposed]`.
   (3.58, 2.62, 4.11) are listed in `docs/design-handoff/revamp/spec/00-README.md`. Check new work
   with `test/unit/theme-tokens.test.ts`.
 - **Focus:** one visible `--focus-ring` on every interactive role; an inset ring on clipped surfaces.
-- **Forced colours:** supported (19 blocks). `prefers-contrast`: not handled today.
+- **Forced colours:** supported in `webview/styles.css`. `prefers-contrast`: not handled today.
 - **Targets:** at least 24×24; frequent pointer targets (agent rows, request cards, Send) bigger,
   because the pointer is a main interface `[owner, 2026-11-14]`.
 - Colour is never the only signal: state marks differ in shape and carry words.
 - **Known gaps** `[evidence: inventory 2026-11-14]`:
   - The command palette has no dialog or listbox roles.
-  - The Settings modal has no dialog role, and its nav isn't tabs.
+  - The Settings nav doesn't expose which section is selected (no tabs, `aria-current` or `aria-pressed`).
   - There's no skip link.
 
 ## 6. Do's and don'ts

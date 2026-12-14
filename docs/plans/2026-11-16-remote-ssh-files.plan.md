@@ -1,6 +1,6 @@
 # Remote over SSH, slice 8: browse and view files on B (CON-43) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.3 F9, §4.4 "Served", §5.3 fs.* frames and deny-list, §6, §8, §9.1 "Remote file tab", §10 row 8, §11 S8 row) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.3 F9, §4.4 "Served", §5.3 fs.* frames and deny-list, §6, §8, §9.1 "Remote file tab", §10 row 8, §11 S8 row) **Tier:** FULL
 **Builds on:** CON-41 (remote rows, `activeRemote`, RemotePane, `electron/remote-panes.ts` routing pattern), CON-40 call machinery (`server/network/calls.ts`: inbound-controller rule, pending map, `settleAbsent`), CON-42 (LINK_PROTOCOL minor 3; this slice takes minor 4 — agreed with claude-24 2026-11-16 15:32Z).
 
 ## Goal

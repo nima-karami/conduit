@@ -1,7 +1,6 @@
 # Testing Conduit on macOS (unsigned build)
 
-Conduit's primary target is Windows. For testing on a Mac there is an **unsigned,
-ad-hoc-signed arm64** build produced by CI. It is **not signed or notarized**, so macOS
+CI produces an **ad-hoc-signed arm64** test build. It has no Developer ID signature or notarization, so macOS
 Gatekeeper blocks it on first launch until you bypass it once (steps below).
 
 > **arm64 (Apple Silicon) only.** This build will **not** launch on Intel Macs.
@@ -13,7 +12,7 @@ Gatekeeper blocks it on first launch until you bypass it once (steps below).
 1. Go to the repo's **Actions** tab → **Build macOS (unsigned)** workflow.
 2. **Run workflow** (it's `workflow_dispatch` — build on demand) and wait for it to finish.
 3. Open the run and download the **`conduit-macos-arm64-unsigned`** artifact (a zip
-   containing `Conduit-<version>-arm64-unsigned.dmg` and `.zip`).
+   containing `Conduit-<version>-arm64-unsigned.dmg`, `.zip` and blockmap files).
 
 The `.zip` is the most resilient path — unzip and run, no disk image needed. Use the
 `.dmg` if you prefer the drag-to-Applications flow.
@@ -64,10 +63,10 @@ From a checkout with dependencies installed, run:
 ```sh
 npm run verify # includes npm run build
 node build/fetch-runtime.mjs
+node tools/smoke-mac-hc.mjs
 CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --arm64 --publish never
 ```
 
 The fetch step downloads and verifies the pinned arm64 Node and hc runtime, packaging the
-engine as `runtime/hc/conduit-hc`. Packaging
-fails with the fetch command if required runtime files are missing. The app is under
+engine as `runtime/hc/conduit-hc`. The smoke check exercises the Mac background service socket before packaging. The app is under
 `dist/mac-arm64/Conduit.app`; the `.dmg` and `.zip` are under `dist/`.

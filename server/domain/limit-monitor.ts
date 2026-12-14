@@ -1,5 +1,5 @@
 // Turns limit signals into episodes and resume jobs, and answers the Scheduler's pre-fire check.
-// see docs/specs/2026-11-13-scheduler-auto-resume.md §2, §3 and rulings R1, R3, R4, R6, R8, R13
+// see docs/specs/archive/2026-11-13-scheduler-auto-resume.md §2, §3 and rulings R1, R3, R4, R6, R8, R13
 import type { CliKind } from '../../src/conduit-mcp/tool-policy';
 import type { LimitSignal, RuleMatch, SignalSource } from '../../src/contracts/auto-resume';
 import type {

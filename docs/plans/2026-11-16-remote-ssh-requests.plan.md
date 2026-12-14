@@ -1,6 +1,6 @@
 # Remote over SSH, slice 7: remote requests (CON-42) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.3 F7, §4.4 request rows, §4.6, §5.3 `request.mirror`/`request.answer`, RS-D7) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.3 F7, §4.4 request rows, §4.6, §5.3 `request.mirror`/`request.answer`, RS-D7) **Tier:** FULL
 **Builds on:** CON-40 (routed calls; callAsRemote; `remote_ask` interim), the request queue (`src/conduit-mcp/request-*.ts`), and CON-27 messaging/monitor.
 
 ## Goal

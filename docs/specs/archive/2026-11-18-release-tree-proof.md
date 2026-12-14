@@ -1,5 +1,5 @@
 ---
-status: building (CON-63)
+status: implemented
 date: 2026-11-18
 ticket: CON-63
 ---
@@ -28,4 +28,4 @@ Both the release tool and Release workflow verify the artifact against GitHub ru
 
 Release validates its notes and runs the existing verify gate. It skips its full e2e only on affirmative proof. Missing, expired or unreadable evidence runs the full suite on the tag with the existing verdict rules. Publishing requires verify success and either a successful full e2e call or a successful proof check that explicitly skipped the call. Installer builds and publishing follow the same path in both cases.
 
-Scheduled nightly reuse has a separate state requirement and accepts only scheduled proof on main. See the [remote e2e spec](archive/2026-09-29-remote-e2e-lean-loop.md).
+Scheduled nightly reuse has a separate state requirement and accepts only scheduled proof on main. See the [remote e2e spec](2026-09-29-remote-e2e-lean-loop.md).

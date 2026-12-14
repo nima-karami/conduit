@@ -1,4 +1,4 @@
-// see docs/specs/2026-11-13-scheduler-auto-resume.md §3 "Codex adapter"
+// see docs/specs/archive/2026-11-13-scheduler-auto-resume.md §3 "Codex adapter"
 import { constants, promises as fsp } from 'node:fs';
 import type { CodexWatchDeps } from './codex-rollout-watch';
 

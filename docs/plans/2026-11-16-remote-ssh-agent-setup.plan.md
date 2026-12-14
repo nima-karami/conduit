@@ -1,6 +1,6 @@
 # Remote over SSH, slice 12: agent setup and light mode (CON-47) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.3 F1 tail, F2, F8; §9.1 "Agent setup" row; §9.2; RS-D12, RS-D13; §10 row 12; §11 S12 row) **Tier:** FULL (server C2 + MCP routing + new dialog)
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.3 F1 tail, F2, F8; §9.1 "Agent setup" row; §9.2; RS-D12, RS-D13; §10 row 12; §11 S12 row) **Tier:** FULL (server C2 + MCP routing + new dialog)
 **Builds on:** CON-41 (Machines UI, `machines.*` C2, needs-person pane) on `CON-35-ui`.
 
 ## Goal

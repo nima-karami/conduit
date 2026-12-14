@@ -16,7 +16,7 @@ const MODES: { id: MachineMode; label: string }[] = [
 ];
 
 /**
- * Set up a machine's agent CLIs (docs/specs/2026-11-16-remote-ssh.md §9.1, §9.2). Full lists each
+ * Set up a machine's agent CLIs (docs/specs/archive/2026-11-16-remote-ssh.md §9.1, §9.2). Full lists each
  * CLI with Install or Log in, each run in a visible terminal; Light says the machine runs none.
  * Esc closes through the overlay stack, so there is no key handler here.
  */

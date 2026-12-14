@@ -1,6 +1,6 @@
 # Remote over SSH, slice 5: routed session tools (CON-40) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.3 F3/F4, §4.4, §4.5, §4.6, §5.3 `call`/`call.result`, §5.5, §6, §11 S2/S5 rows) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.3 F3/F4, §4.4, §4.5, §4.6, §5.3 `call`/`call.result`, §5.5, §6, §11 S2/S5 rows) **Tier:** FULL
 **Builds on:** slices 2–4 merged on `CON-35-remote-ssh` (tip 9d6aa5fe+), plus CON-24's policy engine (merged at efd97325).
 
 ## Goal

@@ -517,7 +517,7 @@ function projectScopeOf(target: ConfigTarget): 'project' | 'local' {
   return target.scope === 'local' ? 'local' : 'project';
 }
 
-// see docs/specs/2026-10-26-conduit-mcp-cursor.md §3.3: a Cursor profile session is wired only
+// see docs/specs/archive/2026-10-26-conduit-mcp-cursor.md §3.3: a Cursor profile session is wired only
 // when Cursor's user config forwards the session's identity; any unreadable file means it isn't.
 export function readCursorLaunchEntry(homeDir: string): boolean {
   const configPath = path.join(homeDir, '.cursor', 'mcp.json');

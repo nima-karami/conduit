@@ -1,6 +1,6 @@
 /**
  * Cursor's row on Settings → MCP writes only to the isolated home and removes its entry on
- * Uninstall (spec docs/specs/2026-10-26-conduit-mcp-cursor.md §3.1, as amended by
+ * Uninstall (spec docs/specs/archive/2026-10-26-conduit-mcp-cursor.md §3.1, as amended by
  * 2026-10-27-conduit-mcp-install; plan T5.4).
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';

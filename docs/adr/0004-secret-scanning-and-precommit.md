@@ -3,6 +3,8 @@
 Date: 2026-06-15
 Status: Accepted
 
+> **Status on 2026-12-13.** The version, test count, and audit results below record the 2026-06-15 run. CI still scans Git history. The local pre-commit hook invokes lint-staged, and the full local gate calls the security scripts through `npm run security`. See `.github/workflows/verify.yml`, `.husky/pre-commit` and `package.json`.
+
 ## Context
 
 A re-audit against the current agent-readiness rubric

@@ -1,6 +1,6 @@
 # Remote over SSH, slice 3: bootstrap (CON-38) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.2 steps 2–4, §6, §7, §8; RS-D5, RS-D9, RS-D11, RS-D14) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.2 steps 2–4, §6, §7, §8; RS-D5, RS-D9, RS-D11, RS-D14) **Tier:** FULL
 **Inputs:** `docs/runs/2026-11-16-CON-35/gates.md` (G7 start-method matrix), slice 2 plan `docs/plans/2026-11-16-remote-ssh-stdio-link.plan.md` (merged at 4f4b7489).
 
 ## Goal

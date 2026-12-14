@@ -3,6 +3,8 @@
 Date: 2026-06-10
 Status: Accepted
 
+> **Status on 2026-12-13.** The readiness decision still stands. The current commands and versions are in `package.json`. The full local gate now also builds the app, checks the tray helper, and checks e2e sleeps. ADR 0004 records the later addition of secret scanning.
+
 ## Context
 
 Conduit is now public and worked on by both humans and AI coding agents. It had
