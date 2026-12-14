@@ -164,7 +164,7 @@ export const MCP_STR = {
       title: 'Roles',
       intro: 'A role is a named set of tool permissions. Duplicate a built-in to make your own.',
       newRole: 'New role',
-      columns: { role: 'Role', type: 'Type', usedBy: 'Used by' },
+      columns: { role: 'Role', type: 'Type', usedBy: 'Used by', library: 'Library' },
       builtIn: 'Built-in',
       custom: 'Custom',
       newAgentsStartHere: 'New agents start here',

@@ -1,8 +1,10 @@
 import { useId } from 'react';
 import type { Profile } from '../../src/conduit-mcp/policy-types';
+import { collectionFileCount, roleCanRead, setRoleCollection } from '../library-browser';
 import { useLibraryState } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
-import { LibraryCollectionChips } from './library-collection-chips';
+import { useNetworkState } from '../network-store';
+import { pushToast } from '../toast-store';
 
 export function LibraryRoleAccess({
   role,
@@ -15,25 +17,41 @@ export function LibraryRoleAccess({
 }) {
   const title = useId();
   const helper = useId();
-  const empty = useId();
   const library = useLibraryState();
-  const { config } = library;
+  const machine = useNetworkState()?.selfName;
+  const { config, state, save } = library;
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  const selected = (config?.roleCollections[role.id] ?? []).filter((id) =>
-    collections.some((collection) => collection.id === id),
-  );
   const status =
     library.notice || (library.available && !config && !library.error ? S.loading : '');
+
+  async function change(id: string, name: string, enabled: boolean) {
+    const apply = (value: boolean) =>
+      save((current) => setRoleCollection(current, role.id, id, value));
+    if (!(await apply(enabled))) return;
+    pushToast({
+      variant: 'info',
+      message: S.roleAccessChanged(role.name, name, enabled),
+      action: {
+        label: S.undo,
+        run: () =>
+          void library.undo((current) => {
+            if (!current.collections.some((collection) => collection.id === id))
+              return S.collectionRemoved;
+            if (roleCanRead(current, role.id, id) !== enabled) return S.accessRestored;
+            return setRoleCollection(current, role.id, id, !enabled) ?? S.collectionRemoved;
+          }),
+      },
+    });
+  }
+
   return (
-    <section className="settings-links__detail-group" aria-labelledby={title}>
+    <section className="settings-links__detail-group library-role-access" aria-labelledby={title}>
       <span id={title} className="permissions-drawer__groupname">
         {S.roleCollectionsTitle}
       </span>
-      <div>
-        <small id={helper}>{S.roleCollectionsHint}</small>
-        <div className="set__desc" role="status">
-          {status}
-        </div>
+      <small id={helper}>{S.roleCollectionsHint(machine)}</small>
+      <div className="set__desc" role="status">
+        {status}
       </div>
       {library.error && (
         <div className="set__field-error" role="alert">
@@ -53,31 +71,31 @@ export function LibraryRoleAccess({
       {!library.available && <small>{S.unavailable}</small>}
       {config &&
         (collections.length ? (
-          <>
-            {!selected.length && <small id={empty}>{S.noRoleCollections}</small>}
-            <LibraryCollectionChips
-              owner={role.name}
-              describedBy={selected.length ? helper : `${helper} ${empty}`}
-              collections={collections}
-              selected={selected}
-              disabled={disabled || library.saving}
-              onChange={(change) => {
-                // Collection access is Library config, so built-in roles need no policy review.
-                void library.save((current) => ({
-                  ...current,
-                  roleCollections: {
-                    ...current.roleCollections,
-                    [role.id]: change(current.roleCollections[role.id] ?? []).filter((id) =>
-                      current.collections.some((collection) => collection.id === id),
-                    ),
-                  },
-                }));
-              }}
-            />
-          </>
+          <div
+            className="library-checklist"
+            role="group"
+            aria-labelledby={title}
+            aria-describedby={helper}
+          >
+            {collections.map((collection) => (
+              <label className="library-checklist-row" key={collection.id}>
+                <input
+                  type="checkbox"
+                  checked={roleCanRead(config, role.id, collection.id)}
+                  disabled={disabled || library.saving}
+                  onChange={(event) =>
+                    void change(collection.id, collection.name, event.target.checked)
+                  }
+                  aria-label={collection.name}
+                />
+                <span>{collection.name}</span>
+                <small>{S.files(collectionFileCount(collection, state?.sources))}</small>
+              </label>
+            ))}
+          </div>
         ) : (
           <>
-            <small id={empty}>{S.noCollectionsYet}</small>
+            <small>{S.noCollectionsYet}</small>
             {onOpenLibrary && (
               <button
                 className="permissions-drawer__link settings-links__activity"
@@ -89,6 +107,7 @@ export function LibraryRoleAccess({
             )}
           </>
         ))}
+      <small>{S.guestsNeverRead}</small>
     </section>
   );
 }

@@ -8,7 +8,8 @@ import type { HostToWebview } from '../../src/protocol';
 import { PermissionsRoleDrawer } from '../../webview/components/permissions-role-drawer';
 import { LIBRARY_STR as S } from '../../webview/library-strings';
 
-const { api, listeners } = vi.hoisted(() => ({
+const { api, listeners, pushToast } = vi.hoisted(() => ({
+  pushToast: vi.fn(),
   listeners: new Set<(message: HostToWebview) => void>(),
   api: {
     get: vi.fn<() => Promise<LibraryUiState>>(),
@@ -22,6 +23,9 @@ vi.mock('../../webview/bridge', () => ({
     return () => listeners.delete(listener);
   },
 }));
+
+vi.mock('../../webview/network-store', () => ({ useNetworkState: () => ({ selfName: 'Awby' }) }));
+vi.mock('../../webview/toast-store', () => ({ pushToast }));
 
 const worker = BUILT_IN_PROFILES.find((profile) => profile.id === 'worker');
 const writing = 'c-11111111';
@@ -79,7 +83,11 @@ async function clickControl(selector: string) {
   await act(async () => element?.click());
 }
 
-it('edits Library chips on built-in Worker and preserves every other role', async () => {
+const writingBox = 'input[aria-label="Writing"]';
+const releaseBox = 'input[aria-label="Release notes"]';
+const checked = (selector: string) => host.querySelector<HTMLInputElement>(selector)?.checked;
+
+it('saves a built-in role checkbox and restores that role on Undo', async () => {
   api.get
     .mockResolvedValueOnce(snapshot(config))
     .mockResolvedValueOnce(
@@ -89,34 +97,26 @@ it('edits Library chips on built-in Worker and preserves every other role', asyn
         roleCollections: { ...config.roleCollections, worker: [writing, release] },
       }),
     )
-    .mockResolvedValueOnce(
-      snapshot({
-        ...config,
-        rev: 3,
-        roleCollections: { ...config.roleCollections, worker: [release] },
-      }),
-    );
+    .mockResolvedValueOnce(snapshot({ ...config, rev: 3 }));
   api.save.mockResolvedValueOnce({ ok: true, rev: 2 }).mockResolvedValueOnce({ ok: true, rev: 3 });
   await mount();
   const field = host.querySelector('section[aria-labelledby]');
   expect(field?.textContent).toContain(S.roleCollectionsTitle);
-  expect(field?.textContent).toContain(S.roleCollectionsHint);
+  expect(field?.textContent).toContain(S.roleCollectionsHint('Awby'));
+  expect(field?.textContent).toContain('Guests never read the Library.');
   expect(field?.nextElementSibling?.textContent).toContain("Built-in tool rules can't be edited.");
-  expect(host.querySelector('button[aria-label="Remove Writing"]')).not.toBeNull();
-  await clickControl('[role="combobox"]');
-  await clickControl('[role="option"]');
+  expect(checked(writingBox)).toBe(true);
+  await clickControl(releaseBox);
   expect(api.save).toHaveBeenNthCalledWith(1, {
     ...config,
     roleCollections: { lead: [release], worker: [writing, release] },
   });
-  await clickControl('button[aria-label="Remove Writing"]');
-  expect(api.save).toHaveBeenNthCalledWith(2, {
-    ...config,
-    rev: 2,
-    roleCollections: { lead: [release], worker: [release] },
-  });
-  expect(host.querySelector('button[aria-label="Remove Writing"]')).toBeNull();
-  expect(host.querySelector('button[aria-label="Remove Release notes"]')).not.toBeNull();
+  expect(checked(releaseBox)).toBe(true);
+  const toast = pushToast.mock.calls[0][0];
+  expect(toast.message).toBe('Worker can now read Release notes.');
+  await act(async () => toast.action.run());
+  expect(api.save).toHaveBeenNthCalledWith(2, { ...config, rev: 2 });
+  expect(checked(releaseBox)).toBe(false);
 });
 
 it('reloads a stale Library edit in the role drawer', async () => {
@@ -129,12 +129,11 @@ it('reloads a stale Library edit in the role drawer', async () => {
   );
   api.save.mockResolvedValueOnce({ ok: false, reason: 'stale_rev', message: 'Conflict' });
   await mount();
-  await clickControl('[role="combobox"]');
-  await clickControl('[role="option"]');
+  await clickControl(releaseBox);
   expect(api.get).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain(S.conflict);
-  expect(host.textContent).toContain(S.noRoleCollections);
-  expect(host.querySelector('button[aria-label="Remove Release notes"]')).toBeNull();
+  expect(checked(writingBox)).toBe(false);
+  expect(checked(releaseBox)).toBe(false);
 });
 
 it('links to Settings Library when there are no collections', async () => {
@@ -142,18 +141,18 @@ it('links to Settings Library when there are no collections', async () => {
   const open = vi.fn();
   await mount(open);
   expect(host.textContent).toContain(S.noCollectionsYet);
-  expect(host.querySelector('[role="combobox"]')).toBeNull();
+  expect(host.querySelector('input[type="checkbox"]')).toBeNull();
   await clickControl('.permissions-drawer__link');
   expect(open).toHaveBeenCalledOnce();
 });
 
-it('updates chips from a higher-revision broadcast without replacing the status region', async () => {
+it('updates checkboxes from a higher-revision broadcast without replacing the status region', async () => {
   api.get.mockResolvedValueOnce(snapshot(config));
   await mount();
   const status = host.querySelector('[role="status"]');
   expect(status).not.toBeNull();
   await act(async () => {
-    for (const listener of listeners) {
+    for (const listener of listeners)
       listener({
         type: 'library:state',
         state: snapshot({
@@ -162,10 +161,9 @@ it('updates chips from a higher-revision broadcast without replacing the status 
           roleCollections: { ...config.roleCollections, worker: [release] },
         }),
       });
-    }
   });
-  expect(host.querySelector('button[aria-label="Remove Writing"]')).toBeNull();
-  expect(host.querySelector('button[aria-label="Remove Release notes"]')).not.toBeNull();
+  expect(checked(writingBox)).toBe(false);
+  expect(checked(releaseBox)).toBe(true);
   expect(host.querySelector('[role="status"]')).toBe(status);
 });
 
@@ -174,34 +172,54 @@ it('rolls back a failed removal and offers Retry', async () => {
   const pending = Promise.withResolvers<SaveResult>();
   api.save.mockReturnValueOnce(pending.promise);
   await mount();
-  await clickControl('button[aria-label="Remove Writing"]');
-  expect(host.querySelector('button[aria-label="Remove Writing"]')).toBeNull();
+  await clickControl(writingBox);
+  expect(checked(writingBox)).toBe(false);
   await act(async () => pending.resolve({ ok: false, reason: 'invalid', message: 'Disk full' }));
-  expect(host.querySelector('button[aria-label="Remove Writing"]')).not.toBeNull();
+  expect(checked(writingBox)).toBe(true);
   const alert = host.querySelector('[role="alert"]');
   expect(alert?.textContent).toContain('Disk full');
   expect(alert?.querySelector('button')?.textContent).toBe(S.retry);
 });
 
-it('describes an empty selection of deleted ids and keeps a disabled combobox closed', async () => {
-  api.get.mockResolvedValueOnce(
-    snapshot({
-      ...config,
-      roleCollections: { ...config.roleCollections, worker: ['c-33333333'] },
-    }),
-  );
+it('keeps the checklist disabled when disconnected', async () => {
+  api.get.mockResolvedValueOnce(snapshot(config));
   await mount(vi.fn(), true);
-  const combo = host.querySelector<HTMLInputElement>('[role="combobox"]');
-  expect(combo?.getAttribute('aria-disabled')).toBe('true');
-  const descriptions = combo
-    ?.getAttribute('aria-describedby')
-    ?.split(' ')
-    .map((id) => document.getElementById(id)?.textContent);
-  expect(descriptions).toEqual([S.roleCollectionsHint, S.noRoleCollections]);
-  await act(async () => {
-    combo?.focus();
-    combo?.click();
-  });
-  expect(combo?.getAttribute('aria-expanded')).toBe('false');
-  expect(host.querySelector('[role="listbox"]')).toBeNull();
+  expect(host.querySelector<HTMLInputElement>(writingBox)?.disabled).toBe(true);
+  await clickControl(writingBox);
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it('reports a pending-save Undo and lets the user retry after the save settles', async () => {
+  const pending = Promise.withResolvers<SaveResult>();
+  api.get
+    .mockResolvedValueOnce(snapshot(config))
+    .mockResolvedValueOnce(
+      snapshot({
+        ...config,
+        rev: 2,
+        roleCollections: { lead: [release], worker: [writing, release] },
+      }),
+    )
+    .mockResolvedValueOnce(
+      snapshot({ ...config, rev: 3, roleCollections: { lead: [release], worker: [release] } }),
+    )
+    .mockResolvedValueOnce(
+      snapshot({ ...config, rev: 4, roleCollections: { lead: [release], worker: [] } }),
+    );
+  api.save
+    .mockResolvedValueOnce({ ok: true, rev: 2 })
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ ok: true, rev: 4 });
+  await mount();
+  await clickControl(releaseBox);
+  const firstUndo = pushToast.mock.calls[0][0].action;
+  await clickControl(writingBox);
+  await act(async () => firstUndo.run());
+  expect(api.save).toHaveBeenCalledTimes(2);
+  expect(pushToast.mock.calls.at(-1)?.[0].message).toBe(S.undoRetry);
+  const retry = pushToast.mock.calls.at(-1)?.[0].action;
+  await act(async () => pending.resolve({ ok: true, rev: 3 }));
+  await act(async () => retry.run());
+  expect(checked(releaseBox)).toBe(false);
+  expect(checked(writingBox)).toBe(false);
 });

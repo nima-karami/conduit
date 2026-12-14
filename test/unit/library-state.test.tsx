@@ -180,12 +180,13 @@ const removedSource = {
   exclude: [],
 };
 
-it('shows an error toast if Undo targets a deleted collection', async () => {
+it('shows informational feedback and no retry if Undo targets a deleted collection', async () => {
   const api = makeApi();
   await mount(api);
   await act(async () => current.restoreSource('c-12345678', removedSource));
   expect(api.save).not.toHaveBeenCalled();
-  expect(getToastsSnapshot()).toMatchObject([{ variant: 'error', message: S.collectionGone }]);
+  expect(getToastsSnapshot()).toMatchObject([{ variant: 'info', message: S.collectionGone }]);
+  expect(getToastsSnapshot()[0].action).toBeUndefined();
 });
 
 it('shows an error toast if Undo cannot start while another save is pending', async () => {
@@ -198,8 +199,26 @@ it('shows an error toast if Undo cannot start while another save is pending', as
   });
   await act(async () => current.restoreSource('c-12345678', removedSource));
   expect(api.save).toHaveBeenCalledTimes(1);
-  expect(getToastsSnapshot()).toMatchObject([{ variant: 'error', message: S.undoFailed }]);
+  expect(getToastsSnapshot()).toMatchObject([
+    { variant: 'error', message: S.undoRetry, action: { label: S.retry } },
+  ]);
   await act(async () =>
     pending.resolve({ ok: false, reason: 'invalid', message: 'Test save ended' }),
   );
+});
+
+it('does not retry an Undo after the source is already restored', async () => {
+  const api = makeApi();
+  api.get.mockResolvedValueOnce({
+    ...empty(1),
+    config: {
+      ...empty(1).config,
+      collections: [{ id: 'c-12345678', name: 'Notes', sources: [removedSource] }],
+    },
+  });
+  await mount(api);
+  await act(async () => current.restoreSource('c-12345678', removedSource));
+  expect(api.save).not.toHaveBeenCalled();
+  expect(getToastsSnapshot()).toMatchObject([{ variant: 'info', message: S.sourceRestored }]);
+  expect(getToastsSnapshot()[0].action).toBeUndefined();
 });
