@@ -34,23 +34,54 @@ type BrowseProps = {
   onAction: LibraryRowAction;
   busy: boolean;
   menuRow?: string;
+  refreshing?: boolean;
 };
 
 export function LibraryTree({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLTableElement>(null);
+  const focusedRow = useRef<HTMLTableRowElement | null>(null);
   useEffect(() => {
     const table = ref.current;
     if (!table) return;
-    const ensureTabStop = () => {
-      if (!table.querySelector('[data-tree-row][tabindex="0"]')) {
-        const first = table.querySelector<HTMLElement>('[data-tree-row]');
-        if (first) first.tabIndex = 0;
+    let previousRows: HTMLTableRowElement[] = [];
+    const reconcileRows = () => {
+      const rows = [...table.querySelectorAll<HTMLTableRowElement>('[data-tree-row]')];
+      const focused = focusedRow.current;
+      if (focused && !table.contains(focused)) {
+        const index = previousRows.indexOf(focused);
+        const nearest = rows[Math.min(Math.max(index, 0), rows.length - 1)];
+        focusedRow.current = null;
+        if (document.activeElement === document.body) nearest?.focus();
       }
+      if (!rows.some((row) => row.tabIndex === 0) && rows[0]) rows[0].tabIndex = 0;
+      previousRows = rows;
     };
-    ensureTabStop();
-    const observer = new MutationObserver(ensureTabStop);
+    const clearOutsideFocus = (event: FocusEvent) => {
+      if (event.target instanceof Node && !table.contains(event.target)) focusedRow.current = null;
+    };
+    const clearConnectedRowOnBlur = (event: FocusEvent) => {
+      if (event.relatedTarget) return;
+      const row = focusedRow.current;
+      queueMicrotask(() => {
+        if (
+          row &&
+          focusedRow.current === row &&
+          table.contains(row) &&
+          !table.contains(document.activeElement)
+        )
+          focusedRow.current = null;
+      });
+    };
+    reconcileRows();
+    const observer = new MutationObserver(reconcileRows);
     observer.observe(table, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    document.addEventListener('focusin', clearOutsideFocus);
+    table.addEventListener('focusout', clearConnectedRowOnBlur);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('focusin', clearOutsideFocus);
+      table.removeEventListener('focusout', clearConnectedRowOnBlur);
+    };
   }, []);
 
   function navigate(event: KeyboardEvent<HTMLTableElement>) {
@@ -119,6 +150,7 @@ export function LibraryTree({ children }: { children: ReactNode }) {
         ))
           item.tabIndex = -1;
         row.tabIndex = 0;
+        focusedRow.current = row;
       }}
     >
       {children}
@@ -272,11 +304,14 @@ function PreviewNode({
   onAction,
   busy,
   menuRow,
+  refreshing,
+  pendingEntry,
 }: BrowseProps & {
   source: LibrarySource;
   entry?: PreviewEntry;
   depth: number;
   initiallyOpen?: boolean;
+  pendingEntry?: boolean;
 }) {
   const [expanded, expand] = useState(initiallyOpen ?? false);
   const [loaded, setLoaded] = useState<{
@@ -329,6 +364,8 @@ function PreviewNode({
       ? loaded.value
       : undefined;
   const entries = page && 'entries' in page ? page.entries : [];
+  const previewPending = refreshing || loaded?.revision !== revision;
+  const pending = pendingEntry || (fileSource && !missing && previewPending);
   const knownFileExclude =
     fileSource &&
     !missing &&
@@ -342,6 +379,7 @@ function PreviewNode({
   const name = rel.split('/').at(-1) || source.name;
   const reason =
     sharedReason(source, shownEntry) ??
+    (pending ? [S.previewPending] : undefined) ??
     (fileSource && page && 'error' in page ? [page.error] : undefined);
   const path =
     reason || missing || (fileSource && !fileEntry)
@@ -387,7 +425,7 @@ function PreviewNode({
               aria-haspopup="menu"
               tabIndex={-1}
               aria-expanded={menuRow === rowId}
-              disabled={busy}
+              disabled={busy || !!pending}
               onClick={(event) => onAction(collection, source, shownEntry, event, rowId)}
             >
               ⋯
@@ -406,8 +444,9 @@ function PreviewNode({
           .map((child) => (
             <PreviewNode
               key={child.rel}
-              {...{ collection, source, statuses, revision, onAction, busy, menuRow }}
+              {...{ collection, source, statuses, revision, onAction, busy, menuRow, refreshing }}
               entry={child}
+              pendingEntry={previewPending}
               depth={depth + 1}
             />
           ))}

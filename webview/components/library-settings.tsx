@@ -1,4 +1,4 @@
-import { type DragEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type DragEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type { ProfileId } from '../../src/conduit-mcp/policy-types';
 import {
@@ -19,7 +19,7 @@ import {
   rowExclude,
   toggleExclude,
 } from '../library-browser';
-import { libraryError, runLibraryUndo, useLibraryState } from '../library-state';
+import { libraryError, useLibraryState } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
 import { useNetworkState } from '../network-store';
 import { pushToast } from '../toast-store';
@@ -28,6 +28,7 @@ import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuState } from './context-menu';
 import { LibraryPreview, type LibraryRowAction, LibraryTree } from './library-preview';
 
+const ROW_MENU_MIN_WIDTH = 235;
 const PICK_TIMEOUT_MS = 30 * 60_000;
 const idPart = () => crypto.randomUUID().slice(0, 8);
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? S.fallbackFolder;
@@ -67,6 +68,7 @@ export function LibrarySettings({
   registerBack: (back: (() => boolean) | null) => void;
 }) {
   const library = useLibraryState();
+  const collectionOptionPrefix = useId();
   const { config, state, save } = library;
   const policy = useConduitMcp().state?.policy;
   const network = useNetworkState();
@@ -235,21 +237,20 @@ export function LibrarySettings({
             action: {
               label: S.undo,
               run: () =>
-                void runLibraryUndo(() =>
-                  save((current) => {
-                    if (current.collections.some(({ id }) => id === removed.id)) return null;
-                    const roleCollections = { ...current.roleCollections };
-                    for (const id of restoreRoles)
-                      roleCollections[id] = [
-                        ...new Set([...(roleCollections[id] ?? []), removed.id]),
-                      ];
-                    return {
-                      ...current,
-                      roleCollections,
-                      collections: [...current.collections, removed],
-                    };
-                  }),
-                ),
+                void library.undo((current) => {
+                  if (current.collections.some(({ id }) => id === removed.id))
+                    return S.collectionRestored;
+                  const roleCollections = { ...current.roleCollections };
+                  for (const id of restoreRoles)
+                    roleCollections[id] = [
+                      ...new Set([...(roleCollections[id] ?? []), removed.id]),
+                    ];
+                  return {
+                    ...current,
+                    roleCollections,
+                    collections: [...current.collections, removed],
+                  };
+                }),
             },
           });
         }
@@ -428,11 +429,29 @@ export function LibrarySettings({
       action: {
         label: S.undo,
         run: () =>
-          void runLibraryUndo(async () => {
-            const restored = await apply(false);
-            if (restored) focusTreeRow(treeScroll.current, rowId);
-            return restored;
-          }),
+          void library.undo(
+            (current) => {
+              const collection = current.collections.find(({ id }) => id === entry.id);
+              if (!collection) return S.collectionRemoved;
+              const target = collection.sources.find(({ id }) => id === source.id);
+              if (!target) return S.sourceRemoved;
+              if (!target.exclude.includes(pattern)) return S.exclusionRemoved;
+              return {
+                ...current,
+                collections: current.collections.map((candidate) =>
+                  candidate === collection
+                    ? {
+                        ...candidate,
+                        sources: candidate.sources.map((item) =>
+                          item === target ? toggleExclude(item, pattern, false) : item,
+                        ),
+                      }
+                    : candidate,
+                ),
+              };
+            },
+            () => focusTreeRow(treeScroll.current, rowId),
+          ),
       },
     });
   }
@@ -528,6 +547,7 @@ export function LibrarySettings({
     statuses: state?.sources,
     revision: state?.config.rev ?? 0,
     onAction: rowMenu,
+    refreshing: library.saving,
     menuRow: menu?.rowId,
     busy,
   };
@@ -569,12 +589,18 @@ export function LibrarySettings({
             onDrop={(event) => void drop(event)}
           >
             <h3>{S.collections}</h3>
-            <ul
-              ref={listRef}
-              className="library-collections"
+            <div
               role="listbox"
               aria-label={S.collections}
-            >
+              className="sr-only"
+              aria-owns={
+                [
+                  ...collections.map(({ id }) => `${collectionOptionPrefix}-${id}`),
+                  ...(draft ? [`${collectionOptionPrefix}-draft`] : []),
+                ].join(' ') || undefined
+              }
+            />
+            <ul ref={listRef} className="library-collections" role="presentation">
               {collections.map((entry, index) => {
                 const canRead = !role || roleCanRead(config, role.id, entry.id);
                 const isMissing = missing.some(({ entry: problem }) => problem.id === entry.id);
@@ -584,6 +610,7 @@ export function LibrarySettings({
                       type="button"
                       className="library-collection-row"
                       role="option"
+                      id={`${collectionOptionPrefix}-${entry.id}`}
                       aria-selected={entry.id === collection?.id}
                       tabIndex={entry.id === collection?.id ? 0 : -1}
                       onClick={() => selectCollection(entry.id)}
@@ -648,7 +675,12 @@ export function LibrarySettings({
                 );
               })}
               {draft && (
-                <li role="option" aria-selected="true" className="library-collection-row">
+                <li
+                  id={`${collectionOptionPrefix}-draft`}
+                  role="option"
+                  aria-selected="true"
+                  className="library-collection-row"
+                >
                   <strong>{draft.name || S.untitled}</strong>
                   <small>{S.noReadersShort}</small>
                 </li>
@@ -994,7 +1026,7 @@ export function LibrarySettings({
       {menu && (
         <ContextMenu
           menu={menu}
-          minWidth={menu.rowId ? 235 : undefined}
+          minWidth={menu.rowId ? ROW_MENU_MIN_WIDTH : undefined}
           onClose={() => setMenu(undefined)}
         />
       )}

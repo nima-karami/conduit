@@ -76,7 +76,7 @@ await runScenario(
       await tree
         .getByRole('row', { name: /\.env\.example.*Never shared/ })
         .waitFor({ state: 'visible' });
-      const listBox = await library.getByRole('listbox').boundingBox();
+      const listBox = await library.locator('.library-collections').boundingBox();
       const treeBox = await tree.boundingBox();
       assert(
         listBox && treeBox && treeBox.x >= listBox.x + listBox.width,

@@ -109,6 +109,17 @@ async function key(target: HTMLTableRowElement, key: string, shiftKey = false) {
   );
 }
 
+it('exposes only options through the listbox and keeps collection actions outside it', async () => {
+  await mount();
+  const listbox = host.querySelector('[role="listbox"]');
+  const owned = listbox
+    ?.getAttribute('aria-owns')
+    ?.split(' ')
+    .map((id) => document.getElementById(id));
+  expect(owned?.map((option) => option?.getAttribute('role'))).toEqual(['option']);
+  expect(listbox?.contains(button('Collection actions for Notes'))).toBe(false);
+});
+
 it('rejects Locate replacements with the wrong kind or another source path', async () => {
   state.sources[source.id] = { state: 'missing', files: 0, capped: false };
   pick.mockResolvedValueOnce({ path: '/file' }).mockResolvedValueOnce({ path: other.path });
@@ -152,9 +163,9 @@ it('navigates the tree and keeps expansion and row focus through exclusion and U
     ['a', [{ rel: 'a/b', kind: 'folder' }]],
     ['a/b', [{ rel: 'a/b/c', kind: 'doc' }]],
   ]);
-  const refresh = Promise.withResolvers<{ ok: true; value: unknown[] }>();
+  const refresh = Promise.withResolvers<void>();
   preview.mockImplementation(async (_collection, _source, rel) => {
-    if (state.config.rev === 2 && rel === '') return refresh.promise;
+    if (state.config.rev === 2) await refresh.promise;
     const value = pages.get(rel) ?? [];
     return {
       ok: true,
@@ -188,7 +199,10 @@ it('navigates the tree and keeps expansion and row focus through exclusion and U
   expect(state.config.collections[0].sources[0].exclude).toEqual(['**/*.tmp', '/a/b/c']);
   expect(treeRow('a/b/c')).toBe(c);
   expect(document.activeElement).toBe(c);
-  await act(async () => refresh.resolve({ ok: true, value: pages.get('') ?? [] }));
+  expect(c.dataset.excluded).toBe('true');
+  expect(c.querySelector('code')?.textContent).toBe('—');
+  expect(c.textContent).toContain('Checking…');
+  await act(async () => refresh.resolve());
   expect(treeRow('a/b/c')).toBe(c);
   expect(c.dataset.excluded).toBe('true');
   await act(async () => pushToast.mock.calls.at(-1)?.[0].action?.run());

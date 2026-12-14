@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { Profile } from '../../src/conduit-mcp/policy-types';
 import { collectionFileCount, roleCanRead, setRoleCollection } from '../library-browser';
-import { runLibraryUndo, useLibraryState } from '../library-state';
+import { useLibraryState } from '../library-state';
 import { LIBRARY_STR as S } from '../library-strings';
 import { useNetworkState } from '../network-store';
 import { pushToast } from '../toast-store';
@@ -31,7 +31,16 @@ export function LibraryRoleAccess({
     pushToast({
       variant: 'info',
       message: S.roleAccessChanged(role.name, name, enabled),
-      action: { label: S.undo, run: () => void runLibraryUndo(() => apply(!enabled)) },
+      action: {
+        label: S.undo,
+        run: () =>
+          void library.undo((current) => {
+            if (!current.collections.some((collection) => collection.id === id))
+              return S.collectionRemoved;
+            if (roleCanRead(current, role.id, id) !== enabled) return S.accessRestored;
+            return setRoleCollection(current, role.id, id, !enabled) ?? S.collectionRemoved;
+          }),
+      },
     });
   }
 

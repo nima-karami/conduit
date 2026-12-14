@@ -16,16 +16,6 @@ export function libraryError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function runLibraryUndo(undo: () => Promise<boolean>) {
-  if (!(await undo())) {
-    pushToast({
-      variant: 'error',
-      message: S.undoRetry,
-      action: { label: S.retry, run: () => void runLibraryUndo(undo) },
-    });
-  }
-}
-
 export function useLibraryState(api = libraryBridge) {
   const latest = useRef<LibraryUiState | null>(null);
   const broadcasts = useRef(0);
@@ -76,10 +66,10 @@ export function useLibraryState(api = libraryBridge) {
     };
   }, [accept, api, refresh]);
 
-  async function save(edit: Edit): Promise<boolean> {
-    if (!api || !latest.current || pending.current) return false;
+  async function saveEdit(edit: Edit): Promise<'saved' | 'unchanged' | 'failed'> {
+    if (!api || !latest.current || pending.current) return 'failed';
     const next = edit(latest.current.config);
-    if (!next) return false;
+    if (!next) return 'unchanged';
     pending.current = true;
     setDraft(next);
     setError('');
@@ -95,7 +85,7 @@ export function useLibraryState(api = libraryBridge) {
         } catch (cause) {
           setError(`${S.conflictFailed} ${libraryError(cause)}`);
         }
-        return false;
+        return 'failed';
       }
       if (!result.ok) throw new Error(result.message);
       // Save broadcasts the authoritative state; get also covers a missed event.
@@ -109,30 +99,48 @@ export function useLibraryState(api = libraryBridge) {
           accept({ ...latest.current, config: { ...next, rev: result.rev } });
         }
       }
-      return true;
+      return 'saved';
     } catch (cause) {
       lastEdit.current = edit;
       setRetryable(true);
       setError(libraryError(cause));
-      return false;
+      return 'failed';
     } finally {
       pending.current = false;
       setDraft(null);
     }
   }
 
+  async function save(edit: Edit) {
+    return (await saveEdit(edit)) === 'saved';
+  }
+
+  async function undo(
+    edit: (config: LibraryConfig) => LibraryConfig | string,
+    onRestored?: () => void,
+  ) {
+    let reason = S.undoNoChange;
+    const outcome = await saveEdit((config) => {
+      const next = edit(config);
+      if (typeof next !== 'string') return next;
+      reason = next;
+      return null;
+    });
+    if (outcome === 'saved') onRestored?.();
+    if (outcome === 'unchanged') pushToast({ variant: 'info', message: reason });
+    if (outcome === 'failed')
+      pushToast({
+        variant: 'error',
+        message: S.undoRetry,
+        action: { label: S.retry, run: () => void undo(edit, onRestored) },
+      });
+  }
+
   async function restoreSource(collectionId: string, source: LibrarySource) {
-    let failure: string | undefined = S.undoFailed;
-    const restored = await save((config) => {
+    await undo((config) => {
       const collection = config.collections.find(({ id }) => id === collectionId);
-      if (!collection) {
-        failure = S.collectionGone;
-        return null;
-      }
-      if (collection.sources.some(({ id }) => id === source.id)) {
-        failure = undefined;
-        return null;
-      }
+      if (!collection) return S.collectionGone;
+      if (collection.sources.some(({ id }) => id === source.id)) return S.sourceRestored;
       return {
         ...config,
         collections: config.collections.map((entry) =>
@@ -140,7 +148,6 @@ export function useLibraryState(api = libraryBridge) {
         ),
       };
     });
-    if (!restored && failure) pushToast({ variant: 'error', message: failure });
   }
 
   async function checkSource(path: string): Promise<CheckResult | null> {
@@ -173,6 +180,7 @@ export function useLibraryState(api = libraryBridge) {
         : undefined,
     reload: () => reloadRef.current(),
     save,
+    undo,
     restoreSource,
     checkSource,
   };

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { LIBRARY_LIMITS, type LibraryCollection } from '../../src/contracts/library';
-import { LibraryPreview } from '../../webview/components/library-preview';
+import { LibraryPreview, LibraryTree } from '../../webview/components/library-preview';
 
 const preview = vi.hoisted(() => vi.fn());
 vi.mock('../../webview/bridge', () => ({ libraryBridge: { preview } }));
@@ -88,6 +88,38 @@ it('renders a single file source as one row without a disclosure button', async 
     expect(host.querySelector('button.library-tree-label')).toBeNull();
     expect(host.textContent).toContain('Listed, never read · binary');
     expect(host.querySelector('td code')?.textContent).toBe('—');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('moves focus to the next row when a focused treegrid row is removed', async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const render = (names: string[]) =>
+    root.render(
+      <LibraryTree>
+        <tbody>
+          {names.map((name) => (
+            <tr key={name} data-tree-row={name} aria-level={1} tabIndex={-1}>
+              <td>{name}</td>
+            </tr>
+          ))}
+        </tbody>
+      </LibraryTree>,
+    );
+  try {
+    await act(async () => render(['A', 'B', 'C']));
+    const row = (name: string) =>
+      host.querySelector<HTMLTableRowElement>(`[data-tree-row="${name}"]`);
+    await act(async () => row('B')?.focus());
+    await act(async () => render(['A', 'C']));
+    expect(document.activeElement).toBe(row('C'));
+    expect(row('C')?.tabIndex).toBe(0);
+    await act(async () => render(['A']));
+    expect(document.activeElement).toBe(row('A'));
   } finally {
     await act(async () => root.unmount());
     host.remove();
