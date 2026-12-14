@@ -1,5 +1,5 @@
 ---
-status: diagnosis
+status: implemented
 date: 2026-11-14
 card: CON-13
 ---

@@ -1,6 +1,6 @@
 # Remote over SSH, track follow-ups: hello proof, routed-call cancel, remote open message — plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` §4.2 (ssh identity), §5.5 (never replayed), §4.3 F3. **Source:** `.autoloop/blockers.md` (CON-37 review B2; CON-40 follow-ups). **Tier:** LITE ×3: three independent lanes, each in one area.
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` §4.2 (ssh identity), §5.5 (never replayed), §4.3 F3. **Source:** `.autoloop/blockers.md` (CON-37 review B2; CON-40 follow-ups). **Tier:** LITE ×3: three independent lanes, each in one area.
 
 ## F1. Proof of possession in the ssh hello
 **Problem.** An ssh hello names an Ed25519 `serverKey`, and `machineId = deriveMachineId(serverKey)`. Keys are public, so nothing proves the far end holds the private key. Today per-Host pinning is the only defence.

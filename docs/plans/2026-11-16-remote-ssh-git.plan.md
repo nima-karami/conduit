@@ -1,6 +1,6 @@
 # Remote over SSH, slice 10: Changes, diff, history and Review for B's folders (CON-45) — implementation plan
 
-**Spec:** `docs/specs/2026-11-16-remote-ssh.md` (§4.3 F9, §5.3 `git.status/diff/log/show` read-only frames, §9.1 "Remote Changes / Review / history", §10 row 10, §11 S10) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-16-remote-ssh.md` (§4.3 F9, §5.3 `git.status/diff/log/show` read-only frames, §9.1 "Remote Changes / Review / history", §10 row 10, §11 S10) **Tier:** FULL
 **Builds on:** CON-43's served-file path end to end (fs frames, `server/network/fs-serve.ts` confinement + `sessionRoots`, `fs-client.ts`, `electron/remote-files.ts`, `webview/remote-files-store.ts`, `'remote-file'` doc kind, RightPane `remote` prop).
 
 ## Goal

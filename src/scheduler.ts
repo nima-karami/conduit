@@ -1,4 +1,4 @@
-// see docs/specs/2026-11-13-scheduler-auto-resume.md §2 "Job states", R7, R8, R9
+// see docs/specs/archive/2026-11-13-scheduler-auto-resume.md §2 "Job states", R7, R8, R9
 
 import {
   type DeliveryResult,

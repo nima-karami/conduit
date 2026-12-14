@@ -1,3 +1,8 @@
+---
+status: implemented
+date: 2026-12-07
+---
+
 # Connections: UX (direction A)
 
 Canvas: https://claude.ai/artifact/Uxi8ZiJTXqXt6GEcttbz6J#page-network

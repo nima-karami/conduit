@@ -1,7 +1,7 @@
 # CON-11 run report — Scheduler and auto-resume
 
 Branch `CON-11-scheduler-and-auto-resume`, head **c5fe2e59** (base main 94fcef13). Spec:
-`docs/specs/2026-11-13-scheduler-auto-resume.md`; plan: `docs/plans/2026-11-13-scheduler-auto-resume.plan.md`;
+`docs/specs/archive/2026-11-13-scheduler-auto-resume.md`; plan: `docs/plans/2026-11-13-scheduler-auto-resume.plan.md`;
 spike: `spike.md`; decisions: `blockers.md` (D1–D9); learnings: `learnings.md`.
 Not pushed, no PR, nothing merged to main.
 

@@ -3,6 +3,8 @@
 **Status:** accepted · **Date:** 2026-09-22 (Workspace Trust: 2026-09-23)
 **Spec:** `docs/specs/archive/2026-09-22-language-server-go.md`, `docs/specs/archive/2026-09-23-workspace-trust.md` · **Plan:** `docs/plans/2026-09-22-language-server-go.plan.md`
 
+> **Status on 2026-12-13.** Electron still owns the language-server lifecycle and workspace trust. The registry now covers Go, C#, Python, Rust and C/C++. Each entry defines its own root discovery. The gopls rules below describe the first registry entry.
+
 ## Context
 
 Code navigation in Conduit came from one place: Monaco's TypeScript worker, running in the

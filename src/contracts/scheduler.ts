@@ -1,5 +1,5 @@
 // Scheduler jobs and limit episodes, persisted in userData/scheduler.json.
-// see docs/specs/2026-11-13-scheduler-auto-resume.md §3 "Job (persisted)"
+// see docs/specs/archive/2026-11-13-scheduler-auto-resume.md §3 "Job (persisted)"
 import type { CliKind } from '../conduit-mcp/tool-policy';
 import type { SignalSource } from './auto-resume';
 

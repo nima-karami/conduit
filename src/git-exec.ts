@@ -50,7 +50,7 @@ export interface GitOpts {
 const EMPTY = Buffer.alloc(0);
 
 // A child that exits without reading all of its stdin fails our pending write with one of these.
-// Its exit code already carries the outcome. See docs/specs/2026-11-14-linux-sigtrap.md (B1).
+// Its exit code already carries the outcome. See docs/specs/archive/2026-11-14-linux-sigtrap.md (B1).
 const EARLY_EXIT_STDIN_CODES = new Set(['EPIPE', 'ERR_STREAM_DESTROYED']);
 
 /** Fold a stdin delivery error into the result: an early exit's EPIPE changes nothing, any other
@@ -149,7 +149,7 @@ export function runGitBin(gitBin: string, args: string[], opts: GitOpts): Promis
     const stdin = child.stdin;
     if (opts.stdin != null && stdin) {
       // Without an 'error' listener, the EPIPE from a child that exits early is an uncaught
-      // exception in main. See docs/specs/2026-11-14-linux-sigtrap.md (B1).
+      // exception in main. See docs/specs/archive/2026-11-14-linux-sigtrap.md (B1).
       stdinSettled = new Promise((done) => {
         stdin.on('error', (err: NodeJS.ErrnoException) => done(err));
         stdin.on('close', () => done(undefined));

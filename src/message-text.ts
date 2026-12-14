@@ -1,5 +1,5 @@
 // Scheduled-message text: line breaks kept, a hard cap that rejects instead of truncating.
-// see docs/specs/2026-11-13-scheduler-auto-resume.md §3 "Delivery"
+// see docs/specs/archive/2026-11-13-scheduler-auto-resume.md §3 "Delivery"
 
 export const MAX_MESSAGE_CHARS = 16_000;
 export const MESSAGE_TOO_LONG = 'Too long — 16,000 characters at most';

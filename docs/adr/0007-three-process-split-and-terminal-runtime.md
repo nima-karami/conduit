@@ -6,6 +6,8 @@ see §As built) · **Date:** 2026-11-01
 `docs/specs/archive/2026-11-01-three-process-program.md` · **Spike:** `docs/specs/2026-11-01-hc-runtime-spike.md`
 · **Reviews:** `docs/runs/2026-11-01-three-process-design/`
 
+> **Status on 2026-12-13.** The app, service and terminal runtime still have separate lifetimes. Since v0.67.0, the app authenticates to the service with a per-start secret. As of v0.75.0, deliberately detached processes on Linux and macOS can survive their terminal session. Those changes supersede the corresponding spike residuals below. The pre-split PTY and MCP paths in Context are historical. The current MCP host is `src/conduit-mcp/host.ts`.
+
 ## Context
 
 Everything Conduit runs lives in the Electron main process: PTYs (`src/pty-host.ts`), the MCP host

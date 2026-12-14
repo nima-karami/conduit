@@ -1,6 +1,6 @@
 # MCP as one full-screen Settings section — implementation plan
 
-**Spec:** docs/specs/2026-11-18-mcp-full-screen.md  **Tier:** FULL
+**Spec:** docs/specs/archive/2026-11-18-mcp-full-screen.md  **Tier:** FULL
 
 ## Goal
 Settings becomes a full-screen page under the title bar with a Back button, and MCP + Permissions become one MCP section with five tabs, with Roles and Agents redrawn from the approved canvas (D1–D7).

@@ -3,7 +3,7 @@
 **Outcome:** a Claude Code or Codex session that hits a usage limit is resumed once, ~margin after
 reset, by the Conduit server (no window needed); never typed into if it already resumed; long
 multi-paragraph messages arrive whole; "needs you" when Conduit can't resume. Spec (locked):
-`docs/specs/2026-11-13-scheduler-auto-resume.md` (R1–R12, §13 defaults).
+`docs/specs/archive/2026-11-13-scheduler-auto-resume.md` (R1–R12, §13 defaults).
 
 **Gates:** `npm run verify` (conductor runs it, exit code captured directly, no concurrent load);
 inner loop `npm run verify:quick`; e2e `npm run e2e:remote` (affected, then `--full` before done);

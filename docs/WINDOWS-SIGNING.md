@@ -1,21 +1,11 @@
 # Windows code signing (enabling it later)
 
-The Windows installer is currently **unsigned**. The release pipeline is **signing-ready**:
-it produces signed, timestamped artifacts the moment a certificate is supplied via secrets —
-**no source change required** — and builds unsigned exactly as today when the secrets are
-absent.
+The Windows release workflow uses electron-builder to sign and timestamp the
+installer when signing credentials are set. With empty credentials it builds an
+unsigned installer. When `CSC_LINK` is set, the workflow also checks the
+packaged Windows tray executable's signature.
 
-## Why sign — the SmartScreen ladder
-
-| State | First-run experience |
-|-------|----------------------|
-| **Unsigned** (today) | *"Windows protected your PC / Unknown publisher."* User must click **More info → Run anyway**. |
-| **OV certificate** | Warning persists until the signed binary builds enough SmartScreen **reputation** (downloads over time). |
-| **EV certificate / Azure Trusted Signing** | Immediate trust — no warning from first download. |
-
-Signing also reduces antivirus false-positives on the NSIS stub.
-
-## How to enable (one step)
+## Enable signing
 
 1. Obtain a code-signing certificate as a **PFX** (OV/EV). Azure Trusted Signing is not wired:
    it needs `win.azureSignOptions` in `package.json` and its own secrets instead of the two below.

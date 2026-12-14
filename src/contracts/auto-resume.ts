@@ -1,5 +1,5 @@
 // Limit signals (adapter → Limit monitor) and the editable text rules.
-// see docs/specs/2026-11-13-scheduler-auto-resume.md §3 "Signals" and "Text-rule fallback"
+// see docs/specs/archive/2026-11-13-scheduler-auto-resume.md §3 "Signals" and "Text-rule fallback"
 import type { StuckKind } from '../cli-stuck-screens';
 import type { CliKind } from '../conduit-mcp/tool-policy';
 
