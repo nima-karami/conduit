@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.80.1] — 2026-12-15
+
 ### Fixed
 
 - Conduit's new-message notices submit in Codex again. Recent Codex versions took the Enter as a new line, so the notice sat in the prompt until you pressed Enter.
