@@ -2008,6 +2008,14 @@ describe('createConduitMcpHost — notices', () => {
     return { ca, handle: h.sessions.get('s2')?.mcpHandle ?? '' };
   }
 
+  it('a program with bracketed paste on gets the notice as a paste, so its Enter submits', async () => {
+    const h = harness({ bracketedPaste: () => true });
+    const { ca } = await pair(h);
+    await ca.call('send_message', { to: ['fake-2'], body: 'see' });
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([`\x1b[200~${composeNotice(false)}\x1b[201~`, '\r']);
+  });
+
   it('idle prompt + quiet + settled + live connection → notice text, the echo, then "\\r"', async () => {
     const h = harness();
     const { ca } = await pair(h);

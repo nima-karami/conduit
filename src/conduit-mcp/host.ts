@@ -1726,6 +1726,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       });
     };
     const outcome = await deps.typing.submit(sessionId, text, {
+      // Typed text plus a quick Enter is a paste burst to Codex, and the Enter becomes a newline.
+      bracketed: deps.domain.bracketedPaste(sessionId),
       beforeText: async () => {
         let { verdict, adapter } = await evaluateWith(sessionId, true);
         if (verdict.open && queuesMidTurn(adapter)) {
