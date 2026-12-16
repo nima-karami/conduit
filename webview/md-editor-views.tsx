@@ -250,7 +250,14 @@ export function useMarkdownNodeViews() {
     $view(mdFrontmatter.node, () => factory({ component: Frontmatter, as: 'div' })),
     $view(mdMathBlock.node, () => factory({ component: MathView, as: displayMathRoot })),
     $view(mdMathInline.node, () => factory({ component: MathView, as: 'span' })),
-    $view(mdMermaid.node, () => factory({ component: MermaidView, as: codeRoot })),
+    $view(mdMermaid.node, () =>
+      factory({
+        component: MermaidView,
+        as: codeRoot,
+        // Let the diagram handle clicks before ProseMirror turns them into atom selections.
+        stopEvent: () => true,
+      }),
+    ),
     $view(imageSchema.node, () => factory({ component: ImageView, as: 'span' })),
     $view(paragraphSchema.node, () => paragraphView),
     $view(codeBlockSchema.node, () =>

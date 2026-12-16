@@ -25,7 +25,7 @@ import type { OpenMode } from '../docs';
 import { tabStateKey, useEditorGroup } from '../editor-group-context';
 import { ensureFileModel } from '../file-model';
 import { closeDocForPath, fileSaves, useFileSaveStatus } from '../file-saves';
-import { useFocusTargetRef } from '../focus-targets';
+import { registerFocusTarget, useFocusTargetRef } from '../focus-targets';
 import { IconCopy, IconDoc, IconWarning } from '../icons';
 import { type MarkdownBuffer, openMarkdownBuffer } from '../markdown-buffer';
 import { buildMarkdownMenuItems } from '../markdown-menu';
@@ -506,7 +506,7 @@ export function MarkdownViewer({
   const editor = useRef<MarkdownEditorHandle>(null);
   const editorDom = useRef<HTMLElement | null>(null);
   const mdRef = useRef<HTMLDivElement>(null);
-  const mdFocusRef = useFocusTargetRef(vsId, mdRef, editorDom);
+  const mdFocusRef = useFocusTargetRef(editing ? undefined : vsId, mdRef);
   const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
   const [revision, setRevision] = useState(0);
   const [editorText, setEditorText] = useState('');
@@ -615,9 +615,20 @@ export function MarkdownViewer({
     contentRoot.setAttribute('aria-multiline', 'true');
     contentRoot.setAttribute('aria-label', baseName);
     contentRoot.setAttribute('aria-readonly', String(lock !== null));
-    if (lock) contentRoot.setAttribute('aria-describedby', readOnlyNoteId);
-    else contentRoot.removeAttribute('aria-describedby');
+    if (lock) {
+      contentRoot.setAttribute('aria-describedby', readOnlyNoteId);
+      contentRoot.tabIndex = -1;
+    } else {
+      contentRoot.removeAttribute('aria-describedby');
+      contentRoot.removeAttribute('tabindex');
+    }
   }, [baseName, contentRoot, editing, lock, readOnlyNoteId]);
+
+  useLayoutEffect(() => {
+    // Keep a split-pane focus request pending until the async editor can receive it.
+    if (!editing || !contentRoot?.isConnected) return;
+    return registerFocusTarget(vsId, contentRoot);
+  }, [contentRoot, editing, vsId]);
 
   const onEditorLink = useCallback(
     (href: string, event: MouseEvent) => openMarkdownHref(href, doc.path, openFileStable, event),

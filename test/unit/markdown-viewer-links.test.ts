@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+import { EditorView } from '@milkdown/kit/prose/view';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { FileContentDTO } from '../../src/protocol';
 import { MarkdownViewer, openMarkdownHref } from '../../webview/components/markdown-viewer';
+
+import { requestDocFocus } from '../../webview/focus-targets';
 
 vi.mock('../../webview/components/code-viewer', () => ({ CodeViewer: () => null }));
 vi.mock('../../webview/components/mermaid-diagram', () => ({
@@ -163,3 +166,34 @@ it('announces consecutive external reloads even when the announcement text repea
     expect(status?.firstChild).not.toBe(first);
   });
 });
+
+it.each([
+  ['editable', '.md', undefined, '.markdown-editor__content'],
+  ['read-only', '.md', 'invalid-utf8', '.markdown-editor__content'],
+  ['static', '.markdown', undefined, '.markdown'],
+] as const)(
+  'restores focus to the %s Markdown content root',
+  async (_kind, extension, readOnlyReason, selector) => {
+    const coords = vi
+      .spyOn(EditorView.prototype, 'coordsAtPos')
+      .mockReturnValue({ left: 0, right: 0, top: 0, bottom: 0 });
+    try {
+      await withViewer(async (host, render) => {
+        const opener = document.createElement('button');
+        host.append(opener);
+        opener.focus();
+        const path = `/repo/example${extension}`;
+        requestDocFocus(`file:${path}`);
+        await render({ ...documentData, path, ...(readOnlyReason ? { readOnlyReason } : {}) });
+        const content = await vi.waitFor(() => {
+          const element = host.querySelector<HTMLElement>(selector);
+          if (!element) throw new Error('Markdown did not mount');
+          return element;
+        });
+        expect(document.activeElement).toBe(content);
+      });
+    } finally {
+      coords.mockRestore();
+    }
+  },
+);

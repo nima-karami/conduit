@@ -155,6 +155,18 @@ it.each(['C:/work/report.md', String.raw`C:\work\report.md`])(
   },
 );
 
+it('lets the Mermaid widget receive pointer input without selecting its editor atom', async () => {
+  const { dom, view } = await mount('Heading\n\n```mermaid\ngraph TD; A-->B\n```');
+  if (!view) throw new Error('Markdown editor did not mount');
+  const diagram = dom?.querySelector('.markdown-editor__mermaid-stub');
+  expect(diagram).toBeTruthy();
+  const hitTest = vi.spyOn(view, 'posAtCoords').mockReturnValue(null);
+  const event = new MouseEvent('mousedown', { bubbles: true, button: 0, cancelable: true });
+  await act(async () => diagram?.dispatchEvent(event));
+  expect(hitTest).not.toHaveBeenCalled();
+  expect(event.defaultPrevented).toBe(false);
+});
+
 it('readOnly sets contenteditable=false', async () => {
   const { dom } = await mount('Read only', true);
   expect(dom?.getAttribute('contenteditable')).toBe('false');
