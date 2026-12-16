@@ -10,6 +10,7 @@ pollutes context; see ADR 0003). New specs are `YYYY-MM-DD-<slug>.md` with
 
 | Date | Spec |
 |------|------|
+| 2026-12-16 | [markdown-live-editing](2026-12-16-markdown-live-editing.md) — CON-130: edit markdown files on the rendered page, like Notion: typing, slash menu, selection toolbar, block handle with drag and keyboard moves, markdown shortcuts. Markdown-only storage (toggles as `<details>`), untouched blocks byte-exact, editable on open; plan files keep the plan view. Biggest risk: rendering parity with today's viewer. (FULL) |
 | 2026-11-14 | [policy-and-permissions](2026-11-14-policy-and-permissions.md) — CON-18 shape spec: profiles, grants (who × on × for), Activity; cited by the request queue for the permission body. Profiles, grants and Activity shipped in v0.68.2. POL-D13 and POL-D15 remain open in the v1 shape. (FULL) |
 | 2026-11-14 | [conduit-network](2026-11-14-conduit-network.md) — CON-16/17 shape spec: linked servers with own/guest trust; cited for origin-scoped ids. Own-machine linking and guest links shipped through v0.77.0. The larger pairing and trust design goes beyond the shipped guest and SSH flows. (FULL) |
 | 2026-11-07 | [feature-flags](2026-11-07-feature-flags.md) — CON-146 proposal: ship unfinished work dark. Compares OpenFeature, Unleash, GrowthBook, LaunchDarkly and built-in; recommends a small built-in typed registry (channel default < Settings Labs < env/CLI), resolved once in main and handed to server and renderer, no network, with a flag-age removal guard. (LITE) |
