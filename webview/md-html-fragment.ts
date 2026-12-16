@@ -1,4 +1,4 @@
-import type { Root } from 'hast';
+import type { Element, Root } from 'hast';
 import { createElement, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
@@ -19,25 +19,56 @@ export function mdHtmlFragment(
     img: ({ node: _node, ...props }) => createElement(MarkdownImage, { ...props, docPath: path }),
   };
   if (options.inline) components.p = ({ children }) => children;
-  if (options.footnote) {
-    components.p = ({ children }) => children;
-    components.a = ({ node: _node, href, ...props }) => {
-      const originalBackref = '#user-content-fnref-note';
-      const target = href?.startsWith(originalBackref)
-        ? `#markdown-editor-footnote-ref-${options.footnote}${href.slice(originalBackref.length)}`
-        : href;
-      return createElement('a', { ...props, href: target });
-    };
-    components.h2 = () => null;
-    components.li = ({ children }) =>
-      createElement(
-        'li',
-        { id: `markdown-editor-footnote-${options.footnote}`, value: Number(options.footnote) },
-        children,
-      );
-    components.sup = () => null;
+  const note = options.footnote;
+  return createElement(
+    ReactMarkdown,
+    {
+      remarkPlugins,
+      rehypePlugins: note
+        ? [...rehypePlugins, () => (tree: Root) => footnoteMarkup(tree, note)]
+        : rehypePlugins,
+      components,
+    },
+    source,
+  );
+}
+
+function footnoteMarkup(tree: Root, note: string) {
+  const section = tree.children.find(
+    (node): node is Element =>
+      node.type === 'element' && node.tagName === 'section' && 'dataFootnotes' in node.properties,
+  );
+  if (!section) return;
+  const first = tree.children[0];
+  if (first?.type === 'element' && first.tagName === 'p') tree.children.shift();
+  section.children = section.children.filter(
+    (node) =>
+      node.type !== 'element' ||
+      node.tagName !== 'h2' ||
+      node.properties.id !== 'user-content-footnote-label',
+  );
+  const list = section.children.find(
+    (node): node is Element => node.type === 'element' && node.tagName === 'ol',
+  );
+  const item = list?.children.find(
+    (node): node is Element => node.type === 'element' && node.tagName === 'li',
+  );
+  if (!item) return;
+  item.properties.id = `markdown-editor-footnote-${note}`;
+  item.properties.value = note;
+  function rewriteBackrefs(node: Element) {
+    const href = node.properties.href;
+    const backref = typeof href === 'string' && /^#user-content-fnref-note(-[0-9]+)?$/.exec(href);
+    if (node.tagName === 'a' && 'dataFootnoteBackref' in node.properties && backref) {
+      const target = `#markdown-editor-footnote-ref-${note}${backref[1] ?? ''}`;
+      node.properties.href = target;
+      node.properties.dataMdHref = target;
+    }
+    for (const child of node.children) {
+      if (child.type === 'element') rewriteBackrefs(child);
+    }
   }
-  return createElement(ReactMarkdown, { remarkPlugins, rehypePlugins, components }, source);
+  rewriteBackrefs(item);
 }
 
 export function mdMathFragment(value: string, display: boolean): ReactNode {

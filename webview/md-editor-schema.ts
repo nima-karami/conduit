@@ -137,7 +137,7 @@ function inlineHtmlEnd(children: MarkdownNode[], start: number): number {
 const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
   const definitions = new Map<string, MarkdownNode>();
   const footnotes = new Map<string, { number: number; count: number }>();
-  const text = String(file.value);
+  const text = String(file.value).replace(/^\uFEFF/, '');
   const tree = root as MarkdownNode;
 
   function source(first: MarkdownNode, last = first) {
