@@ -293,6 +293,59 @@ it('refuses a divider typed after an unclosed opening delimiter', async () => {
   expect(editor.onText).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['x---', false],
+  ['xyz', true],
+])(
+  'handles a DOM replacement of %s with a divider without moving it to the top',
+  async (before, refused) => {
+    const original = `---\n\n# Title refused\n\none\n\ntwo\n\nthree\n\n${before}\n\nlast\n`;
+    const editor = await mount(original);
+    const { view, dom } = editor;
+    const paragraph = Array.from(dom?.querySelectorAll('p') ?? []).find(
+      (el) => el.textContent === before,
+    );
+    const text = paragraph?.firstChild;
+    if (!(text instanceof Text)) throw new Error('Expected a paragraph text node');
+    expect(dom?.firstElementChild?.tagName).toBe('HR');
+    expect(dom?.querySelectorAll(':scope > hr')).toHaveLength(1);
+    const from = view.posAtDOM(text, 0);
+    const dispatch = vi.spyOn(view, 'dispatch');
+    vi.spyOn(view, 'coordsAtPos').mockReturnValue({ left: 0, right: 8, top: 0, bottom: 16 });
+    const selection = window.getSelection();
+    view.focus();
+    selection?.setBaseAndExtent(text, 0, text, text.length);
+    expect(selection?.toString()).toBe(before);
+
+    await act(async () => {
+      text.data = '---';
+      selection?.collapse(text, 3);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const edit = dispatch.mock.calls.find(([transaction]) => transaction.docChanged)?.[0];
+    expect(edit?.steps[0]?.toJSON()).toMatchObject(
+      refused
+        ? { stepType: 'replace', from: from - 1 }
+        : { stepType: 'replace', from, to: from + 1 },
+    );
+    expect(view.state.doc.child(0).type.name).toBe('hr');
+    expect(view.state.doc.child(1).textContent).toBe('Title refused');
+    if (refused) {
+      expect(view.state.doc.child(5).type.name).toBe('hr');
+      expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '---');
+      expect(editor.onText).not.toHaveBeenCalled();
+      await act(async () => expect(editor.ref.current?.undo()).toBe(true));
+      expect(view.state.doc.child(5).textContent).toBe(before);
+    } else {
+      expect(view.state.doc.child(5).textContent).toBe('---');
+      expect(dom?.querySelectorAll(':scope > hr')).toHaveLength(1);
+      expect(editor.onRefused).not.toHaveBeenCalled();
+      expect(editor.result()).toBe(original.replace('x---', '\\---'));
+    }
+  },
+);
+
 it('matches whole-document verdicts over 500 seeded fixture edits', () => {
   const blocks = splitMarkdown(fixture);
   const kinds = blocks.map(({ kind }) => kind);

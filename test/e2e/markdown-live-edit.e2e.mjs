@@ -31,7 +31,7 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
   for (const name of files) writeFileSync(path(name), source(name));
   const lockedBytes = Buffer.concat([Buffer.from(source('locked')), Buffer.from([0xff, 0x0a])]);
   writeFileSync(path('locked'), lockedBytes);
-  const refusalSource = '---\n\n# Title refused\n\none\n\ntwo\n\nthree\n\nx---\n\nlast\n';
+  const refusalSource = '---\n\n# Title refused\n\none\n\ntwo\n\nthree\n\nxyz\n\nlast\n';
   writeFileSync(path('refused'), refusalSource);
   writeFileSync(path('target'), '# Linked page\n');
   git('init', '-q');
@@ -321,21 +321,41 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
             window.__copiedRefusal = text;
           };
         });
-        await content.getByText('x---', { exact: true }).click();
+        const paragraph = content.getByText('xyz', { exact: true });
+        const rules = content.locator(':scope > hr');
+        assert((await rules.count()) === 1, 'the fixture should start with one divider');
+        await paragraph.click({ position: { x: 8, y: 8 } });
         await page.keyboard.press('Home');
         await page.keyboard.press('Shift+End');
+        assert(
+          await paragraph.evaluate((el) => {
+            const selection = window.getSelection();
+            return (
+              selection?.toString() === 'xyz' &&
+              el.contains(selection.anchorNode) &&
+              el.contains(selection.focusNode)
+            );
+          }),
+          'Home and Shift+End should select the paragraph text',
+        );
         await page.keyboard.insertText('---');
         const banner = page.locator('.viewer__banner--error', {
           hasText: "Couldn't save this change",
         });
         await banner.waitFor({ timeout: 10000 });
+        assert((await rules.count()) === 2, 'the refused divider should remain visible until Undo');
+        assert(
+          (await modelValue(page, 'refused.md')) === refusalSource,
+          'refused text should stay out of Monaco',
+        );
         await banner.getByRole('button', { name: 'Copy block text', exact: true }).click();
         await page.waitForFunction(() => window.__copiedRefusal === '---', null, {
           timeout: 10000,
         });
         await banner.getByRole('button', { name: 'Undo last change', exact: true }).click();
         await banner.waitFor({ state: 'hidden' });
-        await content.getByText('x---', { exact: true }).waitFor();
+        await paragraph.waitFor();
+        assert((await rules.count()) === 1, 'undo should remove only the refused divider');
         assert(disk('refused') === refusalSource, 'refused change should never reach the disk');
         assert(!(await isDirty(page, 'refused.md')), 'undo should leave the tab clean');
       },
