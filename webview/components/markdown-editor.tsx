@@ -25,7 +25,7 @@ import { markdownHeadingIds } from '../md-editor-plugins';
 import { markdownPreset } from '../md-editor-schema';
 import {
   MarkdownEditorPath,
-  markdownCodeHighlights,
+  markdownViewDecorations,
   useMarkdownNodeViews,
 } from '../md-editor-views';
 
@@ -80,7 +80,7 @@ function MarkdownSurface({
           ctx.set(editorViewOptionsCtx, {
             attributes: { class: 'markdown markdown-editor__content' },
             editable: () => !latest.current.readOnly,
-            decorations: (state) => markdownCodeHighlights(state.doc),
+            decorations: (state) => markdownViewDecorations(state.doc),
             dispatchTransaction(this: EditorView, transaction) {
               this.updateState(this.state.apply(transaction));
               if (transaction.docChanged) latest.current.onDocChanged();

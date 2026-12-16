@@ -108,6 +108,23 @@ it('fixture renders every construct per the DOM contract', async () => {
   expect.soft(changed).toHaveBeenCalled();
 });
 
+it('uses viewer markup for alerts, cells, Mermaid, display math and footnote backrefs', async () => {
+  const { dom } = await mount(fixture, true);
+  expect
+    .soft(dom?.querySelector('.markdown-alert-note > p:last-child')?.textContent)
+    .toBe('An alert note.');
+  expect
+    .soft(dom?.querySelector('.markdown-alert-warning > p:last-child')?.textContent)
+    .toBe('An alert warning.');
+  expect.soft(dom?.querySelectorAll('table td p, table th p')).toHaveLength(0);
+  expect.soft(dom?.querySelector('pre > .markdown-editor__mermaid-stub')).toBeTruthy();
+  expect.soft(dom?.querySelector('div.math.math-display > .katex-display')).toBeTruthy();
+  const backref = dom?.querySelector('ol a[data-footnote-backref]');
+  expect.soft(backref?.textContent ?? '').toContain('↩');
+  const href = backref?.getAttribute('href');
+  expect.soft(href && dom?.querySelector(href)?.textContent).toBe('1');
+});
+
 it('readOnly sets contenteditable=false', async () => {
   const { dom } = await mount('Read only', true);
   expect(dom?.getAttribute('contenteditable')).toBe('false');

@@ -1,3 +1,4 @@
+import type { Root } from 'hast';
 import { createElement, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
@@ -20,10 +21,13 @@ export function mdHtmlFragment(
   if (options.inline) components.p = ({ children }) => children;
   if (options.footnote) {
     components.p = ({ children }) => children;
-    components.a = ({ children, href }) =>
-      href?.startsWith('#user-content-fn-') || href?.startsWith('#user-content-fnref-')
-        ? null
-        : createElement('a', { href }, children);
+    components.a = ({ node: _node, href, ...props }) => {
+      const originalBackref = '#user-content-fnref-note';
+      const target = href?.startsWith(originalBackref)
+        ? `#markdown-editor-footnote-ref-${options.footnote}${href.slice(originalBackref.length)}`
+        : href;
+      return createElement('a', { ...props, href: target });
+    };
     components.h2 = () => null;
     components.li = ({ children }) =>
       createElement(
@@ -34,4 +38,22 @@ export function mdHtmlFragment(
     components.sup = () => null;
   }
   return createElement(ReactMarkdown, { remarkPlugins, rehypePlugins, components }, source);
+}
+
+export function mdMathFragment(value: string, display: boolean): ReactNode {
+  return createElement(ReactMarkdown, {
+    rehypePlugins: [
+      () => (tree: Root) => {
+        tree.children = [
+          {
+            type: 'element',
+            tagName: 'code',
+            properties: { className: [display ? 'math-display' : 'math-inline'] },
+            children: [{ type: 'text', value }],
+          },
+        ];
+      },
+      ...rehypePlugins,
+    ],
+  });
 }

@@ -1,4 +1,9 @@
-import { codeBlockSchema, imageSchema, listItemSchema } from '@milkdown/kit/preset/commonmark';
+import {
+  codeBlockSchema,
+  imageSchema,
+  listItemSchema,
+  paragraphSchema,
+} from '@milkdown/kit/preset/commonmark';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import {
   Decoration,
@@ -8,14 +13,12 @@ import {
 } from '@milkdown/kit/prose/view';
 import { $view } from '@milkdown/kit/utils';
 import { useNodeViewContext, useNodeViewFactory } from '@prosemirror-adapter/react';
-import katex from 'katex';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { defaultUrlTransform } from 'react-markdown';
 import { MarkdownImage } from './components/markdown-image';
 import { MermaidDiagram } from './components/mermaid-diagram';
 import { type AlertType, alertLabel } from './md-alerts';
 import {
-  mdAlert,
   mdFrontmatter,
   mdMathBlock,
   mdMathInline,
@@ -24,7 +27,7 @@ import {
   mdRawInline,
 } from './md-editor-schema';
 import { parseFrontmatter } from './md-frontmatter';
-import { mdHtmlFragment } from './md-html-fragment';
+import { mdHtmlFragment, mdMathFragment } from './md-html-fragment';
 import { highlightLine } from './syntax-highlight';
 import { pushToast } from './toast-store';
 
@@ -38,7 +41,12 @@ function RawFragment() {
   if (node.isInline && !fragment && label) {
     return (
       <sup>
-        <a href={`#markdown-editor-footnote-${label}`}>{label}</a>
+        <a
+          id={`markdown-editor-footnote-ref-${node.attrs.anchor}`}
+          href={`#markdown-editor-footnote-${label}`}
+        >
+          {label}
+        </a>
       </sup>
     );
   }
@@ -72,13 +80,7 @@ function Frontmatter() {
 
 function MathView() {
   const { node } = useNodeViewContext();
-  const ref = useRef<HTMLSpanElement>(null);
-  const displayMode = node.isBlock;
-  const value = String(node.attrs.value);
-  useEffect(() => {
-    if (ref.current) katex.render(value, ref.current, { displayMode, throwOnError: false });
-  }, [displayMode, value]);
-  return <span ref={ref} />;
+  return mdMathFragment(String(node.attrs.value), node.isBlock);
 }
 
 function ImageView() {
@@ -96,7 +98,11 @@ function ImageView() {
 
 function MermaidView() {
   const { node } = useNodeViewContext();
-  return <MermaidDiagram source={String(node.attrs.value)} />;
+  return (
+    <pre>
+      <MermaidDiagram source={String(node.attrs.value)} />
+    </pre>
+  );
 }
 
 function CopyButton() {
@@ -196,21 +202,23 @@ function taskItem(node: ProseNode, view: EditorView, getPos: () => number | unde
   };
 }
 
-function AlertView() {
-  const { node, contentRef } = useNodeViewContext();
-  return (
-    <>
-      <div className="markdown-alert-title" contentEditable={false}>
-        {alertLabel(node.attrs.alertType as AlertType)}
-      </div>
-      <div className="markdown-editor__alert-body" ref={contentRef} />
-    </>
-  );
+function paragraphView(
+  _node: ProseNode,
+  view: EditorView,
+  getPos: () => number | undefined,
+): NodeView {
+  const position = getPos();
+  const parent = position === undefined ? undefined : view.state.doc.resolve(position).parent;
+  // GFM needs a paragraph in its cell model for editing. In the DOM a paragraph adds
+  // margins absent from a rendered Markdown table.
+  const cell = parent?.type.name === 'table_cell' || parent?.type.name === 'table_header';
+  const dom = document.createElement(cell ? 'span' : 'p');
+  return { dom, contentDOM: dom };
 }
 
-function alertRoot(node: ProseNode): HTMLElement {
+function displayMathRoot(): HTMLElement {
   const root = document.createElement('div');
-  root.className = `markdown-alert markdown-alert-${node.attrs.alertType}`;
+  root.className = 'math math-display';
   return root;
 }
 
@@ -226,11 +234,11 @@ export function useMarkdownNodeViews() {
     $view(mdRawInline.node, () => factory({ component: RawFragment, as: 'span' })),
     $view(mdRawBlock.node, () => factory({ component: RawFragment, as: 'div' })),
     $view(mdFrontmatter.node, () => factory({ component: Frontmatter, as: 'div' })),
-    $view(mdMathBlock.node, () => factory({ component: MathView, as: 'div' })),
+    $view(mdMathBlock.node, () => factory({ component: MathView, as: displayMathRoot })),
     $view(mdMathInline.node, () => factory({ component: MathView, as: 'span' })),
-    $view(mdMermaid.node, () => factory({ component: MermaidView, as: 'div' })),
+    $view(mdMermaid.node, () => factory({ component: MermaidView, as: codeRoot })),
     $view(imageSchema.node, () => factory({ component: ImageView, as: 'span' })),
-    $view(mdAlert.node, () => factory({ component: AlertView, as: alertRoot })),
+    $view(paragraphSchema.node, () => paragraphView),
     $view(codeBlockSchema.node, () =>
       factory({ component: CodeView, as: codeRoot, contentAs: 'code' }),
     ),
@@ -238,9 +246,24 @@ export function useMarkdownNodeViews() {
   ];
 }
 
-export function markdownCodeHighlights(doc: ProseNode): DecorationSet {
+export function markdownViewDecorations(doc: ProseNode): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
+    if (node.type.name === 'md_alert') {
+      const type = node.attrs.alertType as AlertType;
+      decorations.push(
+        Decoration.widget(
+          pos + 1,
+          () => {
+            const title = document.createElement('div');
+            title.className = 'markdown-alert-title';
+            title.textContent = alertLabel(type);
+            return title;
+          },
+          { side: -1, key: `markdown-alert-title:${type}` },
+        ),
+      );
+    }
     if (node.type.name !== 'code_block') return;
     const lang = String(node.attrs.language ?? '').toLowerCase();
     let offset = pos + 1;

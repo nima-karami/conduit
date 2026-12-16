@@ -7453,12 +7453,8 @@ body.gh-resizing {
   opacity: 1;
   pointer-events: auto;
 }
-.markdown-editor__alert-body,
 .markdown-editor__list-body {
   display: contents;
-}
-.markdown-editor__alert-body > :last-child {
-  margin-bottom: 0;
 }
 .markdown-editor__list-item--tight > .markdown-editor__list-body > p:first-child {
   display: inline;

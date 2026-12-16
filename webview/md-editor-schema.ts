@@ -25,6 +25,7 @@ function atom(name: string, markdownType: string, inline: boolean, serializeType
       value: { default: '' },
       fragment: { default: '' },
       label: { default: '' },
+      anchor: { default: '' },
     },
     toDOM: (node) => [
       inline ? 'span' : 'div',
@@ -34,7 +35,12 @@ function atom(name: string, markdownType: string, inline: boolean, serializeType
     parseMarkdown: {
       match: ({ type }) => type === markdownType,
       runner: (state, node, type) =>
-        state.addNode(type, { value: node.value, fragment: node.fragment, label: node.label }),
+        state.addNode(type, {
+          value: node.value,
+          fragment: node.fragment,
+          label: node.label,
+          anchor: node.anchor,
+        }),
     },
     toMarkdown: {
       match: (node) => node.type.name === name,
@@ -60,7 +66,7 @@ export const mdAlert = $nodeSchema('md_alert', () => ({
   content: 'block*',
   defining: true,
   attrs: { alertType: { default: 'note' }, marker: { default: '[!NOTE]' } },
-  toDOM: () => ['blockquote', 0],
+  toDOM: (node) => ['div', { class: `markdown-alert markdown-alert-${node.attrs.alertType}` }, 0],
   parseMarkdown: {
     match: ({ type }) => type === 'md_alert',
     runner: (state, node, type) =>
@@ -130,7 +136,7 @@ function inlineHtmlEnd(children: MarkdownNode[], start: number): number {
 
 const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
   const definitions = new Map<string, MarkdownNode>();
-  const footnotes = new Map<string, number>();
+  const footnotes = new Map<string, { number: number; count: number }>();
   const text = String(file.value);
   const tree = root as MarkdownNode;
 
@@ -146,8 +152,12 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
     if (node.type === 'definition' && !definitions.has(String(node.identifier))) {
       definitions.set(String(node.identifier), node);
     }
-    if (node.type === 'footnoteReference' && !footnotes.has(String(node.identifier))) {
-      footnotes.set(String(node.identifier), footnotes.size + 1);
+    if (node.type === 'footnoteReference') {
+      const identifier = String(node.identifier);
+      const note = footnotes.get(identifier) ?? { number: footnotes.size + 1, count: 0 };
+      note.count += 1;
+      footnotes.set(identifier, note);
+      node.anchor = note.count === 1 ? String(note.number) : `${note.number}-${note.count}`;
     }
   });
 
@@ -194,15 +204,14 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
           break;
         case 'footnoteDefinition': {
           const raw = source(node);
-          const number = footnotes.get(identifier);
+          const note = footnotes.get(identifier);
           result.push({
             type: 'md_raw_block',
             value: raw,
-            fragment:
-              number === undefined
-                ? ''
-                : `[^note]\n\n${raw.replace(/^\[\^[^\]]+\]/, '[^note]')}\n\n${referenceSuffix}`,
-            label: number === undefined ? '' : String(number),
+            fragment: !note
+              ? ''
+              : `${'[^note] '.repeat(note.count).trimEnd()}\n\n${raw.replace(/^\[\^[^\]]+\]/, '[^note]')}\n\n${referenceSuffix}`,
+            label: note ? String(note.number) : '',
           });
           break;
         }
@@ -225,7 +234,8 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
           result.push({
             type: 'md_raw_inline',
             value: source(node),
-            label: String(footnotes.get(identifier) ?? ''),
+            label: String(footnotes.get(identifier)?.number ?? ''),
+            anchor: node.anchor,
           });
           break;
         case 'code':
