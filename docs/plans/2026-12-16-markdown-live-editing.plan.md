@@ -367,8 +367,18 @@ Slices 1–3); move `MarkdownImage` byte-identical (the existing suite stays gre
     identity.
   - A new block is serialized with Milkdown `getMarkdown` over that node's range.
   - Heading `id` (SlugFactory) and `data-source-line` (from the base blocks) are decorations.
-  - After splicing, `splitMarkdown(next)` must match the editor's node count and kinds, or the emit
-    becomes `onRefused('parse-back mismatch')`.
+  - After splicing, the parse-back must match the editor's node count and kinds, or the emit becomes
+    `onRefused('parse-back mismatch')`. **Windowed, not whole-document** (decided 2026-12-16: a full
+    `splitMarkdown` of CHANGELOG.md measured 276 ms median, 17x the budget): kept blocks are copied byte for
+    byte, so only each changed run needs parsing. A window runs from the start of the kept block before the
+    run to the end of the kept block after it, or to the text edge when there is none. `splitMarkdown(window)`
+    must return both neighbours with their kind and exact length unchanged, and the run's nodes' kinds in
+    between; anything else is a mismatch. A construct that swallows a neighbour (an unclosed fence, a list
+    absorbing the next paragraph) changes that neighbour, so it is caught.
+  - The next emit's base blocks are assembled, not re-parsed: kept blocks shifted by the running offset
+    delta, plus the window results shifted to their window start. Tests assert the assembled blocks equal
+    `splitMarkdown(next)` after every edit in the fidelity suite, and a property test over 500 seeded random
+    edits of the fixture asserts the windowed verdict equals the whole-document verdict.
   - Escaping comes from Milkdown's serializer, with hard break as `\`.
   - A divider written at offset 0 becomes `***`.
   - A divider directly after a paragraph gets a blank line before it.
