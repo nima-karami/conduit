@@ -183,7 +183,9 @@ export interface MarkdownEditorProps {
   // transaction — never through Milkdown's 200 ms-debounced `updated` listener — so a save, close
   // or quit can never read text older than the last keystroke.
   onText(next: string): void;
-  onRefused(reason: string): void;    // the splice could not be made faithful; nothing emitted
+  // Nothing is emitted. blockText is the plain text of the first top-level block the refused edit
+  // touched, for the banner's Copy block text (decided 2026-12-16 with the integrate lane).
+  onRefused(reason: string, blockText: string): void;
   onLinkActivate(href: string, event: MouseEvent): void;   // Ctrl/Cmd+click or middle-click only
   onDocChanged(): void;               // after every render of new content (find / TOC re-index)
   ref?: Ref<MarkdownEditorHandle>;
@@ -195,6 +197,7 @@ export interface MarkdownEditorHandle {
   // (decided 2026-12-16 after the Task 2.2 review: whole-document decorations cost ~10 ms a keystroke).
   elementForLine(line: number): HTMLElement | null; // the top-level block containing 1-based `line`
   lineForElement(el: Node): number | null;           // 1-based start line of the block holding `el`
+  undo(): boolean;                                    // runs the editor's history undo; the refused banner's action
 }
 ```
 
