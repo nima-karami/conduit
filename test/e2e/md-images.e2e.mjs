@@ -34,13 +34,12 @@ runScenario('md-images', async ({ app, page, log }) => {
   log('report.md rendered ✓');
 
   // The relative image resolves to a data: URL through the host and renders as a real <img>.
-  const img = page.locator('.markdown img:not(.ProseMirror-separator)');
-  await img.first().waitFor({ state: 'visible', timeout: 10000 });
-  const probe = await img.first().evaluate((el) => {
+  const img = page.locator('.markdown img[alt="the chart"]');
+  await img.waitFor({ state: 'visible', timeout: 10000 });
+  const probe = await img.evaluate((el) => {
     return {
       src: el?.getAttribute('src') ?? '',
       naturalWidth: el instanceof HTMLImageElement ? el.naturalWidth : 0,
-      broken: !!document.querySelector('.markdown-img-status--broken'),
     };
   });
   log(`img src prefix: ${probe.src.slice(0, 24)} naturalWidth=${probe.naturalWidth}`);
@@ -49,7 +48,9 @@ runScenario('md-images', async ({ app, page, log }) => {
     `relative image should load as a data URL, got "${probe.src.slice(0, 40)}"`,
   );
   assert(probe.naturalWidth > 0, 'the resolved image should actually decode (naturalWidth > 0)');
-  assert(probe.broken, 'the missing image should show the broken/not-found affordance');
+  await page
+    .locator('.markdown-img-status--broken', { hasText: 'Image not found: gone' })
+    .waitFor({ state: 'visible', timeout: 10000 });
   log('relative image rendered; missing image showed the not-found affordance ✓');
 
   const shotDir = join(process.env.TEMP || tmpdir(), 'claude-scratch');

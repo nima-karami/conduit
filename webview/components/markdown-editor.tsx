@@ -267,13 +267,14 @@ function MarkdownSurface({
 }
 
 export function MarkdownEditor(props: MarkdownEditorProps) {
+  // The adapter renders node-view portals alongside MarkdownSurface.
   return (
     <MilkdownProvider>
-      <ProsemirrorAdapterProvider>
-        <MarkdownEditorPath.Provider value={props.path}>
+      <MarkdownEditorPath.Provider value={props.path}>
+        <ProsemirrorAdapterProvider>
           <MarkdownSurface {...props} />
-        </MarkdownEditorPath.Provider>
-      </ProsemirrorAdapterProvider>
+        </ProsemirrorAdapterProvider>
+      </MarkdownEditorPath.Provider>
     </MilkdownProvider>
   );
 }

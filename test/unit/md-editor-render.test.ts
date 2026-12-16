@@ -10,11 +10,20 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { splitMarkdown } from '../../src/md-blocks';
 import { fixtureVariants } from '../../tools/md-fixture-variants.mjs';
+import { post } from '../../webview/bridge';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
 } from '../../webview/components/markdown-editor';
 import { mdKindOf, mdTopLevelNodes } from '../../webview/md-editor-schema';
+
+import { resolveMdImage } from '../../webview/md-links';
+
+vi.mock('../../webview/bridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../webview/bridge')>()),
+  post: vi.fn(),
+  subscribe: vi.fn(() => () => {}),
+}));
 
 vi.mock('../../webview/components/mermaid-diagram', () => ({
   MermaidDiagram: () => createElement('div', { className: 'markdown-editor__mermaid-stub' }),
@@ -41,7 +50,7 @@ afterAll(async () => {
   await new Promise((resolve) => setImmediate(resolve));
 });
 
-async function mount(text: string, readOnly = false) {
+async function mount(text: string, readOnly = false, docPath = '/tmp/fixture.md') {
   const setProps = vi.spyOn(EditorView.prototype, 'setProps');
   host = document.createElement('div');
   document.body.append(host);
@@ -54,7 +63,7 @@ async function mount(text: string, readOnly = false) {
     await act(async () => {
       root?.render(
         createElement(MarkdownEditor, {
-          path: '/tmp/fixture.md',
+          path: docPath,
           text: next,
           readOnly: nextReadOnly,
           ref,
@@ -128,6 +137,23 @@ it('uses viewer markup for alerts, cells, Mermaid, display math and footnote bac
   const href = backref?.getAttribute('href');
   expect.soft(href && dom?.querySelector(href)?.textContent).toBe('1');
 });
+
+it.each(['C:/work/report.md', String.raw`C:\work\report.md`])(
+  'resolves editor images like the rendered viewer for %s',
+  async (docPath) => {
+    const source = './out/chart.png';
+    vi.mocked(post).mockClear();
+    const { view } = await mount(`![the chart](${source})`, false, docPath);
+    const image = view?.state.doc.firstChild?.firstChild;
+    expect(image?.type.name).toBe('image');
+    expect(image?.attrs.src).toBe(source);
+    const expected = resolveMdImage(source, docPath);
+    expect(expected.kind).toBe('local');
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'md:image', path: expected.resolvedPath }),
+    );
+  },
+);
 
 it('readOnly sets contenteditable=false', async () => {
   const { dom } = await mount('Read only', true);
