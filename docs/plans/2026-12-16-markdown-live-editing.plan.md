@@ -136,7 +136,10 @@ export function spliceMarkdown(
 //   the number and delimiter) and its continuation lines are indented by the marker width; an
 //   ordered list's number prefixes are rewritten from the old first number; a list whose items are
 //   all kept in order returns the old block's bytes;
-// - no items, or all keeps in order, returns oldText byte-identical.
+// - all keeps in order returns oldText byte-identical; zero old blocks and no items returns oldText.
+// - no items with old blocks removes every block and keeps only the bytes before the first and
+//   after the last: spliceMarkdown('hello\n', splitMarkdown('hello\n'), []) === '\n' (deleting the
+//   last block; the editor's empty paragraph is not a top-level node).
 
 // webview/md-editor-schema.ts (lane engine) also exports the node ↔ block mapping the emitter
 // and the parse-back check share:
