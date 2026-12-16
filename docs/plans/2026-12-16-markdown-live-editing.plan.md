@@ -375,6 +375,12 @@ Slices 1–3); move `MarkdownImage` byte-identical (the existing suite stays gre
     must return both neighbours with their kind and exact length unchanged, and the run's nodes' kinds in
     between; anything else is a mismatch. A construct that swallows a neighbour (an unclosed fence, a list
     absorbing the next paragraph) changes that neighbour, so it is caught.
+  - **Frontmatter is the one document-wide dependency** (found by the engine lane, 2026-12-16). Two rules:
+    (1) a window that does not start at offset 0 is parsed as `'\n' + window` with offsets shifted back by one,
+    so its first line can never be read as frontmatter; (2) when the text starts with a `---` line and the first
+    block is not frontmatter (an unclosed opener), a run whose old or new source contains a line that is only
+    `---` (trailing spaces allowed) is validated in a window that starts at offset 0. The property test's edit
+    set includes inserting and deleting `---` lines.
   - The next emit's base blocks are assembled, not re-parsed: kept blocks shifted by the running offset
     delta, plus the window results shifted to their window start. Tests assert the assembled blocks equal
     `splitMarkdown(next)` after every edit in the fidelity suite, and a property test over 500 seeded random
