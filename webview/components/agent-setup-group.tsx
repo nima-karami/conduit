@@ -340,7 +340,7 @@ function CliRow({
         }
       }}
     >
-      <div className="mcp-install-row__head">
+      <div className="mcp-install-row__head mcp-install-row__head--control">
         <button
           type="button"
           ref={expander}
@@ -353,7 +353,7 @@ function CliRow({
           <span>{name}</span>
         </button>
         <Badge state={state} />
-        <div className="mcp-install-row__actions agent-setup-actions">
+        <div className="agent-setup-actions">
           {canSetup ? (
             <button
               type="button"
@@ -540,7 +540,7 @@ export function AgentSetupGroup({
     <section className="setgroup" aria-label={S.title} ref={group} aria-busy={checking}>
       <div className="setgroup__title agent-setup-row">
         <h3 className="agent-setup-title">{S.title}</h3>
-        <div className="mcp-install-row__actions agent-setup-actions">
+        <div className="agent-setup-actions">
           <button
             type="button"
             className="btn btn--primary btn--sm"

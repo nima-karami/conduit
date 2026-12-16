@@ -42,6 +42,7 @@ import {
 } from '../harness.mjs';
 import { auditTextFit, cropFinding } from './text-fit.mjs';
 import { buildStressFixture, NOSPACE_FILE } from './text-fit-fixture.mjs';
+import { auditVCenter } from './v-center.mjs';
 
 const THEMES = ['aero', 'aero-dark', 'neon'];
 
@@ -58,6 +59,18 @@ const themeArg = flag('theme', '');
 const sizeArg = flag('size', '');
 const panelsArg = flag('panels', '');
 const wanted = argv.filter((a) => !a.startsWith('--'));
+const DETECTORS = { 'text-fit': auditTextFit, 'v-center': auditVCenter };
+const detectorArg = flag('detector', 'text-fit');
+const audit = DETECTORS[detectorArg];
+if (!audit) throw new Error(`--detector must be one of ${Object.keys(DETECTORS).join(', ')}`);
+const WIN = process.platform === 'win32';
+// Sessions only need to run something: a shell the platform has, with a busy loop and a slow
+// listing in its own syntax.
+const SHELL = WIN ? 'shell:pwsh' : 'shell:bash';
+const BUSY = WIN
+  ? 'while ($true) { Get-Date; Start-Sleep -Milliseconds 400 }\r'
+  : 'while true; do date; sleep 0.4; done\r';
+const SLOW_LIST = WIN ? 'Start-Sleep -Seconds 2; Get-ChildItem\r' : 'sleep 2; ls -la\r';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hash = (s) => {
@@ -437,6 +450,31 @@ const SCENES = {
     await sleep(400);
   },
 
+  /** The update notices as the updater and the post-update launch deliver them. */
+  async 'update-toasts'(c) {
+    const deliver = (msg) =>
+      c.app.evaluate(({ BrowserWindow }, m) => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.send('to-webview', m);
+      }, msg);
+    await deliver({ type: 'releaseNotes', version: '0.80.1', notes: '- Fixed', showToast: true });
+    await deliver({ type: 'updateStatus', status: 'downloading', version: '0.80.2', percent: 42 });
+    // The post-update toast shows once per launch and an earlier scene may have closed it; the
+    // card is the one item every pass can count on.
+    await c.page.locator('.update-card').waitFor({ timeout: 10_000 });
+    await c.shot('toast-updated');
+    await deliver({
+      type: 'updateStatus',
+      status: 'ready',
+      version: '0.80.2',
+      releaseNotes: '- x',
+    });
+    await sleep(400);
+    await c.shot('toast-update-ready');
+    await c.page.click('[data-post-update-toast] .toast__close').catch(() => {});
+    await c.page.click('.update-card__dismiss').catch(() => {});
+    await sleep(400);
+  },
+
   async confirm(c) {
     await c.page.click('.tab[data-tabid="__terminal__"]').catch(() => {});
     await openChangesTab(c.page);
@@ -478,6 +516,7 @@ const DEFAULT_ORDER = [
   'timed',
   'plan',
   'confirm',
+  'update-toasts',
 ];
 
 /**
@@ -535,6 +574,8 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
   const { app, page } = await launchApp({
     env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
     userDataDir,
+    // The pass opens its own sessions; an argv folder only adds a cold-open picker to settle.
+    openFolder: false,
   });
   const findings = [];
   const covered = [];
@@ -619,7 +660,7 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
     covered.push(name);
     let found = [];
     try {
-      found = await auditTextFit(page);
+      found = await audit(page);
     } catch (e) {
       console.log(`  ! audit failed on ${name}: ${e.message}`);
     }
@@ -662,8 +703,8 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
     const open = async (opts) => {
       const before = await page.evaluate(() => (window.__sessions || []).map((s) => s.id));
       await page.evaluate(
-        (o) => window.agentDeck.post({ type: 'openRepo', agentId: 'shell:pwsh', ...o }),
-        opts,
+        (a) => window.agentDeck.post({ type: 'openRepo', agentId: a.shell, ...a.o }),
+        { o: opts, shell: SHELL },
       );
       const id = await page
         .waitForFunction(
@@ -705,9 +746,9 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
     // States: session 2 is Busy; session 3 (a clean folder, so it cannot settle as Review) earns
     // Needs-you — its command finishes after the focus has moved away.
     await selectCard(sessions[1]);
-    await feed(sessions[1], 'while ($true) { Get-Date; Start-Sleep -Milliseconds 400 }\r');
+    await feed(sessions[1], BUSY);
     await selectCard(sessions[2]);
-    await feed(sessions[2], 'Start-Sleep -Seconds 2; Get-ChildItem\r');
+    await feed(sessions[2], SLOW_LIST);
     await sleep(400);
     await selectCard(sessions[0]);
     await feed(sessions[0], `git status --short; git branch --show-current\r`);
@@ -782,11 +823,6 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
 }
 
 // ── main ─────────────────────────────────────────────────────────────────────
-
-if (process.platform !== 'win32') {
-  console.log('[text-fit] SKIP — Windows-only (the app ships Windows-only today)');
-  process.exit(0);
-}
 
 const parsePass = (p) => {
   const m = p.match(/^(.+)-(\d+)x(\d+)-(default|min)$/);

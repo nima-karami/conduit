@@ -6018,13 +6018,22 @@ body.gh-resizing {
   resize: none;
   overflow-y: auto;
   padding: 0;
+  /* Centres the first line in the bar's row box, so it sits level with the icon and toggles. */
+  padding-block: calc((var(--search-row-h, 1lh) - 1lh) / 2);
   line-height: 1.4;
   max-height: calc(3 * 1.4em);
 }
-/* Top-align once the field can grow: at one row this is identical to centring, but a grown
-   box would otherwise float the magnifier and the Aa/W/.* toggles at its mid-height. */
+/* Top-align once the field can grow, so a grown box keeps the magnifier and the Aa/W/.*
+   toggles on the first line. Top alignment alone left the three at different heights, since
+   their boxes differ: each takes one row box of the same height instead, and centres in it. */
 .search__inputbox {
+  --search-row-h: 20px;
   align-items: flex-start;
+}
+.search__glyph {
+  flex: 0 0 auto;
+  /* The glyph keeps its 14px square; the svg viewport centres it in the taller box. */
+  height: var(--search-row-h);
 }
 
 /* Shared empty-state (M1). Consistent spacing + typography for every "nothing
@@ -6146,7 +6155,7 @@ body.gh-resizing {
   font-weight: 700;
   line-height: 1;
   min-width: 20px;
-  height: 20px;
+  height: var(--search-row-h);
   padding: 0 4px;
   cursor: pointer;
 }
@@ -7633,7 +7642,9 @@ body.gh-resizing {
 }
 .toast {
   display: flex;
-  align-items: flex-start;
+  /* The message, its action and the close button share one middle; top-aligning them left
+     each at its own height, because the three boxes differ in height. */
+  align-items: center;
   gap: 10px;
   padding: 10px 12px;
   border-radius: var(--r-sm);
@@ -16128,6 +16139,11 @@ button.toggle--on .toggle__knob {
   gap: 4px 12px;
   min-width: 0;
 }
+/* A head led by a control (the agent setup expander): a button's baseline falls back to its
+   icon's bottom edge, so baseline alignment pushed the status text below the button's middle. */
+.mcp-install-row__head--control {
+  align-items: center;
+}
 .mcp-install-row__name,
 .mcp-project__name {
   font-size: calc(13px * var(--font-scale));
@@ -16178,7 +16194,12 @@ button.toggle--on .toggle__knob {
   font: inherit;
 }
 
+/* Inline at the end of a row, so not the install row's actions: those stack under the row's
+   text with a top margin, which here pushed the buttons below the row's middle. */
 .agent-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-inline-start: auto;
 }
 

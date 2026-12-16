@@ -457,7 +457,7 @@ export function SearchPane({
     <div className={rootClass}>
       <div className="search__bar">
         <div className="searchbox search__inputbox">
-          <IconSearch size={14} />
+          <IconSearch size={14} className="search__glyph" />
           <textarea
             ref={inputRef}
             rows={1}

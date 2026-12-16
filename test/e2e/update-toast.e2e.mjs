@@ -15,6 +15,7 @@
  *    captured at the host so nothing installs or quits; ready notes open the bundled-notes dialog.
  */
 import { assert, runCommand, runScenario } from './harness.mjs';
+import { auditVCenter } from './visual/v-center.mjs';
 
 const VERSION = '9.9.9';
 const CARD = '.update-card[data-update-toast]';
@@ -479,4 +480,32 @@ runScenario('update-toast', async ({ app, page, log }) => {
     assert((await page.locator(CARD).count()) === 0, `${status} after ready shows no card`);
   }
   log('checking / up-to-date / error show no card ✓');
+
+  // ── One middle per row: the post-update toast's message, What's new and close, and the card ──
+  await app.evaluate(({ BrowserWindow }, version) => {
+    for (const w of BrowserWindow.getAllWindows())
+      w.webContents.send('to-webview', {
+        type: 'releaseNotes',
+        version,
+        notes: '- notes',
+        showToast: true,
+      });
+  }, VERSION);
+  await page.waitForSelector('[data-post-update-toast]', { state: 'visible', timeout: 5000 });
+  await deliver(app, page, { status: 'downloading', version: VERSION, percent: 42 });
+  await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .querySelector('[data-toast-stack]')
+        .getAnimations({ subtree: true })
+        .map((a) => a.finished),
+    ),
+  );
+  const offCenter = await auditVCenter(page, { root: STACK });
+  assert(
+    offCenter.length === 0,
+    `toast rows share one middle (off: ${JSON.stringify(offCenter.map((f) => [f.detail.child, f.detail.deltaPx]))})`,
+  );
+  log('post-update toast and update card: every row centred ✓');
 });
