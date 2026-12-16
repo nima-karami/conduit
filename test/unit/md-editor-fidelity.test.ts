@@ -387,6 +387,9 @@ it('matches whole-document verdicts over 500 seeded fixture edits', () => {
 
 it('emits 50 CHANGELOG edits with median below 16 ms', async () => {
   const text = readFileSync(path.join(__dirname, '../../CHANGELOG.md'), 'utf8');
+  const prefix = /^# Changelog\r?\n\r?\nA/.exec(text)?.[0];
+  if (!prefix) throw new Error('CHANGELOG no longer starts with the benchmark paragraph');
+  const suffix = text.slice(prefix.length);
   const editor = await mount(text);
   const pos = editor.view.state.doc.child(0).nodeSize + 2;
   const times: number[] = [];
@@ -407,7 +410,10 @@ it('emits 50 CHANGELOG edits with median below 16 ms', async () => {
   const evidence = process.env.CONDUIT_MD_LATENCY_EVIDENCE;
   if (evidence) writeFileSync(evidence, `${report}\n`);
   expect(median).toBeLessThan(16);
-  editor.kindCheck();
+  editor.onText.mock.calls.forEach(([emitted], index) => {
+    const expected = prefix + 'x'.repeat(index + 1) + suffix;
+    expect(emitted, `CHANGELOG edit ${index + 1}`).toBe(expected);
+  });
 }, 30000);
 
 it('block shortcuts select, duplicate, strike, toggle and leave the content', async () => {
