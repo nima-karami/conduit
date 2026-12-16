@@ -14,7 +14,7 @@ export function fixtureVariants(text) {
   return {
     lf,
     crlf: lf.replace(/\n/g, '\r\n'),
-    bom: `﻿${lf}`,
+    bom: `\uFEFF${lf}`,
     'frontmatter-only': frontmatter ? frontmatter[0] : '',
   };
 }

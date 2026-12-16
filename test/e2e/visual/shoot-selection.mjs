@@ -4,6 +4,8 @@ const LINUX_STANDARD_SCENES = new Set([
   'sidebar-session-tree',
   'image-diff',
   'md-edit-page',
+  'md-edit-page-mid',
+  'md-edit-page-end',
   'settings-library',
   'settings-library-preview',
   'settings-library-warning',

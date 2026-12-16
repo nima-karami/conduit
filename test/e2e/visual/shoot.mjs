@@ -207,6 +207,20 @@ const isLibraryScene = (name) =>
  * Each scene gets `{ page, app, shot, click, clickText, type, key, repo }`
  * and captures one or more shots. Keep scene names stable — lanes cite them as evidence.
  */
+async function shootAllConstructs({ page, open, shot, nap }, name, fraction) {
+  await open('all-constructs.md');
+  await nap(2500);
+  if (fraction > 0) {
+    await page.evaluate((f) => {
+      let el = document.querySelector('.markdown');
+      while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement;
+      if (el) el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
+    }, fraction);
+    await nap(1200);
+  }
+  await shot(name);
+}
+
 const SCENES = {
   async 'settings-mcp-roles-library'(ctx) {
     await captureLibrary(ctx, 'settings-mcp-roles-library');
@@ -404,24 +418,16 @@ const SCENES = {
   },
 
   // Every construct the rendered page must draw; the parity baseline for markdown live editing.
+  // The fixture is three screens tall, so the later constructs (alerts, table, math, mermaid)
+  // get their own scenes, one per reference image.
   async 'md-edit-page'({ page, open, shot, nap }) {
-    await open('all-constructs.md');
-    await nap(2500);
-    await shot('md-edit-page');
-    // The fixture is three screens tall; each later construct (alerts, table, math, mermaid)
-    // needs its own frame to be compared.
-    for (const [suffix, fraction] of [
-      ['mid', 0.45],
-      ['end', 1],
-    ]) {
-      await page.evaluate((f) => {
-        let el = document.querySelector('.markdown');
-        while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement;
-        if (el) el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
-      }, fraction);
-      await nap(1200);
-      await shot(`md-edit-page-${suffix}`);
-    }
+    await shootAllConstructs({ page, open, shot, nap }, 'md-edit-page', 0);
+  },
+  async 'md-edit-page-mid'({ page, open, shot, nap }) {
+    await shootAllConstructs({ page, open, shot, nap }, 'md-edit-page-mid', 0.45);
+  },
+  async 'md-edit-page-end'({ page, open, shot, nap }) {
+    await shootAllConstructs({ page, open, shot, nap }, 'md-edit-page-end', 1);
   },
 
   async review({ page, shot, nap }) {
