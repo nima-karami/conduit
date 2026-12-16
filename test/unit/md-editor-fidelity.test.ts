@@ -43,7 +43,7 @@ afterAll(async () => {
   await new Promise((resolve) => setImmediate(resolve));
 });
 
-async function mount(text: string) {
+async function mount(initial: string) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -52,20 +52,25 @@ async function mount(text: string) {
   const onRefused = vi.fn();
   const split = vi.spyOn(emitter, 'emitMarkdown');
   const setProps = vi.spyOn(EditorView.prototype, 'setProps');
-  await act(async () => {
-    root?.render(
-      createElement(MarkdownEditor, {
-        ref,
-        text,
-        readOnly: false,
-        path: '/tmp/doc.md',
-        onText,
-        onRefused,
-        onLinkActivate: vi.fn(),
-        onDocChanged: vi.fn(),
-      }),
-    );
-  });
+  const onLinkActivate = vi.fn();
+  const onDocChanged = vi.fn();
+  async function renderText(text: string) {
+    await act(async () => {
+      root?.render(
+        createElement(MarkdownEditor, {
+          ref,
+          text,
+          readOnly: false,
+          path: '/tmp/doc.md',
+          onText,
+          onRefused,
+          onLinkActivate,
+          onDocChanged,
+        }),
+      );
+    });
+  }
+  await renderText(initial);
   for (let i = 0; i < 50 && !ref.current?.contentDom(); i += 1) {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   }
@@ -104,7 +109,7 @@ async function mount(text: string) {
       view.someProp('handleKeyDown', (handler) => handler(view, event));
     });
   }
-  return { view, dom, ref, onText, onRefused, select, key, result, kindCheck };
+  return { view, dom, ref, onText, onRefused, select, key, result, kindCheck, renderText };
 }
 
 it('open fixture and variants emits nothing', async () => {
@@ -153,6 +158,46 @@ it('list item move keeps markers and undo only reverses the move', async () => {
   expect(editor.result()).toBe(typed);
 });
 
+it('moves the block under a newly placed DOM caret before ProseMirror updates its selection', async () => {
+  const editor = await mount('First\n\nSecond\n');
+  const second = editor.dom?.lastElementChild?.firstChild;
+  expect(second).toBeTruthy();
+  editor.view.focus();
+  expect(editor.view.state.selection.$head.parent.textContent).toBe('First');
+  document.getSelection()?.collapse(second ?? null, 1);
+  vi.spyOn(editor.view, 'coordsAtPos').mockReturnValue({ left: 0, right: 8, top: 0, bottom: 16 });
+
+  await editor.key('ArrowUp', { ctrlKey: true, shiftKey: true });
+  expect(editor.result()).toBe('Second\n\nFirst\n');
+});
+
+it('emits Markdown when the task node view changes its checked attribute', async () => {
+  const editor = await mount('- [ ] First\n- [ ] Second\n');
+  const checkbox = editor.dom?.querySelector<HTMLInputElement>('input[type=checkbox]');
+  expect(checkbox).toBeTruthy();
+  await act(async () => checkbox?.click());
+  expect(checkbox?.checked).toBe(true);
+  expect(editor.result()).toBe('- [x] First\n- [ ] Second\n');
+});
+
+it('reloads external text while focused without emitting it as an edit', async () => {
+  const editor = await mount('First\n\nSecond\n');
+  await editor.select(editor.view.state.doc.child(0).nodeSize + 3);
+  editor.view.focus();
+  expect(editor.view.hasFocus()).toBe(true);
+
+  await editor.renderText('Changed\n\nSecond\n');
+  expect(editor.dom?.textContent).toBe('ChangedSecond');
+  expect(editor.view.state.selection.$head.parent.textContent).toBe('Second');
+  expect(editor.view.state.selection.$head.parentOffset).toBe(2);
+  expect(editor.onText).not.toHaveBeenCalled();
+
+  await act(async () => {
+    editor.view.dispatch(editor.view.state.tr.insertText('!'));
+  });
+  expect(editor.result()).toBe('Changed\n\nSe!cond\n');
+});
+
 it('typing "# x" mid-paragraph saves escaped and reopens as text', async () => {
   const editor = await mount('before\nafter');
   await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('# x ', 8)));
@@ -182,6 +227,24 @@ it('undo to original emits the original text', async () => {
   expect(editor.result()).toBe('_first_\n\nbody\n');
 });
 
+it('reports the refused block text and undoes the refused edit without emitting', async () => {
+  const editor = await mount('first\n\nsecond\n');
+  vi.mocked(emitter.emitMarkdown).mockReturnValueOnce({ reason: 'parse-back mismatch' });
+  const pos = editor.view.state.doc.child(0).nodeSize + 1;
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('edited ', pos)));
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', 'edited second');
+  await act(async () => expect(editor.ref.current?.undo()).toBe(true));
+  expect(editor.view.state.doc.child(1).textContent).toBe('second');
+  expect(editor.onText).not.toHaveBeenCalled();
+});
+
+it('copies the source of a refused paragraph containing inline math', async () => {
+  const editor = await mount('Before $$x$$ after\n');
+  vi.mocked(emitter.emitMarkdown).mockReturnValueOnce({ reason: 'parse-back mismatch' });
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('Edited ', 1)));
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', 'Edited Before $$x$$ after');
+});
+
 it('refusal emits nothing and calls onRefused', async () => {
   const editor = await mount('Paragraph');
   const node = editor.view.state.schema.nodes.md_raw_block.create({ value: 'plain paragraph' });
@@ -191,7 +254,7 @@ it('refusal emits nothing and calls onRefused', async () => {
     ),
   );
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', 'plain paragraph');
 });
 
 it('Enter twice writes no <br />', async () => {
@@ -208,23 +271,80 @@ it('reference link in an edited paragraph keeps its [text][ref] source', async (
   expect(editor.result()).toBe('Edited A [text][ref].\n\n[ref]: https://example.com\n');
 });
 
-it('checks a new closing delimiter against the opening document line', async () => {
+it('refuses a divider typed after an unclosed opening delimiter', async () => {
   const original = '---\n\none\n\ntwo\n\nthree\n\nx---\n\nlast\n';
   const editor = await mount(original);
-  let from = 0;
-  for (let index = 0; index < 4; index += 1) from += editor.view.state.doc.child(index).nodeSize;
-  await act(async () =>
-    editor.view.dispatch(
-      editor.view.state.tr.replaceWith(
-        from,
-        from + editor.view.state.doc.child(4).nodeSize,
-        editor.view.state.schema.nodes.hr.create(),
+  const { view } = editor;
+  let from = 1;
+  for (let index = 0; index < 4; index += 1) from += view.state.doc.child(index).nodeSize;
+  const to = from + 'x---'.length;
+  await act(async () => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+    expect(
+      view.someProp('handleTextInput', (handler) =>
+        handler(view, from, to, '---', () => view.state.tr.insertText('---', from, to)),
       ),
-    ),
-  );
+    ).toBe(true);
+  });
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '---');
+  await act(async () => expect(editor.ref.current?.undo()).toBe(true));
+  expect(view.state.doc.child(4).textContent).toBe('x---');
+  expect(editor.onText).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['x---', false],
+  ['xyz', true],
+])(
+  'handles a DOM replacement of %s with a divider without moving it to the top',
+  async (before, refused) => {
+    const original = `---\n\n# Title refused\n\none\n\ntwo\n\nthree\n\n${before}\n\nlast\n`;
+    const editor = await mount(original);
+    const { view, dom } = editor;
+    const paragraph = Array.from(dom?.querySelectorAll('p') ?? []).find(
+      (el) => el.textContent === before,
+    );
+    const text = paragraph?.firstChild;
+    if (!(text instanceof Text)) throw new Error('Expected a paragraph text node');
+    expect(dom?.firstElementChild?.tagName).toBe('HR');
+    expect(dom?.querySelectorAll(':scope > hr')).toHaveLength(1);
+    const from = view.posAtDOM(text, 0);
+    const dispatch = vi.spyOn(view, 'dispatch');
+    vi.spyOn(view, 'coordsAtPos').mockReturnValue({ left: 0, right: 8, top: 0, bottom: 16 });
+    const selection = window.getSelection();
+    view.focus();
+    selection?.setBaseAndExtent(text, 0, text, text.length);
+    expect(selection?.toString()).toBe(before);
+
+    await act(async () => {
+      text.data = '---';
+      selection?.collapse(text, 3);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const edit = dispatch.mock.calls.find(([transaction]) => transaction.docChanged)?.[0];
+    expect(edit?.steps[0]?.toJSON()).toMatchObject(
+      refused
+        ? { stepType: 'replace', from: from - 1 }
+        : { stepType: 'replace', from, to: from + 1 },
+    );
+    expect(view.state.doc.child(0).type.name).toBe('hr');
+    expect(view.state.doc.child(1).textContent).toBe('Title refused');
+    if (refused) {
+      expect(view.state.doc.child(5).type.name).toBe('hr');
+      expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '---');
+      expect(editor.onText).not.toHaveBeenCalled();
+      await act(async () => expect(editor.ref.current?.undo()).toBe(true));
+      expect(view.state.doc.child(5).textContent).toBe(before);
+    } else {
+      expect(view.state.doc.child(5).textContent).toBe('---');
+      expect(dom?.querySelectorAll(':scope > hr')).toHaveLength(1);
+      expect(editor.onRefused).not.toHaveBeenCalled();
+      expect(editor.result()).toBe(original.replace('x---', '\\---'));
+    }
+  },
+);
 
 it('matches whole-document verdicts over 500 seeded fixture edits', () => {
   const blocks = splitMarkdown(fixture);
@@ -311,7 +431,9 @@ it('block shortcuts select, duplicate, strike, toggle and leave the content', as
   expect(editor.result()).toBe('~~one~~\n\none\n\ntwo\n\n- [x] task');
   editor.view.focus();
   await editor.key('Escape');
-  expect(document.activeElement).toBe(editor.dom?.closest('.markdown-editor__surface'));
+  expect(document.activeElement).toBe(
+    editor.dom?.closest('.markdown-editor__surface')?.querySelector('.markdown-editor__exit'),
+  );
 });
 
 it('does not apply shortcuts or input rules during IME composition', async () => {
@@ -393,7 +515,7 @@ it('refuses a raw block whose written shape would be a definition', async () => 
     ),
   );
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '[ref]: /target');
 });
 
 it('shows the literal reference after deleting its definition', async () => {

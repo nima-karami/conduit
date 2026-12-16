@@ -88,7 +88,7 @@ interface EmissionOptions {
   reloading(): boolean;
   emit(text: string): void;
   baseChanged(base: MarkdownBase): void;
-  refuse(reason: string): void;
+  refuse(reason: string, blockText: string): void;
 }
 
 export function markdownEmission(options: EmissionOptions) {
@@ -117,11 +117,20 @@ export function markdownEmission(options: EmissionOptions) {
               const version = versions[index];
               if (version.doc.eq(doc)) restored = version.base;
             }
+            const serialize = (from: number, to: number) => getMarkdown({ from, to })(ctx);
             const result = restored
               ? { base: { ...restored, nodes: mdTopLevelNodes(doc) } }
-              : emitMarkdown(base, doc, (from, to) => getMarkdown({ from, to })(ctx));
+              : emitMarkdown(base, doc, serialize);
             if ('reason' in result) {
-              options.refuse(result.reason);
+              const from = previous.doc.content.findDiffStart(doc.content);
+              const block = from === null ? null : doc.childAfter(from);
+              const source = block?.node
+                ? serialize(block.offset, block.offset + block.node.nodeSize).replace(
+                    /[\r\n]+$/,
+                    '',
+                  )
+                : '';
+              options.refuse(result.reason, source);
               return;
             }
             const oldText = base.text;
@@ -140,6 +149,22 @@ export function markdownEmission(options: EmissionOptions) {
 }
 
 function move(view: EditorView, direction: -1 | 1): boolean {
+  const browser = view.dom.ownerDocument.getSelection();
+  // A move shortcut can arrive before ProseMirror observes the selection from a click.
+  if (
+    view.state.selection instanceof TextSelection &&
+    view.hasFocus() &&
+    browser?.anchorNode &&
+    browser.focusNode &&
+    view.dom.contains(browser.anchorNode) &&
+    view.dom.contains(browser.focusNode)
+  ) {
+    const { doc, selection, tr } = view.state;
+    const anchor = view.posAtDOM(browser.anchorNode, browser.anchorOffset);
+    const head = view.posAtDOM(browser.focusNode, browser.focusOffset);
+    const current = TextSelection.between(doc.resolve(anchor), doc.resolve(head));
+    if (!selection.eq(current)) view.dispatch(tr.setSelection(current));
+  }
   const { selection, tr } = view.state;
   const cursor = selection.$from;
   let depth = 1;
@@ -233,9 +258,11 @@ const markdownKeys = keydownHandler({
     return true;
   },
   Escape: (_state, _dispatch, view) => {
-    const surface = view?.dom.closest<HTMLElement>('.markdown-editor__surface');
-    surface?.focus();
-    return Boolean(surface);
+    const exit = view?.dom
+      .closest('.markdown-editor__surface')
+      ?.querySelector<HTMLElement>('.markdown-editor__exit');
+    exit?.focus();
+    return Boolean(exit);
   },
 });
 

@@ -40,6 +40,10 @@ writeFileSync(
 // `file:///C:/…` — exactly what an agent or VS Code's "copy as link" emits.
 const fileUrl = `file:///${join(dir, 'target.md').split('\\').join('/')}`;
 writeFileSync(join(dir, 'index.md'), `# Index\n\n[open target](${fileUrl})\n`);
+writeFileSync(
+  join(dir, 'legacy.markdown'),
+  `# Static Markdown\n\n[open static target](${fileUrl})\n`,
+);
 
 runScenario('md-file-links', async ({ page, log }) => {
   await openSession(page, { path: dir });
@@ -57,14 +61,12 @@ runScenario('md-file-links', async ({ page, log }) => {
   const link = page.locator('.markdown a', { hasText: 'open target' }).first();
   await link.waitFor({ state: 'attached', timeout: 15000 });
 
-  // A file link renders with NO href — the click handler owns it. An inert `file:` link kept
-  // an empty href instead, which is the shape this guards against.
   assert(
-    (await link.getAttribute('href')) === null,
-    'a file:// link should be treated as a file link (no href), not left inert',
+    (await link.getAttribute('data-md-href')) === fileUrl,
+    'the editor should preserve the file:// target for its link opener',
   );
 
-  await link.click({ force: true });
+  await link.click({ modifiers: ['Control'] });
 
   const opened = await page
     .waitForFunction(
@@ -89,4 +91,15 @@ runScenario('md-file-links', async ({ page, log }) => {
     `frontmatter keys should render as labelled rows, got ${JSON.stringify(keys)}`,
   );
   log('PASS: frontmatter renders as a card with its classes intact ✓');
+  await openRow('legacy\\.markdown');
+  const staticLink = page.locator('.markdown a', { hasText: 'open static target' });
+  await staticLink.waitFor({ state: 'visible', timeout: 15000 });
+  assert((await staticLink.getAttribute('href')) === null, 'static file links omit href');
+  assert(
+    (await staticLink.getAttribute('data-md-href')) === fileUrl,
+    'static viewer should preserve the file target',
+  );
+  await staticLink.click();
+  await page.locator('.markdown h1', { hasText: /^Target$/ }).waitFor({ timeout: 15000 });
+  log('PASS: static Markdown file link opens on an ordinary click ✓');
 });

@@ -1,18 +1,11 @@
-/**
- * Pure builder for the rendered-markdown view's right-click context menu.
- *
- * Mirrors term-menu.ts / editor-menu.ts: decides WHICH items appear and their
- * enabled state purely from context, with no React/DOM dependency, so it's
- * deterministic and unit-testable. The rendered view is read-only, so the menu
- * offers Copy (of the current selection) and Select All — no paste/cut.
- */
+import { MD_EDIT_COPY } from './md-edit-copy';
 
 export interface MarkdownMenuContext {
-  /** A non-empty text selection exists in the rendered view — gates Copy. */
   hasSelection: boolean;
+  editable?: boolean;
 }
 
-export type MarkdownMenuAction = 'copy' | 'selectAll';
+export type MarkdownMenuAction = 'cut' | 'copy' | 'paste' | 'pastePlain' | 'selectAll';
 
 export interface MarkdownMenuItemSpec {
   id: string;
@@ -23,8 +16,32 @@ export interface MarkdownMenuItemSpec {
 }
 
 export function buildMarkdownMenuItems(ctx: MarkdownMenuContext): MarkdownMenuItemSpec[] {
-  return [
-    { id: 'copy', label: 'Copy', action: 'copy', disabled: !ctx.hasSelection },
-    { id: 'selectAll', label: 'Select All', action: 'selectAll', separatorBefore: true },
-  ];
+  const items: MarkdownMenuItemSpec[] = [];
+  if (ctx.editable) {
+    items.push({
+      id: 'cut',
+      label: MD_EDIT_COPY.menuCut,
+      action: 'cut',
+      disabled: !ctx.hasSelection,
+    });
+  }
+  items.push({
+    id: 'copy',
+    label: MD_EDIT_COPY.menuCopy,
+    action: 'copy',
+    disabled: !ctx.hasSelection,
+  });
+  if (ctx.editable) {
+    items.push(
+      { id: 'paste', label: MD_EDIT_COPY.menuPaste, action: 'paste' },
+      { id: 'pastePlain', label: MD_EDIT_COPY.menuPastePlain, action: 'pastePlain' },
+    );
+  }
+  items.push({
+    id: 'selectAll',
+    label: MD_EDIT_COPY.menuSelectAll,
+    action: 'selectAll',
+    separatorBefore: true,
+  });
+  return items;
 }

@@ -8,6 +8,8 @@ import {
 } from '@milkdown/kit/core';
 import { history } from '@milkdown/kit/plugin/history';
 import { headingIdGenerator, linkAttr } from '@milkdown/kit/preset/commonmark';
+import { undo } from '@milkdown/kit/prose/history';
+import { Selection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { replaceAll } from '@milkdown/kit/utils';
 import { Milkdown, MilkdownProvider, useEditor } from '@milkdown/react';
@@ -29,7 +31,7 @@ export interface MarkdownEditorProps {
   text: string;
   readOnly: boolean;
   onText(next: string): void;
-  onRefused(reason: string): void;
+  onRefused(reason: string, blockText: string): void;
   onLinkActivate(href: string, event: MouseEvent): void;
   onDocChanged(): void;
   ref?: Ref<MarkdownEditorHandle>;
@@ -38,6 +40,7 @@ export interface MarkdownEditorProps {
 export interface MarkdownEditorHandle {
   contentDom(): HTMLElement | null;
   focus(): void;
+  undo(): boolean;
   elementForLine(line: number): HTMLElement | null;
   lineForElement(el: Node): number | null;
 }
@@ -143,7 +146,7 @@ function MarkdownSurface({
               loaded.current = next;
               latest.current.onText(next);
             },
-            refuse: (reason) => latest.current.onRefused(reason),
+            refuse: (reason, blockText) => latest.current.onRefused(reason, blockText),
           }),
         )
         .use(history)
@@ -159,6 +162,7 @@ function MarkdownSurface({
     () => ({
       contentDom: () => view?.dom ?? null,
       focus: () => view?.focus(),
+      undo: () => !!view && undo(view.state, view.dispatch),
       elementForLine: (line) =>
         view && base.current ? elementForLine(view, base.current, line) : null,
       lineForElement: (el) =>
@@ -178,18 +182,40 @@ function MarkdownSurface({
   }, [readOnly, view]);
 
   useLayoutEffect(() => {
-    if (!ready) return;
+    if (!ready || !view) return;
     if (text !== loaded.current) {
+      const { $head } = view.state.selection;
+      const caretBlock = view.hasFocus() && $head.depth > 0 ? $head.node(1) : null;
+      const caretIndex = $head.index(0);
+      const caretOffset = caretBlock ? $head.pos - $head.start(1) : 0;
+      const top = view.dom.scrollTop;
       loaded.current = text;
       reloading.current = true;
       try {
         ready.action(replaceAll(text, true));
+        if (caretBlock) {
+          let target: { pos: number; size: number } | undefined;
+          view.state.doc.forEach((node, pos, index) => {
+            if (
+              node.eq(caretBlock) ||
+              (!target && index === caretIndex && node.type === caretBlock.type)
+            ) {
+              target = { pos, size: node.content.size };
+            }
+          });
+          if (target) {
+            const pos = target.pos + 1 + Math.min(caretOffset, target.size);
+            const selection = Selection.near(view.state.doc.resolve(pos));
+            view.dispatch(view.state.tr.setSelection(selection));
+          }
+        }
+        view.dom.scrollTop = top;
       } finally {
         reloading.current = false;
       }
     }
     latest.current.onDocChanged();
-  }, [ready, text]);
+  }, [ready, text, view]);
 
   useLayoutEffect(() => {
     const container = surface.current;
@@ -235,18 +261,20 @@ function MarkdownSurface({
       style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}
     >
       <Milkdown />
+      <div className="sr-only markdown-editor__exit" tabIndex={-1} />
     </div>
   );
 }
 
 export function MarkdownEditor(props: MarkdownEditorProps) {
+  // The adapter renders node-view portals alongside MarkdownSurface.
   return (
     <MilkdownProvider>
-      <ProsemirrorAdapterProvider>
-        <MarkdownEditorPath.Provider value={props.path}>
+      <MarkdownEditorPath.Provider value={props.path}>
+        <ProsemirrorAdapterProvider>
           <MarkdownSurface {...props} />
-        </MarkdownEditorPath.Provider>
-      </ProsemirrorAdapterProvider>
+        </ProsemirrorAdapterProvider>
+      </MarkdownEditorPath.Provider>
     </MilkdownProvider>
   );
 }
