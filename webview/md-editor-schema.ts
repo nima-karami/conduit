@@ -65,7 +65,7 @@ export const mdFrontmatter = atom('md_frontmatter', 'yaml', false);
 export const mdMathBlock = atom('md_math_block', 'math', false);
 export const mdMathInline = atom('md_math_inline', 'inlineMath', true);
 export const mdMermaid = atom('md_mermaid', 'md_mermaid', false, 'code');
-export const mdAlert = $nodeSchema('md_alert', () => ({
+const mdAlert = $nodeSchema('md_alert', () => ({
   group: 'block',
   content: 'block*',
   defining: true,
