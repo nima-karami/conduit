@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { createTimer } from '@milkdown/kit/ctx';
+import { TextSelection } from '@milkdown/kit/prose/state';
+import { EditorView } from '@milkdown/kit/prose/view';
+import { act, createElement, createRef } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import {
+  MarkdownEditor,
+  type MarkdownEditorHandle,
+} from '../../webview/components/markdown-editor';
+import { mdKindOf, mdTopLevelNodes } from '../../webview/md-editor-schema';
+
+vi.mock('../../webview/components/mermaid-diagram', () => ({
+  MermaidDiagram: () => createElement('div', { className: 'markdown-editor__mermaid-stub' }),
+}));
+
+const fixture = readFileSync(
+  path.join(__dirname, '../fixtures/markdown/all-constructs.md'),
+  'utf8',
+);
+let host: HTMLDivElement | undefined;
+let root: Root | undefined;
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => setTimeout(resolve, createTimer('default').timeout));
+  await new Promise((resolve) => setImmediate(resolve));
+});
+
+async function mount(text: string, readOnly = false) {
+  const setProps = vi.spyOn(EditorView.prototype, 'setProps');
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  const ref = createRef<MarkdownEditorHandle>();
+  const changed = vi.fn();
+  const onLinkActivate = vi.fn();
+  const render = async (next: string, nextReadOnly: boolean) => {
+    await act(async () => {
+      root?.render(
+        createElement(MarkdownEditor, {
+          path: '/tmp/fixture.md',
+          text: next,
+          readOnly: nextReadOnly,
+          ref,
+          onText: vi.fn(),
+          onRefused: vi.fn(),
+          onLinkActivate,
+          onDocChanged: changed,
+        }),
+      );
+    });
+  };
+  await render(text, readOnly);
+  for (let i = 0; i < 50 && !ref.current?.contentDom(); i += 1) {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+  const dom = ref.current?.contentDom();
+  const view = setProps.mock.contexts.find(
+    (editor): editor is EditorView => editor instanceof EditorView && editor.dom === dom,
+  );
+  setProps.mockRestore();
+  return { dom, view, changed, render, onLinkActivate };
+}
+
+it('fixture renders every construct per the DOM contract', async () => {
+  const { dom, changed } = await mount(fixture);
+  expect.soft(dom?.classList.contains('markdown')).toBe(true);
+  expect.soft(dom?.querySelector('table')).toBeTruthy();
+  expect.soft(dom?.querySelectorAll('input[type=checkbox]')).toHaveLength(2);
+  expect.soft(dom?.querySelectorAll('input[type=checkbox]:checked')).toHaveLength(1);
+  expect
+    .soft(dom?.querySelector('.markdown-alert-note .markdown-alert-title')?.textContent)
+    .toBe('Note');
+  expect.soft(dom?.querySelector('.markdown-alert-warning')).toBeTruthy();
+  expect.soft(dom?.querySelector('.katex')).toBeTruthy();
+  expect.soft(dom?.querySelector('.markdown-frontmatter__key')?.textContent).toBe('title');
+  expect
+    .soft(Array.from(dom?.querySelectorAll('h1,h2,h3,h4,h5,h6') ?? [], (h) => h.id))
+    .toEqual([
+      'heading-one',
+      'setext-heading',
+      'heading-three',
+      'heading-four',
+      'heading-five',
+      'heading-six',
+    ]);
+  expect.soft(dom?.querySelector('details summary')?.textContent).toBe('Raw HTML');
+  expect.soft(dom?.querySelector('kbd')?.textContent).toBe('Ctrl');
+  expect.soft(dom?.textContent).not.toMatch(/\[!NOTE\]|an html comment|\[ref\]: https/);
+  expect
+    .soft(dom?.querySelector('a[href="https://example.com/ref"]')?.textContent)
+    .toBe('reference link');
+  expect.soft(dom?.querySelector('.markdown-editor__mermaid-stub')).toBeTruthy();
+  expect.soft(dom?.querySelector('.hljs-keyword')?.textContent).toBe('const');
+  expect.soft(dom?.textContent).toContain('The footnote text.');
+  expect.soft(changed).toHaveBeenCalled();
+});
+
+it('readOnly sets contenteditable=false', async () => {
+  const { dom } = await mount('Read only', true);
+  expect(dom?.getAttribute('contenteditable')).toBe('false');
+});
+
+it('inline $$x$$ renders KaTeX and the document loads', async () => {
+  const { dom } = await mount('Text with $$x$$ inline.');
+  expect(dom?.querySelector('.katex')).toBeTruthy();
+  expect(dom?.textContent).toContain('Text with');
+});
+
+it('mdTopLevelNodes of the fixture has the expected kinds', async () => {
+  const { view } = await mount(fixture);
+  expect(view ? mdTopLevelNodes(view.state.doc).map(mdKindOf) : []).toEqual([
+    'frontmatter',
+    'prose',
+    'prose',
+    'prose',
+    'prose',
+    'prose',
+    'prose',
+    'prose',
+    'list',
+    'list',
+    'list',
+    'prose',
+    'prose',
+    'prose',
+    'prose',
+    'code',
+    'code',
+    'code',
+    'diagram',
+    'math',
+    'raw',
+    'raw',
+    'prose',
+    'prose',
+    'prose',
+    'raw',
+    'raw',
+  ]);
+});
+
+it('Enter twice in a paragraph leaves no <br /> node in the doc', async () => {
+  const { view } = await mount('Editable paragraph.');
+  expect(view).toBeDefined();
+  if (!view) return;
+  await act(async () => {
+    const end = TextSelection.atEnd(view.state.doc);
+    view.dispatch(view.state.tr.setSelection(end));
+    for (let i = 0; i < 2; i += 1) {
+      const key = new KeyboardEvent('keydown', { key: 'Enter' });
+      expect(view.someProp('handleKeyDown', (handler) => handler(view, key))).toBeTruthy();
+    }
+  });
+  expect(view.state.doc.childCount).toBe(3);
+  expect(mdTopLevelNodes(view.state.doc)).toHaveLength(1);
+  expect(view.state.doc.toString()).not.toContain('hardbreak');
+});
+
+it('reloads external text, updates editability and uses modified link gestures', async () => {
+  const { dom, render, onLinkActivate, changed } = await mount('[Old](other.md)');
+  await render('[New](file:///tmp/replacement.md)', true);
+  expect(dom?.textContent).toBe('New');
+  expect(dom?.getAttribute('contenteditable')).toBe('false');
+  expect(changed).toHaveBeenCalledTimes(2);
+  const link = dom?.querySelector('a');
+  expect(link).toBeTruthy();
+  link?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  expect(onLinkActivate).not.toHaveBeenCalled();
+  const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+  link?.dispatchEvent(modified);
+  expect(onLinkActivate).toHaveBeenLastCalledWith('file:///tmp/replacement.md', modified);
+  const middle = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
+  link?.dispatchEvent(middle);
+  expect(onLinkActivate).toHaveBeenLastCalledWith('file:///tmp/replacement.md', middle);
+});
+
+it('toggles a task checkbox through a document transaction', async () => {
+  const { dom, view } = await mount('- [ ] task');
+  const checkbox = dom?.querySelector<HTMLInputElement>('input[type=checkbox]');
+  expect(checkbox?.checked).toBe(false);
+  await act(async () => checkbox?.click());
+  expect(view?.state.doc.firstChild?.firstChild?.attrs.checked).toBe(true);
+  expect(checkbox?.checked).toBe(true);
+});
