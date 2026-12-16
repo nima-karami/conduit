@@ -212,6 +212,35 @@ it('copies the gaps around a block replaced in its original slot', () => {
   ).toBe('A\n\n\nX\n\nC\n');
 });
 
+it('copies the unusual gap after a block replaced in its original slot', () => {
+  const text = 'A\n\nB\n\n\nC\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      { kind: 'keep', oldIndex: 0 },
+      { kind: 'new', source: 'X', replaces: 1 },
+      { kind: 'keep', oldIndex: 2 },
+    ]),
+  ).toBe('A\n\nX\n\n\nC\n');
+});
+
+it('a new first item in a loose list joins loosely', () => {
+  const text = '- a\n\n- b\n- c\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      {
+        kind: 'list',
+        oldIndex: 0,
+        items: [
+          { kind: 'new', content: 'x' },
+          { kind: 'keep', oldItem: 0 },
+          { kind: 'keep', oldItem: 1 },
+          { kind: 'keep', oldItem: 2 },
+        ],
+      },
+    ]),
+  ).toBe('- x\n\n- a\n\n- b\n- c\n');
+});
+
 it('indents continuations when an ordered marker grows', () => {
   const text = '8. a\n9. b\n   - sub\n10. c\n';
   const next = spliceMarkdown(text, splitMarkdown(text), [
