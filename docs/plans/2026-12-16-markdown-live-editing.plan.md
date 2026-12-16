@@ -188,7 +188,14 @@ export interface MarkdownEditorProps {
   onDocChanged(): void;               // after every render of new content (find / TOC re-index)
   ref?: Ref<MarkdownEditorHandle>;
 }
-export interface MarkdownEditorHandle { contentDom(): HTMLElement | null; focus(): void }
+export interface MarkdownEditorHandle {
+  contentDom(): HTMLElement | null;
+  focus(): void;
+  // Source lines are computed on demand from the base blocks, not stored as DOM attributes
+  // (decided 2026-12-16 after the Task 2.2 review: whole-document decorations cost ~10 ms a keystroke).
+  elementForLine(line: number): HTMLElement | null; // the top-level block containing 1-based `line`
+  lineForElement(el: Node): number | null;           // 1-based start line of the block holding `el`
+}
 ```
 
 **Milkdown preset adjustments (lane engine, `md-editor-schema.ts`).** Measured from the preset
@@ -215,7 +222,7 @@ sources by the architecture review (`node_modules/@milkdown/preset-commonmark/sr
 **Rendered DOM contract.** Consumers depend on the editor's content DOM doing all of the following:
 - The root has class `markdown` and `contenteditable` set to `!readOnly`.
 - Headings `h1`–`h6` carry slug `id`s from `webview/slugify.ts` `SlugFactory`, in document order.
-- Each top-level block carries `data-source-line` with its 1-based starting line.
+- Source lines are NOT DOM attributes in the editor: consumers use `elementForLine` / `lineForElement` on the handle (Slice 4 re-wires reveal and scroll restore to them).
 - A table is a real `table`.
 - A task item holds an `input[type=checkbox]`.
 - An alert is `div.markdown-alert.markdown-alert-<type>` with the same label markup that
@@ -366,7 +373,22 @@ Slices 1–3); move `MarkdownImage` byte-identical (the existing suite stays gre
   - A list node whose items only reordered or kept → `{ kind: 'list' }` item splice by item-node
     identity.
   - A new block is serialized with Milkdown `getMarkdown` over that node's range.
-  - Heading `id` (SlugFactory) and `data-source-line` (from the base blocks) are decorations.
+  - Heading `id` (SlugFactory) is a decoration set kept in plugin state and mapped through each
+    transaction; it is rebuilt only when a step touches a heading node. No source-line decorations.
+  - **Decisions from the Task 2.2 review (2026-12-16):**
+    - Undo to the loaded document emits the loaded text exactly: the load-time base is pinned and wins on
+      `doc.eq`; the base lookup runs for every transaction, not only history ones.
+    - Mod-d inserts `node.copy(node.content)`, never the same node object; `identityMap` keeps the first index.
+    - Enter at the end of a list item (an empty new item) is accepted: `content: ''`.
+    - The parse-back compares a finer shape, not only `MdBlockKind`: `MdBlock` gains
+      `shape: string` from the mdast node (`heading:<depth>`, `paragraph`, `table`, `blockquote`,
+      `alert:<type>`, `thematicBreak`, `html`, `definition`, `footnoteDefinition`, `code`, `math`, `yaml`,
+      `list:<ordered>`), and `mdShapeOf(node)` gives the editor's side.
+    - Link references resolve against the CURRENT document's definitions on every render (the
+      `md_raw_inline` view looks the label up in the editor state), so deleting a definition shows the
+      literal text that will be written.
+    - Leading or trailing spaces of a split paragraph and ordered-list display labels after a move are
+      fixed if cheap, else listed as known.
   - After splicing, the parse-back must match the editor's node count and kinds, or the emit becomes
     `onRefused('parse-back mismatch')`. **Windowed, not whole-document** (decided 2026-12-16: a full
     `splitMarkdown` of CHANGELOG.md measured 276 ms median, 17x the budget): kept blocks are copied byte for
@@ -456,7 +478,7 @@ Slices 1–3); move `MarkdownImage` byte-identical (the existing suite stays gre
   `aria-readonly`. The source toggle keeps the same model.
 - **Re-wire:**
   - The find index and TOC rebuild on `onDocChanged`.
-  - Reveal queries `[data-source-line]`.
+  - Reveal uses `handle.elementForLine(line)` in edit mode, and `[data-source-line]` in the viewer.
   - The menu becomes Cut/Copy/Paste/Paste as plain text/Select All. Copy keeps `copyRichSelection`.
   - `registerSelection`, scroll restore and Ctrl+F stay.
   - Ctrl/Cmd+click and middle-click route through the existing `MarkdownLink` resolution, moved to
