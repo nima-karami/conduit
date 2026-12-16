@@ -1100,42 +1100,6 @@ export function MarkdownViewer({
         binding.current?.buffer.trigger('editorBlur');
       }}
     >
-      <div className="viewer__controls">
-        {tocAvailable && (
-          <button
-            className="viewer__toggle"
-            aria-expanded={tocOpen}
-            onClick={() => setTocOpen((v) => !v)}
-          >
-            Outline
-          </button>
-        )}
-        <button className="viewer__toggle" onClick={() => setSource(true)}>
-          View source
-        </button>
-      </div>
-      {tocAvailable && (
-        <MarkdownToc
-          entries={tocEntries}
-          activeId={activeId}
-          onJump={jumpToHeading}
-          open={tocOpen}
-          collapsed={tocCollapsed}
-          onToggleCollapse={toggleTocCollapsed}
-        />
-      )}
-      {findOpen && (
-        <MdFindBar
-          query={findQuery}
-          ordinal={findStats.ordinal}
-          count={findStats.count}
-          focusNonce={findFocusNonce}
-          onQueryChange={setFindQuery}
-          onNext={() => findStep('next')}
-          onPrev={() => findStep('prev')}
-          onClose={closeFind}
-        />
-      )}
       {editing && lock && (
         <div id={readOnlyNoteId} className="viewer__banner" role="note">
           {MD_EDIT_COPY.readOnlyNote(lock.refusal)}
@@ -1205,50 +1169,88 @@ export function MarkdownViewer({
           </div>
         </div>
       )}
-      {editing ? (
-        <div
-          className="viewer__markdown-editor"
-          ref={mdFocusRef}
-          tabIndex={-1}
-          onContextMenu={openMarkdownMenu}
-        >
-          {binding.current?.path === doc.path && (
-            <MarkdownEditor
-              key={doc.path}
-              ref={editor}
-              path={doc.path}
-              text={editorText}
-              readOnly={lock !== null}
-              onText={onEditorText}
-              onRefused={onEditorRefused}
-              onDocChanged={onEditorChanged}
-              onLinkActivate={onEditorLink}
-            />
-          )}
-          <div className="sr-only" role="status">
-            {updatedOnDisk && MD_EDIT_COPY.updatedOnDisk}
-          </div>
-        </div>
-      ) : (
-        <div className="markdown" ref={mdFocusRef} tabIndex={-1} onContextMenu={openMarkdownMenu}>
-          {doc.content.trim().length === 0 ? (
-            <EmptyState
-              variant="inline"
-              icon={<IconDoc size={26} />}
-              title="Empty document"
-              hint="This file has no content."
-            />
-          ) : (
-            <ReactMarkdown
-              remarkPlugins={REMARK_PLUGINS}
-              rehypePlugins={REHYPE_PLUGINS}
-              components={markdownComponents}
+      <div className="viewer__markdown-page">
+        <div className="viewer__controls">
+          {tocAvailable && (
+            <button
+              className="viewer__toggle"
+              aria-expanded={tocOpen}
+              onClick={() => setTocOpen((v) => !v)}
             >
-              {doc.content}
-            </ReactMarkdown>
+              Outline
+            </button>
           )}
+          <button className="viewer__toggle" onClick={() => setSource(true)}>
+            View source
+          </button>
         </div>
-      )}
+        {tocAvailable && (
+          <MarkdownToc
+            entries={tocEntries}
+            activeId={activeId}
+            onJump={jumpToHeading}
+            open={tocOpen}
+            collapsed={tocCollapsed}
+            onToggleCollapse={toggleTocCollapsed}
+          />
+        )}
+        {findOpen && (
+          <MdFindBar
+            query={findQuery}
+            ordinal={findStats.ordinal}
+            count={findStats.count}
+            focusNonce={findFocusNonce}
+            onQueryChange={setFindQuery}
+            onNext={() => findStep('next')}
+            onPrev={() => findStep('prev')}
+            onClose={closeFind}
+          />
+        )}
+        {editing ? (
+          <div
+            className="viewer__markdown-editor"
+            ref={mdFocusRef}
+            tabIndex={-1}
+            onContextMenu={openMarkdownMenu}
+          >
+            {binding.current?.path === doc.path && (
+              <MarkdownEditor
+                key={doc.path}
+                ref={editor}
+                path={doc.path}
+                text={editorText}
+                readOnly={lock !== null}
+                onText={onEditorText}
+                onRefused={onEditorRefused}
+                onDocChanged={onEditorChanged}
+                onLinkActivate={onEditorLink}
+              />
+            )}
+            <div className="sr-only" role="status">
+              {updatedOnDisk && MD_EDIT_COPY.updatedOnDisk}
+            </div>
+          </div>
+        ) : (
+          <div className="markdown" ref={mdFocusRef} tabIndex={-1} onContextMenu={openMarkdownMenu}>
+            {doc.content.trim().length === 0 ? (
+              <EmptyState
+                variant="inline"
+                icon={<IconDoc size={26} />}
+                title="Empty document"
+                hint="This file has no content."
+              />
+            ) : (
+              <ReactMarkdown
+                remarkPlugins={REMARK_PLUGINS}
+                rehypePlugins={REHYPE_PLUGINS}
+                components={markdownComponents}
+              >
+                {doc.content}
+              </ReactMarkdown>
+            )}
+          </div>
+        )}
+      </div>
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );

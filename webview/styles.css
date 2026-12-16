@@ -7434,6 +7434,13 @@ body.gh-resizing {
   color: var(--green);
 }
 
+.viewer__markdown-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 .viewer__markdown-editor {
   display: flex;
   flex-direction: column;

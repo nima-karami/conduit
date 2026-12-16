@@ -34,10 +34,9 @@ runScenario('md-images', async ({ app, page, log }) => {
   log('report.md rendered ✓');
 
   // The relative image resolves to a data: URL through the host and renders as a real <img>.
-  const img = page.locator('.markdown img');
+  const img = page.locator('.markdown img:not(.ProseMirror-separator)');
   await img.first().waitFor({ state: 'visible', timeout: 10000 });
-  const probe = await page.evaluate(() => {
-    const el = document.querySelector('.markdown img');
+  const probe = await img.first().evaluate((el) => {
     return {
       src: el?.getAttribute('src') ?? '',
       naturalWidth: el instanceof HTMLImageElement ? el.naturalWidth : 0,

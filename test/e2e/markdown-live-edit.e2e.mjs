@@ -194,12 +194,12 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
           const newer = source('outside').replace('Beta', 'New disk version');
           writeFileSync(path('outside'), newer);
           const banner = page.locator('.viewer__banner--warn');
-          await banner
-            .getByRole('button', { name: 'Reload from disk', exact: true })
-            .waitFor({ timeout: 15000 });
+          const reload = banner.getByRole('button', { name: 'Reload from disk', exact: true });
+          await reload.waitFor({ timeout: 15000 });
           assert(disk('outside') === newer, 'autosave should preserve the external write');
           await content.getByText('Alpha draft', { exact: true }).waitFor();
-          await banner.getByRole('button', { name: 'Reload from disk', exact: true }).click();
+          await reload.click({ timeout: 5000 });
+          await banner.waitFor({ state: 'hidden' });
           await content.getByText('New disk version', { exact: true }).waitFor();
           await waitFor(
             async () => !(await isDirty(page, 'outside.md')),
