@@ -7434,6 +7434,35 @@ body.gh-resizing {
   color: var(--green);
 }
 
+.markdown-editor__surface,
+.markdown-editor__surface [data-milkdown-root],
+.markdown-editor__surface .milkdown {
+  display: contents;
+}
+.markdown-editor__content {
+  outline: none;
+  caret-color: var(--text);
+}
+.markdown-editor__content[contenteditable="true"] {
+  white-space: pre-wrap;
+}
+.markdown-editor__code {
+  position: relative;
+}
+.markdown-editor__code:hover .markdown-code-copy-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+.markdown-editor__list-body {
+  display: contents;
+}
+.markdown-editor__list-item--tight > .markdown-editor__list-body > p:first-child {
+  display: inline;
+}
+.markdown li.task-list-item > input[type="checkbox"] {
+  margin-inline-end: 0.35em;
+}
+
 /* Markdown heading anchors */
 .markdown h1,
 .markdown h2,
