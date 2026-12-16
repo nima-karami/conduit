@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createTimer } from '@milkdown/kit/ctx';
 import { undo } from '@milkdown/kit/prose/history';
-import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { EditorView } from '@milkdown/kit/prose/view';
 import { act, createElement, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -530,4 +530,53 @@ it('creates a tight outer item when Enter lifts an empty nested item', async () 
   expect(editor.onRefused).not.toHaveBeenCalled();
   expect(editor.result()).toBe('- parent\n  - child\n- \n');
   expect(editor.view.state.doc.firstChild?.lastChild?.attrs.spread).toBe(false);
+});
+
+it.each([
+  ['- a\n- b\n  - c\n', 'b'],
+  ['- a\n  - c\n- d\n', 'a'],
+])('saves an Enter split before an existing nested list in %j', async (source, body) => {
+  const editor = await mount(source);
+  let endOfBody: number | undefined;
+  editor.view.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'paragraph' && node.textContent === body) {
+      endOfBody = pos + node.nodeSize - 1;
+    }
+  });
+  expect(endOfBody).toBeDefined();
+  if (endOfBody === undefined) return;
+  await editor.select(endOfBody);
+  await editor.key('Enter');
+  expect(editor.onRefused).not.toHaveBeenCalled();
+  expect(editor.result()).toContain('\n  - c\n');
+  expect(splitMarkdown(editor.result() ?? '')[0]?.items).toHaveLength(3);
+
+  if (body === 'b') {
+    await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('x')));
+    expect(editor.onRefused).not.toHaveBeenCalled();
+    expect(editor.result()).toBe('- a\n- b\n- x\n  - c\n');
+  }
+});
+
+it('handles both frontmatter move keys without dispatching a transaction', async () => {
+  const editor = await mount('---\ntitle: Test\n---\n\nFirst\n');
+  const { view } = editor;
+  await editor.select(view.state.doc.child(0).nodeSize + 1);
+  const dispatch = vi.spyOn(view, 'dispatch');
+  const move = async (key: string) => {
+    const event = new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey: true });
+    await act(async () => {
+      expect(view.someProp('handleKeyDown', (handler) => handler(view, event))).toBe(true);
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  };
+  await move('ArrowUp');
+
+  await act(async () =>
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0))),
+  );
+  dispatch.mockClear();
+  await move('ArrowDown');
+  expect(editor.onText).not.toHaveBeenCalled();
+  expect(editor.onRefused).not.toHaveBeenCalled();
 });

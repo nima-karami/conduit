@@ -62,14 +62,14 @@ function listItems(
     }
     const from = pos + 1 + offset;
     const source = serialize(from, from + item.nodeSize).trimEnd();
-    const marker = /^(?:[-+*]|\d+[.)])(?:[ \t]+|$)/.exec(source);
+    const marker = /^([-+*]|\d+[.)])([ \t]+|(?=\n|$))/.exec(source);
     if (!marker) {
       failed = true;
       return;
     }
-    const width = marker[0].length;
-    const [first, ...rest] = source.slice(width).split('\n');
-    const indent = new RegExp(`^ {1,${width}}`);
+    const [first, ...rest] = source.slice(marker[0].length).split('\n');
+    const indentWidth = marker[1].length + Math.max(1, marker[2].length);
+    const indent = new RegExp(`^ {1,${indentWidth}}`);
     items.push({
       kind: 'new',
       content: [first, ...rest.map((line) => line.replace(indent, ''))].join('\n'),

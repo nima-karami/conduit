@@ -155,6 +155,7 @@ function move(view: EditorView, direction: -1 | 1): boolean {
   if (paired < 0 || paired >= parent.childCount || index >= parent.childCount) return true;
   const current = parent.child(index);
   const other = parent.child(paired);
+  if (current.type.name === 'md_frontmatter' || other.type.name === 'md_frontmatter') return true;
   const start = depth <= cursor.depth ? cursor.before(depth) : cursor.pos;
   const from = direction < 0 ? start - other.nodeSize : start;
   const to = from + current.nodeSize + other.nodeSize;
