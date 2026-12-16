@@ -499,6 +499,7 @@ export function MarkdownViewer({
   const editing =
     !source && !doc.binary && /\.md$/i.test(doc.path) && doc.readOnlyReason !== 'remote';
   const lock = editing ? readOnlyState(doc) : null;
+  const editable = editing && lock === null;
   const readOnlyNoteId = useId();
   const saveStatus = useFileSaveStatus(editing ? doc.path : null);
   const baseName = doc.path.split(/[\\/]/).pop() || doc.path;
@@ -509,7 +510,8 @@ export function MarkdownViewer({
   const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
   const [revision, setRevision] = useState(0);
   const [editorText, setEditorText] = useState('');
-  const [updatedOnDisk, setUpdatedOnDisk] = useState(false);
+  const [boundPath, setBoundPath] = useState<string | null>(null);
+  const [diskAnnouncement, setDiskAnnouncement] = useState(0);
   const [refused, setRefused] = useState<{ reason: string; blockText: string } | null>(null);
   const binding = useRef<{
     path: string;
@@ -532,7 +534,10 @@ export function MarkdownViewer({
   }, [editing, doc.path]);
 
   useLayoutEffect(() => {
-    if (!editing) return;
+    if (!editing) {
+      setBoundPath(null);
+      return;
+    }
     const model = ensureFileModel(doc);
     const existing = binding.current;
     if (existing?.model === model && existing.path === doc.path) {
@@ -554,7 +559,7 @@ export function MarkdownViewer({
       lastReload = performance.now();
       setEditorText(text);
       setRefused(null);
-      setUpdatedOnDisk(true);
+      setDiskAnnouncement((revision) => revision + 1);
     };
     const unsubscribe = buffer.onExternal((text) => {
       const focused = editorDom.current?.contains(document.activeElement);
@@ -576,11 +581,10 @@ export function MarkdownViewer({
         buffer.dispose();
       },
     };
+    setBoundPath(doc.path);
     setEditorText(buffer.text());
-    setUpdatedOnDisk(false);
+    setDiskAnnouncement(0);
     setRefused(null);
-    // A model swap can contain the same text but still has to mount the editor.
-    setRevision((n) => n + 1);
   }, [doc, editing]);
 
   const onEditorText = useCallback((next: string) => {
@@ -591,7 +595,7 @@ export function MarkdownViewer({
     current.buffer.apply(next);
     setEditorText(next);
     setRefused(null);
-    setUpdatedOnDisk(false);
+    setDiskAnnouncement(0);
   }, []);
 
   const onEditorRefused = useCallback((reason: string, blockText: string) => {
@@ -607,10 +611,13 @@ export function MarkdownViewer({
 
   useLayoutEffect(() => {
     if (!editing || !contentRoot) return;
+    contentRoot.setAttribute('role', 'textbox');
+    contentRoot.setAttribute('aria-multiline', 'true');
+    contentRoot.setAttribute('aria-label', baseName);
     contentRoot.setAttribute('aria-readonly', String(lock !== null));
     if (lock) contentRoot.setAttribute('aria-describedby', readOnlyNoteId);
     else contentRoot.removeAttribute('aria-describedby');
-  }, [contentRoot, editing, lock, readOnlyNoteId]);
+  }, [baseName, contentRoot, editing, lock, readOnlyNoteId]);
 
   const onEditorLink = useCallback(
     (href: string, event: MouseEvent) => openMarkdownHref(href, doc.path, openFileStable, event),
@@ -640,6 +647,7 @@ export function MarkdownViewer({
 
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
+  const lastFindQuery = useRef('');
   const [findStats, setFindStats] = useState({ ordinal: 0, count: 0 });
   const [findFocusNonce, setFindFocusNonce] = useState(0);
   const findController = useRef(new MdFindController());
@@ -656,7 +664,7 @@ export function MarkdownViewer({
     findRangesRef.current = [];
   }, []);
 
-  const paintCurrentMatch = useCallback(() => {
+  const paintCurrentMatch = useCallback((scroll: boolean) => {
     if (!findApiAvailable()) return;
     const ord = findController.current.activeOrdinal;
     if (ord === 0) {
@@ -665,6 +673,7 @@ export function MarkdownViewer({
     }
     const range = findRangesRef.current[ord - 1];
     CSS.highlights.set(HL_CURRENT, new Highlight(range));
+    if (!scroll) return;
     range.startContainer.parentElement?.scrollIntoView({
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',
       block: 'center',
@@ -675,6 +684,8 @@ export function MarkdownViewer({
     (query: string) => {
       const el = getMarkdownRoot();
       if (!el) return;
+      const queryChanged = lastFindQuery.current !== query;
+      lastFindQuery.current = query;
       if (!findApiAvailable() || query.trim().length === 0) {
         findController.current.search('', '');
         clearFindHighlights();
@@ -698,7 +709,7 @@ export function MarkdownViewer({
         findRangesRef.current = ranges;
         CSS.highlights.set(HL_ALL, new Highlight(...ranges));
         findPaintedRef.current = true;
-        paintCurrentMatch();
+        paintCurrentMatch(queryChanged);
       }
       setFindStats({
         ordinal: findController.current.activeOrdinal,
@@ -713,7 +724,7 @@ export function MarkdownViewer({
       if (findController.current.count === 0) return;
       if (dir === 'next') findController.current.next();
       else findController.current.prev();
-      paintCurrentMatch();
+      paintCurrentMatch(true);
       setFindStats({
         ordinal: findController.current.activeOrdinal,
         count: findController.current.count,
@@ -725,6 +736,7 @@ export function MarkdownViewer({
   const closeFind = useCallback(() => {
     setFindOpen(false);
     setFindQuery('');
+    lastFindQuery.current = '';
     setFindStats({ ordinal: 0, count: 0 });
     findController.current.search('', '');
     clearFindHighlights();
@@ -943,13 +955,13 @@ export function MarkdownViewer({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (editing || !mod || (e.key !== 'a' && e.key !== 'A')) return;
+      if (editable || !mod || (e.key !== 'a' && e.key !== 'A')) return;
       const el = getMarkdownRoot();
       if (!el) return;
       const active = document.activeElement;
       const anchor = window.getSelection()?.anchorNode ?? null;
       const owns =
-        (active && el.contains(active)) ||
+        (active && (active === mdRef.current || el.contains(active))) ||
         (anchor && el.contains(anchor)) ||
         active === null ||
         active === document.body;
@@ -960,7 +972,7 @@ export function MarkdownViewer({
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [selectAllContents, editing, getMarkdownRoot]);
+  }, [selectAllContents, editable, getMarkdownRoot]);
 
   // Scope Ctrl/Cmd+F to the rendered view the same way Ctrl+A is (document-capture +
   // owns-check, spec §12 D1): act only when focus/selection is inside this viewer, or
@@ -1005,6 +1017,7 @@ export function MarkdownViewer({
   useEffect(() => {
     setFindOpen(false);
     setFindQuery('');
+    lastFindQuery.current = '';
     setFindStats({ ordinal: 0, count: 0 });
     findController.current.search('', '');
     findIndexRef.current = null;
@@ -1213,7 +1226,7 @@ export function MarkdownViewer({
             tabIndex={-1}
             onContextMenu={openMarkdownMenu}
           >
-            {binding.current?.path === doc.path && (
+            {boundPath === doc.path && (
               <MarkdownEditor
                 key={doc.path}
                 ref={editor}
@@ -1227,7 +1240,9 @@ export function MarkdownViewer({
               />
             )}
             <div className="sr-only" role="status">
-              {updatedOnDisk && MD_EDIT_COPY.updatedOnDisk}
+              {diskAnnouncement > 0 && (
+                <span key={diskAnnouncement}>{MD_EDIT_COPY.updatedOnDisk}</span>
+              )}
             </div>
           </div>
         ) : (

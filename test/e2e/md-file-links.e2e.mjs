@@ -40,6 +40,10 @@ writeFileSync(
 // `file:///C:/…` — exactly what an agent or VS Code's "copy as link" emits.
 const fileUrl = `file:///${join(dir, 'target.md').split('\\').join('/')}`;
 writeFileSync(join(dir, 'index.md'), `# Index\n\n[open target](${fileUrl})\n`);
+writeFileSync(
+  join(dir, 'legacy.markdown'),
+  `# Static Markdown\n\n[open static target](${fileUrl})\n`,
+);
 
 runScenario('md-file-links', async ({ page, log }) => {
   await openSession(page, { path: dir });
@@ -87,4 +91,15 @@ runScenario('md-file-links', async ({ page, log }) => {
     `frontmatter keys should render as labelled rows, got ${JSON.stringify(keys)}`,
   );
   log('PASS: frontmatter renders as a card with its classes intact ✓');
+  await openRow('legacy\\.markdown');
+  const staticLink = page.locator('.markdown a', { hasText: 'open static target' });
+  await staticLink.waitFor({ state: 'visible', timeout: 15000 });
+  assert((await staticLink.getAttribute('href')) === null, 'static file links omit href');
+  assert(
+    (await staticLink.getAttribute('data-md-href')) === fileUrl,
+    'static viewer should preserve the file target',
+  );
+  await staticLink.click();
+  await page.locator('.markdown h1', { hasText: /^Target$/ }).waitFor({ timeout: 15000 });
+  log('PASS: static Markdown file link opens on an ordinary click ✓');
 });

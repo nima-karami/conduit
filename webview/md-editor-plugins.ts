@@ -117,13 +117,20 @@ export function markdownEmission(options: EmissionOptions) {
               const version = versions[index];
               if (version.doc.eq(doc)) restored = version.base;
             }
+            const serialize = (from: number, to: number) => getMarkdown({ from, to })(ctx);
             const result = restored
               ? { base: { ...restored, nodes: mdTopLevelNodes(doc) } }
-              : emitMarkdown(base, doc, (from, to) => getMarkdown({ from, to })(ctx));
+              : emitMarkdown(base, doc, serialize);
             if ('reason' in result) {
               const from = previous.doc.content.findDiffStart(doc.content);
-              const block = from === null ? null : doc.childAfter(from).node;
-              options.refuse(result.reason, block?.textContent ?? '');
+              const block = from === null ? null : doc.childAfter(from);
+              const source = block?.node
+                ? serialize(block.offset, block.offset + block.node.nodeSize).replace(
+                    /[\r\n]+$/,
+                    '',
+                  )
+                : '';
+              options.refuse(result.reason, source);
               return;
             }
             const oldText = base.text;

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { openMarkdownHref } from '../../webview/components/markdown-viewer';
+import type { FileContentDTO } from '../../src/protocol';
+import { MarkdownViewer, openMarkdownHref } from '../../webview/components/markdown-viewer';
 
 vi.mock('../../webview/components/code-viewer', () => ({ CodeViewer: () => null }));
 vi.mock('../../webview/components/mermaid-diagram', () => ({
@@ -8,9 +11,42 @@ vi.mock('../../webview/components/mermaid-diagram', () => ({
   isMermaidCodeBlock: () => false,
 }));
 vi.mock('monaco-editor', () => ({ editor: { onDidCreateModel: () => ({ dispose() {} }) } }));
-vi.mock('../../webview/file-saves', () => ({}));
-vi.mock('../../webview/file-model', () => ({ ensureFileModel: vi.fn() }));
-vi.mock('../../webview/project-index', () => ({}));
+vi.mock('../../webview/file-saves', () => ({ useFileSaveStatus: () => ({ phase: 'clean' }) }));
+vi.mock('../../webview/file-model', () => {
+  const model = {};
+  return { ensureFileModel: () => model };
+});
+const { external } = vi.hoisted(() => ({
+  external: { listener: undefined as ((text: string) => void) | undefined },
+}));
+vi.mock('../../webview/markdown-buffer', () => ({
+  openMarkdownBuffer: (doc: FileContentDTO) => ({
+    text: () => doc.content,
+    sync: vi.fn(),
+    trigger: vi.fn(),
+    dispose: vi.fn(),
+    onExternal: (cb: (text: string) => void) => {
+      external.listener = cb;
+      return () => {
+        external.listener = undefined;
+      };
+    },
+  }),
+}));
+vi.mock('../../webview/project-index', () => ({
+  hasReveal: () => false,
+  takeReveal: () => null,
+  subscribeReveal: () => () => {},
+}));
+vi.mock('../../webview/components/md-find-bar', () => ({
+  MdFindBar: ({ onQueryChange, onNext }: { onQueryChange(query: string): void; onNext(): void }) =>
+    createElement(
+      'div',
+      null,
+      createElement('button', { id: 'set-find', onClick: () => onQueryChange('needle') }),
+      createElement('button', { id: 'next-find', onClick: onNext }),
+    ),
+}));
 
 it('opens a middle-clicked file in a background tab and ignores unsupported links', () => {
   const open = vi.fn();
@@ -23,4 +59,107 @@ it('opens a middle-clicked file in a background tab and ignores unsupported link
   expect(open).toHaveBeenCalledWith('/repo/target.md', 'background');
   openMarkdownHref('javascript:void(0)', '/repo/source.md', open, new MouseEvent('click'));
   expect(open).toHaveBeenCalledTimes(1);
+});
+
+const documentData: FileContentDTO = {
+  path: '/repo/example.md',
+  language: 'markdown',
+  content: 'First needle.\n\nSecond needle.',
+  binary: false,
+  truncated: false,
+};
+
+async function withViewer(
+  run: (host: HTMLElement, render: (doc: FileContentDTO) => Promise<void>) => Promise<void>,
+) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await run(host, (doc) => act(async () => root.render(createElement(MarkdownViewer, { doc }))));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+}
+
+it('scopes select all to a read-only Markdown editor and labels it as a textbox', async () => {
+  await withViewer(async (host, render) => {
+    await render({ ...documentData, readOnlyReason: 'mixed-eol' });
+    const content = await vi.waitFor(() => {
+      const element = host.querySelector<HTMLElement>('.markdown-editor__content');
+      if (!element) throw new Error('Markdown did not mount');
+      return element;
+    });
+    const event = new KeyboardEvent('keydown', {
+      key: 'a',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    content.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    const selection = window.getSelection();
+    expect(content.contains(selection?.anchorNode ?? null)).toBe(true);
+    expect(content.getAttribute('role')).toBe('textbox');
+    expect(content.getAttribute('aria-multiline')).toBe('true');
+    expect(content.getAttribute('aria-label')).toBe('example.md');
+  });
+});
+
+it('refreshes find highlights after content changes without scrolling, and scrolls for Next', async () => {
+  const scroll = vi.fn();
+  vi.stubGlobal('CSS', { highlights: new Map() });
+  vi.stubGlobal(
+    'Highlight',
+    class Highlight extends Set<Range> {
+      constructor(...ranges: Range[]) {
+        super(ranges);
+      }
+    },
+  );
+  try {
+    await withViewer(async (host, render) => {
+      const doc = { ...documentData, path: '/repo/example.markdown' };
+      await render(doc);
+      const matches = host.querySelectorAll('.markdown p');
+      for (const match of matches)
+        Object.defineProperty(match, 'scrollIntoView', { value: scroll });
+      await act(async () => {
+        host.querySelector('.markdown')?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'f',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await act(async () => host.querySelector<HTMLButtonElement>('#set-find')?.click());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 160)));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      await render({ ...doc, content: 'First needle updated.\n\nSecond needle.' });
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 160)));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      await act(async () => host.querySelector<HTMLButtonElement>('#next-find')?.click());
+      expect(scroll).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('announces consecutive external reloads even when the announcement text repeats', async () => {
+  await withViewer(async (host, render) => {
+    await render(documentData);
+    await act(async () => external.listener?.('First change'));
+    const status = host.querySelector('[role=status]');
+    expect(status?.textContent).toBe('Updated on disk');
+    const first = status?.firstChild;
+    await act(async () => external.listener?.('Second change'));
+    expect(status?.textContent).toBe('Updated on disk');
+    expect(status?.firstChild).not.toBe(first);
+  });
 });

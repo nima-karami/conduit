@@ -29,6 +29,10 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
   const path = (name) => join(root, `${name}.md`);
   const disk = (name) => readFileSync(path(name), 'utf8');
   for (const name of files) writeFileSync(path(name), source(name));
+  const lockedBytes = Buffer.concat([Buffer.from(source('locked')), Buffer.from([0xff, 0x0a])]);
+  writeFileSync(path('locked'), lockedBytes);
+  const refusalSource = '---\n\n# Title refused\n\none\n\ntwo\n\nthree\n\nx---\n\nlast\n';
+  writeFileSync(path('refused'), refusalSource);
   writeFileSync(path('target'), '# Linked page\n');
   git('init', '-q');
   git('add', '.');
@@ -46,7 +50,7 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
   });
 
   const content = page.locator('.markdown-editor__content[contenteditable=true]');
-  async function open(name) {
+  async function open(name, readOnly = false) {
     await page
       .locator('.filerow', { has: page.getByText(`${name}.md`, { exact: true }) })
       .first()
@@ -55,7 +59,8 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
     await page
       .locator('.markdown h1', { hasText: new RegExp(`^Title ${name}$`) })
       .waitFor({ timeout: 15000 });
-    assert((await content.count()) === 1, 'local markdown should mount an editable page');
+    const surface = page.locator(`.markdown-editor__content[contenteditable=${!readOnly}]`);
+    await surface.waitFor({ timeout: 15000 });
   }
 
   async function typeAtEnd(text) {
@@ -260,9 +265,79 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Tab');
         assert(
-          await content.evaluate((el) => !el.contains(document.activeElement)),
-          'focus should leave the editor after Escape then Tab',
+          await content.evaluate(() => {
+            const active = document.activeElement;
+            return !!active && !active.closest('.viewer, .markdown-editor__exit');
+          }),
+          'focus should leave the viewer after Escape then Tab',
         );
+      },
+    ],
+    [
+      'read-only Markdown scopes select all and refuses typing and checkbox edits',
+      async () => {
+        await open('locked', true);
+        const locked = page.getByRole('textbox', { name: 'locked.md', exact: true });
+        await page.locator('.viewer__banner[role=note]', { hasText: 'Read-only' }).waitFor();
+        assert(
+          (await locked.getAttribute('aria-readonly')) === 'true',
+          'textbox should be read-only',
+        );
+        await locked.getByText('Alpha', { exact: true }).click();
+        await page.keyboard.press('Control+a');
+        assert(
+          await locked.evaluate((el) => {
+            const selection = window.getSelection();
+            return (
+              !!selection &&
+              !selection.isCollapsed &&
+              el.contains(selection.anchorNode) &&
+              el.contains(selection.focusNode)
+            );
+          }),
+          'select all should stay within the read-only page',
+        );
+        await page.keyboard.insertText('blocked edit');
+        const task = locked.getByRole('checkbox');
+        assert(await task.isDisabled(), 'read-only checkbox should be disabled');
+        const box = await task.boundingBox();
+        assert(box, 'read-only checkbox should be visible');
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        assert(!(await task.isChecked()), 'click should leave the task unchecked');
+        await page.keyboard.press('Control+s');
+        assert(!(await isDirty(page, 'locked.md')), 'read-only page should stay clean');
+        assert(
+          readFileSync(path('locked')).equals(lockedBytes),
+          'read-only file bytes should stay unchanged',
+        );
+      },
+    ],
+    [
+      'refused edit lets the user copy Markdown and undo',
+      async () => {
+        await open('refused');
+        await page.evaluate(() => {
+          navigator.clipboard.writeText = async (text) => {
+            window.__copiedRefusal = text;
+          };
+        });
+        await content.getByText('x---', { exact: true }).click();
+        await page.keyboard.press('Home');
+        await page.keyboard.press('Shift+End');
+        await page.keyboard.insertText('---');
+        const banner = page.locator('.viewer__banner--error', {
+          hasText: "Couldn't save this change",
+        });
+        await banner.waitFor({ timeout: 10000 });
+        await banner.getByRole('button', { name: 'Copy block text', exact: true }).click();
+        await page.waitForFunction(() => window.__copiedRefusal === '---', null, {
+          timeout: 10000,
+        });
+        await banner.getByRole('button', { name: 'Undo last change', exact: true }).click();
+        await banner.waitFor({ state: 'hidden' });
+        await content.getByText('x---', { exact: true }).waitFor();
+        assert(disk('refused') === refusalSource, 'refused change should never reach the disk');
+        assert(!(await isDirty(page, 'refused.md')), 'undo should leave the tab clean');
       },
     ],
   ];

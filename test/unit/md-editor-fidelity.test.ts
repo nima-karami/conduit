@@ -238,6 +238,13 @@ it('reports the refused block text and undoes the refused edit without emitting'
   expect(editor.onText).not.toHaveBeenCalled();
 });
 
+it('copies the source of a refused paragraph containing inline math', async () => {
+  const editor = await mount('Before $$x$$ after\n');
+  vi.mocked(emitter.emitMarkdown).mockReturnValueOnce({ reason: 'parse-back mismatch' });
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('Edited ', 1)));
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', 'Edited Before $$x$$ after');
+});
+
 it('refusal emits nothing and calls onRefused', async () => {
   const editor = await mount('Paragraph');
   const node = editor.view.state.schema.nodes.md_raw_block.create({ value: 'plain paragraph' });
@@ -247,7 +254,7 @@ it('refusal emits nothing and calls onRefused', async () => {
     ),
   );
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', 'plain paragraph');
 });
 
 it('Enter twice writes no <br />', async () => {
@@ -264,22 +271,26 @@ it('reference link in an edited paragraph keeps its [text][ref] source', async (
   expect(editor.result()).toBe('Edited A [text][ref].\n\n[ref]: https://example.com\n');
 });
 
-it('checks a new closing delimiter against the opening document line', async () => {
+it('refuses a divider typed after an unclosed opening delimiter', async () => {
   const original = '---\n\none\n\ntwo\n\nthree\n\nx---\n\nlast\n';
   const editor = await mount(original);
-  let from = 0;
-  for (let index = 0; index < 4; index += 1) from += editor.view.state.doc.child(index).nodeSize;
-  await act(async () =>
-    editor.view.dispatch(
-      editor.view.state.tr.replaceWith(
-        from,
-        from + editor.view.state.doc.child(4).nodeSize,
-        editor.view.state.schema.nodes.hr.create(),
+  const { view } = editor;
+  let from = 1;
+  for (let index = 0; index < 4; index += 1) from += view.state.doc.child(index).nodeSize;
+  const to = from + 'x---'.length;
+  await act(async () => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+    expect(
+      view.someProp('handleTextInput', (handler) =>
+        handler(view, from, to, '---', () => view.state.tr.insertText('---', from, to)),
       ),
-    ),
-  );
+    ).toBe(true);
+  });
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '---');
+  await act(async () => expect(editor.ref.current?.undo()).toBe(true));
+  expect(view.state.doc.child(4).textContent).toBe('x---');
+  expect(editor.onText).not.toHaveBeenCalled();
 });
 
 it('matches whole-document verdicts over 500 seeded fixture edits', () => {
@@ -451,7 +462,7 @@ it('refuses a raw block whose written shape would be a definition', async () => 
     ),
   );
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '[ref]: /target');
 });
 
 it('shows the literal reference after deleting its definition', async () => {
