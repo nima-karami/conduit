@@ -266,7 +266,10 @@ it('plain click on a footnote reference scrolls to the definition', async () => 
 it('modified click on a footnote back-reference activates the rewritten target', async () => {
   const { dom, onLinkActivate } = await mount('Footnote[^a].\n\n[^a]: note');
   const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
-  dom?.querySelector('a[data-footnote-backref]')?.dispatchEvent(event);
+  const backref = dom?.querySelector('a[data-footnote-backref]');
+  expect(backref?.getAttribute('data-md-href')).toBe('#markdown-editor-footnote-ref-1');
+  backref?.setAttribute('href', '#fallback');
+  backref?.dispatchEvent(event);
   expect(onLinkActivate).toHaveBeenCalledWith('#markdown-editor-footnote-ref-1', event);
 });
 

@@ -27,26 +27,61 @@ export function alertLabel(type: AlertType): string {
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
-interface MdText {
-  type: 'text';
-  value: string;
-}
-interface MdParent {
+interface MdNode {
   type: string;
+  value?: unknown;
   children?: MdNode[];
+  position?: { start: { offset?: number } };
   data?: { hName?: string; hProperties?: Record<string, unknown> };
 }
-type MdNode = MdText | MdParent;
 
-function isText(n: MdNode): n is MdText {
-  return n.type === 'text';
+function blockquoteMarker(node: MdNode, source?: string) {
+  const paragraph = node.children?.[0];
+  const first = paragraph?.children?.[0];
+  if (node.type !== 'blockquote' || paragraph?.type !== 'paragraph' || !first) return null;
+  const offset = first.position?.start.offset;
+  const literal =
+    source !== undefined && offset !== undefined
+      ? source.slice(offset)
+      : first.type === 'text' && typeof first.value === 'string'
+        ? first.value
+        : '';
+  const marker = MARKER_RE.exec(literal)?.[0];
+  if (!marker) return null;
+  const next = literal[marker.length];
+  if (next === '(' || next === '[') return null;
+  const type = matchAlertType(marker);
+  return type ? { type, marker, paragraph, first } : null;
 }
-function isParent(n: MdNode): n is MdParent {
-  return 'children' in n && Array.isArray((n as MdParent).children);
+
+export function blockquoteAlertType(node: MdNode, source: string): AlertType | null {
+  return blockquoteMarker(node, source)?.type ?? null;
+}
+
+export function takeBlockquoteAlert(node: MdNode, source?: string) {
+  const alert = blockquoteMarker(node, source);
+  if (!alert) return null;
+  const { paragraph, first, marker, type } = alert;
+  const children = paragraph.children;
+  if (!children) return null;
+  if (first.type === 'text' && typeof first.value === 'string') {
+    first.value = first.value.slice(marker.length).replace(/^\r?\n/, '');
+    if (first.value === '') children.shift();
+  } else {
+    // A matching shortcut definition must not consume a literal alert marker.
+    children.shift();
+    const body = children[0];
+    if (body?.type === 'text' && typeof body.value === 'string') {
+      body.value = body.value.replace(/^\r?\n/, '');
+      if (body.value === '') children.shift();
+    }
+  }
+  if (!children.length) node.children?.shift();
+  return { type, marker };
 }
 
 /** Build the title node (`div.markdown-alert-title` carrying the label). */
-function makeTitle(type: AlertType): MdParent {
+function makeTitle(type: AlertType): MdNode {
   return {
     type: 'paragraph',
     data: { hName: 'div', hProperties: { className: ['markdown-alert-title'] } },
@@ -54,24 +89,10 @@ function makeTitle(type: AlertType): MdParent {
   };
 }
 
-/** Convert one blockquote into an alert in place if it carries a marker. Returns true
- *  when transformed. */
-function transformBlockquote(node: MdParent): boolean {
-  const first = node.children?.[0];
-  if (!first || !isParent(first) || first.type !== 'paragraph') return false;
-  const firstText = first.children?.[0];
-  if (!firstText || !isText(firstText)) return false;
-
-  const type = matchAlertType(firstText.value);
-  if (!type) return false;
-
-  // Strip the marker and an immediately-following newline from the body.
-  firstText.value = firstText.value.replace(/^\[!\w+\]\r?\n?/i, '');
-  // A marker-only blockquote leaves an empty paragraph — drop it so the callout has
-  // just a title.
-  if (firstText.value === '' && first.children?.length === 1) {
-    node.children?.shift();
-  }
+function transformBlockquote(node: MdNode, source?: string) {
+  const alert = takeBlockquoteAlert(node, source);
+  if (!alert) return;
+  const { type } = alert;
 
   node.data = node.data ?? {};
   node.data.hName = 'div';
@@ -80,24 +101,16 @@ function transformBlockquote(node: MdParent): boolean {
     role: 'note',
   };
   node.children?.unshift(makeTitle(type));
-  return true;
 }
 
-function walk(node: MdNode): void {
-  if (!isParent(node)) return;
-  if (node.type === 'blockquote') {
-    transformBlockquote(node);
-    // A transformed alert may still contain nested blockquotes in its body; keep
-    // walking its children either way.
-  }
-  for (const child of node.children ?? []) {
-    walk(child);
-  }
+function walk(node: MdNode, source?: string): void {
+  if (node.type === 'blockquote') transformBlockquote(node, source);
+  for (const child of node.children ?? []) walk(child, source);
 }
 
 /** remark plugin entry. Add to `remarkPlugins`. */
 export function remarkAlerts() {
-  return (tree: MdParent): void => {
-    walk(tree);
+  return (tree: MdNode, file?: { toString(): string }): void => {
+    walk(tree, file?.toString().replace(/^\uFEFF/, ''));
   };
 }

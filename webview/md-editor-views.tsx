@@ -34,10 +34,19 @@ import { pushToast } from './toast-store';
 export const MarkdownEditorPath = createContext('');
 
 function RawFragment() {
-  const { node } = useNodeViewContext();
+  const { node, decorations } = useNodeViewContext();
   const path = useContext(MarkdownEditorPath);
   const fragment = String(node.attrs.fragment ?? '');
   const label = String(node.attrs.label ?? '');
+  if (node.isInline && node.attrs.reference) {
+    const definition = decorations.find(
+      (decoration) => typeof decoration.spec.definition === 'string',
+    )?.spec.definition;
+    const source = String(node.attrs.value);
+    return typeof definition === 'string'
+      ? mdHtmlFragment(`${source}\n\n${definition}`, path, { inline: true })
+      : source;
+  }
   if (node.isInline && !fragment && label) {
     return (
       <sup>
@@ -248,7 +257,16 @@ export function useMarkdownNodeViews() {
 
 export function markdownViewDecorations(doc: ProseNode): DecorationSet {
   const decorations: Decoration[] = [];
+  const definitions = new Map<string, string>();
+  const references: { pos: number; id: string }[] = [];
   doc.descendants((node, pos) => {
+    if (node.type.name === 'md_raw_block' && node.attrs.shape === 'definition') {
+      const id = String(node.attrs.reference);
+      if (!definitions.has(id)) definitions.set(id, String(node.attrs.value));
+    }
+    if (node.type.name === 'md_raw_inline' && node.attrs.reference) {
+      references.push({ pos, id: String(node.attrs.reference) });
+    }
     if (node.type.name === 'md_alert') {
       const type = node.attrs.alertType as AlertType;
       decorations.push(
@@ -277,5 +295,10 @@ export function markdownViewDecorations(doc: ProseNode): DecorationSet {
       offset += 1;
     }
   });
+  for (const { pos, id } of references) {
+    const definition = definitions.get(id);
+    if (definition !== undefined)
+      decorations.push(Decoration.node(pos, pos + 1, {}, { definition }));
+  }
   return DecorationSet.create(doc, decorations);
 }

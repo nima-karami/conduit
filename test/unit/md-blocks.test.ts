@@ -88,3 +88,35 @@ it('BOM variant gives the same kinds and offsets that slice the BOM text exactly
     }
   }
 });
+
+it('fixture reports the precise top-level shapes', () => {
+  expect(splitMarkdown(FIXTURE).map((block) => block.shape)).toEqual([
+    'yaml',
+    'heading:1',
+    'heading:2',
+    'heading:3',
+    'heading:4',
+    'heading:5',
+    'heading:6',
+    'paragraph',
+    'list:false',
+    'list:true',
+    'list:false',
+    'blockquote',
+    'alert:note',
+    'alert:warning',
+    'table',
+    'code',
+    'code',
+    'code',
+    'code',
+    'math',
+    'html',
+    'html',
+    'paragraph',
+    'thematicBreak',
+    'paragraph',
+    'footnoteDefinition',
+    'definition',
+  ]);
+});

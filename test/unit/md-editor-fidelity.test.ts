@@ -16,6 +16,7 @@ import {
   type MarkdownEditorHandle,
 } from '../../webview/components/markdown-editor';
 import * as emitter from '../../webview/md-editor-emit';
+import { SlugFactory } from '../../webview/slugify';
 
 vi.mock('../../webview/components/mermaid-diagram', () => ({
   MermaidDiagram: () => null,
@@ -103,7 +104,7 @@ async function mount(text: string) {
       view.someProp('handleKeyDown', (handler) => handler(view, event));
     });
   }
-  return { view, dom, onText, onRefused, select, key, result, kindCheck };
+  return { view, dom, ref, onText, onRefused, select, key, result, kindCheck };
 }
 
 it('open fixture and variants emits nothing', async () => {
@@ -111,7 +112,8 @@ it('open fixture and variants emits nothing', async () => {
     const editor = await mount(text);
     expect(editor.onText).not.toHaveBeenCalled();
     expect(editor.onRefused).not.toHaveBeenCalled();
-    expect(editor.dom?.firstElementChild?.getAttribute('data-source-line')).toBe('1');
+    expect(editor.dom?.querySelector('[data-source-line]')).toBeNull();
+    expect(editor.ref.current?.elementForLine?.(1)).toBe(editor.dom?.firstElementChild);
     await act(async () => root?.unmount());
     root = undefined;
     host?.remove();
@@ -126,21 +128,29 @@ it('typing in paragraph 2 changes only its lines', async () => {
   expect(editor.result()).toBe(source.replace('second', 'edited second'));
 });
 
-it('Mod-Shift-ArrowUp diff only reorders', async () => {
+it('Mod-Shift-ArrowUp diff only reorders and undo only reverses the move', async () => {
   const editor = await mount('_first_\n\n__second__\n\nthird\n');
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('!', 2)));
+  const typed = editor.result();
+  expect(typed).toBe('*f!irst*\n\n__second__\n\nthird\n');
   await editor.select(editor.view.state.doc.child(0).nodeSize + 1);
   await editor.key('ArrowUp', { ctrlKey: true, shiftKey: true });
-  expect(editor.result()).toBe('__second__\n\n_first_\n\nthird\n');
+  expect(editor.result()).toBe('__second__\n\n*f!irst*\n\nthird\n');
+  await act(async () => expect(undo(editor.view.state, editor.view.dispatch)).toBe(true));
+  expect(editor.result()).toBe(typed);
 });
 
-it('list item move keeps markers', async () => {
+it('list item move keeps markers and undo only reverses the move', async () => {
   const editor = await mount('* _first_\n* __second__\n');
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('!', 4)));
+  const typed = editor.result();
+  expect(typed).toBe('* *f!irst*\n* __second__\n');
   const pos = editor.view.state.doc.child(0).child(0).nodeSize + 3;
   await editor.select(pos);
   await editor.key('ArrowUp', { ctrlKey: true, shiftKey: true });
-  expect(editor.result()).toBe('* __second__\n* _first_\n');
+  expect(editor.result()).toBe('* __second__\n* *f!irst*\n');
   await act(async () => expect(undo(editor.view.state, editor.view.dispatch)).toBe(true));
-  expect(editor.result()).toBe('* _first_\n* __second__\n');
+  expect(editor.result()).toBe(typed);
 });
 
 it('typing "# x" mid-paragraph saves escaped and reopens as text', async () => {
@@ -219,6 +229,7 @@ it('checks a new closing delimiter against the opening document line', async () 
 it('matches whole-document verdicts over 500 seeded fixture edits', () => {
   const blocks = splitMarkdown(fixture);
   const kinds = blocks.map(({ kind }) => kind);
+  const shapes = blocks.map((block) => block.shape);
   let seed = 1234567;
   function choose(limit: number) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -240,12 +251,14 @@ it('matches whole-document verdicts over 500 seeded fixture edits', () => {
     const next = spliceMarkdown(fixture, blocks, items);
     const full = splitMarkdown(next);
     const expected =
-      full.length === kinds.length && full.every((block, i) => block.kind === kinds[i]);
+      full.length === kinds.length &&
+      full.every((block, i) => block.kind === kinds[i] && block.shape === shapes[i]);
     const assembled = emitter.validateMarkdownWindows(
       { text: fixture, blocks },
       next,
       items,
       kinds,
+      shapes,
     );
     expect(Boolean(assembled), `edit ${sample} in block ${index}`).toBe(expected);
     if (assembled) expect(assembled).toEqual(full);
@@ -318,4 +331,133 @@ it('does not apply shortcuts or input rules during IME composition', async () =>
   expect(transformed).toBe(false);
   expect(editor.view.state.doc.childCount).toBe(1);
   expect(editor.onText).not.toHaveBeenCalled();
+});
+
+it('pins the loaded source after 120 characters in one undo group', async () => {
+  const original = '_first_\n\nbody\n';
+  const editor = await mount(original);
+  for (let index = 0; index < 120; index += 1) {
+    await act(async () =>
+      editor.view.dispatch(editor.view.state.tr.insertText('x', 2 + index).setTime(1000 + index)),
+    );
+  }
+  expect(editor.onText).toHaveBeenCalledTimes(120);
+  await act(async () => expect(undo(editor.view.state, editor.view.dispatch)).toBe(true));
+  expect(editor.result()).toBe(original);
+});
+
+it('restores the original on delete and after undoing two separate edits', async () => {
+  const original = '_first_\n\nbody\n';
+  const editor = await mount(original);
+  await act(async () =>
+    editor.view.dispatch(editor.view.state.tr.insertText('!', 2).setTime(1000)),
+  );
+  await act(async () => editor.view.dispatch(editor.view.state.tr.delete(2, 3).setTime(1600)));
+  expect(editor.result()).toBe(original);
+  await act(async () => expect(undo(editor.view.state, editor.view.dispatch)).toBe(true));
+  expect(editor.result()).toBe('*f!irst*\n\nbody\n');
+  await act(async () => expect(undo(editor.view.state, editor.view.dispatch)).toBe(true));
+  expect(editor.result()).toBe(original);
+});
+
+it('duplicates with a distinct identity and keeps the original preceding gap', async () => {
+  const editor = await mount('one\n\n\n\ntwo\n\n\n\nthree\n');
+  const pos = editor.view.state.doc.child(0).nodeSize + 1;
+  await editor.select(pos);
+  const original = editor.view.state.doc.child(1);
+  await editor.key('d', { ctrlKey: true });
+  expect(editor.view.state.doc.child(2)).not.toBe(original);
+  const end = TextSelection.atEnd(editor.view.state.doc).from;
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('!', end)));
+  expect(editor.result()).toBe('one\n\n\n\ntwo\n\ntwo\n\nthree!\n');
+});
+
+it('emits an empty list item on Enter at the end of the list', async () => {
+  const editor = await mount('- a\n- b\n');
+  await editor.select(TextSelection.atEnd(editor.view.state.doc).from);
+  await editor.key('Enter');
+  expect(editor.onRefused).not.toHaveBeenCalled();
+  expect(editor.result()).toBe('- a\n- b\n- \n');
+});
+
+it('refuses a raw block whose written shape would be a definition', async () => {
+  const editor = await mount('<!-- original -->');
+  const node = editor.view.state.schema.nodes.md_raw_block.create({
+    value: '[ref]: /target',
+    shape: 'html',
+  });
+  await act(async () =>
+    editor.view.dispatch(
+      editor.view.state.tr.replaceWith(0, editor.view.state.doc.content.size, node),
+    ),
+  );
+  expect(editor.onText).not.toHaveBeenCalled();
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch');
+});
+
+it('shows the literal reference after deleting its definition', async () => {
+  const editor = await mount('A [text][ref].\n\n[ref]: https://example.com\n');
+  expect(editor.dom?.querySelector('a[href="https://example.com"]')?.textContent).toBe('text');
+  const end = editor.view.state.doc.content.size;
+  const start = editor.view.state.doc.firstChild?.nodeSize ?? 0;
+  await act(async () => editor.view.dispatch(editor.view.state.tr.delete(start, end)));
+  expect(editor.result()).toBe('A [text][ref].\n');
+  expect(editor.dom?.textContent).toBe('A [text][ref].');
+});
+
+it('looks up source lines on demand after a multiline edit', async () => {
+  const editor = await mount('# Title\r\n\r\nfirst\r\n\r\nlast\r\n');
+  const heading = editor.dom?.querySelector('h1') ?? null;
+  const last = editor.dom?.lastElementChild ?? null;
+  expect(editor.ref.current?.elementForLine?.(1)).toBe(heading);
+  expect(editor.ref.current?.elementForLine?.(5)).toBe(last);
+  expect(editor.ref.current?.lineForElement?.(last?.firstChild ?? document.body)).toBe(5);
+  const first = editor.view.state.doc.child(0).nodeSize + 3;
+  await editor.select(first);
+  await editor.key('Enter');
+  expect(editor.ref.current?.elementForLine?.(7)?.textContent).toBe('last');
+  expect(editor.ref.current?.lineForElement?.(document.body)).toBeNull();
+});
+
+it('typing right after moving a block is a separate undo step', async () => {
+  const editor = await mount('one\n\ntwo\n');
+  await editor.select(editor.view.state.doc.child(0).nodeSize + 1);
+  await editor.key('ArrowUp', { ctrlKey: true, shiftKey: true });
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('!', 2)));
+  expect(editor.result()).toBe('t!wo\n\none\n');
+  await act(async () => expect(undo(editor.view.state, editor.view.dispatch)).toBe(true));
+  expect(editor.result()).toBe('two\n\none\n');
+});
+
+it('maps heading decorations for prose edits and rebuilds IDs on heading edits', async () => {
+  const editor = await mount('# Same\n\nprose\n\n# Same');
+  const slug = vi.spyOn(SlugFactory.prototype, 'slug');
+  const prose = editor.view.state.doc.firstChild?.nodeSize ?? 0;
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('!', prose + 2)));
+  expect(slug).not.toHaveBeenCalled();
+  expect([...(editor.dom?.querySelectorAll('h1') ?? [])].map((heading) => heading.id)).toEqual([
+    'same',
+    'same-1',
+  ]);
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('x', 2)));
+  expect(slug).toHaveBeenCalledTimes(2);
+  expect([...(editor.dom?.querySelectorAll('h1') ?? [])].map((heading) => heading.id)).toEqual([
+    'sxame',
+    'same',
+  ]);
+});
+
+it('keeps an alert when a distant definition for its literal marker is deleted', async () => {
+  const text = '> [!NOTE]\n> Body\n\nGap one\n\nGap two\n\n[!NOTE]: /target\n';
+  const editor = await mount(text);
+  expect(editor.dom?.querySelector('.markdown-alert-note p')?.textContent).toBe('Body');
+  const end = editor.view.state.doc.content.size;
+  const definition = editor.view.state.doc.lastChild;
+  expect(definition?.type.name).toBe('md_raw_block');
+  if (!definition) return;
+  await act(async () =>
+    editor.view.dispatch(editor.view.state.tr.delete(end - definition.nodeSize, end)),
+  );
+  expect(editor.result()).toBe('> [!NOTE]\n> Body\n\nGap one\n\nGap two\n');
+  expect(editor.dom?.querySelector('.markdown-alert-note p')?.textContent).toBe('Body');
 });

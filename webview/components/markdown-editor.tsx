@@ -15,6 +15,7 @@ import { ProsemirrorAdapterProvider } from '@prosemirror-adapter/react';
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import 'katex/dist/katex.min.css';
 import '../hljs-theme.css';
+import type { MarkdownBase } from '../md-editor-emit';
 import { markdownEmission, markdownHeadingIds, markdownKeymaps } from '../md-editor-plugins';
 import { markdownPreset } from '../md-editor-schema';
 import {
@@ -37,6 +38,39 @@ export interface MarkdownEditorProps {
 export interface MarkdownEditorHandle {
   contentDom(): HTMLElement | null;
   focus(): void;
+  elementForLine(line: number): HTMLElement | null;
+  lineForElement(el: Node): number | null;
+}
+
+function elementForLine(view: EditorView, base: MarkdownBase, line: number): HTMLElement | null {
+  if (!Number.isInteger(line) || line < 1 || !base.blocks.length) return null;
+  const endings = /\r\n?|\n/g;
+  let offset = 0;
+  for (let current = 1; current < line; current += 1) {
+    const ending = endings.exec(base.text);
+    if (!ending) return null;
+    offset = endings.lastIndex;
+  }
+  let index = 0;
+  while (index + 1 < base.blocks.length && base.blocks[index + 1].start <= offset) index += 1;
+  let element: HTMLElement | null = null;
+  view.state.doc.forEach((node, pos) => {
+    if (node !== base.nodes[index] || element) return;
+    const rendered = view.nodeDOM(pos);
+    if (rendered instanceof HTMLElement) element = rendered;
+  });
+  return element;
+}
+
+function lineForElement(view: EditorView, base: MarkdownBase, el: Node): number | null {
+  if (!view.dom.contains(el)) return null;
+  let line: number | null = null;
+  view.state.doc.forEach((node, pos) => {
+    if (line !== null || !view.nodeDOM(pos)?.contains(el)) return;
+    const block = base.blocks[base.nodes.indexOf(node)];
+    if (block) line = base.text.slice(0, block.start).split(/\r\n?|\n/).length;
+  });
+  return line;
 }
 
 function MarkdownSurface({
@@ -52,6 +86,7 @@ function MarkdownSurface({
   latest.current = { text, readOnly, onDocChanged, onText, onRefused };
   const loaded = useRef<string | undefined>(undefined);
   const reloading = useRef(false);
+  const base = useRef<MarkdownBase | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   const makeNodeViews = useMarkdownNodeViews();
   const { get, loading } = useEditor(
@@ -65,6 +100,10 @@ function MarkdownSurface({
           ctx.set(linkAttr.key, (mark) => ({ 'data-md-href': mark.attrs.href }));
           ctx.update(remarkStringifyOptionsCtx, (options) => {
             const handlers = options.handlers;
+            const emphasis = handlers?.emphasis;
+            const strong = handlers?.strong;
+            if (!emphasis || !strong)
+              throw new Error('Missing Milkdown emphasis or strong serializer');
             return {
               ...options,
               bullet: '-',
@@ -75,11 +114,9 @@ function MarkdownSurface({
               handlers: {
                 ...handlers,
                 emphasis: (node, parent, state, info) =>
-                  handlers?.emphasis?.({ ...node, marker: '*' }, parent, state, info) ??
-                  state.containerPhrasing(node, info),
+                  emphasis({ ...node, marker: '*' }, parent, state, info),
                 strong: (node, parent, state, info) =>
-                  handlers?.strong?.({ ...node, marker: '*' }, parent, state, info) ??
-                  state.containerPhrasing(node, info),
+                  strong({ ...node, marker: '*' }, parent, state, info),
               },
             } as const;
           });
@@ -99,6 +136,9 @@ function MarkdownSurface({
           markdownEmission({
             text: () => loaded.current ?? latest.current.text,
             reloading: () => reloading.current,
+            baseChanged(next) {
+              base.current = next;
+            },
             emit(next) {
               loaded.current = next;
               latest.current.onText(next);
@@ -119,6 +159,10 @@ function MarkdownSurface({
     () => ({
       contentDom: () => view?.dom ?? null,
       focus: () => view?.focus(),
+      elementForLine: (line) =>
+        view && base.current ? elementForLine(view, base.current, line) : null,
+      lineForElement: (el) =>
+        view && base.current ? lineForElement(view, base.current, el) : null,
     }),
     [view],
   );

@@ -1,8 +1,9 @@
 import { toggleMark } from '@milkdown/kit/prose/commands';
-import { closeHistory, isHistoryTransaction } from '@milkdown/kit/prose/history';
+import { closeHistory } from '@milkdown/kit/prose/history';
 import { keydownHandler } from '@milkdown/kit/prose/keymap';
 import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model';
 import { AllSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
+import { AttrStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose, getMarkdown } from '@milkdown/kit/utils';
 import { emitMarkdown, type MarkdownBase, markdownBase } from './md-editor-emit';
@@ -14,8 +15,22 @@ export const markdownHeadingIds = $prose(
     new Plugin<DecorationSet>({
       state: {
         init: (_config, state) => decorations(state.doc),
-        apply: (transaction, previous) =>
-          transaction.docChanged ? decorations(transaction.doc) : previous,
+        apply(transaction, previous) {
+          if (!transaction.docChanged) return previous;
+          const touchesHeading = transaction.steps.some((step, index) => {
+            const old = transaction.docs[index];
+            const next = transaction.docs[index + 1] ?? transaction.doc;
+            if (step instanceof AttrStep) return old.nodeAt(step.pos)?.type.name === 'heading';
+            let heading = false;
+            step.getMap().forEach((oldFrom, oldTo, newFrom, newTo) => {
+              heading ||= hasHeading(old, oldFrom, oldTo) || hasHeading(next, newFrom, newTo);
+            });
+            return heading;
+          });
+          return touchesHeading
+            ? decorations(transaction.doc)
+            : previous.map(transaction.mapping, transaction.doc);
+        },
       },
       props: {
         decorations(state) {
@@ -24,6 +39,15 @@ export const markdownHeadingIds = $prose(
       },
     }),
 );
+
+function hasHeading(doc: ProseNode, from: number, to: number): boolean {
+  let found = false;
+  doc.nodesBetween(from, to, (node) => {
+    if (node.type.name === 'heading') found = true;
+    return !found;
+  });
+  return found;
+}
 
 function decorations(doc: Parameters<typeof DecorationSet.create>[0]): DecorationSet {
   const slugs = new SlugFactory();
@@ -62,67 +86,36 @@ interface EmissionOptions {
   text(): string;
   reloading(): boolean;
   emit(text: string): void;
+  baseChanged(base: MarkdownBase): void;
   refuse(reason: string): void;
-}
-
-function blockLines(base: MarkdownBase): number[] {
-  const lines: number[] = [];
-  let line = 1;
-  const endOfLine = /\r\n?|\n/g;
-  let match = endOfLine.exec(base.text);
-  for (const block of base.blocks) {
-    while (match && match.index < block.start) {
-      line += 1;
-      match = endOfLine.exec(base.text);
-    }
-    lines.push(line);
-  }
-  return lines;
 }
 
 export function markdownEmission(options: EmissionOptions) {
   return $prose((ctx) => {
     let base: MarkdownBase;
-    let lines: number[];
+    let loaded: { doc: ProseNode; base: MarkdownBase };
     const versions: { doc: ProseNode; base: MarkdownBase }[] = [];
-    const plugin = new Plugin<boolean>({
+    return new Plugin({
       state: {
         init(_config, state) {
           base = markdownBase(options.text(), state.doc);
-          lines = blockLines(base);
+          loaded = { doc: state.doc, base };
           versions.length = 0;
-          versions.push({ doc: state.doc, base });
-          return false;
+          options.baseChanged(base);
+          return null;
         },
-        apply: (tr) => isHistoryTransaction(tr),
-      },
-      props: {
-        decorations(state) {
-          const marks: Decoration[] = [];
-          let index = 0;
-          state.doc.forEach((node, pos) => {
-            if (node.type.name === 'paragraph' && !node.content.size) return;
-            const line = lines[index];
-            if (line !== undefined)
-              marks.push(
-                Decoration.node(pos, pos + node.nodeSize, { 'data-source-line': String(line) }),
-              );
-            index += 1;
-          });
-          return DecorationSet.create(state.doc, marks);
-        },
+        apply: () => null,
       },
       view() {
         return {
           update: (view, previous) => {
             const doc = view.state.doc;
             if (options.reloading() || doc.eq(previous.doc)) return;
-            const restored = plugin.getState(view.state)
-              ? versions
-                  .slice()
-                  .reverse()
-                  .find((entry) => entry.doc.eq(doc))?.base
-              : undefined;
+            let restored = loaded.doc.eq(doc) ? loaded.base : undefined;
+            for (let index = versions.length - 1; !restored && index >= 0; index -= 1) {
+              const version = versions[index];
+              if (version.doc.eq(doc)) restored = version.base;
+            }
             const result = restored
               ? { base: { ...restored, nodes: mdTopLevelNodes(doc) } }
               : emitMarkdown(base, doc, (from, to) => getMarkdown({ from, to })(ctx));
@@ -130,21 +123,18 @@ export function markdownEmission(options: EmissionOptions) {
               options.refuse(result.reason);
               return;
             }
-            const oldLines = lines;
             const oldText = base.text;
             base = result.base;
-            lines = blockLines(base);
-            versions.push({ doc, base });
-            if (versions.length > 101) versions.shift();
-            if (oldLines.length !== lines.length || oldLines.some((line, i) => lines[i] !== line)) {
-              view.setProps({});
+            if (!restored) {
+              versions.push({ doc, base });
+              if (versions.length > 101) versions.shift();
             }
+            options.baseChanged(base);
             if (oldText !== base.text) options.emit(base.text);
           },
         };
       },
     });
-    return plugin;
   });
 }
 
@@ -177,6 +167,7 @@ function move(view: EditorView, direction: -1 | 1): boolean {
     ),
   );
   view.dispatch(closeHistory(tr).scrollIntoView());
+  view.dispatch(closeHistory(view.state.tr));
   return true;
 }
 
@@ -186,7 +177,10 @@ const markdownKeys = keydownHandler({
   'Mod-d': (state, dispatch) => {
     const pos = state.selection.$from;
     const node = state.doc.maybeChild(pos.index(0));
-    if (node) dispatch?.(closeHistory(state.tr.insert(pos.posAtIndex(pos.index(0) + 1, 0), node)));
+    if (node) {
+      const duplicate = node.type.create(node.attrs, node.content, node.marks);
+      dispatch?.(closeHistory(state.tr.insert(pos.posAtIndex(pos.index(0) + 1, 0), duplicate)));
+    }
     return true;
   },
   'Mod-Shift-S': (state, dispatch) =>

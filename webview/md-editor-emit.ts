@@ -2,7 +2,7 @@ import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { type MdBlock, type MdBlockKind, splitMarkdown } from '../src/md-blocks';
 import { type MdListItemSplice, type MdSpliceItem, spliceMarkdown } from '../src/md-splice';
 import { keepMap } from '../src/plan-splice';
-import { mdKindOf, mdTopLevelNodes } from './md-editor-schema';
+import { mdKindOf, mdShapeOf, mdTopLevelNodes } from './md-editor-schema';
 
 type Source = { text: string; blocks: readonly MdBlock[] };
 export type MarkdownBase = Source & { nodes: readonly ProseNode[] };
@@ -33,7 +33,11 @@ function stableMap<T extends object>(old: readonly T[], next: readonly T[]): (nu
 }
 
 function identityMap<T extends object>(items: readonly T[]): Map<T, number> {
-  return new Map(items.map((item, index) => [item, index]));
+  const indices = new Map<T, number>();
+  items.forEach((item, index) => {
+    if (!indices.has(item)) indices.set(item, index);
+  });
+  return indices;
 }
 
 function listItems(
@@ -44,7 +48,7 @@ function listItems(
 ): MdListItemSplice[] | undefined {
   const previous = new Map<ProseNode, number>();
   old.forEach((item, _pos, index) => {
-    previous.set(item, index);
+    if (!previous.has(item)) previous.set(item, index);
   });
   const items: MdListItemSplice[] = [];
   const used = new Set<number>();
@@ -58,7 +62,7 @@ function listItems(
     }
     const from = pos + 1 + offset;
     const source = serialize(from, from + item.nodeSize).trimEnd();
-    const marker = /^(?:[-+*]|\d+[.)])[ \t]+/.exec(source);
+    const marker = /^(?:[-+*]|\d+[.)])(?:[ \t]+|$)/.exec(source);
     if (!marker) {
       failed = true;
       return;
@@ -82,7 +86,12 @@ export function emitMarkdown(
   if (base.nodes.length !== base.blocks.length) {
     return { reason: `block count mismatch at ${Math.min(base.nodes.length, base.blocks.length)}` };
   }
-  if (base.nodes.some((node, index) => mdKindOf(node) !== base.blocks[index].kind)) {
+  if (
+    base.nodes.some(
+      (node, index) =>
+        mdKindOf(node) !== base.blocks[index].kind || mdShapeOf(node) !== base.blocks[index].shape,
+    )
+  ) {
     return { reason: 'parse-back mismatch' };
   }
   const nodes = mdTopLevelNodes(doc);
@@ -153,7 +162,7 @@ export function emitMarkdown(
   }
 
   const text = spliceMarkdown(base.text, base.blocks, items);
-  const blocks = validateMarkdownWindows(base, text, items, kinds);
+  const blocks = validateMarkdownWindows(base, text, items, kinds, nodes.map(mdShapeOf));
   return blocks ? { base: { text, blocks, nodes } } : { reason: 'parse-back mismatch' };
 }
 
@@ -184,6 +193,7 @@ export function validateMarkdownWindows(
   next: string,
   items: readonly MdSpliceItem[],
   kinds: readonly MdBlockKind[],
+  shapes: readonly string[],
 ): MdBlock[] | undefined {
   const blocks = base.blocks;
   const head = blocks[0]?.start ?? base.text.length;
@@ -255,7 +265,7 @@ export function validateMarkdownWindows(
     for (const [indexInWindow, block] of parsed.entries()) {
       const position = window.from + indexInWindow;
       const item = items[position];
-      if (block.kind !== kinds[position]) return undefined;
+      if (block.kind !== kinds[position] || block.shape !== shapes[position]) return undefined;
       if (item.kind === 'keep' && block.source !== blocks[item.oldIndex].source) return undefined;
       assembled.push(shifted(block, position, start - prefix.length));
     }

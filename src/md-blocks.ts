@@ -5,6 +5,7 @@ import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import type { Node } from 'unist';
+import { blockquoteAlertType } from '../webview/md-alerts';
 
 /**
  * The top-level blocks of a markdown text as the rendered editor's top-level nodes see them, so a
@@ -24,6 +25,7 @@ export interface MdItem {
 export interface MdBlock {
   index: number;
   kind: MdBlockKind;
+  shape: string;
   lang: string | null;
   /** Offsets into the WHOLE text, frontmatter included. */
   start: number;
@@ -60,6 +62,16 @@ function kindOf(node: RootContent): MdBlockKind {
   }
 }
 
+function shapeOf(node: RootContent, source: string): string {
+  if (node.type === 'heading') return `heading:${node.depth}`;
+  if (node.type === 'list') return `list:${node.ordered === true}`;
+  if (node.type === 'blockquote') {
+    const alert = blockquoteAlertType(node, source);
+    if (alert) return `alert:${alert}`;
+  }
+  return node.type;
+}
+
 export function splitMarkdown(text: string): MdBlock[] {
   // Micromark drops the BOM before counting offsets.
   const bom = text.startsWith('\uFEFF') ? 1 : 0;
@@ -72,10 +84,12 @@ export function splitMarkdown(text: string): MdBlock[] {
     return { start: start + bom, end: end + bom, source: text.slice(start + bom, end + bom) };
   };
 
+  const source = bom ? text.slice(bom) : text;
   return processor.parse(text).children.map((node, index) => ({
     ...rangeOf(node),
     index,
     kind: kindOf(node),
+    shape: shapeOf(node, source),
     lang: node.type === 'code' ? (node.lang ?? null) : null,
     items: node.type === 'list' ? node.children.map(rangeOf) : null,
     ordered: node.type === 'list' && node.ordered === true,
