@@ -39,8 +39,13 @@ function footnoteMarkup(tree: Root, note: string) {
       node.type === 'element' && node.tagName === 'section' && 'dataFootnotes' in node.properties,
   );
   if (!section) return;
-  const first = tree.children[0];
-  if (first?.type === 'element' && first.tagName === 'p') tree.children.shift();
+  // The editor preserves whitespace, so Markdown's formatting newlines become blank lines here.
+  const removeFormattingLines = (element: Element) => {
+    element.children = element.children.filter(
+      (node) => node.type !== 'text' || !node.value.includes('\n') || node.value.trim() !== '',
+    );
+  };
+  tree.children = [section];
   section.children = section.children.filter(
     (node) =>
       node.type !== 'element' ||
@@ -53,7 +58,10 @@ function footnoteMarkup(tree: Root, note: string) {
   const item = list?.children.find(
     (node): node is Element => node.type === 'element' && node.tagName === 'li',
   );
-  if (!item) return;
+  if (!list || !item) return;
+  removeFormattingLines(section);
+  removeFormattingLines(list);
+  removeFormattingLines(item);
   item.properties.id = `markdown-editor-footnote-${note}`;
   item.properties.value = note;
   function rewriteBackrefs(node: Element) {

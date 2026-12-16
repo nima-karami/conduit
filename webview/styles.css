@@ -7476,6 +7476,7 @@ body.gh-resizing {
   display: inline;
 }
 .markdown li.task-list-item > input[type="checkbox"] {
+  accent-color: var(--accent);
   margin-inline-end: 0.35em;
 }
 

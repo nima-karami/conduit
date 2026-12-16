@@ -273,6 +273,15 @@ it('modified click on a footnote back-reference activates the rewritten target',
   expect(onLinkActivate).toHaveBeenCalledWith('#markdown-editor-footnote-ref-1', event);
 });
 
+it('starts a footnote item with its paragraph so the marker shares the text line', async () => {
+  const { dom } = await mount('Footnote[^a].\n\n[^a]: Definition.');
+  const section = dom?.querySelector('section[data-footnotes]');
+  const item = section?.querySelector('ol > li');
+  expect(section?.firstChild).toBe(section?.querySelector('ol'));
+  expect(item?.firstChild).toBe(item?.querySelector(':scope > p'));
+  expect(item?.firstChild?.textContent).toContain('Definition.');
+});
+
 it('footnote rendering keeps nested list items and user superscripts', async () => {
   const { dom } = await mount('Footnote[^a].\n\n[^a]: first <sup>user</sup>\n\n    - one');
   expect.soft(dom?.querySelectorAll('[id^="markdown-editor-footnote-"]:not(a)')).toHaveLength(1);
