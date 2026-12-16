@@ -6,8 +6,13 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Edit local markdown files right on the rendered page. Click anywhere and type. Ctrl+S saves, and auto-save works as it does in the source view. Only the blocks you change are rewritten; the rest of the file keeps its exact bytes. Ctrl+Shift+Up and Down move a block, task checkboxes toggle with a click, and Ctrl+click opens a link. An edit that can't be saved exactly shows a banner with Undo and Copy block text. Files Conduit can't save exactly (cut short, mixed line endings, invalid UTF-8) open read-only with a note saying why.
+
 ### Fixed
 
+- A callout marker such as `> [!NOTE]` shows as a callout even when the file also defines a link named `[!NOTE]`. Before, the link definition won.
 - Note, Tip, Important, Warning and Caution callouts (`> [!NOTE]`) in rendered markdown show as coloured boxes with their icon again. Before, they showed as a plain paragraph with the label as text.
 
 ## [0.80.2] — 2026-12-16
