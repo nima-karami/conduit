@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.80.2] — 2026-12-16
+
 ### Fixed
 
 - The "Updated to" notice, the Search in files box, and the agent setup rows in Settings › MCP line up their text, buttons and icons on one middle. Before, each sat at its own height.
