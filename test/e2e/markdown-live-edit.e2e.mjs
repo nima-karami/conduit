@@ -17,7 +17,13 @@ const files = [
   'escape',
 ];
 
-await runScenario('markdown-live-edit', async ({ page, log }) => {
+await runScenario('markdown-live-edit', async ({ app, page, log }) => {
+  await app.evaluate(({ ipcMain }) => {
+    global.__markdownWatchPaths = [];
+    ipcMain.on('to-host', (_event, message) => {
+      if (message.type === 'watchFiles') global.__markdownWatchPaths = message.paths;
+    });
+  });
   const root = fixtureMkdtemp('conduit-live-markdown-');
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' });
   const path = (name) => join(root, `${name}.md`);
@@ -30,6 +36,15 @@ await runScenario('markdown-live-edit', async ({ page, log }) => {
   await showRightView(page, 'files');
   await setMode(page, 'off');
 
+  await page.evaluate(() => {
+    window.__markdownDiskReads = [];
+    window.agentDeck.subscribe((message) => {
+      if (message.type === 'fileContent') {
+        window.__markdownDiskReads.push({ path: message.doc.path, content: message.doc.content });
+      }
+    });
+  });
+
   const content = page.locator('.markdown-editor__content[contenteditable=true]');
   async function open(name) {
     await page
@@ -38,8 +53,7 @@ await runScenario('markdown-live-edit', async ({ page, log }) => {
       .dblclick({ timeout: 15000 });
     await tab(page, `${name}.md`).and(page.locator('.tab--active')).waitFor({ timeout: 15000 });
     await page
-      .locator('.markdown')
-      .getByRole('heading', { name: `Title ${name}`, exact: true })
+      .locator('.markdown h1', { hasText: new RegExp(`^Title ${name}$`) })
       .waitFor({ timeout: 15000 });
     assert((await content.count()) === 1, 'local markdown should mount an editable page');
   }
@@ -89,26 +103,43 @@ await runScenario('markdown-live-edit', async ({ page, log }) => {
       'Ctrl+Shift+Up reorders',
       async () => {
         await open('move');
-        await content.getByText('Beta', { exact: true }).click();
-        await page.keyboard.press('Control+Shift+ArrowUp');
-        await page.keyboard.press('Control+s');
-        await waitFor(
-          () => disk('move') === source('move').replace('Alpha\n\nBeta', 'Beta\n\nAlpha'),
-          'block reorder',
+        const beta = content.getByText('Beta', { exact: true });
+        await beta.click({ position: { x: 8, y: 8 } });
+        assert(
+          await beta.evaluate((el) => el.contains(window.getSelection()?.anchorNode ?? null)),
+          'clicking Beta should place the caret in the block to move',
         );
+        await page.keyboard.press('Control+Shift+ArrowUp');
+        const expected = source('move').replace('Alpha\n\nBeta', 'Beta\n\nAlpha');
+        assert(
+          (await content.locator(':scope > p').allTextContents()).slice(0, 2).join(',') ===
+            'Beta,Alpha',
+          'the editor should move Beta before Alpha',
+        );
+        await waitFor(
+          () => modelValue(page, 'move.md').then((value) => value === expected),
+          'Monaco to receive the reorder',
+        );
+        await waitFor(() => isDirty(page, 'move.md'), 'the move to mark its tab dirty');
+        await page.keyboard.press('Control+s');
+        await waitFor(() => disk('move') === expected, 'block reorder');
       },
     ],
     [
       'checkbox click toggles and saves under autoSave afterDelay',
       async () => {
-        await open('checkbox');
         await setMode(page, 'afterDelay', 500);
         try {
-          await content.getByRole('checkbox').click();
+          await open('checkbox');
+          const task = content.getByRole('checkbox');
+          await task.click();
+          assert(await task.isChecked(), 'clicking should check the rendered task');
+          const expected = source('checkbox').replace('[ ] Task', '[x] Task');
           await waitFor(
-            () => disk('checkbox') === source('checkbox').replace('[ ] Task', '[x] Task'),
-            'checkbox autosave',
+            () => modelValue(page, 'checkbox.md').then((value) => value === expected),
+            'Monaco to receive the task edit',
           );
+          await waitFor(() => disk('checkbox') === expected, 'checkbox autosave');
         } finally {
           await setMode(page, 'off');
         }
@@ -134,25 +165,49 @@ await runScenario('markdown-live-edit', async ({ page, log }) => {
     [
       'external write while clean reloads, while dirty shows banner',
       async () => {
-        await open('outside');
-        const diskEdit = source('outside').replace('Beta', 'From disk');
-        writeFileSync(path('outside'), diskEdit);
-        await content.getByText('From disk', { exact: true }).waitFor({ timeout: 15000 });
-        await typeAtEnd(' draft');
-        await waitFor(() => isDirty(page, 'outside.md'), 'draft dirty state');
-        writeFileSync(path('outside'), source('outside').replace('Beta', 'New disk version'));
-        await page.keyboard.press('Control+s');
-        const banner = page.locator('.viewer__banner--warn');
-        await banner
-          .getByRole('button', { name: 'Reload from disk', exact: true })
-          .waitFor({ timeout: 15000 });
-        await content.getByText('Alpha draft', { exact: true }).waitFor();
-        await banner.getByRole('button', { name: 'Reload from disk', exact: true }).click();
-        await content.getByText('New disk version', { exact: true }).waitFor();
-        await waitFor(
-          async () => !(await isDirty(page, 'outside.md')),
-          'reload to clear dirty state',
-        );
+        await setMode(page, 'afterDelay', 1500);
+        try {
+          await open('outside');
+          await content.getByText('Beta', { exact: true }).click({ position: { x: 8, y: 8 } });
+          await waitFor(
+            async () =>
+              (await app.evaluate(() => global.__markdownWatchPaths)).includes(path('outside')),
+            'host to subscribe to the open Markdown file',
+          );
+          const diskEdit = source('outside').replace('Beta', 'From disk');
+          writeFileSync(path('outside'), diskEdit);
+          await page.waitForFunction(
+            ({ name, text }) =>
+              window.__markdownDiskReads.some(
+                (read) => read.path === name && read.content === text,
+              ),
+            { name: path('outside'), text: diskEdit },
+            { timeout: 10000 },
+          );
+          await waitFor(
+            () => modelValue(page, 'outside.md').then((value) => value === diskEdit),
+            'clean Monaco model to reseed',
+          );
+          await content.getByText('From disk', { exact: true }).waitFor({ timeout: 15000 });
+          await typeAtEnd(' draft');
+          await waitFor(() => isDirty(page, 'outside.md'), 'draft dirty state');
+          const newer = source('outside').replace('Beta', 'New disk version');
+          writeFileSync(path('outside'), newer);
+          const banner = page.locator('.viewer__banner--warn');
+          await banner
+            .getByRole('button', { name: 'Reload from disk', exact: true })
+            .waitFor({ timeout: 15000 });
+          assert(disk('outside') === newer, 'autosave should preserve the external write');
+          await content.getByText('Alpha draft', { exact: true }).waitFor();
+          await banner.getByRole('button', { name: 'Reload from disk', exact: true }).click();
+          await content.getByText('New disk version', { exact: true }).waitFor();
+          await waitFor(
+            async () => !(await isDirty(page, 'outside.md')),
+            'reload to clear dirty state',
+          );
+        } finally {
+          await setMode(page, 'off');
+        }
       },
     ],
     [
@@ -219,7 +274,22 @@ await runScenario('markdown-live-edit', async ({ page, log }) => {
       log(`PASS ${name}`);
     } catch (error) {
       failures.push(name);
-      log(`FAIL ${name}\n${error.stack}`);
+      const editor = await content
+        .first()
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+      const models = await Promise.all(
+        ['move', 'checkbox', 'outside'].map(async (file) => ({
+          file,
+          text: await modelValue(page, `${file}.md`),
+          dirty: await tab(page, `${file}.md`)
+            .first()
+            .getAttribute('class', { timeout: 2000 })
+            .catch(() => null),
+        })),
+      );
+      const watchPaths = await app.evaluate(() => global.__markdownWatchPaths);
+      log(`FAIL ${name}\n${error.stack}\n${JSON.stringify({ editor, models, watchPaths })}`);
     }
   }
   assert(failures.length === 0, `failed scenarios: ${failures.join(', ')}`);

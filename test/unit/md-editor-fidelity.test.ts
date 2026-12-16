@@ -43,7 +43,7 @@ afterAll(async () => {
   await new Promise((resolve) => setImmediate(resolve));
 });
 
-async function mount(text: string) {
+async function mount(initial: string) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -52,20 +52,25 @@ async function mount(text: string) {
   const onRefused = vi.fn();
   const split = vi.spyOn(emitter, 'emitMarkdown');
   const setProps = vi.spyOn(EditorView.prototype, 'setProps');
-  await act(async () => {
-    root?.render(
-      createElement(MarkdownEditor, {
-        ref,
-        text,
-        readOnly: false,
-        path: '/tmp/doc.md',
-        onText,
-        onRefused,
-        onLinkActivate: vi.fn(),
-        onDocChanged: vi.fn(),
-      }),
-    );
-  });
+  const onLinkActivate = vi.fn();
+  const onDocChanged = vi.fn();
+  async function renderText(text: string) {
+    await act(async () => {
+      root?.render(
+        createElement(MarkdownEditor, {
+          ref,
+          text,
+          readOnly: false,
+          path: '/tmp/doc.md',
+          onText,
+          onRefused,
+          onLinkActivate,
+          onDocChanged,
+        }),
+      );
+    });
+  }
+  await renderText(initial);
   for (let i = 0; i < 50 && !ref.current?.contentDom(); i += 1) {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   }
@@ -104,7 +109,7 @@ async function mount(text: string) {
       view.someProp('handleKeyDown', (handler) => handler(view, event));
     });
   }
-  return { view, dom, ref, onText, onRefused, select, key, result, kindCheck };
+  return { view, dom, ref, onText, onRefused, select, key, result, kindCheck, renderText };
 }
 
 it('open fixture and variants emits nothing', async () => {
@@ -151,6 +156,46 @@ it('list item move keeps markers and undo only reverses the move', async () => {
   expect(editor.result()).toBe('* __second__\n* *f!irst*\n');
   await act(async () => expect(undo(editor.view.state, editor.view.dispatch)).toBe(true));
   expect(editor.result()).toBe(typed);
+});
+
+it('moves the block under a newly placed DOM caret before ProseMirror updates its selection', async () => {
+  const editor = await mount('First\n\nSecond\n');
+  const second = editor.dom?.lastElementChild?.firstChild;
+  expect(second).toBeTruthy();
+  editor.view.focus();
+  expect(editor.view.state.selection.$head.parent.textContent).toBe('First');
+  document.getSelection()?.collapse(second ?? null, 1);
+  vi.spyOn(editor.view, 'coordsAtPos').mockReturnValue({ left: 0, right: 8, top: 0, bottom: 16 });
+
+  await editor.key('ArrowUp', { ctrlKey: true, shiftKey: true });
+  expect(editor.result()).toBe('Second\n\nFirst\n');
+});
+
+it('emits Markdown when the task node view changes its checked attribute', async () => {
+  const editor = await mount('- [ ] First\n- [ ] Second\n');
+  const checkbox = editor.dom?.querySelector<HTMLInputElement>('input[type=checkbox]');
+  expect(checkbox).toBeTruthy();
+  await act(async () => checkbox?.click());
+  expect(checkbox?.checked).toBe(true);
+  expect(editor.result()).toBe('- [x] First\n- [ ] Second\n');
+});
+
+it('reloads external text while focused without emitting it as an edit', async () => {
+  const editor = await mount('First\n\nSecond\n');
+  await editor.select(editor.view.state.doc.child(0).nodeSize + 3);
+  editor.view.focus();
+  expect(editor.view.hasFocus()).toBe(true);
+
+  await editor.renderText('Changed\n\nSecond\n');
+  expect(editor.dom?.textContent).toBe('ChangedSecond');
+  expect(editor.view.state.selection.$head.parent.textContent).toBe('Second');
+  expect(editor.view.state.selection.$head.parentOffset).toBe(2);
+  expect(editor.onText).not.toHaveBeenCalled();
+
+  await act(async () => {
+    editor.view.dispatch(editor.view.state.tr.insertText('!'));
+  });
+  expect(editor.result()).toBe('Changed\n\nSe!cond\n');
 });
 
 it('typing "# x" mid-paragraph saves escaped and reopens as text', async () => {

@@ -142,6 +142,22 @@ export function markdownEmission(options: EmissionOptions) {
 }
 
 function move(view: EditorView, direction: -1 | 1): boolean {
+  const browser = view.dom.ownerDocument.getSelection();
+  // A move shortcut can arrive before ProseMirror observes the selection from a click.
+  if (
+    view.state.selection instanceof TextSelection &&
+    view.hasFocus() &&
+    browser?.anchorNode &&
+    browser.focusNode &&
+    view.dom.contains(browser.anchorNode) &&
+    view.dom.contains(browser.focusNode)
+  ) {
+    const { doc, selection, tr } = view.state;
+    const anchor = view.posAtDOM(browser.anchorNode, browser.anchorOffset);
+    const head = view.posAtDOM(browser.focusNode, browser.focusOffset);
+    const current = TextSelection.between(doc.resolve(anchor), doc.resolve(head));
+    if (!selection.eq(current)) view.dispatch(tr.setSelection(current));
+  }
   const { selection, tr } = view.state;
   const cursor = selection.$from;
   let depth = 1;
