@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { splitMarkdown } from '../../src/md-blocks';
 import { fixtureVariants } from '../../tools/md-fixture-variants.mjs';
 
 const FIXTURE = readFileSync(
-  new URL('../fixtures/markdown/all-constructs.md', import.meta.url),
+  path.join(__dirname, '..', 'fixtures', 'markdown', 'all-constructs.md'),
   'utf8',
 );
 
@@ -64,4 +65,26 @@ describe('splitMarkdown', () => {
   it('CRLF variant gives the same kinds', () => {
     expect(splitMarkdown(fixtureVariants(FIXTURE).crlf).map((b) => b.kind)).toEqual(FIXTURE_KINDS);
   });
+});
+
+it('reference definition and html comment are raw', () => {
+  const text = '[ref]: /target\n\n<!-- hidden -->';
+  expect(splitMarkdown(text).map(({ kind }) => kind)).toEqual(['raw', 'raw']);
+});
+
+it('empty text gives no blocks', () => {
+  expect(splitMarkdown('')).toEqual([]);
+});
+
+it('BOM variant gives the same kinds and offsets that slice the BOM text exactly', () => {
+  const text = fixtureVariants(FIXTURE).bom;
+  const blocks = splitMarkdown(text);
+  expect(blocks.map(({ kind }) => kind)).toEqual(FIXTURE_KINDS);
+  expect(blocks[0].start).toBe(1);
+  for (const block of blocks) {
+    expect(text.slice(block.start, block.end)).toBe(block.source);
+    for (const item of block.items ?? []) {
+      expect(text.slice(item.start, item.end)).toBe(item.source);
+    }
+  }
 });
