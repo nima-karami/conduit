@@ -10,6 +10,7 @@ import { registerChangeNav } from '../change-nav-registry';
 import { useEditorGroup } from '../editor-group-context';
 import { buildEditorMenuItems, type EditorMenuIconKey, NAVIGATION } from '../editor-menu';
 import { isSignificantJump } from '../editor-nav';
+import { ensureFileModel } from '../file-model';
 import type { FileSaves } from '../file-save-controller';
 import { closeDocForPath, fileSaves, useFileSaveStatus } from '../file-saves';
 import { registerFocusTarget } from '../focus-targets';
@@ -40,13 +41,7 @@ import {
   revealInEditor,
 } from '../nav-editors';
 import { dropNavChords, formatMonacoHint, isNavOverridden, navMenuHints } from '../nav-keybindings';
-import {
-  fileUri,
-  publishCursor,
-  remoteModelUri,
-  subscribeReveal,
-  takeReveal,
-} from '../project-index';
+import { publishCursor, remoteModelUri, subscribeReveal, takeReveal } from '../project-index';
 import { type ReadOnlyState, readOnlyState } from '../read-only-doc';
 import { relativeTime } from '../relative-time';
 import {
@@ -263,44 +258,32 @@ export function CodeViewer({
   useEffect(() => {
     if (!ref.current) return;
     const theme = ensureTheme();
-    // Register the grammar BEFORE the model and the editor exist: Monaco's own registration
-    // is lazy behind a dynamic import, which makes the first paint plain unstyled text.
-    // A remote TS/JS file is shown as plain text: Monaco's TS worker syncs every model of those
-    // languages into the local project. Language servers attach only to the local file's URI.
-    const modelLanguage =
-      remoteMachineId !== null && isTsLanguage(doc.language) ? 'plaintext' : doc.language;
-    ensureTokenizer(modelLanguage);
-    // file:// model URI so the TS/JS language service recognises the file
-    // (enables go-to-definition, hover, peek). Reuse an existing model if present. A remote file
-    // has its own scheme so it can never resolve to the local file of the same path.
-    const { content } = docRef.current;
     const remote = sourceRef.current;
     const lock = lockOf(docRef.current, remote);
     const readOnly = lock !== null;
     const tail = docRef.current.window === 'tail';
-    // A remote buffer's model is the remote store's, so it outlives this editor and a tab switch
-    // never loses an unsaved edit; the store attaches it here, before `create`, like the local one.
-    if (remote && !doc.binary) openRemoteBuffer(remoteRef(remote, doc.path), docRef.current);
-    const remoteModel = remote ? remoteBufferModel(remote.key) : null;
-    const uri = fileUri(doc.path);
-    const existing = remote ? remoteModel : monaco.editor.getModel(uri);
-    const model =
-      existing ??
-      monaco.editor.createModel(
-        doc.binary ? '' : content,
-        modelLanguage,
-        remote ? remoteModelUri(remote.machineId, doc.path) : uri,
-      );
-    // Monaco creates a navigation target's model itself, hardcoding `typescript` as the
-    // language (LibFiles.getOrCreateModel). Landing on a .js/.json/.md file that way and
-    // then opening it as a tab would leave it tokenized as TypeScript forever.
-    if (existing && !doc.binary && existing.getLanguageId() !== modelLanguage)
-      monaco.editor.setModelLanguage(existing, modelLanguage);
-    // The store owns the baseline, the dirty flag, the save entry and the reseed of a reused
-    // clean model (K3), so all of it outlives this editor. Attached before `create` so the
-    // first paint already shows the disk content.
-    if (!remote && !doc.binary) {
-      fileSaves.attach(doc.path, { diskContent: content, readOnly: lock });
+    let model: monaco.editor.ITextModel;
+    if (remote) {
+      // A remote TS/JS file is shown as plain text: Monaco's TS worker syncs every model of those
+      // languages into the local project. Language servers attach only to the local file's URI.
+      const modelLanguage =
+        remoteMachineId !== null && isTsLanguage(doc.language) ? 'plaintext' : doc.language;
+      ensureTokenizer(modelLanguage);
+      // A remote buffer's model is the remote store's, so it outlives this editor and a tab switch
+      // never loses an unsaved edit; the store attaches it here, before `create`, like the local one.
+      if (!doc.binary) openRemoteBuffer(remoteRef(remote, doc.path), docRef.current);
+      const existing = remoteBufferModel(remote.key);
+      model =
+        existing ??
+        monaco.editor.createModel(
+          doc.binary ? '' : docRef.current.content,
+          modelLanguage,
+          remoteModelUri(remote.machineId, doc.path),
+        );
+      if (existing && !doc.binary && existing.getLanguageId() !== modelLanguage)
+        monaco.editor.setModelLanguage(existing, modelLanguage);
+    } else {
+      model = ensureFileModel(docRef.current);
     }
     const editor = monaco.editor.create(ref.current, {
       model,
