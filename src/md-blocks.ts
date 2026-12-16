@@ -1,3 +1,11 @@
+import type { RootContent } from 'mdast';
+import remarkFrontmatter from 'remark-frontmatter';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import type { Node } from 'unist';
+
 /**
  * The top-level blocks of a markdown text as the rendered editor's top-level nodes see them, so a
  * save can copy every block the user did not touch byte for byte (spec 2026-12-16 §3; plan
@@ -27,6 +35,49 @@ export interface MdBlock {
   ordered: boolean;
 }
 
-export function splitMarkdown(_text: string): MdBlock[] {
-  throw new Error('not built: splitMarkdown (plan Slice 1, Task 1.1)');
+const processor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkFrontmatter, ['yaml'])
+  .use(remarkMath, { singleDollarTextMath: false });
+
+function kindOf(node: RootContent): MdBlockKind {
+  switch (node.type) {
+    case 'yaml':
+      return 'frontmatter';
+    case 'list':
+      return 'list';
+    case 'code':
+      return node.lang === 'mermaid' ? 'diagram' : 'code';
+    case 'math':
+      return 'math';
+    case 'definition':
+    case 'footnoteDefinition':
+    case 'html':
+      return 'raw';
+    default:
+      return 'prose';
+  }
+}
+
+export function splitMarkdown(text: string): MdBlock[] {
+  // Micromark drops the BOM before counting offsets.
+  const bom = text.startsWith('\uFEFF') ? 1 : 0;
+  const rangeOf = (node: Node): MdItem => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) {
+      throw new Error('Missing Markdown source offsets');
+    }
+    return { start: start + bom, end: end + bom, source: text.slice(start + bom, end + bom) };
+  };
+
+  return processor.parse(text).children.map((node, index) => ({
+    ...rangeOf(node),
+    index,
+    kind: kindOf(node),
+    lang: node.type === 'code' ? (node.lang ?? null) : null,
+    items: node.type === 'list' ? node.children.map(rangeOf) : null,
+    ordered: node.type === 'list' && node.ordered === true,
+  }));
 }
