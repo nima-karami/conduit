@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Note, Tip, Important, Warning and Caution callouts (`> [!NOTE]`) in rendered markdown show as coloured boxes with their icon again. Before, they showed as a plain paragraph with the label as text.
+
 ## [0.80.2] — 2026-12-16
 
 ### Fixed
