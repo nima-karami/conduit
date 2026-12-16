@@ -10,8 +10,8 @@ import type { MarkdownNode } from '@milkdown/kit/transformer';
 import { $nodeSchema, $remark } from '@milkdown/kit/utils';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkMath from 'remark-math';
+import { takeBlockquoteAlert } from '../src/md-alert-marker';
 import type { MdBlockKind } from '../src/md-blocks';
-import { takeBlockquoteAlert } from './md-alerts';
 
 const frontmatter = $remark('md-frontmatter', () => remarkFrontmatter, ['yaml']);
 const math = $remark('md-math', () => remarkMath, { singleDollarTextMath: false });
@@ -25,9 +25,9 @@ function atom(name: string, markdownType: string, inline: boolean, serializeType
       value: { default: '' },
       fragment: { default: '' },
       label: { default: '' },
-      anchor: { default: '' },
       shape: { default: 'html' },
       reference: { default: '' },
+      footnote: { default: '' },
     },
     toDOM: (node) => [
       inline ? 'span' : 'div',
@@ -41,9 +41,9 @@ function atom(name: string, markdownType: string, inline: boolean, serializeType
           value: node.value,
           fragment: node.fragment,
           label: node.label,
-          anchor: node.anchor,
           shape: node.shape,
           reference: node.reference,
+          footnote: node.footnote,
         }),
     },
     toMarkdown: {
@@ -69,29 +69,39 @@ export const mdAlert = $nodeSchema('md_alert', () => ({
   group: 'block',
   content: 'block*',
   defining: true,
-  attrs: { alertType: { default: 'note' }, marker: { default: '[!NOTE]' } },
+  attrs: {
+    alertType: { default: 'note' },
+    marker: { default: '[!NOTE]' },
+    separator: { default: null },
+  },
   toDOM: (node) => ['div', { class: `markdown-alert markdown-alert-${node.attrs.alertType}` }, 0],
   parseMarkdown: {
     match: ({ type }) => type === 'md_alert',
     runner: (state, node, type) =>
       state
-        .openNode(type, { alertType: node.alertType, marker: node.marker })
+        .openNode(type, {
+          alertType: node.alertType,
+          marker: node.marker,
+          separator: node.separator,
+        })
         .next(node.children)
         .closeNode(),
   },
   toMarkdown: {
     match: (node) => node.type.name === 'md_alert',
     runner: (state, node) => {
-      state
-        .openNode('blockquote')
-        .openNode('paragraph')
-        .addNode('text', undefined, node.attrs.marker);
+      state.openNode('blockquote').openNode('paragraph');
       const first = node.firstChild;
+      const marker = String(node.attrs.marker);
       if (first?.type.name === 'paragraph') {
-        state.addNode('text', undefined, '\n').next(first.content).closeNode();
+        const separator = node.attrs.separator ?? '\n';
+        state
+          .addNode('html', undefined, marker + separator)
+          .next(first.content)
+          .closeNode();
         state.next(node.content.cut(first.nodeSize));
       } else {
-        state.closeNode().next(node.content);
+        state.addNode('html', undefined, marker).closeNode().next(node.content);
       }
       state.closeNode();
     },
@@ -140,7 +150,7 @@ function inlineHtmlEnd(children: MarkdownNode[], start: number): number {
 
 const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
   const definitions = new Map<string, MarkdownNode>();
-  const footnotes = new Map<string, { number: number; count: number }>();
+  const footnotes = new Map<string, number>();
   const text = String(file.value).replace(/^\uFEFF/, '');
   const tree = root as MarkdownNode;
 
@@ -156,12 +166,8 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
     if (node.type === 'definition' && !definitions.has(String(node.identifier))) {
       definitions.set(String(node.identifier), node);
     }
-    if (node.type === 'footnoteReference') {
-      const identifier = String(node.identifier);
-      const note = footnotes.get(identifier) ?? { number: footnotes.size + 1, count: 0 };
-      note.count += 1;
-      footnotes.set(identifier, note);
-      node.anchor = note.count === 1 ? String(note.number) : `${note.number}-${note.count}`;
+    if (node.type === 'footnoteReference' && !footnotes.has(String(node.identifier))) {
+      footnotes.set(String(node.identifier), footnotes.size + 1);
     }
   });
 
@@ -211,20 +217,14 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
             reference: identifier,
           });
           break;
-        case 'footnoteDefinition': {
-          const raw = source(node);
-          const note = footnotes.get(identifier);
+        case 'footnoteDefinition':
           result.push({
             type: 'md_raw_block',
-            value: raw,
             shape: 'footnoteDefinition',
-            fragment: !note
-              ? ''
-              : `${'[^note] '.repeat(note.count).trimEnd()}\n\n${raw.replace(/^\[\^[^\]]+\]/, '[^note]')}\n\n${referenceSuffix}`,
-            label: note ? String(note.number) : '',
+            value: source(node),
+            footnote: identifier,
           });
           break;
-        }
         case 'linkReference':
         case 'imageReference': {
           const raw = source(node);
@@ -243,8 +243,8 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
           result.push({
             type: 'md_raw_inline',
             value: source(node),
-            label: String(footnotes.get(identifier)?.number ?? ''),
-            anchor: node.anchor,
+            label: String(footnotes.get(identifier) ?? ''),
+            footnote: identifier,
           });
           break;
         case 'code':
@@ -255,6 +255,7 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
             const alert = takeBlockquoteAlert(node, text);
             if (alert) {
               node.marker = alert.marker;
+              node.separator = alert.separator;
               node.alertType = alert.type;
               node.type = 'md_alert';
             }

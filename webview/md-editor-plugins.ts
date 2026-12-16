@@ -2,6 +2,7 @@ import { toggleMark } from '@milkdown/kit/prose/commands';
 import { closeHistory } from '@milkdown/kit/prose/history';
 import { keydownHandler } from '@milkdown/kit/prose/keymap';
 import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model';
+import { splitListItem } from '@milkdown/kit/prose/schema-list';
 import { AllSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
 import { AttrStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
@@ -185,6 +186,24 @@ const markdownKeys = keydownHandler({
   },
   'Mod-Shift-S': (state, dispatch) =>
     toggleMark(state.schema.marks.strike_through)(state, dispatch),
+  Enter: (state, dispatch) =>
+    splitListItem(state.schema.nodes.list_item)(
+      state,
+      dispatch &&
+        ((tr) => {
+          const { $from } = tr.selection;
+          const item = $from.depth > 1 ? $from.node(-1) : undefined;
+          if (
+            item?.type.name === 'list_item' &&
+            item.attrs.spread &&
+            item.childCount === 1 &&
+            !$from.parent.content.size
+          ) {
+            tr.setNodeAttribute($from.before(-1), 'spread', false);
+          }
+          dispatch(tr);
+        }),
+    ),
   'Mod-Enter': (state, dispatch) => {
     const { $from } = state.selection;
     for (let depth = $from.depth; depth > 0; depth -= 1) {

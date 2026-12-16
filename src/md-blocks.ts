@@ -5,7 +5,7 @@ import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import type { Node } from 'unist';
-import { blockquoteAlertType } from '../webview/md-alerts';
+import { blockquoteAlertType } from './md-alert-marker';
 
 /**
  * The top-level blocks of a markdown text as the rendered editor's top-level nodes see them, so a

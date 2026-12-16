@@ -378,6 +378,7 @@ it('emits an empty list item on Enter at the end of the list', async () => {
   await editor.key('Enter');
   expect(editor.onRefused).not.toHaveBeenCalled();
   expect(editor.result()).toBe('- a\n- b\n- \n');
+  expect(editor.view.state.doc.lastChild?.lastChild?.attrs.spread).toBe(false);
 });
 
 it('refuses a raw block whose written shape would be a definition', async () => {
@@ -460,4 +461,73 @@ it('keeps an alert when a distant definition for its literal marker is deleted',
   );
   expect(editor.result()).toBe('> [!NOTE]\n> Body\n\nGap one\n\nGap two\n');
   expect(editor.dom?.querySelector('.markdown-alert-note p')?.textContent).toBe('Body');
+});
+
+it('writes edits to both fixture alerts with literal markers', async () => {
+  const editor = await mount(fixture);
+  let positions: number[] = [];
+  editor.view.state.doc.forEach((node, pos) => {
+    if (node.type.name === 'md_alert') positions.push(pos);
+  });
+  expect(positions).toHaveLength(2);
+  await act(async () =>
+    editor.view.dispatch(editor.view.state.tr.insertText('Z', positions[0] + 3)),
+  );
+  positions = [];
+  editor.view.state.doc.forEach((node, pos) => {
+    if (node.type.name === 'md_alert') positions.push(pos);
+  });
+  await act(async () =>
+    editor.view.dispatch(editor.view.state.tr.insertText('Z', positions[1] + 3)),
+  );
+  expect(editor.onRefused).not.toHaveBeenCalled();
+  expect(editor.result()).toBe(
+    fixture
+      .replace('An alert note.', 'AZn alert note.')
+      .replace('An alert warning.', 'AZn alert warning.'),
+  );
+});
+
+it('keeps an edited inline alert body on the marker line', async () => {
+  const editor = await mount('> [!TIP] inline body\n');
+  const paragraph = editor.view.state.doc.firstChild?.firstChild;
+  expect(paragraph).toBeTruthy();
+  const pastIndent = /^ +/.exec(paragraph?.textContent ?? '')?.[0].length ?? 0;
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('Z', 2 + pastIndent)));
+  expect(editor.onRefused).not.toHaveBeenCalled();
+  expect(editor.result()).toBe('> [!TIP] Zinline body\n');
+});
+
+it('renumbers footnotes as references move and disappear', async () => {
+  const editor = await mount('First[^a].\n\nSecond[^b].\n\n[^a]: alpha\n\n[^b]: beta\n');
+  const refs = () =>
+    Array.from(
+      editor.dom?.querySelectorAll('p > span > sup a') ?? [],
+      (anchor) => anchor.textContent,
+    );
+  expect(refs()).toEqual(['1', '2']);
+  await editor.select(editor.view.state.doc.child(0).nodeSize + 1);
+  await editor.key('ArrowUp', { ctrlKey: true, shiftKey: true });
+  expect(refs()).toEqual(['1', '2']);
+  expect(editor.dom?.querySelector('#markdown-editor-footnote-1')?.textContent).toContain('beta');
+  const size = editor.view.state.doc.firstChild?.nodeSize ?? 0;
+  await act(async () => editor.view.dispatch(editor.view.state.tr.delete(0, size)));
+  expect(refs()).toEqual(['1']);
+  expect(editor.dom?.querySelector('#markdown-editor-footnote-1')?.textContent).toContain('alpha');
+  expect(editor.dom?.textContent).not.toContain('beta');
+  await editor.select(2);
+  await editor.key('d', { ctrlKey: true });
+  expect(refs()).toEqual(['1', '1']);
+  expect(
+    editor.dom?.querySelectorAll('#markdown-editor-footnote-1 [data-footnote-backref]'),
+  ).toHaveLength(2);
+});
+
+it('creates a tight outer item when Enter lifts an empty nested item', async () => {
+  const editor = await mount('- parent\n  - child\n  - \n');
+  await editor.select(TextSelection.atEnd(editor.view.state.doc).from);
+  await editor.key('Enter');
+  expect(editor.onRefused).not.toHaveBeenCalled();
+  expect(editor.result()).toBe('- parent\n  - child\n- \n');
+  expect(editor.view.state.doc.firstChild?.lastChild?.attrs.spread).toBe(false);
 });
