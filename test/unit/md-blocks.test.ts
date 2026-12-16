@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { splitMarkdown } from '../../src/md-blocks';
 import { fixtureVariants } from '../../tools/md-fixture-variants.mjs';
 
 const FIXTURE = readFileSync(
-  new URL('../fixtures/markdown/all-constructs.md', import.meta.url),
+  path.join(__dirname, '..', 'fixtures', 'markdown', 'all-constructs.md'),
   'utf8',
 );
 
