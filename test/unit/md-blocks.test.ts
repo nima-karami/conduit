@@ -1,0 +1,67 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { splitMarkdown } from '../../src/md-blocks';
+import { fixtureVariants } from '../../tools/md-fixture-variants.mjs';
+
+const FIXTURE = readFileSync(
+  new URL('../fixtures/markdown/all-constructs.md', import.meta.url),
+  'utf8',
+);
+
+// The fixture's top-level blocks in order. md-editor-render.test.ts writes the same list out for
+// the editor's top-level nodes: the two must agree, or every edit is refused.
+const FIXTURE_KINDS = [
+  'frontmatter',
+  'prose', // # Heading one
+  'prose', // setext
+  'prose', // ###
+  'prose', // ####
+  'prose', // #####
+  'prose', // ######
+  'prose', // paragraph
+  'list', // * star bullet …
+  'list', // 5. five …
+  'list', // tasks
+  'prose', // plain quote
+  'prose', // NOTE alert
+  'prose', // WARNING alert
+  'prose', // table
+  'code', // ts
+  'code', // tilde python
+  'code', // indented
+  'diagram', // mermaid
+  'math', // $$
+  'raw', // <details>
+  'raw', // html comment
+  'prose', // image
+  'prose', // ***
+  'prose', // footnote reference
+  'raw', // footnote definition
+  'raw', // reference definition
+];
+
+describe('splitMarkdown', () => {
+  it('fixture splits into its top-level blocks with kinds', () => {
+    expect(splitMarkdown(FIXTURE).map((b) => b.kind)).toEqual(FIXTURE_KINDS);
+  });
+
+  it('offsets cover the frontmatter and slice the source exactly', () => {
+    const blocks = splitMarkdown(FIXTURE);
+    expect(blocks[0]).toMatchObject({ kind: 'frontmatter', start: 0 });
+    for (const b of blocks) expect(FIXTURE.slice(b.start, b.end)).toBe(b.source);
+  });
+
+  it('ordered list exposes items and ordered=true', () => {
+    const list = splitMarkdown(FIXTURE).find((b) => b.kind === 'list' && b.ordered);
+    expect(list?.items?.map((i) => i.source)).toEqual(['5. five', '6. six', '7. seven']);
+  });
+
+  it('$$ block is math; single $ stays prose', () => {
+    const kinds = splitMarkdown('$$\nx\n$$\n\ncosts $5 and $6\n').map((b) => b.kind);
+    expect(kinds).toEqual(['math', 'prose']);
+  });
+
+  it('CRLF variant gives the same kinds', () => {
+    expect(splitMarkdown(fixtureVariants(FIXTURE).crlf).map((b) => b.kind)).toEqual(FIXTURE_KINDS);
+  });
+});

@@ -3,6 +3,7 @@ const OFFLINE_SCENES = new Set(['links-all', 'links-panel-slow', 'links-person-o
 const LINUX_STANDARD_SCENES = new Set([
   'sidebar-session-tree',
   'image-diff',
+  'md-edit-page',
   'settings-library',
   'settings-library-preview',
   'settings-library-warning',

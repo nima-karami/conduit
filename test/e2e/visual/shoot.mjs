@@ -403,6 +403,27 @@ const SCENES = {
     await shot('markdown');
   },
 
+  // Every construct the rendered page must draw; the parity baseline for markdown live editing.
+  async 'md-edit-page'({ page, open, shot, nap }) {
+    await open('all-constructs.md');
+    await nap(2500);
+    await shot('md-edit-page');
+    // The fixture is three screens tall; each later construct (alerts, table, math, mermaid)
+    // needs its own frame to be compared.
+    for (const [suffix, fraction] of [
+      ['mid', 0.45],
+      ['end', 1],
+    ]) {
+      await page.evaluate((f) => {
+        let el = document.querySelector('.markdown');
+        while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement;
+        if (el) el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
+      }, fraction);
+      await nap(1200);
+      await shot(`md-edit-page-${suffix}`);
+    }
+  },
+
   async review({ page, shot, nap }) {
     await openReview(page);
     await page.waitForSelector('.review__head', { state: 'visible', timeout: 20000 });

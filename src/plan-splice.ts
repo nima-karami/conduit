@@ -9,11 +9,11 @@ export type SpliceItem =
   | { kind: 'keep'; oldIndex: number }
   | { kind: 'new'; source: string; replaces?: number };
 
-type Eol = '\n' | '\r\n';
+export type Eol = '\n' | '\r\n';
 
 const FENCE_RE = /^(`{3,}|~{3,})/;
 
-function dominantEol(body: string): Eol {
+export function dominantEol(body: string): Eol {
   const crlf = body.match(/\r\n/g)?.length ?? 0;
   const lf = (body.match(/\n/g)?.length ?? 0) - crlf;
   return crlf > lf ? '\r\n' : '\n';
@@ -29,7 +29,7 @@ const isCloser = (line: string, fence: string): boolean =>
  * changed language (the old opener would restate the old one), or content holding a line that
  * would close the old fence early.
  */
-function rewrapFence(old: string, next: string, eol: Eol): string | null {
+export function rewrapFence(old: string, next: string, eol: Eol): string | null {
   const oldLines = old.split(/\r?\n/);
   const nextLines = next.split(/\r?\n/);
   const opener = FENCE_RE.exec(oldLines[0]);
