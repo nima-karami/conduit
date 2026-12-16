@@ -16,7 +16,8 @@ import { defaultSchema, type Options as SanitizeSchema } from 'rehype-sanitize';
  * The frontmatter card (`remarkFrontmatterCard`) is the same situation: it is a REMARK
  * plugin, so its `markdown-frontmatter*` classNames also reach sanitize as input. Without
  * them the card still rendered, stripped of every class — so a skill file's `name:` and
- * `description:` ran together as one unstyled blob.
+ * `description:` ran together as one unstyled blob. The alert callouts (`remarkAlerts`) are the
+ * same case: without their classes `> [!NOTE]` rendered as a plain paragraph labelled "Note".
  *
  * We also add `data:` to the `src` protocol allow-list so an inline base64 image
  * (`![](data:image/png;base64,…)` — exactly how an agent embeds a chart in a report)
@@ -35,7 +36,15 @@ export const markdownSanitizeSchema: SanitizeSchema = {
     ],
     div: [
       ...(defaultSchema.attributes?.div ?? []),
-      ['className', 'math', 'math-display', 'markdown-frontmatter', /^markdown-frontmatter__/],
+      [
+        'className',
+        'math',
+        'math-display',
+        'markdown-frontmatter',
+        /^markdown-frontmatter__/,
+        'markdown-alert',
+        /^markdown-alert-(title|note|tip|important|warning|caution)$/,
+      ],
     ],
     // The link target `rehypePreserveLinkTarget` stashed before this ran. `href` itself keeps
     // the default protocol policy — this is a data-* attribute, which no browser will follow,
