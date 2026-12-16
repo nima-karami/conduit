@@ -2,11 +2,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createTimer } from '@milkdown/kit/ctx';
+import { undo } from '@milkdown/kit/prose/history';
 import { TextSelection } from '@milkdown/kit/prose/state';
 import { EditorView } from '@milkdown/kit/prose/view';
 import { act, createElement, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { splitMarkdown } from '../../src/md-blocks';
+import { fixtureVariants } from '../../tools/md-fixture-variants.mjs';
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
@@ -46,6 +49,7 @@ async function mount(text: string, readOnly = false) {
   const ref = createRef<MarkdownEditorHandle>();
   const changed = vi.fn();
   const onLinkActivate = vi.fn();
+  const onText = vi.fn<(text: string) => void>();
   const render = async (next: string, nextReadOnly: boolean) => {
     await act(async () => {
       root?.render(
@@ -54,7 +58,7 @@ async function mount(text: string, readOnly = false) {
           text: next,
           readOnly: nextReadOnly,
           ref,
-          onText: vi.fn(),
+          onText,
           onRefused: vi.fn(),
           onLinkActivate,
           onDocChanged: changed,
@@ -71,7 +75,7 @@ async function mount(text: string, readOnly = false) {
     (editor): editor is EditorView => editor instanceof EditorView && editor.dom === dom,
   );
   setProps.mockRestore();
-  return { dom, view, changed, render, onLinkActivate };
+  return { dom, view, changed, render, onLinkActivate, onText };
 }
 
 it('fixture renders every construct per the DOM contract', async () => {
@@ -211,4 +215,78 @@ it('toggles a task checkbox through a document transaction', async () => {
   await act(async () => checkbox?.click());
   expect(view?.state.doc.firstChild?.firstChild?.attrs.checked).toBe(true);
   expect(checkbox?.checked).toBe(true);
+});
+
+it('preserves the exact raw block slices after a BOM', async () => {
+  const text = fixtureVariants(fixture).bom;
+  const { view } = await mount(text);
+  const raw = view
+    ? mdTopLevelNodes(view.state.doc).filter((node) => mdKindOf(node) === 'raw')
+    : [];
+  expect(raw.map((node) => node.attrs.value)).toEqual(
+    splitMarkdown(text)
+      .filter((block) => block.kind === 'raw')
+      .map((block) => block.source),
+  );
+});
+
+it('hostile markdown renders sanitized', async () => {
+  const { dom } = await mount(
+    [
+      '[x](javascript:alert(1)) and [ref][unsafe], with inline <img src=x onerror=alert(1)>',
+      '<img src=x onerror=alert(1)>',
+      '<script>alert(1)</script>',
+      '<a href="javascript:x">link</a>',
+      '[unsafe]: javascript:x',
+      'Footnote[^note].',
+      '[^note]: <img src=x onerror=alert(1)> <iframe src="about:blank"></iframe>',
+      '$$\\href{javascript:x}{y}$$',
+      '<details><summary onclick=x>summary</summary></details>',
+    ].join('\n\n'),
+  );
+  expect(dom?.textContent).toContain('summary');
+  expect(dom?.querySelector('script, iframe')).toBeNull();
+  for (const element of dom?.querySelectorAll('*') ?? []) {
+    expect(element.getAttributeNames().some((name) => /^on/i.test(name))).toBe(false);
+    expect(element.getAttribute('href') ?? '').not.toMatch(/^javascript:/i);
+  }
+});
+
+it('plain click on a footnote reference scrolls to the definition', async () => {
+  const { dom, onLinkActivate } = await mount('Footnote[^a].\n\n[^a]: note');
+  const target = dom?.querySelector<HTMLElement>('#markdown-editor-footnote-1');
+  expect(target).toBeTruthy();
+  const scrollIntoView = vi.fn();
+  if (target) target.scrollIntoView = scrollIntoView;
+  dom?.querySelector<HTMLElement>('sup a')?.click();
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+  expect(onLinkActivate).not.toHaveBeenCalled();
+});
+
+it('modified click on a footnote back-reference activates the rewritten target', async () => {
+  const { dom, onLinkActivate } = await mount('Footnote[^a].\n\n[^a]: note');
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+  const backref = dom?.querySelector('a[data-footnote-backref]');
+  expect(backref?.getAttribute('data-md-href')).toBe('#markdown-editor-footnote-ref-1');
+  backref?.setAttribute('href', '#fallback');
+  backref?.dispatchEvent(event);
+  expect(onLinkActivate).toHaveBeenCalledWith('#markdown-editor-footnote-ref-1', event);
+});
+
+it('footnote rendering keeps nested list items and user superscripts', async () => {
+  const { dom } = await mount('Footnote[^a].\n\n[^a]: first <sup>user</sup>\n\n    - one');
+  expect.soft(dom?.querySelectorAll('[id^="markdown-editor-footnote-"]:not(a)')).toHaveLength(1);
+  expect.soft(dom?.querySelector('section ol > li ul li')?.id).toBe('');
+  expect.soft(dom?.querySelector('section sup')?.textContent).toBe('user');
+});
+
+it('echoed emitted text keeps the editor undo history', async () => {
+  const { view, onText, render } = await mount('First');
+  expect(view).toBeDefined();
+  if (!view) return;
+  await act(async () => view.dispatch(view.state.tr.insertText('!', 6)));
+  expect(onText).toHaveBeenCalledWith('First!');
+  await render('First!', false);
+  await act(async () => expect(undo(view.state, view.dispatch)).toBe(true));
+  expect(onText).toHaveBeenLastCalledWith('First');
 });

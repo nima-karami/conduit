@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReactMarkdown from 'react-markdown';
 import { describe, expect, it } from 'vitest';
 import { alertLabel, matchAlertType, remarkAlerts } from '../../webview/md-alerts';
 
@@ -76,4 +79,17 @@ describe('remarkAlerts', () => {
     run(tree(bq));
     expect(bq.data).toBeUndefined();
   });
+});
+
+it('renders a literal alert even when its marker has a link definition', () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      ReactMarkdown,
+      { remarkPlugins: [remarkAlerts] },
+      '> [!NOTE]\n> Body\n\n[!NOTE]: /target',
+    ),
+  );
+  expect(html).toContain('markdown-alert-note');
+  expect(html).toContain('<p>Body</p>');
+  expect(html).not.toContain('href="/target"');
 });

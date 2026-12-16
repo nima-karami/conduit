@@ -10,8 +10,8 @@ import type { MarkdownNode } from '@milkdown/kit/transformer';
 import { $nodeSchema, $remark } from '@milkdown/kit/utils';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkMath from 'remark-math';
+import { takeBlockquoteAlert } from '../src/md-alert-marker';
 import type { MdBlockKind } from '../src/md-blocks';
-import { matchAlertType } from './md-alerts';
 
 const frontmatter = $remark('md-frontmatter', () => remarkFrontmatter, ['yaml']);
 const math = $remark('md-math', () => remarkMath, { singleDollarTextMath: false });
@@ -25,7 +25,9 @@ function atom(name: string, markdownType: string, inline: boolean, serializeType
       value: { default: '' },
       fragment: { default: '' },
       label: { default: '' },
-      anchor: { default: '' },
+      shape: { default: 'html' },
+      reference: { default: '' },
+      footnote: { default: '' },
     },
     toDOM: (node) => [
       inline ? 'span' : 'div',
@@ -39,7 +41,9 @@ function atom(name: string, markdownType: string, inline: boolean, serializeType
           value: node.value,
           fragment: node.fragment,
           label: node.label,
-          anchor: node.anchor,
+          shape: node.shape,
+          reference: node.reference,
+          footnote: node.footnote,
         }),
     },
     toMarkdown: {
@@ -65,29 +69,39 @@ export const mdAlert = $nodeSchema('md_alert', () => ({
   group: 'block',
   content: 'block*',
   defining: true,
-  attrs: { alertType: { default: 'note' }, marker: { default: '[!NOTE]' } },
+  attrs: {
+    alertType: { default: 'note' },
+    marker: { default: '[!NOTE]' },
+    separator: { default: null },
+  },
   toDOM: (node) => ['div', { class: `markdown-alert markdown-alert-${node.attrs.alertType}` }, 0],
   parseMarkdown: {
     match: ({ type }) => type === 'md_alert',
     runner: (state, node, type) =>
       state
-        .openNode(type, { alertType: node.alertType, marker: node.marker })
+        .openNode(type, {
+          alertType: node.alertType,
+          marker: node.marker,
+          separator: node.separator,
+        })
         .next(node.children)
         .closeNode(),
   },
   toMarkdown: {
     match: (node) => node.type.name === 'md_alert',
     runner: (state, node) => {
-      state
-        .openNode('blockquote')
-        .openNode('paragraph')
-        .addNode('text', undefined, node.attrs.marker);
+      state.openNode('blockquote').openNode('paragraph');
       const first = node.firstChild;
+      const marker = String(node.attrs.marker);
       if (first?.type.name === 'paragraph') {
-        state.addNode('text', undefined, '\n').next(first.content).closeNode();
+        const separator = node.attrs.separator ?? '\n';
+        state
+          .addNode('html', undefined, marker + separator)
+          .next(first.content)
+          .closeNode();
         state.next(node.content.cut(first.nodeSize));
       } else {
-        state.closeNode().next(node.content);
+        state.addNode('html', undefined, marker).closeNode().next(node.content);
       }
       state.closeNode();
     },
@@ -136,8 +150,8 @@ function inlineHtmlEnd(children: MarkdownNode[], start: number): number {
 
 const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
   const definitions = new Map<string, MarkdownNode>();
-  const footnotes = new Map<string, { number: number; count: number }>();
-  const text = String(file.value);
+  const footnotes = new Map<string, number>();
+  const text = String(file.value).replace(/^\uFEFF/, '');
   const tree = root as MarkdownNode;
 
   function source(first: MarkdownNode, last = first) {
@@ -152,12 +166,8 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
     if (node.type === 'definition' && !definitions.has(String(node.identifier))) {
       definitions.set(String(node.identifier), node);
     }
-    if (node.type === 'footnoteReference') {
-      const identifier = String(node.identifier);
-      const note = footnotes.get(identifier) ?? { number: footnotes.size + 1, count: 0 };
-      note.count += 1;
-      footnotes.set(identifier, note);
-      node.anchor = note.count === 1 ? String(note.number) : `${note.number}-${note.count}`;
+    if (node.type === 'footnoteReference' && !footnotes.has(String(node.identifier))) {
+      footnotes.set(String(node.identifier), footnotes.size + 1);
     }
   });
 
@@ -200,29 +210,28 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
           break;
         }
         case 'definition':
-          result.push({ type: 'md_raw_block', value: source(node) });
-          break;
-        case 'footnoteDefinition': {
-          const raw = source(node);
-          const note = footnotes.get(identifier);
           result.push({
             type: 'md_raw_block',
-            value: raw,
-            fragment: !note
-              ? ''
-              : `${'[^note] '.repeat(note.count).trimEnd()}\n\n${raw.replace(/^\[\^[^\]]+\]/, '[^note]')}\n\n${referenceSuffix}`,
-            label: note ? String(note.number) : '',
+            value: source(node),
+            shape: 'definition',
+            reference: identifier,
           });
           break;
-        }
+        case 'footnoteDefinition':
+          result.push({
+            type: 'md_raw_block',
+            shape: 'footnoteDefinition',
+            value: source(node),
+            footnote: identifier,
+          });
+          break;
         case 'linkReference':
         case 'imageReference': {
-          const definition = definitions.get(identifier);
           const raw = source(node);
           result.push({
             type: 'md_raw_inline',
             value: raw,
-            fragment: definition ? `${raw}\n\n${source(definition)}` : raw,
+            reference: identifier,
             label:
               node.type === 'imageReference'
                 ? ''
@@ -234,8 +243,8 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
           result.push({
             type: 'md_raw_inline',
             value: source(node),
-            label: String(footnotes.get(identifier)?.number ?? ''),
-            anchor: node.anchor,
+            label: String(footnotes.get(identifier) ?? ''),
+            footnote: identifier,
           });
           break;
         case 'code':
@@ -243,17 +252,11 @@ const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
           break;
         default: {
           if (node.type === 'blockquote') {
-            const paragraph = node.children?.[0];
-            const first = paragraph?.children?.[0];
-            const firstText = first?.type === 'text' ? String(first.value) : '';
-            const alertType = matchAlertType(firstText);
-            if (alertType && paragraph?.type === 'paragraph' && first) {
-              const marker = /^\[!\w+\]/.exec(firstText)?.[0] ?? '';
-              first.value = firstText.slice(marker.length).replace(/^\r?\n/, '');
-              if (!first.value) paragraph.children?.shift();
-              if (!paragraph.children?.length) node.children?.shift();
-              node.marker = marker;
-              node.alertType = alertType;
+            const alert = takeBlockquoteAlert(node, text);
+            if (alert) {
+              node.marker = alert.marker;
+              node.separator = alert.separator;
+              node.alertType = alert.type;
               node.type = 'md_alert';
             }
           }
@@ -306,6 +309,32 @@ export function mdKindOf(node: ProseNode): MdBlockKind {
       return 'raw';
     default:
       return 'prose';
+  }
+}
+
+export function mdShapeOf(node: ProseNode): string {
+  switch (node.type.name) {
+    case 'heading':
+      return `heading:${node.attrs.level}`;
+    case 'bullet_list':
+      return 'list:false';
+    case 'ordered_list':
+      return 'list:true';
+    case 'md_alert':
+      return `alert:${node.attrs.alertType}`;
+    case 'hr':
+      return 'thematicBreak';
+    case 'md_raw_block':
+      return String(node.attrs.shape);
+    case 'code_block':
+    case 'md_mermaid':
+      return 'code';
+    case 'md_math_block':
+      return 'math';
+    case 'md_frontmatter':
+      return 'yaml';
+    default:
+      return node.type.name;
   }
 }
 

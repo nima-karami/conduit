@@ -34,27 +34,41 @@ import { pushToast } from './toast-store';
 export const MarkdownEditorPath = createContext('');
 
 function RawFragment() {
-  const { node } = useNodeViewContext();
+  const { node, decorations } = useNodeViewContext();
   const path = useContext(MarkdownEditorPath);
   const fragment = String(node.attrs.fragment ?? '');
-  const label = String(node.attrs.label ?? '');
-  if (node.isInline && !fragment && label) {
-    return (
-      <sup>
-        <a
-          id={`markdown-editor-footnote-ref-${node.attrs.anchor}`}
-          href={`#markdown-editor-footnote-${label}`}
-        >
-          {label}
-        </a>
-      </sup>
-    );
+  if (node.isInline && node.attrs.reference) {
+    const definition = decorations.find(
+      (decoration) => typeof decoration.spec.definition === 'string',
+    )?.spec.definition;
+    const source = String(node.attrs.value);
+    return typeof definition === 'string'
+      ? mdHtmlFragment(`${source}\n\n${definition}`, path, { inline: true })
+      : source;
   }
-  if (!fragment) return null;
-  return mdHtmlFragment(fragment, path, {
-    inline: node.isInline,
-    ...(node.isBlock && label ? { footnote: label } : {}),
-  });
+  if (node.attrs.footnote) {
+    const footnote = decorations.find(
+      (decoration) => typeof decoration.spec.note === 'string',
+    )?.spec;
+    const number = footnote?.note;
+    if (node.isInline) {
+      if (typeof number !== 'string') return String(node.attrs.value);
+      return (
+        <sup>
+          <a
+            id={`markdown-editor-footnote-ref-${footnote?.anchor}`}
+            href={`#markdown-editor-footnote-${number}`}
+          >
+            {number}
+          </a>
+        </sup>
+      );
+    }
+    return typeof number === 'string' && typeof footnote?.fragment === 'string'
+      ? mdHtmlFragment(footnote.fragment, path, { footnote: number })
+      : null;
+  }
+  return fragment ? mdHtmlFragment(fragment, path, { inline: node.isInline }) : null;
 }
 
 function Frontmatter() {
@@ -248,7 +262,25 @@ export function useMarkdownNodeViews() {
 
 export function markdownViewDecorations(doc: ProseNode): DecorationSet {
   const decorations: Decoration[] = [];
+  const definitions = new Map<string, string>();
+  const references: { pos: number; id: string }[] = [];
+  const footnotes = new Map<string, { node: ProseNode; pos: number }>();
+  const noteReferences: { pos: number; id: string }[] = [];
   doc.descendants((node, pos) => {
+    if (node.type.name === 'md_raw_block' && node.attrs.shape === 'definition') {
+      const id = String(node.attrs.reference);
+      if (!definitions.has(id)) definitions.set(id, String(node.attrs.value));
+    }
+    if (node.type.name === 'md_raw_inline' && node.attrs.reference) {
+      references.push({ pos, id: String(node.attrs.reference) });
+    }
+    if (node.type.name === 'md_raw_block' && node.attrs.shape === 'footnoteDefinition') {
+      const id = String(node.attrs.footnote);
+      if (!footnotes.has(id)) footnotes.set(id, { node, pos });
+    }
+    if (node.type.name === 'md_raw_inline' && node.attrs.footnote) {
+      noteReferences.push({ pos, id: String(node.attrs.footnote) });
+    }
     if (node.type.name === 'md_alert') {
       const type = node.attrs.alertType as AlertType;
       decorations.push(
@@ -277,5 +309,30 @@ export function markdownViewDecorations(doc: ProseNode): DecorationSet {
       offset += 1;
     }
   });
+  for (const { pos, id } of references) {
+    const definition = definitions.get(id);
+    if (definition !== undefined)
+      decorations.push(Decoration.node(pos, pos + 1, {}, { definition }));
+  }
+  const numbered = new Map<string, { number: string; count: number }>();
+  for (const { pos, id } of noteReferences) {
+    if (!footnotes.has(id)) continue;
+    const note = numbered.get(id) ?? { number: String(numbered.size + 1), count: 0 };
+    note.count += 1;
+    numbered.set(id, note);
+    const anchor = note.count === 1 ? note.number : `${note.number}-${note.count}`;
+    decorations.push(Decoration.node(pos, pos + 1, {}, { note: note.number, anchor }));
+  }
+  if (numbered.size) {
+    const suffix = [...definitions.values()].join('\n');
+    for (const [id, { number, count }] of numbered) {
+      const entry = footnotes.get(id);
+      if (!entry) continue;
+      const { node, pos } = entry;
+      const source = String(node.attrs.value).replace(/^\[\^[^\]]+\]/, '[^note]');
+      const fragment = `${'[^note] '.repeat(count).trimEnd()}\n\n${source}\n\n${suffix}`;
+      decorations.push(Decoration.node(pos, pos + node.nodeSize, {}, { note: number, fragment }));
+    }
+  }
   return DecorationSet.create(doc, decorations);
 }
