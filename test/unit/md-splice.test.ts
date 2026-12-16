@@ -165,3 +165,136 @@ it('keeping every list item in order keeps the original numbering and gap', () =
     ]),
   ).toBe(text);
 });
+
+it('keeps the paragraph-to-list gap when every list item stays in place', () => {
+  const text = 'Para\n- a\n- b\n\nZ\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      { kind: 'keep', oldIndex: 0 },
+      {
+        kind: 'list',
+        oldIndex: 1,
+        items: [
+          { kind: 'keep', oldItem: 0 },
+          { kind: 'keep', oldItem: 1 },
+        ],
+      },
+      { kind: 'keep', oldIndex: 2 },
+    ]),
+  ).toBe(text);
+});
+
+it('keeps three blank lines before a list whose items move', () => {
+  const text = 'Para\n\n\n\n- a\n- b\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      { kind: 'keep', oldIndex: 0 },
+      {
+        kind: 'list',
+        oldIndex: 1,
+        items: [
+          { kind: 'keep', oldItem: 1 },
+          { kind: 'keep', oldItem: 0 },
+        ],
+      },
+    ]),
+  ).toBe('Para\n\n\n\n- b\n- a\n');
+});
+
+it('copies the gaps around a block replaced in its original slot', () => {
+  const text = 'A\n\n\nB\n\nC\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      { kind: 'keep', oldIndex: 0 },
+      { kind: 'new', source: 'X', replaces: 1 },
+      { kind: 'keep', oldIndex: 2 },
+    ]),
+  ).toBe('A\n\n\nX\n\nC\n');
+});
+
+it('indents continuations when an ordered marker grows', () => {
+  const text = '8. a\n9. b\n   - sub\n10. c\n';
+  const next = spliceMarkdown(text, splitMarkdown(text), [
+    {
+      kind: 'list',
+      oldIndex: 0,
+      items: [
+        { kind: 'keep', oldItem: 0 },
+        { kind: 'keep', oldItem: 2 },
+        { kind: 'keep', oldItem: 1 },
+      ],
+    },
+  ]);
+  expect(next).toBe('8. a\n9. c\n10. b\n    - sub\n');
+  expect(splitMarkdown(next).map(({ kind }) => kind)).toEqual(['list']);
+});
+
+it('outdents continuations when an ordered marker shrinks', () => {
+  const text = '9. a\n10. b\n    - sub\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      {
+        kind: 'list',
+        oldIndex: 0,
+        items: [
+          { kind: 'keep', oldItem: 1 },
+          { kind: 'keep', oldItem: 0 },
+        ],
+      },
+    ]),
+  ).toBe('9. b\n   - sub\n10. a\n');
+});
+
+it('uses loose spacing when inserting between loose list items', () => {
+  const text = '- a\n\n- b\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      {
+        kind: 'list',
+        oldIndex: 0,
+        items: [
+          { kind: 'keep', oldItem: 0 },
+          { kind: 'new', content: 'x' },
+          { kind: 'keep', oldItem: 1 },
+        ],
+      },
+    ]),
+  ).toBe('- a\n\n- x\n\n- b\n');
+});
+
+it('copies a kept list gap and uses the local spacing for a new join', () => {
+  const text = '- a\n\n- b\n- c\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      {
+        kind: 'list',
+        oldIndex: 0,
+        items: [
+          { kind: 'keep', oldItem: 0 },
+          { kind: 'keep', oldItem: 1 },
+          { kind: 'new', content: 'x' },
+        ],
+      },
+    ]),
+  ).toBe('- a\n\n- b\n- x\n');
+});
+
+it('omits empty list edits and their joins', () => {
+  const text = 'a\n\n- x\n\nb\n';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      { kind: 'keep', oldIndex: 0 },
+      { kind: 'list', oldIndex: 1, items: [] },
+      { kind: 'keep', oldIndex: 2 },
+    ]),
+  ).toBe('a\n\nb\n');
+});
+
+it('leaves blank continuation lines in new list items unindented', () => {
+  const text = '- a';
+  expect(
+    spliceMarkdown(text, splitMarkdown(text), [
+      { kind: 'list', oldIndex: 0, items: [{ kind: 'new', content: 'p1\n\np2' }] },
+    ]),
+  ).toBe('- p1\n\n  p2');
+});
