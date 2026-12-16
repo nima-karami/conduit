@@ -490,6 +490,10 @@ Slices 1–3); move `MarkdownImage` byte-identical (the existing suite stays gre
 | Slash menu, selection toolbar, block handle hover, drag in progress, block menu, link popover, language picker, empty placeholder (M2) | from the design round, under `design/reference/markdown-live-editing/` |
 
 ## Verification
+- **Slice 4, buffer identity (review of the buffer lane, L1):** `MarkdownBuffer.sync` reseeds the model
+  `ensureFileModel` returns but keeps the one it opened with. If the model at that URI was disposed and
+  recreated (`moveFileBuffer`, `disposeWhenDetached`), the integration must dispose the buffer and call
+  `openMarkdownBuffer` again; it compares `ensureFileModel(doc)` with the model it holds on every `[doc]` change.
 - **Integration branch `con-130` before Slice 4:** the contract stubs (`webview/file-model.ts`,
   `webview/markdown-buffer.ts`, `webview/md-edit-copy.ts`) and the new `plan-splice` exports have no
   production caller yet, so `npm run fallow:check` reports them as dead code. That is expected
