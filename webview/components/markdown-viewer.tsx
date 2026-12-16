@@ -1,5 +1,13 @@
 import type { AnchorHTMLAttributes, ImgHTMLAttributes, ReactNode } from 'react';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeKatex from 'rehype-katex';
@@ -11,14 +19,19 @@ import '../hljs-theme.css';
 import 'katex/dist/katex.min.css';
 import { canonicalPath } from '../../src/canonical-path';
 import type { FileContentDTO } from '../../src/protocol';
+import { AUTO_SAVE_COPY } from '../auto-save-copy';
 import { openExternal } from '../bridge';
 import type { OpenMode } from '../docs';
 import { tabStateKey, useEditorGroup } from '../editor-group-context';
+import { ensureFileModel } from '../file-model';
+import { closeDocForPath, fileSaves, useFileSaveStatus } from '../file-saves';
 import { useFocusTargetRef } from '../focus-targets';
-import { IconCopy, IconDoc } from '../icons';
+import { IconCopy, IconDoc, IconWarning } from '../icons';
+import { type MarkdownBuffer, openMarkdownBuffer } from '../markdown-buffer';
 import { buildMarkdownMenuItems } from '../markdown-menu';
 import { MARKDOWN_SAFETY_PLUGINS } from '../markdown-safety';
 import { remarkAlerts } from '../md-alerts';
+import { MD_EDIT_COPY } from '../md-edit-copy';
 import { MdFindController, type MdMatch } from '../md-find';
 import { remarkFrontmatterCard } from '../md-frontmatter';
 import { resolveMdLink } from '../md-links';
@@ -26,6 +39,7 @@ import { findBlockForLine, rehypeHeadingIds, rehypeSourceLine } from '../md-reve
 import { buildTocEntries, type HeadingInfo, pickActiveIndex, TOC_MIN_HEADINGS } from '../md-toc';
 import { middleClickProps } from '../middle-click';
 import { hasReveal, subscribeReveal, takeReveal } from '../project-index';
+import { readOnlyState } from '../read-only-doc';
 import { registerSelection } from '../selection-registry';
 import { makeDebouncedFlush } from '../use-debounced-flush';
 import {
@@ -38,6 +52,7 @@ import {
 import { CodeViewer } from './code-viewer';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 import { EmptyState } from './empty-state';
+import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
 import { MarkdownImage } from './markdown-image';
 import { MarkdownToc } from './markdown-toc';
 import { MdFindBar } from './md-find-bar';
@@ -64,6 +79,44 @@ const REHYPE_PLUGINS: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'
   rehypeKatex,
 ];
 
+type MarkdownFileOpener = (path: string, mode?: OpenMode) => void;
+
+export function openMarkdownHref(
+  href: string | undefined,
+  docPath: string,
+  opener: MarkdownFileOpener | undefined,
+  event: { button: number; preventDefault(): void },
+): void {
+  event.preventDefault();
+  const result = resolveMdLink(href, docPath);
+  const middle = event.button === 1;
+  const scrollToFragment = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  switch (result.kind) {
+    case 'anchor':
+      if (!middle && result.fragment) scrollToFragment(result.fragment);
+      break;
+    case 'relative-file':
+    case 'absolute-file': {
+      if (!result.resolvedPath || !opener) return;
+      if (middle) {
+        opener(result.resolvedPath, 'background');
+      } else {
+        opener(result.resolvedPath);
+        const fragment = result.fragment;
+        if (fragment) setTimeout(() => scrollToFragment(fragment), 200);
+      }
+      break;
+    }
+    case 'external':
+      if (href && !openExternal(href)) window.open(href, '_blank', 'noopener,noreferrer');
+      break;
+    case 'other':
+      break;
+  }
+}
+
 /**
  * Handles all link kinds in the rendered markdown view (anchor, relative/absolute
  * file, external, other). Navigation away from the webview is ALWAYS prevented.
@@ -85,63 +138,8 @@ function MarkdownLink({
   const rawHref = typeof target === 'string' && target !== '' ? target : href;
   const result = useMemo(() => resolveMdLink(rawHref, docPath), [rawHref, docPath]);
 
-  const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault();
-
-    switch (result.kind) {
-      case 'anchor': {
-        const id = result.fragment ?? '';
-        if (id) {
-          const el = document.getElementById(id);
-          el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-        break;
-      }
-
-      case 'relative-file':
-      case 'absolute-file': {
-        const path = result.resolvedPath;
-        if (path && onOpenFile) {
-          onOpenFile(path);
-          if (result.fragment) {
-            // Best-effort: scroll once the new doc has had time to render.
-            const frag = result.fragment;
-            setTimeout(() => {
-              const el = document.getElementById(frag);
-              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }, 200);
-          }
-        }
-        break;
-      }
-
-      case 'external':
-        openExternalLink();
-        break;
-
-      case 'other':
-        break;
-    }
-  };
-
-  const openExternalLink = () => {
-    const url = rawHref ?? '';
-    // openExternal returns false in the preview; fall back to a new tab.
-    if (!openExternal(url)) {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-  };
-
-  // The fragment scroll is skipped: it would scroll the CURRENT doc's same-id heading (spec
-  // 2026-09-22-middle-click-new-tab §4).
-  const middleAction = (): (() => void) | null => {
-    if (result.kind === 'external') return openExternalLink;
-    const path = result.resolvedPath;
-    if ((result.kind === 'relative-file' || result.kind === 'absolute-file') && path && onOpenFile)
-      return () => onOpenFile(path, 'background');
-    return null;
-  };
-
+  const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) =>
+    openMarkdownHref(rawHref, docPath, onOpenFile, event);
   // File links omit href (avoids the browser's default underline; we style via CSS).
   const isUnsupported = result.kind === 'other';
   const isFile = result.kind === 'relative-file' || result.kind === 'absolute-file';
@@ -153,7 +151,12 @@ function MarkdownLink({
       title={isUnsupported ? 'Unsupported link type' : rest.title}
       style={{ cursor: isUnsupported ? 'default' : 'pointer', ...rest.style }}
       onClick={handleClick}
-      {...middleClickProps(middleAction())}
+      {...middleClickProps(null)}
+      onAuxClick={(event) => {
+        if (event.button !== 1) return;
+        event.stopPropagation();
+        handleClick(event);
+      }}
       rel={result.kind === 'external' ? 'noreferrer' : undefined}
     >
       {children}
@@ -292,11 +295,10 @@ function createHeadingComponent(Tag: 'h1' | 'h2' | 'h3' | 'h4') {
  * react-markdown `a` override bound to the doc path and file opener. A named factory so
  * the call site stays typed without an `as any`.
  */
-// biome-ignore lint/suspicious/noExplicitAny: react-markdown's Components type is strict
 function makeMarkdownLink(
   docPath: string,
   onOpenFile: ((path: string, mode?: OpenMode) => void) | undefined,
-): any {
+): NonNullable<Components['a']> {
   return function BoundMarkdownLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
     return <MarkdownLink {...props} docPath={docPath} onOpenFile={onOpenFile} />;
   };
@@ -356,24 +358,30 @@ const FLASH_CLASS = 'markdown__block--flash';
  * Scroll the rendered markdown to the target line for a staged reveal: find the nearest
  * block via `data-source-line`, center it, and flash it.
  */
-function revealLineInMarkdown(container: HTMLDivElement, targetLine: number): void {
+function revealLineInMarkdown(
+  container: HTMLElement,
+  targetLine: number,
+  editor: MarkdownEditorHandle | null,
+): void {
+  const target = editor
+    ? editor.elementForLine(targetLine)
+    : findRenderedBlock(container, targetLine);
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.add(FLASH_CLASS);
+  setTimeout(() => target.classList.remove(FLASH_CLASS), FLASH_DURATION_MS);
+}
+
+function findRenderedBlock(container: HTMLElement, targetLine: number): HTMLElement | null {
   const nodes = Array.from(container.querySelectorAll<HTMLElement>('[data-source-line]'));
-  if (nodes.length === 0) return;
+  if (nodes.length === 0) return null;
 
   const blocks = nodes.map((el) => ({
     sourceLine: Number(el.getAttribute('data-source-line')),
   }));
 
   const idx = findBlockForLine(blocks, targetLine);
-  if (idx < 0) return;
-
-  const target = nodes[idx];
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-  target.classList.add(FLASH_CLASS);
-  setTimeout(() => {
-    target.classList.remove(FLASH_CLASS);
-  }, FLASH_DURATION_MS);
+  return nodes[idx] ?? null;
 }
 
 // ── In-document find (spec 2026-07-01-markdown-search) ─────────────────────────
@@ -488,8 +496,127 @@ export function MarkdownViewer({
     () => createMarkdownComponents(doc.path, openFileStable),
     [doc.path, openFileStable],
   );
+  const editing =
+    !source && !doc.binary && /\.md$/i.test(doc.path) && doc.readOnlyReason !== 'remote';
+  const lock = editing ? readOnlyState(doc) : null;
+  const readOnlyNoteId = useId();
+  const saveStatus = useFileSaveStatus(editing ? doc.path : null);
+  const baseName = doc.path.split(/[\\/]/).pop() || doc.path;
+  const editor = useRef<MarkdownEditorHandle>(null);
+  const editorDom = useRef<HTMLElement | null>(null);
   const mdRef = useRef<HTMLDivElement>(null);
-  const mdFocusRef = useFocusTargetRef(vsId, mdRef);
+  const mdFocusRef = useFocusTargetRef(vsId, mdRef, editorDom);
+  const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [editorText, setEditorText] = useState('');
+  const [updatedOnDisk, setUpdatedOnDisk] = useState(false);
+  const [refused, setRefused] = useState<{ reason: string; blockText: string } | null>(null);
+  const binding = useRef<{
+    path: string;
+    model: ReturnType<typeof ensureFileModel>;
+    buffer: MarkdownBuffer;
+    dispose(): void;
+    cancelReload(): boolean;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!editing) return;
+    return () => {
+      const current = binding.current;
+      if (current?.path !== doc.path) return;
+      current.buffer.trigger('viewLeave');
+      current.dispose();
+      binding.current = null;
+      editorDom.current = null;
+    };
+  }, [editing, doc.path]);
+
+  useLayoutEffect(() => {
+    if (!editing) return;
+    const model = ensureFileModel(doc);
+    const existing = binding.current;
+    if (existing?.model === model && existing.path === doc.path) {
+      existing.buffer.sync(doc);
+      return;
+    }
+    existing?.dispose();
+    const buffer = openMarkdownBuffer(doc, model);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastReload = -Infinity;
+    const cancelReload = () => {
+      if (timer === undefined) return false;
+      clearTimeout(timer);
+      timer = undefined;
+      return true;
+    };
+    const reload = (text: string) => {
+      cancelReload();
+      lastReload = performance.now();
+      setEditorText(text);
+      setRefused(null);
+      setUpdatedOnDisk(true);
+    };
+    const unsubscribe = buffer.onExternal((text) => {
+      const focused = editorDom.current?.contains(document.activeElement);
+      const remaining = 1000 - (performance.now() - lastReload);
+      if (!focused || fileSaves.getStatus(doc.path)?.phase !== 'clean' || remaining <= 0) {
+        reload(text);
+      } else if (timer === undefined) {
+        timer = setTimeout(() => reload(buffer.text()), remaining);
+      }
+    });
+    binding.current = {
+      path: doc.path,
+      model,
+      buffer,
+      cancelReload,
+      dispose() {
+        cancelReload();
+        unsubscribe();
+        buffer.dispose();
+      },
+    };
+    setEditorText(buffer.text());
+    setUpdatedOnDisk(false);
+    setRefused(null);
+    // A model swap can contain the same text but still has to mount the editor.
+    setRevision((n) => n + 1);
+  }, [doc, editing]);
+
+  const onEditorText = useCallback((next: string) => {
+    const current = binding.current;
+    if (!current) return;
+    // A keystroke during a deferred reload still belongs to the old page.
+    if (current.cancelReload()) fileSaves.markConflict(current.path, 'changed');
+    current.buffer.apply(next);
+    setEditorText(next);
+    setRefused(null);
+    setUpdatedOnDisk(false);
+  }, []);
+
+  const onEditorRefused = useCallback((reason: string, blockText: string) => {
+    setRefused({ reason, blockText });
+  }, []);
+
+  const onEditorChanged = useCallback(() => {
+    const root = editor.current?.contentDom() ?? null;
+    editorDom.current = root;
+    setContentRoot(root);
+    setRevision((n) => n + 1);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!editing || !contentRoot) return;
+    contentRoot.setAttribute('aria-readonly', String(lock !== null));
+    if (lock) contentRoot.setAttribute('aria-describedby', readOnlyNoteId);
+    else contentRoot.removeAttribute('aria-describedby');
+  }, [contentRoot, editing, lock, readOnlyNoteId]);
+
+  const onEditorLink = useCallback(
+    (href: string, event: MouseEvent) => openMarkdownHref(href, doc.path, openFileStable, event),
+    [doc.path, openFileStable],
+  );
+  const getMarkdownRoot = useCallback(() => editorDom.current ?? mdRef.current, []);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [tocEntries, setTocEntries] = useState<ReturnType<typeof buildTocEntries>>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -517,7 +644,7 @@ export function MarkdownViewer({
   const [findFocusNonce, setFindFocusNonce] = useState(0);
   const findController = useRef(new MdFindController());
   const findIndexRef = useRef<FlatIndex | null>(null);
-  const findIndexContentRef = useRef<string | null>(null);
+  const findIndexContentRef = useRef<{ content: string; revision: number } | null>(null);
   const findRangesRef = useRef<Range[]>([]);
   const findPaintedRef = useRef(false);
 
@@ -546,7 +673,7 @@ export function MarkdownViewer({
 
   const runFindQuery = useCallback(
     (query: string) => {
-      const el = mdRef.current;
+      const el = getMarkdownRoot();
       if (!el) return;
       if (!findApiAvailable() || query.trim().length === 0) {
         findController.current.search('', '');
@@ -555,9 +682,13 @@ export function MarkdownViewer({
         return;
       }
       // Rebuild the flattened index only when the rendered content changed, not per keystroke.
-      if (!findIndexRef.current || findIndexContentRef.current !== doc.content) {
+      if (
+        !findIndexRef.current ||
+        findIndexContentRef.current?.content !== doc.content ||
+        findIndexContentRef.current.revision !== revision
+      ) {
         findIndexRef.current = buildFlatIndex(el);
-        findIndexContentRef.current = doc.content;
+        findIndexContentRef.current = { content: doc.content, revision };
       }
       const index = findIndexRef.current;
       const matches = findController.current.search(index.text, query);
@@ -574,7 +705,7 @@ export function MarkdownViewer({
         count: findController.current.count,
       });
     },
-    [doc.content, clearFindHighlights, paintCurrentMatch],
+    [doc.content, revision, clearFindHighlights, paintCurrentMatch, getMarkdownRoot],
   );
 
   const findStep = useCallback(
@@ -597,17 +728,15 @@ export function MarkdownViewer({
     setFindStats({ ordinal: 0, count: 0 });
     findController.current.search('', '');
     clearFindHighlights();
-    mdRef.current?.focus();
-  }, [clearFindHighlights]);
+    getMarkdownRoot()?.focus();
+  }, [clearFindHighlights, getMarkdownRoot]);
 
-  // Scrape headings from the rendered output (reusing the slug ids the heading
-  // components already stamp) to build the outline. rAF so ReactMarkdown has painted.
-  // Re-runs when the rendered content changes (doc.content) or the view toggles.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the heading DOM can change without replacing the root
   useEffect(() => {
-    const container = mdRef.current;
+    const container = getMarkdownRoot();
     // Rebuilding the outline invalidates any collapse state keyed by the old headings.
-    setTocCollapsed(new Set());
-    if (source || !doc.content || !container) {
+    if (source || !container) {
+      setTocCollapsed(new Set());
       setTocEntries([]);
       setActiveId(null);
       return;
@@ -618,18 +747,29 @@ export function MarkdownViewer({
       const headings: HeadingInfo[] = els
         .filter((el) => el.id)
         .map((el) => ({ level: Number(el.tagName[1]), id: el.id, text: el.textContent ?? '' }));
-      setTocEntries(buildTocEntries(headings));
+      const entries = buildTocEntries(headings);
+      setTocEntries(entries);
+      setTocCollapsed((collapsed) => {
+        const ids = new Set(entries.map(({ id }) => id));
+        return new Set([...collapsed].filter((id) => ids.has(id)));
+      });
     });
     return () => cancelAnimationFrame(raf);
-  }, [doc.content, source]);
+  }, [doc.content, revision, source, getMarkdownRoot]);
 
   // Scroll-spy: highlight the entry for the section at the top of the viewport.
   useEffect(() => {
-    const container = mdRef.current;
+    const container = getMarkdownRoot();
     if (source || tocEntries.length === 0 || !container) return;
     // Resolve the heading elements once per heading set (not per scroll frame); their
     // rects are still read live each frame so async layout shifts stay correct.
-    const els = tocEntries.map((e) => document.getElementById(e.id));
+    const headings = new Map(
+      Array.from(
+        container.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id], h4[id]'),
+        (el) => [el.id, el],
+      ),
+    );
+    const els = tocEntries.map((e) => headings.get(e.id));
     let raf = 0;
     const update = () => {
       raf = 0;
@@ -680,52 +820,55 @@ export function MarkdownViewer({
       container.removeEventListener('keydown', onKeyDown);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [tocEntries, source]);
+  }, [tocEntries, source, getMarkdownRoot]);
 
-  const jumpToHeading = useCallback((id: string) => {
-    pinnedIdRef.current = id;
-    setActiveId(id);
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, []);
+  const jumpToHeading = useCallback(
+    (id: string) => {
+      pinnedIdRef.current = id;
+      setActiveId(id);
+      getMarkdownRoot()
+        ?.querySelector(`#${CSS.escape(id)}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    [getMarkdownRoot],
+  );
 
   const tocAvailable = tocEntries.length >= TOC_MIN_HEADINGS;
 
-  // D7 — on-mount reveal: a fresh open stages the reveal BEFORE mount, so subscribeReveal
-  // won't fire. The timeout lets ReactMarkdown render (the data-source-line nodes must
-  // exist before we query them) before consuming any pending reveal.
+  // A staged reveal can arrive before the editor's DOM is created.
   useEffect(() => {
+    if (editing && !contentRoot) return;
     const id = setTimeout(() => {
-      const container = mdRef.current;
-      if (!container) return;
+      const container = editing ? contentRoot : getMarkdownRoot();
+      if (!container?.isConnected) return;
       const pos = takeReveal(doc.path, group);
       if (!pos) return;
-      revealLineInMarkdown(container, pos.line);
+      revealLineInMarkdown(container, pos.line, editing ? editor.current : null);
     }, 50);
     return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.path, group]);
+  }, [doc.path, group, editing, contentRoot, getMarkdownRoot]);
 
   // D7 — live reveal for an already-mounted viewer (file is already the open tab).
   // Same seam CodeViewer uses for its already-mounted case.
   useEffect(() => {
     return subscribeReveal((path) => {
-      const container = mdRef.current;
-      if (!container) return;
+      const container = getMarkdownRoot();
+      if (!container || (editing && !editorDom.current)) return;
       if (path !== canonicalPath(doc.path)) return;
       // take() so CodeViewer doesn't also consume the same reveal.
       const pos = takeReveal(doc.path, group);
       if (!pos) return;
-      revealLineInMarkdown(container, pos.line);
+      revealLineInMarkdown(container, pos.line, editing ? editor.current : null);
     });
-  }, [doc.path, group]);
+  }, [doc.path, group, editing, getMarkdownRoot]);
 
   // Per-tab scroll memory (spec 2026-06-30). Restore the rendered scroller pre-paint unless an
   // explicit reveal is staged (reveal wins, §3). Reset the guard when toggling to source so a
   // return to rendered restores again. The window's own reveal effects consume the reveal.
   const restoredPathRef = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const el = mdRef.current;
-    if (source || !el) {
+    const el = editing ? contentRoot : getMarkdownRoot();
+    if (source || !el?.isConnected) {
       restoredPathRef.current = null;
       return;
     }
@@ -736,7 +879,7 @@ export function MarkdownViewer({
     if (saved?.kind === 'scroll') {
       el.scrollTop = clampScrollTop(saved.top, el.scrollHeight, el.clientHeight);
     }
-  }, [doc.path, source, group, vsId]);
+  }, [doc.path, source, group, vsId, editing, contentRoot, getMarkdownRoot]);
 
   // Capture scroll (debounced) + a synchronous final capture when the rendered scroller unmounts
   // (tab switch / source toggle), so a fast switch never loses the last position (D5). The final
@@ -744,8 +887,8 @@ export function MarkdownViewer({
   // detached and would report scrollTop 0, clobbering the saved offset. `last` is seeded from the
   // restored position so a no-scroll switch re-saves the same value (idempotent).
   useEffect(() => {
-    const el = mdRef.current;
-    if (source || !el) return;
+    const el = editing ? contentRoot : getMarkdownRoot();
+    if (source || !el?.isConnected) return;
     const id = vsId;
     const last = { top: el.scrollTop };
     const capture = () => setViewState(id, { kind: 'scroll', top: last.top });
@@ -760,7 +903,7 @@ export function MarkdownViewer({
       debounced.cancel();
       capture();
     };
-  }, [source, vsId]);
+  }, [source, vsId, editing, contentRoot, getMarkdownRoot]);
 
   // Seed global search (Mod+Shift+F) from a selection here. Scoped to this viewer's root: a
   // text selection leaves document.activeElement on <body>, so the anchor is the only thing
@@ -772,7 +915,7 @@ export function MarkdownViewer({
       doc.path,
       {
         getSelectedText: () => {
-          const el = mdRef.current;
+          const el = getMarkdownRoot();
           const sel = window.getSelection();
           const anchor = sel?.anchorNode ?? null;
           if (!el || !sel || !anchor || !el.contains(anchor)) return '';
@@ -781,18 +924,18 @@ export function MarkdownViewer({
       },
       group,
     );
-  }, [doc.path, source, group]);
+  }, [doc.path, source, group, getMarkdownRoot]);
 
   // Select only the rendered markdown's contents, not the whole document.
   const selectAllContents = useCallback(() => {
-    const el = mdRef.current;
+    const el = getMarkdownRoot();
     const sel = window.getSelection();
     if (!el || !sel) return;
     const range = document.createRange();
     range.selectNodeContents(el);
     sel.removeAllRanges();
     sel.addRange(range);
-  }, []);
+  }, [getMarkdownRoot]);
 
   // Scope Ctrl/Cmd+A to the rendered view (capture phase beats the browser default), but
   // only when this viewer owns the interaction — focus/selection inside it, or nothing
@@ -800,8 +943,8 @@ export function MarkdownViewer({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (!mod || (e.key !== 'a' && e.key !== 'A')) return;
-      const el = mdRef.current;
+      if (editing || !mod || (e.key !== 'a' && e.key !== 'A')) return;
+      const el = getMarkdownRoot();
       if (!el) return;
       const active = document.activeElement;
       const anchor = window.getSelection()?.anchorNode ?? null;
@@ -817,7 +960,7 @@ export function MarkdownViewer({
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [selectAllContents]);
+  }, [selectAllContents, editing, getMarkdownRoot]);
 
   // Scope Ctrl/Cmd+F to the rendered view the same way Ctrl+A is (document-capture +
   // owns-check, spec §12 D1): act only when focus/selection is inside this viewer, or
@@ -828,7 +971,7 @@ export function MarkdownViewer({
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod || (e.key !== 'f' && e.key !== 'F') || source) return;
-      const el = mdRef.current;
+      const el = getMarkdownRoot();
       if (!el) return;
       const viewerRoot = el.closest('.viewer');
       const active = document.activeElement;
@@ -846,7 +989,7 @@ export function MarkdownViewer({
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [source]);
+  }, [source, getMarkdownRoot]);
 
   // Recompute matches when the query changes (debounced) or the rendered content updates
   // while the bar is open (live re-render → rebuild index + re-run, spec §4).
@@ -873,26 +1016,59 @@ export function MarkdownViewer({
     return () => clearFindHighlights();
   }, [clearFindHighlights]);
 
-  const openMarkdownMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const hasSelection = !(window.getSelection()?.isCollapsed ?? true);
-    const items: MenuItem[] = buildMarkdownMenuItems({ hasSelection }).map((spec) => ({
+  const openMarkdownMenu = (event: React.MouseEvent) => {
+    event.preventDefault();
+    const selection = window.getSelection();
+    const root = getMarkdownRoot();
+    const hasSelection =
+      !!selection &&
+      !selection.isCollapsed &&
+      root?.contains(selection.anchorNode) === true &&
+      root.contains(selection.focusNode);
+    const items: MenuItem[] = buildMarkdownMenuItems({
+      hasSelection,
+      editable: editing && !lock,
+    }).map((spec) => ({
       label: spec.label,
       icon: spec.action === 'copy' ? <IconCopy size={14} /> : undefined,
       disabled: spec.disabled,
       separatorBefore: spec.separatorBefore,
       onClick: () => {
-        if (spec.action === 'copy') {
-          void copyRichSelection().then((ok) => {
-            if (!ok)
-              pushToast({ message: 'Copy failed: clipboard is unavailable.', variant: 'error' });
-          });
-        } else {
-          selectAllContents();
+        switch (spec.action) {
+          case 'copy':
+            void copyRichSelection().then((ok) => {
+              if (!ok) pushToast({ message: MD_EDIT_COPY.copyFailed, variant: 'error' });
+            });
+            break;
+          case 'cut':
+            editor.current?.focus();
+            if (!document.execCommand('cut')) {
+              pushToast({ message: MD_EDIT_COPY.cutFailed, variant: 'error' });
+            }
+            break;
+          case 'paste':
+          case 'pastePlain': {
+            const handle = editor.current;
+            void navigator.clipboard.readText().then(
+              (text) => {
+                if (!handle || editor.current !== handle) return;
+                handle.focus();
+                if (text && !document.execCommand('insertText', false, text)) {
+                  pushToast({ message: MD_EDIT_COPY.pasteFailed, variant: 'error' });
+                }
+              },
+              () => pushToast({ message: MD_EDIT_COPY.pasteFailed, variant: 'error' }),
+            );
+            break;
+          }
+          case 'selectAll':
+            editor.current?.focus();
+            selectAllContents();
+            break;
         }
       },
     }));
-    setMenu({ x: e.clientX, y: e.clientY, items });
+    setMenu({ x: event.clientX, y: event.clientY, items });
   };
 
   if (source) {
@@ -912,7 +1088,18 @@ export function MarkdownViewer({
   }
 
   return (
-    <div className="viewer">
+    <div
+      className="viewer"
+      onBlur={(event) => {
+        if (
+          !editing ||
+          event.currentTarget.contains(event.relatedTarget) ||
+          (event.relatedTarget instanceof Element && event.relatedTarget.closest('.ctxmenu'))
+        )
+          return;
+        binding.current?.buffer.trigger('editorBlur');
+      }}
+    >
       <div className="viewer__controls">
         {tocAvailable && (
           <button
@@ -949,24 +1136,119 @@ export function MarkdownViewer({
           onClose={closeFind}
         />
       )}
-      <div className="markdown" ref={mdFocusRef} tabIndex={-1} onContextMenu={openMarkdownMenu}>
-        {doc.content.trim().length === 0 ? (
-          <EmptyState
-            variant="inline"
-            icon={<IconDoc size={26} />}
-            title="Empty document"
-            hint="This file has no content."
-          />
-        ) : (
-          <ReactMarkdown
-            remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={REHYPE_PLUGINS}
-            components={markdownComponents}
-          >
-            {doc.content}
-          </ReactMarkdown>
-        )}
-      </div>
+      {editing && lock && (
+        <div id={readOnlyNoteId} className="viewer__banner" role="note">
+          {MD_EDIT_COPY.readOnlyNote(lock.refusal)}
+          <button type="button" className="btn" onClick={() => setSource(true)}>
+            {MD_EDIT_COPY.openSource}
+          </button>
+        </div>
+      )}
+      {saveStatus?.phase === 'conflict' && (
+        <div className="viewer__banner viewer__banner--warn" role="alert">
+          <IconWarning size={14} />
+          <span>
+            {saveStatus.conflict === 'deleted'
+              ? AUTO_SAVE_COPY.deletedOnDisk(baseName)
+              : AUTO_SAVE_COPY.changedOnDisk(baseName)}
+          </span>
+          <div className="viewer__banner-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void fileSaves.save(doc.path, 'force')}
+            >
+              {AUTO_SAVE_COPY.overwrite}
+            </button>
+            {saveStatus.conflict === 'deleted' ? (
+              <button type="button" className="btn" onClick={() => closeDocForPath(doc.path)}>
+                {AUTO_SAVE_COPY.close}
+              </button>
+            ) : (
+              <button type="button" className="btn" onClick={() => fileSaves.reload(doc.path)}>
+                {AUTO_SAVE_COPY.reload}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {saveStatus?.phase === 'failed' && (
+        <div className="viewer__banner viewer__banner--error" role="alert">
+          {MD_EDIT_COPY.saveFailed(saveStatus.error)}
+        </div>
+      )}
+      {editing && refused && (
+        <div className="viewer__banner viewer__banner--error" role="alert">
+          <span>{MD_EDIT_COPY.refused(refused.reason)}</span>
+          <div className="viewer__banner-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                if (editor.current?.undo()) setRefused(null);
+                editor.current?.focus();
+              }}
+            >
+              {MD_EDIT_COPY.undoLastChange}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void navigator.clipboard.writeText(refused.blockText).catch(() => {
+                  pushToast({ message: MD_EDIT_COPY.copyFailed, variant: 'error' });
+                });
+              }}
+            >
+              {MD_EDIT_COPY.copyBlockText}
+            </button>
+          </div>
+        </div>
+      )}
+      {editing ? (
+        <div
+          className="viewer__markdown-editor"
+          ref={mdFocusRef}
+          tabIndex={-1}
+          onContextMenu={openMarkdownMenu}
+        >
+          {binding.current?.path === doc.path && (
+            <MarkdownEditor
+              key={doc.path}
+              ref={editor}
+              path={doc.path}
+              text={editorText}
+              readOnly={lock !== null}
+              onText={onEditorText}
+              onRefused={onEditorRefused}
+              onDocChanged={onEditorChanged}
+              onLinkActivate={onEditorLink}
+            />
+          )}
+          <div className="sr-only" role="status">
+            {updatedOnDisk && MD_EDIT_COPY.updatedOnDisk}
+          </div>
+        </div>
+      ) : (
+        <div className="markdown" ref={mdFocusRef} tabIndex={-1} onContextMenu={openMarkdownMenu}>
+          {doc.content.trim().length === 0 ? (
+            <EmptyState
+              variant="inline"
+              icon={<IconDoc size={26} />}
+              title="Empty document"
+              hint="This file has no content."
+            />
+          ) : (
+            <ReactMarkdown
+              remarkPlugins={REMARK_PLUGINS}
+              rehypePlugins={REHYPE_PLUGINS}
+              components={markdownComponents}
+            >
+              {doc.content}
+            </ReactMarkdown>
+          )}
+        </div>
+      )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );

@@ -88,7 +88,7 @@ interface EmissionOptions {
   reloading(): boolean;
   emit(text: string): void;
   baseChanged(base: MarkdownBase): void;
-  refuse(reason: string): void;
+  refuse(reason: string, blockText: string): void;
 }
 
 export function markdownEmission(options: EmissionOptions) {
@@ -121,7 +121,9 @@ export function markdownEmission(options: EmissionOptions) {
               ? { base: { ...restored, nodes: mdTopLevelNodes(doc) } }
               : emitMarkdown(base, doc, (from, to) => getMarkdown({ from, to })(ctx));
             if ('reason' in result) {
-              options.refuse(result.reason);
+              const from = previous.doc.content.findDiffStart(doc.content);
+              const block = from === null ? null : doc.childAfter(from).node;
+              options.refuse(result.reason, block?.textContent ?? '');
               return;
             }
             const oldText = base.text;
@@ -233,9 +235,11 @@ const markdownKeys = keydownHandler({
     return true;
   },
   Escape: (_state, _dispatch, view) => {
-    const surface = view?.dom.closest<HTMLElement>('.markdown-editor__surface');
-    surface?.focus();
-    return Boolean(surface);
+    const exit = view?.dom
+      .closest('.markdown-editor__surface')
+      ?.querySelector<HTMLElement>('.markdown-editor__exit');
+    exit?.focus();
+    return Boolean(exit);
   },
 });
 

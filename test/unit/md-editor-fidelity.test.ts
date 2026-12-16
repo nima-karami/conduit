@@ -182,6 +182,17 @@ it('undo to original emits the original text', async () => {
   expect(editor.result()).toBe('_first_\n\nbody\n');
 });
 
+it('reports the refused block text and undoes the refused edit without emitting', async () => {
+  const editor = await mount('first\n\nsecond\n');
+  vi.mocked(emitter.emitMarkdown).mockReturnValueOnce({ reason: 'parse-back mismatch' });
+  const pos = editor.view.state.doc.child(0).nodeSize + 1;
+  await act(async () => editor.view.dispatch(editor.view.state.tr.insertText('edited ', pos)));
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', 'edited second');
+  await act(async () => expect(editor.ref.current?.undo()).toBe(true));
+  expect(editor.view.state.doc.child(1).textContent).toBe('second');
+  expect(editor.onText).not.toHaveBeenCalled();
+});
+
 it('refusal emits nothing and calls onRefused', async () => {
   const editor = await mount('Paragraph');
   const node = editor.view.state.schema.nodes.md_raw_block.create({ value: 'plain paragraph' });
@@ -191,7 +202,7 @@ it('refusal emits nothing and calls onRefused', async () => {
     ),
   );
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '');
 });
 
 it('Enter twice writes no <br />', async () => {
@@ -223,7 +234,7 @@ it('checks a new closing delimiter against the opening document line', async () 
     ),
   );
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '');
 });
 
 it('matches whole-document verdicts over 500 seeded fixture edits', () => {
@@ -311,7 +322,9 @@ it('block shortcuts select, duplicate, strike, toggle and leave the content', as
   expect(editor.result()).toBe('~~one~~\n\none\n\ntwo\n\n- [x] task');
   editor.view.focus();
   await editor.key('Escape');
-  expect(document.activeElement).toBe(editor.dom?.closest('.markdown-editor__surface'));
+  expect(document.activeElement).toBe(
+    editor.dom?.closest('.markdown-editor__surface')?.querySelector('.markdown-editor__exit'),
+  );
 });
 
 it('does not apply shortcuts or input rules during IME composition', async () => {
@@ -393,7 +406,7 @@ it('refuses a raw block whose written shape would be a definition', async () => 
     ),
   );
   expect(editor.onText).not.toHaveBeenCalled();
-  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch');
+  expect(editor.onRefused).toHaveBeenCalledWith('parse-back mismatch', '');
 });
 
 it('shows the literal reference after deleting its definition', async () => {

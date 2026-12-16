@@ -7434,6 +7434,15 @@ body.gh-resizing {
   color: var(--green);
 }
 
+.viewer__markdown-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.viewer__markdown-editor .markdown-editor__surface {
+  flex: 1;
+}
 .markdown-editor__surface,
 .markdown-editor__surface [data-milkdown-root],
 .markdown-editor__surface .milkdown {

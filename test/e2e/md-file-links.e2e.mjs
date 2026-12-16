@@ -57,14 +57,12 @@ runScenario('md-file-links', async ({ page, log }) => {
   const link = page.locator('.markdown a', { hasText: 'open target' }).first();
   await link.waitFor({ state: 'attached', timeout: 15000 });
 
-  // A file link renders with NO href — the click handler owns it. An inert `file:` link kept
-  // an empty href instead, which is the shape this guards against.
   assert(
-    (await link.getAttribute('href')) === null,
-    'a file:// link should be treated as a file link (no href), not left inert',
+    (await link.getAttribute('data-md-href')) === fileUrl,
+    'the editor should preserve the file:// target for its link opener',
   );
 
-  await link.click({ force: true });
+  await link.click({ modifiers: ['Control'] });
 
   const opened = await page
     .waitForFunction(
