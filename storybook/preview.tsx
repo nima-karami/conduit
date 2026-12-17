@@ -1,3 +1,4 @@
+import './host/install';
 import '../webview/monaco-setup';
 import '../webview/fonts';
 import '../webview/styles.css';
@@ -5,6 +6,7 @@ import type { Preview } from '@storybook/react-vite';
 import { STORY_ERRORED, STORY_THREW_EXCEPTION } from 'storybook/internal/core-events';
 import { addons } from 'storybook/preview-api';
 import { THEMES } from '../webview/themes';
+import { setStoryHost } from './host/story-host';
 import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals } from './lib/globals';
 import { markStoryError, markStoryReady, StoryFrame } from './lib/story-frame';
 
@@ -18,6 +20,8 @@ const viewport = (width: number, height: number) => ({
   name: `${width}×${height}`,
   styles: { width: `${width}px`, height: `${height}px` },
 });
+
+let shown: string | undefined;
 
 const preview: Preview = {
   initialGlobals: { ...DEFAULT_GLOBALS, viewport: { value: 'full', isRotated: false } },
@@ -58,6 +62,7 @@ const preview: Preview = {
     },
   },
   parameters: {
+    docs: { story: { inline: false } },
     viewport: {
       options: {
         full: viewport(1440, 900),
@@ -66,7 +71,13 @@ const preview: Preview = {
       },
     },
   },
-  beforeEach() {
+  async beforeEach({ id, parameters }) {
+    if (shown && shown !== id) {
+      location.reload();
+      await new Promise<never>(() => {});
+    }
+    shown = id;
+    setStoryHost(parameters.host ?? {});
     delete document.documentElement.dataset.storyReady;
     delete document.documentElement.dataset.storyError;
   },

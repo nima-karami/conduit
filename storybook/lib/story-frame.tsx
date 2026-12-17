@@ -1,6 +1,13 @@
-import { type ReactElement, type ReactNode, useLayoutEffect } from 'react';
+import {
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from 'react';
 import { SettingsProvider, useSettings } from '../../webview/settings';
 import { loadBootFonts } from '../../webview/terminal-fonts';
+import { emitStoryMessages, hostFaults, onHostFault } from '../host/story-host';
 import { displayPatch, type StoryGlobals, settingsFor } from './globals';
 
 function ApplyDisplay({ globals }: { globals: StoryGlobals }) {
@@ -13,8 +20,15 @@ function ApplyDisplay({ globals }: { globals: StoryGlobals }) {
 }
 
 export function StoryFrame(p: { globals: StoryGlobals; children: ReactNode }): ReactElement {
+  const faults = useSyncExternalStore(onHostFault, hostFaults);
+  useEffect(() => {
+    emitStoryMessages();
+  }, []);
   return (
     <SettingsProvider>
+      {faults.length > 0 && (
+        <div role="alert">{faults.map(({ kind, name }) => `${kind}: ${name}`).join(', ')}</div>
+      )}
       <ApplyDisplay globals={p.globals} />
       {p.children}
     </SettingsProvider>
