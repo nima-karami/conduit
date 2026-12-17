@@ -22,6 +22,6 @@ export const Empty = screenStory('sidebar-links/empty', {
 
 export const FilteredToNothing = screenStory('sidebar-links/filtered-to-nothing', {
   host: sideHost({ network: demoNetwork }),
-  open: [filterSidebar('Search links', 'Filter links')],
+  open: [filterSidebar('Search links', 'Filter links', '.sidebar__links .connection-status')],
   settled: '.links-list__no-match',
 });

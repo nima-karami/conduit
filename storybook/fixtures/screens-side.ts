@@ -1,4 +1,4 @@
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/link-protocol';
 import type { NetworkState } from '../../src/contracts/network-state';
 import type { defaultSidebarUi } from '../../src/sidebar-state';
@@ -105,10 +105,14 @@ export function sideHost({
   };
 }
 
-export function filterSidebar(button: string, label: string) {
+/** `loaded` is a row of the panel: its search button toggles, so a click during hydration can be undone by a re-render. */
+export function filterSidebar(button: string, label: string, loaded: string) {
   return async (page: HTMLElement) => {
     const ui = within(page);
-    await userEvent.click(await ui.findByRole('button', { name: button }));
+    await waitFor(() => expect(page.querySelector(loaded)).not.toBeNull());
+    const toggle = await ui.findByRole('button', { name: button });
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
     await userEvent.type(await ui.findByRole('textbox', { name: label }), 'zz-no-matches');
   };
 }
