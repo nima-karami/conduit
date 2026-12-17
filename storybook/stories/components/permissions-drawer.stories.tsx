@@ -7,6 +7,13 @@ import { catalogueProfile } from '../../fixtures/permissions';
 const meta = {
   component: PermissionsDrawer,
   title: 'Components/Permissions/Drawer',
+  decorators: [
+    (Story) => (
+      <div className="permissions-roles__side" style={{ width: 420, height: 560 }}>
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     title: catalogueProfile.name,
     badge: 'Custom role',
