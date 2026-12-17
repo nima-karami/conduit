@@ -1638,9 +1638,11 @@ const isConsequences = (v: unknown): boolean =>
 function isConfigSettings(v: unknown, partial: boolean): boolean {
   return (
     hasKeys(v, partial ? [] : REMOTE_SETTINGS_KEYS, partial ? REMOTE_SETTINGS_KEYS : []) &&
-    Object.entries(v).every(([key, value]) =>
-      key === 'defaultAgentId' || key === 'networkSelfName' ? str(value) : bool(value),
-    )
+    Object.entries(v).every(([key, value]) => {
+      if (key === 'autoResume') return oneOf(value, ['on', 'ask', 'off']);
+      if (key === 'defaultAgentId' || key === 'networkSelfName') return str(value);
+      return bool(value);
+    })
   );
 }
 
@@ -1904,11 +1906,31 @@ function isConfigResult(v: unknown): boolean {
         nullable(v.page.error, str) &&
         Array.isArray(v.page.rows) &&
         v.page.rows.length <= 100 &&
-        v.page.rows.every((row) => parseActivityEntry(row) !== null)
+        v.page.rows.every(isConfigActivityRow)
       );
     default:
       return false;
   }
+}
+
+function isConfigActivityRow(row: unknown): boolean {
+  const parsed = parseActivityEntry(row);
+  return parsed !== null && sameConfigKeys(row, parsed);
+}
+
+function sameConfigKeys(value: unknown, parsed: unknown): boolean {
+  if (Array.isArray(parsed)) {
+    return (
+      Array.isArray(value) &&
+      value.length === parsed.length &&
+      parsed.every((item, index) => sameConfigKeys(value[index], item))
+    );
+  }
+  if (!isRec(parsed)) return value === parsed;
+  return (
+    hasKeys(value, Object.keys(parsed)) &&
+    Object.entries(parsed).every(([key, item]) => sameConfigKeys(value[key], item))
+  );
 }
 
 function isNamedConfigRows(v: unknown, id: string, label: string): boolean {

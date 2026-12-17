@@ -1291,7 +1291,12 @@ it('parses only complete space-sync frames with a valid D1 body', () => {
 
 it('validates each configuration operation', () => {
   const request = (op: unknown) => ({ t: 'config.req', id: 'config-1', op });
-  const settings = { op: 'settings.set', baseRev: 'rev', patch: { trackCwd: true }, confirmed: [] };
+  const settings = {
+    op: 'settings.set',
+    baseRev: 'rev',
+    patch: { trackCwd: true, autoResume: 'ask' },
+    confirmed: [],
+  };
   for (const op of [
     { op: 'settings.get' },
     settings,
