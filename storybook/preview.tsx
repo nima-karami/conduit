@@ -6,6 +6,7 @@ import type { Preview } from '@storybook/react-vite';
 import { STORY_ERRORED, STORY_THREW_EXCEPTION } from 'storybook/internal/core-events';
 import { addons } from 'storybook/preview-api';
 import { THEMES } from '../webview/themes';
+import { DocsPage } from './docs/docs-page';
 import { setStoryHost } from './host/story-host';
 import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals } from './lib/globals';
 import { markStoryError, markStoryReady, StoryFrame } from './lib/story-frame';
@@ -24,6 +25,7 @@ const viewport = (width: number, height: number) => ({
 let shown: string | undefined;
 
 const preview: Preview = {
+  tags: ['autodocs'],
   initialGlobals: { ...DEFAULT_GLOBALS, viewport: { value: 'full', isRotated: false } },
   globalTypes: {
     theme: {
@@ -62,7 +64,7 @@ const preview: Preview = {
     },
   },
   parameters: {
-    docs: { story: { inline: false } },
+    docs: { story: { inline: false }, page: DocsPage },
     viewport: {
       options: {
         full: viewport(1440, 900),
