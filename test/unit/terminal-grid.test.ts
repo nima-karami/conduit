@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSizeArbiter } from '../../server/runtime/size-owner';
 import type { TermGeometry } from '../../src/protocol';
 import { applyTerminalGrid, finishTerminalReplay } from '../../webview/components/terminal-pane';
-import { createGridView, legacyOwner, mirrorLayout } from '../../webview/terminal-grid';
+import {
+  createGridView,
+  followGridBottom,
+  legacyOwner,
+  mirrorLayout,
+} from '../../webview/terminal-grid';
 import { createPtySizeSync } from '../../webview/terminal-size';
 
 const OWN = { cols: 120, rows: 40 };
@@ -56,6 +61,24 @@ function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
     },
   };
 }
+
+it('starts a tall mirror at the bottom and follows growth only at the bottom', () => {
+  const viewport = { scrollTop: 0, scrollHeight: 432, clientHeight: 320 };
+  const update = followGridBottom(viewport);
+  update();
+  expect(viewport.scrollTop).toBe(112);
+  viewport.scrollHeight = 480;
+  update();
+  expect(viewport.scrollTop).toBe(160);
+  viewport.scrollTop = 0;
+  viewport.scrollHeight = 528;
+  update();
+  expect(viewport.scrollTop).toBe(0);
+  viewport.scrollTop = 208;
+  viewport.clientHeight = 280;
+  update();
+  expect(viewport.scrollTop).toBe(248);
+});
 
 it.each([
   [{ cols: 80, rows: 24 }, OWN, 14, false],

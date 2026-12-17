@@ -455,7 +455,11 @@ describe('RemotePane', () => {
     const scroller = host.querySelector<HTMLElement>('.terminal-grid-scroll');
     if (!hint || !scroller) throw new Error('missing mirror chrome');
     h.measuredRows = () =>
-      hint.style.display === 'none' && scroller.style.overflowX === 'hidden' ? 40 : 38;
+      hint.style.display === 'none' &&
+      scroller.style.overflowX === 'hidden' &&
+      scroller.style.overflowY === 'hidden'
+        ? 40
+        : 38;
     await act(async () => hint.querySelector('button')?.click());
     expect(sent('remote:resize')).toEqual([
       {
@@ -470,6 +474,7 @@ describe('RemotePane', () => {
     ]);
     expect(hint.style.display).toBe('');
     expect(scroller.style.overflowX).toBe('');
+    expect(scroller.style.overflowY).toBe('');
   });
 
   it('Ctrl+C reaches the PTY during view resync without a size claim', async () => {

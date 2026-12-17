@@ -33,6 +33,7 @@ function measure() {
   process.stdout._refreshSize();
   const size = process.stdout.getWindowSize().join('x');
   if (size === previous) return;
+  if (!previous) process.stdout.write('\x1b[' + process.stdout.rows + ';1H');
   previous = size;
   writeFileSync(process.argv[1], size);
   process.stdout.write('GRID ' + size + '\r\n');
@@ -244,6 +245,77 @@ async function focusVisibleTerminal(pane, diagnostics) {
   }
 }
 
+async function terminalRows(pane, key) {
+  return pane.evaluate((node, id) => {
+    const term = window.__terms?.[id];
+    const screen = node.querySelector('.xterm-screen');
+    const viewport = node.querySelector('.terminal-grid-scroll');
+    if (!term || !screen || !viewport) return null;
+    const grid = screen.getBoundingClientRect();
+    const area = viewport.getBoundingClientRect();
+    const rowHeight = grid.height / term.rows;
+    const top = Math.max(area.top, 0);
+    const bottom = Math.min(area.top + viewport.clientHeight, window.innerHeight);
+    const contains = (row) => {
+      const rowTop = grid.top + row * rowHeight;
+      return rowHeight > 0 && rowTop >= top - 1 && rowTop + rowHeight <= bottom + 1;
+    };
+    return {
+      first: contains(0),
+      cursor: contains(term.buffer.active.cursorY),
+      scrollTop: viewport.scrollTop,
+      scrollHeight: viewport.scrollHeight,
+      clientHeight: viewport.clientHeight,
+    };
+  }, key);
+}
+
+async function assertMirrorRows(pane, key) {
+  const viewport = pane.locator('.terminal-grid-scroll');
+  const atBottom = async () => {
+    const rows = await terminalRows(pane, key);
+    return rows && rows.cursor && rows.scrollTop + rows.clientHeight >= rows.scrollHeight - 1;
+  };
+  assert(
+    await pollUntil(atBottom, WAIT, 30),
+    `the mirror opens with its cursor visible at the bottom: ${JSON.stringify(await terminalRows(pane, key))}`,
+  );
+  const opened = await terminalRows(pane, key);
+  assert(
+    opened && opened.scrollHeight > opened.clientHeight && !opened.first,
+    `the fixture must crop at least one row while following the cursor: ${JSON.stringify(opened)}`,
+  );
+  const box = await viewport.boundingBox();
+  assert(box, 'the mirror viewport is visible');
+  await pane.page().mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await pane.page().mouse.wheel(0, -(box.height * 2));
+  assert(
+    await pollUntil(async () => (await terminalRows(pane, key))?.first, WAIT, 30),
+    `wheel reaches row 1 of the mirror: ${JSON.stringify(await terminalRows(pane, key))}`,
+  );
+  await viewport.focus();
+  await pane.page().keyboard.press('End');
+  assert(await pollUntil(atBottom, WAIT, 30), 'keyboard End brings the cursor back into view');
+  await pane.page().keyboard.press('Home');
+  assert(
+    await pollUntil(async () => (await terminalRows(pane, key))?.first, WAIT, 30),
+    'keyboard Home reaches row 1 of the mirror',
+  );
+  await pane.page().keyboard.press('End');
+  assert(await pollUntil(atBottom, WAIT, 30), 'the mirror is back at the bottom before typing');
+  assert(
+    await pane.getByRole('button', { name: 'Use this size' }).isVisible(),
+    'scrolling keeps the grid mirrored',
+  );
+}
+
+async function assertCursorRow(pane, key) {
+  assert(
+    await pollUntil(async () => (await terminalRows(pane, key))?.cursor, WAIT, 30),
+    `typing keeps the cursor row visible: ${JSON.stringify(await terminalRows(pane, key))}`,
+  );
+}
+
 async function run() {
   const h = await launchSharedSize();
   const { local, remote, localPane, remotePane, sessionId, remoteKey, controller } = h;
@@ -345,6 +417,7 @@ async function run() {
       `fixture must offer distinct grids: local=${JSON.stringify(localBox)} remote=${JSON.stringify(remoteBox)}`,
     );
     phase('only typing takes the grid');
+    await assertMirrorRows(remotePane, remoteKey);
     await focusVisibleTerminal(remotePane, diagnostics);
     const firstKey = Date.now();
     await remote.page.keyboard.press('a');
@@ -367,6 +440,7 @@ async function run() {
       ),
       'the program saw the remote grid',
     );
+    await assertCursorRow(remotePane, remoteKey);
     await remote.page.keyboard.press('h');
     assert(
       await pollUntil(
@@ -667,6 +741,7 @@ async function runLegacy() {
   try {
     phase('minor 11 refits on the first counted input after a mirror resizes');
     const { local, remote, remotePane, sessionId, remoteKey } = h;
+    await assertMirrorRows(remotePane, remoteKey);
     await focusVisibleTerminal(remotePane);
     await remote.page.keyboard.press('a');
     assert(
@@ -684,6 +759,7 @@ async function runLegacy() {
       ),
       'legacy claim reached the PTY',
     );
+    await assertCursorRow(remotePane, remoteKey);
     const before = await terminalGrid(remote.page, remoteKey);
     await sizeWindow(remote.app, 1180, 700);
     await remote.page.keyboard.press('b');
@@ -698,6 +774,7 @@ async function runLegacy() {
       ),
       'legacy resize reached the console on the next key',
     );
+    await assertCursorRow(remotePane, remoteKey);
   } finally {
     await h.cleanup();
   }
