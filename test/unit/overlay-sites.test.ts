@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
+
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -131,22 +132,21 @@ describe('portaled menu classes keep a positioning scheme', () => {
   const CSS = readFileSync(join(ROOT, '..', 'styles.css'), 'utf8');
 
   it.each(['ctxmenu', 'popover'])('.%s declares position: fixed and a z-index', (className) => {
-    const { window } = new JSDOM();
+    const stylesheet = document.createElement('style');
+    stylesheet.textContent = CSS;
+    document.head.append(stylesheet);
+
+    const menu = document.createElement('div');
+    menu.className = className;
+    document.body.append(menu);
+
     try {
-      const { document } = window;
-      const stylesheet = document.createElement('style');
-      stylesheet.textContent = CSS;
-      document.head.append(stylesheet);
-
-      const menu = document.createElement('div');
-      menu.className = className;
-      document.body.append(menu);
-
-      const style = window.getComputedStyle(menu);
+      const style = getComputedStyle(menu);
       expect(style.position).toBe('fixed');
       expect(style.zIndex).not.toMatch(/^(?:auto)?$/);
     } finally {
-      window.close();
+      menu.remove();
+      stylesheet.remove();
     }
   });
 
