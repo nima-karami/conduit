@@ -1239,3 +1239,34 @@ it('opens the linked tooltip by pointer and keyboard and Escape clears local sel
   expect(q('[role=tooltip]')).toBeNull();
   expect(rowEl('local').getAttribute('aria-selected')).toBe('false');
 });
+
+it('omits age on older linked rows and shows it when a timestamp is known', async () => {
+  const older = remoteRow('old', null);
+  const current = remoteRow('current', null);
+  const time = Date.now() - 300_000;
+  await render({
+    sessions: [],
+    remote: [
+      older,
+      { ...current, session: { ...current.session, createdAt: time, lastActiveAt: time } },
+    ],
+  });
+  expect(q(`[data-remote-id="${older.id}"] .session__age`)).toBeNull();
+  expect(q(`[data-remote-id="${current.id}"] .session__age`).textContent).toBe('5m');
+});
+
+it('retains an offscreen rename and the dragged row in a windowed local tree', async () => {
+  const sessions = Array.from({ length: 150 }, (_, i) => session(`agent-${i}`));
+  await render({ sessions, renamingId: 'agent-99' });
+  const dragged = q<HTMLElement>('.session[draggable=true]');
+  const event = new Event('dragstart', { bubbles: true });
+  Object.defineProperty(event, 'dataTransfer', { value: { effectAllowed: '' } });
+  await act(async () => dragged.dispatchEvent(event));
+  const scroller = q('.sidebar__scroll');
+  await act(async () => {
+    scroller.scrollTop = 3200;
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+  });
+  expect(dragged.isConnected).toBe(true);
+  expect(rowEl('agent-99').querySelector('input')).not.toBeNull();
+});
