@@ -26,7 +26,7 @@ const startsWithRun = (segs: readonly string[], i: number, run: readonly string[
 export function isDenied(absPath: string, foldCase = process.platform === 'darwin'): boolean {
   const windows = isWindowsStyle(absPath);
   const separators = windows ? absPath.replace(/\\/g, '/') : absPath;
-  const normal = windows || foldCase ? separators.toLowerCase() : separators;
+  const normal = windows || foldCase ? separators.toUpperCase().toLowerCase() : separators;
   const segs = normal.split('/').filter((s) => s !== '');
   if (segs.length === 0) return false;
   const basename = segs[segs.length - 1];

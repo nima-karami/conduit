@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
@@ -259,15 +259,28 @@ describe.skipIf(!posix || !hasSh())('Darwin probe', () => {
   const home = () => join(dir, 'home');
   const profile = () => join(home(), 'Library', 'Application Support', 'conduit');
 
+  const systemApps = () => join(dir, 'system', 'Applications');
+  const homebrew = () => join(dir, 'homebrew', 'bin');
+  const localBin = () => join(dir, 'local', 'bin');
+
   function probe(arch = 'arm64', launchctl = 'exit 0') {
     const path = [
       fakeBin('uname', `case "$1" in -s) echo Darwin ;; -m) echo "${arch}" ;; esac`),
       fakeBin('sysctl', '[ "$*" = "-n hw.optional.arm64" ] && echo 1'),
       fakeBin('launchctl', `[ "$*" = "print gui/$(id -u)" ] || exit 1; ${launchctl}`),
-      process.env.PATH,
+      '/usr/bin:/bin',
     ].join(':');
+    const command = probeCommand('sh');
+    // Map the fixture's system directories without creating anything in the host's directories.
+    const mapped = {
+      ...command,
+      command: command.command
+        .replaceAll('"/Applications/Conduit.app"', `"${join(systemApps(), 'Conduit.app')}"`)
+        .replaceAll('/opt/homebrew/bin', homebrew())
+        .replaceAll('/usr/local/bin', localBin()),
+    };
     return parseProbe(
-      runSh(probeCommand('sh'), {
+      runSh(mapped, {
         env: { PATH: path, HOME: home(), XDG_CONFIG_HOME: join(dir, 'xdg') },
       }).stdout,
     );
@@ -281,11 +294,36 @@ describe.skipIf(!posix || !hasSh())('Darwin probe', () => {
     expect(probe('x86_64')).toMatchObject({ arch: 'arm64' });
   });
 
-  it('desktopProfile follows Local State', () => {
-    expect(probe()).toMatchObject({ mac: { desktopProfile: false } });
-    mkdirSync(profile(), { recursive: true });
-    writeFileSync(join(profile(), 'Local State'), '{}');
+  it.each([
+    ['system Conduit.app', () => join(systemApps(), 'Conduit.app'), 'directory'],
+    ['user Conduit.app', () => join(home(), 'Applications', 'Conduit.app'), 'directory'],
+    ['Local State', () => join(profile(), 'Local State'), 'file'],
+    ['windows.json', () => join(profile(), 'windows.json'), 'file'],
+    ['dangling SingletonLock', () => join(profile(), 'SingletonLock'), 'symlink'],
+  ] as const)('recognizes the desktop app from %s alone', (_name, marker, kind) => {
+    const file = marker();
+    mkdirSync(dirname(file), { recursive: true });
+    if (kind === 'directory') mkdirSync(file);
+    else if (kind === 'symlink') symlinkSync(join(dir, 'missing'), file);
+    else writeFileSync(file, '{}');
     expect(probe()).toMatchObject({ mac: { desktopProfile: true } });
+  });
+
+  it('leaves desktopProfile false for a server installed over SSH', () => {
+    mkdirSync(join(profile(), 'runtime', '1.0.0'), { recursive: true });
+    writeFileSync(join(profile(), 'server-version'), '{"version":"1.0.0","linkMajor":1}');
+    writeFileSync(join(profile(), 'agents.json'), '[]');
+    expect(probe()).toMatchObject({
+      installed: ['1.0.0'],
+      recorded: { version: '1.0.0', linkMajor: 1 },
+      mac: { desktopProfile: false },
+    });
+  });
+
+  it.each([homebrew, localBin])('discovers a CLI in the added macOS search path (%#)', (bin) => {
+    mkdirSync(bin(), { recursive: true });
+    writeFileSync(join(bin(), 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    expect(probe()).toMatchObject({ agents: ['codex'] });
   });
 
   it('guiLogin is false when launchctl fails', () => {

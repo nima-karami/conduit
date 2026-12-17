@@ -2,11 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { c2Auth, c2AuthIfRunning } from './c2-auth.mjs';
+import { c2AuthIfRunning } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase, REPO } from './harness.mjs';
-import { stopAllViaServer, teardownNames } from './harness-server-teardown.mjs';
+import {
+  listProfileProcs,
+  profileLeftovers,
+  stopAllViaServer,
+  teardownNames,
+} from './harness-server-teardown.mjs';
 import { HC_VERSION } from './hc-pins.mjs';
 import { linkView, startServer } from './net-helpers.mjs';
 
@@ -49,6 +54,25 @@ async function helloAnswers(endpoint, userData) {
   }
 }
 
+async function stopRemote(remoteUserData, remote, scenarioFailed) {
+  const stopped = await stopAllViaServer({
+    endpoint: remote.serverEndpoint,
+    appVersion: APP_VERSION,
+    auth: c2AuthIfRunning(remoteUserData),
+  });
+  let leftovers;
+  const clear = await until(() => {
+    leftovers = profileLeftovers(listProfileProcs(remoteUserData, remote), remoteUserData, remote);
+    return leftovers.length === 0;
+  }, 5_000);
+  const stoppedOk =
+    stopped.outcome === 'stopped' || (scenarioFailed && stopped.outcome === 'no-server');
+  assert(
+    stoppedOk && clear,
+    `B teardown: ${JSON.stringify(stopped)}, leftover pids: ${leftovers.map((p) => p.ProcessId).join(', ')}`,
+  );
+}
+
 async function run() {
   const mac = process.platform === 'darwin';
   // A short home covers the /tmp symlink and leaves room for the Unix socket names.
@@ -58,6 +82,9 @@ async function run() {
     : join(root, 'conduit');
   const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   let a;
+  let remote;
+  let scenarioFailed = false;
+  const cleanupErrors = [];
   try {
     process.env.CONDUIT_SSH_PATH = process.execPath;
     process.env.CONDUIT_E2E_SSH_ARGS_PREFIX = JSON.stringify([FAKE_SSH]);
@@ -73,68 +100,74 @@ async function run() {
       process.env.XDG_CONFIG_HOME = root;
     }
     a = await startServer('a');
-    const remote = teardownNames(
+    remote = teardownNames(
       remoteUserData,
       process.platform,
       tmpdir(),
       mac ? { home: root } : undefined,
     );
-    try {
-      phase('1. a fresh remote: bootstrap installs, starts, and links');
-      const first = await a.c2.call('link.sshBootstrap', { target: 'fake' });
-      assert(first?.ok === true, `bootstrap: ${JSON.stringify(first)}`);
-      assert(
-        first.summary.installed === true && first.summary.reused === false,
-        `first run summary: ${JSON.stringify(first.summary)}`,
-      );
-      const appDir = join(remoteUserData, 'runtime', APP_VERSION);
-      assert(existsSync(join(appDir, 'node')), 'B has no node under runtime/<version>');
-      assert(existsSync(join(appDir, 'server', 'main.js')), 'B has no server main.js');
-      if (mac) {
-        const hcRoot = join(remoteUserData, 'runtime', 'conduit-hc');
-        for (const binary of [join(appDir, 'node'), join(hcRoot, HC_VERSION, 'conduit-hc')]) {
-          const attrs = execFileSync('xattr', [binary], { encoding: 'utf8' }).split(/\r?\n/);
-          assert(!attrs.includes('com.apple.quarantine'), `B's ${binary} is quarantined`);
-        }
+    phase('1. a fresh remote: bootstrap installs, starts, and links');
+    const first = await a.c2.call('link.sshBootstrap', { target: 'fake' });
+    assert(first?.ok === true, `bootstrap: ${JSON.stringify(first)}`);
+    assert(
+      first.summary.installed === true && first.summary.reused === false,
+      `first run summary: ${JSON.stringify(first.summary)}`,
+    );
+    const appDir = join(remoteUserData, 'runtime', APP_VERSION);
+    assert(existsSync(join(appDir, 'node')), 'B has no node under runtime/<version>');
+    assert(existsSync(join(appDir, 'server', 'main.js')), 'B has no server main.js');
+    if (mac) {
+      const hcRoot = join(remoteUserData, 'runtime', 'conduit-hc');
+      for (const binary of [join(appDir, 'node'), join(hcRoot, HC_VERSION, 'conduit-hc')]) {
+        const attrs = execFileSync('xattr', [binary], { encoding: 'utf8' }).split(/\r?\n/);
+        assert(!attrs.includes('com.apple.quarantine'), `B's ${binary} is quarantined`);
       }
-      await eventually('B server answers hello with its secret', () =>
-        helloAnswers(remote.serverEndpoint, remoteUserData),
-      );
-      await eventually('A up to B over ssh', async () => {
-        const view = await linkView(a.c2, first.machineId);
-        return view?.state === 'up' && view.transport === 'ssh';
-      });
-
-      phase('2. a second bootstrap attaches: nothing reinstalled');
-      const second = await a.c2.call('link.sshBootstrap', { target: 'fake' });
-      assert(second?.ok === true, `second bootstrap: ${JSON.stringify(second)}`);
-      assert(
-        second.summary.reused === true && second.summary.installed === false,
-        `second run summary: ${JSON.stringify(second.summary)}`,
-      );
-      assert(second.machineId === first.machineId, 'second bootstrap linked a different machine');
-    } finally {
-      // Stopped with B's own auth, through its C2 stop-all, as the teardown of any server here.
-      await stopAllViaServer({
-        endpoint: remote.serverEndpoint,
-        appVersion: APP_VERSION,
-        auth: c2Auth(remoteUserData),
-      });
     }
+    await eventually('B server answers hello with its secret', () =>
+      helloAnswers(remote.serverEndpoint, remoteUserData),
+    );
+    await eventually('A up to B over ssh', async () => {
+      const view = await linkView(a.c2, first.machineId);
+      return view?.state === 'up' && view.transport === 'ssh';
+    });
+
+    phase('2. a second bootstrap attaches: nothing reinstalled');
+    const second = await a.c2.call('link.sshBootstrap', { target: 'fake' });
+    assert(second?.ok === true, `second bootstrap: ${JSON.stringify(second)}`);
+    assert(
+      second.summary.reused === true && second.summary.installed === false,
+      `second run summary: ${JSON.stringify(second.summary)}`,
+    );
+    assert(second.machineId === first.machineId, 'second bootstrap linked a different machine');
   } catch (error) {
+    scenarioFailed = true;
     if (a) {
       const file = join(a.userData, 'server.log');
       if (existsSync(file)) log('a server.log tail:\n', readFileSync(file, 'utf8').slice(-8000));
     }
     throw error;
   } finally {
+    if (remote) {
+      try {
+        await stopRemote(remoteUserData, remote, scenarioFailed);
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
+    }
     for (const key of ENV_KEYS) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }
-    await a?.stop();
-    rmSync(root, { recursive: true, force: true });
+    try {
+      await a?.stop();
+      rmSync(root, { recursive: true, force: true });
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+    for (const error of cleanupErrors) log('cleanup failed:', error?.message ?? String(error));
   }
+  if (cleanupErrors.length > 0)
+    throw new AggregateError(cleanupErrors, 'SSH bootstrap cleanup failed');
 }
 
 if (process.platform === 'win32') {

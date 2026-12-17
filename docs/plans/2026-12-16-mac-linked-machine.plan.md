@@ -56,6 +56,10 @@ Linux/Windows server                                  Mac (sshd -> zsh -c -> sh)
 - **Upgrade hazard:** a newer controller restarts an older server. `[R]` `install-plan.ts:38-40`, `ensure-server.ts:162-187`. An older app that meets a newer server goes to `downgrade` and stops connecting. `[R]` `electron/server-lifecycle.ts:352-355`. The Mac build has no auto-update (`docs/MACOS-TESTING.md`), so the app would stay unusable until a new build is installed by hand.
 - Removing a machine only forgets it on the controller; nothing is uninstalled on any OS. `[R]` `webview/machines-strings.ts:127`. The Mac keeps that, and must, because the runtime folder belongs to the app too.
 
+### Risks
+- If writing `server-version` fails, the server logs the failure and a stale record can remain. Ensure can then run a newer recorded runtime and restart an older running desktop server.
+- A crash can leave an old `server-version` record. If Conduit.app is replaced but has yet to run, attach can start the old recorded version while its runtime remains installed.
+
 ### CI and the owner's pair
 - E2E skips macOS. `[R]` `test/e2e/platform.mjs:8`. `build-mac.yml` was last green on 2026-11-05; its latest run (49943915799) passed the hc smoke step and failed `verify` with 14 tests in 10 files. `[M]`
 - **This Mac already links to this computer**. `[M]` Adding it back is refused as `identity-conflict`. `[R]` `link-manager.ts:560-561`. Slice 5 of the linked-machines plan removes that and needs protocol minor 13 on both sides.
@@ -145,9 +149,9 @@ No `StartMethod` is added: attach runs the *installed* version's `main.js`, and 
 - [ ] Failing: 'macos codex install uses the standalone installer' — contains `chatgpt.com/codex/install.sh`, not `npm`.
 - [ ] Failing: 'every macos command ends with the done line and has Homebrew on PATH'. Linux and Windows strings stay byte-identical (existing tests).
 
-**T1.2 Probe.** Files: `src/network/remote-scripts.ts` (`SH_PROBE`, `parseProbe`, `OSES`), `test/unit/remote-scripts.test.ts`. On Darwin: `OS=macos`; the profile of Settled 2; arch `arm64` when `sysctl -n hw.optional.arm64` is 1, even if `uname -m` says x86_64 (Rosetta); `desktopProfile` = `$UD/Local State` exists; `guiLogin` = `launchctl print gui/$(id -u)` exits 0 (it does over SSH `[M]`). Homebrew directories join the CLI lookup on Darwin only. Tests use `fakeBin` for `uname`, `sysctl` and `launchctl`, so they run on ubuntu.
+**T1.2 Probe.** Files: `src/network/remote-scripts.ts` (`SH_PROBE`, `parseProbe`, `OSES`), `test/unit/remote-scripts.test.ts`. On Darwin: `OS=macos`; the profile of Settled 2; arch `arm64` when `sysctl -n hw.optional.arm64` is 1, even if `uname -m` says x86_64 (Rosetta); `desktopProfile` is true if either `/Applications/Conduit.app` or `$HOME/Applications/Conduit.app` exists, or the profile has `Local State`, `windows.json`, or a `SingletonLock` symlink (including a dangling symlink); `guiLogin` = `launchctl print gui/$(id -u)` exits 0 (it does over SSH `[M]`). Homebrew directories join the CLI lookup on Darwin only. Tests use `fakeBin` for `uname`, `sysctl` and `launchctl`, so they run on ubuntu.
 - [ ] Failing: 'a Darwin remote reports macos, arm64 and the app profile' — `userData === home + '/Library/Application Support/conduit'`, with `XDG_CONFIG_HOME` set.
-- [ ] Failing: 'an x86_64 uname under Rosetta is arm64'. 'desktopProfile follows Local State'. 'guiLogin is false when launchctl fails'.
+- [ ] Failing: 'an x86_64 uname under Rosetta is arm64'. 'each desktop marker alone sets desktopProfile, while an SSH-only runtime does not'. 'agent lookup includes both macOS bin directories'. 'guiLogin is false when launchctl fails'.
 - [ ] Failing: 'macos without mac facts is bad_probe'. 'installed versions are read from a profile path with a space'.
 - [ ] The two host tests that expect `linux` (:185 and the glibc one) use a fake `uname`, so they stop failing on a Mac.
 

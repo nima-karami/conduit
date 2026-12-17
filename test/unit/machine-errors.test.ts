@@ -58,7 +58,7 @@ describe('machineToolError', () => {
       error: { code: 'remote_app_closed', detail: {} },
       code: 'remote_app_closed',
       retryable: false,
-      hint: `ask the human to open Conduit on ${MACHINE}, then try again`,
+      hint: `ask the human to open or update Conduit on ${MACHINE}, then try again`,
     },
     {
       error: { code: 'install_failed', detail: { step: 'checksum', detail: 'mismatch' } },
@@ -118,9 +118,9 @@ describe('machineToolError', () => {
     expect(out.hint).toContain('macOS on Apple silicon');
   });
 
-  it('remote_app_closed names the Mac the human needs to open', () => {
+  it('remote_app_closed directs the human to open or update Conduit', () => {
     const out = machineToolError({ code: 'remote_app_closed', detail: {} }, 'office-mac');
-    expect(out.message).toBe("Conduit isn't open on office-mac");
+    expect(out.message).toBe('Open or update Conduit on office-mac, then try again.');
   });
 
   it('an ambiguous name lists its candidate ids in valid, capped as tool errors are', () => {

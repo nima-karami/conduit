@@ -412,7 +412,7 @@ export const MCP_STR = {
     ssh_unreachable: 'that machine can’t be reached right now',
     ssh_auth_failed: 'ssh refused the keys for that machine',
     remote_unsupported: 'Conduit has no build for that machine’s platform',
-    remote_app_closed: 'Open Conduit on that Mac, then try again.',
+    remote_app_closed: 'Open or update Conduit on that Mac, then try again.',
     install_failed: 'installing Conduit on that machine failed',
     identity_changed: 'that machine’s identity changed; confirm it from Machines',
     identity_conflict: 'that address reaches a machine already added under another name',

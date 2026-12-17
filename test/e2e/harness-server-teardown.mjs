@@ -214,8 +214,7 @@ const wqlLike = (value) =>
 /**
  * The processes of one profile, as `{ ProcessId, ParentProcessId, Name, CommandLine }` rows: the
  * ones whose command line names it, plus their parents and children (the core and its holders).
- * Linux reads /proc; Windows asks CIM. Profile and PID filters avoid fetching every process
- * command line on each app teardown.
+ * Linux reads /proc, macOS uses ps, and Windows asks CIM with profile and PID filters.
  */
 export function listProfileProcs(
   userDataDir,
@@ -231,6 +230,22 @@ export function listProfileProcs(
     ]),
   ];
   if (platform === 'linux') return profileRows(readProcTable(), needles);
+  if (platform === 'darwin') {
+    const r = run('ps', ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='], {
+      encoding: 'utf8',
+      timeout: 15_000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw new Error(`ps exit ${r.status ?? r.signal}`);
+    const table = Array.from(r.stdout.matchAll(/^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(.+)$/gm), (row) => ({
+      pid: Number(row[1]),
+      ppid: Number(row[2]),
+      comm: row[3].split(' ', 1)[0],
+      cmdline: row[3],
+    }));
+    return profileRows(table, needles);
+  }
   if (platform !== 'win32') return [];
   const filter = `ProcessId <> ${process.pid} AND (${needles
     .map((needle) => `CommandLine LIKE '%${wqlLike(needle)}%'`)
@@ -276,7 +291,7 @@ export function listProfileProcs(
 }
 
 /**
- * The Linux half of listProfileProcs, over a table from proc-table.mjs: seeds are the processes
+ * The POSIX half of listProfileProcs: seeds are the processes
  * whose command line holds a needle; the rows are the seeds, their parents and their children,
  * minus this process. Same shape as the Windows rows.
  * @param {{ pid: number, ppid: number, comm: string, cmdline: string | null }[]} table

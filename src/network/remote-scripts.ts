@@ -303,7 +303,11 @@ const SH_PROBE = `${SH_HEADER}
     # Rosetta can report the emulated architecture instead of the hardware.
     if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then ARCH=arm64; fi
     DESKTOP=false
-    if [ -e "$UD/Local State" ]; then DESKTOP=true; fi
+    # The app may be installed before its first launch or write its profile markers at different times.
+    if [ -d "/Applications/Conduit.app" ] || [ -d "$HOME/Applications/Conduit.app" ] ||
+       [ -e "$UD/Local State" ] || [ -e "$UD/windows.json" ] || [ -L "$UD/SingletonLock" ]; then
+      DESKTOP=true
+    fi
     GUI=false
     if launchctl print "gui/$(id -u)" >/dev/null 2>&1; then GUI=true; fi
     MAC_JSON=$(printf ',"mac":{"desktopProfile":%s,"guiLogin":%s}' "$DESKTOP" "$GUI")
