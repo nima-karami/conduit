@@ -13,7 +13,13 @@ import { addons } from 'storybook/preview-api';
 import { loadBootFonts } from '../webview/terminal-fonts';
 import { THEMES } from '../webview/themes';
 import { onCompositionCommit } from './composition/commit-hook';
-import { COMPOSITION_LIST, COMPOSITION_OUTLINE, COMPOSITION_REQUEST } from './composition/events';
+import {
+  COMPOSITION_LIST,
+  COMPOSITION_OUTLINE,
+  COMPOSITION_READY,
+  COMPOSITION_REQUEST,
+  type CompositionSubscription,
+} from './composition/events';
 import { outlineComponent } from './composition/outline';
 import { indexCompositionStories, readComposition } from './composition/read-composition';
 import { DocsPage } from './docs/docs-page';
@@ -35,31 +41,50 @@ const viewport = (width: number, height: number) => ({
 let shown: string | undefined;
 let compositionReady = false;
 let compositionFrame = 0;
-const storyIndex = fetch('./index.json')
-  .then((response) => {
-    if (!response.ok) throw new Error(`Story index returned ${response.status}`);
-    return response.json();
-  })
-  .then(({ entries }) => indexCompositionStories(entries))
-  .catch((error) => console.error(error));
+let subscription: CompositionSubscription | undefined;
+let previousList: string | undefined;
+let storyIndex: Promise<void> | undefined;
 
-function publishComposition() {
-  compositionFrame = 0;
-  if (shown && compositionReady) {
-    channel.emit(COMPOSITION_LIST, { storyId: shown, items: readComposition() });
-  }
+function loadCompositionIndex() {
+  storyIndex ??= fetch('./index.json')
+    .then((response) => {
+      if (!response.ok) throw new Error(`Story index returned ${response.status}`);
+      return response.json();
+    })
+    .then(({ entries }) => indexCompositionStories(entries))
+    .catch((error) => console.error(error));
+  return storyIndex;
 }
 
-onCompositionCommit(() => {
-  if (compositionReady && !compositionFrame) {
-    compositionFrame = requestAnimationFrame(publishComposition);
-  }
-});
-channel.on(COMPOSITION_REQUEST, (storyId: string) => {
-  if (storyId === shown) publishComposition();
+async function publishComposition() {
+  if (!compositionReady || !subscription || subscription.storyId !== shown) return;
+  await loadCompositionIndex();
+  if (!compositionReady || !subscription || subscription.storyId !== shown) return;
+  const items = readComposition();
+  const serialized = JSON.stringify(items);
+  if (serialized === previousList) return;
+  previousList = serialized;
+  channel.emit(COMPOSITION_LIST, { storyId: shown, items });
+}
+
+function scheduleComposition() {
+  if (!subscription || !compositionReady || compositionFrame) return;
+  compositionFrame = requestAnimationFrame(() => {
+    compositionFrame = 0;
+    void publishComposition();
+  });
+}
+
+onCompositionCommit(scheduleComposition);
+channel.on(COMPOSITION_REQUEST, (request: CompositionSubscription) => {
+  if (request.storyId !== shown) return;
+  if (!request.active || !subscription) previousList = undefined;
+  subscription = request.active ? request : undefined;
+  outlineComponent(subscription?.id ?? null);
+  scheduleComposition();
 });
 channel.on(COMPOSITION_OUTLINE, ({ id, storyId }: { id: string | null; storyId: string }) => {
-  if (storyId === shown) outlineComponent(id);
+  if (subscription && storyId === shown) outlineComponent(id);
 });
 channel.on(FORCE_REMOUNT, ({ storyId }: { storyId: string }) => {
   if (shown === storyId) location.reload();
@@ -81,27 +106,39 @@ const preview: Preview = {
     },
     density: {
       name: 'Density',
-      toolbar: { dynamicTitle: true, items: [...GLOBAL_CHOICES.density] },
+      toolbar: {
+        dynamicTitle: true,
+        items: GLOBAL_CHOICES.density.map((value) => ({ value, title: `Density ${value}` })),
+      },
     },
     fontSize: {
       name: 'Text size',
       toolbar: {
         dynamicTitle: true,
         items: [
-          { value: 'small', title: '0.9' },
-          { value: 'medium', title: '1' },
-          { value: 'large', title: '1.12' },
-          { value: 'xlarge', title: '1.25' },
+          { value: 'small', title: 'Text size 0.9' },
+          { value: 'medium', title: 'Text size 1' },
+          { value: 'large', title: 'Text size 1.12' },
+          { value: 'xlarge', title: 'Text size 1.25' },
         ],
       },
     },
     background: {
       name: 'Background',
-      toolbar: { dynamicTitle: true, items: [...GLOBAL_CHOICES.background] },
+      toolbar: {
+        dynamicTitle: true,
+        items: GLOBAL_CHOICES.background.map((value) => ({ value, title: `Background ${value}` })),
+      },
     },
     reduceMotion: {
       name: 'Reduce motion',
-      toolbar: { dynamicTitle: true, items: [...GLOBAL_CHOICES.reduceMotion] },
+      toolbar: {
+        dynamicTitle: true,
+        items: GLOBAL_CHOICES.reduceMotion.map((value) => ({
+          value,
+          title: `Reduce motion ${value}`,
+        })),
+      },
     },
   },
   parameters: {
@@ -121,7 +158,6 @@ const preview: Preview = {
     }
     shown = id;
     compositionReady = false;
-    outlineComponent(null);
     setStoryHost(parameters.host ?? {});
     delete document.documentElement.dataset.storyReady;
     delete document.documentElement.dataset.storyError;
@@ -131,10 +167,10 @@ const preview: Preview = {
   async afterEach({ abortSignal }) {
     try {
       await markStoryReady(abortSignal);
-      await storyIndex;
       if (!abortSignal.aborted && document.documentElement.dataset.storyReady === 'true') {
         compositionReady = true;
-        publishComposition();
+        channel.emit(COMPOSITION_READY, shown);
+        scheduleComposition();
       }
     } catch (error) {
       markStoryError(error);

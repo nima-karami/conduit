@@ -1,4 +1,5 @@
 import { onCompositionCommit } from './commit-hook';
+import { visibleOutline } from './model';
 import { compositionElements } from './read-composition';
 
 let selected: string | null = null;
@@ -18,8 +19,36 @@ function draw() {
   }
   const name = selected.slice(selected.lastIndexOf('#') + 1);
   const boxes = compositionElements(selected).flatMap((element) => {
-    const { top, left, width, height } = element.getBoundingClientRect();
-    if (!width || !height) return [];
+    let bounds = visibleOutline(
+      element.getBoundingClientRect(),
+      {
+        top: 0,
+        left: 0,
+        right: innerWidth,
+        bottom: innerHeight,
+      },
+      true,
+      true,
+    );
+    if (getComputedStyle(element).visibility !== 'visible') return [];
+    for (let parent = element.parentElement; bounds && parent; parent = parent.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(parent);
+      const clipX = overflowX !== 'visible';
+      const clipY = overflowY !== 'visible';
+      if (clipX || clipY) {
+        const { top, left } = parent.getBoundingClientRect();
+        const x = left + parent.clientLeft;
+        const y = top + parent.clientTop;
+        bounds = visibleOutline(
+          bounds,
+          { top: y, left: x, right: x + parent.clientWidth, bottom: y + parent.clientHeight },
+          clipX,
+          clipY,
+        );
+      }
+    }
+    if (!bounds) return [];
+    const { top, left, right, bottom } = bounds;
     const box = document.createElement('div');
     Object.assign(box.style, {
       position: 'absolute',
@@ -27,8 +56,8 @@ function draw() {
       border: '2px solid var(--accent)',
       top: `${top}px`,
       left: `${left}px`,
-      width: `${width}px`,
-      height: `${height}px`,
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
     });
     const label = document.createElement('span');
     label.textContent = name;

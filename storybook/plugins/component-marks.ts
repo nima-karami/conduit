@@ -1,6 +1,55 @@
 import { relative } from 'node:path';
 import type { Plugin } from 'vite';
-import { componentsIn } from '../checks/components.mjs';
+import { componentsIn, parseSource } from '../checks/components.mjs';
+
+export function markComponents(source: string, id: string, file: string) {
+  const names = componentsIn(source, id).map(({ name }) => name);
+  if (names.length === 0) return;
+  const locals = new Map<string, string>();
+  const imports: string[] = [];
+  let defaultExport = '';
+  let serial = 0;
+  const binding = () => {
+    let name: string;
+    do {
+      name = `__conduitComponent${++serial}`;
+    } while (source.includes(name));
+    return name;
+  };
+  for (const node of parseSource(source, id).body) {
+    if (node.type === 'ExportDefaultDeclaration' && names.includes('default')) {
+      const declaration = node.declaration;
+      if ('id' in declaration && declaration.id) locals.set('default', declaration.id.name);
+      else if (declaration.type === 'Identifier') locals.set('default', declaration.name);
+      else {
+        const name = binding();
+        locals.set('default', name);
+        source = `${source.slice(0, node.start)}const ${name} = ${source.slice(declaration.start, declaration.end)};\n${source.slice(node.end)}`;
+        defaultExport = `export default ${name};`;
+      }
+    }
+    if (node.type !== 'ExportNamedDeclaration') continue;
+    for (const specifier of node.specifiers) {
+      const name =
+        specifier.exported.type === 'Identifier'
+          ? specifier.exported.name
+          : specifier.exported.value;
+      if (!names.includes(name)) continue;
+      const local =
+        specifier.local.type === 'Identifier' ? specifier.local.name : specifier.local.value;
+      if (!node.source) locals.set(name, local);
+      else {
+        const alias = binding();
+        imports.push(
+          `import { ${JSON.stringify(local)} as ${alias} } from ${JSON.stringify(node.source.value)};`,
+        );
+        locals.set(name, alias);
+      }
+    }
+  }
+  const members = names.map((name) => `${JSON.stringify(name)}: ${locals.get(name) ?? name}`);
+  return `${imports.join('\n')}\n${source}\n${defaultExport}\nglobalThis.__conduitMark?.(${JSON.stringify(file)}, { ${members.join(', ')} });\n`;
+}
 
 export function componentMarks(repo: string): Plugin {
   return {
@@ -8,10 +57,7 @@ export function componentMarks(repo: string): Plugin {
     enforce: 'pre',
     transform(source, id) {
       const file = relative(repo, id).replaceAll('\\', '/');
-      if (!/^webview\/.*\.tsx$/.test(file)) return;
-      const names = componentsIn(source, id).map(({ name }) => name);
-      if (names.length === 0) return;
-      return `${source}\nglobalThis.__conduitMark?.(${JSON.stringify(file)}, { ${names.join(', ')} });\n`;
+      if (/^webview\/.*\.tsx$/.test(file)) return markComponents(source, id, file);
     },
   };
 }

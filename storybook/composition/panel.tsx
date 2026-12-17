@@ -1,13 +1,17 @@
 import * as React from 'react';
 import { Button } from 'storybook/internal/components';
-import { useChannel, useStorybookState } from 'storybook/manager-api';
+import { useChannel, useStorybookApi, useStorybookState } from 'storybook/manager-api';
 import { styled } from 'storybook/theming/emotion';
 import {
   COMPOSITION_LIST,
   COMPOSITION_OUTLINE,
+  COMPOSITION_PANEL,
+  COMPOSITION_READY,
   COMPOSITION_REQUEST,
   type CompositionList,
+  type CompositionSubscription,
 } from './events';
+import { filterComposition } from './model';
 
 const List = styled.ul({
   listStyle: 'none',
@@ -27,46 +31,81 @@ const Row = styled.li(({ theme }) => ({
 const Message = styled.p({ margin: 12 });
 
 export function CompositionPanel() {
-  const { storyId } = useStorybookState();
+  const { storyId, layout } = useStorybookState();
+  const { getSelectedPanel } = useStorybookApi();
+  const active = layout.showPanel && getSelectedPanel() === COMPOSITION_PANEL;
+  const [filter, setFilter] = React.useState('');
   const [list, setList] = React.useState<CompositionList>();
   const [selected, setSelected] = React.useState<{ storyId: string; id: string }>();
-  const emit = useChannel({ [COMPOSITION_LIST]: setList });
+  const subscription = React.useRef<CompositionSubscription | undefined>(undefined);
+  const emit = useChannel({
+    [COMPOSITION_LIST]: setList,
+    [COMPOSITION_READY]: (id: string) => {
+      if (subscription.current?.storyId === id) emit(COMPOSITION_REQUEST, subscription.current);
+    },
+  });
   React.useEffect(() => {
-    if (storyId) emit(COMPOSITION_REQUEST, storyId);
-  }, [emit, storyId]);
+    if (!storyId || !active) return;
+    const request = { storyId, active, id: null };
+    subscription.current = request;
+    emit(COMPOSITION_REQUEST, request);
+    return () => {
+      subscription.current = undefined;
+      setSelected(undefined);
+      setList(undefined);
+      emit(COMPOSITION_REQUEST, { ...request, active: false });
+    };
+  }, [emit, storyId, active]);
 
-  if (!list || list.storyId !== storyId) return <Message>Reading the screen…</Message>;
-  if (!list.items.length) return <Message>No components found</Message>;
+  if (!list || list.storyId !== storyId)
+    return <Message role="status">Reading the screen…</Message>;
+  if (!list.items.length) return <Message role="status">No components found</Message>;
 
+  const items = filterComposition(list.items, filter);
   return (
-    <List role="list">
-      {list.items.map((item) => {
-        const pressed = selected?.storyId === storyId && selected?.id === item.id;
-        return (
-          <Row key={item.id}>
-            <Button
-              type="button"
-              size="small"
-              variant={pressed ? 'solid' : 'ghost'}
-              ariaLabel={false}
-              aria-pressed={pressed}
-              onClick={() => {
-                setSelected(pressed ? undefined : { id: item.id, storyId });
-                emit(COMPOSITION_OUTLINE, { storyId, id: pressed ? null : item.id });
-              }}
-            >
-              {item.name} ({item.count})
-            </Button>
-            {item.storyId ? (
-              <a href={`?path=/story/${item.storyId}`} aria-label={`Open ${item.name} stories`}>
-                Open stories
-              </a>
-            ) : (
-              <span>No story yet</span>
-            )}
-          </Row>
-        );
-      })}
-    </List>
+    <>
+      <Message as="div">
+        <label>
+          Filter components{' '}
+          <input
+            type="search"
+            value={filter}
+            onChange={(event) => setFilter(event.currentTarget.value)}
+          />
+        </label>
+      </Message>
+      {items.length === 0 && <Message role="status">No matching components</Message>}
+      <List role="list">
+        {items.map((item) => {
+          const pressed = selected?.storyId === storyId && selected?.id === item.id;
+          return (
+            <Row key={item.id}>
+              <Button
+                type="button"
+                size="small"
+                variant={pressed ? 'solid' : 'ghost'}
+                ariaLabel={false}
+                aria-pressed={pressed}
+                onClick={() => {
+                  setSelected(pressed ? undefined : { id: item.id, storyId });
+                  const id = pressed ? null : item.id;
+                  if (subscription.current) subscription.current = { ...subscription.current, id };
+                  emit(COMPOSITION_OUTLINE, { storyId, id });
+                }}
+              >
+                {item.name} ({item.count})
+              </Button>
+              {item.storyId ? (
+                <a href={`?path=/story/${item.storyId}`} aria-label={`Open ${item.name} stories`}>
+                  Open stories
+                </a>
+              ) : (
+                <span>No story yet</span>
+              )}
+            </Row>
+          );
+        })}
+      </List>
+    </>
   );
 }
