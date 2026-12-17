@@ -40,6 +40,8 @@ export interface OwnLinkRecord extends LinkRecordBase {
   transport: 'tls' | 'ssh';
   ssh: SshEndpoint | null;
   machine: MachineMeta | null;
+  /** Stored only when true, so an older links file reads as not muted. */
+  alertsMuted?: true;
 }
 
 export interface GuestLinkRecord extends LinkRecordBase {
@@ -234,7 +236,16 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
   const ownerTransfer = v.ownerTransfer;
   if (ownerTransfer !== 'send' && ownerTransfer !== 'receive' && ownerTransfer !== null)
     return null;
-  return { ...common, trust, transport, ownerKey, ownerTransfer, ssh, machine };
+  return {
+    ...common,
+    trust,
+    transport,
+    ownerKey,
+    ownerTransfer,
+    ssh,
+    machine,
+    ...(v.alertsMuted === true ? { alertsMuted: true as const } : {}),
+  };
 };
 
 function isGuestShareGeneration(value: unknown): value is Record<string, number> {

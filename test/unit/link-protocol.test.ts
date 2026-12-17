@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STATUS_TEXT_LIMIT } from '../../src/agent-status-text';
 import {
   FS_MIN_MINOR,
   FS_WRITE_DATA_MAX,
@@ -475,8 +476,44 @@ describe('call and call.result frames (protocol 1.2)', () => {
     expect(parseLinkFrame(frame)).toEqual(frame);
   });
 
+  describe('session detail (minor 13)', () => {
+    const DETAIL: Partial<MonitorSession> = {
+      createdAt: 1_765_900_000_000,
+      lastActiveAt: 0,
+      statusText: { text: 'Running tests', more: 2 },
+      icon: { kind: 'claude', override: 'git-branch' },
+      space: null,
+    };
+    const withRow = (row: Record<string, unknown>) =>
+      parseLinkFrame({
+        t: 'snapshot',
+        snapshot: { ...SNAPSHOT, sessions: [{ ...SESSION, ...row }] },
+      });
+
+    it('a row with every detail field parses', () => {
+      expect(withRow({ ...DETAIL })).toEqual({
+        t: 'snapshot',
+        snapshot: { ...SNAPSHOT, sessions: [{ ...SESSION, ...DETAIL }] },
+      });
+      expect(withRow({ space: { sharedId: 'sp-1', name: 'Compass' } })).not.toBeNull();
+    });
+
+    it.each([
+      ['a negative time', { createdAt: -1 }],
+      ['a time that is no number', { lastActiveAt: Number.NaN }],
+      ['a status text over the limit', { statusText: { text: 'x'.repeat(STATUS_TEXT_LIMIT + 1) } }],
+      ['an unknown icon kind', { icon: { kind: 'constructor', override: null } }],
+      ['a 65-character icon', { icon: { kind: null, override: 'a'.repeat(65) } }],
+      ['an icon that is no Lucide name', { icon: { kind: null, override: '../x' } }],
+      ['an empty space', { space: {} }],
+      ['an unknown key', { colour: 'red' }],
+    ])('refuses %s', (_name, row) => {
+      expect(withRow(row)).toBeNull();
+    });
+  });
+
   it('exposes the minor version and the seven routed tools', () => {
-    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 12 });
+    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 13 });
     expect([...ROUTED_TOOLS]).toEqual([
       'list_agents',
       'open_session',

@@ -1405,6 +1405,39 @@ describe('machines C2 methods', () => {
 
 describe('a linked machine seen from the owner side', () => {
   it.skipIf(process.platform === 'win32')(
+    "a linked machine's sessions all reach the network state, opened by an agent or not",
+    async () => {
+      const ids = ['r-1', 'r-2', 'r-3'];
+      const sessions = ids.map(
+        (sessionId): LocalMonitorSession => ({
+          spaceId: null,
+          sessionId,
+          handle: null,
+          label: sessionId,
+          agent: 'shell',
+          presence: 'idle',
+          messaging: 'unavailable',
+          messageable: false,
+          notices: 'pull',
+          home: '/work',
+          roots: ['/work'],
+          attention: { attentionReason: null, completions: 0 },
+          completions: 0,
+          limit: null,
+          status: 'running',
+          openedBy: null,
+        }),
+      );
+      const { a, bId } = await linkedOverSsh([], cleanup, { b: { sessions } });
+      const rows = () =>
+        a.net.state().links.find((l) => l.machineId === bId)?.snapshot?.sessions ?? [];
+      await until(() => rows().length === ids.length);
+      expect(rows().map((r) => r.sessionId)).toEqual(ids);
+      expect(rows().every((r) => r.openedBy === null)).toBe(true);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
     'link.list carries the same machines as the state, and the linked machine is listed',
     async () => {
       const { a, bId } = await linkedOverSsh([], cleanup);

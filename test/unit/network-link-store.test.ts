@@ -54,6 +54,23 @@ function logSpy() {
 }
 
 describe('link store', () => {
+  it('alertsMuted is stored only when true, survives a reopen, and is refused for a guest', () => {
+    const { io, files } = memoryIo();
+    const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+    const store = open();
+    store.put(rec('m-aaaaaaaa'));
+    const guest = guestLinkRecord();
+    store.put(guest);
+
+    expect(store.update('m-aaaaaaaa', { alertsMuted: true })).toHaveProperty('alertsMuted', true);
+    store.update('m-aaaaaaaa', { name: 'renamed' });
+    expect(open().get('m-aaaaaaaa')).toMatchObject({ name: 'renamed', alertsMuted: true });
+
+    expect(store.update('m-aaaaaaaa', { alertsMuted: false })).not.toHaveProperty('alertsMuted');
+    expect(files.get(FILE)).not.toContain('alertsMuted');
+    expect(store.update(guest.machineId, { alertsMuted: true })).toBeNull();
+  });
+
   // The endpoint is set once an ssh peer's record needs one; a tls record never gets one.
   it('update sets ssh on an ssh record and is refused on a tls record', () => {
     const { io } = memoryIo();

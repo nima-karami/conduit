@@ -51,6 +51,12 @@ const caps = (messaging: boolean, monitor: boolean, drive: boolean): Capabilitie
 });
 
 describe('snapshotFor', () => {
+  it('no snapshot row carries the local space id', () => {
+    const placed = { ...source, sessions: () => [{ ...session, spaceId: 'p1' }] };
+    const rows = snapshotFor(caps(true, true, true), placed, 1)?.sessions;
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain('p1');
+  });
   it('sends nothing when neither messaging nor monitor is enabled', () => {
     expect(snapshotFor(caps(false, false, true), source, 1)).toBeNull();
   });

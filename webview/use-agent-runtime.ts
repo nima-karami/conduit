@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AgentNode } from '../src/agent-node';
 import type { AgentRuntime } from '../src/sidebar-state';
 import { advanceAgentRuntime } from '../src/sidebar-state';
-import type { Session } from '../src/types';
 
 export function useAgentRuntime(input: {
   sessionsLoaded: boolean;
-  sessions: readonly Session[];
+  sessions: readonly AgentNode[];
   askSessionIds: ReadonlySet<string>;
   viewedTerminalIds: ReadonlySet<string>;
 }): AgentRuntime {
   const [runtime, setRuntime] = useState<AgentRuntime>({ seen: {}, stateSince: {} });
   const stepRef = useRef<{
     previous: AgentRuntime | null;
-    before: readonly Session[];
+    before: readonly AgentNode[];
     asks: ReadonlySet<string>;
   }>({ previous: null, before: [], asks: new Set() });
 

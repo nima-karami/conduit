@@ -124,7 +124,7 @@ vi.mock('../../webview/settings', () => ({
   useSettings: () => ({ settings: h.settings, update: () => {} }),
 }));
 
-import { RemotePane } from '../../webview/components/remote-pane';
+import { RemotePane, type RemotePaneProps } from '../../webview/components/remote-pane';
 import {
   asKeyboardLanding,
   cancelDocFocus,
@@ -166,24 +166,27 @@ const inputs = () => sent('remote:input').map((m) => (m.type === 'remote:input' 
 let root: Root | null = null;
 let host: HTMLElement;
 
-async function showPane(visible: boolean) {
+async function updatePane(overrides: Partial<RemotePaneProps> = {}) {
   await act(async () =>
     root?.render(
       createElement(RemotePane, {
         remote: REMOTE,
         machineName: 'bee',
         label: 'Build',
-        visible,
+        visible: true,
+        ended: false,
+        onReconnect: () => {},
         onClosed: () => {},
+        ...overrides,
       }),
     ),
   );
 }
 
-async function renderPane(visible = true) {
+async function renderPane(visible = true, overrides: Partial<RemotePaneProps> = {}) {
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  await showPane(visible);
+  await updatePane({ visible, ...overrides });
 }
 
 beforeAll(() => {
@@ -239,7 +242,7 @@ describe('RemotePane', () => {
     try {
       asKeyboardLanding(() => requestDocFocus(terminalFocusKey(remoteKeyId(REMOTE))));
       expect(document.activeElement).toBe(editor);
-      await showPane(true);
+      await updatePane({ visible: true });
       expect(document.activeElement).toBe(host.querySelector('.remote-pane textarea'));
     } finally {
       cancelDocFocus();
@@ -306,21 +309,21 @@ describe('RemotePane', () => {
     expect(sent('remote:resize')).toHaveLength(0);
     const note = host.querySelector('.remote-pane-note');
     expect(note?.textContent).toBe(MACHINES_STR.readOnly('bee'));
-    expect(note?.getAttribute('aria-live')).toBe('polite');
+    expect(note?.querySelector('[role=status]')?.getAttribute('aria-live')).toBe('polite');
     expect(
       [...host.querySelectorAll('button')].some((b) => b.textContent === MACHINES_STR.useThisSize),
     ).toBe(false);
   });
 
-  it('frozen shows the reconnecting note', async () => {
+  it('frozen shows the offline note', async () => {
     await renderPane();
     await emit(attached(true));
     await emit({ type: 'remote:state', viewId: 'v1', state: 'frozen', since: null, size: null });
     expect(host.querySelector('.remote-pane')?.classList.contains('remote-pane--frozen')).toBe(
       true,
     );
-    expect(host.querySelector('.remote-pane-note')?.textContent).toBe(
-      MACHINES_STR.reconnecting('bee'),
+    expect(host.querySelector('.remote-pane-note [role=status]')?.textContent).toBe(
+      MACHINES_STR.paneOffline('bee'),
     );
     await emit({ type: 'remote:state', viewId: 'v1', state: 'live', since: null, size: null });
     expect(host.querySelector('.remote-pane')?.classList.contains('remote-pane--frozen')).toBe(
@@ -386,6 +389,13 @@ describe('RemotePane', () => {
     await act(async () => term.dataHandler?.('a'));
     expect(sent('remote:resize')).toHaveLength(1);
     expect(sent('remote:resize')[0]).toMatchObject({ claim: true });
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 120, rows: 40 },
+    });
     await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
     h.fitTo = { cols: 125, rows: 45 };
     await resize();
@@ -553,6 +563,11 @@ describe('RemotePane', () => {
     await renderPane();
     await emit(attached(true));
     await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    expect(host.querySelector('.remote-pane-note')?.textContent).toBe(
+      MACHINES_STR.paneServerRestart,
+    );
+    expect(host.querySelector('[data-reconnect-machine]')).toBeNull();
+
     await emit({ type: 'server:state', state: { state: 'connected' } });
     expect(sent('network:get')).toHaveLength(1);
     await emit({ type: 'network:state', state: online });
@@ -560,10 +575,23 @@ describe('RemotePane', () => {
     expect(h.terms[0].disposed).toBe(true);
   });
 
+  it('does not start a second attach when the monitor snapshot follows the recovered pipe', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    await updatePane({ offline: true });
+    await emit({ type: 'server:state', state: { state: 'connected' } });
+    await emit({ type: 'network:state', state: online });
+    expect(sent('remote:attach')).toHaveLength(2);
+    await updatePane({ offline: false });
+    expect(sent('remote:attach')).toHaveLength(2);
+  });
+
   it('preserves the last screen of an ended pane after its server reconnects', async () => {
     await renderPane();
     await emit(attached(true));
     await emit({ type: 'remote:state', viewId: 'v1', state: 'exited', since: null, size: null });
+    await updatePane({ peerExited: true });
     await emit({ type: 'server:state', state: { state: 'reconnecting' } });
     await emit({ type: 'server:state', state: { state: 'connected' } });
     await emit({ type: 'network:state', state: online });
@@ -713,6 +741,7 @@ describe('RemotePane', () => {
     await emit({ type: 'remote:state', viewId: 'v1', state: 'exited', since: null, size: null });
     h.terms[0].dataHandler?.('z');
     expect(sent('remote:input')).toHaveLength(0);
+    await updatePane({ peerExited: true });
     expect(h.terms[0].written.at(-1)).toContain(MACHINES_STR.processExited);
     expect(host.querySelector('.remote-pane-note')?.textContent).toBe(MACHINES_STR.exited);
   });
@@ -722,10 +751,11 @@ describe('RemotePane', () => {
     await emit(attached(true));
     const term = h.terms[0];
     await emit({ type: 'remote:state', viewId: 'v1', state: 'resyncing', since: null, size: null });
-    expect(term.resets).toBe(1);
+    expect(term.resets).toBe(0);
     expect(sent('remote:detach')).toHaveLength(0);
     expect(h.terms).toHaveLength(1);
     await emit({ type: 'remote:data', viewId: 'v1', data: 'fresh' });
+    expect(term.resets).toBe(1);
     expect(term.written.at(-1)).toBe('fresh');
   });
 
@@ -742,17 +772,7 @@ describe('RemotePane', () => {
     await emit(attached(true));
     const term = h.terms[0];
     h.settings.terminalFontSize = 15;
-    await act(async () =>
-      root?.render(
-        createElement(RemotePane, {
-          remote: REMOTE,
-          machineName: 'bee',
-          label: 'Build',
-          visible: true,
-          onClosed: () => {},
-        }),
-      ),
-    );
+    await updatePane();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
@@ -786,3 +806,198 @@ it.each([false, true])(
     expect(h.pasteIntoTerminal).toHaveBeenCalledTimes(drive ? 1 : 0);
   },
 );
+
+it('keeps the last screen on link loss and offers Reconnect', async () => {
+  const onReconnect = vi.fn();
+  await renderPane(true, { onReconnect });
+  await emit(attached());
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'frozen', since: null, size: null });
+  expect(h.terms[0].written).toContain('HELLO');
+  expect(host.querySelector('.remote-pane-note')?.textContent).toContain('bee is offline');
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-reconnect-machine]')?.click());
+  expect(onReconnect).toHaveBeenCalledOnce();
+});
+
+it('opens an offline agent without attaching and automatically attaches when it returns', async () => {
+  await renderPane(true, { offline: true, folder: '/remote/folder' });
+  expect(host.textContent).toContain('Build');
+  expect(host.textContent).toContain('/remote/folder');
+  expect(host.textContent).toContain('Reconnect');
+  expect(sent('remote:attach')).toHaveLength(0);
+  await updatePane({ offline: false, folder: '/remote/folder' });
+  expect(sent('remote:attach')).toHaveLength(1);
+  await emit(attached());
+  expect(h.terms[0].written).toContain('HELLO');
+});
+
+it('keeps the last screen and says Session ended if its row disappears', async () => {
+  await renderPane();
+  await emit(attached());
+  await updatePane({ ended: true });
+  expect(h.terms[0].written).toContain('HELLO');
+  expect(h.terms[0].disposed).toBe(false);
+  expect(host.querySelector('.remote-pane-note')?.textContent).toBe('Session ended');
+});
+
+it('retains the screen when resync starts and the session ends before a fresh paint', async () => {
+  await renderPane();
+  await emit(attached());
+  const state = (status: 'resyncing' | 'exited'): HostToWebview => ({
+    type: 'remote:state',
+    viewId: 'v1',
+    state: status,
+    since: null,
+    size: null,
+  });
+  await emit(state('resyncing'));
+  expect(h.terms[0].resets).toBe(0);
+  await emit(state('exited'));
+  expect(h.terms[0].resets).toBe(0);
+  expect(h.terms[0].written).toContain('HELLO');
+});
+
+it.each([
+  { offline: true },
+  { ended: true },
+  { unavailable: 'server' as const },
+  { unavailable: 'removed' as const },
+])('keeps the screen and guards input, resize and paste when unavailable %j', async (overrides) => {
+  await renderPane();
+  await emit(attached());
+  await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+  await updatePane(overrides);
+  const term = h.terms[0];
+  const count = sent('remote:resize').length;
+  term.dataHandler?.('q');
+  expect(inputs()).toEqual([]);
+  h.fitTo = { cols: 140, rows: 45 };
+  await act(async () => {
+    for (const callback of h.roCallbacks) callback();
+  });
+  expect(sent('remote:resize')).toHaveLength(count);
+  await act(async () =>
+    host.querySelector('textarea')?.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  expect(h.pasteIntoTerminal).not.toHaveBeenCalled();
+  expect(term.written).toContain('HELLO');
+  if (overrides.unavailable === 'server')
+    expect(host.textContent).toContain(MACHINES_STR.paneServerRestart);
+  if (overrides.unavailable === 'removed') expect(host.textContent).toContain('bee was removed');
+});
+
+it('a relay exit followed by machine removal preserves the screen and reports removal', async () => {
+  await renderPane();
+  await emit(attached());
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'exited', since: null, size: null });
+  await updatePane({ unavailable: 'removed' });
+  expect(host.querySelector('[role=status]')?.textContent).toBe('bee was removed');
+  expect(h.terms[0].written).toEqual(['HELLO']);
+});
+
+it.each([{ offline: true }, { ended: true }])(
+  'disables Close while unavailable %j',
+  async (state) => {
+    await renderPane();
+    await emit(attached());
+    await updatePane(state);
+    const close = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === MACHINES_STR.closeSession,
+    );
+    expect(close?.disabled).toBe(true);
+    await act(async () => close?.click());
+    expect(sent('remote:close')).toHaveLength(0);
+  },
+);
+
+it('offers Reconnect when a stopped session is opened offline without a screen', async () => {
+  await renderPane(true, { offline: true, peerExited: true, folder: '/remote/work' });
+  expect(sent('remote:attach')).toHaveLength(0);
+  expect(host.querySelector('[role=status]')?.textContent).toBe('bee is offline');
+  expect(host.querySelector('[data-reconnect-machine]')).not.toBeNull();
+  expect(host.textContent).toContain('/remote/work');
+});
+
+it('refits on an owner announcement even when this window already owns the grid', async () => {
+  await renderPane();
+  h.fitTo = { cols: 100, rows: 30 };
+  await emit(attached(true));
+  const owner = {
+    type: 'remote:owner',
+    viewId: 'v1',
+    owner: { owner: 'you', name: null },
+  } as const;
+  await emit(owner);
+  h.fitTo = { cols: 113, rows: 36 };
+  await emit(owner);
+  expect(sent('remote:resize')).toEqual([
+    expect.objectContaining({ cols: 113, rows: 36, claim: false }),
+  ]);
+});
+
+it('a legacy owner proposes its current layout after resync without a resize event', async () => {
+  await renderPane();
+  h.fitTo = { cols: 100, rows: 30 };
+  await emit(attached());
+  const term = h.terms[0];
+  await act(async () => term.dataHandler?.('a'));
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'resyncing', since: null, size: null });
+  await emit({
+    type: 'remote:state',
+    viewId: 'v1',
+    state: 'live',
+    since: null,
+    size: { cols: 100, rows: 30 },
+  });
+  await emit({ type: 'remote:data', viewId: 'v1', data: 'fresh' });
+  h.fitTo = { cols: 113, rows: 36 };
+  await act(async () => term.dataHandler?.('b'));
+  expect(h.posted.slice(-2)).toEqual([
+    expect.objectContaining({ type: 'remote:resize', cols: 113, rows: 36, claim: true }),
+    expect.objectContaining({ type: 'remote:input', data: 'b' }),
+  ]);
+});
+
+it('an old paint callback cannot reconnect the grid during a newer resync', async () => {
+  await renderPane();
+  h.fitTo = { cols: 100, rows: 30 };
+  await emit(attached());
+  const owner = {
+    type: 'remote:owner',
+    viewId: 'v1',
+    owner: { owner: 'you', name: null },
+  } as const;
+  const resync = {
+    type: 'remote:state',
+    viewId: 'v1',
+    state: 'resyncing',
+    since: null,
+    size: null,
+  } as const;
+  const live = (cols: number): HostToWebview => ({
+    type: 'remote:state',
+    viewId: 'v1',
+    state: 'live',
+    since: null,
+    size: { cols, rows: 30 },
+  });
+  await emit(owner);
+  await emit(resync);
+  await emit(live(200));
+  await emit({ type: 'remote:data', viewId: 'v1', data: 'first paint' });
+  await emit(owner);
+  const finishOldPaint = h.writeBarriers.shift();
+  expect(finishOldPaint).toBeTypeOf('function');
+  await emit(resync);
+  await emit(live(240));
+  h.fitTo = { cols: 113, rows: 36 };
+  await act(async () => finishOldPaint?.());
+  expect(h.terms[0].cols).toBe(240);
+  expect(sent('remote:resize')).toEqual([]);
+});

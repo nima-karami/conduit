@@ -57,7 +57,7 @@ const REMOTE: RemoteSessionRow = {
   machineName: 'box',
   machineState: 'up',
   session: SESSION,
-  parentSessionId: null,
+  parentId: null,
 };
 
 let host: HTMLDivElement | null = null;

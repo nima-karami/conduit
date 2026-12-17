@@ -988,7 +988,11 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           guestDirectory: p.record.guestDirectory,
           fingerprintWords: fingerprintWords(p.record.fingerprint),
         }
-      : { ...view, trust: 'own' };
+      : {
+          ...view,
+          trust: 'own',
+          ...(p.record.alertsMuted ? { alertsMuted: true as const } : {}),
+        };
   };
 
   return {
