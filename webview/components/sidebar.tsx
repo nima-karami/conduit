@@ -1427,6 +1427,7 @@ export function Sidebar({
             ? {
                 onDragStart: (event) => {
                   event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', remote.id);
                   setRemoteDrag(remote);
                 },
                 onDragEnd: () => {

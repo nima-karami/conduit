@@ -4,7 +4,7 @@
 // POSIX-quoted remote command locally with stdio inherited, and so needs no shell or sshd.
 
 const { spawn } = require('node:child_process');
-const { appendFileSync, existsSync, readFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, unlinkSync } = require('node:fs');
 const { Transform } = require('node:stream');
 
 const faultFile = process.env.FAKE_SSH_FAIL_FILE;
@@ -97,9 +97,11 @@ function runRemote() {
       ? process.env
       : { ...process.env, HOME: process.env.FAKE_SSH_HOME };
   const minor11 = process.env.FAKE_SSH_LINK_MINOR_11 === '1' && posixArgv?.includes('--link-stdio');
+  const dropReplyPath = process.env.FAKE_SSH_DROP_AGENT_REPLY_FILE;
+  const dropReply = dropReplyPath && posixArgv?.includes('--link-stdio');
   const child = posixArgv
     ? spawn(posixArgv[0], posixArgv.slice(1), {
-        stdio: minor11 ? ['pipe', 'pipe', 'inherit'] : 'inherit',
+        stdio: minor11 || dropReply ? ['pipe', 'pipe', 'inherit'] : 'inherit',
         windowsHide: true,
         env: remoteEnv,
       })
@@ -118,6 +120,9 @@ function runRemote() {
   if (minor11) {
     process.stdin.pipe(minor11Hello()).pipe(child.stdin);
     child.stdout.pipe(minor11Hello()).pipe(process.stdout);
+  } else if (dropReply) {
+    process.stdin.pipe(child.stdin);
+    child.stdout.pipe(dropAgentReply(dropReplyPath, () => child.kill())).pipe(process.stdout);
   }
   const pidLine = `fake-ssh: pid ${child.pid}\n`;
   process.stderr.write(pidLine);
@@ -159,6 +164,43 @@ function minor11Hello() {
         done = true;
         buffered = Buffer.alloc(0);
         callback(null, output);
+      } catch (error) {
+        callback(error);
+      }
+    },
+  });
+}
+
+// Cut this fixture's SSH stream after the peer has successfully acted, before the reply reaches A.
+function dropAgentReply(file, disconnect) {
+  let buffered = Buffer.alloc(0);
+  let dropped = false;
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      if (dropped) return callback();
+      buffered = Buffer.concat([buffered, chunk]);
+      try {
+        while (buffered.length >= 4) {
+          const length = buffered.readUInt32BE(0);
+          if (buffered.length < length + 4) break;
+          const wire = buffered.subarray(0, length + 4);
+          buffered = buffered.subarray(length + 4);
+          if (existsSync(file)) {
+            const frame = JSON.parse(wire.subarray(4));
+            if (
+              frame.t === 'agent.res' &&
+              frame.ok &&
+              frame.result.op === readFileSync(file, 'utf8')
+            ) {
+              unlinkSync(file);
+              dropped = true;
+              disconnect();
+              return callback();
+            }
+          }
+          this.push(wire);
+        }
+        callback();
       } catch (error) {
         callback(error);
       }

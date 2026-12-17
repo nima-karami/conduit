@@ -1,0 +1,182 @@
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { assert, captureFailure, finishScenario, launchApp, phase, pollUntil } from './harness.mjs';
+import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
+import { ECHO_AGENT, networkState, startServer } from './net-helpers.mjs';
+import { linkedAgentsEnv, linkedAgentsProfile } from './net-remote-agents.e2e.mjs';
+
+const WAIT = 15_000;
+export const MANAGE_SCENES = [
+  'links-agents-row-menu-full',
+  'links-agents-row-menu-old',
+  'links-manage-failed',
+];
+
+export async function runRemoteManage({ theme, legacy = false, prepare, capture } = {}) {
+  let launched;
+  let peer;
+  let client;
+  let peerWindow;
+  const userDataDir = linkedAgentsProfile(theme);
+  const dropFile = join(userDataDir, 'drop-agent-reply');
+  try {
+    peer = await startServer('manage-peer', { electronProfile: !capture && !legacy });
+    launched = await launchApp({
+      userDataDir,
+      openFolder: false,
+      env: { ...linkedAgentsEnv(legacy), FAKE_SSH_DROP_AGENT_REPLY_FILE: dropFile },
+    });
+    await prepare?.(launched);
+    client = await appServerClient(userDataDir);
+    const name = 'Remote worker';
+    const { sessionId } = await peer.c2.call('sessions.create', {
+      agentId: ECHO_AGENT,
+      home: peer.work,
+      name,
+    });
+    assert(
+      (await peer.c2.call('sessions.start', { sessionId })).ok,
+      'peer could not start the test agent',
+    );
+    const { bId } = await addSshMachine(client, peer, WAIT);
+    const { page } = launched;
+    page.setDefaultTimeout(WAIT);
+    const row = page.locator(`[data-remote-id="remote:${bId}:${sessionId}"]`);
+    const menu = () => page.getByRole('menuitem');
+    const item = (name) => page.getByRole('menuitem', { name, exact: true });
+    const peerRow = async () =>
+      (await peer.c2.call('events.subscribe')).sessions.find((session) => session.id === sessionId);
+    const waitFor = async (label, check) => assert(await pollUntil(check, WAIT, 50), label);
+    await row.waitFor({ state: 'visible' });
+    await row.click({ button: 'right' });
+
+    if (legacy) {
+      await item('How to update').waitFor({ state: 'visible' });
+      assert(
+        (await item('Open').isVisible()) && (await item('Close').isVisible()),
+        'legacy Open or Close is missing',
+      );
+      assert((await item('Rename').count()) === 0, 'legacy menu offers Rename');
+      await capture?.('links-agents-row-menu-old', launched);
+      if (!capture) {
+        await item('How to update').click();
+        await page
+          .getByText(/Install the latest Conduit on .* then disconnect and reconnect this link/)
+          .waitFor();
+      }
+      return;
+    }
+
+    phase('the full remote row menu exposes only supported actions');
+    await item('Move to space').waitFor({ state: 'visible' });
+    assert(await item('New agent here').isVisible(), 'remote menu is missing New agent here');
+    assert(
+      !(await menu().allTextContents()).some((text) => /Pin|split|Move to window/.test(text)),
+      'remote menu exposes a local action',
+    );
+    await capture?.('links-agents-row-menu-full', launched);
+    await page.keyboard.press('Escape');
+
+    if (!capture) peerWindow = await launchApp({ userDataDir: peer.userData, openFolder: false });
+    const peerUiRow = peerWindow?.page.locator(`[data-sessionid="${sessionId}"]`);
+    await peerUiRow?.waitFor({ timeout: WAIT });
+    phase('rename by F2, then move by menu and drag');
+    await row.press('F2');
+    const rename = page.getByRole('textbox', { name: `Rename ${name}` });
+    await rename.fill('Renamed worker');
+    await rename.press('Enter');
+    await waitFor(
+      'the rename did not reach B',
+      async () => (await peerRow())?.name === 'Renamed worker',
+    );
+    await peerUiRow?.getByText('Renamed worker', { exact: true }).waitFor({ timeout: WAIT });
+    if (capture) {
+      writeFileSync(dropFile, 'rename');
+      await row.press('F2');
+      const input = page.getByRole('textbox', { name: 'Rename Renamed worker' });
+      await input.fill('Retry worker');
+      await input.press('Enter');
+      await page
+        .getByRole('button', { name: 'Try again', exact: true })
+        .waitFor({ state: 'visible' });
+      await capture('links-manage-failed', launched);
+      return;
+    }
+
+    const { id: target } = await peer.c2.call('projects.create', { name: 'Remote work' });
+    const space = page.locator('[data-space-id]').filter({ hasText: 'Remote work' });
+    await space.waitFor({ state: 'visible' });
+    await row.click({ button: 'right' });
+    await item('Move to space').hover();
+    await item('Remote work').click();
+    await waitFor('the move did not reach B', async () => (await peerRow())?.projectId === target);
+    await peerWindow?.page.locator(`[data-space-id="${target}"]`).click({ timeout: WAIT });
+    await peerUiRow?.waitFor({ state: 'visible', timeout: WAIT });
+    await row.waitFor({ state: 'visible' });
+    await peer.c2.call('sessions.create', {
+      agentId: ECHO_AGENT,
+      home: peer.work,
+      name: 'Unfiled worker',
+    });
+    const noSpace = page.locator('[data-space-id="no-space"]');
+    await noSpace.waitFor({ state: 'visible', timeout: WAIT });
+    await row.dragTo(noSpace, { timeout: WAIT });
+    await waitFor(
+      'drag to No space did not clear B membership',
+      async () => !(await peerRow())?.projectId,
+    );
+
+    await peerWindow?.page.locator('[data-space-id="no-space"]').click({ timeout: WAIT });
+    await peerUiRow?.waitFor({ state: 'visible', timeout: WAIT });
+
+    phase('relaunch and close a stopped remote agent');
+    const stop = async () => {
+      const view = await client.call('remote.attach', { machineId: bId, sessionId });
+      await client.call('remote.input', { machineId: bId, sessionId, data: 'exit-23\r' });
+      await client.call('remote.detach', { viewId: view.viewId });
+      await waitFor('the agent did not stop', async () => (await peerRow())?.status === 'exited');
+      await waitFor(
+        'the stopped snapshot did not reach A',
+        async () =>
+          (await networkState({ c2: client })).links
+            .find((link) => link.machineId === bId)
+            ?.snapshot?.sessions.find((session) => session.sessionId === sessionId)?.status ===
+          'exited',
+      );
+    };
+    await stop();
+    await row.click({ button: 'right' });
+    await item('Relaunch').click();
+    await waitFor(
+      'B did not relaunch the agent',
+      async () => (await peerRow())?.status === 'running',
+    );
+    await stop();
+    await row.click({ button: 'right' });
+    await item('Close').click();
+    await waitFor('B still has the closed agent', async () => (await peerRow()) === undefined);
+    await row.waitFor({ state: 'hidden' });
+    await peerUiRow?.waitFor({ state: 'hidden', timeout: WAIT });
+  } catch (error) {
+    if (launched) await captureFailure();
+    throw error;
+  } finally {
+    client?.close();
+    await launched?.cleanup();
+    await peerWindow?.cleanup();
+    await peer?.stop();
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let code = 0;
+  try {
+    await runRemoteManage();
+    await runRemoteManage({ legacy: true });
+  } catch (error) {
+    console.error('[net-remote-manage] FAIL', error);
+    code = 1;
+  }
+  await finishScenario(code);
+}

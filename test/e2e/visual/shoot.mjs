@@ -1820,6 +1820,8 @@ const [
   linkedAgents,
   linkedRequests,
   sharedSpaces,
+  remoteManage,
+  remoteStart,
 ] = await Promise.all([
   import('../conduit-mcp-helpers.mjs'),
   import('../guest-links-ui-flow.mjs'),
@@ -1828,6 +1830,8 @@ const [
   import('../net-remote-agents.e2e.mjs'),
   import('../net-requests.e2e.mjs'),
   import('../net-space-sync.e2e.mjs'),
+  import('../net-remote-manage.e2e.mjs'),
+  import('../net-remote-start.e2e.mjs'),
 ]);
 const {
   assert,
@@ -1868,13 +1872,21 @@ if (requestedLinks.length) {
       const spaceScenes = allLinks
         ? sharedSpaces.SPACE_SCENES
         : requestedLinks.filter((name) => sharedSpaces.SPACE_SCENES.includes(name));
+      const manageScenes = remoteManage.MANAGE_SCENES.filter(
+        (name) => allLinks || requestedLinks.includes(name),
+      );
+      const startScenes = remoteStart.START_SCENES.filter(
+        (name) => allLinks || requestedLinks.includes(name),
+      );
       const otherLinks = requestedLinks.filter(
         (name) =>
           name !== MUTUAL_OLD_SCENE &&
           !SHARED_SIZE_SCENES.includes(name) &&
           !linkedAgents.REMOTE_AGENT_SCENES.includes(name) &&
           !LINKED_REQUEST_SCENES.includes(name) &&
-          !sharedSpaces.SPACE_SCENES.includes(name),
+          !sharedSpaces.SPACE_SCENES.includes(name) &&
+          !manageScenes.includes(name) &&
+          !startScenes.includes(name),
       );
       if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
       if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
@@ -1898,6 +1910,25 @@ if (requestedLinks.length) {
               linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
           },
         });
+      }
+      if (manageScenes.length || startScenes.length) {
+        const dest = join(outDir, theme || 'default');
+        mkdirSync(dest, { recursive: true });
+        const captured = new Set();
+        const capture = async (name, launched) => {
+          if (!manageScenes.includes(name) && !startScenes.includes(name)) return;
+          linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
+          captured.add(name);
+        };
+        const prepare = ({ app }) => setHiddenSceneSize(app);
+        const old = 'links-agents-row-menu-old';
+        if (manageScenes.some((name) => name !== old))
+          await remoteManage.runRemoteManage({ theme, prepare, capture });
+        if (manageScenes.includes(old))
+          await remoteManage.runRemoteManage({ theme, legacy: true, prepare, capture });
+        if (startScenes.length) await remoteStart.runRemoteStart({ theme, prepare, capture });
+        for (const name of [...manageScenes, ...startScenes])
+          assert(captured.has(name), `Missing remote management scene ${name}`);
       }
       if (allLinks || requestedLinks.includes(MUTUAL_OLD_SCENE))
         linksShots += await captureMutualOld(theme);
@@ -1928,7 +1959,9 @@ if (
     (name) =>
       linkedAgents.REMOTE_AGENT_SCENES.includes(name) ||
       LINKED_REQUEST_SCENES.includes(name) ||
-      sharedSpaces.SPACE_SCENES.includes(name),
+      sharedSpaces.SPACE_SCENES.includes(name) ||
+      remoteManage.MANAGE_SCENES.includes(name) ||
+      remoteStart.START_SCENES.includes(name),
   )
 )
   await finishScenario(0);

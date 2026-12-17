@@ -96,6 +96,7 @@ export function RemoteFolderPicker({
       >
         <input
           aria-label="Remote folder path"
+          disabled={loading}
           value={path}
           onChange={(event) => setPath(event.target.value)}
         />
