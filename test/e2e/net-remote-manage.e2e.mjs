@@ -1,5 +1,4 @@
-import { writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, captureFailure, finishScenario, launchApp, phase, pollUntil } from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
@@ -19,13 +18,12 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
   let client;
   let peerWindow;
   const userDataDir = linkedAgentsProfile(theme);
-  const dropFile = join(userDataDir, 'drop-agent-reply');
   try {
     peer = await startServer('manage-peer', { electronProfile: !capture && !legacy });
     launched = await launchApp({
       userDataDir,
       openFolder: false,
-      env: { ...linkedAgentsEnv(legacy), FAKE_SSH_DROP_AGENT_REPLY_FILE: dropFile },
+      env: linkedAgentsEnv(legacy),
     });
     await prepare?.(launched);
     client = await appServerClient(userDataDir);
@@ -91,24 +89,23 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
       async () => (await peerRow())?.name === 'Renamed worker',
     );
     await peerUiRow?.getByText('Renamed worker', { exact: true }).waitFor({ timeout: WAIT });
-    if (capture) {
-      writeFileSync(dropFile, 'rename');
-      await row.press('F2');
-      const input = page.getByRole('textbox', { name: 'Rename Renamed worker' });
-      await input.fill('Retry worker');
-      await input.press('Enter');
-      await page
-        .getByRole('button', { name: 'Try again', exact: true })
-        .waitFor({ state: 'visible' });
-      await capture('links-manage-failed', launched);
-      return;
-    }
-
     const { id: target } = await peer.c2.call('projects.create', { name: 'Remote work' });
     const space = page.locator('[data-space-id]').filter({ hasText: 'Remote work' });
     await space.waitFor({ state: 'visible' });
     await row.click({ button: 'right' });
     await item('Move to space').hover();
+    if (capture) {
+      await item('Remote work').waitFor({ state: 'visible' });
+      await peer.c2.call('projects.delete', { id: target });
+      await space.waitFor({ state: 'hidden' });
+      await item('Remote work').click();
+      await page
+        .getByRole('button', { name: 'Try again', exact: true })
+        .waitFor({ state: 'visible' });
+      assert(!(await peerRow())?.projectId, 'a refused move changed the remote membership');
+      await capture('links-manage-failed', launched);
+      return;
+    }
     await item('Remote work').click();
     await waitFor('the move did not reach B', async () => (await peerRow())?.projectId === target);
     await peerWindow?.page.locator(`[data-space-id="${target}"]`).click({ timeout: WAIT });

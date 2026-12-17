@@ -21,6 +21,7 @@ export function NewSessionMachine({
     <select
       className="ns-chip ns-machine"
       aria-label="Machine"
+      title={machines.find((machine) => machine.id === selected)?.name ?? 'This computer'}
       value={selected ?? ''}
       disabled={disabled}
       onChange={(event) => onChange(event.target.value || null)}

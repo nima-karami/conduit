@@ -1854,6 +1854,7 @@ body.resizing .panel__resize::after {
 
 .ns__placement {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;

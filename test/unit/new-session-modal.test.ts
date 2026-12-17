@@ -957,7 +957,7 @@ it('uses the remote agent catalogue, reads a chosen role file locally, and keeps
     ],
     list: vi.fn(),
     onStarted: vi.fn(),
-    startOn: vi.fn(async () => ({
+    startOn: vi.fn<NonNullable<NewSessionModalProps['remote']>['startOn']>(async () => ({
       ok: false,
       error: 'folder_missing',
       message: 'That folder is unavailable.',
@@ -1016,7 +1016,11 @@ it('leaves a possible remote launch on its machine without a retry button', asyn
     ],
     list: vi.fn(),
     onStarted: vi.fn(),
-    startOn: vi.fn(async () => ({ ok: false, error: 'launch_unconfirmed', message: 'Unknown' })),
+    startOn: vi.fn<NonNullable<NewSessionModalProps['remote']>['startOn']>(async () => ({
+      ok: false,
+      error: 'launch_unconfirmed',
+      message: 'Unknown',
+    })),
   });
   await click(startBtn());
   expect(q('.ns__error')?.textContent).toBe(
