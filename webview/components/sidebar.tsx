@@ -555,10 +555,10 @@ export function Sidebar({
   const remoteByLead = useMemo(() => {
     const byLead = new Map<string, RemoteRow[]>();
     for (const r of remoteRows) {
-      if (r.parentSessionId === null) continue;
-      const list = byLead.get(r.parentSessionId) ?? [];
+      if (r.parentId === null) continue;
+      const list = byLead.get(r.parentId) ?? [];
       list.push(r);
-      byLead.set(r.parentSessionId, list);
+      byLead.set(r.parentId, list);
     }
     return byLead;
   }, [remoteRows]);
@@ -570,8 +570,7 @@ export function Sidebar({
   // Each remote row's lead as last seen, so a row that vanishes still hands focus to its lead.
   const leadOfRemote = useRef(new Map<string, string>());
   useEffect(() => {
-    for (const r of remoteRows)
-      if (r.parentSessionId !== null) leadOfRemote.current.set(r.id, r.parentSessionId);
+    for (const r of remoteRows) if (r.parentId !== null) leadOfRemote.current.set(r.id, r.parentId);
   }, [remoteRows]);
   const knownSessionIds = useMemo(
     () => new Set([...sessionsById.keys(), ...(externalTreeParentIds ?? [])]),
@@ -790,7 +789,7 @@ export function Sidebar({
     if (active && active !== document.body && !treeRef.current?.contains(active)) return;
     let next: string | undefined;
     let p = isRemoteNavId(focusId)
-      ? (remoteById.get(focusId)?.parentSessionId ?? leadOfRemote.current.get(focusId) ?? null)
+      ? (remoteById.get(focusId)?.parentId ?? leadOfRemote.current.get(focusId) ?? null)
       : (model.rows[focusId]?.parentId ?? null);
     while (p !== null && next === undefined) {
       if (navIds.includes(p)) next = p;
@@ -912,8 +911,7 @@ export function Sidebar({
       if (!r) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        if (r.parentSessionId !== null && navIds.includes(r.parentSessionId))
-          focusItem(r.parentSessionId);
+        if (r.parentId !== null && navIds.includes(r.parentId)) focusItem(r.parentId);
       } else if (e.key === 'Enter') {
         e.preventDefault();
         setFocusId(navId);

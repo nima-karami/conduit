@@ -879,7 +879,7 @@ function remoteRow(sessionId: string, parent: string | null, o: { label?: string
     id: remoteKeyId(key),
     machineName: 'win-box',
     machineState: 'up' as const,
-    parentSessionId: parent,
+    parentId: parent,
     session: {
       sessionId,
       handle: null,
