@@ -1547,6 +1547,9 @@ describe('domain space sync', () => {
     const removed: string[] = [];
     h.deps.projectDeleted = (id) => removed.push(id);
     const sessionId = await h.create({ projectId: 'local' });
+    const started = await h.call('sessions.start', { sessionId });
+    expect(started).toMatchObject({ ok: true, generation: expect.any(Number) });
+    const before = h.domain.snapshot().sessions.find((session) => session.id === sessionId);
     expect(h.domain.spaces.sharedOf('local')).toEqual({ sharedId: 'x', name: 'Work' });
     expect(await h.domain.spaces.apply('peer', deleted)).toMatchObject({
       ok: true,
@@ -1558,6 +1561,10 @@ describe('domain space sync', () => {
     expect(
       h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
     ).toBeUndefined();
+    const after = h.domain.snapshot().sessions.find((session) => session.id === sessionId);
+    expect(after?.status).toBe('running');
+    expect(after?.runtime).toEqual(before?.runtime);
+    expect(h.runtime.spawns).toHaveLength(1);
     expect(h.domain.snapshot().stores.projects).toEqual([]);
     expect(removed).toEqual(['local']);
   });
@@ -1620,6 +1627,60 @@ describe('domain space sync', () => {
       ok: true,
       refused: [{ reason: 'capacity' }],
     });
+  });
+
+  it('waits for an older coalesced membership write before applying a remote delete', async () => {
+    const h = domainHarness({ files: { 'projects.json': initial } });
+    const write = atomicWrite.atomicWriteFile;
+    let release: (() => void) | undefined;
+    let heldWrite = false;
+    const spy = vi.spyOn(atomicWrite, 'atomicWriteFile').mockImplementation((file, ...args) => {
+      if (file === path.join(h.userData, 'sessions.json') && !heldWrite) {
+        heldWrite = true;
+        release = () => {
+          release = undefined;
+          write(file, ...args);
+        };
+        return;
+      }
+      return write(file, ...args);
+    });
+    try {
+      await h.create({ projectId: 'local' });
+      await vi.waitFor(() => expect(release).toBeDefined());
+      const apply = h.domain.spaces.apply('peer', deleted);
+      const finished = vi.fn();
+      void apply.then(finished);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(finished).not.toHaveBeenCalled();
+      expect(h.domain.snapshot().stores.projects.map((space) => space.id)).toEqual(['local']);
+      release?.();
+      await expect(apply).resolves.toMatchObject({ ok: true });
+    } finally {
+      release?.();
+      spy.mockRestore();
+    }
+  });
+
+  it('warns once while the local book exceeds the wire space cap', async () => {
+    const projects = Array.from({ length: 501 }, (_, order) => ({
+      id: `local-${order}`,
+      name: 'Work',
+      order,
+    }));
+    const h = domainHarness({
+      files: { 'projects.json': JSON.stringify({ version: 1, projects }) },
+    });
+    expect(h.domain.spaces.frame('one')?.records).toHaveLength(500);
+    expect(h.domain.spaces.frame('two')?.records).toHaveLength(500);
+    expect(
+      h.logs.filter((line) => line.includes('Only the first 500 spaces are shared')),
+    ).toHaveLength(1);
+    await h.call('projects.delete', { id: 'local-500' });
+    await h.call('projects.create', { name: 'Over the cap again' });
+    expect(
+      h.logs.filter((line) => line.includes('Only the first 500 spaces are shared')),
+    ).toHaveLength(2);
   });
 
   it.each(['{corrupt', '{"version":999,"projects":[]}'])(

@@ -558,6 +558,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     now,
     rand: Math.random,
     after,
+    onMalformedSpaceSync: (machineId) => spaceSync?.malformed(machineId),
     onMalformedMessage: (machineId, envelope) => messaging.onMalformedMessage(machineId, envelope),
     onFrame: (machineId, f, channel) => {
       if (f.t === 'space.sync') {

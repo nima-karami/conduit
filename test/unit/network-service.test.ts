@@ -86,6 +86,7 @@ interface ServerOpts {
   log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
   spaces?: NetworkDeps['spaces'];
+  acceptedMinor?: number;
   observe?: TerminalRuntime['observe'];
   emitAttention?: (event: ServerEvents['remote.attention']) => void;
   sizeViewing?: NetworkDeps['sizeOwner']['viewing'];
@@ -847,8 +848,13 @@ function testHello(id: Identity): HelloFrame {
   };
 }
 
-async function signedPeer(stream: Duplex, id: Identity, frames: LinkFrame[]) {
-  const hello = testHello(id);
+async function signedPeer(
+  stream: Duplex,
+  id: Identity,
+  frames: LinkFrame[],
+  minor: number = LINK_PROTOCOL.minor,
+) {
+  const hello = { ...testHello(id), protocol: { major: LINK_PROTOCOL.major, minor } };
   if (!hello.nonce) throw new Error('missing nonce');
   const nonce = hello.nonce;
   const result = await openConnection(stream, {
@@ -870,7 +876,12 @@ async function signedPeer(stream: Duplex, id: Identity, frames: LinkFrame[]) {
   return result;
 }
 
-async function acceptedPeer(dir: string, peerIdentity: Identity, frames: LinkFrame[]) {
+async function acceptedPeer(
+  dir: string,
+  peerIdentity: Identity,
+  frames: LinkFrame[],
+  minor?: number,
+) {
   const socket = createConnection(join(dirname(dir), 'conduit-link.sock'));
   cleanup.push(() => {
     socket.destroy();
@@ -885,7 +896,7 @@ async function acceptedPeer(dir: string, peerIdentity: Identity, frames: LinkFra
   preamble.writeUInt32BE(body.length, 0);
   body.copy(preamble, 4);
   socket.write(preamble);
-  return signedPeer(socket, peerIdentity, frames);
+  return signedPeer(socket, peerIdentity, frames, minor);
 }
 
 async function mutualViewPeer(opts: ServerOpts = {}) {
@@ -911,7 +922,7 @@ async function mutualViewPeer(opts: ServerOpts = {}) {
   };
   const accept = async () => {
     const frames: LinkFrame[] = [];
-    const connection = await acceptedPeer(local.dir, peer.identity, frames);
+    const connection = await acceptedPeer(local.dir, peer.identity, frames, opts.acceptedMinor);
     return { connection, frames };
   };
   const dialed = await dial();
@@ -955,6 +966,57 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
         (frame) => frame.t === 'space.sync',
       ),
     ).toHaveLength(1);
+  });
+
+  it('checks the specific inbound channel minor even with a supported outbound channel', async () => {
+    const apply = vi.fn(async () => ({ ok: true as const, changes: [], refused: [] }));
+    const fixture = await mutualViewPeer({
+      acceptedMinor: 13,
+      spaces: {
+        frame: () => ({ first: false, records: [] }),
+        apply,
+        sharedOf: () => null,
+        localOf: () => null,
+        onChange: () => () => {},
+      },
+    });
+    const audit: AuditEvent[] = [];
+    fixture.local.net.setAuditTap({ record: (event) => audit.push(event) });
+    fixture.accepted.connection.send({ t: 'space.sync', first: true, records: [] });
+    await until(() => audit.some((event) => event.kind === 'space.refused'));
+    expect(audit.find((event) => event.kind === 'space.refused')).toMatchObject({
+      detail: { reason: 'link-ineligible' },
+    });
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('audits a malformed authenticated space frame once per peer without applying it', async () => {
+    const apply = vi.fn(async () => ({ ok: true as const, changes: [], refused: [] }));
+    const fixture = await mutualViewPeer({
+      spaces: {
+        frame: () => ({ first: false, records: [] }),
+        apply,
+        sharedOf: () => null,
+        localOf: () => null,
+        onChange: () => () => {},
+      },
+    });
+    const audit: AuditEvent[] = [];
+    fixture.local.net.setAuditTap({ record: (event) => audit.push(event) });
+    const malformed: LinkFrame = {
+      t: 'space.sync',
+      first: false,
+      records: [
+        { ids: [], name: 'Bad', stamp: { n: 1, by: 'peer' }, fresh: false, deleted: false },
+      ],
+    };
+    fixture.accepted.connection.send(malformed);
+    fixture.accepted.connection.send(malformed);
+    fixture.accepted.connection.send({ t: 'space.sync', first: false, records: [] });
+    await until(() => apply.mock.calls.length === 1);
+    expect(audit.filter((event) => event.kind === 'space.refused')).toEqual([
+      { kind: 'space.refused', peer: fixture.id, detail: { reason: 'malformed' } },
+    ]);
   });
 
   it('resends the policy snapshot when a one-way controller replaces its accepted stream', async () => {

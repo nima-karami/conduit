@@ -266,3 +266,70 @@ describe('space sync sender', () => {
     expect(net.sent.some(({ from, to }) => from === 'c' && to === 'a')).toBe(true);
   });
 });
+
+it.each([true, false])(
+  'holds an incoming first exchange and coalesces pending frames with initial first=%s',
+  async (first) => {
+    const net = fixture(['b']);
+    const local = net.node('b');
+    for (const peer of ['a', 'z']) {
+      local.peerRows.set(peer, { machineId: peer, own: true, ssh: true, up: true, minor: 14 });
+    }
+    local.sync.linkUp('z');
+    local.sync.linkUp('a');
+    local.sync.frame('a', { t: 'space.sync', first, records: [] });
+    for (let i = 0; i < 25; i++) {
+      local.sync.frame('a', {
+        t: 'space.sync',
+        first: false,
+        records: [
+          {
+            ids: [`remote-${i}`],
+            name: `Remote ${i}`,
+            stamp: { n: i, by: 'a' },
+            deleted: false,
+            fresh: false,
+          },
+        ],
+      });
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    expect(local.books().peers).not.toContain('a');
+    local.peerRows.delete('z');
+    local.sync.forget('z');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(local.books().spaces.map((space) => space.name)).toEqual(['Home', 'Remote 24']);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(net.warnings).toEqual([]);
+  },
+);
+
+it('answers first even when a known peer sends the same digest', async () => {
+  const net = fixture(['b']);
+  const local = net.node('b');
+  local.setBook({ spaces: [], tombstones: [], peers: ['a'] });
+  local.peerRows.set('a', { machineId: 'a', own: true, ssh: true, up: true, minor: 14 });
+  local.sync.linkUp('a');
+  const initial = net.sent.length;
+  local.sync.frame('a', { t: 'space.sync', first: true, records: [] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(net.sent).toHaveLength(initial + 1);
+});
+
+it('keeps a known peer’s first intent when a newer queued frame replaces it', async () => {
+  const net = fixture(['b']);
+  const local = net.node('b');
+  local.setBook({ spaces: [], tombstones: [], peers: ['a'] });
+  for (const peer of ['a', 'z']) {
+    local.peerRows.set(peer, { machineId: peer, own: true, ssh: true, up: true, minor: 14 });
+  }
+  local.sync.linkUp('z');
+  local.sync.frame('a', { t: 'space.sync', first: true, records: [] });
+  local.sync.frame('a', { t: 'space.sync', first: false, records: [] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(net.sent.map(({ to }) => to)).toEqual(['z']);
+  local.peerRows.delete('z');
+  local.sync.forget('z');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(net.sent.map(({ to }) => to)).toEqual(['z', 'a']);
+});

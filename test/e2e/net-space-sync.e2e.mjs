@@ -10,7 +10,7 @@ import {
   profileDir,
 } from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
-import { ECHO_AGENT, startServer } from './net-helpers.mjs';
+import { ECHO_AGENT, readAudit, startServer } from './net-helpers.mjs';
 import { linkedAgentsEnv } from './net-remote-agents.e2e.mjs';
 
 const WAIT = 15_000;
@@ -142,7 +142,9 @@ async function run() {
         async () => {
           try {
             echoView = await a.c2.call('remote.attach', { machineId: bId, sessionId });
-            return echoView.firstPaint.includes('E2E-READY');
+            if (echoView.firstPaint.includes('E2E-READY')) return true;
+            await a.c2.call('remote.detach', { viewId: echoView.viewId });
+            return false;
           } catch {
             return false;
           }
@@ -152,10 +154,31 @@ async function run() {
       ),
       'B’s original echo agent did not survive the restart and delete',
     );
-    await a.c2.call('remote.input', { machineId: bId, sessionId, data: 'after-delete\r' });
+    const eventStart = a.c2.events.length;
+    await a.c2.call('remote.input', { machineId: bId, sessionId, data: 'z\r' });
+    const driveEvents = () =>
+      readAudit(b.userData)
+        .filter((event) => event.kind === 'drive.start' || event.kind === 'drive.refused')
+        .slice(-10);
     assert(
-      await pollUntil(() => JSON.stringify(a.c2.events).includes('ECHO:after-delete'), WAIT, 100),
-      'B’s original agent did not echo after its space was deleted',
+      await pollUntil(
+        () =>
+          driveEvents().some(
+            (event) => event.kind === 'drive.start' && event.detail?.sessionId === sessionId,
+          ),
+        WAIT,
+        100,
+      ),
+      `B did not accept input for its original session: ${JSON.stringify(driveEvents())}`,
+    );
+    const output = () =>
+      a.c2.events
+        .slice(eventStart)
+        .filter((event) => event.type === 'remote.data' && event.data.viewId === echoView.viewId)
+        .map((event) => event.data.data);
+    assert(
+      await pollUntil(() => output().join('').includes('ECHO:z'), WAIT, 100),
+      `B accepted input but the original view did not echo: ${JSON.stringify(output().slice(-10))}`,
     );
     await a.c2.call('remote.detach', { viewId: echoView.viewId });
 

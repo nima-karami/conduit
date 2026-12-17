@@ -24,7 +24,7 @@ interface SpaceSyncDeps {
 interface Connection {
   sent?: string;
   seen?: string;
-  pending: SyncFrame[];
+  pending: SyncFrame | null;
   busy: boolean;
 }
 
@@ -50,7 +50,7 @@ export function createSpaceSync(deps: SpaceSyncDeps) {
   function connectionOf(id: string): Connection {
     const prior = connections.get(id);
     if (prior) return prior;
-    const connection: Connection = { pending: [], busy: false };
+    const connection: Connection = { pending: null, busy: false };
     connections.set(id, connection);
     return connection;
   }
@@ -95,6 +95,14 @@ export function createSpaceSync(deps: SpaceSyncDeps) {
     });
   }
 
+  function refuse(id: string, reason: 'link-ineligible' | 'malformed'): void {
+    if (closed) return;
+    const now = deps.now();
+    if (now - (denied.get(id) ?? -Infinity) < REFUSAL_MS) return;
+    denied.set(id, now);
+    audit('space.refused', id, undefined, reason);
+  }
+
   async function apply(id: string, connection: Connection, frame: SyncFrame): Promise<void> {
     const { first, records } = frame;
     connection.seen = spaceDigest(records);
@@ -133,17 +141,17 @@ export function createSpaceSync(deps: SpaceSyncDeps) {
   function pump(): void {
     if (closed) return;
     for (const [id, connection] of connections) {
-      const frame = connection.pending[0];
+      const frame = connection.pending;
       if (connection.busy || !frame || !canSync(peerOf(id))) continue;
-      const first = frame.first && deps.spaces.frame(id)?.first;
+      const first = frame.first || deps.spaces.frame(id)?.first;
       if (first && exchange && exchange.peer !== id) continue;
       if (first) beginFirst(id);
-      connection.pending.shift();
+      connection.pending = null;
       connection.busy = true;
       void apply(id, connection, frame);
     }
     for (const [id, connection] of connections) {
-      if (connection.busy || connection.pending.length || !canSync(peerOf(id))) continue;
+      if (connection.busy || connection.pending || !canSync(peerOf(id))) continue;
       const body = deps.spaces.frame(id);
       if (!body) continue;
       if (body.first) {
@@ -173,16 +181,16 @@ export function createSpaceSync(deps: SpaceSyncDeps) {
       if (closed) return;
       const peer = peerOf(id);
       if (!supportedChannel || !canSync(peer)) {
-        const now = deps.now();
-        if (now - (denied.get(id) ?? -Infinity) >= REFUSAL_MS) {
-          denied.set(id, now);
-          audit('space.refused', id, undefined, 'link-ineligible');
-        }
+        refuse(id, 'link-ineligible');
         return;
       }
       const connection = connectionOf(id);
-      connection.pending.push(frame);
+      // Retain the first-exchange intent even when a newer full frame replaces the queued one.
+      connection.pending = { ...frame, first: frame.first || connection.pending?.first === true };
       pump();
+    },
+    malformed(id: string): void {
+      refuse(id, 'malformed');
     },
     forget(id: string): void {
       connections.delete(id);

@@ -885,8 +885,17 @@ export function createDomain(deps: DomainDeps): Domain {
   if (startup.writeSessions && sessionsWriteAllowed())
     writeSync('sessions.json', serializeSessions(persistedSessions()));
 
+  let spaceCut = false;
+  const warnSpaceCut = () => {
+    const cut = projectStore.list().filter((space) => !space.held).length > SPACE_RECORDS_MAX;
+    if (cut && !spaceCut)
+      log.warn('persist', `Only the first ${SPACE_RECORDS_MAX} spaces are shared`);
+    spaceCut = cut;
+  };
+  warnSpaceCut();
   mgr.onChange(() => changed());
   projectStore.onChange(() => {
+    warnSpaceCut();
     projectsDirty = true;
     schedulePersist('projects');
     deps.emit('data.changed', { store: 'projects', value: projectStore.list() });

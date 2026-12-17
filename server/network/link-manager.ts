@@ -86,6 +86,7 @@ export interface LinkManagerDeps {
   /** Every frame that isn't link control: messages, snapshots, views, drive. */
   onFrame(machineId: string, frame: LinkFrame, channel: LinkChannel | null): void;
   onMalformedMessage(machineId: string, envelope: MessageEnvelope): void;
+  onMalformedSpaceSync?(machineId: string): void;
   /** Fired on any change a view would show. */
   changed(): void;
   /** The owner private key arrived over this link: verify and store it; false refuses it. */
@@ -781,6 +782,10 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     opened.start({
       onFrame: (f) => onFrame(p, direction, opened, f),
       onClose: (why) => onClose(p, current, opened, why),
+      onMalformedSpaceSync: () => {
+        if (current.conn === opened && !retired(p) && !terminal(p, current))
+          deps.onMalformedSpaceSync?.(p.record.machineId);
+      },
       onMalformedMessage: (envelope) => {
         if (current.conn === opened && !retired(p) && !terminal(p, current))
           deps.onMalformedMessage(p.record.machineId, envelope);
