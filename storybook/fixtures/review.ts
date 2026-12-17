@@ -232,3 +232,27 @@ export function reviewHistoryHost(state: 'ready' | 'empty' | 'loading' | 'error'
     },
   };
 }
+
+export function reviewArtwork(edition: 'original' | 'revised') {
+  const color = edition === 'original' ? '#216869' : '#284782';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240">
+  <rect width="400" height="240" rx="24" fill="${color}"/>
+  <circle cx="200" cy="99" r="46" fill="none" stroke="#fff6da" stroke-width="3"/>
+  <path d="M219 75 209 107 181 123 191 91Z" fill="#fff6da"/>
+  <text x="200" y="183" fill="#fff6da" text-anchor="middle" font-family="sans-serif" font-size="24">COMPASS</text>
+</svg>`;
+  return {
+    mime: 'image/svg+xml',
+    dataUrl: `data:image/svg+xml;base64,${btoa(svg)}`,
+    bytes: svg.length,
+  };
+}
+
+export const reviewImagePath = '/demo/compass/assets/workspace-sign-in-branding.svg';
+export const reviewImageDiff: FileDiffDTO = {
+  path: reviewImagePath,
+  head: '',
+  work: '',
+  binary: true,
+  image: { head: reviewArtwork('original'), work: reviewArtwork('revised'), status: 'modified' },
+};
