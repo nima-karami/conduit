@@ -111,14 +111,29 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
     await peerWindow?.page.locator(`[data-space-id="${target}"]`).click({ timeout: WAIT });
     await peerUiRow?.waitFor({ state: 'visible', timeout: WAIT });
     await row.waitFor({ state: 'visible' });
-    await peer.c2.call('sessions.create', {
+    const { sessionId: unfiled } = await peer.c2.call('sessions.create', {
       agentId: ECHO_AGENT,
       home: peer.work,
       name: 'Unfiled worker',
     });
     const noSpace = page.locator('[data-space-id="no-space"]');
     await noSpace.waitFor({ state: 'visible', timeout: WAIT });
-    await row.dragTo(noSpace, { timeout: WAIT });
+    // Wait for the worker that can reorder the source rows, then move twice over the drop
+    // target so Chromium delivers dragover before we release the mouse.
+    await page.locator(`[data-remote-id="remote:${bId}:${unfiled}"]`).waitFor();
+    await row.hover();
+    const dropBounds = await noSpace.boundingBox();
+    assert(dropBounds, 'No space has no drop bounds');
+    await page.mouse.down();
+    try {
+      const x = dropBounds.x + dropBounds.width / 2;
+      const y = dropBounds.y + dropBounds.height / 2;
+      await page.mouse.move(x, y, { steps: 8 });
+      await page.mouse.move(x + 2, y);
+      await page.locator('[data-space-id="no-space"].space--drop').waitFor();
+    } finally {
+      await page.mouse.up();
+    }
     await waitFor(
       'drag to No space did not clear B membership',
       async () => !(await peerRow())?.projectId,
@@ -141,6 +156,10 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
             ?.snapshot?.sessions.find((session) => session.sessionId === sessionId)?.status ===
           'exited',
       );
+      const stopped = page.locator('[data-agent-group="stopped"]');
+      await stopped.waitFor();
+      if ((await stopped.getAttribute('aria-expanded')) === 'false') await stopped.click();
+      await row.waitFor({ state: 'visible' });
     };
     await stop();
     await row.click({ button: 'right' });
