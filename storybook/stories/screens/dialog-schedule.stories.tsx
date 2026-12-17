@@ -29,7 +29,7 @@ export const MessageTooLong = screenStory('dialog-schedule/error', {
       await userEvent.click(input);
       await expect(input).toHaveFocus();
       await userEvent.paste('Review the catalogue. '.repeat(800));
-      await ui.findByText(MESSAGE_TOO_LONG, { selector: '.tmdlg__hint--error' });
+      await ui.findByText(MESSAGE_TOO_LONG, { selector: '.tmdlg__hint' });
     },
   ],
   settled: '.tmdlg__hint--error',
