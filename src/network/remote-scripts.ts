@@ -2,6 +2,7 @@
 // The scripts are constants. Every value reaches them only as base64 argv, so no value is ever
 // spliced into script text. Each script ends by printing one `CONDUIT_RESULT <json>` line.
 import { AGENT_CLIS, CLI_BINARIES } from '../conduit-mcp/install-types';
+import type { MachineArch, MachineOs } from '../contracts/machines';
 
 export type ShellFamily = 'sh' | 'powershell' | 'cmd';
 
@@ -49,9 +50,15 @@ export function remoteForTest(command: string): RemoteCommand {
   return remote(command);
 }
 
+export interface MacFacts {
+  desktopProfile: boolean;
+  guiLogin: boolean;
+}
+
 export interface ProbeResult {
-  os: 'linux' | 'windows' | 'other';
-  arch: 'x64' | 'arm64' | 'other';
+  os: MachineOs | 'other';
+  arch: MachineArch | 'other';
+  mac?: MacFacts;
   home: string;
   userData: string;
   freeBytes: number | null;
@@ -95,7 +102,7 @@ export type StartMethod = 'scope' | 'plain' | 'windows-task';
 
 const RESULT_PREFIX = 'CONDUIT_RESULT ';
 const INSTALL_STEPS: readonly InstallStep[] = ['download', 'checksum', 'disk', 'start', 'unpack'];
-const OSES: readonly ProbeResult['os'][] = ['linux', 'windows', 'other'];
+const OSES: readonly ProbeResult['os'][] = ['linux', 'windows', 'macos', 'other'];
 const ARCHES: readonly ProbeResult['arch'][] = ['x64', 'arm64', 'other'];
 
 const isRecord = (x: unknown): x is Record<string, unknown> =>
@@ -178,9 +185,24 @@ export function parseProbe(stdout: string): ProbeResult | { error: 'bad_probe'; 
   ) {
     return bad('a probe field is missing or has the wrong type');
   }
+  let mac: MacFacts | undefined;
+  if (os === 'macos') {
+    const facts = v.mac;
+    if (
+      !isRecord(facts) ||
+      typeof facts.desktopProfile !== 'boolean' ||
+      typeof facts.guiLogin !== 'boolean'
+    ) {
+      return bad('macOS probe facts are missing or invalid');
+    }
+    mac = { desktopProfile: facts.desktopProfile, guiLogin: facts.guiLogin };
+  } else if (v.mac !== undefined) {
+    return bad('macOS probe facts require macos');
+  }
   return {
     os,
     arch,
+    ...(mac === undefined ? {} : { mac }),
     home,
     userData,
     freeBytes,
@@ -265,13 +287,27 @@ const SH_HEADER = sh(`
 // home and userData values must be JSON-safe; a quote or backslash there is refused, not escaped.
 const SH_PROBE = `${SH_HEADER}
   case "$HOME" in ''|*'"'*|*'\\'*) printf '%s\\n' 'CONDUIT_RESULT {"ok":false,"error":"probe","detail":"HOME is unset or not JSON-safe"}'; exit 1 ;; esac
+  case "$(uname -s)" in Linux) OS=linux ;; Darwin) OS=macos ;; *) OS=other ;; esac
   UD=$HOME/.config/conduit
-  if [ -n "$XDG_CONFIG_HOME" ]; then UD=$XDG_CONFIG_HOME/conduit; fi
+  if [ "$OS" = macos ]; then
+    UD="$HOME/Library/Application Support/conduit"
+  elif [ -n "$XDG_CONFIG_HOME" ]; then
+    UD=$XDG_CONFIG_HOME/conduit
+  fi
   case "$UD" in *'"'*|*'\\'*) printf '%s\\n' 'CONDUIT_RESULT {"ok":false,"error":"probe","detail":"userData is not JSON-safe"}'; exit 1 ;; esac
-  case "$(uname -s)" in Linux) OS=linux ;; *) OS=other ;; esac
   # musl is not a supported remote (spec §6): its node and hc builds are glibc-linked.
   if [ "$OS" = linux ] && ldd --version 2>&1 | grep -qi musl; then OS=other; fi
   case "$(uname -m)" in x86_64|amd64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; *) ARCH=other ;; esac
+  MAC_JSON=''
+  if [ "$OS" = macos ]; then
+    # Rosetta can report the emulated architecture instead of the hardware.
+    if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then ARCH=arm64; fi
+    DESKTOP=false
+    if [ -e "$UD/Local State" ]; then DESKTOP=true; fi
+    GUI=false
+    if launchctl print "gui/$(id -u)" >/dev/null 2>&1; then GUI=true; fi
+    MAC_JSON=$(printf ',"mac":{"desktopProfile":%s,"guiLogin":%s}' "$DESKTOP" "$GUI")
+  fi
   FREEPATH=$UD
   while [ ! -e "$FREEPATH" ] && [ "$FREEPATH" != / ]; do FREEPATH=$(dirname "$FREEPATH"); done
   FREE=$(df -Pk "$FREEPATH" 2>/dev/null | awk 'NR==2 {print $4 * 1024}')
@@ -302,6 +338,7 @@ const SH_PROBE = `${SH_HEADER}
   # The Linux installers put their CLIs in ~/.local/bin, which a non-interactive ssh PATH omits, so
   # the lookup adds it (plan decision 4). PATH is restored after the loop.
   AG_PATH=$PATH
+  if [ "$OS" = macos ]; then PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; fi
   PATH="$HOME/.local/bin:$PATH"
   AG=''
   for P in "$@"; do
@@ -316,7 +353,7 @@ const SH_PROBE = `${SH_HEADER}
   done
   PATH=$AG_PATH
   AG_JSON="[$(printf '%s' "$AG" | sed 's/^,//')]"
-  printf 'CONDUIT_RESULT {"ok":true,"os":"%s","arch":"%s","home":"%s","userData":"%s","freeBytes":%s,"kup":%s,"linger":%s,"systemdRun":%s,"installed":%s,"recorded":%s,"agents":%s}\\n' "$OS" "$ARCH" "$HOME" "$UD" "$FREE" "$KUP" "$LINGER" "$SDR" "$INST_JSON" "$REC" "$AG_JSON"
+  printf 'CONDUIT_RESULT {"ok":true,"os":"%s","arch":"%s","home":"%s","userData":"%s","freeBytes":%s,"kup":%s,"linger":%s,"systemdRun":%s,"installed":%s,"recorded":%s,"agents":%s%s}\\n' "$OS" "$ARCH" "$HOME" "$UD" "$FREE" "$KUP" "$LINGER" "$SDR" "$INST_JSON" "$REC" "$AG_JSON" "$MAC_JSON"
 `;
 
 // Pin records are base64 argv: one record per pin, its fields one per line, then one
