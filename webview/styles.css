@@ -8532,6 +8532,13 @@ body.gh-resizing {
   max-width: 880px;
   min-width: 0;
 }
+.settings-machine-page--mcp {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+}
 .settings-machine-page h1 {
   margin: 0 0 20px;
   font-size: calc(20px * var(--font-scale));

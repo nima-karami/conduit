@@ -33,6 +33,29 @@ async function eventually(label, predicate) {
   assert(await until(predicate, 30_000), `timed out waiting for ${label}`);
 }
 
+async function assertInViewport(locator, label) {
+  await locator.waitFor();
+  // A positive bounding box alone misses clipping by a zero-height scroll container.
+  const intersection = await locator.evaluate(
+    (element) =>
+      new Promise((resolve) => {
+        const observer = new IntersectionObserver(([entry]) => {
+          observer.disconnect();
+          resolve({
+            width: entry.intersectionRect.width,
+            height: entry.intersectionRect.height,
+            panelHeight: element.closest('[role="tabpanel"]')?.clientHeight,
+          });
+        });
+        observer.observe(element);
+      }),
+  );
+  assert(
+    intersection.width > 0 && intersection.height > 0,
+    `${label} is clipped in the machine settings viewport: ${JSON.stringify(intersection)}`,
+  );
+}
+
 async function saveRule(page, select, profile, keyboard = false) {
   if (keyboard) {
     await select.focus();
@@ -215,11 +238,22 @@ export async function runRemotePermissions({
     const second = settings(page).getByRole('heading', {
       name: `What agents from This computer may do on ${bName}`,
     });
-    await first.waitFor();
-    await second.waitFor();
+    await assertInViewport(first, 'The remote agents group');
+    await assertInViewport(second, 'The controller group');
+    await assertInViewport(
+      settings(page).getByRole('combobox', { name: 'Role for This computer', exact: true }),
+      'The controller role selector',
+    );
+    assert(
+      (await settings(page).getByRole('heading', { name: 'MCP', exact: true }).count()) === 0,
+      'The remote MCP page repeats its title',
+    );
     await show('settings-mcp-two-questions', own);
     await settings(page).getByRole('tab', { name: 'Roles', exact: true }).click();
-    await settings(page).getByRole('button', { name: 'New role', exact: true }).waitFor();
+    await assertInViewport(
+      settings(page).locator('.permissions-role-list__table'),
+      'The remote roles table',
+    );
     await show('settings-mcp-roles-machine', own);
     await settings(page).getByRole('tab', { name: 'Agents', exact: true }).click();
 

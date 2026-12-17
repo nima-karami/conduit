@@ -99,9 +99,11 @@ export function McpSection({
   return (
     <div className="mcp-section">
       <div className="mcp-section__head">
-        <h2 className="mcp-section__title" id={`${tabsId}-title`}>
-          {MCP_STR.sections.title}
-        </h2>
+        {!machineName && (
+          <h2 className="mcp-section__title" id={`${tabsId}-title`}>
+            {MCP_STR.sections.title}
+          </h2>
+        )}
         <p className="mcp-section__sub">{MCP_STR.sections.subtitle}</p>
       </div>
       <div className="mcp-section__tabs" role="tablist" aria-label={MCP_STR.sections.tablistLabel}>
