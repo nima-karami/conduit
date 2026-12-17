@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - Linked machines can alert you when an agent finishes or needs you. Click the notification to open the session, or use **Mute alerts** on the machine’s page.
+- Agents from linked machines appear in the Agents tree and search. Group or filter them by machine, and open their terminals from the same list. Offline agents stay visible with their last known information.
 
 ### Fixed
 

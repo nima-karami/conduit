@@ -1,6 +1,9 @@
+import { shouldConfirmClose } from '../src/close-decision';
+import { MACHINES_STR } from './machines-strings';
 // Remote sessions as the sidebar shows them: rows read from each ssh link's monitor snapshot,
 // never local Sessions (plan CON-41 decisions 6–7).
 
+import type { AgentNode } from '../src/agent-node';
 import type { MonitorSession, MonitorSnapshot } from '../src/contracts/link-protocol';
 import type { MachineState } from '../src/contracts/machines';
 import type { NetworkState } from '../src/contracts/network-state';
@@ -21,8 +24,7 @@ export interface RemoteSessionRow {
   machineName: string;
   machineState: MachineState;
   session: MonitorSession;
-  /** The local lead that opened it, or null: then it shows only under its machine. */
-  parentSessionId: string | null;
+  parentId: string | null;
 }
 
 /** The session's home and roots as folders to browse or ask about. A root equal to another by folder key shows once. */
@@ -48,36 +50,106 @@ export function remoteSessionRows(
   localSessions: readonly Pick<Session, 'id' | 'mcpHandle'>[],
 ): RemoteSessionRow[] {
   const machines = new Map(state.machines.map((m) => [m.machine_id, m]));
-  // A handle is the lead's address on this machine; two local sessions never share one.
-  const localByHandle = new Map<string, string>();
-  for (const s of localSessions) if (s.mcpHandle) localByHandle.set(s.mcpHandle, s.id);
-
   const rows: RemoteSessionRow[] = [];
+  const byHandle = new Map<string, Map<string, string>>();
+  byHandle.set(
+    state.machineId,
+    new Map(localSessions.flatMap((s) => (s.mcpHandle ? [[s.mcpHandle, s.id]] : []))),
+  );
   for (const link of state.links) {
-    if (link.transport !== 'ssh' || link.snapshot === null) continue;
     const machine = machines.get(link.machineId);
-    const machineName = machine?.machine ?? link.name;
-    const machineState: MachineState = machine?.state ?? link.state;
+    if (!machine || link.transport !== 'ssh' || link.snapshot === null) continue;
+    const handles = new Map<string, string>();
+    byHandle.set(link.machineId, handles);
     for (const session of link.snapshot.sessions) {
-      const opener = session.openedBy ?? null;
-      // Handles are per machine: a remote opener's handle only names a lead on the machine that opened it.
-      const parentSessionId =
-        opener && opener.machineId === state.machineId
-          ? (localByHandle.get(opener.handle) ?? null)
-          : null;
       const key: RemoteKey = { machineId: link.machineId, sessionId: session.sessionId };
+      const id = remoteKeyId(key);
+      if (session.handle) handles.set(session.handle, id);
       rows.push({
         key,
-        id: remoteKeyId(key),
-        machineName,
-        machineState,
+        id,
+        machineName: machine.machine,
+        machineState: machine.state,
         session,
-        parentSessionId,
+        parentId: null,
       });
     }
+  }
+
+  for (const row of rows) {
+    const opener = row.session.openedBy;
+    if (opener)
+      row.parentId =
+        byHandle.get(opener.machineId ?? row.key.machineId)?.get(opener.handle) ?? null;
   }
   return rows.sort(
     (a, b) =>
       a.machineName.localeCompare(b.machineName) || a.session.label.localeCompare(b.session.label),
   );
+}
+
+export function remoteNode(row: RemoteSessionRow): AgentNode {
+  const { session, machineState } = row;
+  return {
+    id: row.id,
+    name: session.label,
+    home: session.home,
+    roots: session.roots,
+    status: session.status,
+    createdAt: session.createdAt ?? 0,
+    lastActiveAt: session.lastActiveAt ?? session.createdAt ?? 0,
+    busy: session.presence === 'busy',
+    attentionReason: session.attention.attentionReason,
+    stuckReason: session.attention.stuckReason,
+    completions: session.completions,
+    statusText: session.statusText,
+    blockedStatusText: session.statusText,
+    finishedMessage: session.statusText,
+    treeParentId: row.parentId,
+    remote: {
+      machineId: row.key.machineId,
+      machineName: row.machineName,
+      offline: machineState !== 'up' && machineState !== 'degraded',
+    },
+  };
+}
+
+export type MissingRemoteState = 'server' | 'offline' | 'removed' | 'ended';
+
+export function missingRemoteState(
+  key: RemoteKey,
+  network: NetworkState | null,
+  serverConnected: boolean,
+): MissingRemoteState {
+  if (!serverConnected || !network) return 'server';
+  const machine = network.machines.find((item) => item.machine_id === key.machineId);
+  if (!machine) return 'removed';
+  const link = network.links.find((item) => item.machineId === key.machineId);
+  if (
+    (machine.state === 'up' || machine.state === 'degraded') &&
+    (link?.state === 'up' || link?.state === 'degraded') &&
+    link.snapshot &&
+    !link.snapshot.sessions.some((session) => session.sessionId === key.sessionId)
+  )
+    return 'ended';
+  return 'offline';
+}
+
+export function localCommandSession<T>(local: T, activeRemote: RemoteKey | null): T | null {
+  return activeRemote ? null : local;
+}
+
+export function remoteCloseConfirmation(
+  row: RemoteSessionRow,
+  confirmEnabled: boolean,
+  hasOpenEditors: boolean,
+): string | null {
+  return shouldConfirmClose({
+    status: row.session.status,
+    agentId: row.session.agent,
+    hasOpenEditors,
+    confirmEnabled,
+  })
+    ? MACHINES_STR.confirmCloseOn(row.session.label, row.machineName)
+    : null;
 }

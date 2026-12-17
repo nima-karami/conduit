@@ -17,6 +17,7 @@ import {
 import { assert, phase, pollUntil, REPO, runScenario, showRightView } from './harness.mjs';
 import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
 import { ECHO_AGENT, linkView, networkState, startServer } from './net-helpers.mjs';
+import { waitForLinkedAgent } from './net-remote-agents.e2e.mjs';
 import { assignLocalSessionProfile, assignProfileCas } from './permissions-policy-helpers.mjs';
 
 // The remote Files tab over one ssh link, on fake-ssh: B's session folder holds a.txt, .env,
@@ -168,14 +169,7 @@ async function run(page, userDataDir, log) {
       );
       const remoteId = opened.session_id;
 
-      const remoteRow = page
-        .getByRole('tree', { name: 'Agents' })
-        .locator('.remote-session')
-        .filter({ hasText: `on ${bName}` });
-      assert(
-        await pollUntil(async () => (await remoteRow.count()) > 0, WAIT_MS, 100),
-        `no remote row "on ${bName}" after open_session`,
-      );
+      const remoteRow = await waitForLinkedAgent(page, bId, remoteId, bName, WAIT_MS);
       log(`remote row "on ${bName}" present ✓`);
 
       phase('2. the Files tab lists a.txt and sub, and hides .env and .ssh');
