@@ -2238,13 +2238,23 @@ describe('machines C2 methods', () => {
 
 function legacyMonitorWire() {
   const open = linkConnections.openConnection;
-  let peer: linkConnections.LinkConnection | undefined;
+  let peer: { takeOver(): void; send: linkConnections.LinkConnection['send'] } | undefined;
   const spy = vi
     .spyOn(linkConnections, 'openConnection')
     .mockImplementation(async (stream, opts) => {
       const connection = await open(stream, opts);
-      if (!('error' in connection) && opts.proof && opts.hello.selfName === 'net-b')
-        peer = connection;
+      if (!('error' in connection) && opts.proof && opts.hello.selfName === 'net-b') {
+        const send = connection.send.bind(connection);
+        let legacy = false;
+        connection.send = (frame) =>
+          legacy && (frame.t === 'snapshot' || frame.t === 'caps') ? true : send(frame);
+        peer = {
+          takeOver() {
+            legacy = true;
+          },
+          send,
+        };
+      }
       return connection;
     });
   cleanup.push(() => spy.mockRestore());
@@ -2255,6 +2265,9 @@ function legacyMonitorWire() {
     seq: number,
   ) => {
     if (!peer) throw new Error('Missing legacy peer’s authenticated link');
+    // The legacy fixture becomes the sole publisher on this wire when it advertises its caps.
+    // A real buffered snapshot otherwise can replace the fixture snapshot in the coalescer.
+    peer.takeOver();
     const capabilities = { ...OWN_DEFAULT_CAPABILITIES, monitor };
     const snapshot = snapshotFor(
       capabilities,
