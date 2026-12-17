@@ -28,9 +28,13 @@ interface ConnectionHandlers {
   onFrame(frame: LinkFrame): void;
   onClose(why: string): void;
   onMalformedMessage(message: MessageEnvelope): void;
+  onMalformedSpaceSync?(): void;
 }
 
-type ReceivedFrame = LinkFrame | { t: 'malformed-message'; envelope: MessageEnvelope };
+type ReceivedFrame =
+  | LinkFrame
+  | { t: 'malformed-message'; envelope: MessageEnvelope }
+  | { t: 'malformed-space-sync' };
 
 export interface LinkConnection {
   /**
@@ -125,6 +129,7 @@ export function openConnection<R = never>(
   const deliver = (frame: ReceivedFrame): void => {
     if (!handlers) queued.push(frame);
     else if (frame.t === 'malformed-message') handlers.onMalformedMessage(frame.envelope);
+    else if (frame.t === 'malformed-space-sync') handlers.onMalformedSpaceSync?.();
     else handlers.onFrame(frame);
   };
 
@@ -275,6 +280,10 @@ export function openConnection<R = never>(
         return;
       }
       if (frame === null) {
+        if (raw && typeof raw === 'object' && 't' in raw && raw.t === 'space.sync') {
+          deliver({ t: 'malformed-space-sync' });
+          return;
+        }
         if (
           raw &&
           typeof raw === 'object' &&

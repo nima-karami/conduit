@@ -34,11 +34,11 @@ export interface SpaceSyncBody {
 }
 export const SPACE_RECORDS_MAX = 500,
   SPACE_TOMBSTONES_MAX = 1000,
-  SPACE_IDS_MAX = 16,
-  SPACE_ID_CHARS = 64,
+  SPACE_ID_CHARS = 64;
+const SPACE_IDS_MAX = 16,
   SPACE_STAMP_JUMP_MAX = 1_000_000;
 // UTF-16 units, as normalizeProjectName counts.
-export const SPACE_NAME_UNITS = 80;
+const SPACE_NAME_UNITS = 80;
 export type SpaceChange = {
   kind: 'added' | 'renamed' | 'deleted' | 'matched' | 'held';
   localId: string;
@@ -53,6 +53,17 @@ export interface MergeOptions {
   newLocalId(): string;
   mustKeep(localId: string): boolean;
   hash(s: string): string;
+}
+
+export interface SpacePort {
+  frame(peer: string): SpaceSyncBody | null;
+  apply(
+    from: string,
+    f: SpaceSyncBody,
+  ): Promise<{ ok: true; changes: SpaceChange[]; refused: MergeResult['refused'] } | { ok: false }>;
+  sharedOf(localId: string): { sharedId: string; name: string } | null;
+  localOf(sharedId: string): string | null;
+  onChange(cb: () => void): () => void;
 }
 
 const control = /\p{Cc}/u;

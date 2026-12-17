@@ -5744,6 +5744,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     },
 
     networkPort: (): McpNetworkPort => ({
+      spaceRuleChanges: (from, to) => policyService.spaceRuleChanges(from, to),
       localDirectory: () => directory(),
       callAsRemote,
       remoteRequests: () => remoteRequests,

@@ -1732,18 +1732,29 @@ app.whenReady().then(() => {
     home: string,
     agentId: string,
     ownerWindowId: number,
-    opts: { roots?: string[]; projectId?: string; cardId?: string; brief?: BriefRequest } = {},
+    opts: {
+      roots?: string[];
+      projectId?: string;
+      cardId?: string;
+      brief?: BriefRequest;
+      confirm?: import('../src/placement').PlacementConfirm;
+    } = {},
   ): Promise<ServerMethods['sessions.create']['result']> {
     const pending = pendingCreates.begin(ownerWindowId);
     try {
       const r = await callServer('sessions.create', {
         agentId,
         home,
+        ...(opts.confirm ? { confirm: opts.confirm } : {}),
         ...(opts.roots ? { roots: opts.roots } : {}),
         ...(opts.projectId ? { projectId: opts.projectId } : {}),
         ...(opts.cardId ? { cardId: opts.cardId } : {}),
         ...(opts.brief ? { brief: opts.brief } : {}),
       });
+      if (r.refusal) {
+        pendingCreates.cancel(pending);
+        return r;
+      }
       assignOwner(sessionOwner, r.sessionId, ownerWindowId);
       pendingCreates.resolve(pending, r.sessionId);
       rememberOpen(
@@ -1947,11 +1958,17 @@ app.whenReady().then(() => {
     try {
       if (job && osOpen?.window === 'new') destination = spawnWindow().id;
       const r = await openRepo(m.path, m.agentId, destination, {
+        ...(m.confirm !== undefined ? { confirm: m.confirm } : {}),
         ...(Array.isArray(m.roots) ? { roots: m.roots } : {}),
         ...(typeof m.projectId === 'string' ? { projectId: m.projectId } : {}),
         ...(m.cardId ? { cardId: m.cardId } : {}),
         ...(m.brief !== undefined ? { brief: m.brief } : {}),
       });
+      if (r.refusal) {
+        if (destination !== ownerWindowId) liveWindow(destination)?.close();
+        answer({ droppedRoots: [], refusal: r.refusal });
+        return;
+      }
       if (job && osOpen) {
         completeOsOpen(job, r.sessionId, {
           mode: 'new',
@@ -2918,6 +2935,7 @@ app.whenReady().then(() => {
               op: 'setProject',
               projectId: m.projectId,
               confirmedGains: m.confirmedGains,
+              confirmedRules: m.confirmedRules,
             }),
           );
           break;
@@ -2941,6 +2959,23 @@ app.whenReady().then(() => {
             log.info('project', 'project:rename refused', { id: m.id, err: String(err) }),
           );
           break;
+        case 'project:deletePreview': {
+          const { id, requestId } = m;
+          if (typeof id !== 'string' || typeof requestId !== 'number') break;
+          try {
+            const result = await callServer('projects.deletePreview', { id });
+            replyHere({ type: 'project:deletePreviewResult', requestId, rules: result.rules });
+          } catch (error) {
+            log.warn('project', 'project:deletePreview failed', { id, err: String(error) });
+            replyHere({
+              type: 'project:deletePreviewResult',
+              requestId,
+              rules: [],
+              unavailable: true,
+            });
+          }
+          break;
+        }
         case 'project:delete':
           if (typeof m.requestId !== 'number') break;
           try {
@@ -5720,14 +5755,17 @@ app.whenReady().then(() => {
         window,
         selectedSessionId: osOpenSelection(osOpenChoice, options.matching),
       };
-      if (settings.askOsOpen || unavailable || !stores.agents.length) {
-        job.picker = picker;
+      const presentPicker = (offer: OsOpenPicker) => {
+        job.picker = offer;
         if (process.env.CONDUIT_E2E !== '1') {
           if (target.isMinimized()) target.restore();
           target.show();
           target.focus();
         }
-        sendToWindow(target.id, { type: 'osOpen:picker', picker });
+        sendToWindow(target.id, { type: 'osOpen:picker', picker: offer });
+      };
+      if (settings.askOsOpen || unavailable || !stores.agents.length) {
+        presentPicker(picker);
         return;
       }
       const existing = osOpenChoice
@@ -5763,8 +5801,14 @@ app.whenReady().then(() => {
       if (!seed.home) return;
       const result = await openRepo(seed.home, agentId, destination, {
         roots: seed.roots,
+        confirm: { guests: [], rules: [] },
         projectId: osOpenChoice ? (seed.projectId ?? undefined) : undefined,
       });
+      if (result.refusal) {
+        if (spawned && !spawned.isDestroyed()) spawned.close();
+        presentPicker({ ...picker, selectedSessionId: null, placementRefusal: result.refusal });
+        return;
+      }
       completeOsOpen(job, result.sessionId);
     } catch (err) {
       if (spawned && !spawned.isDestroyed()) spawned.close();

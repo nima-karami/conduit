@@ -1,6 +1,6 @@
 import type { ActivityNote } from '../../src/conduit-mcp/host';
 import { stripUnprintable } from '../../src/network/addresses';
-import type { AuditSink } from '../network/audit-log';
+import { type AuditSink, auditTarget } from '../network/audit-log';
 
 // Copy only Activity fields so audit detail cannot disclose message contents or link fingerprints.
 // see plan m5: the peer's own strings are shown in a log row, so they lose their control characters
@@ -17,6 +17,7 @@ export function activityAuditSink(write: (note: ActivityNote) => void): AuditSin
         action: e.kind,
         machineId: keptText(e.peer),
         handle: keptText(e.principal),
+        ...(e.target === undefined ? {} : { target: keptText(auditTarget(e.target)) }),
         ...(e.kind === 'share.add' && e.detail?.via === 'space' ? { via: 'space' } : {}),
       });
     },

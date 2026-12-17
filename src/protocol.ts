@@ -60,6 +60,7 @@ import type { DragOutRefusal } from './outgoing-paths';
 import type { ResolveRoot } from './path-link-roots';
 import type { TokenResolution } from './path-resolve';
 import type { PipelineConfig } from './pipeline';
+import type { PlacementConfirm, SpaceRuleChange } from './placement';
 import type { PlanCommentPatch, PlanCommentsData } from './plan-comments';
 import type { PreviewReason } from './preview-url';
 import type { QueueSummary } from './queue-summary';
@@ -492,7 +493,7 @@ export interface MoveAccessGain {
 }
 
 export type ProjectMoveRefusal =
-  | { reason: 'needs_confirmation'; gains: MoveAccessGain[] }
+  | { reason: 'needs_confirmation'; gains: MoveAccessGain[]; rules: SpaceRuleChange[] }
   | { reason: 'links-unavailable'; message: string };
 export type LocateReason = SessionOpReason | 'cancelled';
 
@@ -986,6 +987,7 @@ export type HostToWebview =
       ok: boolean;
       reason?: SessionOpReason;
       gains?: MoveAccessGain[];
+      rules?: SpaceRuleChange[];
       message?: string;
     }
   | {
@@ -1002,6 +1004,12 @@ export type HostToWebview =
       sessionId: string;
       ok: boolean;
       reason?: AgentScopeReason;
+    }
+  | {
+      type: 'project:deletePreviewResult';
+      requestId: number;
+      rules: SpaceRuleChange[];
+      unavailable?: true;
     }
   | { type: 'project:created'; requestId: number; id: string }
   // Posted after the `state` that carries the new launcher, so its id is already in `agents`.
@@ -1040,6 +1048,7 @@ export type HostToWebview =
     }
   | {
       type: 'openRepo:result';
+      refusal?: ProjectMoveRefusal;
       requestId: number;
       sessionId?: string;
       droppedRoots: DroppedRoot[];
@@ -1195,6 +1204,7 @@ export type WebviewToHost =
   // With a `requestId` the host answers `openRepo:result` (mf-model spec §3.2).
   | {
       type: 'openRepo';
+      confirm?: PlacementConfirm;
       path: string;
       agentId: string;
       cardId?: string;
@@ -1269,10 +1279,12 @@ export type WebviewToHost =
       sessionId: string;
       projectId: string | null;
       confirmedGains: string[];
+      confirmedRules?: string[];
       requestId?: number;
     }
   | { type: 'project:create'; name: string; requestId: number }
   | { type: 'project:rename'; id: string; name: string }
+  | { type: 'project:deletePreview'; id: string; requestId: number }
   | { type: 'project:delete'; id: string; requestId: number }
   | { type: 'project:reorder'; ids: string[] }
   | { type: 'readDir'; path: string }

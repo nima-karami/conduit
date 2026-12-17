@@ -7,6 +7,7 @@ import {
   type MonitorSession,
   type MonitorSnapshot,
   SESSION_DETAIL_MIN_MINOR,
+  SPACE_SYNC_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
 import type { GuestSessionDirectoryRow } from '../../src/contracts/network-state';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
@@ -42,6 +43,7 @@ function openerOf(
 export function monitorRows(
   sessions: SessionView[],
   directory: DirectoryEntry[],
+  sharedOf: (localId: string) => MonitorSession['space'] = () => null,
 ): LocalMonitorSession[] {
   const bySession = new Map(directory.map((entry) => [entry.sessionId, entry]));
   return sessions.map((session) => {
@@ -89,7 +91,7 @@ export function monitorRows(
         override:
           override.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(override) ? override : null,
       },
-      space: null,
+      space: session.projectId ? (sharedOf(session.projectId) ?? null) : null,
     };
   });
 }
@@ -203,6 +205,12 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
       snapshot.sessions = snapshot.sessions.map(withoutDetail);
       snapshot.requests = snapshot.requests.map(({ priority: _priority, ...request }) => request);
     }
+    if (
+      minor >= SESSION_DETAIL_MIN_MINOR &&
+      minor < SPACE_SYNC_MIN_MINOR &&
+      link.capabilities.monitor
+    )
+      snapshot.sessions = snapshot.sessions.map((session) => ({ ...session, space: null }));
     if (minor < OPENER_MIN_MINOR) snapshot.sessions = snapshot.sessions.map(withoutOpeners);
     deps.send(link.machineId, {
       t: 'snapshot',

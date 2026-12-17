@@ -13,6 +13,7 @@ import { dial, type LinkListener, listenLinks } from '../../server/network/liste
 import { createMachines } from '../../server/network/machines';
 import { createMessaging, type Messaging } from '../../server/network/messaging';
 import { snapshotFor } from '../../server/network/monitor-publisher';
+import { createSpaceSync } from '../../server/network/space-sync';
 import type { McpNetworkPort, RemoteEntry } from '../../src/conduit-mcp/remote-routing';
 import type { MessageRecord } from '../../src/conduit-mcp/types';
 import type { MonitorSession } from '../../src/contracts/link-protocol';
@@ -857,6 +858,7 @@ const wire: WireMessage = {
 
 function fakeMcp(inbox: string[]): McpNetworkPort {
   return {
+    spaceRuleChanges: () => [],
     localDirectory: () => [],
     // The receiver drops a message it already holds, so a redelivery after a lost ack is harmless.
     hasMessage: (messageId: string) => inbox.includes(messageId),
@@ -3084,4 +3086,76 @@ describe('ssh pre-sign identity check (review M1)', { timeout: 60_000 }, () => {
       },
     ]);
   });
+});
+
+it('audits one authenticated guest sync refusal without applying either frame', async () => {
+  const { a, b } = await guestPair();
+  const apply = vi.fn(async () => ({ ok: true as const, changes: [], refused: [] }));
+  const sync = createSpaceSync({
+    spaces: {
+      frame: () => null,
+      apply,
+      onChange: () => () => {},
+      sharedOf: () => null,
+      localOf: () => null,
+    },
+    machineId: () => a.id.machineId,
+    now: Date.now,
+    peers: () => [{ machineId: b.id.machineId, ssh: false, own: false, up: true, minor: 14 }],
+    send: () => false,
+    audit: { record: (event) => a.audit.push(event) },
+    setTimer: () => () => {},
+    warn: () => {},
+  });
+  cleanup.push(sync.close);
+  let barrier = false;
+  a.setFrameSink((id, frame) => {
+    if (frame.t === 'space.sync') sync.frame(id, frame);
+    if (frame.t === 'guest.directory') barrier = true;
+  });
+  a.manager.start();
+  const socket = await dialGuest(a, b);
+  const remote = await openConnection(socket, { hello: helloOf(b), now: Date.now, log: quiet });
+  if ('error' in remote) throw new Error('guest connection failed');
+  remote.start({ onFrame: () => {}, onClose: () => {}, onMalformedMessage: () => {} });
+  remote.send({ t: 'space.sync', first: true, records: [] });
+  remote.send({ t: 'space.sync', first: true, records: [] });
+  remote.send({ t: 'guest.directory', sessions: [] });
+  await until(() => barrier);
+  expect(a.audit.filter((event) => event.kind === 'space.refused')).toEqual([
+    { kind: 'space.refused', peer: b.id.machineId, detail: { reason: 'link-ineligible' } },
+  ]);
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it('does not send space sync directly on an authenticated minor-13 SSH channel', async () => {
+  const host = await node(identity(), 'host');
+  const peer = identity();
+  host.manager.start();
+  const [near, far] = streamPair();
+  cleanup.push(() => {
+    near.destroy();
+    far.destroy();
+  });
+  host.manager.acceptStream(near);
+  const remote = await openConnection(far, {
+    hello: { ...helloFor(peer), protocol: { major: LINK_PROTOCOL.major, minor: 13 } },
+    now: Date.now,
+    log: quiet,
+    proof: forgedProof(peer, peer.machineId),
+  });
+  if ('error' in remote) throw new Error('SSH connection failed');
+  const received: LinkFrame[] = [];
+  remote.start({
+    onFrame: (frame) => received.push(frame),
+    onClose: () => {},
+    onMalformedMessage: () => {},
+  });
+  await until(() => host.manager.view(peer.machineId)?.state === 'up');
+  expect(
+    host.manager.send(peer.machineId, { t: 'space.sync', first: false, records: [] }),
+  ).toBeNull();
+  host.manager.send(peer.machineId, { t: 'ack', messageId: 'm_abcdefghijklmnop', recipients: [] });
+  await until(() => received.some((frame) => frame.t === 'ack'));
+  expect(received.some((frame) => frame.t === 'space.sync')).toBe(false);
 });

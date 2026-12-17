@@ -1,4 +1,13 @@
-import { type KeyboardEvent, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { folderKey } from '../../src/folder-key';
 import type { DroppedRoot } from '../../src/folder-validation';
 import { preferredShellId, rankLaunchers } from '../../src/launchers';
@@ -8,7 +17,8 @@ import {
   seedNewSession,
 } from '../../src/new-session-seed';
 import type { OsOpenPicker, OsOpenWindow } from '../../src/os-open';
-import { type HostToWebview, MAX_PROBE_PATHS } from '../../src/protocol';
+import type { PlacementConfirm } from '../../src/placement';
+import { type HostToWebview, MAX_PROBE_PATHS, type ProjectMoveRefusal } from '../../src/protocol';
 import { post } from '../bridge';
 import { requestHost } from '../host-request';
 import {
@@ -20,6 +30,7 @@ import {
   reduceNewSession,
   startBlock,
 } from '../new-session-state';
+import { placementPrompt } from '../placement-confirm';
 import {
   briefAnnouncement,
   briefRequestOf,
@@ -29,6 +40,7 @@ import {
 } from '../role-brief-state';
 import { BRIEF_STR } from '../role-brief-strings';
 import { SERVICE_UNAVAILABLE_COPY } from '../server-unavailable';
+import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
 import { ModalLayer } from './modal-layer';
 import { NewSessionFolders } from './new-session-folders';
 import { NewSessionLaunchRow } from './new-session-launch-row';
@@ -88,6 +100,9 @@ export function NewSessionModal({
   const probed = useRef(new Set<string>());
   const previewSeq = useRef(0);
   const startingRef = useRef(false);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const restoreStart = useRef(false);
+  const [placementDialog, setPlacementDialog] = useState<ConfirmState | null>(null);
   const [existingSessionId, setExistingSessionId] = useState(osOpen?.selectedSessionId ?? '');
   const [destination, setDestination] = useState<OsOpenWindow>(osOpen?.window ?? 'this');
 
@@ -231,7 +246,33 @@ export function NewSessionModal({
   const label = agents.find((a) => a.id === state.agentId)?.label ?? state.agentId;
   const starting = state.phase === 'starting';
 
-  const start = async () => {
+  const showPlacement = (
+    refusal: Extract<ProjectMoveRefusal, { reason: 'needs_confirmation' }>,
+    projectId: string | null,
+    retry: (confirm: PlacementConfirm) => void,
+  ) => {
+    const name =
+      ctx.projects.find((project) => project.id === projectId)?.name ??
+      state.pendingProjectName ??
+      'No space';
+    const prompt = placementPrompt(refusal, label, name);
+    setPlacementDialog({
+      title: `Start in “${name}”?`,
+      message: prompt.lines.join('\n') || 'Space access has changed.',
+      confirmLabel: 'Start session',
+      focusCancel: true,
+      onConfirm: () => retry(prompt.confirm),
+      onCancel: () => {
+        restoreStart.current = true;
+        dispatch({ type: 'startCancelled' });
+      },
+    });
+  };
+
+  const start = async (
+    confirm: PlacementConfirm = { guests: [], rules: [] },
+    preparedProject?: { id: string | null },
+  ) => {
     if (startingRef.current || block) return;
     startingRef.current = true;
     dispatch({ type: 'start' });
@@ -261,8 +302,8 @@ export function NewSessionModal({
         }
         return;
       }
-      let projectId = state.projectId;
-      if (state.pendingProjectName !== undefined) {
+      let projectId = preparedProject ? preparedProject.id : state.projectId;
+      if (!preparedProject && state.pendingProjectName !== undefined) {
         const name = state.pendingProjectName;
         const created = await requestHost(
           (requestId) => ({ type: 'project:create', name, requestId }),
@@ -281,6 +322,7 @@ export function NewSessionModal({
       const reply = await requestHost(
         (requestId) => ({
           type: 'openRepo',
+          confirm,
           path,
           agentId: state.agentId,
           roots,
@@ -293,6 +335,14 @@ export function NewSessionModal({
         ['openRepo:result'],
         REPLY_TIMEOUT_MS,
       );
+      if (reply?.refusal?.reason === 'needs_confirmation') {
+        showPlacement(reply.refusal, projectId, (next) => void start(next, { id: projectId }));
+        return;
+      }
+      if (reply?.refusal?.reason === 'links-unavailable') {
+        dispatch({ type: 'startFailed', reason: reply.refusal.message, project: false });
+        return;
+      }
       if (reply?.sessionId) {
         started = true;
         onStarted(reply.sessionId, reply.droppedRoots);
@@ -305,6 +355,25 @@ export function NewSessionModal({
       if (!started) startingRef.current = false;
     }
   };
+
+  const presentOsRefusal = useEffectEvent((refusal: ProjectMoveRefusal) => {
+    if (refusal.reason === 'links-unavailable') {
+      dispatch({ type: 'startFailed', reason: refusal.message, project: false });
+      return;
+    }
+    const projectId = state.projectId;
+    dispatch({ type: 'start' });
+    showPlacement(refusal, projectId, (next) => void start(next, { id: projectId }));
+  });
+  useEffect(() => {
+    if (osOpen?.placementRefusal) presentOsRefusal(osOpen.placementRefusal);
+  }, [osOpen?.placementRefusal]);
+
+  useEffect(() => {
+    if (placementDialog || starting || block || !restoreStart.current) return;
+    restoreStart.current = false;
+    startButton.current?.focus();
+  }, [block, placementDialog, starting]);
 
   const onFrameKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Enter') return;
@@ -362,7 +431,11 @@ export function NewSessionModal({
                   disabled={starting}
                   options={[
                     { value: '', label: 'New session' },
-                    ...osOpen.matching.map((s) => ({ value: s.id, label: s.name, detail: s.home })),
+                    ...osOpen.matching.map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                      detail: s.home,
+                    })),
                     ...osOpen.other.map((s, index) => ({
                       value: s.id,
                       label: s.name,
@@ -466,6 +539,7 @@ export function NewSessionModal({
             <button
               type="button"
               className="btn btn--primary"
+              ref={startButton}
               disabled={block !== null || starting}
               aria-describedby={block ? reasonId : undefined}
               onClick={() => void start()}
@@ -479,6 +553,9 @@ export function NewSessionModal({
           <span>{briefAnnouncement(brief)}</span>
         </div>
       </div>
+      {placementDialog && (
+        <ConfirmDialog state={placementDialog} onClose={() => setPlacementDialog(null)} />
+      )}
     </ModalLayer>
   );
 }

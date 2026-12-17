@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LauncherDTO } from '../../src/launchers';
 import type { NewSessionPrefill, SeedContext } from '../../src/new-session-seed';
+import type { OsOpenPicker } from '../../src/os-open';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import type { AgentDefinition, BriefError, Project } from '../../src/types';
 import { BRIEF_STR } from '../../webview/role-brief-strings';
@@ -71,12 +72,12 @@ let root: Root | null = null;
 const onClose = vi.fn();
 const onStarted = vi.fn();
 
-async function render(prefill: NewSessionPrefill, c: SeedContext = ctx()) {
+async function render(prefill: NewSessionPrefill, c: SeedContext = ctx(), osOpen?: OsOpenPicker) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root?.render(createElement(NewSessionModal, { prefill, ctx: c, onClose, onStarted }));
+    root?.render(createElement(NewSessionModal, { prefill, ctx: c, osOpen, onClose, onStarted }));
   });
 }
 
@@ -874,4 +875,34 @@ describe('NewSessionModal role brief', () => {
     });
     expect(q<HTMLInputElement>('.ns-brief input')?.value).toBe('/b/role.md');
   });
+});
+
+it('shows an OS-open placement refusal as a prompt and restores Start focus on cancel', async () => {
+  const prefill = { home: '/work', projectId: 'p1', agentId: 'shell:pwsh' };
+  await render(prefill, ctx(), {
+    id: 1,
+    prefill,
+    matching: [],
+    other: [],
+    selectedSessionId: null,
+    window: 'this',
+    targetPaths: ['/work/file'],
+    placementRefusal: {
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'sam', name: 'Sam' }],
+      rules: [],
+    },
+  });
+  await answerProbes();
+  await answerPreview();
+  await answerBriefPreview();
+  const prompt = document.querySelector('[role="alertdialog"]');
+  expect(prompt?.textContent).toContain('Sam will be able to message it.');
+  const cancel = [...(prompt?.querySelectorAll('button') ?? [])].find(
+    (button) => button.textContent === 'Cancel',
+  );
+  await click(cancel);
+  await vi.waitFor(() => expect(document.activeElement).toBe(startBtn()));
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Space: RMB pipeline"]')).not.toBeNull();
 });

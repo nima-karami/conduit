@@ -2,6 +2,7 @@ import { folderKey } from './folder-key';
 import { MAX_ROOTS } from './folder-validation';
 import type { NewSessionPrefill } from './new-session-seed';
 import { isAncestorOf, normalizePath } from './owning-session';
+import type { ProjectMoveRefusal } from './protocol';
 import type { Session } from './types';
 
 export type OsOpenWindow = 'this' | 'new';
@@ -17,6 +18,7 @@ type SessionOption = Pick<Session, 'id' | 'name' | 'home'>;
 
 export interface OsOpenPicker {
   id: number;
+  placementRefusal?: ProjectMoveRefusal;
   prefill: NewSessionPrefill;
   matching: SessionOption[];
   other: SessionOption[];

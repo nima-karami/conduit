@@ -64,6 +64,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
   const outboxPresentAtAudit: boolean[] = [];
   const delivered: MessageRecord[] = [];
   const mcp: McpNetworkPort = {
+    spaceRuleChanges: () => [],
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
     messageGuestLink: vi.fn<McpNetworkPort['messageGuestLink']>(() =>

@@ -1,6 +1,8 @@
+import type { PlacementConfirm } from '../src/placement';
 import type { HostToWebview } from '../src/protocol';
 import type { ConfirmState } from './components/confirm-dialog';
 import { requestHost } from './host-request';
+import { placementPrompt } from './placement-confirm';
 import { SERVICE_UNAVAILABLE_COPY } from './server-unavailable';
 import { pushToast } from './toast-store';
 
@@ -50,28 +52,36 @@ export const projectAnnouncer = {
     text: MoveText,
     showConfirm: (state: ConfirmState) => void,
   ): void {
-    const attempt = async (confirmedGains: string[]) => {
+    const attempt = async (confirm: PlacementConfirm) => {
       const reply = await requestHost(
         (requestId) => ({
           type: 'session:setProject',
           sessionId,
           projectId,
           requestId,
-          confirmedGains,
+          confirmedGains: confirm.guests,
+          confirmedRules: confirm.rules,
         }),
         ['session:opResult'],
         10_000,
       );
       if (!reply) return;
-      if (reply.reason === 'needs_confirmation' && reply.gains?.length) {
-        const names = new Intl.ListFormat().format(reply.gains.map((gain) => gain.name));
-        const ids = reply.gains.map((gain) => gain.linkId);
+      if (reply.reason === 'needs_confirmation') {
+        const prompt = placementPrompt(
+          {
+            reason: reply.reason,
+            gains: reply.gains ?? [],
+            rules: reply.rules ?? [],
+          },
+          text.session,
+          text.target,
+        );
         showConfirm({
-          title: `Move to “${text.target}”?`,
-          message: `${names} will be able to message it.`,
+          title: prompt.title,
+          message: prompt.lines.join('\n') || 'Space access has changed.',
           confirmLabel: 'Move',
           focusCancel: true,
-          onConfirm: () => void attempt(ids),
+          onConfirm: () => void attempt(prompt.confirm),
         });
         return;
       }
@@ -84,7 +94,7 @@ export const projectAnnouncer = {
             : `Couldn't move ${text.session}`,
         );
     };
-    void attempt([]);
+    void attempt({ guests: [], rules: [] });
   },
   subscribe(cb: () => void): () => void {
     listeners.add(cb);

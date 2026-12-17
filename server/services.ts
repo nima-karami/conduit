@@ -343,6 +343,12 @@ export function createServices(o: ServicesOptions) {
     },
   });
   const claudeHookFeed = createClaudeHookFeed();
+  const spaceRuleChanges = (from: string | null, to: string | null) =>
+    from === to ? [] : (mcp?.networkPort().spaceRuleChanges(from, to) ?? null);
+  const samePlacementKeys = (actual: string[], confirmed: string[]) =>
+    actual.length === confirmed.length &&
+    new Set(confirmed).size === actual.length &&
+    actual.every((key) => confirmed.includes(key));
   const domain = createDomain({
     userData: o.userData,
     homeDir: o.homeDir,
@@ -377,17 +383,48 @@ export function createServices(o: ServicesOptions) {
     typing: rt.typing,
     emit,
     projectDeleted: (id) => network?.localChanged(id),
-    projectMoveRefusal: (sessionId, spaceId, confirmed) => {
-      if (network) return network.projectMoveRefusal(sessionId, spaceId, confirmed);
-      try {
-        fs.statSync(path.join(networkDir, 'guest-links.json'));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    spaceRuleChanges,
+    placementRefusal: (
+      sessionId,
+      spaceId,
+      confirmed,
+    ): import('../src/protocol').ProjectMoveRefusal | null => {
+      let gains: import('../src/protocol').MoveAccessGain[] = [];
+      if (spaceId !== null) {
+        const guest = network?.projectMoveRefusal(sessionId, spaceId, []);
+        if (guest?.reason === 'links-unavailable') return guest;
+        if (guest?.reason === 'needs_confirmation') gains = guest.gains;
+        if (!network) {
+          try {
+            fs.statSync(path.join(networkDir, 'guest-links.json'));
+            return { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE };
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+              return { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE };
+          }
+        }
       }
-      return {
-        reason: 'links-unavailable',
-        message: LINKS_MOVE_UNAVAILABLE_MESSAGE,
-      };
+      const from =
+        sessionId === null
+          ? null
+          : (domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId ??
+            null);
+      const rules = spaceRuleChanges(from, spaceId);
+      if (rules === null)
+        return { reason: 'links-unavailable', message: 'Space rules are unavailable' };
+      if (
+        !samePlacementKeys(
+          gains.map((gain) => gain.linkId),
+          confirmed.guests,
+        ) ||
+        !samePlacementKeys(
+          rules.map((rule) => rule.key),
+          confirmed.rules,
+        )
+      ) {
+        return { reason: 'needs_confirmation', gains, rules };
+      }
+      return null;
     },
     stopping: o.stopping,
     installState: (cli) => m().installState(cli),
@@ -418,7 +455,14 @@ export function createServices(o: ServicesOptions) {
     const created = await domain.handle({ id: 0, method: 'sessions.create', params });
     if (!created || !('result' in created))
       throw new RpcFault('refused', 'could not create the session');
-    const { sessionId } = created.result as { sessionId: string };
+    const result =
+      created.result as import('../src/contracts/server-protocol').ServerMethods['sessions.create']['result'];
+    if (result.refusal) {
+      if (result.refusal.reason === 'links-unavailable')
+        throw new RpcFault('unavailable', result.refusal.message);
+      throw new RpcFault('needs_confirmation', 'Confirm the change in space access first');
+    }
+    const { sessionId } = result;
     // A start that refused or failed still leaves the session in its pane, as an app open does.
     const started = await domain.handle({ id: 0, method: 'sessions.start', params: { sessionId } });
     if (!started || 'error' in started) log.warn('drive', 'session created but did not start');
@@ -463,6 +507,7 @@ export function createServices(o: ServicesOptions) {
           linkSocketDir: o.names.linkSocketDir,
           secret: o.secret,
           identity: loaded.identity,
+          spaces: domain.spaces,
           settings: () => domain.settings(),
           // A peer reads a session's own folders only (fs-serve.ts), never an arbitrary path.
           sessionRoots: (sessionId) => {
@@ -587,7 +632,11 @@ export function createServices(o: ServicesOptions) {
 
   /** Local sessions with a handle, joined with their attention facts, as a peer sees them. */
   const monitorSessions = () =>
-    monitorRows(withStatus(domain.snapshot().sessions), mcp?.networkPort().localDirectory() ?? []);
+    monitorRows(
+      withStatus(domain.snapshot().sessions),
+      mcp?.networkPort().localDirectory() ?? [],
+      domain.spaces.sharedOf,
+    );
 
   const agentRuntime = agentRuntimePaths(o.userData);
   const runtimeReady = refreshAgentRuntime({
