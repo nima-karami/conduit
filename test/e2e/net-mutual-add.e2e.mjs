@@ -143,7 +143,7 @@ async function launchPair({ theme, old = false } = {}) {
     }
   };
   try {
-    const options = { electronProfile: true, serverEnv: ssh.env };
+    const options = { electronProfile: true, restartByApp: true, serverEnv: ssh.env };
     a = await startServer('mutual-a', options);
     b = await startServer('mutual-b', options);
     await Promise.all([
