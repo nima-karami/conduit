@@ -705,6 +705,7 @@ function streamPair(): [Duplex, Duplex] {
 interface FakeSsh {
   dial: SshDial;
   args: SshEndpoint[];
+  hellos: HelloFrame[];
   streams: Array<[Duplex, Duplex]>;
   /** Kills the newest ssh session from both ends, as a dropped ssh child does. */
   dropLast(): void;
@@ -713,17 +714,29 @@ interface FakeSsh {
 /** Each dial hands `far` to the target's acceptStream, the way the bridge's preamble would. */
 function fakeSsh(into: () => Node): FakeSsh {
   const args: SshEndpoint[] = [];
+  const hellos: HelloFrame[] = [];
   const streams: Array<[Duplex, Duplex]> = [];
   const dial: SshDial = (ssh) => {
     args.push(ssh);
     const pair = streamPair();
     streams.push(pair);
+    const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES);
+    const captureHello = (chunk: Buffer): void => {
+      for (const raw of decoder.push(chunk).frames) {
+        const frame = parseLinkFrame(raw);
+        if (frame?.t !== 'hello') continue;
+        hellos.push(frame);
+        pair[1].off('data', captureHello);
+      }
+    };
+    pair[1].on('data', captureHello);
     into().manager.acceptStream(pair[1]);
     return { stream: pair[0], failure: async () => null };
   };
   return {
     dial,
     args,
+    hellos,
     streams,
     dropLast: () => {
       const last = streams[streams.length - 1];
@@ -735,17 +748,35 @@ function fakeSsh(into: () => Node): FakeSsh {
 }
 
 /** `a` dials `b` over a fake ssh; `b` only accepts, as an ssh target does. */
-async function sshPair(bHasOwnerKey = true) {
+async function sshPair(bHasOwnerKey = true, intercept?: SshDial) {
   const owner = identity();
   const ownerKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
   // Each side can dial the other, so either may be the controller in a test.
   const toB = fakeSsh(() => b);
   const toA = fakeSsh(() => a);
   const b = await node(bHasOwnerKey ? identity(ownerKey) : identity(), 'win-box', 0, toA.dial);
-  const a = await node(identity(ownerKey), 'linux-box', 0, toB.dial);
+  const a = await node(identity(ownerKey), 'linux-box', 0, intercept ?? toB.dial);
   a.manager.start();
   b.manager.start();
-  return { a, b, ssh: toB };
+  return { a, b, ssh: toB, reverse: toA };
+}
+
+async function expectMutual(a: Node, b: Node) {
+  for (const [local, remote] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    await until(() => local.manager.view(remote.id.machineId)?.state === 'up');
+    expect(local.manager.channelState(remote.id.machineId, 'dialed')).toBe('up');
+    expect(local.manager.channelState(remote.id.machineId, 'accepted')).toBe('up');
+    expect(local.store.links()).toEqual([
+      expect.objectContaining({
+        machineId: remote.id.machineId,
+        controller: true,
+        ssh: expect.any(Object),
+      }),
+    ]);
+  }
 }
 
 /**
@@ -1354,17 +1385,140 @@ describe('ssh links', { timeout: 60_000 }, () => {
     expect('tombstone' in (a.store.byServerKey(bKey) ?? {})).toBe(false);
   });
 
-  it('addSshPeer refuses a controller record: a dial never fills its endpoint', async () => {
-    // B dialed A first, so A's record for B came from acceptStream and has no endpoint.
+  it('adding back a machine that added me gives one record with both directions up', async () => {
     const { a, b } = await sshPair();
     await b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' });
     await until(() => a.manager.view(b.id.machineId)?.state === 'up');
     expect(a.store.get(b.id.machineId)?.ssh).toBeNull();
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: b.id.machineId });
+    await expectMutual(a, b);
+  });
+
+  it('both adding at once end with one record each and both directions up', async () => {
+    const { a, b } = await sshPair();
+    expect(
+      await Promise.all([
+        a.manager.addSshPeer(ENDPOINT),
+        b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' }),
+      ]),
+    ).toEqual([
+      { ok: true, machineId: b.id.machineId },
+      { ok: true, machineId: a.id.machineId },
+    ]);
+    await expectMutual(a, b);
+  });
+
+  async function mutualPair() {
+    const pair = await sshPair();
+    const { a, b } = pair;
+    expect((await b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' })).ok).toBe(true);
+    await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+    expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+    await expectMutual(a, b);
+    return pair;
+  }
+
+  it('the next authenticated accepted connection restores a controller key lost in an older rewrite', async () => {
+    const { a, b, reverse } = await mutualPair();
+    const record = a.store.get(b.id.machineId);
+    if (record?.trust !== 'own') throw new Error('expected an own link');
+    const { controller: _controller, ...rewritten } = record;
+    a.store.put(rewritten);
+    expect(a.store.get(b.id.machineId)).not.toHaveProperty('controller');
+
+    reverse.dropLast();
+    await until(() => reverse.streams.length === 2);
+    await until(() => a.manager.channelState(b.id.machineId, 'accepted') === 'up');
+    expect(a.store.get(b.id.machineId)).toEqual(record);
+  });
+
+  it('a control frame on a connection I dialed is dropped and audited', async () => {
+    const { a, b, ssh } = await mutualPair();
+    const received: LinkFrame[] = [];
+    a.setFrameSink((_id, frame) => received.push(frame));
+    const control = { t: 'drive.input', sessionId: 's1', data: 'eA==' } as const;
+    const stream = ssh.streams[0]?.[1];
+    if (!stream) throw new Error('missing dialed stream');
+    stream.write(encodeFrame(control));
+    stream.write(encodeFrame(control));
+    const marker = { t: 'msg', message: wire } as const;
+    stream.write(encodeFrame(marker));
+    await until(() => received.length > 0);
+    expect(received).toEqual([marker]);
+    expect(a.audit.filter((event) => event.kind === 'link.refused')).toEqual([
+      expect.objectContaining({
+        peer: b.id.machineId,
+        detail: { transport: 'ssh', reason: 'direction' },
+      }),
+    ]);
+    expect(b.manager.send(a.id.machineId, control)).toBe(true);
+    await until(() => received.length > 1);
+    expect(received[1]).toEqual(control);
+  });
+
+  it('the hello I send when dialing never grants drive, though the record does', async () => {
+    const { a, b, ssh } = await mutualPair();
+    expect(a.store.get(b.id.machineId)?.capabilities.drive).toBe(true);
+    expect(b.store.get(a.id.machineId)?.capabilities.drive).toBe(true);
+    expect(a.manager.view(b.id.machineId)?.peerCapabilities?.drive).toBe(true);
+    ssh.dropLast();
+    await until(() => ssh.hellos.length === 2);
+    expect(ssh.hellos[1]?.capabilities.drive).toBe(false);
+  });
+
+  it('losing one direction leaves the other up and the either lane moves', async () => {
+    const { a, b, ssh } = await mutualPair();
+    const replacements: string[] = [];
+    a.setReplacementSink((id) => replacements.push(id));
+    a.reconnects.length = 0;
+    ssh.dropLast();
+    await until(() => a.manager.channelState(b.id.machineId, 'dialed') === 'down');
+    expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('up');
+    expect(a.manager.view(b.id.machineId)?.state).toBe('down');
+    expect(
+      a.manager.send(b.id.machineId, { t: 'drive.input', sessionId: 's1', data: 'eA==' }),
+    ).toBeNull();
+    const received: LinkFrame[] = [];
+    b.setFrameSink((_id, frame) => received.push(frame));
+    const marker = { t: 'msg', message: wire } as const;
+    expect(a.manager.send(b.id.machineId, marker)).toBe(true);
+    await until(() => received.length > 0);
+    expect(received).toEqual([marker]);
+    expect(replacements).toEqual([b.id.machineId]);
+    expect(a.reconnects).toEqual([b.id.machineId]);
+  });
+
+  it('a back-link with a peer below minor 13 is refused before our proof is sent, as incompatible', async () => {
+    let reply: ReturnType<typeof claimingStream> | undefined;
+    const { a, b } = await sshPair(true, () => {
+      reply = claimingStream((ours) => ({
+        ...helloOf(b),
+        nonce: ours.nonce,
+        protocol: { ...LINK_PROTOCOL, minor: 12 },
+      }));
+      return { stream: reply.stream, failure: async () => null };
+    });
+    expect((await b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' })).ok).toBe(true);
+    await until(() => a.manager.view(b.id.machineId)?.state === 'up');
     expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({
       ok: false,
-      error: { code: 'identity-conflict', machine: 'win-box' },
+      error: { code: 'incompatible' },
     });
+    if (!reply) throw new Error('missing reply');
+    expect(proofFrames(reply.sent)).toEqual([]);
+    expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('up');
     expect(a.store.get(b.id.machineId)?.ssh).toBeNull();
+  });
+
+  it('revoke closes both', async () => {
+    const { a, b, ssh, reverse } = await mutualPair();
+    expect(a.manager.revoke(b.id.machineId)).toBe(true);
+    expect(a.manager.channelState(b.id.machineId, 'dialed')).toBe('revoked');
+    expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('revoked');
+    await until(() => b.manager.view(a.id.machineId)?.state === 'revoked');
+    await until(
+      () => ssh.streams[0]?.[0].destroyed === true && reverse.streams[0]?.[1].destroyed === true,
+    );
   });
 
   it('acceptStream pins a new controller, and a second key under its machine id is refused', async () => {
