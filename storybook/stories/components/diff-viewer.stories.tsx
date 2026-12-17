@@ -18,7 +18,7 @@ const meta = {
       </div>
     ),
   ],
-  args: { doc: reviewDiff, onOpenFile: fn(), onSideBySideToggled: fn() },
+  args: { doc: reviewDiff, initialSideBySide: false, onOpenFile: fn(), onSideBySideToggled: fn() },
 } satisfies Meta<typeof DiffViewer>;
 export default meta;
 
