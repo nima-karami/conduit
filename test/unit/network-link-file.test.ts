@@ -59,6 +59,19 @@ const sshLink: LinkRecord = {
 const sample: LinksFile = { version: 3, links: [link], tombstones: [tombstone(1)] };
 
 describe('links file', () => {
+  it('a file without alertsMuted reads as not muted, and true survives a rewrite', () => {
+    const read = (row: object) => {
+      const text = JSON.stringify({ ...sample, links: [row] });
+      const parsed = parseLinksFile(text, NOW, 'own');
+      return parsed.kind === 'ok' ? parsed.file.links[0] : null;
+    };
+    expect(read(link)).not.toHaveProperty('alertsMuted');
+    expect(read({ ...link, alertsMuted: 'yes' })).not.toHaveProperty('alertsMuted');
+    const muted = read({ ...link, alertsMuted: true });
+    expect(muted).toHaveProperty('alertsMuted', true);
+    expect(read(JSON.parse(JSON.stringify(muted)))).toHaveProperty('alertsMuted', true);
+  });
+
   it('round-trips links and tombstones', () => {
     expect(parseLinksFile(serializeLinksFile(sample), NOW, 'own')).toEqual({
       kind: 'ok',

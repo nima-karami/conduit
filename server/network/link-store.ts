@@ -14,6 +14,7 @@ import type { SshEndpoint } from '../../src/contracts/ssh-link';
 import {
   type LinkRecord,
   type LinksFile,
+  type OwnLinkRecord,
   parseLinksFile,
   serializeLinksFile,
   type Tombstone,
@@ -81,7 +82,7 @@ export interface LinkStore {
     machineId: string,
     patch: Partial<
       Pick<LinkRecord, 'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh'>
-    >,
+    > & { alertsMuted?: boolean },
   ): LinkRecord | null;
   /** Removes the live record and keeps a tombstone for TOMBSTONE_TTL_MS. */
   revoke(machineId: string, at: number): Tombstone | null;
@@ -114,6 +115,14 @@ const defaultIo: LinkStoreIo = {
   rename(from, to) {
     fs.renameSync(from, to);
   },
+};
+
+const patchedOwn = (
+  found: OwnLinkRecord,
+  { alertsMuted = found.alertsMuted === true, ...patch }: Parameters<LinkStore['update']>[1],
+): OwnLinkRecord => {
+  const { alertsMuted: _was, ...rest } = found;
+  return { ...rest, ...patch, ...(alertsMuted ? { alertsMuted: true as const } : {}) };
 };
 
 const copyLink = (r: LinkRecord): LinkRecord => {
@@ -391,7 +400,9 @@ export function openLinkStore(
       if (patch.ssh !== undefined && found.transport !== 'ssh') return null;
       if (
         found.trust === 'guest' &&
-        (patch.capabilities !== undefined || patch.ownerTransfer !== undefined)
+        (patch.capabilities !== undefined ||
+          patch.ownerTransfer !== undefined ||
+          patch.alertsMuted !== undefined)
       )
         return null;
       const next =
@@ -401,7 +412,7 @@ export function openLinkStore(
               addresses: patch.addresses ?? found.addresses,
               name: patch.name ?? found.name,
             })
-          : copyLink({ ...found, ...patch });
+          : copyLink(patchedOwn(found, patch));
       commit(machineId, found.trust, {
         ...state,
         links: state.links.map((l) => (l.machineId === machineId ? next : l)),

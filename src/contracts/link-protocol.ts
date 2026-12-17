@@ -1,3 +1,4 @@
+import { STATUS_TEXT_LIMIT } from '../agent-status-text';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
 import { MAX_NAME_CHARS } from '../network/addresses';
 import type {
@@ -10,7 +11,7 @@ import type {
   RepoSnapshot,
 } from '../protocol';
 import type { TerminalImageWire } from '../terminal-attachments';
-import type { SessionAttentionFacts } from '../types';
+import type { AgentStatusText, SessionAttentionFacts, SessionIconKind } from '../types';
 import {
   LIBRARY_LIMITS,
   LIBRARY_WIRE_OPS,
@@ -36,7 +37,11 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 9 added the hello's `nonce` and the `hello.proof` frame (plan 2026-11-16-remote-ssh-followups, F1).
 // minor 10 acknowledges image staging separately from terminal input.
 // minor 11 added `library.call` / `library.result`, sent by an ssh remote to its controller (CON-129).
-export const LINK_PROTOCOL = { major: 1, minor: 12 } as const;
+// minor 12 added size ownership; minor 13 added the session detail fields
+// (docs/plans/2026-12-16-linked-machines-as-one.plan.md, C1 and C2).
+export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
+/** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
+export const SESSION_DETAIL_MIN_MINOR = 13;
 export const SIZE_OWNER_MIN_MINOR = 12;
 /** The lowest peer minor that serves library calls; below it the caller gets `not_supported`. */
 export const LIBRARY_MIN_MINOR = 11;
@@ -471,6 +476,15 @@ export interface MonitorSession {
    * remote lead's. Absent from a peer below minor 2, which never sent it.
    */
   openedBy?: MonitorOpener | null;
+  /** The fields below are absent below SESSION_DETAIL_MIN_MINOR. Times are epoch milliseconds. */
+  createdAt?: number;
+  lastActiveAt?: number;
+  /** The text for the session's current state, at most STATUS_TEXT_LIMIT characters. */
+  statusText?: AgentStatusText;
+  /** `override` is a kebab-case Lucide name. */
+  icon?: { kind: SessionIconKind | null; override: string | null };
+  /** Always null until spaces are shared between machines (M2). */
+  space?: { sharedId: string; name: string } | null;
 }
 
 export interface MonitorOpener {
@@ -1195,6 +1209,46 @@ function isMonitorOpener(v: unknown): boolean {
   );
 }
 
+const isEpochMs = (v: unknown): v is number => num(v) && v >= 0;
+function isStatusText(v: unknown): boolean {
+  return (
+    hasKeys(v, ['text'], ['more']) &&
+    str(v.text) &&
+    [...v.text].length <= STATUS_TEXT_LIMIT &&
+    (v.more === undefined || int(v.more))
+  );
+}
+// A record, so a new icon kind can't compile here without a decision about older peers.
+const SESSION_ICON_KINDS: Record<SessionIconKind, true> = {
+  claude: true,
+  powershell: true,
+  terminal: true,
+  codex: true,
+  opencode: true,
+  cursor: true,
+  gemini: true,
+  agent: true,
+};
+const ICON_OVERRIDE_MAX = 64;
+function isSessionIcon(v: unknown): boolean {
+  return (
+    hasKeys(v, ['kind', 'override']) &&
+    nullable(v.kind, (x) => str(x) && Object.hasOwn(SESSION_ICON_KINDS, x)) &&
+    nullable(
+      v.override,
+      (x) => str(x) && x.length <= ICON_OVERRIDE_MAX && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x),
+    )
+  );
+}
+function isSharedSpace(v: unknown): boolean {
+  return (
+    hasKeys(v, ['sharedId', 'name']) &&
+    str(v.sharedId) &&
+    v.sharedId !== '' &&
+    str(v.name) &&
+    v.name !== ''
+  );
+}
 function isMonitorSession(v: unknown): boolean {
   return (
     hasKeys(
@@ -1215,7 +1269,7 @@ function isMonitorSession(v: unknown): boolean {
         'limit',
         'status',
       ],
-      ['openedBy'],
+      ['openedBy', 'createdAt', 'lastActiveAt', 'statusText', 'icon', 'space'],
     ) &&
     str(v.sessionId) &&
     nullable(v.handle, isBareHandle) &&
@@ -1234,7 +1288,12 @@ function isMonitorSession(v: unknown): boolean {
       (x) => hasKeys(x, ['state', 'resumeAt']) && str(x.state) && nullable(x.resumeAt, str),
     ) &&
     oneOf(v.status, ['running', 'exited', 'stale'] as const) &&
-    (v.openedBy === undefined || nullable(v.openedBy, isMonitorOpener))
+    (v.openedBy === undefined || nullable(v.openedBy, isMonitorOpener)) &&
+    (v.createdAt === undefined || isEpochMs(v.createdAt)) &&
+    (v.lastActiveAt === undefined || isEpochMs(v.lastActiveAt)) &&
+    (v.statusText === undefined || isStatusText(v.statusText)) &&
+    (v.icon === undefined || isSessionIcon(v.icon)) &&
+    (v.space === undefined || nullable(v.space, isSharedSpace))
   );
 }
 
