@@ -32,7 +32,8 @@ export type BriefAction =
       path?: string;
       error?: BriefError;
     }
-  | { type: 'launcherChanged' }
+  | { type: 'launcherChanged'; preserve?: boolean }
+  | { type: 'remoteLauncher' }
   | { type: 'previewFailed' }
   | { type: 'setMode'; mode: BriefMode }
   | { type: 'setText'; text: string }
@@ -55,7 +56,17 @@ export function initialBriefState(): BriefDialogState {
 export function reduceBrief(s: BriefDialogState, a: BriefAction): BriefDialogState {
   switch (a.type) {
     case 'launcherChanged':
-      return initialBriefState();
+      return a.preserve ? { ...s, preview: 'previewing' } : initialBriefState();
+    case 'remoteLauncher':
+      return {
+        ...s,
+        preview: 'ready',
+        supported: true,
+        agentHas: true,
+        agentError: undefined,
+        agentFirstLine: undefined,
+        agentPath: undefined,
+      };
     case 'previewFailed':
       return { ...s, preview: 'failed', mode: 'none' };
     case 'agentPreviewed':

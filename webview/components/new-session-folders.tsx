@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { folderKey } from '../../src/folder-key';
 import type { Rect } from '../../src/menu-position';
@@ -8,6 +9,7 @@ import { IconFolder, IconPlus } from '../icons';
 import { moveMenuFocus } from '../menu-focus';
 import { type FolderProbe, MAX_DIALOG_FOLDERS } from '../new-session-state';
 import { Popover } from './popover';
+import { RemoteFolderPicker } from './remote-folder-picker';
 
 const MAX_RECENT = 10;
 /** A native dialog can sit open for as long as the user likes. */
@@ -20,6 +22,8 @@ export interface NewSessionFoldersProps {
   flashKey?: string;
   hint?: string;
   atCap: boolean;
+  error?: string;
+  listRemote?: ComponentProps<typeof RemoteFolderPicker>['list'];
   onAdd: (path: string) => void;
   onRemove: (path: string) => void;
   onMakeHome: (path: string) => void;
@@ -34,10 +38,13 @@ export function NewSessionFolders({
   flashKey,
   hint,
   atCap,
+  error,
+  listRemote,
   onAdd,
   onRemove,
   onMakeHome,
 }: NewSessionFoldersProps) {
+  const [remoteOpen, setRemoteOpen] = useState(false);
   const [menu, setMenu] = useState<Rect | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -150,10 +157,10 @@ export function NewSessionFolders({
         ref={addRef}
         type="button"
         className={`ns-folders__add${folders.length === 0 ? ' ns-folders__add--only' : ''}`}
-        aria-haspopup="menu"
-        aria-expanded={menu !== null}
+        aria-haspopup={listRemote ? 'listbox' : 'menu'}
+        aria-expanded={listRemote ? remoteOpen : menu !== null}
         disabled={atCap}
-        onClick={toggle}
+        onClick={listRemote ? () => setRemoteOpen((open) => !open) : toggle}
       >
         {atCap ? (
           `Folder limit reached (${MAX_DIALOG_FOLDERS})`
@@ -164,6 +171,24 @@ export function NewSessionFolders({
           </>
         )}
       </button>
+      {error && (
+        <div className="ns-folders__hint ns-remote-folders__error" role="alert">
+          {error}
+        </div>
+      )}
+      {remoteOpen && listRemote && (
+        <RemoteFolderPicker
+          list={listRemote}
+          onPick={(path) => {
+            setRemoteOpen(false);
+            add(path);
+          }}
+          onClose={() => {
+            setRemoteOpen(false);
+            addRef.current?.focus();
+          }}
+        />
+      )}
       {hint && (
         <div className="ns-folders__hint" role="status">
           {hint}

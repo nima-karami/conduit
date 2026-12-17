@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
@@ -8,6 +9,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { AgentOp } from '../../src/contracts/link-protocol';
+import type { RemoteAgentReply } from '../../src/contracts/server-protocol';
 import { folderKey } from '../../src/folder-key';
 import type { DroppedRoot } from '../../src/folder-validation';
 import { preferredShellId, rankLaunchers } from '../../src/launchers';
@@ -44,9 +47,11 @@ import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
 import { ModalLayer } from './modal-layer';
 import { NewSessionFolders } from './new-session-folders';
 import { NewSessionLaunchRow } from './new-session-launch-row';
+import { NewSessionMachine, type NewSessionMachineOption } from './new-session-machine';
 import { NewSessionPreview } from './new-session-preview';
 import { NewSessionProjectChip } from './new-session-project-chip';
 import { NewSessionRoleBrief } from './new-session-role-brief';
+import type { RemoteFolderListing } from './remote-folder-picker';
 import { SelectField } from './select-field';
 
 const REPLY_TIMEOUT_MS = 5000;
@@ -71,6 +76,12 @@ export interface NewSessionModalProps {
   serverConnected?: boolean;
   onClose: () => void;
   onStarted: (sessionId: string, dropped: DroppedRoot[]) => void;
+  remote?: {
+    machines: readonly NewSessionMachineOption[];
+    list(machine: string, path: string | null): Promise<RemoteFolderListing | null>;
+    startOn(machine: string, op: Extract<AgentOp, { op: 'start' }>): Promise<RemoteAgentReply>;
+    onStarted(machine: string, sessionId: string, dropped: string[]): void;
+  };
 }
 
 export function NewSessionModal({
@@ -80,6 +91,7 @@ export function NewSessionModal({
   serverConnected = true,
   onClose,
   onStarted,
+  remote,
 }: NewSessionModalProps) {
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
@@ -88,6 +100,15 @@ export function NewSessionModal({
     undefined,
     () => initialNewSessionState(seedNewSession(prefill, ctx)),
   );
+  const machineId = state.machineId;
+  const machine = remote?.machines.find((candidate) => candidate.id === machineId);
+  const listOn = remote?.list;
+  const listRemote = useCallback(
+    (path: string | null) =>
+      machineId && listOn ? listOn(machineId, path) : Promise.resolve(null),
+    [listOn, machineId],
+  );
+  const keepBrief = useRef(prefill.machineId !== undefined);
   const [brief, dispatchBrief] = useReducer(reduceBrief, undefined, initialBriefState);
   const briefSeq = useRef(0);
   const probeSeq = useRef(0);
@@ -110,7 +131,7 @@ export function NewSessionModal({
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new ctx is the trigger.
   useEffect(() => {
     dispatch({ type: 'revalidate' });
-  }, [ctx]);
+  }, [ctx, machineId]);
 
   useEffect(() => {
     post({ type: 'launchers:rescan' });
@@ -127,6 +148,7 @@ export function NewSessionModal({
   }, [osOpen]);
 
   useEffect(() => {
+    if (machineId) return;
     const fresh = state.folders.filter((f) => !probed.current.has(folderKey(f)));
     for (const f of fresh) probed.current.add(folderKey(f));
     for (let i = 0; i < fresh.length; i += MAX_PROBE_PATHS) {
@@ -143,11 +165,15 @@ export function NewSessionModal({
         else dispatch({ type: 'probed', results: reply.results });
       });
     }
-  }, [state.folders]);
+  }, [state.folders, machineId]);
 
   useEffect(() => {
     const seq = ++briefSeq.current;
-    dispatchBrief({ type: 'launcherChanged' });
+    if (machineId) {
+      dispatchBrief({ type: 'remoteLauncher' });
+      return;
+    }
+    dispatchBrief({ type: 'launcherChanged', preserve: keepBrief.current });
     const agentId = state.agentId;
     void requestHost(
       (requestId) => ({ type: 'brief:agentPreview', requestId, agentId }),
@@ -163,7 +189,7 @@ export function NewSessionModal({
       const { type: _type, requestId: _id, ...rest } = reply;
       dispatchBrief({ type: 'agentPreviewed', ...rest });
     });
-  }, [state.agentId]);
+  }, [state.agentId, machineId]);
 
   const briefReq = briefRequestOf(brief);
   const briefOn = briefReq !== undefined && briefReq.kind !== 'none';
@@ -201,7 +227,7 @@ export function NewSessionModal({
   useEffect(() => {
     const [home, ...roots] = state.folders;
     const seq = ++previewSeq.current;
-    if (home === undefined) {
+    if (home === undefined || machineId) {
       setPreview({ loading: false });
       return;
     }
@@ -228,7 +254,7 @@ export function NewSessionModal({
       const { type: _type, requestId: _id, ...result } = reply;
       setPreview({ result, loading: false });
     });
-  }, [state.agentId, state.folders, briefOn]);
+  }, [state.agentId, state.folders, briefOn, machineId]);
 
   const agents = useMemo(() => [...ctx.agents], [ctx.agents]);
   const launchers = useMemo(() => [...ctx.launchers], [ctx.launchers]);
@@ -241,9 +267,21 @@ export function NewSessionModal({
     ? { reason: 'No terminals available' }
     : existingSessionId
       ? null
-      : (startBlock(state, preview, agents) ??
-        briefStartBlock(brief, preview.result?.briefBlocked));
-  const label = agents.find((a) => a.id === state.agentId)?.label ?? state.agentId;
+      : machineId
+        ? state.launchUnconfirmed
+          ? { reason: 'Check the agent row on the linked machine' }
+          : !machine || machine.unavailable
+            ? { reason: 'The machine is unavailable' }
+            : !machine.agents.some((agent) => agent.id === state.agentId)
+              ? { reason: 'Choose an agent' }
+              : state.folders.length === 0
+                ? { reason: 'Add a folder to start' }
+                : briefStartBlock(brief, undefined)
+        : (startBlock(state, preview, agents) ??
+          briefStartBlock(brief, preview.result?.briefBlocked));
+  const label =
+    (machineId ? machine?.agents : agents)?.find((a) => a.id === state.agentId)?.label ??
+    state.agentId;
   const starting = state.phase === 'starting';
 
   const showPlacement = (
@@ -318,6 +356,88 @@ export function NewSessionModal({
         // A retry after a failed openRepo reuses this project instead of creating a second one.
         dispatch({ type: 'setProject', projectId });
       }
+      if (machineId && remote && machine) {
+        const [folder, ...roots] = state.folders;
+        let remoteBrief: Extract<AgentOp, { op: 'start' }>['brief'];
+        if (briefReq?.kind === 'file') {
+          const reply = await requestHost(
+            (requestId) => ({
+              type: 'brief:probe',
+              requestId,
+              path: briefReq.path,
+              includeText: true,
+            }),
+            ['brief:probed'],
+            REPLY_TIMEOUT_MS,
+          );
+          if (!reply?.ok || reply.text === undefined) {
+            dispatch({
+              type: 'remoteStartFailed',
+              reason: BRIEF_STR.errors[reply?.error ?? 'brief-unreadable'],
+            });
+            return;
+          }
+          remoteBrief = reply.text === null ? { kind: 'none' } : { kind: 'text', text: reply.text };
+        } else if (briefReq?.kind === 'text')
+          remoteBrief = { kind: 'text', text: briefReq.text.trim() };
+        else remoteBrief = briefReq ?? { kind: 'none' };
+        const deadline = Date.now() + 5000;
+        let reply: RemoteAgentReply;
+        do {
+          const shared =
+            projectId === null
+              ? null
+              : ctxRef.current.projects.find((project) => project.id === projectId)?.sharedIds?.[0];
+          reply =
+            shared === undefined
+              ? { ok: false, error: 'space_missing', message: '' }
+              : await remote.startOn(machineId, {
+                  op: 'start',
+                  agentId: state.agentId,
+                  name: state.name.trim() || null,
+                  folder,
+                  roots,
+                  space: shared,
+                  brief: remoteBrief,
+                  confirm,
+                });
+          if (reply.ok || reply.error !== 'space_missing' || Date.now() >= deadline) break;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        } while (Date.now() < deadline);
+        if (reply.ok && reply.result.op === 'start') {
+          started = true;
+          remote.onStarted(machineId, reply.result.sessionId, reply.result.droppedRoots);
+        } else if (!reply.ok && reply.error === 'needs_confirmation' && reply.confirm) {
+          const { guests, guestIds, rules } = reply.confirm;
+          showPlacement(
+            {
+              reason: 'needs_confirmation',
+              rules,
+              gains: guests.map((name, index) => ({ name, linkId: guestIds[index] })),
+            },
+            projectId,
+            (next) => void start(next, { id: projectId }),
+          );
+        } else if (!reply.ok) {
+          const name = state.name.trim() || label;
+          dispatch({
+            type: 'remoteStartFailed',
+            reason:
+              reply.error === 'space_missing'
+                ? `That space hasn’t reached ${machine.name} yet. Try again.`
+                : reply.error === 'launch_unconfirmed'
+                  ? `${name} may have started on ${machine.name}. Check its row.`
+                  : reply.message,
+            field: reply.error === 'folder_missing' ? 'folder' : undefined,
+            unconfirmed: reply.error === 'launch_unconfirmed',
+          });
+        } else
+          dispatch({
+            type: 'remoteStartFailed',
+            reason: 'The machine returned an unexpected start result.',
+          });
+        return;
+      }
       const [path, ...roots] = state.folders;
       const reply = await requestHost(
         (requestId) => ({
@@ -385,7 +505,7 @@ export function NewSessionModal({
   };
 
   const dismiss = () => {
-    if (!osOpen || !startingRef.current) onClose();
+    if (!(osOpen || machineId) || !startingRef.current) onClose();
   };
 
   return (
@@ -468,18 +588,34 @@ export function NewSessionModal({
             <>
               <section className="ns__section">
                 <span className="ns__label">Launch</span>
-                <NewSessionLaunchRow
-                  agents={agents}
-                  launchers={launchers}
-                  ranking={ranking}
-                  selectedId={state.agentId}
-                  extraPillId={state.extraPillId}
-                  onPick={(id, fromMore) => dispatch({ type: 'pickAgent', id, fromMore })}
-                  customCount={launchers.filter((l) => l.kind === 'custom').length}
-                />
+                {machineId ? (
+                  <SelectField
+                    ariaLabel="Remote agent"
+                    value={state.agentId}
+                    disabled={starting}
+                    options={[
+                      { value: '', label: 'Choose an agent' },
+                      ...(machine?.agents ?? []).map((agent) => ({
+                        value: agent.id,
+                        label: agent.label,
+                      })),
+                    ]}
+                    onChange={(id) => dispatch({ type: 'pickAgent', id, fromMore: false })}
+                  />
+                ) : (
+                  <NewSessionLaunchRow
+                    agents={agents}
+                    launchers={launchers}
+                    ranking={ranking}
+                    selectedId={state.agentId}
+                    extraPillId={state.extraPillId}
+                    onPick={(id, fromMore) => dispatch({ type: 'pickAgent', id, fromMore })}
+                    customCount={launchers.filter((l) => l.kind === 'custom').length}
+                  />
+                )}
               </section>
 
-              <section className="ns__section">
+              <section className="ns__section ns__placement">
                 <NewSessionProjectChip
                   projects={[...ctx.projects]}
                   projectId={state.projectId}
@@ -488,14 +624,41 @@ export function NewSessionModal({
                   onSet={(projectId) => dispatch({ type: 'setProject', projectId })}
                   onNew={(name) => dispatch({ type: 'newProject', name })}
                 />
+                {remote && !osOpen && (
+                  <NewSessionMachine
+                    machines={remote.machines}
+                    selected={machineId}
+                    disabled={starting}
+                    onChange={(next) => {
+                      keepBrief.current = true;
+                      probed.current.clear();
+                      setProbeUnavailable(false);
+                      dispatch({ type: 'setMachine', machineId: next });
+                    }}
+                  />
+                )}
               </section>
+              {machineId && (
+                <label className="ns__section ns-remote-name">
+                  <span className="ns__label">Name</span>
+                  <input
+                    value={state.name}
+                    disabled={starting}
+                    placeholder="Optional"
+                    onChange={(event) => dispatch({ type: 'setName', name: event.target.value })}
+                  />
+                </label>
+              )}
 
               <section className="ns__section">
                 <span className="ns__label">Folders</span>
                 <NewSessionFolders
+                  key={machineId ?? 'local'}
+                  listRemote={machineId ? listRemote : undefined}
+                  error={state.folderError}
                   folders={state.folders}
                   probes={state.probes}
-                  repos={[...ctx.repos]}
+                  repos={machineId ? [] : [...ctx.repos]}
                   flashKey={state.flashKey}
                   hint={state.hint}
                   atCap={state.folders.length >= MAX_DIALOG_FOLDERS}
@@ -511,14 +674,16 @@ export function NewSessionModal({
                 onBrowse={() => void browseBrief()}
               />
 
-              <section className="ns__section">
-                <span className="ns__label">Launches as</span>
-                <NewSessionPreview
-                  view={preview}
-                  hasFolders={state.folders.length > 0}
-                  label={label}
-                />
-              </section>
+              {!machineId && (
+                <section className="ns__section">
+                  <span className="ns__label">Launches as</span>
+                  <NewSessionPreview
+                    view={preview}
+                    hasFolders={state.folders.length > 0}
+                    label={label}
+                  />
+                </section>
+              )}
             </>
           )}
         </div>
@@ -533,7 +698,12 @@ export function NewSessionModal({
             {block?.reason}
           </span>
           <div className="modal__actions">
-            <button type="button" className="btn" onClick={dismiss} disabled={osOpen && starting}>
+            <button
+              type="button"
+              className="btn"
+              onClick={dismiss}
+              disabled={Boolean(osOpen || machineId) && starting}
+            >
               Cancel
             </button>
             <button
@@ -544,7 +714,11 @@ export function NewSessionModal({
               aria-describedby={block ? reasonId : undefined}
               onClick={() => void start()}
             >
-              {existingSessionId ? 'Open session' : 'Start session'}
+              {existingSessionId
+                ? 'Open session'
+                : machineId && state.startError && !state.launchUnconfirmed
+                  ? 'Try again'
+                  : 'Start session'}
             </button>
           </div>
         </div>
