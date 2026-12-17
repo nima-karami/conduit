@@ -4,7 +4,7 @@ import type { LinkFrame } from '../../src/contracts/link-protocol';
 
 const machine = 'm-12345678';
 const geometry = { cols: 80, rows: 24 };
-function setup() {
+function setup(minor = 11) {
   const frames: LinkFrame[] = [];
   const notifications: Array<{ peer: object; type: string; data: unknown }> = [];
   const caps = { messaging: true, monitor: true, drive: false };
@@ -28,24 +28,33 @@ function setup() {
     return { firstPaint: 'paint', size: geometry, close };
   });
   let room = true;
-  const relay = createViewRelay({
+  const viewing = vi.fn();
+  const left = vi.fn();
+  const deps = {
+    peerMinor: () => minor,
+    viewing,
+    left,
+    ownerFor: () => ({ owner: 'other', name: 'Mac' }) as const,
     links: () => (linked ? [link] : []),
     sessions: () => [{ sessionId: 's1' }],
     observe,
     windowsPty: () => null,
-    send: (_machine, frame) => {
+    send: (_machine: string, frame: LinkFrame) => {
       frames.push(frame);
       return room;
     },
-    emitTo: (peer, type, data) => notifications.push({ peer, type, data }),
+    emitTo: (peer: object, type: string, data: unknown) => notifications.push({ peer, type, data }),
     now: () => 1000,
     newId: () => 'v1',
     log: () => {},
-  });
+  };
+  const relay = createViewRelay(deps);
   const open = (viewId = 'v1', sessionId = 's1') =>
     relay.onFrame(machine, { t: 'view.open', viewId, sessionId });
   return {
     relay,
+    viewing,
+    left,
     frames,
     notifications,
     link,
@@ -248,4 +257,62 @@ describe('a forgotten machine', () => {
       data: expect.objectContaining({ state: 'exited' }),
     });
   });
+});
+
+it.each([11, 12])('announces the grid then the owner when supported by minor %d', async (minor) => {
+  const h = setup(minor);
+  await h.open();
+  expect(h.frames.map((f) => f.t)).toEqual(
+    minor === 12 ? ['view.opened', 'view.owner'] : ['view.opened'],
+  );
+  h.frames.length = 0;
+  h.relay.sizeAnnounced('s1', geometry);
+  expect(h.frames.map((f) => f.t)).toEqual(
+    minor === 12 ? ['view.size', 'view.owner'] : ['view.size'],
+  );
+});
+
+it.each(['close', 'down', 'resync', 'exit', 'refusal'] as const)(
+  'a view that ends leaves on %s',
+  async (reason) => {
+    const h = setup();
+    await h.open();
+    expect(h.viewing).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+    if (reason === 'close') await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
+    if (reason === 'down') {
+      h.link.state = 'down';
+      h.relay.linkChanged(machine);
+    }
+    if (reason === 'resync') {
+      h.full();
+      h.events().data('bytes');
+    }
+    if (reason === 'exit') h.events().end('exited', 0);
+    if (reason === 'refusal') {
+      h.link.capabilities.monitor = false;
+      h.relay.linkChanged(machine);
+    }
+    expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+  },
+);
+
+it('a view.owner frame becomes remote.owner only for the matching view and peer', async () => {
+  const h = setup(12);
+  const peer = {};
+  const attached = h.relay.attach(peer, machine, 's1');
+  await h.relay.onFrame(machine, {
+    t: 'view.opened',
+    viewId: 'v1',
+    firstPaint: '',
+    size: geometry,
+    windowsPty: null,
+  });
+  await attached;
+  const frame = { t: 'view.owner', viewId: 'v1', owner: 'you', name: null } as const;
+  await h.relay.onFrame(machine, { ...frame, viewId: 'missing' });
+  await h.relay.onFrame('wrong', frame);
+  await h.relay.onFrame(machine, frame);
+  expect(h.notifications).toEqual([
+    { peer, type: 'remote.owner', data: { viewId: 'v1', owner: { owner: 'you', name: null } } },
+  ]);
 });

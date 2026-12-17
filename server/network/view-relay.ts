@@ -4,14 +4,25 @@ import type {
   LinkState,
   MonitorSession,
 } from '../../src/contracts/link-protocol';
+import { SIZE_OWNER_MIN_MINOR } from '../../src/contracts/link-protocol';
 import type { ServerEvents } from '../../src/contracts/server-protocol';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
+import type { SizeOwnerState } from '../../src/contracts/terminal-size';
 import type { TermGeometry, WindowsPtyInfo } from '../../src/protocol';
 import { RpcFault } from '../transport/pipe';
 
 type ViewFrame = Extract<
   LinkFrame,
-  { t: 'view.open' | 'view.opened' | 'view.data' | 'view.size' | 'view.end' | 'view.close' }
+  {
+    t:
+      | 'view.open'
+      | 'view.opened'
+      | 'view.data'
+      | 'view.size'
+      | 'view.owner'
+      | 'view.end'
+      | 'view.close';
+  }
 >;
 type Observer = NonNullable<Awaited<ReturnType<TerminalRuntime['observe']>>>;
 type AttachResult = {
@@ -31,9 +42,13 @@ export interface ViewRelayDeps {
   links(): ViewLink[];
   sessions(): Pick<MonitorSession, 'sessionId'>[];
   observe: TerminalRuntime['observe'];
+  peerMinor(machineId: string): number | null;
+  viewing(sessionId: string, viewer: { machineId: string; viewId: string }): void;
+  left(sessionId: string, viewer: { machineId: string; viewId: string }): void;
+  ownerFor(sessionId: string, viewer: { machineId: string; viewId: string }): SizeOwnerState;
   windowsPty(): WindowsPtyInfo | null;
   send(machineId: string, frame: LinkFrame): boolean | null;
-  emitTo<E extends 'remote.data' | 'remote.state'>(
+  emitTo<E extends 'remote.data' | 'remote.state' | 'remote.owner'>(
     peer: object,
     type: E,
     data: ServerEvents[E],
@@ -47,6 +62,7 @@ interface Served {
   viewId: string;
   sessionId: string;
   observer: Observer | null;
+  opened: boolean;
 }
 interface Viewed {
   peer: object;
@@ -77,6 +93,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
   const removeServed = (v: Served, reason?: 'refused' | 'resync') => {
     if (served.get(key(v.machineId, v.viewId)) !== v) return;
     served.delete(key(v.machineId, v.viewId));
+    if (v.opened) deps.left(v.sessionId, { machineId: v.machineId, viewId: v.viewId });
     v.observer?.close();
     if (reason) endFrame(v.machineId, v.viewId, reason);
   };
@@ -85,6 +102,12 @@ export function createViewRelay(deps: ViewRelayDeps) {
     const result = deps.send(v.machineId, frame);
     if (result === false) removeServed(v, 'resync');
     else if (result === null) removeServed(v);
+    return result;
+  };
+  const announceOwner = (v: Served) => {
+    if ((deps.peerMinor(v.machineId) ?? 0) < SIZE_OWNER_MIN_MINOR) return;
+    const owner = deps.ownerFor(v.sessionId, { machineId: v.machineId, viewId: v.viewId });
+    push(v, { t: 'view.owner', viewId: v.viewId, ...owner });
   };
   const serve = async (machineId: string, frame: Extract<ViewFrame, { t: 'view.open' }>) => {
     const peer = link(machineId);
@@ -109,6 +132,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
       viewId: frame.viewId,
       sessionId: frame.sessionId,
       observer: null,
+      opened: false,
     };
     served.set(k, v);
     try {
@@ -117,7 +141,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
         size: (size) => push(v, { t: 'view.size', viewId: v.viewId, size }),
         end: (reason, exitCode) => {
           if (served.get(k) !== v) return;
-          served.delete(k);
+          removeServed(v);
           endFrame(machineId, v.viewId, reason, exitCode);
         },
       });
@@ -135,13 +159,18 @@ export function createViewRelay(deps: ViewRelayDeps) {
         return;
       }
       v.observer = observer;
-      push(v, {
+      const sent = push(v, {
         t: 'view.opened',
         viewId: v.viewId,
         firstPaint: encode(observer.firstPaint),
         size: observer.size,
         windowsPty: deps.windowsPty(),
       });
+      if (sent === true) {
+        v.opened = true;
+        deps.viewing(v.sessionId, { machineId, viewId: v.viewId });
+        announceOwner(v);
+      }
     } catch (error) {
       deps.log(`view observer failed: ${String(error)}`);
       removeServed(v, 'refused');
@@ -164,6 +193,12 @@ export function createViewRelay(deps: ViewRelayDeps) {
     if (!v.opened) v.reject(error ?? new RpcFault('unavailable', 'view closed'));
   };
   return {
+    sizeAnnounced(sessionId: string, size: TermGeometry): void {
+      for (const v of served.values()) {
+        if (v.sessionId !== sessionId || !v.opened) continue;
+        if (push(v, { t: 'view.size', viewId: v.viewId, size }) === true) announceOwner(v);
+      }
+    },
     attach(peer: object, machineId: string, sessionId: string): Promise<AttachResult> {
       const l = link(machineId);
       if (!l || l.state === 'revoked')
@@ -207,7 +242,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
     linkChanged(machineId: string): void {
       const l = link(machineId);
       for (const v of served.values())
-        if (v.machineId === machineId && (!l || !l.capabilities.monitor || l.state === 'revoked'))
+        if (v.machineId === machineId && (!l?.capabilities.monitor || l.state === 'revoked'))
           removeServed(v, 'refused');
         else if (v.machineId === machineId && !live(l?.state)) removeServed(v);
       for (const v of viewed.values()) {
@@ -257,7 +292,13 @@ export function createViewRelay(deps: ViewRelayDeps) {
       } else if (frame.t === 'view.data')
         deps.emitTo(v.peer, 'remote.data', { viewId: v.viewId, data: decode(frame.data) });
       else if (frame.t === 'view.size') state(v, 'live', frame.size);
-      else if (frame.reason === 'resync' && v.opened) {
+      else if (frame.t === 'view.owner') {
+        if (v.opened)
+          deps.emitTo(v.peer, 'remote.owner', {
+            viewId: v.viewId,
+            owner: { owner: frame.owner, name: frame.name },
+          });
+      } else if (frame.reason === 'resync' && v.opened) {
         state(v, 'resyncing');
         deps.send(machineId, { t: 'view.open', viewId: v.viewId, sessionId: v.sessionId });
       } else {

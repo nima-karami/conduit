@@ -4,8 +4,9 @@ import {
   DRIVE_ATTACHMENTS_MIN_MINOR,
   type LinkFrame,
   type LinkState,
+  SIZE_OWNER_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
-import type { TermGeometry } from '../../src/protocol';
+import type { SizeReport } from '../../src/contracts/terminal-size';
 import {
   decodeTerminalImages,
   type StagedTerminalImages,
@@ -24,6 +25,7 @@ export type DriveFrame = Extract<
     t:
       | 'drive.input'
       | 'drive.resize'
+      | 'drive.size'
       | 'drive.open'
       | 'drive.close'
       | 'drive.result'
@@ -61,8 +63,12 @@ export interface DriveDeps {
   isDirectory(absolutePath: string): Promise<boolean>;
   /** services.ts `applyHumanInput(id, data, null)`: the C2 human input path. */
   applyHumanInput(sessionId: string, data: string): boolean;
-  /** `runtime.resize` then `domain.resized`. */
-  resize(sessionId: string, size: TermGeometry): void;
+  reportSize(
+    sessionId: string,
+    viewer: { machineId: string; viewId: string | null },
+    report: SizeReport,
+  ): void;
+  peerMinor(machineId: string): number | null;
   /** The C2 `sessions.create` + `sessions.start` semantics; resolves to the new session id. */
   openSession(agentId: string, folder: string): Promise<string>;
   /** The C2 `sessions.close` semantics. */
@@ -93,7 +99,7 @@ export interface Drive {
   /** Viewer side (C2 `remote.input`). Throws RpcFault `peer_unreachable` or `capability_off`. */
   input(machineId: string, sessionId: string, data: string): void;
   /** Viewer side (C2 `remote.resize`). */
-  resize(machineId: string, sessionId: string, cols: number, rows: number): void;
+  size(machineId: string, sessionId: string, viewId: string | null, report: SizeReport): void;
   /** Viewer side (C2 `remote.open`). Resolves on `drive.result`. */
   open(machineId: string, agentId: string, folder: string): Promise<{ sessionId: string }>;
   /** Viewer side (C2 `remote.close`). */
@@ -219,7 +225,7 @@ export function createDrive(deps: DriveDeps): Drive {
 
   const serveResize = (
     machineId: string,
-    frame: { sessionId: string; cols: number; rows: number },
+    frame: Extract<DriveFrame, { t: 'drive.resize' | 'drive.size' }>,
   ): void => {
     if (!allowed(machineId)) {
       refuse(machineId, 'capability_off');
@@ -233,7 +239,14 @@ export function createDrive(deps: DriveDeps): Drive {
       refuse(machineId, 'bad_size');
       return;
     }
-    deps.resize(frame.sessionId, { cols: frame.cols, rows: frame.rows });
+    deps.reportSize(
+      frame.sessionId,
+      { machineId, viewId: frame.t === 'drive.size' ? frame.viewId : null },
+      {
+        size: { cols: frame.cols, rows: frame.rows },
+        claim: frame.t === 'drive.resize' || frame.claim,
+      },
+    );
   };
 
   const serveOpen = async (
@@ -333,6 +346,7 @@ export function createDrive(deps: DriveDeps): Drive {
         case 'drive.input':
           if (deps.dialedSsh(machineId)) return refuseDialed(machineId, null);
           return serveInput(machineId, frame);
+        case 'drive.size':
         case 'drive.resize':
           if (deps.dialedSsh(machineId)) return refuseDialed(machineId, null);
           return serveResize(machineId, frame);
@@ -444,9 +458,14 @@ export function createDrive(deps: DriveDeps): Drive {
       if (deps.send(machineId, { t: 'drive.input', sessionId, data }) !== true)
         throw new RpcFault('peer_unreachable', 'link is down');
     },
-    resize(machineId, sessionId, cols, rows) {
+    size(machineId, sessionId, viewId, { size, claim }) {
       viewerGate(machineId);
-      if (deps.send(machineId, { t: 'drive.resize', sessionId, cols, rows }) !== true)
+      const modern = viewId !== null && (deps.peerMinor(machineId) ?? 0) >= SIZE_OWNER_MIN_MINOR;
+      if (!modern && !claim) return;
+      const frame: LinkFrame = modern
+        ? { t: 'drive.size', viewId, sessionId, ...size, claim }
+        : { t: 'drive.resize', sessionId, ...size };
+      if (deps.send(machineId, frame) !== true)
         throw new RpcFault('peer_unreachable', 'link is down');
     },
     open(machineId, agentId, folder) {

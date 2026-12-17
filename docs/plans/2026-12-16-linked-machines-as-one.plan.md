@@ -359,6 +359,8 @@ sizeAnnounced(sessionId: string, size: TermGeometry): void;
 - [ ] 'sizeAnnounced sends view.size then view.owner', and at minor 11 only `view.size`.
 - [ ] 'a view that ends leaves', for close, link down, resync, exit and refusal. A view is `viewing` only after `view.opened` was sent, and is then sent its `view.owner`.
 - [ ] 'a view.owner frame for my own view becomes remote.owner to the window that attached it'; one for an unknown view is dropped.
+- A C2 caller with no view ID sends `drive.resize` at every link minor. The receiver records a claim with a null view ID.
+- While a C2 attach is pending, Electron queues unowned view events by ID and delivers the matching view's events in order after `remote:attached`. A closed attaching window discards its queue, and completion of the last attach clears any unmatched events.
 
 #### Task 1.4: Grid layout, controller and hint (G2)
 **Files:**

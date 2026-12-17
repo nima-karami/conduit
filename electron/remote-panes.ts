@@ -28,6 +28,11 @@ export function createRemotePanes(d: RemotePanesDeps) {
   const targets = new Map<string, { machineId: string; sessionId: string; drive: boolean }>();
   /** Attaches still awaiting C2, so a window that closes mid-attach cannot leave a view behind. */
   const inFlight = new Set<{ windowId: number; closed: boolean }>();
+  const held = new Map<string, HostToWebview[]>();
+  const finishAttach = (pending: { windowId: number; closed: boolean }) => {
+    inFlight.delete(pending);
+    if (!inFlight.size) held.clear();
+  };
 
   const releaseOverC2 = async (viewId: string): Promise<void> => {
     try {
@@ -44,6 +49,12 @@ export function createRemotePanes(d: RemotePanesDeps) {
     await releaseOverC2(viewId);
   };
 
+  const sendViewEvent = (windowId: number, message: HostToWebview) => {
+    if (message.type === 'remote:state' && message.state === 'exited')
+      targets.delete(message.viewId);
+    d.sendTo(windowId, message);
+  };
+
   const attach = async (windowId: number, m: Message<'remote:attach'>): Promise<void> => {
     const pending = { windowId, closed: false };
     inFlight.add(pending);
@@ -51,7 +62,7 @@ export function createRemotePanes(d: RemotePanesDeps) {
     try {
       result = await d.call('remote.attach', { machineId: m.machineId, sessionId: m.sessionId });
     } catch (error) {
-      inFlight.delete(pending);
+      finishAttach(pending);
       d.log('warn', 'remote attach failed', {
         machineId: m.machineId,
         sessionId: m.sessionId,
@@ -64,7 +75,9 @@ export function createRemotePanes(d: RemotePanesDeps) {
       });
       return;
     }
-    inFlight.delete(pending);
+    const events = held.get(result.viewId);
+    held.delete(result.viewId);
+    finishAttach(pending);
     if (pending.closed) {
       void releaseOverC2(result.viewId);
       return;
@@ -80,6 +93,7 @@ export function createRemotePanes(d: RemotePanesDeps) {
       requestId: m.requestId,
       result: { ok: true, ...result },
     });
+    for (const event of events ?? []) sendViewEvent(windowId, event);
   };
 
   const close = async (windowId: number, m: Message<'remote:close'>): Promise<void> => {
@@ -129,12 +143,16 @@ export function createRemotePanes(d: RemotePanesDeps) {
     }).catch(logFailure('remote resize', m));
   };
 
-  // An event can outlive its view (a detach races the last frame of output), so an unowned one
-  // is dropped rather than sent to whichever window last looked.
+  // The link can deliver its first events in the same read as view.opened, before C2 resolves attach.
   const routeToOwner = (viewId: string, message: HostToWebview): void => {
     const windowId = owners.get(viewId);
-    if (windowId === undefined) return;
-    d.sendTo(windowId, message);
+    if (windowId !== undefined) {
+      sendViewEvent(windowId, message);
+    } else if (inFlight.size) {
+      const events = held.get(viewId);
+      if (events) events.push(message);
+      else held.set(viewId, [message]);
+    }
   };
 
   return {
@@ -152,10 +170,8 @@ export function createRemotePanes(d: RemotePanesDeps) {
       routeToOwner(e.viewId, { type: 'remote:data', ...e }),
     owner: (e: ServerEvents['remote.owner']): void =>
       routeToOwner(e.viewId, { type: 'remote:owner', ...e }),
-    state: (e: ServerEvents['remote.state']): void => {
-      if (e.state === 'exited') targets.delete(e.viewId);
-      routeToOwner(e.viewId, { type: 'remote:state', ...e });
-    },
+    state: (e: ServerEvents['remote.state']): void =>
+      routeToOwner(e.viewId, { type: 'remote:state', ...e }),
     windowClosed(windowId: number): void {
       for (const pending of inFlight) if (pending.windowId === windowId) pending.closed = true;
       for (const [viewId, owner] of [...owners]) if (owner === windowId) void detach(owner, viewId);

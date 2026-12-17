@@ -64,6 +64,53 @@ const attach = (
 
 const dataEvent = (viewId: string): ServerEvents['remote.data'] => ({ viewId, data: 'bytes' });
 
+const owner = { owner: 'other', name: 'Mac' } as const;
+
+it('an owner, data and state before the attach reply reach the window in order', async () => {
+  const { panes, sent } = rig();
+  const pending = panes.attach(1, attach('m', 'a'));
+  panes.owner({ viewId: 'view-1', owner });
+  panes.data(dataEvent('view-1'));
+  panes.state({ viewId: 'view-1', state: 'frozen', since: null, size: null });
+  await pending;
+  expect(sent.map(({ windowId, message }) => [windowId, message.type])).toEqual([
+    [1, 'remote:attached'],
+    [1, 'remote:owner'],
+    [1, 'remote:data'],
+    [1, 'remote:state'],
+  ]);
+});
+
+it('held events are dropped when the attach fails', async () => {
+  const { panes, sent, failNext } = rig();
+  failNext('remote.attach', new Error('down'));
+  const pending = panes.attach(1, attach('m', 'a'));
+  panes.data(dataEvent('view-1'));
+  await pending;
+  expect(sent.map(({ message }) => message.type)).toEqual(['remote:attached']);
+});
+
+it('two attaches in flight each get only their own events', async () => {
+  const { panes, sent } = rig();
+  const first = panes.attach(1, attach('m', 'a'));
+  const second = panes.attach(2, attach('m', 'b', 2));
+  panes.data(dataEvent('view-2'));
+  panes.data(dataEvent('view-1'));
+  await Promise.all([first, second]);
+  expect(sent.filter(({ message }) => message.type === 'remote:data')).toEqual([
+    { windowId: 1, message: { type: 'remote:data', ...dataEvent('view-1') } },
+    { windowId: 2, message: { type: 'remote:data', ...dataEvent('view-2') } },
+  ]);
+});
+
+it('a late event for a detached view is still dropped', async () => {
+  const { panes, sent } = rig();
+  await panes.attach(1, attach('m', 'a'));
+  await panes.detach(1, 'view-1');
+  panes.data(dataEvent('view-1'));
+  expect(sent.map(({ message }) => message.type)).toEqual(['remote:attached']);
+});
+
 describe('remote panes routing', () => {
   it('routes data only to the window that attached', async () => {
     const { panes, sent } = rig();
