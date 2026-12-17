@@ -75,6 +75,7 @@ function auditInPage(opts) {
   };
 
   const visibleEl = (el) => {
+    if (el.closest('[inert]')) return false;
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     for (let n = el; n; n = n.parentElement) {
       const s = cs(n);
@@ -574,11 +575,11 @@ function auditInPage(opts) {
       );
     }
   }
-  /** The width an item's content wants: its own, or the widest clipped descendant's overflow. */
+  /** Explicitly ellipsized descendants already fit their allocated width. */
   function neededWidth(el) {
     let need = el.scrollWidth;
     for (const d of el.querySelectorAll('*')) {
-      if (d.scrollWidth > d.clientWidth + 1 && clipsX(cs(d))) {
+      if (d.scrollWidth > d.clientWidth + 1 && clipsX(cs(d)) && !ellipsisRenders(d, d)) {
         need = Math.max(need, el.clientWidth + (d.scrollWidth - d.clientWidth));
       }
     }
@@ -609,8 +610,13 @@ async function cropClip(page, rect, pad = 24) {
 }
 
 /** Crop a screenshot to a finding's union rect (+ padding). Pass `clip` to reuse a stored one. */
-export async function cropFinding(page, finding, path, { pad = 24, clip } = {}) {
+export async function cropFinding(page, finding, path, { pad = 24, clip, timeout, onError } = {}) {
   const c = clip ?? (await cropClip(page, finding.union, pad));
-  await page.screenshot({ path, clip: c, scale: 'css' });
+  try {
+    await page.screenshot({ path, clip: c, scale: 'css', timeout });
+  } catch (error) {
+    if (!onError) throw error;
+    onError(error);
+  }
   return c;
 }
