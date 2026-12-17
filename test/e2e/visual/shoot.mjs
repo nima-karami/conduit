@@ -1669,16 +1669,18 @@ async function captureLinkedRequests(theme, names, requests, startPair) {
     }
     const { bId } = await requests.linkRequestPair(a, b);
     const agent = await startAgent(b);
-    await requests.linkedPermissionUi(a, b, bId, agent, async ({ app, page }, name) => {
-      if (!names.includes(name)) return;
-      await setHiddenSceneSize(app);
-      const anchor =
-        name === 'links-request-answered'
-          ? page.locator('.needs-list [role="option"]', { hasText: 'Answered on' }).first()
-          : page.locator('.reqtpl .permissions-request-body');
-      await anchor.waitFor({ state: 'visible' });
-      shots += await writeHiddenScene({ app, page, dest, theme, name });
-      captured.add(name);
+    await requests.linkedPermissionUi(a, b, bId, agent, {
+      capture: async ({ app, page }, name) => {
+        if (!names.includes(name)) return;
+        await setHiddenSceneSize(app);
+        const anchor =
+          name === 'links-request-answered'
+            ? page.locator('.needs-list [role="option"]', { hasText: 'Answered on' }).first()
+            : page.locator('.reqtpl .permissions-request-body');
+        await anchor.waitFor({ state: 'visible' });
+        shots += await writeHiddenScene({ app, page, dest, theme, name });
+        captured.add(name);
+      },
     });
     assert(
       names.every((name) => captured.has(name)),

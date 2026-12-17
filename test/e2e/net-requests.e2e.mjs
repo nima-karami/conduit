@@ -161,7 +161,7 @@ async function localPermissionAnswer(page, requestId, answer) {
   );
 }
 
-export async function linkedPermissionUi(a, b, bId, ba, capture) {
+export async function linkedPermissionUi(a, b, bId, ba, { capture, beforeCleanup } = {}) {
   let client;
   let served;
   try {
@@ -282,6 +282,7 @@ export async function linkedPermissionUi(a, b, bId, ba, capture) {
       `race applied the wrong answer: ${JSON.stringify(raced)}`,
     );
     assert(resultsOf(b, ba).length === beforeRace + 1, 'the raced request settled twice');
+    await beforeCleanup?.();
   } finally {
     await served?.cleanup();
     await client?.cleanup();
@@ -598,34 +599,36 @@ async function run() {
       )}\n`,
     );
 
-    await linkedPermissionUi(a, b, bId, ba);
-
-    phase('4. an answer while the link is down is refused on A as peer_unreachable');
-    typeCall(a, aa, 'open_session', {
-      machine: bId,
-      agent: ECHO_AGENT,
-      path: b.work,
-      focus: false,
+    await linkedPermissionUi(a, b, bId, ba, {
+      beforeCleanup: async () => {
+        phase('4. an answer while the link is down is refused on A as peer_unreachable');
+        typeCall(a, aa, 'open_session', {
+          machine: bId,
+          agent: ECHO_AGENT,
+          path: b.work,
+          focus: false,
+        });
+        let third = null;
+        await eventually("A shows B's third permission ask", async () => {
+          third = await permissionRow(a, bId);
+          return third !== null && third.id !== second.id;
+        });
+        // A second Lead agent takes B down: the first is still waiting on its routed call.
+        const aa2 = await startAgent(a);
+        await assignProfile(a, aa2.sessionId, 'lead');
+        const down = await callTool(a, aa2, 'disconnect_machine', { machine: bId });
+        assert(down.state === 'down', `disconnect_machine: ${JSON.stringify(down)}`);
+        await eventually('A no longer has B up', async () => {
+          const view = await linkView(a.c2, bId);
+          return view !== null && view.state !== 'up';
+        });
+        const refused = await answer(a, third.id, { outcome: 'allowed' });
+        assert(
+          refused.ok === false && refused.reason === 'peer_unreachable',
+          `an answer over a down link must be refused: ${JSON.stringify(refused)}`,
+        );
+      },
     });
-    let third = null;
-    await eventually("A shows B's third permission ask", async () => {
-      third = await permissionRow(a, bId);
-      return third !== null && third.id !== second.id;
-    });
-    // A second Lead agent takes B down: the first is still waiting on its routed call.
-    const aa2 = await startAgent(a);
-    await assignProfile(a, aa2.sessionId, 'lead');
-    const down = await callTool(a, aa2, 'disconnect_machine', { machine: bId });
-    assert(down.state === 'down', `disconnect_machine: ${JSON.stringify(down)}`);
-    await eventually('A no longer has B up', async () => {
-      const view = await linkView(a.c2, bId);
-      return view !== null && view.state !== 'up';
-    });
-    const refused = await answer(a, third.id, { outcome: 'allowed' });
-    assert(
-      refused.ok === false && refused.reason === 'peer_unreachable',
-      `an answer over a down link must be refused: ${JSON.stringify(refused)}`,
-    );
   } catch (error) {
     if (pair) for (const server of [pair.a, pair.b]) dumpServerLog(server);
     throw error;
