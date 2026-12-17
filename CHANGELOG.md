@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Two linked machines can add each other over SSH and control each other’s terminals. Removing a machine from your list keeps any connection it opened to this computer.
+
 ### Fixed
 
 - A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.

@@ -1547,6 +1547,24 @@ async function captureLinks(theme, sceneNames, withOffline) {
   return shots;
 }
 
+const MUTUAL_OLD_SCENE = 'links-add-mutual-old';
+
+async function captureMutualOld(theme) {
+  const { launchOldMutualDialog } = await import('../net-mutual-add.e2e.mjs');
+  const fixture = await launchOldMutualDialog(theme);
+  try {
+    await waitForOpenAnimations(fixture.page);
+    const png = await captureHiddenWindow(fixture.app);
+    if (!png) throw new Error('The mutual-link refusal window could not be captured');
+    const dest = join(outDir, theme || 'default');
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(dest, `${MUTUAL_OLD_SCENE}.png`), Buffer.from(png, 'base64'));
+    return 1;
+  } finally {
+    await fixture.cleanup();
+  }
+}
+
 const SHARED_SIZE_SCENES = ['links-size-letterbox', 'links-size-scaled', 'links-size-scroll'];
 
 async function captureSharedSize(theme, names) {
@@ -1661,9 +1679,13 @@ if (requestedLinks.length) {
       const sharedSize = allLinks
         ? SHARED_SIZE_SCENES
         : requestedLinks.filter((name) => SHARED_SIZE_SCENES.includes(name));
-      const otherLinks = requestedLinks.filter((name) => !SHARED_SIZE_SCENES.includes(name));
+      const otherLinks = requestedLinks.filter(
+        (name) => name !== MUTUAL_OLD_SCENE && !SHARED_SIZE_SCENES.includes(name),
+      );
       if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
       if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
+      if (allLinks || requestedLinks.includes(MUTUAL_OLD_SCENE))
+        linksShots += await captureMutualOld(theme);
     } catch (error) {
       errors.push(error);
       console.error(`[shoot] ${theme || 'default'} Links failed`, error);
