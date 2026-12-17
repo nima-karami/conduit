@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeAgentProfile, openFake, tapMcp } from './conduit-mcp-helpers.mjs';
@@ -116,12 +116,14 @@ export async function waitForLinkedAgent(page, machineId, sessionId, machineName
 }
 
 export async function runLinkedAgents(
-  { page, userDataDir },
-  { legacy = false, capture = async () => {} } = {},
+  { page, userDataDir, cleanup },
+  { legacy = false, capture = async () => {}, prepare = async () => {} } = {},
 ) {
-  const app = await appServerClient(userDataDir);
+  let app;
   let peer;
   try {
+    await prepare();
+    app = await appServerClient(userDataDir);
     peer = await startServer('linked-agents');
     const ids = await seedSessions(peer);
     phase(
@@ -188,7 +190,9 @@ export async function runLinkedAgents(
     await page.keyboard.press('Escape');
 
     await tapMcp(page);
-    const local = await openFake(page, peer.work);
+    const localWork = join(userDataDir, 'local-work');
+    mkdirSync(localWork, { recursive: true });
+    const local = await openFake(page, localWork);
     const localRow = tree.locator(`[data-sessionid="${local.sessionId}"]`);
     await localRow.waitFor({ state: 'visible' });
     phase('group and filter by machine with mouse and keyboard');
@@ -328,8 +332,13 @@ export async function runLinkedAgents(
       (await menu.getByRole('menuitemcheckbox', { name: bName, exact: true }).count()) === 0,
       'machine chip remains after the last link was removed',
     );
+  } catch (error) {
+    await captureFailure();
+    throw error;
   } finally {
-    app.close();
+    app?.close();
+    // The window and its agents must release any peer fixture handles before the peer removes them.
+    await cleanup();
     await peer?.stop();
   }
 }
@@ -343,14 +352,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         env: linkedAgentsEnv(legacy),
         openFolder: false,
       });
-      try {
-        await runLinkedAgents(fixture, { legacy });
-      } catch (error) {
-        await captureFailure();
-        throw error;
-      } finally {
-        await fixture.cleanup();
-      }
+      await runLinkedAgents(fixture, { legacy });
     }
     console.log('[net-remote-agents] PASS');
   } catch (error) {
