@@ -1,0 +1,30 @@
+{
+  "notYet": [
+    "webview/components/branch-chip.tsx#BranchChip",
+    "webview/components/branch-switcher-menu.tsx#BranchSwitcherList",
+    "webview/components/change-peek.tsx#ChangePeek",
+    "webview/components/changes-view.tsx#ChangesView",
+    "webview/components/commit-picker-menu.tsx#CommitPickerMenu",
+    "webview/components/commit-view.tsx#CommitDiffView",
+    "webview/components/commit-view.tsx#CommitView",
+    "webview/components/compare-dialog.tsx#CompareDialog",
+    "webview/components/diff-viewer.tsx#DiffViewer",
+    "webview/components/git-history-view.tsx#GitHistoryView",
+    "webview/components/image-diff.tsx#ImageDiff",
+    "webview/components/image-stage.tsx#ImageStage",
+    "webview/components/image-viewer.tsx#ImageViewer",
+    "webview/components/note-thread.tsx#DetachedNotes",
+    "webview/components/note-thread.tsx#NoteComposer",
+    "webview/components/note-thread.tsx#NoteThread",
+    "webview/components/ref-filter-dropdown.tsx#RefFilterDropdown",
+    "webview/components/repo-head.tsx#RepoHead",
+    "webview/components/repo-picker-menu.tsx#RepoPickerMenu",
+    "webview/components/review-file-nav.tsx#ReviewFileNav",
+    "webview/components/review-find-bar.tsx#ReviewFindBar",
+    "webview/components/review-navigator.tsx#ReviewNavigator",
+    "webview/components/review-repo-chip.tsx#ReviewRepoChip",
+    "webview/components/review-source-control.tsx#ReviewSourceControl",
+    "webview/components/review-view.tsx#ReviewView"
+  ],
+  "exempt": []
+}

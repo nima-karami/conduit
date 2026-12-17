@@ -1,0 +1,22 @@
+{
+  "notYet": [
+    "screen:command-palette/no-results",
+    "screen:command-palette/populated",
+    "screen:first-run/populated",
+    "screen:new-session/folder-missing",
+    "screen:new-session/launch-refused",
+    "screen:new-session/populated",
+    "screen:sidebar-agents/empty",
+    "screen:sidebar-agents/filtered-to-nothing",
+    "screen:sidebar-agents/grouped",
+    "screen:sidebar-agents/helper-sessions",
+    "screen:sidebar-agents/populated",
+    "screen:sidebar-links/empty",
+    "screen:sidebar-links/filtered-to-nothing",
+    "screen:sidebar-links/populated",
+    "screen:sidebar-spaces/empty",
+    "screen:sidebar-spaces/filtered-to-nothing",
+    "screen:sidebar-spaces/populated"
+  ],
+  "exempt": []
+}

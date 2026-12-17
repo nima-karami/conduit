@@ -1,0 +1,18 @@
+{
+  "notYet": [
+    "webview/components/auto-save-delay-field.tsx#AutoSaveDelayField",
+    "webview/components/choice-row.tsx#ChoiceRow",
+    "webview/components/confirm-dialog.tsx#ConfirmDialog",
+    "webview/components/context-menu.tsx#ContextMenu",
+    "webview/components/diff-controls-bar.tsx#DiffControlsBar",
+    "webview/components/disclosure.tsx#Disclosure",
+    "webview/components/image-stage.tsx#ImageZoomControls",
+    "webview/components/modal-layer.tsx#ModalLayer",
+    "webview/components/popover.tsx#Popover",
+    "webview/components/quit-scrim.tsx#QuitScrim",
+    "webview/components/segmented-radios.tsx#SegmentedRadios",
+    "webview/components/select-field.tsx#SelectField",
+    "webview/components/session-card.tsx#RenameInput"
+  ],
+  "exempt": []
+}

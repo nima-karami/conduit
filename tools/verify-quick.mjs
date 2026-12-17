@@ -1,6 +1,6 @@
 /**
  * `npm run verify:quick` — the inner-loop check: Biome on the files changed since the merge-base
- * with origin/main (committed, uncommitted and untracked), both tsconfigs incrementally, and
+ * with origin/main (committed, uncommitted and untracked), the tsconfigs incrementally, Storybook coverage for renderer changes, and
  * `vitest --changed`. Not a gate: `npm run verify` is, unchanged (CLAUDE.md). Spec
  * docs/specs/archive/2026-09-29-remote-e2e-lean-loop.md §B6.
  */
@@ -16,6 +16,7 @@ const BIN = {
   biome: join('node_modules', '@biomejs', 'biome', 'bin', 'biome'),
   tsc: join('node_modules', 'typescript', 'bin', 'tsc'),
   vitest: join('node_modules', 'vitest', 'vitest.mjs'),
+  storyCoverage: join('storybook', 'checks', 'coverage.mjs'),
   trayCheck: join('tools', 'tray-check.mjs'),
 };
 
@@ -24,7 +25,7 @@ const BIN = {
  * through a junction, so its file name carries a hash of the checkout path.
  *
  * @param {{ files: string[], base: string, cwd: string }} o
- * @returns {{ name: string, tool: 'biome' | 'tsc' | 'vitest' | 'trayCheck', args: string[] }[]}
+ * @returns {{ name: string, tool: 'biome' | 'tsc' | 'vitest' | 'trayCheck' | 'storyCoverage', args: string[] }[]}
  */
 export function quickSteps({ files, base, cwd }) {
   const tag = createHash('sha256').update(cwd).digest('hex').slice(0, 8);
@@ -36,7 +37,11 @@ export function quickSteps({ files, base, cwd }) {
       args: ['check', '--no-errors-on-unmatched', '--files-ignore-unknown=true', ...files],
     });
   }
-  for (const cfg of TSCONFIGS) {
+  const checkStories = files.some((file) =>
+    /^(webview|src|types|storybook)\//.test(file.replaceAll('\\', '/')),
+  );
+  const configs = checkStories ? [...TSCONFIGS, 'storybook/tsconfig.json'] : TSCONFIGS;
+  for (const cfg of configs) {
     steps.push({
       name: `tsc ${cfg}`,
       tool: 'tsc',
@@ -46,13 +51,19 @@ export function quickSteps({ files, base, cwd }) {
         '--noEmit',
         '--incremental',
         '--tsBuildInfoFile',
-        join('node_modules', '.cache', 'verify-quick', `${cfg}-${tag}.tsbuildinfo`),
+        join(
+          'node_modules',
+          '.cache',
+          'verify-quick',
+          `${cfg.replaceAll('/', '-')}-${tag}.tsbuildinfo`,
+        ),
       ],
     });
   }
   if (files.some((f) => f.replaceAll('\\', '/').startsWith('native/'))) {
     steps.push({ name: 'tray:check', tool: 'trayCheck', args: [] });
   }
+  if (checkStories) steps.push({ name: 'storybook:coverage', tool: 'storyCoverage', args: [] });
   steps.push({ name: 'vitest --changed', tool: 'vitest', args: ['run', '--changed', base] });
   return steps;
 }

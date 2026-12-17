@@ -1,0 +1,25 @@
+{
+  "notYet": [
+    "screen:dialog-compare/error",
+    "screen:dialog-compare/populated",
+    "screen:dialog-confirm/populated",
+    "screen:dialog-schedule/error",
+    "screen:dialog-schedule/populated",
+    "screen:dialog-whats-new/populated",
+    "screen:floating-stack/populated",
+    "screen:floating-stack/several-at-once",
+    "screen:machine-page/offline",
+    "screen:machine-page/pairing",
+    "screen:machine-page/populated",
+    "screen:person-page/offline",
+    "screen:person-page/pairing",
+    "screen:person-page/populated",
+    "screen:request-popup/answered-elsewhere",
+    "screen:request-popup/populated",
+    "screen:request-popup/withdrawn",
+    "screen:request-tab/answered-elsewhere",
+    "screen:request-tab/populated",
+    "screen:request-tab/withdrawn"
+  ],
+  "exempt": []
+}

@@ -6,7 +6,14 @@ describe('quickSteps', () => {
 
   it('Biome on the changed files, both tsconfigs incrementally, then vitest --changed', () => {
     const steps = quickSteps(o);
-    expect(steps.map((s) => s.tool)).toEqual(['biome', 'tsc', 'tsc', 'vitest']);
+    expect(steps.map((s) => s.tool)).toEqual([
+      'biome',
+      'tsc',
+      'tsc',
+      'tsc',
+      'storyCoverage',
+      'vitest',
+    ]);
     expect(steps[0].args).toEqual([
       'check',
       '--no-errors-on-unmatched',
@@ -16,7 +23,22 @@ describe('quickSteps', () => {
     ]);
     expect(steps[1].args.slice(0, 4)).toEqual(['-p', 'tsconfig.json', '--noEmit', '--incremental']);
     expect(steps[2].args[1]).toBe('tsconfig.webview.json');
-    expect(steps[3].args).toEqual(['run', '--changed', 'abc123']);
+    expect(steps[5].args).toEqual(['run', '--changed', 'abc123']);
+  });
+
+  it('a webview change also type-checks the stories and checks coverage', () => {
+    const steps = quickSteps({ ...o, files: ['webview\\components\\toggle.tsx'] });
+    expect(steps[3].args[1]).toBe('storybook/tsconfig.json');
+    expect(steps[3].args.at(-1)).toMatch(
+      /verify-quick[\\/]storybook-tsconfig\.json-[0-9a-f]{8}\.tsbuildinfo$/,
+    );
+    expect(steps[4]).toMatchObject({ tool: 'storyCoverage', args: [] });
+    expect(steps[5].tool).toBe('vitest');
+  });
+
+  it('a docs-only change omits the Storybook steps', () => {
+    const steps = quickSteps({ ...o, files: ['docs/notes.md'] });
+    expect(steps.map((step) => step.tool)).toEqual(['biome', 'tsc', 'tsc', 'vitest']);
   });
 
   it('skips Biome with nothing changed', () => {

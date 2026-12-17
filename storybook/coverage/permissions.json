@@ -1,0 +1,30 @@
+{
+  "notYet": [
+    "webview/components/approval-card.tsx#ApprovalCard",
+    "webview/components/native-impact-notice.tsx#NativeImpactNotice",
+    "webview/components/permission-store-notice.tsx#PermissionStoreNotice",
+    "webview/components/permissions-activity-why.tsx#PermissionsActivityWhy",
+    "webview/components/permissions-activity.tsx#PermissionsActivity",
+    "webview/components/permissions-agents-list.tsx#PermissionsAgentsList",
+    "webview/components/permissions-assignment-exceptions.tsx#PermissionsAssignmentExceptions",
+    "webview/components/permissions-assignments.tsx#PermissionsAssignments",
+    "webview/components/permissions-check-request.tsx#PermissionsCheckRequest",
+    "webview/components/permissions-drawer.tsx#PermissionsDrawer",
+    "webview/components/permissions-grants.tsx#PermissionsGrants",
+    "webview/components/permissions-profile-editor.tsx#PermissionsProfileEditor",
+    "webview/components/permissions-request-body.tsx#PermissionsRequestBody",
+    "webview/components/permissions-role-drawer.tsx#PermissionsRoleDrawer",
+    "webview/components/permissions-role-list.tsx#PermissionsRoleList",
+    "webview/components/permissions-roles.tsx#PermissionsRoles",
+    "webview/components/permissions-upgrade-dialog.tsx#PermissionsUpgradeDialog",
+    "webview/components/session-permission-activity.tsx#SessionPermissionActivity",
+    "webview/components/session-permission-exceptions.tsx#SessionPermissionAddChange",
+    "webview/components/session-permission-exceptions.tsx#SessionPermissionExceptions",
+    "webview/components/session-permissions-details.tsx#SessionActiveGrants",
+    "webview/components/session-permissions-details.tsx#SessionPermissionsDetails",
+    "webview/components/session-permissions-native.tsx#SessionPermissionsNative",
+    "webview/components/trust-prompt.tsx#TrustPrompt",
+    "webview/components/workspace-permissions.tsx#WorkspacePermissions"
+  ],
+  "exempt": []
+}

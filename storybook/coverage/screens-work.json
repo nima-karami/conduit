@@ -1,0 +1,49 @@
+{
+  "notYet": [
+    "screen:document-diff/loading",
+    "screen:document-diff/missing",
+    "screen:document-diff/populated",
+    "screen:document-diff/too-large",
+    "screen:document-file/loading",
+    "screen:document-file/missing",
+    "screen:document-file/populated",
+    "screen:document-file/too-large",
+    "screen:document-image/loading",
+    "screen:document-image/missing",
+    "screen:document-image/populated",
+    "screen:document-image/too-large",
+    "screen:document-markdown/loading",
+    "screen:document-markdown/missing",
+    "screen:document-markdown/populated",
+    "screen:document-markdown/too-large",
+    "screen:document-pdf/loading",
+    "screen:document-pdf/missing",
+    "screen:document-pdf/populated",
+    "screen:document-pdf/too-large",
+    "screen:document-web/loading",
+    "screen:document-web/missing",
+    "screen:document-web/populated",
+    "screen:right-changes/empty",
+    "screen:right-changes/error",
+    "screen:right-changes/loading",
+    "screen:right-changes/populated",
+    "screen:right-files/empty",
+    "screen:right-files/error",
+    "screen:right-files/loading",
+    "screen:right-files/populated",
+    "screen:right-messages/empty",
+    "screen:right-messages/error",
+    "screen:right-messages/loading",
+    "screen:right-messages/populated",
+    "screen:right-needs-you/empty",
+    "screen:right-needs-you/error",
+    "screen:right-needs-you/loading",
+    "screen:right-needs-you/populated"
+  ],
+  "exempt": [
+    {
+      "id": "screen:document-web/too-large",
+      "reason": "A web page has no size limit"
+    }
+  ]
+}

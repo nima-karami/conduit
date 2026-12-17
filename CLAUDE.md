@@ -71,6 +71,8 @@ spec/ADR/test, not here.
   beat Monaco's own z-index (`.minimap` is 5).
 
 **Renderer / React**
+- New exported components and screen states need Storybook coverage. Install from the isolated lockfile with
+  `npm ci --prefix storybook`, and run `npm run storybook:build` before unit tests in a fresh worktree.
 - `.btn` is for labels and takes the theme’s case and tracking. Use [ChoiceRow](webview/components/choice-row.tsx) for choices with rich content.
 - Add a [visual scene](test/e2e/visual/shoot.mjs) for each new or redesigned screen. Compare its screenshots with the design reference before merging.
 - Name each `design/reference/<target>/<scene>.png` after its screenshot scene ID, including any state suffix.

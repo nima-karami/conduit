@@ -31,7 +31,7 @@
     "check:e2e-sleeps": "node tools/check-e2e-sleeps.mjs",
     "tray:check": "node tools/tray-check.mjs",
     "tray:build": "node tools/tray-build.mjs",
-    "verify": "npm run check && npm run typecheck && npm run build && npm run storybook:build && npm run test:unit && npm run tray:check && npm run fallow:check && npm run audit && npm run security && npm run check:e2e-sleeps",
+    "verify": "npm run check && npm run typecheck && npm run build && npm run storybook:build && npm run storybook:coverage && npm run test:unit && npm run tray:check && npm run fallow:check && npm run audit && npm run security && npm run check:e2e-sleeps",
     "verify:quick": "node tools/verify-quick.mjs",
     "pack": "npm run build && node build/fetch-runtime.mjs && npm run tray:build && electron-builder --dir",
     "dist": "npm run build && node build/fetch-runtime.mjs && npm run tray:build && electron-builder --win",
@@ -44,7 +44,8 @@
     "shots": "node test/e2e/visual/shoot.mjs",
     "text-fit": "node test/e2e/visual/text-fit-sweep.mjs",
     "storybook": "node storybook/run.mjs dev",
-    "storybook:build": "node storybook/run.mjs build"
+    "storybook:build": "node storybook/run.mjs build",
+    "storybook:coverage": "node storybook/checks/coverage.mjs"
   },
   "build": {
     "beforePack": "./build/check-runtime.mjs",

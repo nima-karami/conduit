@@ -39,6 +39,9 @@ jobs:
       - name: Build Storybook
         run: npm run storybook:build
 
+      - name: Storybook coverage
+        run: npm run storybook:coverage
+
       - name: Unit tests
         run: npm run test:unit
 
