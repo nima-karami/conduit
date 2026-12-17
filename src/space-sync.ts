@@ -34,11 +34,11 @@ export interface SpaceSyncBody {
 }
 export const SPACE_RECORDS_MAX = 500,
   SPACE_TOMBSTONES_MAX = 1000,
-  SPACE_IDS_MAX = 16,
-  SPACE_ID_CHARS = 64,
+  SPACE_ID_CHARS = 64;
+const SPACE_IDS_MAX = 16,
   SPACE_STAMP_JUMP_MAX = 1_000_000;
 // UTF-16 units, as normalizeProjectName counts.
-export const SPACE_NAME_UNITS = 80;
+const SPACE_NAME_UNITS = 80;
 export type SpaceChange = {
   kind: 'added' | 'renamed' | 'deleted' | 'matched' | 'held';
   localId: string;
