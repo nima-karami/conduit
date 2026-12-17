@@ -685,7 +685,7 @@ async function signedPeer(stream: Duplex, id: Identity, frames: LinkFrame[]) {
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
   it('invalidates native review on an authenticated same-state SSH replacement', async () => {
     let owner: ReturnType<typeof createRemotePolicy> | null = null;
-    let initialPeer: Promise<Awaited<ReturnType<typeof signedPeer>>> | undefined;
+    const dials: Array<{ peer: ReturnType<typeof signedPeer>; frames: LinkFrame[] }> = [];
     const peerDir = mkdtempSync(join(tmpdir(), 'conduit-peer-'));
     cleanup.push(() => rmSync(peerDir, { recursive: true, force: true }));
     const firstIdentity = loadIdentity(join(peerDir, 'first'));
@@ -696,10 +696,10 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       (a, b) => a.machineId.localeCompare(b.machineId),
     );
     if (peerIdentity.machineId === localIdentity.machineId) throw new Error('duplicate identity');
-    const initialFrames: LinkFrame[] = [];
     const spy = vi.spyOn(sshDialer, 'createSshDial').mockImplementation(() => () => {
       const [near, far] = testStreamPair();
-      initialPeer = signedPeer(far, peerIdentity, initialFrames);
+      const frames: LinkFrame[] = [];
+      dials.push({ peer: signedPeer(far, peerIdentity, frames), frames });
       return { stream: near, failure: async () => null };
     });
     cleanup.push(() => spy.mockRestore());
@@ -716,15 +716,12 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     });
     owner = controller;
     await a.net.start();
-    const added = await a.net.addSshPeer({
-      target: 'test',
-      node: 'node',
-      mainJs: 'main',
-      userData: 'data',
-    });
+    const endpoint = { target: 'test', node: 'node', mainJs: 'main', userData: 'data' };
+    const added = await a.net.addSshPeer(endpoint);
     expect(added).toEqual({ ok: true, machineId: peerIdentity.machineId });
-    if (!initialPeer) throw new Error('missing initial stream');
-    const first = await initialPeer;
+    const initial = dials[0];
+    if (!initial) throw new Error('missing initial stream');
+    const first = await initial.peer;
     const empty = { profiles: [], assignments: [] };
     first.send({ t: 'policy.changed', rev: 3, doc: empty, grants: [] });
     const id = peerIdentity.machineId;
@@ -743,8 +740,8 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(owner.editFull(id, ui().policy.editToken, edit, true)).toEqual({
       ok: true,
     });
-    await until(() => initialFrames.some((frame) => frame.t === 'policy.push'));
-    const push = initialFrames.find((frame) => frame.t === 'policy.push');
+    await until(() => initial.frames.some((frame) => frame.t === 'policy.push'));
+    const push = initial.frames.find((frame) => frame.t === 'policy.push');
     if (push?.t !== 'policy.push') throw new Error('missing push');
     const oldToken = ui().policy.editToken;
     const socket = createConnection(join(dirname(a.dir), 'conduit-link.sock'));
@@ -761,8 +758,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     preamble.writeUInt32BE(body.length, 0);
     body.copy(preamble, 4);
     socket.write(preamble);
-    const replacementFrames: LinkFrame[] = [];
-    const replacement = await signedPeer(socket, peerIdentity, replacementFrames);
+    const accepted = await signedPeer(socket, peerIdentity, []);
     const changed = {
       profiles: [],
       assignments: [
@@ -777,6 +773,24 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
         },
       ],
     };
+    accepted.send({ t: 'policy.changed', rev: 3, doc: changed, grants: [] });
+    accepted.send({ t: 'policy.pushed', id: push.id, ok: true, rev: 4 });
+    const directionRefusals = (): AuditEvent[] =>
+      readFileSync(join(a.dir, 'audit.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as AuditEvent)
+        .filter((event) => event.kind === 'link.refused' && event.detail?.reason === 'direction');
+    await until(() => directionRefusals().length === 1);
+    expect(directionRefusals()[0]?.peer).toBe(id);
+    expect(ui().policy.editToken).toBe(oldToken);
+    expect(ui().nativeReviewRequired).toBe(false);
+    expect(ui().rev).toBe(3);
+
+    expect(await a.net.addSshPeer(endpoint)).toEqual(added);
+    const second = dials[1];
+    if (!second) throw new Error('missing replacement stream');
+    const replacement = await second.peer;
     replacement.send({ t: 'policy.changed', rev: 3, doc: changed, grants: [] });
     replacement.send({ t: 'policy.pushed', id: push.id, ok: true, rev: 4 });
     await until(() => ui().nativeReviewRequired);
@@ -788,7 +802,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(ui().rev).toBe(3);
     expect(ui().conflict?.assignments).toEqual(changed.assignments);
     expect(ui().status).not.toBe('applied');
-    expect(replacementFrames.filter((frame) => frame.t === 'policy.push')).toHaveLength(0);
+    expect(second.frames.filter((frame) => frame.t === 'policy.push')).toHaveLength(0);
   });
 
   it('does not start a TLS listener for a persisted SSH-only link', async () => {
