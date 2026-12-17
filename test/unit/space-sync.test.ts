@@ -249,6 +249,65 @@ describe('mergeSpaces', () => {
     expect(result.book.tombstones).toEqual([]);
   });
 
+  it('lets a covered ID hit preserve aliases of a newer non-held space', () => {
+    const local = {
+      ...book(space('local', 'New', ['x', 'y'], 3)),
+      tombstones: [{ ids: ['w', 'x'], stamp: { n: 2, by: 'peer' } }],
+    };
+    const frame = body({ ...live, ids: ['w', 'x'], name: 'Old', stamp: { n: 1, by: 'peer' } });
+    const result = apply(local, frame);
+    expect(result.book.spaces.map(({ id, name, sharedIds }) => [id, name, sharedIds])).toEqual([
+      ['local', 'New', ['w', 'x', 'y']],
+    ]);
+    expect(result.book.tombstones).toEqual([]);
+  });
+
+  it('revives a held split space only when a pending record survives its tombstone', () => {
+    const hash = createHash('sha256').update('s11\ns20').digest('hex');
+    const local = {
+      ...book(
+        { ...space('P', 'Current', ['s20'], 22, '1'), fresh: false },
+        { ...space('Q', 'Held', ['s11'], 19, '1'), held: { by: 'peer' }, fresh: false },
+      ),
+      tombstones: [
+        { ids: ['s11'], stamp: { n: 20, by: 'peer' } },
+        { ids: [hash, 's19'], stamp: { n: 21, by: 'peer' } },
+      ],
+    };
+    const merge = (n: number) =>
+      apply(
+        local,
+        {
+          first: false,
+          records: [
+            { ...live, ids: [hash, 's19'], name: 'Revived', stamp: { n, by: '0' }, fresh: false },
+            {
+              ...live,
+              ids: ['s11', 's20'],
+              name: 'Current',
+              stamp: { n: 19, by: '1' },
+              fresh: false,
+            },
+          ],
+        },
+        (id) => id === 'Q',
+      );
+    const stale = merge(20);
+    expect(stale.book.spaces[1]).toMatchObject({
+      id: 'Q',
+      name: 'Held',
+      held: { by: 'peer' },
+      sharedIds: [hash],
+    });
+    const newer = merge(22);
+    expect(newer.book.spaces[1]).toMatchObject({
+      id: 'Q',
+      name: 'Revived',
+      sharedIds: [hash, 's19'],
+    });
+    expect(newer.book.spaces[1]?.held).toBeUndefined();
+  });
+
   it('groups incoming records with the same ID without adding overlapping spaces', () => {
     const result = apply(
       book(),
