@@ -181,7 +181,7 @@ export interface ComponentEntry {
 export function componentsIn(source: string, file: string): Omit<ComponentEntry, 'importedBy'>[];
 export function catalogue(root: string): ComponentEntry[];
 ```
-A component is a top-level function, class, or `memo`/`forwardRef` constant in a `webview/**/*.tsx` file, with a capitalised name and JSX in its body. Contexts and `X.Provider` aliases are not components. It parses with `oxc-parser`, an exact direct dependency of `storybook/package.json`. `virtual:conduit-components` exports `components: ComponentEntry[]`, declared in `storybook/virtual.d.ts`.
+A component is a top-level function, class, or `memo`/`forwardRef` constant in a `webview/**/*.tsx` file, with a capitalised name and JSX in its body. It is also a top-level capitalised constant initialised by calling a function declared in the same file whose body returns a component (a function containing JSX), such as `glyph(...)` in `webview/icons.tsx`. The factory itself is not a component. Contexts and `X.Provider` aliases are not components. It parses with `oxc-parser`, an exact direct dependency of `storybook/package.json`. `virtual:conduit-components` exports `components: ComponentEntry[]`, declared in `storybook/virtual.d.ts`.
 
 **C7. Coverage lists** — `storybook/coverage/<lane>.json`, one per lane, so lanes never share a file
 ```json
@@ -205,7 +205,7 @@ export function storyCovers(source: string, file: string): string[];
 ```
 - A story file covers the component its meta's `component` is imported from, each `screenStory` id, or every export of the file named by the literal `parameters.coversFile`. Only the icon gallery uses that last form.
 - Problems: no story and not listed; listed but has a story; listed but doesn't exist; listed twice; empty reason; any listed id absent from the baseline. Moving an id from `notYet` to `exempt` is allowed.
-- Run as a script, it reads the baseline with `git show <merge-base origin/main>:storybook/coverage/…` and exits 1 with `git fetch origin main` advice if that ref is missing.
+- Run as a script, it reads the baseline with `git show <merge-base origin/main>:storybook/coverage/…` and exits 1 with `git fetch origin main` advice if that ref is missing. When the merge-base has no lists, the baseline is the commit on this branch that first added `storybook/coverage/exempt.json` (the seed commit, which adds all 19 lists). It is `null` only until that commit exists. The script prints which commit it used. A shallow clone that can't see it is an error, not a pass.
 
 **C8. Story files.** One per exported component: `storybook/stories/<source folder under webview>/<component-in-kebab>.stories.tsx`, such as `stories/components/commit-diff-view.stories.tsx`. Titles: `Foundations/…`, `Primitives/<Name>`, `Components/<Area>/<Name>`, `Surfaces/<Name>`, `Screens/<Place>`. Every file has one story per meaningful state, a long-text story where it takes text, and an empty one where it takes a list. Callbacks use `fn()` from `storybook/test`.
 
@@ -366,7 +366,7 @@ No `CHANGELOG.md` entry: the shipped app doesn't change.
 **Interfaces:** Produces: C6
 
 **Steps:**
-- [ ] Failing test: 'finds functions, classes and memo components, and skips contexts and Provider aliases' — on inline source. Also, on the real tree: `Toggle` and `SettingsProvider` are found, `SidebarTreeProvider` and `PlanDocContext` are not. No total is asserted, since it changes with every component. Check it once by hand: 245 exported on v0.80.3, 49 of them icons.
+- [ ] Failing test: 'finds functions, classes, memo components and same-file factory constants, and skips contexts, Provider aliases and the factory' — on inline source. 'every icon export is in the catalogue': `webview/icons.tsx` gives 49 exported entries on v0.80.3, `SessionGlyph` included. Also, on the real tree: `Toggle` and `SettingsProvider` are found, `SidebarTreeProvider` and `PlanDocContext` are not. No total is asserted, since it changes with every component. Check it once by hand: 245 exported on v0.80.3, 49 of them icons.
 - [ ] Docs page: title, primary story, controls, all stories, "Used by" (names linked to their docs) and "Private parts".
 
 #### Task 2.4: Coverage check
@@ -380,7 +380,7 @@ No `CHANGELOG.md` entry: the shipped app doesn't change.
 - Consumes: `catalogue(root: string): ComponentEntry[]`
 
 **Steps:**
-- [ ] Failing test: 'names a new exported component that has no story' — `coverageProblems` with one unlisted component returns exactly `webview/components/new-thing.tsx#NewThing has no story`. One test each for: a stale entry, a missing component, an empty reason, an id listed twice, an id added since the baseline, and a `notYet` to `exempt` move that passes.
+- [ ] Failing test: 'names a new exported component that has no story' — `coverageProblems` with one unlisted component returns exactly `webview/components/new-thing.tsx#NewThing has no story`. One test each for: a stale entry, a missing component, an empty reason, an id listed twice, an id added since the baseline, and a `notYet` to `exempt` move that passes. Plus, in a temp git repository whose main has no lists: an id added after the seed commit fails.
 - [ ] Failing test in `verify-quick.test.ts`: 'a webview change also type-checks the stories and checks coverage'. The existing expectations keep their order; the new steps come before vitest. `docs/**`-only changes add neither. The steps are tool `tsc` on `storybook/tsconfig.json`, with `/` replaced by `-` in its build-info name, and a new tool `storyCoverage` running `storybook/checks/coverage.mjs`.
 - [ ] Seed the lists with the one-off script.
 - [ ] Prove it on the tree: add an exported component to `webview/components/toggle.tsx`, see `npm run storybook:coverage` exit 1 naming it, revert.
