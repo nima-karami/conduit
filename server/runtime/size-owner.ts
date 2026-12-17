@@ -1,7 +1,7 @@
 import type { SizeReport, SizeViewer } from '../../src/contracts/terminal-size';
 import type { TermGeometry } from '../../src/protocol';
 
-export const SIZE_CLAIM_INTERVAL_MS = 500;
+const SIZE_CLAIM_INTERVAL_MS = 500;
 
 export interface SizeArbiterDeps {
   /** Told before `apply`, and after any report that was ignored. Must not throw. */
@@ -84,7 +84,7 @@ export function createSizeArbiter(deps: SizeArbiterDeps): SizeArbiter {
       const key = viewerKey(viewer);
       session.viewers.set(key, viewer);
       const owns = session.owner !== null && viewerKey(session.owner) === key;
-      const first = session.lastTransfer === null && session.viewers.size === 1;
+      const first = session.owner === null && session.viewers.size === 1;
       if (!report.claim && !owns && !first) {
         announce(id, session);
         return;

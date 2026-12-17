@@ -5,7 +5,8 @@ import type { SizeOwnerState } from '../src/contracts/terminal-size';
 import type { TermGeometry } from '../src/protocol';
 import { sizeDiffers } from './terminal-conpty';
 
-export const MIN_MIRROR_SCALE = 0.7;
+const CLAIM_TIMEOUT_MS = 1_500;
+const MIN_MIRROR_SCALE = 0.7;
 
 export function mirrorLayout({
   grid,
@@ -39,9 +40,11 @@ export function legacyOwner(
 
 export interface GridView {
   readonly owner: SizeOwnerState;
-  apply(size: TermGeometry, owner: SizeOwnerState): void;
-  refit(): void;
-  input(data: string): void;
+  apply(size: TermGeometry, owner: SizeOwnerState): boolean;
+  noteReport(size: TermGeometry): void;
+  setConnected(connected: boolean): void;
+  refit(): boolean;
+  input(data: string, source?: 'pointer'): void;
   claim(): void;
   dispose(): void;
 }
@@ -49,6 +52,7 @@ export interface GridView {
 export function createGridView(o: {
   term: Pick<Terminal, 'cols' | 'rows' | 'resize' | 'options'>;
   fit: Pick<FitAddon, 'fit' | 'proposeDimensions'>;
+  proposeAsOwner?(): TermGeometry | undefined;
   visible(): boolean;
   chosenFontSize(): number;
   initialOwner: SizeOwnerState;
@@ -59,8 +63,10 @@ export function createGridView(o: {
   const { term, fit } = o;
   let owner = o.initialOwner;
   let grid: TermGeometry | null = null;
-  let claimPending = false;
+  let claimUntil = 0;
   let alive = true;
+  let connected = true;
+  let lastReport: TermGeometry | null = null;
   let lastState = { owner, scrollX: false };
   const notify = (scrollX: boolean) => {
     if (
@@ -75,6 +81,7 @@ export function createGridView(o: {
 
   const mirror = () => {
     if (!grid || !o.visible()) {
+      if (grid && sizeDiffers(term, grid)) term.resize(grid.cols, grid.rows);
       notify(lastState.scrollX);
       return;
     }
@@ -87,16 +94,27 @@ export function createGridView(o: {
     notify(layout.scrollX);
   };
 
-  const fitAndReport = (claim: boolean) => {
+  const fitAndReport = () => {
     term.options.fontSize = o.chosenFontSize();
+    if (!fit.proposeDimensions()) return false;
     fit.fit();
-    o.report({ cols: term.cols, rows: term.rows }, claim);
+    o.report({ cols: term.cols, rows: term.rows }, false);
+    return true;
   };
 
   const claim = () => {
-    if (!alive || !o.visible()) return;
-    claimPending = true;
-    fitAndReport(true);
+    if (!alive || !connected || !o.visible()) return;
+    const previousFont = term.options.fontSize;
+    let size: TermGeometry | undefined;
+    term.options.fontSize = o.chosenFontSize();
+    try {
+      size = o.proposeAsOwner ? o.proposeAsOwner() : fit.proposeDimensions();
+    } finally {
+      term.options.fontSize = previousFont;
+    }
+    if (!size) return;
+    claimUntil = performance.now() + CLAIM_TIMEOUT_MS;
+    o.report(size, true);
   };
 
   return {
@@ -104,32 +122,111 @@ export function createGridView(o: {
       return owner;
     },
     apply(size, nextOwner) {
-      if (!alive) return;
+      if (!alive) return false;
+      if (
+        owner.owner === 'you' &&
+        nextOwner.owner === 'you' &&
+        lastReport &&
+        sizeDiffers(lastReport, size)
+      )
+        return false;
+      if (nextOwner.owner !== 'you') lastReport = null;
       grid = size;
       owner = nextOwner;
-      claimPending = false;
+      claimUntil = 0;
       if (owner.owner !== 'you') {
         mirror();
-        return;
+        return true;
       }
       term.options.fontSize = o.chosenFontSize();
       if (sizeDiffers(term, size)) term.resize(size.cols, size.rows);
       notify(false);
+      return true;
+    },
+    noteReport(size) {
+      lastReport = size;
+    },
+    setConnected(value) {
+      connected = value;
+      if (value) return;
+      claimUntil = 0;
+      lastReport = null;
+      if (owner.owner !== 'you') mirror();
     },
     refit() {
-      if (!alive || !o.visible()) return;
-      if (owner.owner === 'you') fitAndReport(false);
-      else if (!claimPending) mirror();
+      if (!alive || !connected || !o.visible()) return false;
+      if (owner.owner === 'you') return fitAndReport();
+      if (performance.now() >= claimUntil) mirror();
+      return false;
     },
-    input(data) {
+    input(data, source) {
       if (!alive) return;
-      if (owner.owner !== 'you' && !claimPending && isCountedInput(data)) claim();
+      if (
+        owner.owner !== 'you' &&
+        performance.now() >= claimUntil &&
+        source !== 'pointer' &&
+        isCountedInput(data)
+      )
+        claim();
       o.send(data);
     },
     claim,
     dispose() {
       alive = false;
     },
+  };
+}
+
+export function proposeInOwnerLayout(
+  host: HTMLElement,
+  fit: Pick<FitAddon, 'proposeDimensions'>,
+): TermGeometry | undefined {
+  const scroller = host.closest<HTMLElement>('.terminal-grid-scroll');
+  const hint = scroller?.parentElement?.querySelector<HTMLElement>(':scope > .terminal-size-hint');
+  const display = hint?.style.display ?? '';
+  const overflowX = scroller?.style.overflowX ?? '';
+  // Measure the grid the new owner will have, before the server accepts the claim and React clears the hint.
+  if (hint) hint.style.display = 'none';
+  if (scroller) scroller.style.overflowX = 'hidden';
+  try {
+    return fit.proposeDimensions();
+  } finally {
+    if (hint) hint.style.display = display;
+    if (scroller) scroller.style.overflowX = overflowX;
+  }
+}
+
+export function bindGridInput(
+  host: HTMLElement,
+  term: Pick<Terminal, 'onData'>,
+  input: GridView['input'],
+): () => void {
+  let pointerEvent: Event | undefined;
+  let pointerDown = false;
+  const markPointer = (event: Event) => {
+    pointerEvent = event;
+  };
+  const down = (event: MouseEvent) => {
+    pointerDown = true;
+    markPointer(event);
+  };
+  const up = (event: MouseEvent) => {
+    if (pointerDown) markPointer(event);
+    pointerDown = false;
+  };
+  // xterm synchronously emits cursor keys for wheel events and Alt+click, as well as key presses.
+  host.addEventListener('wheel', markPointer, { capture: true, passive: true });
+  host.addEventListener('mousedown', down, true);
+  const doc = host.ownerDocument;
+  doc.addEventListener('mouseup', up, true);
+  const subscription = term.onData((data) =>
+    input(data, pointerEvent?.eventPhase ? 'pointer' : undefined),
+  );
+  return () => {
+    subscription.dispose();
+    host.removeEventListener('wheel', markPointer, true);
+    host.removeEventListener('mousedown', down, true);
+    doc.removeEventListener('mouseup', up, true);
   };
 }
 

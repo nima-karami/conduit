@@ -66,7 +66,7 @@ import {
 } from './bootstrap';
 import { handleNetworkCall } from './c2';
 import { createCalls, isDialedSsh, isInboundSsh } from './calls';
-import { createDrive, type Drive, type DriveDeps } from './drive';
+import { createDrive, type Drive, type DriveDeps, driveAllowed } from './drive';
 import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
 import { createGitClient } from './git-client';
@@ -147,7 +147,7 @@ export interface NetworkDeps {
     | 'closeSession'
   >;
   sizeOwner: {
-    viewing(sessionId: string, viewer: SizeViewer): void;
+    viewing(sessionId: string, viewer: SizeViewer, initialSize?: TermGeometry): void;
     left(sessionId: string, viewer: SizeViewer): void;
     leftEverywhere(match: (viewer: SizeViewer) => boolean): void;
     ownerOf(sessionId: string): SizeViewer | null;
@@ -641,7 +641,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     owner.kind === 'app' ? selfName() : (store.get(owner.machineId)?.name ?? null);
   const relay = createViewRelay({
     peerMinor: (machineId) => manager.peerMinor(machineId),
-    viewing: (sessionId, viewer) => deps.sizeOwner.viewing(sessionId, { kind: 'link', ...viewer }),
+    canDrive: (machineId) =>
+      !isDialedSsh(store.get(machineId)) &&
+      driveAllowed(linkInfo().find((link) => link.machineId === machineId)),
+    viewing: (sessionId, viewer, size) =>
+      deps.sizeOwner.viewing(sessionId, { kind: 'link', ...viewer }, size),
     left: (sessionId, viewer) => deps.sizeOwner.left(sessionId, { kind: 'link', ...viewer }),
     ownerFor(sessionId, viewer): SizeOwnerState {
       const owner = deps.sizeOwner.ownerOf(sessionId);

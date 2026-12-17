@@ -5,6 +5,7 @@
 
 const { spawn } = require('node:child_process');
 const { appendFileSync, existsSync, readFileSync } = require('node:fs');
+const { Transform } = require('node:stream');
 
 const faultFile = process.env.FAKE_SSH_FAIL_FILE;
 const failText =
@@ -95,9 +96,10 @@ function runRemote() {
     process.env.FAKE_SSH_HOME === undefined
       ? process.env
       : { ...process.env, HOME: process.env.FAKE_SSH_HOME };
+  const minor11 = process.env.FAKE_SSH_LINK_MINOR_11 === '1' && posixArgv?.includes('--link-stdio');
   const child = posixArgv
     ? spawn(posixArgv[0], posixArgv.slice(1), {
-        stdio: 'inherit',
+        stdio: minor11 ? ['pipe', 'pipe', 'inherit'] : 'inherit',
         windowsHide: true,
         env: remoteEnv,
       })
@@ -113,6 +115,10 @@ function runRemote() {
           windowsHide: true,
           env: remoteEnv,
         });
+  if (minor11) {
+    process.stdin.pipe(minor11Hello()).pipe(child.stdin);
+    child.stdout.pipe(minor11Hello()).pipe(process.stdout);
+  }
   const pidLine = `fake-ssh: pid ${child.pid}\n`;
   process.stderr.write(pidLine);
   // A scenario reads child pids from this file, so it needs no shell to redirect stderr.
@@ -128,4 +134,34 @@ function runRemote() {
     process.exit(127);
   });
   child.on('exit', (code) => process.exit(code ?? 1));
+}
+
+// Keep the real authenticated transport and make both peers negotiate the legacy size frames.
+function minor11Hello() {
+  let buffered = Buffer.alloc(0);
+  let done = false;
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      if (done) return callback(null, chunk);
+      buffered = Buffer.concat([buffered, chunk]);
+      if (buffered.length < 4) return callback();
+      const length = buffered.readUInt32BE(0);
+      if (buffered.length < length + 4) return callback();
+      try {
+        const hello = JSON.parse(buffered.subarray(4, length + 4));
+        if (hello.t !== 'hello') throw new Error('expected an SSH hello frame');
+        const body = Buffer.from(
+          JSON.stringify({ ...hello, protocol: { ...hello.protocol, minor: 11 } }),
+        );
+        const header = Buffer.alloc(4);
+        header.writeUInt32BE(body.length);
+        const output = Buffer.concat([header, body, buffered.subarray(length + 4)]);
+        done = true;
+        buffered = Buffer.alloc(0);
+        callback(null, output);
+      } catch (error) {
+        callback(error);
+      }
+    },
+  });
 }
