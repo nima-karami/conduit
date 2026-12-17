@@ -39,14 +39,19 @@ function fixture() {
   const toast = vi.fn<(input: import('../../webview/toast-store').PushToastInput) => void>();
   const confirm =
     vi.fn<(state: import('../../webview/components/confirm-dialog').ConfirmState) => void>();
+  let sequence = 0;
+  const beforeRemove = vi.fn(async (_key: RemoteKey) => true);
+  const onRemoved = vi.fn((_key: RemoteKey) => {});
   const manage = createRemoteManage({
     request,
     toast,
     confirm,
-    newId: () => 'attempt-1',
+    newId: () => `attempt-${++sequence}`,
+    beforeRemove,
+    onRemoved,
     describe: () => ({ agent: 'Original', space: 'Work' }),
   });
-  return { request, toast, confirm, manage };
+  return { request, toast, confirm, manage, beforeRemove, onRemoved };
 }
 
 it('shows a name before the answer and retains it until the snapshot catches up', async () => {
@@ -135,4 +140,50 @@ it('sends the exact confirmation keys, and rolls back silently when cancelled', 
   confirm.mock.lastCall?.[0].onCancel?.();
   await expect(cancelled).resolves.toBe(false);
   expect(toast).not.toHaveBeenCalled();
+});
+
+it('does not send a second operation while the first waits for a reply', async () => {
+  const { request, manage } = fixture();
+  let finish: (reply: RemoteAgentReply) => void = () => {};
+  request
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue(renamed);
+  const pending = manage.run(key, rename);
+  await expect(manage.run(key, rename)).resolves.toBe(false);
+  expect(request).toHaveBeenCalledTimes(1);
+  finish(renamed);
+  await expect(pending).resolves.toBe(true);
+});
+
+it('cancels a stopped close before it reaches the peer when the dirty-file prompt is dismissed', async () => {
+  const { request, manage, beforeRemove, onRemoved } = fixture();
+  beforeRemove.mockResolvedValue(false);
+  request.mockResolvedValue({ ok: true, result: { op: 'remove' } });
+  await expect(manage.run(key, { op: 'remove', sessionId: key.sessionId })).resolves.toBe(false);
+  expect(beforeRemove).toHaveBeenCalledWith(key);
+  expect(request).not.toHaveBeenCalled();
+  expect(onRemoved).not.toHaveBeenCalled();
+});
+
+it('clears the remote pane and file tabs only after a stopped close is acknowledged', async () => {
+  const { request, manage, beforeRemove, onRemoved } = fixture();
+  let finish: (reply: RemoteAgentReply) => void = () => {};
+  request.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const pending = manage.run(key, { op: 'remove', sessionId: key.sessionId });
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(beforeRemove).toHaveBeenCalledWith(key);
+  expect(onRemoved).not.toHaveBeenCalled();
+  finish({ ok: true, result: { op: 'remove' } });
+  await expect(pending).resolves.toBe(true);
+  expect(onRemoved).toHaveBeenCalledWith(key);
 });

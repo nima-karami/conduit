@@ -1,9 +1,4 @@
-export interface NewSessionMachineOption {
-  id: string;
-  name: string;
-  unavailable?: 'Offline' | 'Update Conduit';
-  agents: readonly { id: string; label: string }[];
-}
+import type { NewSessionMachineOption } from '../remote-sessions';
 
 export function NewSessionMachine({
   machines,

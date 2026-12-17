@@ -8,6 +8,7 @@ import {
   missingRemoteState,
   remoteAgentLabel,
   remoteCloseConfirmation,
+  remoteMachineChoices,
   remoteNode,
   remoteSessionRows,
 } from '../../webview/remote-sessions';
@@ -313,4 +314,15 @@ it('uses the local close-confirmation rule and names the linked machine', () => 
   const shell = { ...row, session: { ...row.session, agent: 'shell:bash' } };
   expect(remoteCloseConfirmation(shell, true, false)).toBeNull();
   expect(remoteCloseConfirmation(shell, true, true)).toContain('bee');
+});
+
+it('excludes older and offline machines from available launch targets', () => {
+  const links = [link(B, 'Bee', { protocolMinor: 13 }), link(C, 'Cee', { protocolMinor: 14 })];
+  expect(
+    remoteMachineChoices(state(links, [machine(B, 'Bee'), machine(C, 'Cee', { state: 'down' })])),
+  ).toMatchObject([
+    { id: B, unavailable: 'Update Conduit' },
+    { id: C, unavailable: 'Offline' },
+  ]);
+  expect(remoteMachineChoices(state(links, [machine(C, 'Cee')]))[0]?.unavailable).toBeUndefined();
 });

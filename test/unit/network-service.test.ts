@@ -90,6 +90,7 @@ interface ServerOpts {
   spaces?: NetworkDeps['spaces'];
   agents?: NetworkDeps['agents'];
   acceptedMinor?: number;
+  dialedMinor?: number;
   observe?: TerminalRuntime['observe'];
   emitAttention?: (event: ServerEvents['remote.attention']) => void;
   sizeViewing?: NetworkDeps['sizeOwner']['viewing'];
@@ -915,7 +916,7 @@ async function mutualViewPeer(opts: ServerOpts = {}) {
   const spy = vi.spyOn(sshDialer, 'createSshDial').mockImplementation(() => () => {
     const [near, far] = testStreamPair();
     const frames: LinkFrame[] = [];
-    dials.push({ frames, connection: signedPeer(far, peer.identity, frames) });
+    dials.push({ frames, connection: signedPeer(far, peer.identity, frames, opts.dialedMinor) });
     return { stream: near, failure: async () => null };
   });
   cleanup.push(() => spy.mockRestore());
@@ -944,10 +945,10 @@ async function mutualViewPeer(opts: ServerOpts = {}) {
 
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
   it('reports the negotiated minor of an own link to C2', async () => {
-    const { local, id } = await mutualViewPeer({ acceptedMinor: 13 });
+    const { local, id } = await mutualViewPeer({ dialedMinor: 13 });
     expect(local.net.state().links.find((link) => link.machineId === id)).toMatchObject({
       trust: 'own',
-      protocolMinor: LINK_PROTOCOL.minor,
+      protocolMinor: 13,
     });
   });
 

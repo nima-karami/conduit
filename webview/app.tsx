@@ -33,11 +33,7 @@ import type { AgentCli } from '../src/conduit-mcp/install-types';
 import { pointKey } from '../src/conduit-mcp/policy-profiles';
 import type { Handle } from '../src/conduit-mcp/types';
 import type { McpNotConnected, McpSessionBadge } from '../src/conduit-mcp/ui-types';
-import {
-  AGENT_MANAGE_MIN_MINOR,
-  AGENT_START_MS,
-  type AgentOp,
-} from '../src/contracts/link-protocol';
+import { AGENT_START_MS, type AgentOp } from '../src/contracts/link-protocol';
 import {
   type DeleteOutcome,
   permanentConfirmMessage,
@@ -339,6 +335,7 @@ import {
   type RemoteSessionRow,
   remoteCloseConfirmation,
   remoteKeyId,
+  remoteMachineChoices,
   remoteNode,
   remoteSessionRows,
 } from './remote-sessions';
@@ -2530,9 +2527,14 @@ export function App() {
       }
     );
   }, []);
+  const remoteCloseGuard = useRef(confirmRemoteClose);
+  remoteCloseGuard.current = confirmRemoteClose;
+  const remoteRemoved = useRef<(key: RemoteKey) => void>(() => {});
   const [remoteManage] = useState(() =>
     createRemoteManage({
       request: requestAgent,
+      beforeRemove: (key) => remoteCloseGuard.current(key),
+      onRemoved: (key) => remoteRemoved.current(key),
       confirm: showConfirm,
       toast: pushToast,
       describe: (key, op) => ({
@@ -2559,29 +2561,7 @@ export function App() {
     () => remoteManage.reconcile(rawRemoteRows),
     [rawRemoteRows, remoteManage, remoteEditVersion],
   );
-  const remoteMachines = useMemo(
-    () =>
-      (network?.machines ?? [])
-        .flatMap((machine) => {
-          const link = network?.links.find((entry) => entry.machineId === machine.machine_id);
-          if (link?.trust !== 'own' || link.transport !== 'ssh') return [];
-          return [
-            {
-              id: machine.machine_id,
-              name: machine.machine,
-              agents: link.snapshot?.agents ?? [],
-              unavailable:
-                machine.state !== 'up' && machine.state !== 'degraded'
-                  ? ('Offline' as const)
-                  : (link.protocolMinor ?? 0) < AGENT_MANAGE_MIN_MINOR
-                    ? ('Update Conduit' as const)
-                    : undefined,
-            },
-          ];
-        })
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [network],
-  );
+  const remoteMachines = useMemo(() => remoteMachineChoices(network), [network]);
   const listRemoteFolders = useCallback(
     async (machineId: string, path: string | null) => {
       const reply = await requestAgent(machineId, crypto.randomUUID(), { op: 'folders', path });
@@ -5261,6 +5241,7 @@ export function App() {
     [forceCloseDoc],
   );
 
+  remoteRemoved.current = onRemoteClosed;
   const closeRemoteFromSidebar = useCallback(
     async (key: RemoteKey) => {
       if (!(await confirmRemoteClose(key))) return;

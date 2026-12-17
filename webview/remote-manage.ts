@@ -16,6 +16,8 @@ export function createRemoteManage(o: {
   toast(input: PushToastInput): void;
   describe(key: RemoteKey, op: AgentOp): { agent: string; space: string };
   newId?: () => string;
+  beforeRemove(key: RemoteKey): Promise<boolean>;
+  onRemoved(key: RemoteKey): void;
 }) {
   const newId = o.newId ?? (() => crypto.randomUUID());
   const edits = new Map<string, RowEdit>();
@@ -49,6 +51,11 @@ export function createRemoteManage(o: {
     edits.set(id, edit);
     changed();
 
+    if (op.op === 'remove' && !(await o.beforeRemove(key))) {
+      edits.delete(id);
+      changed();
+      return false;
+    }
     let reply = await request(key.machineId, attempt, op);
     while (!reply.ok && reply.error === 'needs_confirmation' && reply.confirm && op.op === 'move') {
       const { guests, guestIds, rules } = reply.confirm;
@@ -93,6 +100,7 @@ export function createRemoteManage(o: {
         }),
       });
     }
+    if (reply.ok && op.op === 'remove') o.onRemoved(key);
     return reply.ok;
   }
 

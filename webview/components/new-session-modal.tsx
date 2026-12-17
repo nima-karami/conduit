@@ -34,6 +34,7 @@ import {
   startBlock,
 } from '../new-session-state';
 import { placementPrompt } from '../placement-confirm';
+import type { NewSessionMachineOption } from '../remote-sessions';
 import {
   briefAnnouncement,
   briefRequestOf,
@@ -47,7 +48,7 @@ import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
 import { ModalLayer } from './modal-layer';
 import { NewSessionFolders } from './new-session-folders';
 import { NewSessionLaunchRow } from './new-session-launch-row';
-import { NewSessionMachine, type NewSessionMachineOption } from './new-session-machine';
+import { NewSessionMachine } from './new-session-machine';
 import { NewSessionPreview } from './new-session-preview';
 import { NewSessionProjectChip } from './new-session-project-chip';
 import { NewSessionRoleBrief } from './new-session-role-brief';

@@ -77,7 +77,7 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
     await page.keyboard.press('Escape');
 
     if (!capture) peerWindow = await launchApp({ userDataDir: peer.userData, openFolder: false });
-    const peerUiRow = peerWindow?.page.locator(`[data-sessionid="${sessionId}"]`);
+    const peerUiRow = peerWindow?.page.locator(`[role="treeitem"][data-sessionid="${sessionId}"]`);
     await peerUiRow?.waitFor({ timeout: WAIT });
     phase('rename by F2, then move by menu and drag');
     await row.press('F2');
