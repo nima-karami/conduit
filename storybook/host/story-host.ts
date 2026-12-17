@@ -77,6 +77,7 @@ const requiredReplies: Partial<Record<WebviewToHost['type'], HostToWebview['type
   ready: 'state',
   updateSettings: 'state',
   readDir: 'dirEntries',
+  searchFiles: 'searchResults',
   getReleaseNotes: 'releaseNotes',
   'network:get': 'network:state',
   'review:loadNotes': 'review:notes',
