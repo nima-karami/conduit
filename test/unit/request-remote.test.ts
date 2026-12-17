@@ -165,13 +165,13 @@ describe('mirrorOf', () => {
     expect(JSON.stringify(mirror)).not.toContain('/secret/path');
   });
 
-  it('keeps requests that ended in the last 10 minutes and drops older ones', () => {
+  it('keeps requests that ended in the last 10 minutes and drops older ones', async () => {
     const h = harness();
     const old = h.service.createRemotePermission(bob, permFields(), EXPIRY);
     const recent = h.service.createRemotePermission(bob, permFields(), EXPIRY);
-    void h.service.applyRemoteAnswer(old.id, { outcome: 'denied' }, 'a-old', 'm-2');
+    await h.service.applyRemoteAnswer(old.id, { outcome: 'denied' }, 'a-old', 'm-2');
     h.c.advance(5 * MIN);
-    void h.service.applyRemoteAnswer(recent.id, { outcome: 'denied' }, 'a-new', 'm-2');
+    await h.service.applyRemoteAnswer(recent.id, { outcome: 'denied' }, 'a-new', 'm-2');
     h.c.advance(6 * MIN); // old ended 11 min ago, recent 6 min ago
     const ids = h.service.mirrorOf().map((m) => m.id);
     expect(ids).toEqual([recent.id]);
@@ -207,14 +207,14 @@ describe('mirrorOf', () => {
     expect(h.service.mirrorOf()).toHaveLength(REQUEST_MIRROR_MAX);
   });
 
-  it('fires onMirrorChange on create and end, and stops after unsubscribe', () => {
+  it('fires onMirrorChange on create and end, and stops after unsubscribe', async () => {
     const h = harness();
     const listener = vi.fn();
     const off = h.service.onMirrorChange(listener);
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
     expect(listener).toHaveBeenCalled();
     listener.mockClear();
-    void h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
+    await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
     expect(listener).toHaveBeenCalled();
     off();
     listener.mockClear();
@@ -233,7 +233,7 @@ describe('applyRemoteAnswer', () => {
     );
     await flush();
     const [req] = h.service.mirrorOf();
-    const res = h.service.applyRemoteAnswer(req.id, { outcome: 'approved' }, 'a1', 'm-2');
+    const res = await h.service.applyRemoteAnswer(req.id, { outcome: 'approved' }, 'a1', 'm-2');
     expect(res).toEqual({ ok: true });
     const out = await waiting;
     expect(out).toEqual({
@@ -248,10 +248,10 @@ describe('applyRemoteAnswer', () => {
     expect(rec?.state).toBe('answered');
   });
 
-  it('records the remote answerer on the stored answer', () => {
+  it('records the remote answerer on the stored answer', async () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
-    void h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
+    await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
     return perm.ended.then((rec) => {
       expect(rec.answer?.answeredBy).toEqual({ kind: 'remote', machineId: 'm-2' });
     });
@@ -260,7 +260,7 @@ describe('applyRemoteAnswer', () => {
   it('allows a grant on a grantable permission and maps it to the remote Always choice', async () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
-    const res = h.service.applyRemoteAnswer(
+    const res = await h.service.applyRemoteAnswer(
       perm.id,
       { outcome: 'allowed', grant: true },
       'a1',
@@ -272,10 +272,10 @@ describe('applyRemoteAnswer', () => {
     expect(rec.answer?.grant).toEqual({ who: 'peer', on: 'target', for: 'until-revoked' });
   });
 
-  it('rejects a grant on a non-grantable permission and leaves it open', () => {
+  it('rejects a grant on a non-grantable permission and leaves it open', async () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields({ grantable: false }), EXPIRY);
-    const res = h.service.applyRemoteAnswer(
+    const res = await h.service.applyRemoteAnswer(
       perm.id,
       { outcome: 'allowed', grant: true },
       'a1',
@@ -285,72 +285,83 @@ describe('applyRemoteAnswer', () => {
     expect(h.service.mirrorOf()[0].state).toBe('open');
   });
 
-  it('refuses a repeated answerId with the same result and does not apply twice', () => {
+  it('refuses a repeated answerId with the same result and does not apply twice', async () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
-    const first = h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'dup', 'm-2');
-    const again = h.service.applyRemoteAnswer('r-unknown', { outcome: 'denied' }, 'dup', 'm-2');
+    const first = await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'dup', 'm-2');
+    const again = await h.service.applyRemoteAnswer(
+      'r-unknown',
+      { outcome: 'denied' },
+      'dup',
+      'm-2',
+    );
     expect(first).toEqual({ ok: true });
     expect(again).toEqual(first);
   });
 
-  it('evicts the oldest answerId after 256 distinct ones', () => {
+  it('evicts the oldest answerId after 256 distinct ones', async () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
-    expect(h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-0', 'm-2')).toEqual({
-      ok: true,
-    });
+    expect(await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-0', 'm-2')).toEqual(
+      {
+        ok: true,
+      },
+    );
     for (let i = 1; i <= 256; i++) {
-      h.service.applyRemoteAnswer('r-unknown', { outcome: 'denied' }, `a-${i}`, 'm-2');
+      await h.service.applyRemoteAnswer('r-unknown', { outcome: 'denied' }, `a-${i}`, 'm-2');
     }
     // The cached result is gone, so the repeat is judged afresh against the ended request.
-    expect(h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-0', 'm-2')).toMatchObject(
-      {
-        ok: false,
-        reason: 'already_ended',
-      },
-    );
+    expect(
+      await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-0', 'm-2'),
+    ).toMatchObject({
+      ok: false,
+      reason: 'already_ended',
+    });
   });
 
-  it('refuses an ended request with already_ended and an unknown one with not_found', () => {
+  it('refuses an ended request with already_ended and an unknown one with not_found', async () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
-    h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
-    expect(h.service.applyRemoteAnswer(perm.id, { outcome: 'allowed' }, 'a2', 'm-2')).toMatchObject(
-      {
-        ok: false,
-        reason: 'already_ended',
-      },
-    );
-    expect(h.service.applyRemoteAnswer('nope', { outcome: 'denied' }, 'a3', 'm-2')).toMatchObject({
+    await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
+    expect(
+      await h.service.applyRemoteAnswer(perm.id, { outcome: 'allowed' }, 'a2', 'm-2'),
+    ).toMatchObject({
+      ok: false,
+      reason: 'already_ended',
+    });
+    expect(
+      await h.service.applyRemoteAnswer('nope', { outcome: 'denied' }, 'a3', 'm-2'),
+    ).toMatchObject({
       ok: false,
       reason: 'not_found',
     });
   });
 
-  it('validates the answer like the local path', () => {
+  it('validates the answer like the local path', async () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
     expect(
-      h.service.applyRemoteAnswer(perm.id, { outcome: 'approved' }, 'a1', 'm-2'),
+      await h.service.applyRemoteAnswer(perm.id, { outcome: 'approved' }, 'a1', 'm-2'),
     ).toMatchObject({ ok: false, reason: 'invalid_args' });
     expect(h.service.mirrorOf()[0].state).toBe('open');
   });
 
-  it('refuses an answer from a different controller than the one whose call asked', () => {
+  it('refuses an answer from a different controller than the one whose call asked', async () => {
     const h = harness();
     const asked = { handle: 'bob', machineId: 'm-x' };
     const perm = h.service.createRemotePermission(asked, permFields(), EXPIRY);
-    const other = h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-y', 'm-y');
+    const other = await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-y', 'm-y');
     expect(other).toMatchObject({ ok: false, reason: 'invalid_args' });
     if (!other.ok) expect(other.message).toBe('answered on the machine that asked');
     expect(h.service.mirrorOf()[0].state).toBe('open');
-    expect(h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-x', 'm-x')).toEqual({
-      ok: true,
-    });
+    expect(await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a-x', 'm-x')).toEqual(
+      {
+        ok: true,
+      },
+    );
   });
 
-  it('refuses a local policy permission, which is answered on this machine', () => {
+  it('refuses a local policy permission, which is answered on this machine', async () => {
     const h = harness();
     const perm = h.service.createPermission(
       's-alice',
@@ -368,7 +379,7 @@ describe('applyRemoteAnswer', () => {
       },
       EXPIRY,
     );
-    const res = h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
+    const res = await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied' }, 'a1', 'm-2');
     expect(res).toMatchObject({ ok: false, reason: 'invalid_args' });
     if (!res.ok) expect(res.message).toContain('m-1');
   });
@@ -389,7 +400,7 @@ describe('applyRemoteAnswer', () => {
     await flush();
     const [q] = h.service.mirrorOf();
     expect(
-      h.service.applyRemoteAnswer(q.id, { outcome: 'answered', text: 'yes' }, 'a1', 'm-2'),
+      await h.service.applyRemoteAnswer(q.id, { outcome: 'answered', text: 'yes' }, 'a1', 'm-2'),
     ).toMatchObject({
       ok: false,
       reason: 'invalid_args',
@@ -402,7 +413,7 @@ describe('createRemotePermission', () => {
     const h = harness();
     const perm = h.service.createRemotePermission(bob, permFields(), EXPIRY);
     const waited = perm.ended;
-    h.service.applyRemoteAnswer(perm.id, { outcome: 'denied', reason: 'no' }, 'a1', 'm-2');
+    await h.service.applyRemoteAnswer(perm.id, { outcome: 'denied', reason: 'no' }, 'a1', 'm-2');
     const rec = await waited;
     expect(rec.state).toBe('answered');
     expect(rec.answer?.outcome).toBe('denied');
@@ -554,7 +565,7 @@ describe('remote persistence', () => {
   });
 });
 
-it('validates before preflight and caches persistence refusal until a fresh explicit answer', () => {
+it('validates before preflight and caches persistence refusal until a fresh explicit answer', async () => {
   const h = harness();
   const created = h.service.createRemotePermission(bob, permFields(), EXPIRY);
   const hook = vi.fn<NonNullable<typeof h.deps.onRemotePermissionAnswer>>(() => ({
@@ -563,14 +574,15 @@ it('validates before preflight and caches persistence refusal until a fresh expl
     message: 'Permissions could not be saved',
   }));
   h.deps.onRemotePermissionAnswer = hook;
-  expect(h.service.applyRemoteAnswer(created.id, { outcome: 'allowed' }, 'wrong', 'other').ok).toBe(
-    false,
-  );
   expect(
-    h.service.applyRemoteAnswer(created.id, { outcome: 'answered' }, 'bad', bob.machineId).ok,
+    (await h.service.applyRemoteAnswer(created.id, { outcome: 'allowed' }, 'wrong', 'other')).ok,
+  ).toBe(false);
+  expect(
+    (await h.service.applyRemoteAnswer(created.id, { outcome: 'answered' }, 'bad', bob.machineId))
+      .ok,
   ).toBe(false);
   expect(hook).not.toHaveBeenCalled();
-  const failed = h.service.applyRemoteAnswer(
+  const failed = await h.service.applyRemoteAnswer(
     created.id,
     { outcome: 'allowed', grant: true },
     'same',
@@ -582,7 +594,7 @@ it('validates before preflight and caches persistence refusal until a fresh expl
     message: 'Permissions could not be saved',
   });
   expect(
-    h.service.applyRemoteAnswer(
+    await h.service.applyRemoteAnswer(
       created.id,
       { outcome: 'allowed', grant: true },
       'same',
@@ -593,7 +605,7 @@ it('validates before preflight and caches persistence refusal until a fresh expl
   expect(h.service.mirrorOf()[0]?.state).toBe('open');
   hook.mockReturnValue({ ok: true, createdGrantIds: ['fresh'] });
   expect(
-    h.service.applyRemoteAnswer(
+    await h.service.applyRemoteAnswer(
       created.id,
       { outcome: 'allowed', grant: true },
       'retry',
@@ -602,14 +614,14 @@ it('validates before preflight and caches persistence refusal until a fresh expl
   ).toEqual({ ok: true });
   expect(hook).toHaveBeenCalledTimes(2);
 });
-it('reports and caches a thrown preflight without committing an answer', () => {
+it('reports and caches a thrown preflight without committing an answer', async () => {
   const h = harness();
   const created = h.service.createRemotePermission(bob, permFields(), EXPIRY);
   const hook = vi.fn(() => {
     throw new Error('grant publication failed');
   });
   h.deps.onRemotePermissionAnswer = hook;
-  const first = h.service.applyRemoteAnswer(
+  const first = await h.service.applyRemoteAnswer(
     created.id,
     { outcome: 'allowed', grant: true },
     'same',
@@ -621,7 +633,7 @@ it('reports and caches a thrown preflight without committing an answer', () => {
     message: expect.stringContaining('no answer was committed'),
   });
   expect(
-    h.service.applyRemoteAnswer(
+    await h.service.applyRemoteAnswer(
       created.id,
       { outcome: 'allowed', grant: true },
       'same',
@@ -631,7 +643,7 @@ it('reports and caches a thrown preflight without committing an answer', () => {
   expect(hook).toHaveBeenCalledTimes(1);
   expect(h.service.mirrorOf()[0]?.state).toBe('open');
 });
-it('rolls back exact fresh ids on true precommit refusal even if rollback notification throws', () => {
+it('rolls back exact fresh ids on true precommit refusal even if rollback notification throws', async () => {
   const h = harness();
   const created = h.service.createRemotePermission(bob, permFields(), EXPIRY);
   h.deps.onRemotePermissionAnswer = () => {
@@ -645,7 +657,7 @@ it('rolls back exact fresh ids on true precommit refusal even if rollback notifi
   });
   h.deps.rollbackRemotePermissionGrants = rollback;
   expect(
-    h.service.applyRemoteAnswer(
+    await h.service.applyRemoteAnswer(
       created.id,
       { outcome: 'allowed', grant: true },
       'a',
@@ -677,7 +689,7 @@ it('commits and dedupes consent despite throwing service and mirror observers', 
   });
   h.service.onMirrorChange(observed);
   expect(
-    h.service.applyRemoteAnswer(
+    await h.service.applyRemoteAnswer(
       created.id,
       { outcome: 'allowed', grant: true },
       'a',
@@ -685,7 +697,7 @@ it('commits and dedupes consent despite throwing service and mirror observers', 
     ),
   ).toEqual({ ok: true });
   expect(
-    h.service.applyRemoteAnswer(
+    await h.service.applyRemoteAnswer(
       created.id,
       { outcome: 'allowed', grant: true },
       'a',
@@ -705,10 +717,10 @@ it('settles independent controllers using the same answer id and caches each ret
   const preflight = vi.fn(() => ({ ok: true as const, createdGrantIds: [] }));
   h.deps.onRemotePermissionAnswer = preflight;
   expect(
-    h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
+    await h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
   ).toEqual({ ok: true });
   expect(
-    h.service.applyRemoteAnswer(c.id, { outcome: 'allowed' }, 'shared', charlie.machineId),
+    await h.service.applyRemoteAnswer(c.id, { outcome: 'allowed' }, 'shared', charlie.machineId),
   ).toEqual({ ok: true });
   expect(h.service.mirrorOf().map((r) => [r.id, r.state])).toEqual([
     [b.id, 'answered'],
@@ -716,10 +728,10 @@ it('settles independent controllers using the same answer id and caches each ret
   ]);
   expect(preflight.mock.calls).toHaveLength(2);
   expect(
-    h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
+    await h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
   ).toEqual({ ok: true });
   expect(
-    h.service.applyRemoteAnswer(c.id, { outcome: 'allowed' }, 'shared', charlie.machineId),
+    await h.service.applyRemoteAnswer(c.id, { outcome: 'allowed' }, 'shared', charlie.machineId),
   ).toEqual({ ok: true });
   expect(preflight.mock.calls).toHaveLength(2);
   expect((await b.ended).answer?.answeredBy).toEqual({ kind: 'remote', machineId: bob.machineId });
@@ -729,19 +741,21 @@ it('settles independent controllers using the same answer id and caches each ret
   });
 });
 
-it('does not disclose another controller cached success on a cross-controller replay', () => {
+it('does not disclose another controller cached success on a cross-controller replay', async () => {
   const h = harness();
   const b = h.service.createRemotePermission(bob, permFields(), EXPIRY);
   expect(
-    h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
+    await h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
   ).toEqual({ ok: true });
-  expect(h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', 'm-3')).toMatchObject({
+  expect(
+    await h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', 'm-3'),
+  ).toMatchObject({
     ok: false,
     reason: 'already_ended',
   });
 });
 
-it('checks controller identity instead of replaying another controller cached storage refusal', () => {
+it('checks controller identity instead of replaying another controller cached storage refusal', async () => {
   const h = harness();
   const b = h.service.createRemotePermission(bob, permFields(), EXPIRY);
   const preflight = vi.fn(() => ({
@@ -750,7 +764,7 @@ it('checks controller identity instead of replaying another controller cached st
     message: 'controller B storage is unavailable',
   }));
   h.deps.onRemotePermissionAnswer = preflight;
-  const failure = h.service.applyRemoteAnswer(
+  const failure = await h.service.applyRemoteAnswer(
     b.id,
     { outcome: 'allowed' },
     'shared',
@@ -761,14 +775,35 @@ it('checks controller identity instead of replaying another controller cached st
     reason: 'policy_unavailable',
     message: 'controller B storage is unavailable',
   });
-  expect(h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', 'm-3')).toEqual({
+  expect(await h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', 'm-3')).toEqual({
     ok: false,
     reason: 'invalid_args',
     message: 'answered on the machine that asked',
   });
   expect(
-    h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
+    await h.service.applyRemoteAnswer(b.id, { outcome: 'allowed' }, 'shared', bob.machineId),
   ).toEqual(failure);
   expect(preflight).toHaveBeenCalledTimes(1);
   expect(h.service.mirrorOf()[0]?.state).toBe('open');
+});
+
+it('shares an answer promise with a duplicate that arrives during preflight', async () => {
+  const h = harness();
+  const permission = h.service.createRemotePermission(bob, permFields(), EXPIRY);
+  let replay: ReturnType<RequestService['applyRemoteAnswer']> | undefined;
+  const preflight = vi.fn(() => {
+    replay = h.service.applyRemoteAnswer('unknown', { outcome: 'denied' }, 'same', bob.machineId);
+    return { ok: true as const, createdGrantIds: [] };
+  });
+  h.deps.onRemotePermissionAnswer = preflight;
+
+  const first = h.service.applyRemoteAnswer(
+    permission.id,
+    { outcome: 'allowed' },
+    'same',
+    bob.machineId,
+  );
+  expect(await first).toEqual({ ok: true });
+  expect(replay).toBe(first);
+  expect(preflight).toHaveBeenCalledTimes(1);
 });

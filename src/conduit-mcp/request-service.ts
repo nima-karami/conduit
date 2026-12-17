@@ -249,7 +249,7 @@ export interface RequestService {
     answer: RequestAnswerBody,
     answerId: string,
     machineId: string,
-  ): RemoteAnswerResult;
+  ): Promise<RemoteAnswerResult>;
   endPermission(
     id: string,
     end: 'answered' | 'withdrawn',
@@ -324,7 +324,10 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   let awayTimer: Timer | null = null;
   const inFlight = new Set<string>();
   const remoteWaits = new Map<string, (r: RequestRecord) => void>();
-  const remoteAnswers = new Map<string, RemoteAnswerResult>();
+  const remoteAnswers = new Map<
+    string,
+    { result: Promise<RemoteAnswerResult>; settled: boolean }
+  >();
   const mirrorListeners = new Set<() => void>();
 
   const view = (r: VisibleRequestRecord): RequestView => {
@@ -1034,15 +1037,22 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     applyRemoteAnswer(requestId, answer, answerId, machineId) {
       const cacheKey = `${machineId}:${answerId}`;
       const seen = remoteAnswers.get(cacheKey);
-      if (seen !== undefined) return seen;
-      const result = applyRemote(requestId, answer, machineId);
-      remoteAnswers.set(cacheKey, result);
-      if (remoteAnswers.size > REMOTE_ANSWER_DEDUPE_MAX) {
-        for (const oldest of remoteAnswers.keys()) {
-          remoteAnswers.delete(oldest);
-          break;
-        }
-      }
+      if (seen) return seen.result;
+
+      const result = Promise.resolve()
+        .then(() => applyRemote(requestId, answer, machineId))
+        .finally(() => {
+          entry.settled = true;
+          if (remoteAnswers.size <= REMOTE_ANSWER_DEDUPE_MAX) return;
+          for (const [oldest, cached] of remoteAnswers) {
+            if (cached.settled) {
+              remoteAnswers.delete(oldest);
+              break;
+            }
+          }
+        });
+      const entry = { result, settled: false };
+      remoteAnswers.set(cacheKey, entry);
       return result;
     },
 

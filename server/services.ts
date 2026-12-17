@@ -524,7 +524,7 @@ export function createServices(o: ServicesOptions) {
                     },
                   };
                 }
-                const res = port.applyRemoteAnswer(requestId, answer, answerId, machineId);
+                const res = await port.applyRemoteAnswer(requestId, answer, answerId, machineId);
                 if (res.ok) return { ok: true };
                 return {
                   ok: false,
