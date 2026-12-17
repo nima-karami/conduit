@@ -1,7 +1,6 @@
 // User-facing strings for Links, the Add machine dialog and remote panes: one place
 // for the future i18n seam (docs/specs/archive/2026-11-16-remote-ssh.md §9.3), in SIDEBAR_STR's style.
 
-import type { Presence } from '../src/conduit-mcp/types';
 import type { MachineError, MachineErrorCode, MachineState } from '../src/contracts/machines';
 import type { SshNeedsPersonReason } from '../src/contracts/ssh-link';
 
@@ -46,12 +45,6 @@ const NEEDS: Record<SshNeedsPersonReason, string> = {
 
 // The reason arrives as MachineError detail text, so it is checked rather than trusted.
 const isNeedsReason = (r: string): r is SshNeedsPersonReason => Object.hasOwn(NEEDS, r);
-
-const PRESENCE: Record<Presence, string> = {
-  busy: 'Working',
-  idle: 'Idle',
-  exited: 'Exited',
-};
 
 /** The fault codes a remote pane can get back from C2, as one line of text. */
 /** A remote file read that B refused or failed; the codes are fs-confine's and the read's own. */
@@ -131,8 +124,6 @@ export const MACHINES_STR = {
   paletteConnect: (name: string) => `Connect ${name}`,
   paletteDisconnect: (name: string) => `Disconnect ${name}`,
   // Remote session rows.
-  badge: (machine: string) => `on ${machine}`,
-  presence: (p: Presence) => PRESENCE[p],
   onMachine: (name: string) => `On ${name}`,
   onMachineOffline: (name: string) => `On ${name}, offline`,
   offline: 'Offline',
@@ -172,7 +163,6 @@ export const MACHINES_STR = {
     'Install and Log in open a terminal on this computer connected to the machine. Follow the prompts there.',
   close: 'Close',
   // Remote pane.
-  reconnecting: (machine: string) => `Reconnecting to ${machine}…`,
   readOnly: (machine: string) => `Read only: ${machine} doesn’t let this computer type here`,
   exited: 'Session ended',
   /** Written into the terminal when the remote process ends (dimmed, as TerminalPane writes its own). */

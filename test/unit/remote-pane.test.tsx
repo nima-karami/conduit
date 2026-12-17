@@ -413,17 +413,7 @@ describe('RemotePane', () => {
     await emit(attached(true));
     const term = h.terms[0];
     h.settings.terminalFontSize = 15;
-    await act(async () =>
-      root?.render(
-        createElement(RemotePane, {
-          remote: REMOTE,
-          machineName: 'bee',
-          label: 'Build',
-          visible: true,
-          onClosed: () => {},
-        }),
-      ),
-    );
+    await updatePane();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });

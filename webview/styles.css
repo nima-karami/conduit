@@ -2847,23 +2847,6 @@ body.resizing .panel__resize::after {
 .agents--windowed .proj__label {
   height: var(--density-agent-row-h);
 }
-.remote-session__presence {
-  margin-inline-start: 6px;
-  color: var(--text-dim);
-  font-size: calc(10.5px * var(--font-scale));
-}
-.machine-badge {
-  flex: 0 0 auto;
-  padding: 0 6px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-badge);
-  color: var(--text-dim);
-  font-family: var(--font-mono);
-  font-size: calc(10px * var(--font-scale));
-  line-height: 16px;
-  white-space: nowrap;
-}
-
 /* See Connections UX §2 and §4. */
 .sidebar__links {
   flex: 0 1 auto;
@@ -3366,9 +3349,23 @@ pre.guest-dialog__code {
   opacity: 0.45;
 }
 .remote-pane-note {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0;
-  padding: 4px 10px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
   font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-dim);
+}
+
+.remote-pane-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-dim);
 }
 

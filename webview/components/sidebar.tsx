@@ -314,7 +314,10 @@ export function Sidebar({
   );
   const labelFor = useCallback((s: Session) => sessionAgentLabel(agents, s), [agents]);
 
-  const nodes = useMemo(() => [...sessions, ...remoteRows.map(remoteNode)], [sessions, remoteRows]);
+  const nodes = useMemo<AgentNode[]>(
+    () => [...sessions, ...remoteRows.map(remoteNode)],
+    [sessions, remoteRows],
+  );
   const remoteById = useMemo(() => new Map(remoteRows.map((r) => [r.id, r])), [remoteRows]);
   const linkedMachines = useMemo(
     () =>
