@@ -55,3 +55,19 @@ export function attentionBody(
   }
   return `${name} is waiting`;
 }
+
+export function remoteAttentionBody(
+  edge: Pick<
+    ServerEvents['remote.attention'],
+    'label' | 'machineName' | 'kind' | 'requestKind' | 'count'
+  >,
+): string {
+  const label = edge.label.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  const shortLabel = Array.from(label).slice(0, 80).join('').trimEnd();
+  const body = attentionBody(shortLabel, {
+    kind: edge.kind === 'run-end' ? 'run-end' : 'request',
+    requestKind: edge.requestKind,
+    count: edge.count,
+  });
+  return `${body} on ${edge.machineName}`;
+}

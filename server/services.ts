@@ -470,6 +470,7 @@ export function createServices(o: ServicesOptions) {
             return s === undefined ? null : [s.home, ...s.roots];
           },
           emit: (state) => o.emit('network.changed', state),
+          emitAttention: (event) => o.emit('remote.attention', event),
           emitTo: o.emitTo,
           sizeOwner: {
             ...sizeOwner,

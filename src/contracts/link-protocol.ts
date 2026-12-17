@@ -1,4 +1,5 @@
 import { STATUS_TEXT_LIMIT } from '../agent-status-text';
+import type { RequestPriority } from '../conduit-mcp/request-types';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
 import { MAX_NAME_CHARS } from '../network/addresses';
 import type {
@@ -501,6 +502,7 @@ export interface MonitorSnapshot {
     summary: string;
     sessionHandle: string | null;
     createdAt: string;
+    priority?: RequestPriority;
   }[];
   youUnread: number;
   ownerPresence: 'here' | 'away';
@@ -1305,12 +1307,13 @@ function isSnapshot(v: unknown): boolean {
     arrayOf(
       v.requests,
       (x) =>
-        hasKeys(x, ['requestId', 'type', 'summary', 'sessionHandle', 'createdAt']) &&
+        hasKeys(x, ['requestId', 'type', 'summary', 'sessionHandle', 'createdAt'], ['priority']) &&
         str(x.requestId) &&
         str(x.type) &&
         str(x.summary) &&
         nullable(x.sessionHandle, str) &&
-        str(x.createdAt),
+        str(x.createdAt) &&
+        (x.priority === undefined || oneOf(x.priority, ['normal', 'urgent'] as const)),
     ) &&
     num(v.youUnread) &&
     oneOf(v.ownerPresence, ['here', 'away'] as const) &&

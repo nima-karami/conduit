@@ -1221,6 +1221,23 @@ it('uses the base retry delay after an own-link outage and normal flap', {
 });
 
 describe('ssh links', { timeout: 60_000 }, () => {
+  it('persists mute on dialed ssh links and refreshes their views without notifying the peer', async () => {
+    const { a, b } = await sshPair();
+    const id = b.id.machineId;
+    expect(a.manager).toHaveProperty('setAlertsMuted', expect.any(Function));
+    expect(a.manager.setAlertsMuted(id, true)).toBe('not-found');
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: id });
+    await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+    expect(b.manager.setAlertsMuted(a.id.machineId, true)).toBe('refused');
+    expect(a.manager.setAlertsMuted(id, true)).toBe('ok');
+    expect(a.store.get(id)).toHaveProperty('alertsMuted', true);
+    expect(a.manager.view(id)).toHaveProperty('alertsMuted', true);
+    expect(b.manager.view(a.id.machineId)).not.toHaveProperty('alertsMuted');
+    expect(a.manager.setAlertsMuted(id, false)).toBe('ok');
+    expect(a.store.get(id)).not.toHaveProperty('alertsMuted');
+    expect(a.manager.view(id)).not.toHaveProperty('alertsMuted');
+  });
+
   it('an ssh link to a server with no owner key works', async () => {
     const { a, b } = await sshPair(false);
     expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: b.id.machineId });

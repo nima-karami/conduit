@@ -1166,6 +1166,7 @@ async function captureMachine(page, host, visual, sshFault) {
       machine.getByRole('heading', { name, exact: true }),
       'NX2_1_7-machine-online',
     );
+    await visual(page, machine.getByRole('switch', { name: 'Mute alerts' }), 'machine-mute');
     const sshDrive = machine.getByRole('switch', { name: 'Type into its sessions' });
     assert(
       (await sshDrive.isChecked()) && (await sshDrive.isDisabled()),
@@ -1449,6 +1450,7 @@ async function captureLinks(theme, sceneNames, withOffline) {
       'links-settings-links',
       'links-NX2_1_7-machine-online',
       'links-machine-disabled-toggle',
+      'links-machine-mute',
       'links-NXS3_03-machine-offline',
       'links-panel-machine-needs-you',
       'links-panel-machine-update',

@@ -53,7 +53,7 @@ export function useLinks({
   docs: readonly OpenDoc[];
   dispatchDocs: (action: DocsAction) => void;
   shownSession: () => string;
-  showTab: () => void;
+  showTab: (keepSelection: boolean) => void;
   showConfirm: (confirm: ConfirmState) => void;
   selectAgent: (sessionId: string) => void;
   onMessage: (handle: string) => void;
@@ -111,15 +111,15 @@ export function useLinks({
     [guestLinks, machines, machineErrors],
   );
   const openLinkTab = useCallback(
-    (path: string) => {
-      const owner = shownSession();
-      showTab();
+    (path: string, sessionId?: string) => {
+      const owner = sessionId ?? shownSession();
+      showTab(sessionId !== undefined);
       dispatchDocs({ type: 'open', kind: 'connection', path, sessionId: owner, shown: owner });
     },
     [dispatchDocs, shownSession, showTab],
   );
   const openConnection = useCallback(
-    (connection: Connection) => openLinkTab(connection.id),
+    (connection: Connection, sessionId?: string) => openLinkTab(connection.id, sessionId),
     [openLinkTab],
   );
   const closeTab = (path: string) => dispatchDocs({ type: 'close', id: `connection:${path}` });

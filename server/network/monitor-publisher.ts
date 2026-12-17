@@ -1,10 +1,11 @@
 import type { DirectoryEntry } from '../../src/conduit-mcp/tools';
-import type {
-  Capabilities,
-  LinkFrame,
-  LinkState,
-  MonitorSession,
-  MonitorSnapshot,
+import {
+  type Capabilities,
+  type LinkFrame,
+  type LinkState,
+  type MonitorSession,
+  type MonitorSnapshot,
+  SESSION_DETAIL_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
 import type { GuestSessionDirectoryRow } from '../../src/contracts/network-state';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
@@ -166,12 +167,18 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
     seq += 1;
     const snapshot = snapshotFor(link.capabilities, deps.source, seq);
     if (!snapshot) return;
-    const openers = link.peerMinor !== undefined && link.peerMinor >= OPENER_MIN_MINOR;
+    const peerMinor = link.peerMinor ?? 0;
     deps.send(link.machineId, {
       t: 'snapshot',
-      snapshot: openers
-        ? snapshot
-        : { ...snapshot, sessions: snapshot.sessions.map(withoutOpeners) },
+      snapshot: {
+        ...snapshot,
+        sessions:
+          peerMinor >= OPENER_MIN_MINOR ? snapshot.sessions : snapshot.sessions.map(withoutOpeners),
+        requests:
+          peerMinor >= SESSION_DETAIL_MIN_MINOR
+            ? snapshot.requests
+            : snapshot.requests.map(({ priority: _priority, ...request }) => request),
+      },
     });
   };
 

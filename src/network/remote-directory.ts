@@ -29,6 +29,8 @@ export type RemoteLinkInfo = RemoteLinkInfoBase &
 export interface RemoteDirectory {
   /** Ignored for a machine that has no link, and for a seq not newer than the last applied one. */
   apply(machineId: string, snapshot: MonitorSnapshot): void;
+  /** A new connection can start at a lower sequence while the old rows stay visible. */
+  resetSnapshotSequence(machineId: string): void;
   /** The full current link list. A machine missing from it loses its snapshot. */
   setLinks(links: RemoteLinkInfo[], selfName: string): void;
   guestRows(machineId: string): GuestDirectoryRow[];
@@ -96,7 +98,7 @@ export function createRemoteDirectory(
 ): RemoteDirectory {
   let links: RemoteLinkInfo[] = [];
   let selfName = '';
-  const snapshots = new Map<string, MonitorSnapshot>();
+  const snapshots = new Map<string, { current: MonitorSnapshot; seq: number | null }>();
 
   function guestRows(machineId: string): GuestDirectoryRow[] {
     const link = links.find((l) => l.machineId === machineId);
@@ -123,8 +125,6 @@ export function createRemoteDirectory(
     };
   }
 
-  // The seq guard lives in `snapshots`: a dropped machine loses its last seq too, so a re-link
-  // that restarts the peer's counter is not silently ignored.
   function rows(): Row[] {
     const names = displayNames(
       links.map((l) => ({ machineId: l.machineId, name: shownName(l) })),
@@ -135,7 +135,7 @@ export function createRemoteDirectory(
       if (link.trust === 'guest')
         return guestRows(link.machineId).map((row) => ({ entry: guestEntry(link, row) }));
       if (link.peerCapabilities?.messaging !== true) return [];
-      const snapshot = snapshots.get(link.machineId);
+      const snapshot = snapshots.get(link.machineId)?.current;
       if (snapshot === undefined) return [];
       const machine = names.get(link.machineId) ?? shownName(link);
       return snapshot.sessions.flatMap((session): Row[] => {
@@ -237,9 +237,14 @@ export function createRemoteDirectory(
   return {
     apply(machineId, snapshot) {
       if (!links.some((l) => l.machineId === machineId && l.trust !== 'guest')) return;
-      const last = snapshots.get(machineId);
-      if (last !== undefined && snapshot.seq <= last.seq) return;
-      snapshots.set(machineId, snapshot);
+      const last = snapshots.get(machineId)?.seq;
+      if (last != null && snapshot.seq <= last) return;
+      snapshots.set(machineId, { current: snapshot, seq: snapshot.seq });
+    },
+
+    resetSnapshotSequence(machineId) {
+      const entry = snapshots.get(machineId);
+      if (entry) entry.seq = null;
     },
 
     guestRows,
@@ -282,7 +287,7 @@ export function createRemoteDirectory(
 
     snapshotOf(machineId) {
       if (links.some((l) => l.machineId === machineId && l.trust === 'guest')) return null;
-      return snapshots.get(machineId) ?? null;
+      return snapshots.get(machineId)?.current ?? null;
     },
   };
 }

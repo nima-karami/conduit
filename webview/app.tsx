@@ -2458,8 +2458,8 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only the trigger
   useEffect(() => setActiveRemote(null), [activeId]);
   const shownLinkSession = useCallback(() => activeIdRef.current ?? '', []);
-  const showLinkTab = useCallback(() => {
-    setActiveRemote(null);
+  const showLinkTab = useCallback((keepSelection: boolean) => {
+    if (!keepSelection) setActiveRemote(null);
     setCenterView('editor');
   }, []);
   const messageLink = useCallback(
@@ -2534,6 +2534,24 @@ export function App() {
     setActiveRemote(key);
     setCenterView('editor');
   }, []);
+  useEffect(
+    () =>
+      subscribe((msg) => {
+        if (msg.type !== 'activateRemote') return;
+        const match = remoteRowsRef.current.find(
+          ({ key }) => key.machineId === msg.machineId && key.sessionId === msg.sessionId,
+        );
+        if (match) {
+          selectRemote(match.key);
+        } else {
+          const machine = connections.find(
+            ({ id, kind }) => kind === 'machine' && id === msg.machineId,
+          );
+          if (machine) openConnection(machine, docOwnerId);
+        }
+      }),
+    [connections, docOwnerId, openConnection, selectRemote],
+  );
   const sidebarAgents = useMemo(
     () => [...treeSessions, ...remoteRows.map(remoteNode)],
     [treeSessions, remoteRows],

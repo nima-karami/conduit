@@ -104,11 +104,11 @@ describe('snapshotFor', () => {
 });
 
 describe('monitor publisher', () => {
-  function setup(links: PublisherLink[]) {
+  function setup(links: PublisherLink[], monitor = source) {
     const sent: Array<{ machineId: string; frame: LinkFrame }> = [];
     let fire: (() => void) | null = null;
     const pub = createMonitorPublisher({
-      source,
+      source: monitor,
       guestSessions: () => [],
       links: () => links,
       send: (machineId, frame) => {
@@ -124,6 +124,25 @@ describe('monitor publisher', () => {
     });
     return { pub, sent, fire: () => fire?.() };
   }
+
+  it('omits request priority below minor 13 and forwards it from minor 13', () => {
+    const { pub, sent } = setup(
+      [12, 13].map((peerMinor) => ({
+        trust: 'own',
+        machineId: `m-${peerMinor}`,
+        state: 'up',
+        capabilities: caps(true, true, false),
+        peerMinor,
+      })),
+      { ...source, requests: () => source.requests().map((r) => ({ ...r, priority: 'urgent' })) },
+    );
+    pub.pushTo('m-12');
+    pub.pushTo('m-13');
+    expect(sent[0].frame).toMatchObject({ snapshot: { requests: source.requests() } });
+    const legacy = sent[0].frame;
+    expect(legacy.t === 'snapshot' && legacy.snapshot.requests[0]).not.toHaveProperty('priority');
+    expect(sent[1].frame).toMatchObject({ snapshot: { requests: [{ priority: 'urgent' }] } });
+  });
 
   it('coalesces changes into one push per live link, with rising seq', () => {
     const { pub, sent, fire } = setup([
