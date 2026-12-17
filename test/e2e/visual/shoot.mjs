@@ -1782,6 +1782,7 @@ async function captureLinkedRequests(theme, names, requests, startPair) {
     const { bId } = await requests.linkRequestPair(a, b);
     const agent = await startAgent(b);
     await requests.linkedPermissionUi(a, b, bId, agent, {
+      expectedMachineName: 'fake',
       capture: async ({ app, page }, name) => {
         if (!names.includes(name)) return;
         await setHiddenSceneSize(app);
