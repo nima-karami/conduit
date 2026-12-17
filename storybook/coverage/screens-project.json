@@ -1,16 +1,4 @@
 {
-  "notYet": [
-    "screen:board/drawer-open",
-    "screen:board/empty",
-    "screen:board/populated",
-    "screen:canvas/empty",
-    "screen:canvas/populated",
-    "screen:canvas/proposal-waiting",
-    "screen:commit/loading",
-    "screen:commit/populated",
-    "screen:history/loading",
-    "screen:history/nothing-to-review",
-    "screen:history/populated"
-  ],
+  "notYet": [],
   "exempt": []
 }
