@@ -13,9 +13,18 @@ describe('Storybook isolation', () => {
     expect(existsSync(report), 'run npm run storybook:build').toBe(true);
     const { modules }: { modules: string[] } = JSON.parse(readFileSync(report, 'utf8'));
     const depRoot = normalize(realpathSync('node_modules'));
-    const react = modules.filter((id) => /\/node_modules\/(react|react-dom|scheduler)\//.test(id));
-    expect(react.some((id) => id.startsWith(`${depRoot}/react/`))).toBe(true);
-    expect(react.filter((id) => !id.startsWith(`${depRoot}/`))).toEqual([]);
+    for (const name of ['react', 'react-dom', 'scheduler']) {
+      const roots = new Set(
+        modules.flatMap((id) => {
+          const anchor = `/node_modules/${name}/`;
+          const end = id.lastIndexOf(anchor);
+          return end >= 0 ? [id.slice(0, end + anchor.length - 1)] : [];
+        }),
+      );
+      expect([...roots], `the built bundle must use the app's ${name}`).toEqual([
+        `${depRoot}/${name}`,
+      ]);
+    }
   });
 
   it('the app bundle and package hold no story or Storybook module', async () => {

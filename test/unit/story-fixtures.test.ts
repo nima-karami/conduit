@@ -6,23 +6,39 @@ const privatePath = /(?:\b[A-Za-z]:[\\/]|\/(?:home|Users)\/)/;
 const email = /[\w.+-]+@([\w.-]+\.[A-Za-z]{2,})\b/g;
 const secret = /['"`](?:ghp_|github_pat_|sk-|xox)[\w-]/;
 
+function isFixtureFile(file: string) {
+  return /\.(?:tsx?|mjs|json)$/.test(file) && !/(?:^|[\\/])[^\\/]*lock[^\\/]*\.json$/.test(file);
+}
+
+function hasPrivateData(source: string) {
+  return (
+    privatePath.test(source) ||
+    secret.test(source) ||
+    [...source.matchAll(email)].some((match) => match[1] !== 'example.com')
+  );
+}
+
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (entry.name === 'node_modules' || entry.name === 'out') return [];
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return files(path);
-    return /\.tsx?$/.test(path) ? [path] : [];
+    return isFixtureFile(path) ? [path] : [];
   });
 }
 
 it('story files hold no personal paths, addresses or tokens', () => {
-  const offenders = files('storybook').filter((file) => {
-    const source = readFileSync(file, 'utf8');
-    return (
-      privatePath.test(source) ||
-      secret.test(source) ||
-      [...source.matchAll(email)].some((match) => match[1] !== 'example.com')
-    );
-  });
+  const offenders = files('storybook').filter((file) => hasPrivateData(readFileSync(file, 'utf8')));
   expect(offenders).toEqual([]);
+});
+
+it('identifies planted private data in TypeScript, JavaScript and JSON fixtures', () => {
+  const samples = [
+    ["const path = '/home/example/project';", 'example.ts'],
+    ["export const secret = 'ghp_example';", 'example.mjs'],
+    ['{"email":"alex@example.org"}', 'example.json'],
+  ] as const;
+  for (const [source, file] of samples) {
+    expect(isFixtureFile(file) && hasPrivateData(source)).toBe(true);
+  }
 });

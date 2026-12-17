@@ -61,7 +61,7 @@ function availablePort() {
 const args =
   mode === 'build'
     ? ['--output-dir', 'out/site']
-    : ['--host', '127.0.0.1', '--port', String(await availablePort()), '--no-open', '--ci'];
+    : ['--host', '127.0.0.1', '--port', String(await availablePort()), '--ci'];
 const cli = fileURLToPath(
   new URL('./node_modules/storybook/dist/bin/dispatcher.js', import.meta.url),
 );
