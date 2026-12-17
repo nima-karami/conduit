@@ -120,6 +120,14 @@ async function enterTarget(page, target) {
   return dialog;
 }
 
+async function addMachine(page, target) {
+  const addDialog = await enterTarget(page, target);
+  await addDialog.waitFor({ state: 'hidden', timeout: WAIT });
+  const setupDialog = page.getByRole('dialog', { name: `Set up agents on ${target}`, exact: true });
+  await setupDialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: WAIT });
+  await setupDialog.waitFor({ state: 'hidden', timeout: WAIT });
+}
+
 async function launchPair({ theme, old = false } = {}) {
   const ssh = sshFixture();
   let a;
@@ -204,7 +212,7 @@ async function typeInRemote(page, peerId, sessionId, marker) {
   const match = page
     .getByRole('tree', { name: 'Agents' })
     .locator(`[data-remote-id="remote:${peerId}:${sessionId}"]`);
-  await match.getByRole('button').first().click({ timeout: WAIT });
+  await match.locator('[data-agent-action="select"]').click({ timeout: WAIT });
   const terminal = page.locator('.remote-pane .xterm');
   await terminal.waitFor({ timeout: WAIT });
   const box = await terminal.boundingBox();
@@ -244,11 +252,8 @@ async function run() {
     ]);
     const [aSession, bSession] = await Promise.all([echoSession(a), echoSession(b)]);
     phase('Add each machine from its own dialog');
-    await (await enterTarget(local.page, 'archive-workstation')).waitFor({
-      state: 'hidden',
-      timeout: WAIT,
-    });
-    await (await enterTarget(remote.page, 'studio')).waitFor({ state: 'hidden', timeout: WAIT });
+    await addMachine(local.page, 'archive-workstation');
+    await addMachine(remote.page, 'studio');
     await bothOnline(a, b, aId, bId, aSession, bSession);
     await typeInRemote(local.page, bId, bSession, 'studio-to-archive');
     await typeInRemote(remote.page, aId, aSession, 'archive-to-studio');
@@ -302,11 +307,10 @@ async function run() {
       networkState(a),
       networkState(b),
     ]);
-    const dialogs = await Promise.all([
-      enterTarget(local.page, 'archive-workstation'),
-      enterTarget(remote.page, 'studio'),
+    await Promise.all([
+      addMachine(local.page, 'archive-workstation'),
+      addMachine(remote.page, 'studio'),
     ]);
-    await Promise.all(dialogs.map((dialog) => dialog.waitFor({ state: 'hidden', timeout: WAIT })));
     await bothOnline(a, b, aId, bId);
   } finally {
     await second.cleanup();
