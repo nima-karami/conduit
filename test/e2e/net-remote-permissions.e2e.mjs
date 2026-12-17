@@ -56,6 +56,16 @@ async function assertInViewport(locator, label) {
   );
 }
 
+async function openAddMachine(page) {
+  await settings(page).getByRole('button', { name: 'Back to Conduit' }).click();
+  await page.getByRole('button', { name: 'Add link' }).click();
+  await page
+    .getByRole('dialog', { name: 'New link' })
+    .getByRole('button', { name: /^Add a machine over SSH/ })
+    .click();
+  return page.getByRole('dialog', { name: 'Add a machine' });
+}
+
 async function saveRule(page, select, profile, keyboard = false) {
   if (keyboard) {
     await select.focus();
@@ -254,7 +264,31 @@ export async function runRemotePermissions({
       settings(page).locator('.permissions-role-list__table'),
       'The remote roles table',
     );
-    await show('settings-mcp-roles-machine', own);
+    await settings(page).getByRole('button', { name: 'New role', exact: true }).waitFor();
+    if (scenes.includes('settings-mcp-roles-machine')) {
+      await settings(page)
+        .locator('.permissions-role-list__name')
+        .filter({ hasText: /^Worker$/ })
+        .click();
+      await settings(page)
+        .getByRole('complementary')
+        .getByRole('heading', { name: 'Worker', exact: false })
+        .waitFor();
+      await show('settings-mcp-roles-machine', own);
+    }
+    if (scenes.length) {
+      if (scenes.includes('links-add-full-control')) {
+        const add = await openAddMachine(page);
+        await add.getByRole('textbox').fill('studio.example');
+        await add
+          .getByText(
+            'This shares your spaces and gives this computer full control of studio.example.',
+          )
+          .waitFor();
+        await show('links-add-full-control', own);
+      }
+      return;
+    }
     await settings(page).getByRole('tab', { name: 'Agents', exact: true }).click();
 
     phase('3. Pointer and keyboard edits arrive on B with A recorded as the author');
@@ -381,19 +415,12 @@ export async function runRemotePermissions({
       'inbound-only controller appeared in the machine picker',
     );
 
-    await settings(page).getByRole('button', { name: 'Back to Conduit' }).click();
-    await page.getByRole('button', { name: 'Add link' }).click();
-    await page
-      .getByRole('dialog', { name: 'New link' })
-      .getByRole('button', { name: /^Add a machine over SSH/ })
-      .click();
-    const add = page.getByRole('dialog', { name: 'Add a machine' });
+    const add = await openAddMachine(page);
     await add
       .getByText(
         'This shares your spaces and gives this computer full control of the machine you add.',
       )
       .waitFor();
-    await show('links-add-full-control', own);
   } catch (error) {
     console.error(
       '[net-remote-permissions] controller policy wire:',

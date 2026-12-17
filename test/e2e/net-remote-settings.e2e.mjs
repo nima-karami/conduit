@@ -264,7 +264,7 @@ async function selectStartLauncher(page, label) {
   const launcher = dialog.getByRole('radio', { name: label, exact: true });
   if (!(await launcher.isVisible())) {
     await dialog.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('menuitem', { name: new RegExp(`^${label}`) }).waitFor();
+    await page.getByRole('menuitemradio', { name: new RegExp(`^${label}`) }).waitFor();
     await page.keyboard.press('Escape');
   }
   await page.keyboard.press('Escape');
@@ -426,14 +426,16 @@ export async function runRemoteSettings({
       .getByRole('button', { name: `Use ${bName}’s` })
       .click();
     await waitForAutoResume(page, 'Ask me');
-    await changeAutoResume(peer.page, 'Off');
-    await waitForAutoResume(peer.page, 'Off');
-    await waitForStoredMode(b, 'off');
-    await changeAutoResume(page, 'Arm it');
-    await settings(page).getByText(`Changed on ${bName}: Off`).waitFor();
-    await settings(page).getByRole('button', { name: 'Apply mine' }).click();
-    await waitForAutoResume(page, 'Arm it');
-    await waitForAutoResume(peer.page, 'Arm it');
+    if (!scenes.length) {
+      await changeAutoResume(peer.page, 'Off');
+      await waitForAutoResume(peer.page, 'Off');
+      await waitForStoredMode(b, 'off');
+      await changeAutoResume(page, 'Arm it');
+      await settings(page).getByText(`Changed on ${bName}: Off`).waitFor();
+      await settings(page).getByRole('button', { name: 'Apply mine' }).click();
+      await waitForAutoResume(page, 'Arm it');
+      await waitForAutoResume(peer.page, 'Arm it');
+    }
 
     setMode('fail-save');
     await changeAutoResume(page, 'Off');
@@ -483,22 +485,33 @@ export async function runRemoteSettings({
     assert(await until(() => editor.isEnabled(), WAIT_MS), 'B’s agents.json did not reload');
     assert((await editor.inputValue()) === original, 'Discard kept the edited file text');
 
-    const agents = JSON.parse(original);
     const label = 'Linked echo';
-    await editor.fill(
-      JSON.stringify([...agents, { ...agents[0], id: 'remote-settings-echo', label }], null, 2),
-    );
-    await show('settings-machine-agents-file', own);
-    await settings(page).getByRole('button', { name: 'Save', exact: true }).click();
-    assert(
-      await until(async () => {
-        const snapshot = await b.c2.call('events.subscribe');
-        return snapshot.stores.agents.some((agent) => agent.label === label);
-      }, WAIT_MS),
-      'B’s agent registry did not reload',
-    );
-    await back(peer.page).click();
-    await selectStartLauncher(peer.page, label);
+    if (scenes.length) {
+      if (scenes.includes('settings-machine-agents-file')) {
+        await editor.fill(JSON.stringify([{ id: 'linked-echo', label, command: '' }], null, 2));
+        await settings(page).getByRole('button', { name: 'Save', exact: true }).click();
+        await settings(page)
+          .getByText(/linked-echo: command must be a non-empty string/)
+          .waitFor();
+        await show('settings-machine-agents-file', own);
+        await editor.fill(original);
+      }
+    } else {
+      const agents = JSON.parse(original);
+      await editor.fill(
+        JSON.stringify([...agents, { ...agents[0], id: 'remote-settings-echo', label }], null, 2),
+      );
+      await settings(page).getByRole('button', { name: 'Save', exact: true }).click();
+      assert(
+        await until(async () => {
+          const snapshot = await b.c2.call('events.subscribe');
+          return snapshot.stores.agents.some((agent) => agent.label === label);
+        }, WAIT_MS),
+        'B’s agent registry did not reload',
+      );
+      await back(peer.page).click();
+      await selectStartLauncher(peer.page, label);
+    }
     await closeApp(peer.app, peer.page);
 
     await tab(page, 'Library').click();
@@ -535,6 +548,7 @@ export async function runRemoteSettings({
       .waitFor({ timeout: WAIT_MS });
     await settings(page).getByRole('button', { name: 'Update', exact: true }).waitFor();
     await show('settings-machine-old', own);
+    if (scenes.length) return;
     const update = settings(page).getByRole('button', { name: 'Update', exact: true });
     const updateDialog = page.getByRole('alertdialog', { name: `Update Conduit on ${bName}?` });
     const updateStarted = () => readFileSync(observed, 'utf8').includes('update attempted');
