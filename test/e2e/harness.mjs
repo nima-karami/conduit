@@ -388,8 +388,9 @@ export function finishScenario(code) {
     try {
       if (dir && code !== 0) {
         await captureFailure();
-        if (firstLaunchAt !== undefined) saveHostLog(firstLaunchAt);
         for (const app of liveApps) killAppTree(app);
+        // Local runs share tmpdir()/conduit-e2e-logs, so this may hold other runs' lines too.
+        if (firstLaunchAt !== undefined) saveHostLog(firstLaunchAt);
       } else if (dir) {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -937,7 +938,7 @@ export async function answerQuitAsks(app, { proceed }) {
       );
     } catch (e) {
       // A window that closed first has nothing to answer; any other miss leaves its ask open.
-      if (!page.isClosed()) failures.push(e?.message || String(e));
+      if (e?.name !== 'TargetClosedError') failures.push(e?.message || String(e));
     }
   };
   await Promise.all(app.windows().map(install));

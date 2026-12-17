@@ -151,7 +151,10 @@ any repo → `missing` (folder vanished) → `detected` on reappearance; refresh
   visible session's tracked set runs no git; `RepoSnapshot.counts` and `changes` come from the
   same git run; a paused repo's last snapshot is shown with its `refreshedAt`, never as current.
 - **Errors:** git timeout/failure → `state:'error'` with the `GitResult` reason, last good
-  snapshot kept, retried on next fire; tracking-file parse error → defaults + one log line.
+  snapshot kept, retried on next fire; tracking-file parse error → defaults + one log line. An
+  interrogation (branch/git dirs) git never answered keeps the last good info and retries on its
+  own — 1 s, doubling to 30 s, reset by a success — since a quiet repo gets no next fire; the
+  retry is an ordinary mark, so it parks while the repo is hidden.
 
 | Data / state | Produced by | Consumed by | Both in scope? |
 |---|---|---|---|

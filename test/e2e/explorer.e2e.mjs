@@ -81,10 +81,8 @@ runScenario('explorer', async ({ page, log }) => {
     .waitFor({ state: 'detached', timeout: 10000 })
     .catch(() => {});
 
-  // Search for a token that lives ONLY in webview/components/right-pane.tsx (two levels
-  // deep). If a refactor deletes it the wait below just times out, as if search hung — check
-  // `git grep -w` first. Built by concatenation so this test file doesn't itself contain the
-  // contiguous string (which would make it a search hit that sorts ahead of the intended target).
+  // Search for a token that lives in webview/components/right-pane.tsx (two levels deep). If a
+  // refactor deletes it the wait below just times out, as if search hung — check `git grep -w`.
   const token = ['nextStatus', 'Text'].join('');
   // Scope the search to the target file: this checks reveal-on-open, not walk speed, and a
   // whole-repo walk races the product's 2s search budget on a cold runner disk.
