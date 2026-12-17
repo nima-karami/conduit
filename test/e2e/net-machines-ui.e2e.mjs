@@ -97,27 +97,28 @@ async function run(page, userDataDir, log) {
       // The remote session remains under its lead in the Agents tree.
       const remoteRow = page
         .getByRole('tree', { name: 'Agents' })
-        .locator('.remote-session')
-        .filter({ hasText: `on ${bName}` });
+        .getByRole('treeitem')
+        .and(page.locator(`[data-remote-id="remote:${bId}:${remoteId}"]`));
       // The 2 s budget (spec S6) runs from open_session returning.
       assert(
-        await pollUntil(async () => (await remoteRow.count()) > 0, 2_000, 100),
+        await pollUntil(
+          async () => (await remoteRow.getAttribute('aria-label'))?.includes(`on ${bName}`),
+          2_000,
+          100,
+        ),
         `no remote row "on ${bName}" within 2 s of open_session returning`,
       );
       const afterLead = await page.evaluate(
-        ({ leadId, name }) => {
+        ({ leadId, id }) => {
           const lead = document.querySelector(`[data-sessionid="${leadId}"]`);
-          const tree = document.querySelector('[role="tree"][aria-label="Agents"]');
-          const remote = [...(tree?.querySelectorAll('.remote-session') ?? [])].find((e) =>
-            (e.textContent ?? '').includes(`on ${name}`),
-          );
+          const remote = document.querySelector(`[data-remote-id="${id}"]`);
           return Boolean(
             lead &&
               remote &&
               lead.compareDocumentPosition(remote) & Node.DOCUMENT_POSITION_FOLLOWING,
           );
         },
-        { leadId: lead.sessionId, name: bName },
+        { leadId: lead.sessionId, id: `remote:${bId}:${remoteId}` },
       );
       assert(afterLead, 'the remote row is not after its lead row in the Agents tree');
       await shot(page, '2', 'remote-row', page.locator('aside.sidebar'));

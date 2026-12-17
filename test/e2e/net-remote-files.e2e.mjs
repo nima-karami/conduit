@@ -170,10 +170,14 @@ async function run(page, userDataDir, log) {
 
       const remoteRow = page
         .getByRole('tree', { name: 'Agents' })
-        .locator('.remote-session')
-        .filter({ hasText: `on ${bName}` });
+        .getByRole('treeitem')
+        .and(page.locator(`[data-remote-id="remote:${bId}:${remoteId}"]`));
       assert(
-        await pollUntil(async () => (await remoteRow.count()) > 0, WAIT_MS, 100),
+        await pollUntil(
+          async () => (await remoteRow.getAttribute('aria-label'))?.includes(`on ${bName}`),
+          WAIT_MS,
+          100,
+        ),
         `no remote row "on ${bName}" after open_session`,
       );
       log(`remote row "on ${bName}" present ✓`);

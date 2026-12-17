@@ -1609,6 +1609,47 @@ async function captureSharedSize(theme, names) {
   return shots;
 }
 
+async function captureLinkedAgents(theme, names, fixture) {
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  const launched = await launchApp({
+    userDataDir: fixture.linkedAgentsProfile(theme),
+    env: fixture.linkedAgentsEnv(),
+    openFolder: false,
+  });
+  const captured = new Set();
+  let shots = 0;
+  try {
+    await launched.app.evaluate(
+      ({ BrowserWindow }, size) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
+        window.setContentSize(size.width, size.height);
+      },
+      { width, height },
+    );
+    await fixture.runLinkedAgents(launched, {
+      capture: async (name) => {
+        if (!names.includes(name)) return;
+        const path = join(dest, `${name}.png`);
+        if (!argv.includes('--skip-existing') || !existsSync(path)) {
+          await waitForOpenAnimations(launched.page);
+          const png = await captureHiddenWindow(launched.app);
+          assert(png, `hidden window returned no pixels for ${name}`);
+          writeFileSync(path, Buffer.from(png, 'base64'));
+          shots++;
+          console.log(`  ${theme}/${name}.png`);
+        }
+        captured.add(name);
+      },
+    });
+    for (const name of names) assert(captured.has(name), `Missing linked agent scene ${name}`);
+    return shots;
+  } finally {
+    await launched.cleanup();
+  }
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 
 const {
@@ -1625,11 +1666,13 @@ const [
   { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
   harness,
   { startAgent, startServer },
+  linkedAgents,
 ] = await Promise.all([
   import('../conduit-mcp-helpers.mjs'),
   import('../guest-links-ui-flow.mjs'),
   import('../harness.mjs'),
   import('../net-helpers.mjs'),
+  import('../net-remote-agents.e2e.mjs'),
 ]);
 const {
   assert,
@@ -1661,9 +1704,17 @@ if (requestedLinks.length) {
       const sharedSize = allLinks
         ? SHARED_SIZE_SCENES
         : requestedLinks.filter((name) => SHARED_SIZE_SCENES.includes(name));
-      const otherLinks = requestedLinks.filter((name) => !SHARED_SIZE_SCENES.includes(name));
+      const linkedAgentScenes = allLinks
+        ? linkedAgents.REMOTE_AGENT_SCENES
+        : requestedLinks.filter((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name));
+      const otherLinks = requestedLinks.filter(
+        (name) =>
+          !SHARED_SIZE_SCENES.includes(name) && !linkedAgents.REMOTE_AGENT_SCENES.includes(name),
+      );
       if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
       if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
+      if (linkedAgentScenes.length)
+        linksShots += await captureLinkedAgents(theme, linkedAgentScenes, linkedAgents);
     } catch (error) {
       errors.push(error);
       console.error(`[shoot] ${theme || 'default'} Links failed`, error);
@@ -1685,4 +1736,8 @@ assert(
   'No screenshots captured. Remove --skip-existing to recapture existing screenshots.',
 );
 console.log('[shoot] done');
-if (scenes.some(isLibraryScene)) await finishScenario(0);
+if (
+  scenes.some(isLibraryScene) ||
+  requestedLinks.some((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name))
+)
+  await finishScenario(0);
