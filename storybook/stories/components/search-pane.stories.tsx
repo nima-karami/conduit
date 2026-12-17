@@ -87,7 +87,13 @@ export const Filters: Story = {
     await expect(canvas.getByPlaceholderText(/files to include/)).toBeVisible();
   },
 };
-export const NoSearchableFolders: Story = { args: { folders: shellFolders.slice(1) } };
+export const NoSearchableFolders: Story = {
+  args: { folders: shellFolders.slice(1) },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByPlaceholderText('Search in files')).toBeVisible();
+    await expect(canvas.queryByText('Type to search across the project.')).not.toBeInTheDocument();
+  },
+};
 export const NameMatch: Story = {
   parameters: { host: searchHost([{ ...result, nameMatch: true, matches: [] }]) },
   play: async ({ canvas }) => {
@@ -122,6 +128,8 @@ export const ScopedSearch: Story = {
       activeRepo: { root: shellSession.home, label: 'Orchard catalogue' },
     },
   },
+  play: async ({ canvas }) =>
+    expect(canvas.getByRole('button', { name: /search scope: orchard catalogue/i })).toBeVisible(),
 };
 
 export const MultipleFolders: Story = {

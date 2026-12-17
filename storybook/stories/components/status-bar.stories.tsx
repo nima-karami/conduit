@@ -89,9 +89,18 @@ const here = {
   until: null,
   lastAway: null,
 };
-export const Present: Story = { parameters: { chrome: { ...chrome, presence: here } } };
+export const Present: Story = {
+  parameters: { chrome: { ...chrome, presence: here } },
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Away' });
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(button).not.toHaveClass('statusbar__away--on');
+  },
+};
 export const AwayIndefinitely: Story = {
   parameters: { chrome: { ...chrome, presence: { ...here, state: 'away' } } },
+  play: async ({ canvas }) =>
+    expect(canvas.getByRole('button', { name: 'Away' })).toHaveClass('statusbar__away--on'),
 };
 export const UpdateReady: Story = {
   parameters: {
@@ -108,6 +117,8 @@ export const UpdateReady: Story = {
       },
     },
   },
+  play: async ({ canvas }) =>
+    expect(canvas.getByRole('button', { name: 'Update ready' })).toBeVisible(),
 };
 export const AwayMenuOpen: Story = {
   parameters: Present.parameters,
