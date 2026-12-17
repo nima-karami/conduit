@@ -1,5 +1,5 @@
 import type { AgentCli } from '../conduit-mcp/install-types';
-import type { AgentSetupStep } from '../contracts/machines';
+import type { AgentSetupStep, MachineOs } from '../contracts/machines';
 
 // The one table of remote commands an owner's setup pane runs (spec F2, RS-D12). Each string is a
 // constant the remote shell gets as one argument: no user text is spliced in, so there is nothing
@@ -10,6 +10,7 @@ const DONE_SUFFIX = '; echo; echo "[done — press Enter to close]"; read _';
 // User-level installers put CLIs in ~/.local/bin, which a non-interactive ssh shell's PATH lacks,
 // so a login right after an install would otherwise say "command not found" (CON-47 S review).
 const LOCAL_BIN_PATH = 'PATH="$HOME/.local/bin:$PATH"; ';
+const MAC_BIN_PATH = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; ';
 
 const LINUX: Record<AgentCli, Record<AgentSetupStep, string>> = {
   claude: {
@@ -31,6 +32,14 @@ const LINUX: Record<AgentCli, Record<AgentSetupStep, string>> = {
   },
 };
 
+const MACOS: typeof LINUX = {
+  ...LINUX,
+  codex: {
+    ...LINUX.codex,
+    install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
+  },
+};
+
 // WHY: the Windows rows are vendor docs that were never measured on a Windows box (plan Spec
 // staleness), so only claude's documented installer is written out. The rest say so and wait, so a
 // pane never runs a guessed install.
@@ -44,7 +53,8 @@ const WINDOWS: Partial<Record<AgentCli, Partial<Record<AgentSetupStep, string>>>
 };
 
 /** The one remote command a setup pane runs for a CLI on an OS at a step. */
-export function setupCommand(cli: AgentCli, os: 'linux' | 'windows', step: AgentSetupStep): string {
+export function setupCommand(cli: AgentCli, os: MachineOs, step: AgentSetupStep): string {
   if (os === 'windows') return WINDOWS[cli]?.[step] ?? WINDOWS_NOT_AVAILABLE;
+  if (os === 'macos') return `${MAC_BIN_PATH}${MACOS[cli][step]}${DONE_SUFFIX}`;
   return `${LOCAL_BIN_PATH}${LINUX[cli][step]}${DONE_SUFFIX}`;
 }

@@ -1352,6 +1352,7 @@ describe('ssh links', { timeout: 60_000 }, () => {
     });
     expect(b.manager.send(a.id.machineId, { t: 'snapshot', snapshot })).toBe(true);
     const machines = createMachines({
+      refreshRuntime: async () => null,
       manager: a.manager,
       store: a.store,
       bootstrap: () => Promise.reject(new Error('not used: the machine is pinned')),
@@ -1987,6 +1988,88 @@ describe('ssh hello identity and per-host pinning', { timeout: 60_000 }, () => {
     expect(a.manager.isSshController(b.id.machineId)).toBe(false);
   });
 
+  it('refreshes a pinned endpoint once and refuses a superseded runtime snapshot', async () => {
+    const { a, b, ssh } = await sshPair();
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: b.id.machineId });
+    const old = a.store.get(b.id.machineId);
+    if (old === null) throw new Error('missing machine pin');
+    a.store.setMachine(b.id.machineId, {
+      os: 'macos',
+      arch: 'arm64',
+      version: '1.2.3',
+      mode: 'light',
+      agents: ['claude'],
+      enabled: true,
+      survivesLogout: false,
+    });
+    const moved = { ...ENDPOINT, mainJs: '/opt/conduit-new/main.js' };
+    expect(await a.manager.addSshPeer(moved, old)).toEqual({ ok: true, machineId: b.id.machineId });
+    expect(a.store.get(b.id.machineId)?.machine?.mode).toBe('light');
+    expect(await a.manager.addSshPeer(ENDPOINT, old)).toEqual({
+      ok: false,
+      error: { code: 'ssh_failed', detail: 'not_adopted' },
+    });
+    expect(ssh.args).toHaveLength(2);
+    expect(a.store.get(b.id.machineId)?.ssh).toEqual(moved);
+  });
+
+  it('refuses a runtime refresh disabled during the probe before starting a dial', async () => {
+    const { a, b, ssh } = await sshPair();
+    const id = b.id.machineId;
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: id });
+    a.store.setMachine(id, {
+      os: 'macos',
+      arch: 'arm64',
+      version: '1.2.3',
+      mode: 'full',
+      agents: [],
+      enabled: true,
+      survivesLogout: null,
+    });
+    const saved = a.store.get(id);
+    if (saved === null) throw new Error('missing machine pin');
+    const moved = { ...ENDPOINT, mainJs: '/opt/conduit-new/main.js' };
+    const refresh = Promise.resolve(moved).then((endpoint) =>
+      a.manager.addSshPeer(endpoint, saved),
+    );
+
+    expect(a.manager.disconnect(id)).toBe(true);
+    expect(await refresh).toEqual({
+      ok: false,
+      error: { code: 'ssh_failed', detail: 'not_adopted' },
+    });
+    expect(ssh.args).toEqual([ENDPOINT]);
+    expect(a.store.get(id)).toMatchObject({ ssh: ENDPOINT, machine: { enabled: false } });
+  });
+
+  it('refuses a runtime refresh superseded while its dial is in flight', async () => {
+    const { a, b, ssh } = await sshPair();
+    const id = b.id.machineId;
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: id });
+    a.store.setMachine(id, {
+      os: 'macos',
+      arch: 'arm64',
+      version: '1.2.3',
+      mode: 'full',
+      agents: [],
+      enabled: true,
+      survivesLogout: null,
+    });
+    const saved = a.store.get(id);
+    if (saved === null) throw new Error('missing machine pin');
+    const moved = { ...ENDPOINT, mainJs: '/opt/conduit-new/main.js' };
+    const refresh = a.manager.addSshPeer(moved, saved);
+    expect(ssh.args).toEqual([ENDPOINT, moved]);
+    const newer = { ...ENDPOINT, mainJs: '/opt/conduit-newer/main.js' };
+    expect(a.store.update(id, { ssh: newer })).not.toBeNull();
+
+    expect(await refresh).toEqual({
+      ok: false,
+      error: { code: 'ssh_failed', detail: 'not_adopted' },
+    });
+    expect(a.store.get(id)?.ssh).toEqual(newer);
+  });
+
   it('a dial to another target for a known machine is identity-conflict, and the endpoint stays', async () => {
     const { a, b } = await sshPair();
     expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
@@ -2591,6 +2674,47 @@ describe("an ssh peer's hello writes its machine block (protocol 1.1)", () => {
       };
       expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
       expect(writes).toBe(0);
+    },
+  );
+
+  it.each(['macos', 'other'] as const)(
+    'records a Mac hello and preserves older Mac metadata (%s)',
+    async (os) => {
+      const owner = identity();
+      const ownerKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
+      const c = await node(identity(ownerKey), 'mac-box');
+      const a = await node(identity(ownerKey), 'controller', 0, () => ({
+        stream: forgingStream(
+          { ...helloOf(c), platform: { os, arch: 'arm64' }, version: '9.9.9' },
+          forgedProof(c.id, c.id.machineId),
+        ),
+        failure: async () => null,
+      }));
+      const meta = {
+        os: 'macos' as const,
+        arch: 'arm64' as const,
+        version: '1.2.3',
+        mode: 'full' as const,
+        agents: [],
+        enabled: true,
+        survivesLogout: null,
+      };
+      if (os === 'other') {
+        a.store.addSsh({
+          machineId: c.id.machineId,
+          serverKey: c.id.serverKeyRaw.toString('base64'),
+          ownerKey: null,
+          name: 'mac-box',
+          ssh: ENDPOINT,
+        });
+        a.store.setMachine(c.id.machineId, meta);
+      }
+      a.manager.start();
+      expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: c.id.machineId });
+      expect(a.store.get(c.id.machineId)?.machine).toEqual({
+        ...meta,
+        version: os === 'macos' ? '9.9.9' : meta.version,
+      });
     },
   );
 

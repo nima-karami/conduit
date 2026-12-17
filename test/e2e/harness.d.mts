@@ -6,3 +6,14 @@ export function pollUntil<T>(
   timeoutMs: number,
   intervalMs?: number,
 ): Promise<Exclude<Awaited<T>, false | 0 | '' | null | undefined> | null>;
+
+interface MainProcessEvaluator {
+  evaluate(callback: (electron: object, arg: unknown) => unknown, arg?: unknown): Promise<unknown>;
+}
+
+export function spyMain(app: MainProcessEvaluator, apiSpecs: Array<{ api: string }>): Promise<void>;
+export function getSpyCalls(
+  app: MainProcessEvaluator,
+): Promise<Array<{ api: string; args: unknown[]; ts: number }>>;
+export function clickNotification(app: MainProcessEvaluator, body: string): Promise<void>;
+export function clearSpyCalls(app: MainProcessEvaluator): Promise<void>;

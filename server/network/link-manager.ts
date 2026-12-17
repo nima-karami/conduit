@@ -39,6 +39,7 @@ import {
   type LinkStateMachine,
   linkEvent,
 } from '../../src/network/link-state';
+import { machinePlatformOf } from '../../src/network/machine-platform';
 import { fingerprintWords } from '../../src/network/pairing-code';
 import { MAX_NAME_CHARS } from '../../src/network/pairing-protocol';
 import type { AuditSink } from './audit-log';
@@ -124,7 +125,7 @@ export interface LinkManager {
   /** A controller came in over an ssh stream: its hello pins it, then the link runs as usual. */
   acceptStream(stream: Duplex): void;
   /** Dials an ssh target, pins the peer from its hello, and links it. */
-  addSshPeer(ssh: SshEndpoint): Promise<AddSshPeerResult>;
+  addSshPeer(ssh: SshEndpoint, expected?: LinkRecord): Promise<AddSshPeerResult>;
   add(record: LinkRecord): void;
   /**
    * Clears `enabled` on a pinned ssh machine and closes its link, so nothing redials it. False for an
@@ -330,8 +331,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     if (record.transport !== 'ssh' || record.ssh === null) return;
     if (hello.platform === undefined || hello.version === undefined) return;
     const { os, arch } = hello.platform;
-    // Only linux and windows x64 are machines we can bootstrap, so only those are recorded.
-    if (os === 'other' || arch !== 'x64') {
+    const platform = machinePlatformOf(os, arch);
+    if (platform === null) {
       deps.log.warn('link: ssh peer platform not recorded', {
         peer: record.machineId,
         os,
@@ -341,21 +342,26 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     }
     const live = deps.store.get(record.machineId)?.machine ?? null;
     // Every attach runs this, so an unchanged hello must not rewrite links.json each time.
-    if (live !== null && live.os === os && live.arch === arch && live.version === hello.version)
+    if (
+      live !== null &&
+      live.os === platform.os &&
+      live.arch === platform.arch &&
+      live.version === hello.version
+    )
       return;
     deps.store.setMachine(
       record.machineId,
       live === null
         ? {
-            os,
-            arch,
+            os: platform.os,
+            arch: platform.arch,
             version: hello.version,
             mode: 'full',
             agents: [],
             enabled: true,
             survivesLogout: null,
           }
-        : { ...live, os, arch, version: hello.version },
+        : { ...live, os: platform.os, arch: platform.arch, version: hello.version },
     );
   };
 
@@ -842,8 +848,22 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   /** One ssh dial at a time per target: concurrent callers share its result. */
   const adding = new Map<string, Promise<AddSshPeerResult>>();
 
-  const dialSshPeer = async (ssh: SshEndpoint): Promise<AddSshPeerResult> => {
+  const dialSshPeer = async (
+    ssh: SshEndpoint,
+    expected?: LinkRecord,
+  ): Promise<AddSshPeerResult> => {
     const previous = deps.store.links().find((record) => record.ssh?.target === ssh.target);
+    const eligible = () => {
+      if (expected === undefined) return true;
+      const current = deps.store.get(expected.machineId);
+      return (
+        current !== null &&
+        current.machine?.enabled === true &&
+        current.ssh?.target === ssh.target &&
+        JSON.stringify(current.ssh) === JSON.stringify(expected.ssh)
+      );
+    };
+    if (!eligible()) return { ok: false, error: { code: 'ssh_failed', detail: 'not_adopted' } };
     const dialed = deps.sshDial(ssh);
     const sent = { ...OWN_DEFAULT_CAPABILITIES };
     const ourHello = ownHello(sent, false);
@@ -852,7 +872,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       now: deps.now,
       log: deps.log,
       pingMs: deps.pingMs,
-      proof: sshProof(ourHello.nonce, (peer) => claimRefusal(peer, ssh, null)),
+      proof: sshProof(ourHello.nonce, (peer) => claimRefusal(peer, ssh, expected ?? null)),
     });
     if ('error' in opened) {
       auditSshRefusal(opened);
@@ -873,7 +893,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       return { ok: false, error: { code: 'ssh_failed', detail: 'not_adopted' } };
     }
     const hello = opened.peerHello;
-    if (previous && deps.store.get(previous.machineId)?.ssh === null) {
+    if (!eligible() || (previous && deps.store.get(previous.machineId)?.ssh == null)) {
       opened.close('forgotten');
       return { ok: false, error: { code: 'ssh_failed', detail: 'not_adopted' } };
     }
@@ -1136,11 +1156,18 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     acceptStream(stream) {
       void acceptSsh(stream);
     },
-    addSshPeer(ssh) {
-      const key = JSON.stringify([ssh.target, ssh.node, ssh.mainJs, ssh.userData]);
+    addSshPeer(ssh, expected) {
+      const key = JSON.stringify([
+        ssh.target,
+        ssh.node,
+        ssh.mainJs,
+        ssh.userData,
+        expected?.machineId,
+        expected?.ssh,
+      ]);
       const running = adding.get(key);
       if (running) return running;
-      const run = dialSshPeer(ssh).finally(() => adding.delete(key));
+      const run = dialSshPeer(ssh, expected).finally(() => adding.delete(key));
       adding.set(key, run);
       return run;
     },

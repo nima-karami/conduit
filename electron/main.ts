@@ -11,7 +11,6 @@ import {
   type IpcMainEvent,
   ipcMain,
   Menu,
-  Notification,
   nativeImage,
   powerMonitor,
   screen,
@@ -284,6 +283,7 @@ import {
 import { NotesWatcher } from './notes-watcher';
 import { OpenFileWatcher } from './open-file-watcher';
 import { createOsFileClipboard, spawnPowerShell } from './os-file-clipboard';
+import { showOsNotification } from './os-notification';
 import { createPathLinkResolver } from './path-link-resolver';
 import { PlanWatcher } from './plan-watcher';
 import {
@@ -2472,9 +2472,7 @@ app.whenReady().then(() => {
     const session = store.get(sessionId);
     if (!session) return;
     windowFor(sessionId)?.flashFrame(true);
-    if (!Notification.isSupported()) return;
-    const notif = new Notification({ title: 'Conduit', body: attentionBody(session.name, edge) });
-    notif.on('click', () => {
+    showOsNotification(attentionBody(session.name, edge), () => {
       const w = windowFor(sessionId);
       if (w) {
         w.show();
@@ -2482,7 +2480,6 @@ app.whenReady().then(() => {
         sendToOwner(sessionId, { type: 'activateSession', sessionId });
       }
     });
-    notif.show();
   };
 
   const router = createServerEventRouter({
@@ -2536,9 +2533,7 @@ app.whenReady().then(() => {
     notifyAttention,
     notifyRemoteAttention: (edge) => {
       focusedWindow()?.flashFrame(true);
-      if (!Notification.isSupported()) return;
-      const notif = new Notification({ title: 'Conduit', body: remoteAttentionBody(edge) });
-      notif.on('click', () => {
+      showOsNotification(remoteAttentionBody(edge), () => {
         const w = windows.get(lastFocusedWindowId) ?? windows.values().next().value;
         if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return;
         if (!e2e) w.show();
@@ -2546,7 +2541,6 @@ app.whenReady().then(() => {
         const { machineId, sessionId } = edge;
         w.webContents.send('to-webview', { type: 'activateRemote', machineId, sessionId });
       });
-      notif.show();
     },
     flash: (sessionId) => {
       const w = windowFor(sessionId);

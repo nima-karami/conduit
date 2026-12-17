@@ -3,9 +3,11 @@ import path from 'node:path';
 import pinsJson from '../../build/runtime-pins.json';
 import { SHIM_LEAF } from '../../src/conduit-mcp/install-entries';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
+import { LINK_PROTOCOL } from '../../src/contracts/link-protocol';
 import type { MachineMeta } from '../../src/contracts/machines';
 import type { BootstrapResult, BootstrapSummary, SshEndpoint } from '../../src/contracts/ssh-link';
 import { planInstall } from '../../src/network/install-plan';
+import { type MachinePlatform, machinePlatformOf } from '../../src/network/machine-platform';
 import {
   copyNodeIntoShimCommand,
   downloadCommand,
@@ -56,7 +58,7 @@ export interface PinEntry {
   rename?: Record<string, string>;
 }
 
-export type PinKey = 'linux-x64' | 'win32-x64';
+export type PinKey = MachinePlatform['pin'];
 export type PinSet = Record<PinKey, { node: PinEntry; hc: PinEntry }>;
 
 export interface BootstrapperOptions {
@@ -157,7 +159,7 @@ interface Ctx {
   runtime: LocalRuntime;
   /** True when B is this build's own OS and arch, so A's binaries run there. */
   sameOs: boolean;
-  os: 'linux' | 'windows';
+  platform: MachinePlatform;
   /** One remote script; its stdin is the value a push sends. */
   run(command: RemoteCommand, timeoutMs: number, stdin?: Buffer): Promise<SshExecResult>;
 }
@@ -274,7 +276,7 @@ async function install(
   const appTmp = rp.join(c.runtimeRoot, `${version}.tmp`);
   const hcTmp = rp.join(c.hcRoot, `${HC_PINNED_VERSION}.tmp`);
   const shimTmp = rp.join(c.runtimeRoot, `${shimName}.tmp`);
-  const remotePins = c.pins[c.os === 'windows' ? 'win32-x64' : 'linux-x64'];
+  const remotePins = c.pins[c.platform.pin];
 
   // 1. hc, into conduit-hc/<hcVersion>, finalized on its own.
   const hc = await stageBinary(c, {
@@ -394,6 +396,55 @@ export function createAgentProbe(
   };
 }
 
+function runtimeEndpoint(
+  target: string,
+  userData: string,
+  platform: MachinePlatform,
+  version: string,
+): SshEndpoint {
+  const rp = platform.os === 'windows' ? path.win32 : path.posix;
+  const appDir = rp.join(userData, 'runtime', version);
+  return {
+    target,
+    userData,
+    node: rp.join(appDir, runtimeBinaryName('node', platform.node)),
+    mainJs: rp.join(appDir, 'server', 'main.js'),
+  };
+}
+
+export function createRuntimeEndpointProbe(
+  o: Pick<BootstrapperOptions, 'ssh' | 'exec'>,
+): (stale: SshEndpoint) => Promise<SshEndpoint | null> {
+  return async (stale) => {
+    const probing = await probeRemote(runOn(o, stale.target));
+    if (!probing.ok) return null;
+    const { os, arch, userData, installed, recorded } = probing.probed;
+    const platform = machinePlatformOf(os, arch);
+    if (
+      platform === null ||
+      userData !== stale.userData ||
+      recorded === null ||
+      recorded.linkMajor !== LINK_PROTOCOL.major ||
+      !/^[0-9][0-9A-Za-z.+-]*$/.test(recorded.version) ||
+      !installed.includes(recorded.version)
+    )
+      return null;
+
+    const rp = platform.os === 'windows' ? path.win32 : path.posix;
+    const oldVersion = rp.basename(rp.dirname(rp.dirname(stale.mainJs)));
+    const old = runtimeEndpoint(stale.target, userData, platform, oldVersion);
+    // Only a collected version directory justifies replacing a saved entry point.
+    if (
+      !/^[0-9][0-9A-Za-z.+-]*$/.test(oldVersion) ||
+      stale.node !== old.node ||
+      stale.mainJs !== old.mainJs ||
+      installed.includes(oldVersion)
+    )
+      return null;
+    return runtimeEndpoint(stale.target, userData, platform, recorded.version);
+  };
+}
+
 async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<BootstrapOutcome> {
   const run = runOn(o, target);
 
@@ -403,19 +454,20 @@ async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<Bo
   if (!probing.ok) return fail(probing.error);
   const { family, probed } = probing;
   const plan = planInstall({ version: o.local.version, linkMajor: o.local.linkMajor }, probed);
-  if (plan.kind === 'unsupported') {
-    return fail({ code: 'remote_unsupported', os: plan.os, arch: plan.arch });
+  const platform = machinePlatformOf(probed.os, probed.arch);
+  if (plan.kind === 'unsupported' || platform === null) {
+    return fail({ code: 'remote_unsupported', os: probed.os, arch: probed.arch });
   }
   if (plan.kind === 'incompatible') return fail({ code: 'peer_incompatible', remote: plan.remote });
 
-  const os: 'linux' | 'windows' = probed.os === 'windows' ? 'windows' : 'linux';
-  const rp = os === 'windows' ? path.win32 : path.posix;
-  const hostPlatform = os === 'windows' ? 'win32' : 'linux';
+  if (plan.kind === 'desktop-closed') return fail({ code: 'remote_app_closed' });
+
+  const rp = platform.os === 'windows' ? path.win32 : path.posix;
   const runtimeRoot = rp.join(probed.userData, 'runtime');
   const hcRoot = rp.join(runtimeRoot, 'conduit-hc');
   const shimName = shimDirName(CURRENT_SHIM_GENERATION);
-  const nodeName = runtimeBinaryName('node', hostPlatform);
-  const hcName = runtimeBinaryName('hc', hostPlatform);
+  const nodeName = runtimeBinaryName('node', platform.node);
+  const hcName = runtimeBinaryName('hc', platform.node);
 
   // 3. Which version to run, and whether to copy. An attach runs the recorded version when its dir
   // is there. Otherwise the local build is installed, so ensure has a node and main.js to run; the
@@ -429,14 +481,14 @@ async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<Bo
   const ctx: Ctx = {
     family,
     rp,
-    os,
+    platform,
     runtimeRoot,
     hcRoot,
     pins: o.pins ?? DEFAULT_PINS,
     noDownload: o.noDownload,
     runtime: o.runtime,
-    // A's binaries run only where A's own platform and arch are B's; planInstall already limits B to x64.
-    sameOs: o.local.platform === hostPlatform && o.local.arch === 'x64',
+    // The app's ad hoc signatures change the Mac binaries' hashes (macOS linked-machine plan).
+    sameOs: o.local.platform === platform.node && o.local.arch === platform.arch,
     run,
   };
   if (copied) {
@@ -446,13 +498,11 @@ async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<Bo
 
   // 4. Ensure: the installed node starts the server under the probe's start method.
   const start = startMethodOf(probed);
-  const appDir = rp.join(runtimeRoot, version);
-  const mainJs = rp.join(appDir, 'server', 'main.js');
-  const node = rp.join(appDir, nodeName);
+  const ssh = runtimeEndpoint(target, probed.userData, platform, version);
   const ensure = await run(
     ensureCommand(family, {
-      node,
-      mainJs,
+      node: ssh.node,
+      mainJs: ssh.mainJs,
       userData: probed.userData,
       method: start.method,
       survivesLogout: start.survivesLogout,
@@ -475,10 +525,10 @@ async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<Bo
 
   return {
     ok: true,
-    ssh: { target, node, mainJs, userData: probed.userData },
+    ssh,
     summary: {
-      os,
-      arch: 'x64',
+      os: platform.os,
+      arch: platform.arch,
       installed: copied && plan.kind !== 'upgrade',
       // An upgrade restarts the older server even when its version dir was already there.
       upgraded: plan.kind === 'upgrade',

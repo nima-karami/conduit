@@ -210,7 +210,7 @@ export type LinkState =
   | 'identity-changed'
   | 'revoked';
 
-export type HelloOs = 'linux' | 'windows' | 'other';
+export type HelloOs = 'linux' | 'windows' | 'macos' | 'other';
 export type HelloArch = 'x64' | 'arm64' | 'other';
 export interface HelloPlatform {
   os: HelloOs;
@@ -237,7 +237,14 @@ export interface HelloFrame {
 
 /** Node's platform and arch names as the hello spells them; anything else is `other`. */
 export function helloPlatform(platform: string, arch: string): HelloPlatform {
-  const os: HelloOs = platform === 'linux' ? 'linux' : platform === 'win32' ? 'windows' : 'other';
+  const os: HelloOs =
+    platform === 'linux'
+      ? 'linux'
+      : platform === 'win32'
+        ? 'windows'
+        : platform === 'darwin'
+          ? 'macos'
+          : 'other';
   const cpu: HelloArch = arch === 'x64' || arch === 'arm64' ? arch : 'other';
   return { os, arch: cpu };
 }
@@ -1139,7 +1146,7 @@ function isBase64Bytes(v: unknown, bytes: number): v is string {
   const pad = (3 - (bytes % 3)) % 3;
   return /^[A-Za-z0-9+/]*$/.test(v.slice(0, v.length - pad)) && v.endsWith('='.repeat(pad));
 }
-const HELLO_OSES = ['linux', 'windows', 'other'] as const;
+const HELLO_OSES = ['linux', 'windows', 'macos', 'other'] as const;
 const HELLO_ARCHES = ['x64', 'arm64', 'other'] as const;
 const isHelloOs = (v: unknown): v is HelloOs => HELLO_OSES.some((o) => o === v);
 const isHelloArch = (v: unknown): v is HelloArch => HELLO_ARCHES.some((a) => a === v);
