@@ -1,19 +1,15 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP_VERSION } from './auto-resume-helpers.mjs';
-import { c2Auth } from './c2-auth.mjs';
-import { C2 } from './c2-peer.mjs';
 import {
   callTool as callAppTool,
   fakeAgentProfile,
   openFake,
   tapMcp,
-  until,
 } from './conduit-mcp-helpers.mjs';
 import { assert, logicalLines, phase, pollUntil, REPO, runScenario } from './harness.mjs';
-import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
-import { ECHO_AGENT, linkView, networkState, readAudit, startServer } from './net-helpers.mjs';
+import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
+import { ECHO_AGENT, readAudit, startServer } from './net-helpers.mjs';
 import { assignLocalSessionProfile } from './permissions-policy-helpers.mjs';
 
 // The Machines UI over one ssh link, on fake-ssh: the app (A) adds server B over C2, shows B's
@@ -25,33 +21,6 @@ const WAIT_MS = 15_000;
 const FAKE_SSH = join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
 const ENV_KEYS = ['CONDUIT_SSH_PATH', 'CONDUIT_E2E_SSH_ARGS_PREFIX'];
 const SHOTS = process.env.CONDUIT_E2E_SHOTS;
-
-/** The app's own server over C2: the same connect as asks-no-window.e2e.mjs. */
-async function serverClient(userDataDir) {
-  const { serverEndpoint } = teardownNames(userDataDir, process.platform, tmpdir());
-  let c2 = null;
-  const ok = await pollUntil(
-    async () => {
-      try {
-        c2 = await C2.open(serverEndpoint);
-        await c2.call('hello', {
-          appVersion: APP_VERSION,
-          generation: SERVER_PROTOCOL_GENERATION,
-          auth: c2Auth(userDataDir),
-        });
-        return true;
-      } catch {
-        c2?.close();
-        c2 = null;
-        return false;
-      }
-    },
-    30_000,
-    250,
-  );
-  assert(ok && c2, 'the app server pipe never accepted a hello');
-  return c2;
-}
 
 /** A read_screen result as plain text: the echo's own `ECHO:` prefixes and padding removed. */
 function screenText(result) {
@@ -93,36 +62,13 @@ async function run(page, userDataDir, log) {
     // B's server and the ssh stand-in both read these from this process.
     process.env.CONDUIT_SSH_PATH = process.execPath;
     process.env.CONDUIT_E2E_SSH_ARGS_PREFIX = JSON.stringify([FAKE_SSH]);
-    const appC2 = await serverClient(userDataDir);
+    const appC2 = await appServerClient(userDataDir);
     try {
       b = await startServer('b');
       const bWork = b.work;
 
       phase('1. A adds B over ssh; the Machines row for B reads Connected');
-      const added = await appC2.call('link.sshAdd', {
-        ssh: {
-          target: 'fake',
-          node: process.execPath,
-          mainJs: join(REPO, 'out', 'server', 'main.js'),
-          userData: b.userData,
-        },
-      });
-      const bId = (await networkState(b)).machineId;
-      assert(
-        added?.ok === true && added.machineId === bId,
-        `link.sshAdd: ${JSON.stringify(added)}`,
-      );
-      assert(
-        await until(async () => {
-          const view = await linkView(appC2, bId);
-          return view?.state === 'up' && view.transport === 'ssh';
-        }, WAIT_MS),
-        'A never reached B up over ssh',
-      );
-      const aState = await networkState({ c2: appC2 });
-      const aId = aState.machineId;
-      const bName = aState.machines.find((m) => m.machine_id === bId)?.machine;
-      assert(typeof bName === 'string', `no machine name for ${bId} in link.list`);
+      const { aId, bId, bName } = await addSshMachine(appC2, b, WAIT_MS);
 
       const machineRow = page.getByRole('treeitem', { name: `${bName}, connected`, exact: true });
       await machineRow.waitFor({ state: 'visible', timeout: 10_000 });

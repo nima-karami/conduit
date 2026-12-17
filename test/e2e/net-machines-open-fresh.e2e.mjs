@@ -1,13 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { APP_VERSION } from './auto-resume-helpers.mjs';
-import { c2Auth } from './c2-auth.mjs';
-import { C2 } from './c2-peer.mjs';
-import { until } from './conduit-mcp-helpers.mjs';
 import { assert, logicalLines, phase, pollUntil, REPO, runScenario } from './harness.mjs';
-import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
-import { ECHO_AGENT, linkView, networkState, startServer } from './net-helpers.mjs';
+import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
+import { ECHO_AGENT, startServer } from './net-helpers.mjs';
 
 // A fresh profile with no local session links machine B over ssh and opens a session that B
 // started itself (no lead on A). Open on B's machine page must show the live remote terminal, not
@@ -17,40 +12,13 @@ const WAIT_MS = 15_000;
 const FAKE_SSH = join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
 const ENV_KEYS = ['CONDUIT_SSH_PATH', 'CONDUIT_E2E_SSH_ARGS_PREFIX'];
 
-/** The app's own server over C2, as in net-machines-ui.e2e.mjs. */
-async function serverClient(userDataDir) {
-  const { serverEndpoint } = teardownNames(userDataDir, process.platform, tmpdir());
-  let c2 = null;
-  const ok = await pollUntil(
-    async () => {
-      try {
-        c2 = await C2.open(serverEndpoint);
-        await c2.call('hello', {
-          appVersion: APP_VERSION,
-          generation: SERVER_PROTOCOL_GENERATION,
-          auth: c2Auth(userDataDir),
-        });
-        return true;
-      } catch {
-        c2?.close();
-        c2 = null;
-        return false;
-      }
-    },
-    30_000,
-    250,
-  );
-  assert(ok && c2, 'the app server pipe never accepted a hello');
-  return c2;
-}
-
 async function run(page, userDataDir, log) {
   const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   let b;
   try {
     process.env.CONDUIT_SSH_PATH = process.execPath;
     process.env.CONDUIT_E2E_SSH_ARGS_PREFIX = JSON.stringify([FAKE_SSH]);
-    const appC2 = await serverClient(userDataDir);
+    const appC2 = await appServerClient(userDataDir);
     try {
       b = await startServer('b');
 
@@ -69,27 +37,7 @@ async function run(page, userDataDir, log) {
       );
 
       phase('2. A adds B over ssh');
-      const added = await appC2.call('link.sshAdd', {
-        ssh: {
-          target: 'fake',
-          node: process.execPath,
-          mainJs: join(REPO, 'out', 'server', 'main.js'),
-          userData: b.userData,
-        },
-      });
-      const bId = (await networkState(b)).machineId;
-      assert(
-        added?.ok === true && added.machineId === bId,
-        `link.sshAdd: ${JSON.stringify(added)}`,
-      );
-      assert(
-        await until(async () => (await linkView(appC2, bId))?.state === 'up', WAIT_MS),
-        'A never reached B up over ssh',
-      );
-      const bName = (await networkState({ c2: appC2 })).machines.find(
-        (m) => m.machine_id === bId,
-      )?.machine;
-      assert(typeof bName === 'string', `no machine name for ${bId}`);
+      const { bId, bName } = await addSshMachine(appC2, b, WAIT_MS);
 
       phase("3. Open on B's machine page shows the live remote terminal");
       await page.evaluate(() => {
