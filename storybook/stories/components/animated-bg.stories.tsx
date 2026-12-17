@@ -15,3 +15,7 @@ export const Grid: Story = { globals: { background: 'grid' } };
 export const Flow: Story = { globals: { background: 'flow' } };
 export const NoBackground: Story = { globals: { background: 'none' } };
 export const ReducedMotion: Story = { globals: { background: 'flow', reduceMotion: 'on' } };
+export const Shader: Story = { globals: { background: 'shader' } };
+export const ShaderWithReducedMotion: Story = {
+  globals: { background: 'shader', reduceMotion: 'on' },
+};

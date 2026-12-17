@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, waitFor } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { FlowEditor } from '../../../webview/components/flow-editor';
 import { LONG_TEXT } from '../../fixtures/base';
 import { flowGraph, orchardFlow } from '../../fixtures/plans';
@@ -29,4 +29,42 @@ export const Empty: Story = {
 };
 export const LongLabel: Story = {
   args: { graph: flowGraph(`flowchart LR\nA["${LONG_TEXT}"] --> B[Publish preview]`) },
+};
+
+export const AddNodeRefused: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Add node' }));
+    await expect(
+      await canvas.findByText('The diagram changed underneath the editor — try again'),
+    ).toBeVisible();
+  },
+};
+export const WithSubgraph: Story = {
+  args: {
+    graph: flowGraph(
+      'flowchart LR\nsubgraph check[Quality checks]\nA[Read import] --> B{Valid rows?}\nend\nB --> C[Publish catalogue]',
+    ),
+  },
+};
+
+async function openNodeMenu(
+  canvas: Parameters<NonNullable<Story['play']>>[0]['canvas'],
+  canvasElement: HTMLElement,
+) {
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.pointer({
+    target: await canvas.findByText('Validate varieties'),
+    keys: '[MouseRight]',
+  });
+  const menu = await body.findByRole('menu');
+  await waitFor(() => expect(menu).toBeVisible());
+  return { body, menu };
+}
+export const ConnectNodePicker: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    const { body, menu } = await openNodeMenu(canvas, canvasElement);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Connect to/ }));
+    const picker = await body.findByRole('listbox', { name: 'Connect to…' });
+    await waitFor(() => expect(picker).toBeVisible());
+  },
 };

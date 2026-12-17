@@ -55,3 +55,7 @@ export const LongLine: Story = {
     <CodeFence source={`\`\`\`javascript\nconst releaseSummary = '${LONG_TEXT}';\n\`\`\``} />
   ),
 };
+
+export const TypeScript: Story = {
+  render: () => <CodeFence source={'```typescript\nconst batchSize: number = 12;\n```'} />,
+};

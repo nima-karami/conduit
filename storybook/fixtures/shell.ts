@@ -2,6 +2,7 @@ import { fn } from 'storybook/test';
 import type { DirEntryDTO } from '../../src/protocol';
 import { sessionSections } from '../../src/session-sections';
 import { buildStatusBarModel } from '../../src/status-bar-model';
+import { type RemoteSessionRow, remoteKeyId } from '../../webview/remote-sessions';
 import type { WorkbenchChromeContextValue } from '../../webview/workbench-chrome-state';
 import type { StoryHostSpec } from '../host/story-host';
 import { demoSessions } from './base';
@@ -66,4 +67,29 @@ export const chrome: WorkbenchChromeContextValue = {
   commandHint: 'Ctrl + Shift + P',
   focusAttention: fn(),
   update: { status: null, dismissed: false, dismiss: fn(), reveal: fn(), openNotes: fn() },
+};
+
+const remoteKey = { machineId: 'orchard-preview', sessionId: 'preview-check' };
+export const offlineRemoteSession: RemoteSessionRow = {
+  key: remoteKey,
+  id: remoteKeyId(remoteKey),
+  machineName: 'Orchard preview',
+  machineState: 'down',
+  parentSessionId: null,
+  session: {
+    sessionId: remoteKey.sessionId,
+    handle: null,
+    label: 'Check catalogue preview',
+    agent: 'codex',
+    presence: 'idle',
+    messaging: 'unavailable',
+    messageable: false,
+    notices: 'pull',
+    home: '/demo/orchard-preview',
+    roots: [],
+    attention: { attentionReason: null, completions: 0 },
+    completions: 0,
+    limit: null,
+    status: 'running',
+  },
 };

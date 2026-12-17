@@ -23,3 +23,5 @@ export const NoTicket: Story = { args: { ticket: undefined } };
 export const LongText: Story = {
   args: { ticket: { key: 'ORC-42', source: LONG_TEXT, status: 'In review' } },
 };
+export const StatusOnly: Story = { args: { ticket: { status: 'In review' } } };
+export const SourceOnly: Story = { args: { ticket: { source: 'Orchard tracker' } } };

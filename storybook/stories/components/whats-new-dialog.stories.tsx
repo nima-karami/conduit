@@ -23,3 +23,6 @@ export const NoNotes: Story = { args: { release: { ...meta.args.release, notes: 
 export const LongNotes: Story = {
   args: { release: { ...meta.args.release, notes: `${releaseBody}\n- ${LONG_TEXT}` } },
 };
+export const InstalledRelease: Story = {
+  args: { release: { version: '1.4.0', notes: releaseBody } },
+};

@@ -41,3 +41,9 @@ export const KeyboardFocus: Story = {
     await expect(canvas.getByRole('button', { name: 'Collapse orchard' })).toHaveFocus();
   },
 };
+
+export const SharedFolderName: Story = {
+  args: {
+    section: { ...section, label: 'orchard — preview', parentHint: 'preview' },
+  },
+};

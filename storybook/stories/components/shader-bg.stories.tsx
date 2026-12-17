@@ -32,3 +32,5 @@ export const InvalidSource: Story = {
     await waitFor(() => expect(args.onUnsupported).toHaveBeenCalled());
   },
 };
+
+export const SubtleIntensity: Story = { args: { intensity: 'subtle' } };

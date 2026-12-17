@@ -48,3 +48,61 @@ export const ReleaseNotes: Story = {
     host: { bridge: { readChangelog: async () => shellChangelog } } satisfies StoryHostSpec,
   },
 };
+
+export const AboutCheckFailed: Story = {
+  args: {
+    initialTab: 'about',
+    updateStatus: {
+      type: 'updateStatus',
+      status: 'error',
+      message: 'The update feed could not be reached.',
+    },
+  },
+  parameters: { host: aboutHost },
+};
+export const AboutDownloadingUpdate: Story = {
+  args: {
+    initialTab: 'about',
+    updateStatus: { type: 'updateStatus', status: 'downloading', version: '1.4.0', percent: 54 },
+  },
+  parameters: { host: aboutHost },
+};
+export const AboutReadyUpdate: Story = {
+  args: {
+    initialTab: 'about',
+    updateStatus: { type: 'updateStatus', status: 'ready', version: '1.4.0' },
+  },
+  parameters: { host: aboutHost },
+};
+export const Links: Story = { args: { initialTab: 'links' } };
+
+export const SkillsNoProject: Story = {
+  args: { initialTab: 'skills' },
+  parameters: {
+    host: {
+      bridge: {
+        skills: {
+          list: async () => [
+            {
+              id: 'catalogue-review',
+              name: 'Catalogue review',
+              description: 'Check an orchard catalogue before publishing.',
+              version: '1.0.0',
+              project: { status: 'not-installed', installedVersion: null },
+              global: { status: 'installed', installedVersion: '1.0.0' },
+            },
+          ],
+          install: fn(async () => ({ ok: true as const })),
+        },
+      },
+    } satisfies StoryHostSpec,
+  },
+};
+export const SkillsInProject: Story = {
+  ...SkillsNoProject,
+  args: { initialTab: 'skills', projectPath: '/demo/orchard' },
+};
+export const MessagingOffline: Story = {
+  args: { initialTab: 'mcp', serverConnected: false },
+};
+export const Library: Story = { args: { initialTab: 'library' } };

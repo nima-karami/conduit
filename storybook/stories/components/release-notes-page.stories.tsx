@@ -44,3 +44,10 @@ export const LongNote: Story = {
   parameters: { host: releaseHost(async () => `${shellChangelog}\n- ${LONG_TEXT}`) },
   args: { installedVersion: '1.3.0' },
 };
+
+export const UnpublishedAndEmpty: Story = {
+  parameters: {
+    host: releaseHost(async () => '# Changelog\n\n## [Unreleased]\n\n## [1.4.0] - 2026-01-12\n'),
+  },
+  args: { installedVersion: undefined },
+};

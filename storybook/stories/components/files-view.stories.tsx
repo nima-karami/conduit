@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { FilesView } from '../../../webview/components/files-view';
 import { LONG_TEXT } from '../../fixtures/base';
 import {
@@ -50,4 +50,19 @@ export const WaitingForDirectory: Story = {
 export const MissingAttachedFolder: Story = { args: { sections: shellFolders } };
 export const LongFilename: Story = {
   parameters: { host: filesHost([...shellEntries, { name: `${LONG_TEXT}.md`, kind: 'file' }]) },
+};
+
+export const SearchMode: Story = {
+  parameters: {
+    host: {
+      on: {
+        contentSearch: ({ root, requestId }, emit) =>
+          emit({ type: 'contentSearchResults', root, requestId, results: [], truncated: false }),
+      },
+    } satisfies StoryHostSpec,
+  },
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'catalogue');
+    await expect(await canvas.findByText('No results')).toBeVisible();
+  },
 };

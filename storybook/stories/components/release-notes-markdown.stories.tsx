@@ -20,3 +20,9 @@ export const Formatted: Story = {
       '### Updated importer\n\nRun `orchard import` to load **new varieties**.\n\n> Imports preserve existing notes.\n\n[Read the catalogue guide](https://example.com/orchard/guide)',
   },
 };
+
+export const UnavailableImage: Story = {
+  args: {
+    markdown: '### Catalogue preview\n\n![Import results](https://example.com/orchard/import.png)',
+  },
+};

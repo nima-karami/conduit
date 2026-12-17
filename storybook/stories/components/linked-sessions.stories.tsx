@@ -34,3 +34,7 @@ export const KeyboardFocus: Story = {
     await expect(canvas.getAllByRole('button')[0]).toHaveFocus();
   },
 };
+
+export const UntitledSession: Story = {
+  args: { sessions: demoSessions.slice(0, 1).map((session) => ({ ...session, name: ' ' })) },
+};

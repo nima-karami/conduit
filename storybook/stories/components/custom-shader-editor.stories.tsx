@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, waitFor } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { DEFAULT_SETTINGS } from '../../../src/settings';
 import { CustomShaderEditor } from '../../../webview/components/settings-page';
 
@@ -34,5 +34,15 @@ export const InvalidSource: Story = {
     await waitFor(() =>
       expect(canvasElement.querySelector('.shadered__status--err')).toBeVisible(),
     );
+  },
+};
+
+export const ResetTemplate: Story = {
+  args: CustomSource.args,
+  play: async ({ canvas }) => {
+    const editor = canvas.getByRole('textbox');
+    const original = (editor as HTMLTextAreaElement).value;
+    await userEvent.click(canvas.getByRole('button', { name: 'Reset to template' }));
+    await expect(editor).not.toHaveValue(original);
   },
 };

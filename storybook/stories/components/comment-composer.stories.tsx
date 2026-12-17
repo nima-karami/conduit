@@ -27,3 +27,5 @@ export const LongDraft: Story = { args: { initialBody: LONG_TEXT } };
 export const AtLimit: Story = {
   args: { initialBody: `${LONG_TEXT}\n`.repeat(MAX_COMMENT_TEXT).slice(0, MAX_COMMENT_TEXT) },
 };
+
+export const WhitespaceDraft: Story = { args: { initialBody: '   ' } };

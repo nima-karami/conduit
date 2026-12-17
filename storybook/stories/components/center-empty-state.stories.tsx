@@ -18,3 +18,23 @@ export const LongFolderName: Story = {
   args: { repos: demoRepos.map((repo) => ({ ...repo, name: LONG_TEXT })) },
 };
 export const WithoutNewSessionAction: Story = { args: { onNewSession: undefined } };
+
+export const NoAvailableRoutes: Story = {
+  args: { repos: [], agents: [], onNewSession: undefined },
+};
+
+export const PlainShellAvailable: Story = {
+  args: {
+    agents: [
+      ...demoAgents,
+      {
+        ...demoAgents[0],
+        id: 'shell:bash',
+        label: 'Bash',
+        command: 'bash',
+        args: [],
+        cwdStrategy: 'workspaceFolder',
+      },
+    ],
+  },
+};

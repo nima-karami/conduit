@@ -54,3 +54,13 @@ export const LongLabel: Story = {
 };
 
 export const Empty: Story = { render: () => <FlowFence source="" /> };
+
+export const ReadOnlySource: Story = {
+  render: () => <FlowFence source={orchardFlow} readOnly />,
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit as text' }));
+    await expect(canvas.getByRole('textbox', { name: 'Diagram source' })).toHaveAttribute(
+      'readonly',
+    );
+  },
+};

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent } from 'storybook/test';
 import { StatusBar } from '../../../webview/components/status-bar';
 import { WorkbenchChromeProvider } from '../../../webview/workbench-chrome-state';
 import { LONG_TEXT } from '../../fixtures/base';
@@ -79,5 +80,41 @@ export const WaitingForReview: Story = {
 export const LongBranchName: Story = {
   parameters: {
     chrome: { ...chrome, status: { ...chrome.status, branch: LONG_TEXT.split(' ')[0] } },
+  },
+};
+
+const here = {
+  state: 'here' as const,
+  since: '2026-01-15T09:55:00Z',
+  until: null,
+  lastAway: null,
+};
+export const Present: Story = { parameters: { chrome: { ...chrome, presence: here } } };
+export const AwayIndefinitely: Story = {
+  parameters: { chrome: { ...chrome, presence: { ...here, state: 'away' } } },
+};
+export const UpdateReady: Story = {
+  parameters: {
+    chrome: {
+      ...chrome,
+      update: {
+        ...chrome.update,
+        status: {
+          type: 'updateStatus',
+          status: 'ready',
+          version: '1.4.0',
+          releaseNotes: 'Publish the orchard catalogue.',
+        },
+      },
+    },
+  },
+};
+export const AwayMenuOpen: Story = {
+  parameters: Present.parameters,
+  play: async ({ canvasElement }) => {
+    const button = canvasElement.querySelector<HTMLButtonElement>('[data-status-item="away"]');
+    if (!button) throw new Error('Away button is missing');
+    await userEvent.click(button);
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
   },
 };

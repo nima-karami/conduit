@@ -38,3 +38,27 @@ export const KeyboardFocus: Story = {
     await expect(active).toBeDefined();
   },
 };
+
+export const ChangesBadge: Story = {
+  ...ChangesOpen,
+  args: {
+    changesModel: changesModel({
+      session: {
+        repos: [{ root: '/demo/orchard', folder: '/demo/orchard', name: 'orchard', tag: 'home' }],
+        roots: [],
+        activeRepoRoot: '/demo/orchard',
+      },
+      repoChanges: [
+        {
+          root: '/demo/orchard',
+          name: 'orchard',
+          tag: 'home',
+          refreshedAt: Date.parse('2026-01-15T10:00:00Z'),
+          changes: [{ path: 'catalogue.md', kind: 'M', added: 18, removed: 4, staged: false }],
+          lines: true,
+        },
+      ],
+      view: 'all',
+    }),
+  },
+};

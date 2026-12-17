@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ArchitectureView } from '../../../webview/components/architecture-view';
 import { LONG_TEXT } from '../../fixtures/base';
 import { emptyArchitecture, orchardArchitecture, proposedArchitecture } from '../../fixtures/plans';
@@ -53,5 +53,40 @@ export const LongNodeTitle: Story = {
         },
       },
     }),
+  },
+};
+
+export const ReviewProposal: Story = {
+  parameters: Proposal.parameters,
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Review changes' }));
+    await expect(
+      await canvas.findByRole('region', { name: 'Reviewing agent proposal' }),
+    ).toBeVisible();
+  },
+};
+export const InterfacesPanel: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Interfaces' }));
+    await expect(await canvas.findByRole('complementary', { name: 'Interfaces' })).toBeVisible();
+  },
+};
+export const ComponentContextMenu: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.pointer({
+      target: await canvas.findByText('Catalogue import'),
+      keys: '[MouseRight]',
+    });
+    const menu = await within(canvasElement.ownerDocument.body).findByRole('menu');
+    await waitFor(() => expect(menu).toBeVisible());
+  },
+};
+
+export const ComponentInspector: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByText('Catalogue import'));
+    await expect(await canvas.findByRole('textbox', { name: 'Title' })).toHaveValue(
+      'Catalogue import',
+    );
   },
 };

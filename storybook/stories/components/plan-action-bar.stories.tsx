@@ -37,3 +37,7 @@ export const KeyboardFocus: Story = {
     await expect(canvas.getByRole('button', { name: 'Next change (2)' })).toHaveFocus();
   },
 };
+
+export const OfflineWithNoPendingUpdates: Story = {
+  args: { live: false, pending: 0, nextCount: 0 },
+};

@@ -65,3 +65,21 @@ export const SelectedFile: Story = {
     await expect(row.closest('[role="treeitem"]')).toHaveAttribute('aria-selected', 'true');
   },
 };
+export const CreatingFile: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'New file at root of orchard' }),
+    );
+    await expect(await canvas.findByRole('textbox')).toHaveFocus();
+  },
+};
+export const RenamingFile: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByText('catalogue.md'));
+    await userEvent.keyboard('{F2}');
+    await expect(await canvas.findByRole('textbox')).toHaveValue('catalogue.md');
+  },
+};
+export const ChangedFile: Story = {
+  args: { rowChanges: new Map([[`${shellFolders[0].path}/catalogue.md`, 'M']]) },
+};

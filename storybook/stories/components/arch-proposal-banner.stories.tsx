@@ -37,3 +37,24 @@ export const EmptyDiff: Story = {
   args: { diff: diffArchitecture(orchardArchitecture, orchardArchitecture) },
   play: Expanded.play,
 };
+
+export const RemovedAndEdited: Story = {
+  args: {
+    diff: diffArchitecture(proposedArchitecture, {
+      ...orchardArchitecture,
+      graphs: {
+        catalogue: {
+          ...orchardArchitecture.graphs.catalogue,
+          nodes: orchardArchitecture.graphs.catalogue.nodes.map((node) =>
+            node.id === 'store' ? { ...node, title: 'Published variety index' } : node,
+          ),
+          edges: orchardArchitecture.graphs.catalogue.edges.map((edge) => ({
+            ...edge,
+            label: 'Validated catalogue records',
+          })),
+        },
+      },
+    }),
+  },
+  play: Expanded.play,
+};

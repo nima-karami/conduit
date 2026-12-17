@@ -21,3 +21,12 @@ export const Recording: Story = {
     await expect(canvas.getByText('Press keys…')).toBeVisible();
   },
 };
+
+export const ConflictingBindings: Story = {
+  args: {
+    settings: {
+      ...DEFAULT_SETTINGS,
+      shortcuts: { openSearch: 'Mod+Shift+P', openCommands: 'Mod+Shift+P' },
+    },
+  },
+};

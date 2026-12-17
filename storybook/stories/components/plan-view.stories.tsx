@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { PlanView } from '../../../webview/components/plan-view';
+import { writePlan } from '../../../webview/plan-store';
 import { LONG_TEXT } from '../../fixtures/base';
 import { orchardComments, orchardPlan } from '../../fixtures/plans';
 import type { StoryHostSpec } from '../../host/story-host';
@@ -75,3 +76,85 @@ export const LoadError: Story = {
 export const Missing: Story = { parameters: { host: planHost(null) } };
 export const Empty: Story = { parameters: { host: planHost('') } };
 export const LongText: Story = { parameters: { host: planHost(`${orchardPlan}\n\n${LONG_TEXT}`) } };
+
+export const InvalidPlanName: Story = {
+  args: {
+    doc: {
+      ...meta.args.doc,
+      path: `${root}/.conduit/plans/Orchard catalogue.md`,
+      title: 'Orchard catalogue.md',
+    },
+  },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('button', { name: 'Copy path' })).toBeVisible(),
+};
+export const Source: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Source' }));
+    await expect(canvasElement.querySelector('.plan__body .monaco-editor')).toBeVisible();
+  },
+};
+export const LoadErrorReadingSource: Story = {
+  parameters: LoadError.parameters,
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Open as text' }));
+    await expect(await canvas.findByText('Reading the file…')).toBeVisible();
+  },
+};
+export const LoadErrorWithBinaryFile: Story = {
+  ...LoadErrorReadingSource,
+  args: { file: { path, content: '', language: '', truncated: false, binary: true } },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Open as text' }));
+    await expect(await canvas.findByText(/this file is binary/)).toBeVisible();
+  },
+};
+
+function writeScenario(
+  response: NonNullable<NonNullable<StoryHostSpec['on']>['plan:write']>,
+): StoryHostSpec {
+  return { on: { ...planHost(orchardPlan).on, 'plan:write': response } };
+}
+async function submitPlanWrite(canvas: Parameters<NonNullable<Story['play']>>[0]['canvas']) {
+  await canvas.findByText('Catalogue release');
+  writePlan(root, 'catalogue', `${orchardPlan}\n\nRecord the review outcome.`);
+}
+export const SaveFailed: Story = {
+  parameters: {
+    host: writeScenario(({ root, slug }, emit) =>
+      emit({ type: 'plan:error', root, slug, op: 'write', message: 'The workspace disk is full.' }),
+    ),
+  },
+  play: async ({ canvas }) => {
+    await submitPlanWrite(canvas);
+    await expect(await canvas.findByRole('button', { name: 'Retry' })).toBeVisible();
+  },
+};
+export const ReadOnlyAfterWrite: Story = {
+  parameters: {
+    host: writeScenario(({ root, slug }, emit) =>
+      emit({ type: 'plan:error', root, slug, op: 'write', message: 'EACCES: permission denied' }),
+    ),
+  },
+  play: async ({ canvas }) => {
+    await submitPlanWrite(canvas);
+    await expect(await canvas.findByText('This file is read-only.')).toBeVisible();
+  },
+};
+export const ConcurrentAgentEdit: Story = {
+  parameters: {
+    host: writeScenario(({ root, slug }, emit) =>
+      emit({
+        type: 'plan:doc',
+        root,
+        slug,
+        markdown: `${orchardPlan}\n\nThe agent added a preview audit.`,
+        origin: 'external',
+      }),
+    ),
+  },
+  play: async ({ canvas }) => {
+    await submitPlanWrite(canvas);
+    await expect(await canvas.findByRole('alertdialog')).toBeVisible();
+  },
+};

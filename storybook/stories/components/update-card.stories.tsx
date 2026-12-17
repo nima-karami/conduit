@@ -22,3 +22,15 @@ export const Downloading: Story = {
 export const ReadyToRestart: Story = { args: { status: { ...meta.args.status, status: 'ready' } } };
 export const Dismissed: Story = { args: { dismissed: true } };
 export const Hidden: Story = { args: { hidden: true } };
+export const ReadyWithReleaseNotes: Story = {
+  args: {
+    status: {
+      ...meta.args.status,
+      status: 'ready',
+      releaseNotes: 'Preview the catalogue before publishing.',
+    },
+  },
+};
+export const CheckingInSettings: Story = {
+  args: { status: { type: 'updateStatus', status: 'checking' } },
+};

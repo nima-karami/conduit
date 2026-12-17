@@ -4,7 +4,14 @@ import type { ChangesModel } from '../../../src/changes-view-model';
 import { RightPane } from '../../../webview/components/right-pane';
 import { useConduitMcp } from '../../../webview/use-conduit-mcp';
 import { WorkbenchChromeProvider } from '../../../webview/workbench-chrome-state';
-import { chrome, fileActions, filesHost, shellFolders, shellSession } from '../../fixtures/shell';
+import {
+  chrome,
+  fileActions,
+  filesHost,
+  offlineRemoteSession,
+  shellFolders,
+  shellSession,
+} from '../../fixtures/shell';
 
 function RightPaneStory(args: Omit<React.ComponentProps<typeof RightPane>, 'mcp'>) {
   return <RightPane {...args} mcp={useConduitMcp()} />;
@@ -74,3 +81,14 @@ export const ChangesLoading: Story = {
 export const ChangesEmpty: Story = { parameters: { chrome: { ...chrome, rightTab: 'changes' } } };
 export const NeedsYou: Story = { parameters: { chrome: { ...chrome, rightTab: 'needs' } } };
 export const Messages: Story = { parameters: { chrome: { ...chrome, rightTab: 'messages' } } };
+
+export const ChangesWithoutSession: Story = {
+  args: { sessionId: undefined, changesModel: { kind: 'no-session' } },
+  parameters: { chrome: { ...chrome, rightTab: 'changes' } },
+};
+
+export const RemoteFilesOffline: Story = { args: { remote: offlineRemoteSession } };
+export const RemoteChangesOffline: Story = {
+  args: { remote: offlineRemoteSession },
+  parameters: { chrome: { ...chrome, rightTab: 'changes' } },
+};

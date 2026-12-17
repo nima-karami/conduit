@@ -54,3 +54,19 @@ export const KeyboardNavigation: Story = {
     await userEvent.keyboard('{ArrowDown}');
   },
 };
+
+export const NoHistory: Story = { args: { recentItems: [] } };
+export const KeywordMatch: Story = {
+  args: {
+    initialQuery: '> preferences',
+    commandItems: [
+      {
+        id: 'settings',
+        title: 'Open settings',
+        group: 'Commands',
+        keywords: ['preferences'],
+        run: fn(),
+      },
+    ],
+  },
+};

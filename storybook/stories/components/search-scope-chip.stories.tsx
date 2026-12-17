@@ -31,3 +31,11 @@ export const DisabledRepoOption: Story = {
     await userEvent.keyboard('{Enter}');
   },
 };
+
+export const OpenScopeMenu: Story = {
+  play: async ({ canvas }) => {
+    const chip = canvas.getByRole('button');
+    await userEvent.click(chip);
+    await expect(chip).toHaveAttribute('aria-expanded', 'true');
+  },
+};

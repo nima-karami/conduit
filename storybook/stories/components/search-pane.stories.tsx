@@ -44,7 +44,7 @@ export const Idle: Story = {};
 export const Results: Story = {
   play: async ({ canvas }) => {
     await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'orchard');
-    await expect(await canvas.findByText('catalogue.md')).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: /catalogue\.md/ })).toBeVisible();
   },
 };
 export const Loading: Story = {
@@ -80,4 +80,46 @@ export const LongMatch: Story = {
     ]),
   },
   play: Results.play,
+};
+export const Filters: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Toggle include/exclude filters' }));
+    await expect(canvas.getByPlaceholderText(/files to include/)).toBeVisible();
+  },
+};
+export const NoSearchableFolders: Story = { args: { folders: shellFolders.slice(1) } };
+export const NameMatch: Story = {
+  parameters: { host: searchHost([{ ...result, nameMatch: true, matches: [] }]) },
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'catalogue');
+    await expect(await canvas.findByRole('button', { name: /catalogue\.md/ })).toBeVisible();
+  },
+};
+export const PartialResults: Story = {
+  parameters: {
+    host: {
+      on: {
+        contentSearch: ({ root, requestId }, emit) =>
+          emit({
+            type: 'contentSearchResults',
+            root,
+            requestId,
+            results: [result],
+            truncated: true,
+            truncatedBy: 'time',
+          }),
+      },
+    } satisfies StoryHostSpec,
+  },
+  play: Results.play,
+};
+export const ScopedSearch: Story = {
+  args: {
+    scope: {
+      scope: 'repo',
+      onScope: fn(),
+      chipFolders: [shellSession.home],
+      activeRepo: { root: shellSession.home, label: 'Orchard catalogue' },
+    },
+  },
 };
