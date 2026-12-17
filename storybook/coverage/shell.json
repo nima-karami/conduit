@@ -1,12 +1,4 @@
 {
-  "notYet": [
-    "webview/components/release-notes-markdown.tsx#ReleaseNotesMarkdown",
-    "webview/components/release-notes-page.tsx#ReleaseNotesPage",
-    "webview/components/settings-page.tsx#CustomShaderEditor",
-    "webview/components/settings-page.tsx#SettingsPage",
-    "webview/components/shortcuts-tab.tsx#ShortcutsTab",
-    "webview/components/update-card.tsx#UpdateCard",
-    "webview/components/whats-new-dialog.tsx#WhatsNewDialog"
-  ],
+  "notYet": [],
   "exempt": []
 }
