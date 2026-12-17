@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import { folderKey } from './folder-key';
 import type { SessionsParse } from './persistence';
-import type { ProjectsLoad } from './project-store';
+import { bookOf, type ProjectsLoad } from './project-store';
 import { sessionNameFromPath } from './session-name';
-import type { Project, Session } from './types';
+import type { SpaceBook } from './space-sync';
+import type { Session } from './types';
+
+export const PROJECTS_PRE_IDS_BACKUP = 'projects.pre-ids.bak.json';
 
 export interface StartupBackup {
   from: 'sessions.json' | 'projects.json';
@@ -13,7 +16,7 @@ export interface StartupBackup {
 
 export interface StartupModel {
   sessions: Session[];
-  projects: Project[];
+  book: SpaceBook;
   projectsWritable: boolean;
   backups: StartupBackup[];
   writeProjects: boolean;
@@ -33,12 +36,14 @@ const projectNameForHome = (home: string) =>
 export function buildStartupModel(input: {
   sessions: SessionsParse | null;
   projects: ProjectsLoad;
+  machineId: string;
+  newSharedId(): string;
 }): StartupModel {
   const load = input.projects;
   const cleanIds = load.kind === 'absent' || load.kind === 'ok';
   const projectsWritable = cleanIds || load.kind === 'corrupt';
-  const loaded = load.kind === 'ok' ? load.projects : [];
-  const projects = [...loaded];
+  const loaded = load.kind === 'ok' ? load : { projects: [], tombstones: [], peers: [] };
+  const projects = [...loaded.projects];
   const known = new Set(projects.map((p) => p.id));
 
   const ensureProject = (id: string, home: string) => {
@@ -78,12 +83,17 @@ export function buildStartupModel(input: {
     );
   }
 
+  const { book, filled } = bookOf({ ...loaded, projects }, input);
+  if (load.kind === 'ok' && filled) {
+    backups.push({ from: 'projects.json', to: PROJECTS_PRE_IDS_BACKUP, overwrite: false });
+  }
+
   return {
     sessions,
-    projects,
+    book,
     projectsWritable,
     backups,
-    writeProjects: projectsWritable && projects.length !== loaded.length,
+    writeProjects: projectsWritable && filled,
     writeSessions: legacy.size > 0,
     warnings,
   };

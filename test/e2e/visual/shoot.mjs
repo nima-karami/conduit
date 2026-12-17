@@ -35,6 +35,9 @@ import { fileURLToPath } from 'node:url';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
 import { selectScenes } from './shoot-selection.mjs';
 
+// Some imported scenarios use launchApp's inherited environment.
+process.env.CONDUIT_E2E = '1';
+
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const THEMES = ['aero', 'aero-dark', 'neon'];
 
@@ -1166,26 +1169,12 @@ async function captureMachine(page, host, visual, sshFault) {
       machine.getByRole('heading', { name, exact: true }),
       'NX2_1_7-machine-online',
     );
-    const sshDrive = machine.getByRole('switch', { name: 'Type into its sessions' });
+    await visual(page, machine.getByRole('switch', { name: 'Mute alerts' }), 'machine-mute');
+    await machine.getByRole('button', { name: 'Permissions', exact: true }).waitFor();
     assert(
-      (await sshDrive.isChecked()) && (await sshDrive.isDisabled()),
-      'SSH drive must read the peer grant and be read-only',
+      (await machine.getByRole('switch', { name: /message|watch|type into/i }).count()) === 0,
+      'The machine page contains a permissions switch',
     );
-    const disabledStyle = await sshDrive.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return {
-        cursor: style.cursor,
-        opacity: style.opacity,
-        disabledOpacity: style.getPropertyValue('--state-disabled-o').trim(),
-      };
-    });
-    assert(
-      disabledStyle.cursor === 'default' &&
-        Number(disabledStyle.opacity) === Number(disabledStyle.disabledOpacity) &&
-        Number(disabledStyle.opacity) < 1,
-      `disabled Switch must use the shared disabled style: ${JSON.stringify(disabledStyle)}`,
-    );
-    await visual(page, sshDrive, 'machine-disabled-toggle');
 
     const remoteAgent = await startAgent(peer);
     peer.c2.notify('term.input', {
@@ -1201,12 +1190,13 @@ async function captureMachine(page, host, visual, sshFault) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Settings' });
     await settings.getByRole('button', { name: 'Links', exact: true }).click();
-    const drive = settings.getByRole('button', { name: 'drive for Studio PC', exact: true });
+    await settings.getByRole('button', { name: `${name}, connected`, exact: true }).waitFor();
     assert(
-      (await drive.getAttribute('aria-pressed')) === 'true' && (await drive.isDisabled()),
-      'Settings must show the same read-only SSH drive grant as the machine page',
+      (await settings
+        .locator('.settings-links [role="switch"], .settings-links select')
+        .count()) === 0,
+      'Links contains a permissions control',
     );
-    await settings.getByText('Fake MCP', { exact: true }).waitFor({ state: 'visible' });
     await visual(page, settings.locator('.settings-links'), 'settings-links');
     await settings.locator('.settings-page__back').click();
     await row.click();
@@ -1389,10 +1379,72 @@ async function captureOfflineGuest(page, profile, visual) {
     .waitFor({ timeout: 30_000 });
 }
 
+function setHiddenSceneSize(app) {
+  return app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
+      window.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
+}
+
+async function writeHiddenScene({ app, page, dest, theme, name }) {
+  const path = join(dest, `${name}.png`);
+  if (argv.includes('--skip-existing') && existsSync(path)) return 0;
+  await waitForOpenAnimations(page);
+  const png = await captureHiddenWindow(app);
+  assert(png, `hidden window returned no pixels for ${name}`);
+  writeFileSync(path, Buffer.from(png, 'base64'));
+  console.log(`  ${theme}/${name}.png`);
+  return 1;
+}
+
 async function captureLinks(theme, sceneNames, withOffline) {
   const dest = join(outDir, theme || 'default');
   mkdirSync(dest, { recursive: true });
   const userDataDir = guestLinksProfile(theme);
+  const placementScene = 'links-placement-confirm';
+  const wantsPlacement = sceneNames.includes(placementScene) || sceneNames.includes('links-all');
+  const placementId = 'placement-scene';
+  if (wantsPlacement) {
+    writeFileSync(
+      join(userDataDir, 'projects.json'),
+      JSON.stringify({
+        version: 1,
+        projects: [{ id: placementId, name: 'Shared work', order: 0 }],
+      }),
+    );
+    const mcpDir = join(userDataDir, 'conduit-mcp');
+    mkdirSync(mcpDir, { recursive: true });
+    writeFileSync(
+      join(mcpDir, 'policy.json'),
+      JSON.stringify({
+        version: 1,
+        profiles: [],
+        overrides: [],
+        migratedFrom: null,
+        notes: { onScreenOnlyOffered: [] },
+        assignments: [
+          {
+            point: { kind: 'default' },
+            assignment: {
+              profileId: 'worker',
+              onScreenOnly: false,
+              exceptions: [
+                {
+                  tool: 'close_session',
+                  scope: { kind: 'space', projectId: placementId },
+                  rule: { decision: 'allow' },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+  }
   const sshFault = join(userDataDir, 'fake-ssh-failure');
   const { app, page, cleanup } = await launchApp({
     userDataDir,
@@ -1411,26 +1463,57 @@ async function captureLinks(theme, sceneNames, withOffline) {
   let shots = 0;
   const finishedSelection = Symbol();
   const captureAll = sceneNames.includes('links-all');
-  const prepare = (electronApp) =>
-    electronApp.evaluate(
-      ({ BrowserWindow }, size) => {
-        const window = BrowserWindow.getAllWindows()[0];
-        if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
-        window.setContentSize(size.width, size.height);
-      },
-      { width, height },
-    );
+  const prepare = setHiddenSceneSize;
   const capture = async (page, electronApp, name) => {
-    if (!captureAll && !sceneNames.includes(name)) return;
-    const path = join(dest, `${name}.png`);
-    if (!argv.includes('--skip-existing') || !existsSync(path)) {
-      await waitForOpenAnimations(page);
-      const png = await captureHiddenWindow(electronApp);
-      assert(png, `hidden window returned no pixels for ${name}`);
-      writeFileSync(path, Buffer.from(png, 'base64'));
-      shots++;
-      console.log(`  ${theme}/${name}.png`);
+    if (wantsPlacement && name === 'links-panel-person-connected') {
+      const host = await connectLinksHost(userDataDir);
+      try {
+        const state = await host.call('link.list', {});
+        const guest = state.links.find((link) => link.trust === 'guest' && link.name === 'Sam');
+        assert(guest, 'Expected the fixture guest Sam');
+        await host.call('shares.setSpaceLevel', {
+          linkId: guest.linkId,
+          spaceId: placementId,
+          level: 'message',
+          confirmed: true,
+        });
+        const space = page.locator('.sidebar button[data-space-id][aria-label="Shared work"]');
+        await page.keyboard.press('Escape');
+        await space.click({ button: 'right' });
+        await page.locator('.ctxmenu__item', { hasText: 'New agent in space' }).click();
+        const dialog = page.getByRole('dialog', { name: 'New session' });
+        const start = dialog.getByRole('button', { name: 'Start session', exact: true });
+        if (!(await start.isEnabled())) {
+          await electronApp.evaluate(
+            (_electron, dir) => globalThis.__pickDirHook.queue([dir]),
+            userDataDir,
+          );
+          await dialog.getByRole('button', { name: 'Add folder' }).click();
+          await page.getByRole('menuitem', { name: /Browse/ }).click();
+        }
+        await start.click();
+        const prompt = page.getByRole('alertdialog', { name: 'Start in “Shared work”?' });
+        await prompt.getByText(/Sam will be able to message it/).waitFor({ state: 'visible' });
+        await prompt.getByText(/allowing close session/).waitFor({ state: 'visible' });
+        assert(await dialog.isVisible(), 'The New session dialog stays open behind consent');
+        shots += await writeHiddenScene({
+          app: electronApp,
+          page,
+          dest,
+          theme,
+          name: placementScene,
+        });
+        captured.add(placementScene);
+        await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.waitForFunction(() => document.activeElement?.textContent === 'Start session');
+        if (!captureAll && sceneNames.every((scene) => captured.has(scene)))
+          throw finishedSelection;
+      } finally {
+        host.close();
+      }
     }
+    if (!captureAll && !sceneNames.includes(name)) return;
+    shots += await writeHiddenScene({ app: electronApp, page, dest, theme, name });
     captured.add(name);
     if (!captureAll && sceneNames.every((scene) => captured.has(scene))) throw finishedSelection;
   };
@@ -1442,7 +1525,7 @@ async function captureLinks(theme, sceneNames, withOffline) {
       'links-machine-rules-badge',
       'links-settings-links',
       'links-NX2_1_7-machine-online',
-      'links-machine-disabled-toggle',
+      'links-machine-mute',
       'links-NXS3_03-machine-offline',
       'links-panel-machine-needs-you',
       'links-panel-machine-update',
@@ -1547,27 +1630,246 @@ async function captureLinks(theme, sceneNames, withOffline) {
   return shots;
 }
 
+const MUTUAL_OLD_SCENE = 'links-add-mutual-old';
+
+async function captureMutualOld(theme) {
+  const { launchOldMutualDialog } = await import('../net-mutual-add.e2e.mjs');
+  const fixture = await launchOldMutualDialog(theme);
+  try {
+    await waitForOpenAnimations(fixture.page);
+    const png = await captureHiddenWindow(fixture.app);
+    if (!png) throw new Error('The mutual-link refusal window could not be captured');
+    const dest = join(outDir, theme || 'default');
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(dest, `${MUTUAL_OLD_SCENE}.png`), Buffer.from(png, 'base64'));
+    return 1;
+  } finally {
+    await fixture.cleanup();
+  }
+}
+
+const SHARED_SIZE_SCENES = ['links-size-letterbox', 'links-size-scaled', 'links-size-scroll'];
+
+async function captureSharedSize(theme, names) {
+  const { launchSharedSize, sizeWindow } = await import('../net-shared-size.e2e.mjs');
+  const fixture = await launchSharedSize({
+    theme,
+    localSize: [Math.max(width, 1400), Math.max(height, 790)],
+    remoteSize: [Math.min(width, 1130), Math.min(height, 690)],
+  });
+  const { local, remote, localPane, remotePane } = fixture;
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  let shots = 0;
+  const capture = async (surface, name) => {
+    const file = join(dest, `${name}.png`);
+    if (argv.includes('--skip-existing') && existsSync(file)) return;
+    await waitForOpenAnimations(surface.page);
+    const png = await captureHiddenWindow(surface.app);
+    assert(png, `hidden window returned no pixels for ${name}`);
+    writeFileSync(file, Buffer.from(png, 'base64'));
+    shots++;
+    console.log(`  ${theme}/${name}.png`);
+  };
+  try {
+    if (names.includes('links-size-scaled')) {
+      const sizing = (pane, key) =>
+        pane.evaluate((node, id) => {
+          const term = window.__terms?.[id];
+          const screen = node.querySelector('.xterm-screen');
+          const scroller = node.querySelector('.terminal-grid-scroll');
+          if (!(term && screen && scroller)) return null;
+          return {
+            windowWidth: window.innerWidth,
+            columns: term.cols,
+            rows: term.rows,
+            fontSize: term.options.fontSize,
+            gridWidth: screen.clientWidth,
+            viewportWidth: scroller.clientWidth,
+            horizontalScroll: scroller.classList.contains('terminal-grid-scroll--wide'),
+          };
+        }, key);
+      const localGrid = await sizing(localPane, fixture.sessionId);
+      const initial = await sizing(remotePane, fixture.remoteKey);
+      assert(localGrid && initial, 'The fixture must render both grids');
+      console.log(
+        `[shoot] ${theme} initial mirror: ${JSON.stringify({ owner: localGrid, mirror: initial })}`,
+      );
+      // The sidebars take a fixed share of the window. Size the fixture by the pane shortfall
+      // so it lands above the scroll threshold even when Linux font metrics differ from Windows.
+      if (initial.horizontalScroll) {
+        const addWidth = Math.max(64, initial.gridWidth - initial.viewportWidth + 32);
+        const fitWidth = Math.min(localGrid.windowWidth - 16, initial.windowWidth + addWidth);
+        await sizeWindow(remote.app, fitWidth, Math.min(height, 690));
+      }
+      let fitted;
+      const fits = await until(async () => {
+        fitted = await sizing(remotePane, fixture.remoteKey);
+        return (
+          fitted &&
+          fitted.gridWidth > 0 &&
+          fitted.columns === localGrid.columns &&
+          fitted.rows === localGrid.rows &&
+          fitted.fontSize >= localGrid.fontSize * 0.7 &&
+          fitted.fontSize < localGrid.fontSize &&
+          !fitted.horizontalScroll &&
+          fitted.gridWidth <= fitted.viewportWidth
+        );
+      }, 5000);
+      assert(
+        fits,
+        `the scaled grid fits the remote pane at 70% or higher: ${JSON.stringify({ owner: localGrid, mirror: fitted })}`,
+      );
+      console.log(`[shoot] ${theme} fitted mirror: ${JSON.stringify(fitted)}`);
+      await capture(remote, 'links-size-scaled');
+    }
+    if (names.includes('links-size-scroll')) {
+      await sizeWindow(remote.app, Math.min(width, 1130), Math.min(height, 690));
+      const scroll = remotePane.locator('.terminal-grid-scroll--wide');
+      await scroll.waitFor({ state: 'visible' });
+      await remotePane.getByRole('button', { name: 'Use this size' }).focus();
+      await remote.page.keyboard.press('Tab');
+      assert(
+        await scroll.evaluate((node) => node === document.activeElement),
+        'Tab focuses the mirror scrollbar',
+      );
+      await capture(remote, 'links-size-scroll');
+    }
+    if (names.includes('links-size-letterbox')) {
+      await sizeWindow(remote.app, 930, 620);
+      await remotePane.getByRole('button', { name: 'Use this size' }).click();
+      await localPane.locator('.terminal-size-hint').waitFor({ state: 'visible' });
+      await capture(local, 'links-size-letterbox');
+    }
+  } finally {
+    await fixture.cleanup();
+  }
+  return shots;
+}
+
+const LINKED_REQUEST_SCENES = [
+  'links-request-remote-choices',
+  'links-request-no-detail',
+  'links-request-answered',
+];
+
+async function captureLinkedRequests(theme, names, requests, startPair) {
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  const pair = await startPair({
+    electronProfile: true,
+    serverEnv: {
+      CONDUIT_SSH_PATH: process.execPath,
+      CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([
+        join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs'),
+      ]),
+    },
+  });
+  let shots = 0;
+  const captured = new Set();
+  try {
+    const { a, b } = pair;
+    const version = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
+    for (const server of [a, b]) {
+      writeFileSync(
+        join(server.userData, 'settings.json'),
+        JSON.stringify({
+          version: 1,
+          settings: { theme: theme || undefined, lastSeenVersion: version },
+        }),
+      );
+    }
+    const { bId } = await requests.linkRequestPair(a, b);
+    const agent = await startAgent(b);
+    await requests.linkedPermissionUi(a, b, bId, agent, {
+      expectedMachineName: 'fake',
+      capture: async ({ app, page }, name) => {
+        if (!names.includes(name)) return;
+        await setHiddenSceneSize(app);
+        const anchor =
+          name === 'links-request-answered'
+            ? page.locator('.needs-list [role="option"]', { hasText: 'Answered on' }).first()
+            : page.locator('.reqtpl .permissions-request-body');
+        await anchor.waitFor({ state: 'visible' });
+        shots += await writeHiddenScene({ app, page, dest, theme, name });
+        captured.add(name);
+      },
+    });
+    assert(
+      names.every((name) => captured.has(name)),
+      'a requested permission scene was not reached',
+    );
+    return shots;
+  } finally {
+    await pair.stopAll();
+  }
+}
+
+async function captureLinkedAgents(theme, names, fixture) {
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  const launched = await launchApp({
+    userDataDir: fixture.linkedAgentsProfile(theme),
+    env: fixture.linkedAgentsEnv(),
+    openFolder: false,
+  });
+  const captured = new Set();
+  let shots = 0;
+  await fixture.runLinkedAgents(launched, {
+    prepare: () => setHiddenSceneSize(launched.app),
+    capture: async (name) => {
+      if (!names.includes(name)) return;
+      shots += await writeHiddenScene({ ...launched, dest, theme, name });
+      captured.add(name);
+    },
+  });
+  for (const name of names) assert(captured.has(name), `Missing linked agent scene ${name}`);
+  return shots;
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 
+const remoteSettings = await import('../net-remote-settings.e2e.mjs');
+const machineSettingsScenes = wanted.filter((name) =>
+  remoteSettings.REMOTE_SETTINGS_SCENES.includes(name),
+);
+const remotePermissions = await import('../net-remote-permissions.e2e.mjs');
+const remotePermissionScenes = wanted.filter((name) =>
+  remotePermissions.REMOTE_PERMISSIONS_SCENES.includes(name),
+);
+const machineScenes = [...machineSettingsScenes, ...remotePermissionScenes];
+const otherScenes = wanted.filter((name) => !machineScenes.includes(name));
 const {
   scenes,
   links: requestedLinks,
   withOffline,
-} = process.platform === 'linux' &&
-wanted.length &&
-wanted.every((name) => isLibraryScene(name) && Object.hasOwn(SCENES, name))
-  ? { scenes: wanted, links: [], withOffline: false }
-  : selectScenes(wanted, process.platform, ['empty', ...Object.keys(SCENES)]);
+} = machineScenes.length && !otherScenes.length
+  ? { scenes: [], links: [], withOffline: false }
+  : process.platform === 'linux' &&
+      otherScenes.length &&
+      otherScenes.every((name) => isLibraryScene(name) && Object.hasOwn(SCENES, name))
+    ? { scenes: otherScenes, links: [], withOffline: false }
+    : selectScenes(otherScenes, process.platform, ['empty', ...Object.keys(SCENES)]);
 const [
   { isolatedHome, until },
   { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
   harness,
-  { startAgent, startServer },
+  { startAgent, startServer, startServerPair },
+  linkedAgents,
+  linkedRequests,
+  sharedSpaces,
+  remoteManage,
+  remoteStart,
 ] = await Promise.all([
   import('../conduit-mcp-helpers.mjs'),
   import('../guest-links-ui-flow.mjs'),
   import('../harness.mjs'),
   import('../net-helpers.mjs'),
+  import('../net-remote-agents.e2e.mjs'),
+  import('../net-requests.e2e.mjs'),
+  import('../net-space-sync.e2e.mjs'),
+  import('../net-remote-manage.e2e.mjs'),
+  import('../net-remote-start.e2e.mjs'),
 ]);
 const {
   assert,
@@ -1588,20 +1890,116 @@ const {
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];
 
 console.log(
-  `[shoot] ${scenes.length + requestedLinks.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
+  `[shoot] ${scenes.length + requestedLinks.length + machineScenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
 );
 let linksShots = 0;
 if (requestedLinks.length) {
   const errors = [];
   for (const theme of themes) {
     try {
-      linksShots += await captureLinks(theme, requestedLinks, withOffline);
+      const allLinks = requestedLinks.includes('links-all');
+      const sharedSize = allLinks
+        ? SHARED_SIZE_SCENES
+        : requestedLinks.filter((name) => SHARED_SIZE_SCENES.includes(name));
+      const linkedAgentScenes = allLinks
+        ? linkedAgents.REMOTE_AGENT_SCENES
+        : requestedLinks.filter((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name));
+      const linkedRequestScenes = allLinks
+        ? LINKED_REQUEST_SCENES
+        : requestedLinks.filter((name) => LINKED_REQUEST_SCENES.includes(name));
+      const spaceScenes = allLinks
+        ? sharedSpaces.SPACE_SCENES
+        : requestedLinks.filter((name) => sharedSpaces.SPACE_SCENES.includes(name));
+      const manageScenes = remoteManage.MANAGE_SCENES.filter(
+        (name) => allLinks || requestedLinks.includes(name),
+      );
+      const startScenes = remoteStart.START_SCENES.filter(
+        (name) => allLinks || requestedLinks.includes(name),
+      );
+      const otherLinks = requestedLinks.filter(
+        (name) =>
+          name !== MUTUAL_OLD_SCENE &&
+          !SHARED_SIZE_SCENES.includes(name) &&
+          !linkedAgents.REMOTE_AGENT_SCENES.includes(name) &&
+          !LINKED_REQUEST_SCENES.includes(name) &&
+          !sharedSpaces.SPACE_SCENES.includes(name) &&
+          !manageScenes.includes(name) &&
+          !startScenes.includes(name),
+      );
+      if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
+      if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
+      if (linkedAgentScenes.length)
+        linksShots += await captureLinkedAgents(theme, linkedAgentScenes, linkedAgents);
+      if (linkedRequestScenes.length)
+        linksShots += await captureLinkedRequests(
+          theme,
+          linkedRequestScenes,
+          linkedRequests,
+          startServerPair,
+        );
+      if (spaceScenes.length) {
+        const dest = join(outDir, theme || 'default');
+        mkdirSync(dest, { recursive: true });
+        await sharedSpaces.runSpaceSync({
+          theme,
+          prepare: ({ app }) => setHiddenSceneSize(app),
+          capture: async (name, launched) => {
+            if (spaceScenes.includes(name))
+              linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
+          },
+        });
+      }
+      if (manageScenes.length || startScenes.length) {
+        const dest = join(outDir, theme || 'default');
+        mkdirSync(dest, { recursive: true });
+        const captured = new Set();
+        const capture = async (name, launched) => {
+          if (!manageScenes.includes(name) && !startScenes.includes(name)) return;
+          linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
+          captured.add(name);
+        };
+        const prepare = ({ app }) => setHiddenSceneSize(app);
+        const old = 'links-agents-row-menu-old';
+        if (manageScenes.some((name) => name !== old))
+          await remoteManage.runRemoteManage({ theme, prepare, capture });
+        if (manageScenes.includes(old))
+          await remoteManage.runRemoteManage({ theme, legacy: true, prepare, capture });
+        if (startScenes.length) await remoteStart.runRemoteStart({ theme, prepare, capture });
+        for (const name of [...manageScenes, ...startScenes])
+          assert(captured.has(name), `Missing remote management scene ${name}`);
+      }
+      if (allLinks || requestedLinks.includes(MUTUAL_OLD_SCENE))
+        linksShots += await captureMutualOld(theme);
     } catch (error) {
       errors.push(error);
       console.error(`[shoot] ${theme || 'default'} Links failed`, error);
     }
   }
   if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
+}
+for (const [selected, runScenarios] of [
+  [machineSettingsScenes, remoteSettings.runRemoteSettings],
+  [remotePermissionScenes, remotePermissions.runRemotePermissions],
+]) {
+  if (!selected.length) continue;
+  for (const theme of themes) {
+    const dest = join(outDir, theme || 'default');
+    mkdirSync(dest, { recursive: true });
+    const captured = new Set();
+    await runScenarios({
+      theme,
+      scenes: selected,
+      prepare: ({ app }) => setHiddenSceneSize(app),
+      capture: async (name, launched) => {
+        linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
+        captured.add(name);
+      },
+    });
+    assert(
+      selected.every((name) => captured.has(name)),
+      'A linked Settings scene was not reached',
+    );
+  }
 }
 if (scenes.length) {
   const repo = scenes.every(
@@ -1617,4 +2015,16 @@ assert(
   'No screenshots captured. Remove --skip-existing to recapture existing screenshots.',
 );
 console.log('[shoot] done');
-if (scenes.some(isLibraryScene)) await finishScenario(0);
+if (
+  machineScenes.length ||
+  scenes.some(isLibraryScene) ||
+  requestedLinks.some(
+    (name) =>
+      linkedAgents.REMOTE_AGENT_SCENES.includes(name) ||
+      LINKED_REQUEST_SCENES.includes(name) ||
+      sharedSpaces.SPACE_SCENES.includes(name) ||
+      remoteManage.MANAGE_SCENES.includes(name) ||
+      remoteStart.START_SCENES.includes(name),
+  )
+)
+  await finishScenario(0);

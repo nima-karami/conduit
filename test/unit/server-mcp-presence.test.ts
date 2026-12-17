@@ -13,6 +13,7 @@ const win = (windowId: number, over: Partial<WindowPresence> = {}): WindowPresen
 
 function mirror() {
   const calls: string[] = [];
+  const readyChanges: boolean[] = [];
   const m = createPresenceMirror({
     attention: {
       setVisible: (w, ids) => {
@@ -28,8 +29,9 @@ function mirror() {
     },
     onSessionMoved: (s) => calls.push(`moved ${s}`),
     onWindowReset: (w) => calls.push(`reset ${w}`),
+    onReadyChange: () => readyChanges.push(true),
   });
-  return { m, calls };
+  return { m, calls, readyChanges };
 }
 
 describe('presence mirror (F7, C2 WindowPresence)', () => {
@@ -130,4 +132,27 @@ describe('presence mirror (F7, C2 WindowPresence)', () => {
     m.disconnect(b);
     expect(calls).toContain('clearAll');
   });
+});
+
+it('signals ready-window changes that affect which sessions appear in a request mirror', () => {
+  const { m, readyChanges } = mirror();
+  const connection = {};
+  const shown = { visibleSessionIds: ['s1'] };
+  m.update(connection, [win(1, { ...shown, ready: false })]);
+  expect(m.sessionShown('s1')).toBe(false);
+  expect(readyChanges).toHaveLength(0);
+  m.update(connection, [win(1, shown)]);
+  expect(m.sessionShown('s1')).toBe(true);
+  expect(readyChanges).toHaveLength(1);
+  m.update(connection, [win(1, { ...shown, focused: true })]);
+  expect(readyChanges).toHaveLength(1);
+  m.update(connection, [win(1, { visibleSessionIds: ['s2'] })]);
+  expect(m.sessionShown('s1')).toBe(false);
+  expect(readyChanges).toHaveLength(2);
+  m.update(connection, [win(1, { ready: false })]);
+  expect(readyChanges).toHaveLength(3);
+  m.update(connection, [win(1, shown)]);
+  m.disconnect(connection);
+  expect(m.sessionShown('s1')).toBe(false);
+  expect(readyChanges).toHaveLength(5);
 });

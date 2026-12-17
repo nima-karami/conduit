@@ -11,13 +11,18 @@ import type {
 } from '../../src/conduit-mcp/remote-routing';
 import type { LibraryServer } from '../../src/contracts/library';
 import {
+  AGENT_MANAGE_MIN_MINOR,
   type Capabilities,
+  CONFIG_MIN_MINOR,
   GUEST_CAPABILITIES,
   LINK_PROTOCOL,
   type LinkState,
+  type MonitorSnapshot,
   OWN_DEFAULT_CAPABILITIES,
   type RequestAnswerBody,
+  SPACE_SYNC_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
+import type { ConfigArea } from '../../src/contracts/machine-config';
 import type {
   GuestAccessLevel,
   GuestSessionDirectoryRow,
@@ -28,9 +33,10 @@ import type {
 import type { RemotePolicyDoc } from '../../src/contracts/remote-policy';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
-import type { ServerSettings } from '../../src/contracts/server-protocol';
+import type { ServerEvents, ServerSettings } from '../../src/contracts/server-protocol';
 import type { AddSshPeerResult, BootstrapResult, SshEndpoint } from '../../src/contracts/ssh-link';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
+import type { SizeOwnerState, SizeViewer } from '../../src/contracts/terminal-size';
 import { readDir, readFile } from '../../src/file-service';
 import { bindableAddresses } from '../../src/network/bind-addresses';
 import type { GuestLinkRecord } from '../../src/network/link-file';
@@ -41,7 +47,8 @@ import { selfSignedCert } from '../../src/network/self-signed-cert';
 import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
 import { ensurePrivateSocketDirectory } from '../../src/private-socket-directory';
-import type { ProjectMoveRefusal } from '../../src/protocol';
+import type { TermGeometry } from '../../src/protocol';
+import type { SpacePort } from '../../src/space-sync';
 import {
   createTerminalAttachmentStore,
   terminalAttachmentRoot,
@@ -55,21 +62,26 @@ import {
   writeServerVersion,
 } from '../lifecycle/server-secret';
 import { RpcFault } from '../transport/pipe';
+import { type AgentOpsPort, createAgentServe } from './agent-serve';
 import { type AuditSink, openAuditLog, teeAudit } from './audit-log';
 import {
   type BootstrapperOptions,
   createAgentProbe,
   createBootstrapper,
+  createRuntimeEndpointProbe,
   machineMetaOf,
 } from './bootstrap';
 import { handleNetworkCall } from './c2';
 import { createCalls, isDialedSsh, isInboundSsh } from './calls';
-import { createDrive, type Drive, type DriveDeps } from './drive';
+import { createConfigClient } from './config-client';
+import { type ConfigServeDeps, createConfigServe } from './config-serve';
+import { createDrive, type Drive, type DriveDeps, driveAllowed } from './drive';
+import { listFolders, openFolder } from './folder-list';
 import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
 import { createGitClient } from './git-client';
 import { createGitOps, createGitServe } from './git-serve';
-import { createGuestAccess } from './guest-access';
+import { createGuestAccess, type GuestProjectMoveRefusal } from './guest-access';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
 import { createLibraryLink, type LibraryLink } from './library-link';
 import { createLinkManager, type LinkManager } from './link-manager';
@@ -82,6 +94,8 @@ import { createNeedsPerson, createSetupPane } from './needs-person';
 import { createPairingPort } from './pairing-port';
 import { createPairingService, type PairingService } from './pairing-service';
 import { createPolicySync, type PolicyDocSource } from './policy';
+import { createRemoteAgents } from './remote-agents';
+import { createRemoteAttention } from './remote-attention';
 import {
   createRequests,
   type RemoteAnswerResult,
@@ -91,6 +105,7 @@ import {
 } from './requests';
 import { sha256Of } from './sha256';
 import { createSnapshotCoalescer } from './snapshot-coalescer';
+import { createSpaceSync } from './space-sync';
 import { createSshDial, prepareControlDir } from './ssh-dialer';
 import { sshExec } from './ssh-exec';
 import { listenStdioLink, type StdioLinkEndpoint } from './stdio-link-endpoint';
@@ -121,6 +136,12 @@ export interface NetworkDeps {
   identity: Identity;
   settings(): NetworkSettings;
   emit(state: NetworkState): void;
+  config?: Omit<
+    ConfigServeDeps,
+    'controller' | 'controllers' | 'send' | 'audit' | 'log' | 'setTimer'
+  >;
+  emitConfigChanged?(event: ServerEvents['remote.configChanged']): void;
+  emitAttention(event: ServerEvents['remote.attention']): void;
   log: NetLog & {
     info(msg: string, data?: Record<string, unknown>): void;
     error(msg: string, data?: Record<string, unknown>): void;
@@ -130,18 +151,26 @@ export interface NetworkDeps {
   hostname?: () => string;
   /** This server's sessions, asks and agents as linked peers may see them (monitor push). */
   monitor: MonitorSource;
+  spaces?: SpacePort;
+  agents?: AgentOpsPort;
   observe: TerminalRuntime['observe'];
   /** The server's side of drive: the human input path, sessions and folders. */
   drive: Pick<
     DriveDeps,
     | 'applyHumanInput'
-    | 'resize'
+    | 'reportSize'
     | 'liveSession'
     | 'agentExists'
     | 'isDirectory'
     | 'openSession'
     | 'closeSession'
   >;
+  sizeOwner: {
+    viewing(sessionId: string, viewer: SizeViewer, initialSize?: TermGeometry): void;
+    left(sessionId: string, viewer: SizeViewer): void;
+    leftEverywhere(match: (viewer: SizeViewer) => boolean): void;
+    ownerOf(sessionId: string): SizeViewer | null;
+  };
   emitTo(peer: object, ...event: Parameters<ServerEventSink>): void;
   /** Opens a visible command session (the needs-person pane); resolves with its id. */
   openCommandSession(command: SessionCommand, folder: string): Promise<string>;
@@ -180,8 +209,12 @@ export interface NetworkService {
   /** A C2 call for pairing.* / link.*, or null when the method isn't the network's. */
   handle(method: string, params: unknown, peer?: object): Promise<unknown> | null;
   disconnected(peer: object): void;
+  sizeAnnounced(sessionId: string, size: TermGeometry): void;
+  sizeOwnerName(owner: SizeViewer): string | null;
   /** Server settings changed: re-bind the listener if its host or port changed. */
   settingsChanged(): Promise<void>;
+  configChanged(area: ConfigArea): void;
+  configControllers(): { machineId: string; name: string }[];
   state(): NetworkState;
   onRevoked(listener: (machineId: string) => void): () => void;
   /** Dials an ssh target and links it; the C2 link.sshAdd call lands here. */
@@ -199,11 +232,12 @@ export interface NetworkService {
   setLibrary(server: LibraryServer): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
+  monitorChanged(): void;
   projectMoveRefusal(
-    sessionId: string,
+    sessionId: string | null,
     spaceId: string,
     confirmed: string[],
-  ): ProjectMoveRefusal | null;
+  ): GuestProjectMoveRefusal | null;
   /** Answers a request of a machine I dialed over ssh (CON-42); never re-sent. */
   answerRemoteRequest(
     machineId: string,
@@ -269,16 +303,73 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
   const directory = createRemoteDirectory(() => identity.machineId);
   /** The last state each link was seen in, to act once on up and down. */
-  const seen = new Map<string, LinkState>();
+  const seen = new Map<string, { state: LinkState; muted: boolean; monitoring: boolean }>();
+  const messageSeen = new Map<string, LinkState>();
+  const snapshotGenerations = new Map<string, symbol>();
+  const remoteAttention = createRemoteAttention({
+    machine(machineId) {
+      const record = store.get(machineId);
+      if (!record || record.trust !== 'own' || !isDialedSsh(record)) return null;
+      return { name: record.name, muted: record.alertsMuted === true };
+    },
+    emit: deps.emitAttention,
+    now,
+    away: () => deps.monitor.ownerPresence() === 'away',
+    peerMinor: (machineId) => manager.peerMinor(machineId),
+  });
+  const resetSnapshotConnection = (machineId: string) => {
+    snapshotGenerations.set(machineId, Symbol());
+    directory.resetSnapshotSequence(machineId);
+    remoteAttention.linkChanged(machineId);
+  };
+  const servedSeen = new Map<string, { channel: 'accepted' | undefined; state: LinkState }>();
+  const waitingForSnapshot = new Set<string>();
   /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
   const capsSeen = new Map<string, string>();
   const live = (st: LinkState | undefined) => st === 'up' || st === 'degraded';
+  const mutualSsh = (machineId: string) => {
+    const record = store.get(machineId);
+    return isDialedSsh(record) && isInboundSsh(record);
+  };
+  const snapshotChannel = (machineId: string) => (mutualSsh(machineId) ? 'accepted' : undefined);
+  const viewServingChannel = (machineId: string) =>
+    isInboundSsh(store.get(machineId)) ? 'accepted' : undefined;
+  const viewServingState = (machineId: string) => {
+    const channel = viewServingChannel(machineId);
+    return channel
+      ? manager.channelState(machineId, channel)
+      : (manager.view(machineId)?.state ?? null);
+  };
   const capsKey = (c: Capabilities): string => `${c.messaging}/${c.monitor}/${c.drive}`;
+
+  let spaceLinksUp = new Set<string>();
+  const spacePeers = () =>
+    manager.views().map((view) => ({
+      machineId: view.machineId,
+      own: view.trust === 'own',
+      ssh: view.transport === 'ssh',
+      up: live(manager.messagingView(view.machineId)?.state),
+      minor: manager.spaceSyncMinor(view.machineId),
+    }));
+  const refreshSpaceLinks = () => {
+    if (!spaceSync) return;
+    const previous = spaceLinksUp;
+    spaceLinksUp = new Set(
+      spacePeers()
+        .filter(
+          (peer) => peer.own && peer.ssh && peer.up && (peer.minor ?? 0) >= SPACE_SYNC_MIN_MINOR,
+        )
+        .map((peer) => peer.machineId),
+    );
+    for (const id of previous) if (!spaceLinksUp.has(id)) spaceSync.forget(id);
+    for (const id of spaceLinksUp) if (!previous.has(id)) spaceSync.linkUp(id);
+  };
 
   // Runs on every link change, synchronously, so remote rows and the outbox follow at once;
   // only the C2 broadcast below is coalesced.
   const onLinksChanged = (): void => {
     const views = manager.views();
+    refreshSpaceLinks();
     const ids = new Set([...grantEligibilitySeen.keys(), ...views.map((v) => v.machineId)]);
     let eligibilityChanged = false;
     for (const id of ids) {
@@ -288,10 +379,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       else grantEligibilitySeen.delete(id);
     }
     if (eligibilityChanged) for (const listener of grantEligibilityListeners) listener();
-    directory.setLinks(views, selfName());
+    directory.setLinks(
+      views.map((v) => manager.messagingView(v.machineId) ?? v),
+      selfName(),
+    );
     for (const v of views) {
-      const before = seen.get(v.machineId);
-      seen.set(v.machineId, v.state);
+      if (!live(manager.channelState(v.machineId, 'dialed') ?? undefined))
+        configClient.linkDown(v.machineId);
+      const previous = seen.get(v.machineId);
+      const before = previous?.state;
+      const muted = v.trust === 'own' && v.alertsMuted === true;
+      const monitoring = v.peerCapabilities?.monitor === true;
+      seen.set(v.machineId, { state: v.state, muted, monitoring });
+      if (muted && !previous?.muted) remoteAttention.muted(v.machineId);
+      const messageBefore = messageSeen.get(v.machineId);
+      const messageState = manager.messagingView(v.machineId)?.state ?? v.state;
+      messageSeen.set(v.machineId, messageState);
       if (v.trust === 'guest' && v.state === 'identity-changed' && before !== v.state) {
         try {
           const link = store.get(v.machineId);
@@ -302,38 +405,81 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
           });
         }
       }
+      if (previous && live(before) && live(v.state) && monitoring !== previous.monitoring) {
+        snapshotGenerations.set(v.machineId, Symbol());
+        remoteAttention.linkChanged(v.machineId);
+      }
       const capsBefore = capsSeen.get(v.machineId);
       const capsNow = capsKey(v.capabilities);
       capsSeen.set(v.machineId, capsNow);
-      if (live(v.state) && !live(before)) {
-        messaging.linkUp(v.machineId);
-        publisher.pushTo(v.machineId);
-      } else if (!live(v.state) && live(before)) messaging.linkDown(v.machineId);
-      // What the peer sees depends on these, so a change is pushed at once, not only on up.
-      else if (live(v.state) && capsBefore !== undefined && capsBefore !== capsNow)
+      if (live(v.state) && !live(before)) resetSnapshotConnection(v.machineId);
+      else if (!live(v.state) && live(before)) {
+        snapshotGenerations.delete(v.machineId);
+        remoteAttention.linkChanged(v.machineId);
+      }
+      if (live(messageState) && !live(messageBefore)) messaging.linkUp(v.machineId);
+      else if (!live(messageState) && live(messageBefore)) messaging.linkDown(v.machineId);
+
+      const servedBefore = servedSeen.get(v.machineId);
+      const channel = snapshotChannel(v.machineId);
+      if (!channel) waitingForSnapshot.delete(v.machineId);
+      else if (!live(v.state) && directory.snapshotOf(v.machineId))
+        waitingForSnapshot.add(v.machineId);
+      const servedNow = channel ? (manager.channelState(v.machineId, channel) ?? 'down') : v.state;
+      servedSeen.set(v.machineId, { channel, state: servedNow });
+      if (
+        live(servedNow) &&
+        (servedBefore?.channel !== channel || !live(servedBefore?.state) || capsBefore !== capsNow)
+      )
         publisher.pushTo(v.machineId);
       relay.linkChanged(v.machineId);
       drive.linkChanged(v.machineId);
+      if (!live(manager.channelState(v.machineId, 'dialed') ?? undefined))
+        remoteAgents.linkDown(v.machineId);
       calls.linkChanged(v.machineId);
-      libraryLink.linkChanged(v.machineId, live(v.state));
-      if (!live(v.state)) fsServe.linkDown(v.machineId);
+      libraryLink.linkChanged(
+        v.machineId,
+        live(manager.channelState(v.machineId, 'accepted') ?? undefined),
+      );
+      if (!live(manager.channelState(v.machineId, 'accepted') ?? undefined))
+        fsServe.linkDown(v.machineId);
+      if (!live(viewServingState(v.machineId) ?? undefined)) {
+        deps.sizeOwner.leftEverywhere(
+          (viewer) => viewer.kind === 'link' && viewer.machineId === v.machineId,
+        );
+      }
     }
     // A forgotten link has no view left, so the hooks run for the id it had and its maps are cleared.
     const linkedNow = new Set(views.map((v) => v.machineId));
-    for (const [machineId, before] of [...seen]) {
+    for (const machineId of [...seen.keys()]) {
       if (linkedNow.has(machineId)) continue;
+      const messageBefore = messageSeen.get(machineId);
       pruneLibrarySessions(machineId);
       seen.delete(machineId);
+      configClient.linkDown(machineId);
+      snapshotGenerations.delete(machineId);
+      remoteAttention.forget(machineId);
       capsSeen.delete(machineId);
-      if (live(before)) messaging.linkDown(machineId);
+      servedSeen.delete(machineId);
+      waitingForSnapshot.delete(machineId);
+      messageSeen.delete(machineId);
+      if (live(messageBefore)) messaging.linkDown(machineId);
       relay.linkChanged(machineId);
+      deps.sizeOwner.leftEverywhere(
+        (viewer) => viewer.kind === 'link' && viewer.machineId === machineId,
+      );
       drive.linkChanged(machineId);
+      remoteAgents.linkDown(machineId);
+      agentServe?.forget(machineId);
       fsServe.linkDown(machineId);
       libraryLink.linkChanged(machineId, false);
     }
     calls.settleAbsent(views.map((v) => v.machineId));
-    fsClient.linksChanged(views);
-    gitClient.linksChanged(views);
+    const dialed = views.filter(
+      (view) => view.transport !== 'ssh' || isDialedSsh(store.get(view.machineId)),
+    );
+    fsClient.linksChanged(dialed);
+    gitClient.linksChanged(dialed);
     requests.linksChanged();
     policy.linksChanged();
     for (const l of portListeners) l();
@@ -349,15 +495,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
 
   // A peer's snapshots are applied at most once per window, so a burst costs one recompute.
-  const snapshots = createSnapshotCoalescer({
+  const snapshots = createSnapshotCoalescer<{ generation: symbol; snapshot: MonitorSnapshot }>({
     now,
     after,
-    apply: (machineId, snapshot) => {
+    apply: (machineId, { generation, snapshot }) => {
+      if (generation !== snapshotGenerations.get(machineId)) return;
       const previous = directory.snapshotOf(machineId);
       directory.apply(machineId, snapshot);
       const current = directory.snapshotOf(machineId);
-      if (current && current !== previous && isDialedSsh(store.get(machineId)))
-        pruneLibrarySessions(machineId, new Set(current.sessions.map((s) => s.sessionId)));
+      if (current && current !== previous && isDialedSsh(store.get(machineId))) {
+        if (live(manager.view(machineId)?.state)) waitingForSnapshot.delete(machineId);
+        if (seen.get(machineId)?.monitoring) remoteAttention.snapshot(machineId, current);
+        pruneLibrarySessions(
+          machineId,
+          new Set(current.sessions.map((session) => session.sessionId)),
+        );
+      }
       for (const l of portListeners) l();
       changed();
     },
@@ -430,21 +583,53 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     now,
     rand: Math.random,
     after,
+    onMalformedSpaceSync: (machineId) => spaceSync?.malformed(machineId),
     onMalformedMessage: (machineId, envelope) => messaging.onMalformedMessage(machineId, envelope),
-    onFrame: (machineId, f) => {
-      if (f.t === 'guest.directory') {
+    onFrame: (machineId, f, channel) => {
+      if (f.t === 'config.req') {
+        void configServe
+          ?.request(machineId, f, channel)
+          .catch(() => deps.log.error('configuration response failed'));
+      } else if (f.t === 'config.res') {
+        if (channel === 'dialed') configClient.result(machineId, f);
+      } else if (f.t === 'config.changed') {
+        if (channel === 'dialed') configClient.changed(machineId, f);
+      } else if (f.t === 'agent.req') {
+        void agentServe?.request(
+          machineId,
+          f,
+          channel === 'accepted' &&
+            (manager.peerMinor(machineId, channel) ?? 0) >= AGENT_MANAGE_MIN_MINOR,
+        );
+      } else if (f.t === 'agent.res') {
+        if (
+          channel === 'dialed' &&
+          isDialedSsh(store.get(machineId)) &&
+          (manager.peerMinor(machineId, channel) ?? 0) >= AGENT_MANAGE_MIN_MINOR
+        )
+          remoteAgents.result(machineId, f);
+      } else if (f.t === 'space.sync') {
+        spaceSync?.frame(
+          machineId,
+          f,
+          channel !== null && (manager.peerMinor(machineId, channel) ?? 0) >= SPACE_SYNC_MIN_MINOR,
+        );
+      } else if (f.t === 'guest.directory') {
         const link = store.get(machineId);
         if (link?.trust === 'guest')
           guestDirectories.offer(machineId, {
             linkId: link.linkId,
             rows: f.sessions,
           });
-      } else if (f.t === 'snapshot' && store.get(machineId)?.trust !== 'guest')
-        snapshots.offer(machineId, f.snapshot);
-      else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') messaging.onFrame(machineId, f);
+      } else if (f.t === 'snapshot' && store.get(machineId)?.trust !== 'guest') {
+        const generation = snapshotGenerations.get(machineId);
+        if (generation) snapshots.offer(machineId, { generation, snapshot: f.snapshot });
+      } else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt')
+        messaging.onFrame(machineId, f, channel);
       else if (
         f.t === 'drive.input' ||
         f.t === 'drive.resize' ||
+        f.t === 'drive.size' ||
         f.t === 'drive.open' ||
         f.t === 'drive.close' ||
         f.t === 'drive.result' ||
@@ -453,24 +638,24 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'drive.discard'
       )
         void drive
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('drive frame failed', { message: String(err) }));
       else if (f.t === 'call')
         void calls
-          .serveCall(machineId, f)
+          .serveCall(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('call failed', { message: String(err) }));
       else if (f.t === 'call.result') calls.onResult(machineId, f);
-      else if (f.t === 'library.call') libraryLink.serve(machineId, f);
+      else if (f.t === 'library.call') libraryLink.serve(machineId, f, channel);
       else if (f.t === 'library.result') libraryLink.onResult(machineId, f);
       else if (f.t === 'fs.res' || f.t === 'fs.changed') fsClient.onFrame(machineId, f);
       else if (f.t === 'git.res') gitClient.onFrame(machineId, f);
       else if (f.t === 'fs.req' || f.t === 'fs.write' || f.t === 'fs.watch' || f.t === 'fs.unwatch')
         void fsServe
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('fs frame failed', { message: String(err) }));
       else if (f.t === 'git.req')
         void gitServe
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('git frame failed', { message: String(err) }));
       else if (
         f.t === 'policy.changed' ||
@@ -478,10 +663,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'policy.pushed' ||
         f.t === 'policy.revoke'
       )
-        policy.onFrame(machineId, f);
+        policy.onFrame(machineId, f, channel);
       else if (f.t === 'request.mirror' || f.t === 'request.answer' || f.t === 'request.answered')
         void requests
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) =>
             deps.log.error('request frame failed', { message: String(err) }),
           );
@@ -490,21 +675,45 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'view.opened' ||
         f.t === 'view.data' ||
         f.t === 'view.size' ||
+        f.t === 'view.owner' ||
         f.t === 'view.end' ||
         f.t === 'view.close'
       )
         void relay
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('view frame failed', { message: String(err) }));
     },
     changed,
     onOwnerKey: (pair) => onOwnerKey(pair),
-    connectionReplaced: (machineId) => policy.connectionReplaced(machineId),
-    reconnected: (machineId) => {
+    connectionReplaced: (machineId, channel, cause) => {
+      if (channel === 'dialed') resetSnapshotConnection(machineId);
+      if (cause !== 'replacement') return;
+      if (
+        spaceLinksUp.has(machineId) &&
+        (channel === 'dialed' || !live(manager.channelState(machineId, 'dialed') ?? undefined))
+      ) {
+        spaceSync?.forget(machineId);
+        spaceSync?.linkUp(machineId);
+      }
+      policy.connectionReplaced(machineId, channel);
+      if (mutualSsh(machineId)) {
+        relay.connectionReplaced(machineId, channel);
+        if (channel === 'accepted') {
+          deps.sizeOwner.leftEverywhere(
+            (viewer) => viewer.kind === 'link' && viewer.machineId === machineId,
+          );
+        }
+      }
+    },
+    reconnected: (machineId, channel, cause) => {
       messaging.reconnected(machineId);
       publisher.pushTo(machineId);
-      fsClient.reconnected(machineId);
-      gitClient.reconnected(machineId);
+      if (channel === 'dialed' && cause === 'replacement') {
+        fsClient.reconnected(machineId);
+        gitClient.reconnected(machineId);
+        configClient.linkDown(machineId);
+        remoteAgents.linkDown(machineId);
+      }
     },
   });
 
@@ -542,21 +751,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       };
     },
   });
-  const probeAgents = createAgentProbe({
+  const probeOptions = {
     ssh: {
       sshPath: process.env.CONDUIT_SSH_PATH || 'ssh',
       sshArgsPrefix: deps.sshArgsPrefix,
       controlDir: sshControlDir,
     },
     exec: sshExec,
-  });
+  };
 
   const machines: Machines = createMachines({
     manager,
     store,
     bootstrap: bootstrapAndLink,
     directory,
-    probe: probeAgents,
+    probe: createAgentProbe(probeOptions),
+    refreshRuntime: createRuntimeEndpointProbe(probeOptions),
     changed,
   });
 
@@ -565,17 +775,49 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     return text === null ? [] : parseSshConfigHosts(text);
   };
 
+  const servedState = (machineId: string) => manager.channelState(machineId, 'accepted');
   const linkInfo = () =>
     manager.views().map((v) => ({
       machineId: v.machineId,
       state: v.state,
       trust: v.trust,
+      transport: v.transport,
       capabilities: v.capabilities,
       peerCapabilities: v.peerCapabilities,
       name: v.name,
       linkId: v.linkId,
     }));
+  const sizeOwnerName = (owner: SizeViewer) =>
+    owner.kind === 'app' ? selfName() : (store.get(owner.machineId)?.name ?? null);
   const relay = createViewRelay({
+    mutual: mutualSsh,
+    servedState: viewServingState,
+    servedMinor: (machineId) => manager.peerMinor(machineId, viewServingChannel(machineId)),
+    canDrive: (machineId) => {
+      const record = store.get(machineId);
+      const view = manager.view(machineId);
+      const state = viewServingState(machineId);
+      return (
+        view !== null &&
+        state !== null &&
+        (!isDialedSsh(record) || isInboundSsh(record)) &&
+        driveAllowed({ ...view, state })
+      );
+    },
+    viewing: (sessionId, viewer, size) =>
+      deps.sizeOwner.viewing(sessionId, { kind: 'link', ...viewer }, size),
+    left: (sessionId, viewer) => deps.sizeOwner.left(sessionId, { kind: 'link', ...viewer }),
+    ownerFor(sessionId, viewer): SizeOwnerState {
+      const owner = deps.sizeOwner.ownerOf(sessionId);
+      if (!owner) return { owner: 'none', name: null };
+      if (
+        owner.kind === 'link' &&
+        owner.machineId === viewer.machineId &&
+        owner.viewId === viewer.viewId
+      )
+        return { owner: 'you', name: null };
+      return { owner: 'other', name: sizeOwnerName(owner) };
+    },
     links: linkInfo,
     sessions: deps.monitor.sessions,
     observe: deps.observe,
@@ -592,12 +834,23 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   );
   const drive: Drive = createDrive({
     ...deps.drive,
-    attachmentMinor: (machineId) =>
-      store.get(machineId)?.trust === 'own' ? manager.peerMinor(machineId) : null,
+    peerMinor: (machineId) => manager.peerMinor(machineId),
+    attachmentMinor: (machineId, direction) => {
+      const record = store.get(machineId);
+      if (record?.trust !== 'own') return null;
+      return manager.peerMinor(machineId, record.transport === 'ssh' ? direction : undefined);
+    },
+    servedState: (machineId) =>
+      store.get(machineId)?.transport === 'ssh'
+        ? servedState(machineId)
+        : (manager.view(machineId)?.state ?? null),
     stageAttachments: terminalAttachments.stage,
     discardAttachments: terminalAttachments.discard,
     links: linkInfo,
-    dialedSsh: (machineId) => isDialedSsh(store.get(machineId)),
+    dialedSsh: (machineId) => {
+      const record = store.get(machineId);
+      return isDialedSsh(record) && !isInboundSsh(record);
+    },
     send: (machineId, frame) => manager.send(machineId, frame),
     audit,
     now,
@@ -606,6 +859,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     log: (message) => deps.log.warn(message),
   });
   const calls = createCalls({
+    servedState,
     linkOf: (machineId) => store.get(machineId),
     linkState: (machineId) => manager.view(machineId)?.state ?? null,
     peerMinor: (machineId) => manager.peerMinor(machineId),
@@ -625,18 +879,55 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         .filter((view) => isInboundSsh(store.get(view.machineId)))
         .map((view) => view.machineId),
     isDialedSsh: (machineId) => isDialedSsh(store.get(machineId)),
-    peerMinor: (machineId) => manager.peerMinor(machineId),
-    linkState: (machineId) => {
-      const state = manager.view(machineId)?.state;
-      if (state === undefined) return null;
-      return state === 'up' || state === 'degraded' ? state : 'down';
-    },
+    peerMinor: (machineId) => manager.peerMinor(machineId, 'accepted'),
+    linkState: servedState,
+    servedState: (machineId) => manager.channelState(machineId, 'dialed'),
     sessionsOf: (machineId) =>
       directory.snapshotOf(machineId)?.sessions.map((session) => session.sessionId) ?? null,
     library: () => library,
     newId: () => `l_${randomBytes(12).toString('hex')}`,
     setTimer: after,
   });
+  const remoteAgents = createRemoteAgents({
+    peerMinor: (machineId) =>
+      isDialedSsh(store.get(machineId)) &&
+      live(manager.channelState(machineId, 'dialed') ?? undefined)
+        ? manager.peerMinor(machineId, 'dialed')
+        : null,
+    send: (machineId, frame) => manager.send(machineId, frame),
+    after,
+  });
+  const folderIo = {
+    home: os.homedir(),
+    realpath: fs.promises.realpath,
+    readdir: (folder: string) => fs.promises.readdir(folder, { withFileTypes: true }),
+    stat: fs.promises.stat,
+  };
+  const agentServe =
+    deps.agents &&
+    createAgentServe({
+      controller: (machineId) => isInboundSsh(store.get(machineId)),
+      drive: (machineId) => {
+        const view = manager.view(machineId);
+        const state = manager.channelState(machineId, 'accepted');
+        return view !== null && state !== null && driveAllowed({ ...view, state });
+      },
+      peerName: (machineId) => store.get(machineId)?.name,
+      domain: deps.agents,
+      spaces: deps.spaces ?? { localOf: () => null },
+      folders: (folder) => listFolders(folder, folderIo),
+      resolveFolder: (folder) => openFolder(folder, folderIo),
+      send: (machineId, frame) => {
+        if (
+          isInboundSsh(store.get(machineId)) &&
+          (manager.peerMinor(machineId, 'accepted') ?? 0) >= AGENT_MANAGE_MIN_MINOR
+        )
+          manager.send(machineId, frame);
+      },
+      audit,
+      now,
+    });
+
   const fsClient = createFsClient({
     linkOf: (machineId) => store.get(machineId),
     linkState: (machineId) => manager.view(machineId)?.state ?? null,
@@ -658,9 +949,50 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     newId: () => `g_${randomBytes(12).toString('hex')}`,
     after,
   });
+  const configClient = createConfigClient({
+    peer: (machineId) => {
+      const view = manager.view(machineId);
+      const revoked = view?.revokedBy != null;
+      const up =
+        isDialedSsh(store.get(machineId)) &&
+        live(manager.channelState(machineId, 'dialed') ?? undefined);
+      return {
+        state: revoked ? 'revoked' : up ? 'up' : 'down',
+        minor: manager.peerMinor(machineId, 'dialed'),
+      };
+    },
+    send: (machineId, frame) => manager.send(machineId, frame),
+    emit: (event) => deps.emitConfigChanged?.(event),
+    newId: () => `config_${randomBytes(12).toString('hex')}`,
+    after,
+  });
+  const configControllers = () =>
+    manager.views().flatMap(({ machineId }) => {
+      const link = store.get(machineId);
+      return isInboundSsh(link) &&
+        live(manager.channelState(machineId, 'accepted') ?? undefined) &&
+        (manager.peerMinor(machineId, 'accepted') ?? 0) >= CONFIG_MIN_MINOR
+        ? [{ machineId, name: link.name }]
+        : [];
+    });
+  const configServe =
+    deps.config &&
+    createConfigServe({
+      ...deps.config,
+      controller: (machineId) =>
+        configControllers().find((controller) => controller.machineId === machineId) ?? null,
+      controllers: () => configControllers().map(({ machineId }) => machineId),
+      send: (machineId, frame) => {
+        if ((manager.peerMinor(machineId, 'accepted') ?? 0) >= CONFIG_MIN_MINOR)
+          manager.send(machineId, frame);
+      },
+      audit: (event) => audit.record(event),
+      log: (area) => deps.log.warn('Could not read a configuration revision', { area }),
+      setTimer: after,
+    });
   const fsServe = createFsServe({
     linkOf: (machineId) => store.get(machineId),
-    linkState: (machineId) => manager.view(machineId)?.state ?? null,
+    servedState,
     sessionRoots: deps.sessionRoots,
     readDir,
     readFile,
@@ -696,7 +1028,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   });
   const gitServe = createGitServe({
     linkOf: (machineId) => store.get(machineId),
-    linkState: (machineId) => manager.view(machineId)?.state ?? null,
+    servedState,
     sessionRoots: deps.sessionRoots,
     git: createGitOps(),
     send: (machineId, frame) => {
@@ -710,7 +1042,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     a: deps.requestPorts.a,
     links: () => manager.views().map((v) => ({ machineId: v.machineId, state: v.state })),
     linkOf: (machineId) => store.get(machineId),
-    peerMinor: (machineId) => manager.peerMinor(machineId),
+    servedState,
+    peerMinor: (machineId, direction) => manager.peerMinor(machineId, direction),
     send: (machineId, frame) => manager.send(machineId, frame),
     audit,
     now,
@@ -720,10 +1053,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const policy = createPolicySync({
     b: deps.policyPorts.b,
     a: deps.policyPorts.a,
-    peerHasFeature: (machineId, feature) => manager.peerHasFeature(machineId, feature),
+    peerHasFeature: (machineId, feature) => manager.peerHasFeature(machineId, feature, 'accepted'),
     links: () => manager.views().map((v) => ({ machineId: v.machineId, state: v.state })),
     linkOf: (machineId) => store.get(machineId),
-    peerMinor: (machineId) => manager.peerMinor(machineId),
+    servedState,
+    peerMinor: (machineId, direction) => manager.peerMinor(machineId, direction),
     send: (machineId, frame) => manager.send(machineId, frame),
     audit,
     now,
@@ -776,7 +1110,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return disk.bavail * disk.bsize;
     },
     machineId: () => identity.machineId,
-    links: linkInfo,
+    links: () => manager.views().map((link) => manager.messagingView(link.machineId) ?? link),
     send: (machineId, frame) => manager.send(machineId, frame),
     guestPace: (machineId, bytes) => manager.guestPace(machineId, bytes),
     waitWritable: (machineId) => manager.waitWritable(machineId),
@@ -793,10 +1127,30 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return link?.trust === 'guest' ? guestAccess.directory(link) : [];
     },
     links: () =>
-      linkInfo().map((l) => ({ ...l, peerMinor: manager.peerMinor(l.machineId) ?? undefined })),
+      linkInfo().map((link) => {
+        const channel = snapshotChannel(link.machineId);
+        return {
+          ...link,
+          state: channel ? (manager.channelState(link.machineId, channel) ?? 'down') : link.state,
+          peerMinor: manager.peerMinor(link.machineId, channel) ?? undefined,
+        };
+      }),
     send: (machineId, frame) => manager.send(machineId, frame),
     after,
   });
+  const spaceSync = deps.spaces
+    ? createSpaceSync({
+        spaces: deps.spaces,
+        machineId: () => identity.machineId,
+        now,
+        peers: spacePeers,
+        send: (id, frame) => manager.send(id, frame) === true,
+        audit,
+        setTimer: after,
+        warn: (message) => deps.log.warn(message),
+      })
+    : null;
+  const unsubscribeSpacePublisher = deps.spaces?.onChange(publisher.changed);
   manager.onRevoked((machineId, revoked) => {
     pruneLibrarySessions(machineId);
     messaging.revoked(machineId);
@@ -869,6 +1223,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     pushPolicy: (machineId: string, baseRev: number, doc: RemotePolicyDoc) =>
       policy.push(machineId, baseRev, doc),
     revokeRemoteGrant: (machineId: string, grantId: string) => policy.revoke(machineId, grantId),
+    ownLinkName: (machineId) => {
+      const record = store.get(machineId);
+      return record?.trust === 'own' ? record.name : undefined;
+    },
     selfName,
   };
 
@@ -1062,7 +1420,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       listening: listener?.addresses() ?? [],
       links: views.map((v) =>
         v.trust === 'own'
-          ? { ...v, snapshot: directory.snapshotOf(v.machineId) }
+          ? {
+              ...v,
+              ...(isInboundSsh(store.get(v.machineId)) ? { controller: true as const } : {}),
+              snapshot:
+                v.transport === 'ssh' && !isDialedSsh(store.get(v.machineId))
+                  ? null
+                  : directory.snapshotOf(v.machineId),
+            }
           : {
               ...v,
               access: byLinkId.get(v.linkId) ?? null,
@@ -1072,7 +1437,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       ),
       pairing: pairing.view(),
       pendingInvite: pairing.pending(),
-      machines: machines.list(),
+      machines: machines
+        .list()
+        .map((machine) =>
+          waitingForSnapshot.has(machine.machine_id) &&
+          live(machine.state === 'disabled' ? undefined : machine.state)
+            ? { ...machine, state: 'down' }
+            : machine,
+        ),
     };
   };
 
@@ -1093,6 +1465,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
 
   return {
+    sizeAnnounced: relay.sizeAnnounced,
+    sizeOwnerName,
     async start() {
       guestAccess.reconcile();
       messaging.start();
@@ -1171,6 +1545,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       }
       pairing.stop();
       snapshots.stop();
+      for (const machineId of snapshotGenerations.keys()) remoteAttention.forget(machineId);
       guestDirectories.stop(true);
       cancelGuestDirectoryFlush?.();
       cancelGuestDirectoryFlush = undefined;
@@ -1183,8 +1558,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       libraryLink.stop();
       fsClient.stop();
       gitClient.stop();
+      configClient.stop();
+      configServe?.stop();
+      remoteAgents.stop();
       requests.stop();
       policy.stop();
+      spaceSync?.close();
+      unsubscribeSpacePublisher?.();
       publisher.stop();
       messaging.stop();
       await manager.stop();
@@ -1207,6 +1587,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         sshHosts,
         fs: fsClient,
         git: gitClient,
+        config: configClient,
+        agent: remoteAgents,
         shares: shareCalls,
         link: linkCalls,
         peer,
@@ -1215,6 +1597,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       relay.disconnected(peer);
       fsClient.peerGone(peer);
     },
+    configChanged: (area) => configServe?.changed(area),
+    configControllers,
     async settingsChanged() {
       const s = deps.settings();
       if (bound && (bound.host !== s.networkBindHost || bound.port !== s.networkPort)) {
@@ -1243,6 +1627,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       library = server;
     },
     localChanged,
+    monitorChanged: publisher.changed,
     projectMoveRefusal: guestAccess.projectMoveRefusal,
     answerRemoteRequest: (machineId, requestId, answer) =>
       requests.answerRemote(machineId, requestId, answer),

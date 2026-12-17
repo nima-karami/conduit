@@ -129,7 +129,7 @@ function harness(
   };
   const deps: FsServeDeps = {
     linkOf: (machineId) => links[machineId] ?? null,
-    linkState: (machineId) => states[machineId] ?? 'up',
+    servedState: (machineId) => states[machineId] ?? 'up',
     sessionRoots: (sessionId) => (sessionId === SESSION ? [proj] : null),
     readDir: vi.fn(readDir),
     readFile: vi.fn(readFile),
@@ -144,8 +144,16 @@ function harness(
     now: () => at,
     ...over,
   };
+  const serve = createFsServe(deps);
   return {
-    serve: createFsServe(deps),
+    serve: {
+      ...serve,
+      onFrame: (
+        id: Parameters<typeof serve.onFrame>[0],
+        frame: Parameters<typeof serve.onFrame>[1],
+        channel: Parameters<typeof serve.onFrame>[2] = 'accepted',
+      ) => serve.onFrame(id, frame, channel),
+    },
     deps,
     sent,
     audits,
@@ -654,3 +662,13 @@ describe('fs-serve writes', () => {
     expect(text(path.join(proj, 'a.txt'))).toBe('hello');
   });
 });
+
+it.each(['dialed', null] as const)(
+  'refuses a controller file request received on %s',
+  async (channel) => {
+    const h = harness();
+    const frame = req('read', path.join(proj, 'a.txt'));
+    await h.serve.onFrame(CONTROLLER, frame, channel);
+    expect(resOf(h.sent, frame.id)).toMatchObject({ ok: false, error: { code: 'refused' } });
+  },
+);

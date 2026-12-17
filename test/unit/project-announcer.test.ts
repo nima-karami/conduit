@@ -79,6 +79,7 @@ describe('projectAnnouncer — moves', () => {
       sessionId: 's1',
       projectId: 'p-1',
       confirmedGains: [],
+      confirmedRules: [],
       requestId: 7,
     });
     expect(pending[0].types).toEqual(['session:opResult']);
@@ -108,13 +109,15 @@ describe('projectAnnouncer — moves', () => {
       requestId: 2,
       ok: false,
       reason: 'needs_confirmation',
-      gains: [{ linkId: 'link-jo', name: 'Jo' }],
+      rules: [{ key: 'new-rule', tool: 'close_session', effect: 'limit_stops' }],
     });
     await Promise.resolve();
     expect(announcer.getSnapshot()).toBe('');
-    expect(confirm.mock.calls[1][0].message).toBe('Jo will be able to message it.');
+    expect(confirm.mock.calls[1][0].message).toBe(
+      'A rule limiting close session will stop applying to api fix.',
+    );
     confirm.mock.calls[1][0].onConfirm();
-    expect(pending[2].send(3)).toMatchObject({ confirmedGains: ['link-jo'] });
+    expect(pending[2].send(3)).toMatchObject({ confirmedGains: [], confirmedRules: ['new-rule'] });
     pending[2].resolve({ type: 'session:opResult', requestId: 3, ok: true });
     await Promise.resolve();
     expect(announcer.getSnapshot()).toBe('Moved api fix to RMB pipeline');

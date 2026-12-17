@@ -11,7 +11,6 @@ import {
   type IpcMainEvent,
   ipcMain,
   Menu,
-  Notification,
   nativeImage,
   powerMonitor,
   screen,
@@ -53,8 +52,10 @@ import {
   APP_HELLO_TIMEOUT_MS,
   type WindowPresence as C2WindowPresence,
   type DataStores,
+  SERVER_SETTINGS_KEYS,
   type ServerEvents,
   type ServerMethods,
+  type ServerSettings,
   type SessionMutation,
 } from '../src/contracts/server-protocol';
 import { SERVER_EXHAUSTED_FILE } from '../src/contracts/session-identity';
@@ -123,7 +124,7 @@ import {
 } from '../src/module-resolver-fs';
 import { seedNewSession } from '../src/new-session-seed';
 import { openWithCommand } from '../src/open-with';
-import { attentionBody } from '../src/os-attention';
+import { attentionBody, remoteAttentionBody } from '../src/os-attention';
 import { hasNautilusPython, linuxIntegration, linuxRoots } from '../src/os-integration/linux';
 import { fileManagerPreference } from '../src/os-integration/preference';
 import { windowsIntegration } from '../src/os-integration/windows';
@@ -284,6 +285,7 @@ import {
 import { NotesWatcher } from './notes-watcher';
 import { OpenFileWatcher } from './open-file-watcher';
 import { createOsFileClipboard, spawnPowerShell } from './os-file-clipboard';
+import { showOsNotification } from './os-notification';
 import { createPathLinkResolver } from './path-link-resolver';
 import { PlanWatcher } from './plan-watcher';
 import {
@@ -1471,6 +1473,7 @@ app.whenReady().then(() => {
   // User settings (theme/fonts/layout/behaviour), persisted to settings.json.
   const settingsFileExistedAtLoad = fs.existsSync(settingsFile());
   let settings: AppSettings = restoreSettings(readBlob(settingsFile()));
+  let missingServerKeys: (keyof ServerSettings)[] = [];
   const releaseNotesOffers = new Map<number, string>();
 
   // Diagnostics logger (Slice A): the host's sole disk writer. Constructed here — before
@@ -1609,6 +1612,7 @@ app.whenReady().then(() => {
         repos,
         launchers: stores.launchers,
         settings,
+        missingServerKeys,
         about: aboutInfo,
         windowId,
       } satisfies HostToWebview);
@@ -1732,18 +1736,29 @@ app.whenReady().then(() => {
     home: string,
     agentId: string,
     ownerWindowId: number,
-    opts: { roots?: string[]; projectId?: string; cardId?: string; brief?: BriefRequest } = {},
+    opts: {
+      roots?: string[];
+      projectId?: string;
+      cardId?: string;
+      brief?: BriefRequest;
+      confirm?: import('../src/placement').PlacementConfirm;
+    } = {},
   ): Promise<ServerMethods['sessions.create']['result']> {
     const pending = pendingCreates.begin(ownerWindowId);
     try {
       const r = await callServer('sessions.create', {
         agentId,
         home,
+        ...(opts.confirm ? { confirm: opts.confirm } : {}),
         ...(opts.roots ? { roots: opts.roots } : {}),
         ...(opts.projectId ? { projectId: opts.projectId } : {}),
         ...(opts.cardId ? { cardId: opts.cardId } : {}),
         ...(opts.brief ? { brief: opts.brief } : {}),
       });
+      if (r.refusal) {
+        pendingCreates.cancel(pending);
+        return r;
+      }
       assignOwner(sessionOwner, r.sessionId, ownerWindowId);
       pendingCreates.resolve(pending, r.sessionId);
       rememberOpen(
@@ -1947,11 +1962,17 @@ app.whenReady().then(() => {
     try {
       if (job && osOpen?.window === 'new') destination = spawnWindow().id;
       const r = await openRepo(m.path, m.agentId, destination, {
+        ...(m.confirm !== undefined ? { confirm: m.confirm } : {}),
         ...(Array.isArray(m.roots) ? { roots: m.roots } : {}),
         ...(typeof m.projectId === 'string' ? { projectId: m.projectId } : {}),
         ...(m.cardId ? { cardId: m.cardId } : {}),
         ...(m.brief !== undefined ? { brief: m.brief } : {}),
       });
+      if (r.refusal) {
+        if (destination !== ownerWindowId) liveWindow(destination)?.close();
+        answer({ droppedRoots: [], refusal: r.refusal });
+        return;
+      }
       if (job && osOpen) {
         completeOsOpen(job, r.sessionId, {
           mode: 'new',
@@ -2472,9 +2493,7 @@ app.whenReady().then(() => {
     const session = store.get(sessionId);
     if (!session) return;
     windowFor(sessionId)?.flashFrame(true);
-    if (!Notification.isSupported()) return;
-    const notif = new Notification({ title: 'Conduit', body: attentionBody(session.name, edge) });
-    notif.on('click', () => {
+    showOsNotification(attentionBody(session.name, edge), () => {
       const w = windowFor(sessionId);
       if (w) {
         w.show();
@@ -2482,7 +2501,6 @@ app.whenReady().then(() => {
         sendToOwner(sessionId, { type: 'activateSession', sessionId });
       }
     });
-    notif.show();
   };
 
   const router = createServerEventRouter({
@@ -2514,8 +2532,14 @@ app.whenReady().then(() => {
     openFileInEditor: sendOpenFileInEditor,
     sessionsApplied,
     onServerSettings: (s) => {
+      const missing = SERVER_SETTINGS_KEYS.filter((key) => !Object.hasOwn(s, key));
+      const keysChanged = missing.join(',') !== missingServerKeys.join(',');
+      missingServerKeys = missing;
       const next = mirrorServerKeys(settings, s);
-      if (JSON.stringify(next) === JSON.stringify(settings)) return;
+      if (JSON.stringify(next) === JSON.stringify(settings)) {
+        if (keysChanged) postState();
+        return;
+      }
       settings = next;
       persistFile(settingsFile(), serializeSettings(settings), 'settings.json');
       postState();
@@ -2534,6 +2558,17 @@ app.whenReady().then(() => {
     osAttention: () => settings.osAttention,
     anyWindowFocused: () => BrowserWindow.getFocusedWindow() !== null,
     notifyAttention,
+    notifyRemoteAttention: (edge) => {
+      focusedWindow()?.flashFrame(true);
+      showOsNotification(remoteAttentionBody(edge), () => {
+        const w = windows.get(lastFocusedWindowId) ?? windows.values().next().value;
+        if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return;
+        if (!e2e) w.show();
+        w.focus();
+        const { machineId, sessionId } = edge;
+        w.webContents.send('to-webview', { type: 'activateRemote', machineId, sessionId });
+      });
+    },
     flash: (sessionId) => {
       const w = windowFor(sessionId);
       if (w && !w.isFocused()) w.flashFrame(true);
@@ -2910,6 +2945,7 @@ app.whenReady().then(() => {
               op: 'setProject',
               projectId: m.projectId,
               confirmedGains: m.confirmedGains,
+              confirmedRules: m.confirmedRules,
             }),
           );
           break;
@@ -2933,6 +2969,23 @@ app.whenReady().then(() => {
             log.info('project', 'project:rename refused', { id: m.id, err: String(err) }),
           );
           break;
+        case 'project:deletePreview': {
+          const { id, requestId } = m;
+          if (typeof id !== 'string' || typeof requestId !== 'number') break;
+          try {
+            const result = await callServer('projects.deletePreview', { id });
+            replyHere({ type: 'project:deletePreviewResult', requestId, rules: result.rules });
+          } catch (error) {
+            log.warn('project', 'project:deletePreview failed', { id, err: String(error) });
+            replyHere({
+              type: 'project:deletePreviewResult',
+              requestId,
+              rules: [],
+              unavailable: true,
+            });
+          }
+          break;
+        }
         case 'project:delete':
           if (typeof m.requestId !== 'number') break;
           try {
@@ -3000,7 +3053,10 @@ app.whenReady().then(() => {
           replyHere({
             type: 'brief:probed',
             requestId: m.requestId,
-            ...(await callServer('briefs.probe', { path: m.path })),
+            ...(await callServer('briefs.probe', {
+              path: m.path,
+              ...(m.includeText === true && { includeText: true }),
+            })),
           });
           break;
         case 'brief:agentPreview':
@@ -4368,6 +4424,25 @@ app.whenReady().then(() => {
           replyHere({ type: 'network:capabilityResult', requestId: m.requestId, result });
           break;
         }
+        case 'network:setAlertsMuted': {
+          const { requestId, machineId, muted } = m;
+          let ok = false;
+          if (
+            typeof machineId === 'string' &&
+            typeof muted === 'boolean' &&
+            windows.get(senderId) === senderWin &&
+            presence.isReady(senderId)
+          ) {
+            try {
+              await callServer('link.setAlertsMuted', { machineId, muted });
+              ok = true;
+            } catch (error) {
+              log.warn('network', 'set alerts muted failed', { error: String(error) });
+            }
+          }
+          replyHere({ type: 'network:alertsMutedResult', requestId, ok });
+          break;
+        }
         case 'network:guest': {
           const { method, params, requestId } = m;
           try {
@@ -4426,6 +4501,87 @@ app.whenReady().then(() => {
         case 'network:get':
           replyHere({ type: 'network:state', state: await callServer('link.list', {}) });
           break;
+        case 'remote:config': {
+          if (
+            e.senderFrame !== e.sender.mainFrame ||
+            windows.get(senderId) !== senderWin ||
+            !presence.isReady(senderId) ||
+            !Number.isSafeInteger(m.requestId) ||
+            m.requestId <= 0
+          )
+            break;
+          let result: ServerMethods['remote.config']['result'];
+          try {
+            result = await callServer('remote.config', { machineId: m.machineId, op: m.op });
+          } catch (error) {
+            result = {
+              ok: false,
+              error:
+                error instanceof ServerCallError && error.kind === 'invalid'
+                  ? 'invalid_value'
+                  : 'unavailable',
+              message: 'Could not manage this machine’s configuration.',
+            };
+          }
+          replyHere({ type: 'remote:configResult', requestId: m.requestId, result });
+          break;
+        }
+        case 'remote:update': {
+          if (
+            e.senderFrame !== e.sender.mainFrame ||
+            windows.get(senderId) !== senderWin ||
+            !presence.isReady(senderId) ||
+            !Number.isSafeInteger(m.requestId) ||
+            m.requestId <= 0
+          )
+            break;
+          let error: string | null = 'This linked machine could not be updated.';
+          try {
+            const network = await callServer('link.list', {});
+            const machine = network.machines.find(({ machine_id }) => machine_id === m.machineId);
+            if (machine) {
+              const result = await callServer(
+                'link.sshBootstrap',
+                { target: machine.target },
+                {
+                  timeoutMs: MACHINES_CONNECT_TIMEOUT_MS,
+                },
+              );
+              if (result.ok) error = null;
+            }
+          } catch (failure) {
+            log.warn('network', 'linked machine update failed', { error: String(failure) });
+          }
+          replyHere({ type: 'remote:updateResult', requestId: m.requestId, error });
+          break;
+        }
+        case 'remote:manage': {
+          try {
+            const reply = await callServer('remote.agent', {
+              machineId: m.machineId,
+              requestId: m.attempt,
+              op: m.op,
+            });
+            replyHere({ type: 'remote:managed', requestId: m.requestId, reply });
+          } catch (error) {
+            replyHere({
+              type: 'remote:managed',
+              requestId: m.requestId,
+              reply: {
+                ok: false,
+                error:
+                  error instanceof ServerCallError && error.kind === 'invalid_value'
+                    ? 'invalid_value'
+                    : 'unavailable',
+                message:
+                  error instanceof ServerCallError
+                    ? error.message
+                    : 'The agent operation is unavailable.',
+              },
+            });
+          }
+          break;
+        }
         case 'remote:attach':
           await remotePanes.attach(senderId, m);
           break;
@@ -5693,14 +5849,17 @@ app.whenReady().then(() => {
         window,
         selectedSessionId: osOpenSelection(osOpenChoice, options.matching),
       };
-      if (settings.askOsOpen || unavailable || !stores.agents.length) {
-        job.picker = picker;
+      const presentPicker = (offer: OsOpenPicker) => {
+        job.picker = offer;
         if (process.env.CONDUIT_E2E !== '1') {
           if (target.isMinimized()) target.restore();
           target.show();
           target.focus();
         }
-        sendToWindow(target.id, { type: 'osOpen:picker', picker });
+        sendToWindow(target.id, { type: 'osOpen:picker', picker: offer });
+      };
+      if (settings.askOsOpen || unavailable || !stores.agents.length) {
+        presentPicker(picker);
         return;
       }
       const existing = osOpenChoice
@@ -5736,8 +5895,14 @@ app.whenReady().then(() => {
       if (!seed.home) return;
       const result = await openRepo(seed.home, agentId, destination, {
         roots: seed.roots,
+        confirm: { guests: [], rules: [] },
         projectId: osOpenChoice ? (seed.projectId ?? undefined) : undefined,
       });
+      if (result.refusal) {
+        if (spawned && !spawned.isDestroyed()) spawned.close();
+        presentPicker({ ...picker, selectedSessionId: null, placementRefusal: result.refusal });
+        return;
+      }
       completeOsOpen(job, result.sessionId);
     } catch (err) {
       if (spawned && !spawned.isDestroyed()) spawned.close();

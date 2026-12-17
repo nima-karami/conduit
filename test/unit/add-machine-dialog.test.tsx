@@ -53,6 +53,28 @@ const buttonNamed = (text: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent === text) ?? null;
 
 describe('AddMachineDialog', () => {
+  it('describes the space sharing and full control before connecting', async () => {
+    await render({ hosts: ['studio'] });
+    const dialog = document.querySelector('[role="dialog"]');
+    const description = dialog?.getAttribute('aria-describedby');
+    expect(document.getElementById(description ?? '')?.textContent).toBe(
+      'This shares your spaces and gives this computer full control of the machine you add.',
+    );
+  });
+
+  it('names the target in the mutual-link update alert', async () => {
+    await render({
+      onSubmit: async () => ({
+        ok: false,
+        error: { code: 'peer_incompatible', detail: { mutualMachine: 'archive-workstation' } },
+      }),
+    });
+    await act(async () => buttonNamed('alpha')?.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'Update Conduit on archive-workstation to link both ways.',
+    );
+  });
+
   it('submits a typed target and shows the needs-person action', async () => {
     const onSubmit = vi.fn((_m: string) => Promise.resolve(needsPassword));
     const onOpenNeedsPerson = vi.fn();

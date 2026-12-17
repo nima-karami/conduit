@@ -54,6 +54,23 @@ function logSpy() {
 }
 
 describe('link store', () => {
+  it('alertsMuted is stored only when true, survives a reopen, and is refused for a guest', () => {
+    const { io, files } = memoryIo();
+    const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+    const store = open();
+    store.put(rec('m-aaaaaaaa'));
+    const guest = guestLinkRecord();
+    store.put(guest);
+
+    expect(store.update('m-aaaaaaaa', { alertsMuted: true })).toHaveProperty('alertsMuted', true);
+    store.update('m-aaaaaaaa', { name: 'renamed' });
+    expect(open().get('m-aaaaaaaa')).toMatchObject({ name: 'renamed', alertsMuted: true });
+
+    expect(store.update('m-aaaaaaaa', { alertsMuted: false })).not.toHaveProperty('alertsMuted');
+    expect(files.get(FILE)).not.toContain('alertsMuted');
+    expect(store.update(guest.machineId, { alertsMuted: true })).toBeNull();
+  });
+
   // The endpoint is set once an ssh peer's record needs one; a tls record never gets one.
   it('update sets ssh on an ssh record and is refused on a tls record', () => {
     const { io } = memoryIo();
@@ -270,7 +287,7 @@ describe('link store', () => {
   });
 
   it('a newer file is read-only: put works in memory and nothing is written', () => {
-    const newer = JSON.stringify({ version: 4, links: [], tombstones: [] });
+    const newer = JSON.stringify({ version: 5, links: [], tombstones: [] });
     const { io, files, writes } = memoryIo({ [FILE]: newer });
     const log = logSpy();
     const store = openLinkStore(FILE, { now: () => T0, log, io });
@@ -513,3 +530,65 @@ it.each([
     });
   },
 );
+
+it('an older build’s rewrite that drops the key loses nothing but the key', () => {
+  const { io, files } = memoryIo();
+  const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const store = open();
+  const ssh = { target: 'vm', node: '/usr/bin/node', mainJs: '/m.js', userData: '/u' };
+  const machineId = 'm-aaaaaaaa';
+  store.put(rec(machineId, { transport: 'ssh', ssh }));
+  store.update(machineId, { controller: true });
+  const current = open().get(machineId);
+  expect(current).toHaveProperty('controller', true);
+  const saved = files.get(FILE);
+  if (!saved) throw new Error('missing link file');
+  const { controller: _controller, ...olderRow } = JSON.parse(saved).links[0];
+  files.set(FILE, JSON.stringify({ version: 3, links: [olderRow], tombstones: [] }));
+  expect(open().get(machineId)).toEqual(olderRow);
+});
+
+it('an explicit null clears the SSH endpoint and the machine metadata', () => {
+  const { io } = memoryIo();
+  const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const store = open();
+  const ssh = { target: 'vm', node: '/usr/bin/node', mainJs: '/m.js', userData: '/u' };
+  const machine = {
+    os: 'linux',
+    arch: 'x64',
+    version: '1',
+    mode: 'light',
+    agents: [],
+    enabled: true,
+    survivesLogout: true,
+  } as const;
+  const id = 'm-aaaaaaaa';
+  store.put(rec(id, { transport: 'ssh', ssh }));
+  store.update(id, { machine: { ...machine, agents: [] } });
+  expect(open().get(id)?.machine).toEqual(machine);
+  store.update(id, { ssh: null, machine: null });
+  expect(open().get(id)).toMatchObject({ ssh: null, machine: null });
+});
+
+it('refuses a controller flag on a TLS record', () => {
+  const { io } = memoryIo();
+  const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const id = 'm-aaaaaaaa';
+  store.put(rec(id));
+  expect(store.update(id, { controller: true })).toBeNull();
+  expect(store.get(id)).not.toHaveProperty('controller');
+});
+
+it('moving an existing dialed endpoint never stores an inbound controller grant', () => {
+  const { io } = memoryIo();
+  const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const store = open();
+  const ssh = { target: 'dialed', node: 'node', mainJs: 'main', userData: 'data' };
+  const id = 'm-aaaaaaaa';
+  store.put(rec(id, { transport: 'ssh', ssh }));
+  const moved = { ...ssh, mainJs: '/new/main' };
+  const updated = store.update(id, { ssh: moved });
+  expect(updated?.ssh).toEqual(moved);
+  expect(updated).not.toHaveProperty('controller');
+  expect(open().get(id)).toEqual(updated);
+});

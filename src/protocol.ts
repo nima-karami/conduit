@@ -42,12 +42,18 @@ import type { SearchFileResult, SearchQuery, TruncatedBy } from './content-searc
 import type { ResolveConversationResume } from './contracts/agent-identity';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
-import type { GitOp, GitReqArgs, GitResult } from './contracts/link-protocol';
+import type { AgentOp, GitOp, GitReqArgs, GitResult, LinkFrame } from './contracts/link-protocol';
 import type { AgentSetupStep, MachineActionResult, MachineMode } from './contracts/machines';
 import type { CodexPostureView } from './contracts/native-launch';
 import type { NetworkState } from './contracts/network-state';
 import type { Job, LimitEpisode } from './contracts/scheduler';
-import type { RuntimeHealth, ServerMethods, ServerSettings } from './contracts/server-protocol';
+import type {
+  RemoteAgentReply,
+  RuntimeHealth,
+  ServerMethods,
+  ServerSettings,
+} from './contracts/server-protocol';
+import type { SizeOwnerState } from './contracts/terminal-size';
 import type { DroppedRoot, SessionOpReason as FolderSessionOpReason } from './folder-validation';
 import type { GitFailure } from './git-exec';
 import type { RefEndpoint } from './git-range';
@@ -59,6 +65,7 @@ import type { DragOutRefusal } from './outgoing-paths';
 import type { ResolveRoot } from './path-link-roots';
 import type { TokenResolution } from './path-resolve';
 import type { PipelineConfig } from './pipeline';
+import type { PlacementConfirm, SpaceRuleChange } from './placement';
 import type { PlanCommentPatch, PlanCommentsData } from './plan-comments';
 import type { PreviewReason } from './preview-url';
 import type { QueueSummary } from './queue-summary';
@@ -491,7 +498,7 @@ export interface MoveAccessGain {
 }
 
 export type ProjectMoveRefusal =
-  | { reason: 'needs_confirmation'; gains: MoveAccessGain[] }
+  | { reason: 'needs_confirmation'; gains: MoveAccessGain[]; rules: SpaceRuleChange[] }
   | { reason: 'links-unavailable'; message: string };
 export type LocateReason = SessionOpReason | 'cancelled';
 
@@ -546,6 +553,7 @@ export type HostToWebview =
       /** Registry members joined with launchers.json usage, in `agents` order (mf-new-session §3.2). */
       launchers: LauncherDTO[];
       settings: AppSettings;
+      missingServerKeys?: (keyof ServerSettings)[];
       about: AboutInfo;
       // The id of the window receiving this state (multi-window Slice B). The renderer
       // uses it to exclude itself from the "Move to window…" picker (win:list).
@@ -563,6 +571,7 @@ export type HostToWebview =
   // Terminal output streamed from the PTY in the extension host. `replay` is set only on a cold
   // replay of persisted history: ConPTY addresses the screen absolutely, so each run of `data` is
   // written at the size it was recorded at, then the terminal is fit back to its pane.
+  | { type: 'term:size'; sessionId: string; size: TermGeometry; owner: SizeOwnerState }
   | { type: 'term:data'; sessionId: string; data: string; replay?: ReplayRun[] }
   | { type: 'term:exit'; sessionId: string; code: number }
   | { type: 'dirEntries'; path: string; entries: DirEntryDTO[] }
@@ -702,9 +711,24 @@ export type HostToWebview =
     }
   | { type: 'library:state'; state: LibraryUiState }
   | { type: 'network:state'; state: NetworkState }
+  | { type: 'network:alertsMutedResult'; requestId: number; ok: boolean }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).
+  | {
+      type: 'remote:configResult';
+      requestId: number;
+      result: ServerMethods['remote.config']['result'];
+    }
+  | {
+      type: 'remote:configChanged';
+      requestId?: number;
+      machineId: string;
+      revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'];
+    }
+  | { type: 'remote:updateResult'; requestId: number; error: string | null }
+  | { type: 'remote:managed'; requestId: number; reply: RemoteAgentReply }
   | { type: 'remote:attached'; requestId: number; result: RemoteAttachResult }
+  | { type: 'remote:owner'; viewId: string; owner: SizeOwnerState }
   | { type: 'remote:data'; viewId: string; data: string }
   | {
       type: 'remote:state';
@@ -940,6 +964,7 @@ export type HostToWebview =
   // Host requests the renderer to activate (focus) a specific session — sent when the
   // user clicks an OS notification for a backgrounded session (T1A).
   | { type: 'activateSession'; sessionId: string }
+  | { type: 'activateRemote'; machineId: string; sessionId: string }
   // One-shot tab restore (editor-tabs-persist): the persisted open file docs, sent once after
   // sessions are restored so the renderer can re-seed `docState` attached to its (stale)
   // sessions. Only sent when `restoreSessions` is on; absent/older docs.json ⇒ no message ⇒ no
@@ -981,6 +1006,7 @@ export type HostToWebview =
       ok: boolean;
       reason?: SessionOpReason;
       gains?: MoveAccessGain[];
+      rules?: SpaceRuleChange[];
       message?: string;
     }
   | {
@@ -997,6 +1023,12 @@ export type HostToWebview =
       sessionId: string;
       ok: boolean;
       reason?: AgentScopeReason;
+    }
+  | {
+      type: 'project:deletePreviewResult';
+      requestId: number;
+      rules: SpaceRuleChange[];
+      unavailable?: true;
     }
   | { type: 'project:created'; requestId: number; id: string }
   // Posted after the `state` that carries the new launcher, so its id is already in `agents`.
@@ -1035,12 +1067,20 @@ export type HostToWebview =
     }
   | {
       type: 'openRepo:result';
+      refusal?: ProjectMoveRefusal;
       requestId: number;
       sessionId?: string;
       droppedRoots: DroppedRoot[];
       error?: 'home-missing' | 'invalid-path' | 'unknown-agent' | 'server-unavailable' | BriefError;
     }
-  | { type: 'brief:probed'; requestId: number; ok: boolean; bytes?: number; error?: BriefError }
+  | {
+      type: 'brief:probed';
+      requestId: number;
+      ok: boolean;
+      bytes?: number;
+      text?: string | null;
+      error?: BriefError;
+    }
   | {
       type: 'brief:agentPreviewed';
       requestId: number;
@@ -1190,6 +1230,7 @@ export type WebviewToHost =
   // With a `requestId` the host answers `openRepo:result` (mf-model spec §3.2).
   | {
       type: 'openRepo';
+      confirm?: PlacementConfirm;
       path: string;
       agentId: string;
       cardId?: string;
@@ -1229,7 +1270,7 @@ export type WebviewToHost =
       /** true ⇒ append the elided brief args. */
       brief?: boolean;
     }
-  | { type: 'brief:probe'; requestId: number; path: string }
+  | { type: 'brief:probe'; requestId: number; path: string; includeText?: true }
   | { type: 'brief:agentPreview'; requestId: number; agentId: string }
   | { type: 'file:pick'; requestId: number; title: string }
   // The session's view moved to `path`: the host arms its watch, rescans repos and checks folder
@@ -1264,10 +1305,12 @@ export type WebviewToHost =
       sessionId: string;
       projectId: string | null;
       confirmedGains: string[];
+      confirmedRules?: string[];
       requestId?: number;
     }
   | { type: 'project:create'; name: string; requestId: number }
   | { type: 'project:rename'; id: string; name: string }
+  | { type: 'project:deletePreview'; id: string; requestId: number }
   | { type: 'project:delete'; id: string; requestId: number }
   | { type: 'project:reorder'; ids: string[] }
   | { type: 'readDir'; path: string }
@@ -1588,12 +1631,13 @@ export type WebviewToHost =
   // The pane's colours and cell size, sent before term:start and on a theme or font change: the
   // server passes them to hc on every attach so it can answer a program's display queries.
   | { type: 'term:facts'; sessionId: string; facts: DisplayFacts }
-  | { type: 'term:resize'; sessionId: string; cols: number; rows: number }
+  | { type: 'term:resize'; sessionId: string; cols: number; rows: number; claim?: boolean }
   | { type: 'term:dispose'; sessionId: string }
   | (GuestNetworkRequest & { type: 'network:guest'; requestId: number })
   | { type: 'mcp:attachments:pick'; requestId: number; keep: string[]; remote: boolean }
   | { type: 'mcp:attachment:save'; requestId: number; messageId: string; attachmentId: string }
   | { type: 'network:get' }
+  | { type: 'network:setAlertsMuted'; requestId: number; machineId: string; muted: boolean }
   | {
       type: 'network:setCapability';
       requestId: number;
@@ -1602,10 +1646,21 @@ export type WebviewToHost =
       on: boolean;
       expectedToken: string;
     }
+  | ({ type: 'remote:config'; requestId: number } & ServerMethods['remote.config']['params'])
+  | { type: 'remote:update'; requestId: number; machineId: string }
+  | { type: 'remote:manage'; requestId: number; attempt: string; machineId: string; op: AgentOp }
   | { type: 'remote:attach'; requestId: number; machineId: string; sessionId: string }
   | { type: 'remote:detach'; viewId: string }
   | { type: 'remote:input'; machineId: string; sessionId: string; data: string }
-  | { type: 'remote:resize'; machineId: string; sessionId: string; cols: number; rows: number }
+  | {
+      type: 'remote:resize';
+      viewId: string;
+      machineId: string;
+      sessionId: string;
+      cols: number;
+      rows: number;
+      claim: boolean;
+    }
   | { type: 'remote:close'; requestId: number; machineId: string; sessionId: string }
   | { type: 'machines:connect'; requestId: number; machine: string }
   | { type: 'machines:disconnect'; requestId: number; machine: string }

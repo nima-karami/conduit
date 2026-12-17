@@ -9,7 +9,11 @@ import {
   driveAllowed,
 } from '../../server/network/drive';
 import { RpcFault } from '../../server/transport/pipe';
-import { type LinkFrame, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/link-protocol';
+import {
+  type LinkFrame,
+  type LinkState,
+  OWN_DEFAULT_CAPABILITIES,
+} from '../../src/contracts/link-protocol';
 
 // The serving-side rules are the security boundary of drive (plan Slice 8 rulings): every frame
 // re-checks my record of the link, and nothing a peer sends can turn drive on.
@@ -17,11 +21,18 @@ import { type LinkFrame, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/li
 const machine = 'm-12345678';
 
 function setup(
-  opts: { drive?: boolean; peerDrive?: boolean; dialed?: boolean; minor?: number } = {},
+  opts: {
+    drive?: boolean;
+    peerDrive?: boolean;
+    dialed?: boolean;
+    minor?: number;
+    accepted?: LinkState | null;
+  } = {},
 ) {
   let clock = 1_000_000;
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
   const link: DriveLink = {
+    transport: 'ssh',
     machineId: machine,
     state: 'up',
     capabilities: { ...OWN_DEFAULT_CAPABILITIES, drive: opts.drive ?? true },
@@ -36,8 +47,10 @@ function setup(
   let releaseDir: ((v: boolean) => void) | null = null;
   const deps = {
     links: () => [link],
+    servedState: () => (opts.accepted === undefined ? link.state : opts.accepted),
     dialedSsh: () => opts.dialed ?? false,
     attachmentMinor: () => opts.minor ?? 10,
+    peerMinor: () => opts.minor ?? 10,
     discardAttachments: vi.fn(async () => {}),
     stageAttachments: vi.fn(async (_owner, _images, isLive: () => boolean) => {
       if (!isLive()) throw new Error('session ended');
@@ -56,9 +69,15 @@ function setup(
       typed.push({ sessionId, data });
       return true;
     }),
-    resize: vi.fn((sessionId: string, size: { cols: number; rows: number }) => {
-      resized.push({ sessionId, ...size });
-    }),
+    reportSize: vi.fn(
+      (
+        sessionId: string,
+        _viewer: { machineId: string; viewId: string | null },
+        report: { size: { cols: number; rows: number }; claim: boolean },
+      ) => {
+        resized.push({ sessionId, ...report.size });
+      },
+    ),
     openSession: vi.fn(async (agentId: string, folder: string) => {
       opened.push({ agentId, folder });
       return 's-new';
@@ -97,7 +116,14 @@ function setup(
   const results = () =>
     frames.filter((f): f is Extract<LinkFrame, { t: 'drive.result' }> => f.t === 'drive.result');
   return {
-    drive,
+    drive: {
+      ...drive,
+      onFrame: (
+        id: Parameters<typeof drive.onFrame>[0],
+        frame: Parameters<typeof drive.onFrame>[1],
+        channel: Parameters<typeof drive.onFrame>[2] = 'accepted',
+      ) => drive.onFrame(id, frame, channel),
+    },
     deps,
     link,
     frames,
@@ -120,7 +146,7 @@ describe('drive capability seam', () => {
   });
 
   it('follows only my record of the link, never the peer’s', () => {
-    const base = { machineId: machine, state: 'up' as const };
+    const base = { machineId: machine, state: 'up' as const, transport: 'tls' as const };
     const on = { ...OWN_DEFAULT_CAPABILITIES, drive: true };
     expect(
       driveAllowed({ ...base, capabilities: OWN_DEFAULT_CAPABILITIES, peerCapabilities: on }),
@@ -134,6 +160,55 @@ describe('drive capability seam', () => {
     ).toBe(false);
     expect(driveAllowed(undefined)).toBe(false);
   });
+});
+
+const SIZE = { cols: 120, rows: 40 };
+const CLAIM = { size: SIZE, claim: true };
+const sizeFrame = {
+  t: 'drive.size',
+  sessionId: 's1',
+  viewId: 'v-1',
+  ...SIZE,
+  claim: true,
+} as const;
+
+it('drive.size with claim reports a claim for that view', async () => {
+  const t = setup();
+  await t.drive.onFrame(machine, sizeFrame);
+  expect(t.deps.reportSize).toHaveBeenCalledWith(
+    's1',
+    { machineId: machine, viewId: 'v-1' },
+    CLAIM,
+  );
+});
+
+it('drive.resize counts as a claim without a view ID', async () => {
+  const t = setup();
+  await t.drive.onFrame(machine, { t: 'drive.resize', sessionId: 's1', ...SIZE });
+  expect(t.deps.reportSize).toHaveBeenCalledWith('s1', { machineId: machine, viewId: null }, CLAIM);
+});
+
+it.each([
+  [{ drive: false }, {}],
+  [{ dialed: true }, {}],
+  [{}, { cols: 0 }],
+  [{}, { sessionId: 'nope' }],
+] as const)('drive.size refuses invalid requests (%j, %j)', async (options, change) => {
+  const t = setup(options);
+  await t.drive.onFrame(machine, { ...sizeFrame, ...change });
+  expect(t.deps.reportSize).not.toHaveBeenCalled();
+  expect(t.audit).toHaveLength(1);
+});
+
+it.each([11, 12])('sends only supported size messages to minor %d', (minor) => {
+  const t = setup({ minor });
+  t.drive.size(machine, 's1', 'v-1', CLAIM);
+  t.drive.size(machine, 's1', 'v-1', { ...CLAIM, claim: false });
+  t.drive.size(machine, 's1', null, CLAIM);
+  const legacy = { t: 'drive.resize', sessionId: 's1', ...SIZE };
+  expect(t.frames).toEqual(
+    minor === 11 ? [legacy, legacy] : [sizeFrame, { ...sizeFrame, claim: false }, legacy],
+  );
 });
 
 describe('drive serving side', () => {
@@ -155,7 +230,7 @@ describe('drive serving side', () => {
     });
     await t.drive.onFrame(machine, { t: 'drive.close', requestId: 'q2', sessionId: 's1' });
     expect(t.deps.applyHumanInput).not.toHaveBeenCalled();
-    expect(t.deps.resize).not.toHaveBeenCalled();
+    expect(t.deps.reportSize).not.toHaveBeenCalled();
     expect(t.deps.openSession).not.toHaveBeenCalled();
     expect(t.deps.closeSession).not.toHaveBeenCalled();
     expect(t.results().map((r) => [r.requestId, r.ok, r.error])).toEqual([
@@ -407,7 +482,11 @@ describe('drive viewer side', () => {
   it('refuses every remote action the peer has not enabled', async () => {
     const t = setup({ peerDrive: false });
     expect(fault(() => t.drive.input(machine, 's1', 'x'))).toBe('capability_off');
-    expect(fault(() => t.drive.resize(machine, 's1', 80, 24))).toBe('capability_off');
+    expect(
+      fault(() =>
+        t.drive.size(machine, 's1', 'v-1', { size: { cols: 80, rows: 24 }, claim: true }),
+      ),
+    ).toBe('capability_off');
     await expect(t.drive.open(machine, 'echo', '/work')).rejects.toMatchObject({
       kind: 'capability_off',
     });
@@ -556,3 +635,61 @@ describe('drive image staging', () => {
     expect(t.frames).toEqual([]);
   });
 });
+
+it.each([null, 'down'] as const)(
+  'refuses input, size, open and close with only the dialed channel up (accepted %s)',
+  async (accepted) => {
+    const s = setup({ accepted });
+    const frames = [
+      { t: 'drive.input', sessionId: 's1', data: 'eA==' },
+      { t: 'drive.size', sessionId: 's1', viewId: 'v1', cols: 120, rows: 44, claim: true },
+      { t: 'drive.open', requestId: 'open', agentId: 'echo', folder: '/work' },
+      { t: 'drive.close', requestId: 'close', sessionId: 's1' },
+    ] as const;
+    for (const frame of frames) await s.drive.onFrame(machine, frame);
+    expect([s.typed, s.resized, s.opened, s.closed]).toEqual([[], [], [], []]);
+    expect(s.results().map((reply) => [reply.requestId, reply.ok])).toEqual([
+      ['open', false],
+      ['close', false],
+    ]);
+  },
+);
+
+it('allows drive for a mutual controller only on its accepted connection', async () => {
+  const s = setup({ accepted: 'up' });
+  await s.drive.onFrame(machine, input('s1', 'wrong'), 'dialed');
+  await s.drive.onFrame(machine, input('s1', 'missing direction'), null);
+  await s.drive.onFrame(machine, input('s1', 'right'), 'accepted');
+  expect(s.typed).toEqual([{ sessionId: 's1', data: 'right' }]);
+});
+
+it.each(['dialed', null] as const)(
+  'refuses staging or discarding images received on %s',
+  async (channel) => {
+    const t = setup({ accepted: 'up' });
+    await t.drive.onFrame(
+      machine,
+      {
+        t: 'drive.stage',
+        requestId: 'stage-direction',
+        sessionId: 's1',
+        images: [
+          { extension: '.png', base64: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') },
+        ],
+      },
+      channel,
+    );
+    await t.drive.onFrame(
+      machine,
+      {
+        t: 'drive.discard',
+        sessionId: 's1',
+        batchId: 'batch-1',
+      },
+      channel,
+    );
+    expect(t.deps.stageAttachments).not.toHaveBeenCalled();
+    expect(t.deps.discardAttachments).not.toHaveBeenCalled();
+    expect(t.frames).toEqual([{ t: 'drive.staged', requestId: 'stage-direction', result: null }]);
+  },
+);

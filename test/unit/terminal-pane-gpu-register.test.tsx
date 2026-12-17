@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { HostToWebview, ServerUiState, WebviewToHost } from '../../src/protocol';
 import { TerminalPane } from '../../webview/components/terminal-pane';
 
 const gpu = vi.hoisted(() => {
@@ -11,11 +12,25 @@ const gpu = vi.hoisted(() => {
     initThrew: false,
     throwInit: true,
     calls: [] as string[],
+    posted: [] as WebviewToHost[],
+    listeners: new Set<(message: HostToWebview) => void>(),
+    replayWrites: [] as (() => void)[],
+    resizeCallbacks: [] as (() => void)[],
+    term: null as { cols: number; rows: number; resize(cols: number, rows: number): void } | null,
+    input: null as ((data: string) => void) | null,
+    fontRefresh: undefined as (() => void) | undefined,
+    fitCols: 100,
+    measureHint: false,
   };
   return {
     state,
     terminalGpu: {
-      register: (_term: unknown, _onFont: unknown, opts?: { visible?: boolean }) => {
+      register: (
+        _term: unknown,
+        onFont: (() => void) | undefined,
+        opts?: { visible?: boolean },
+      ) => {
+        state.fontRefresh = onFont;
         state.registered++;
         state.calls.push(`register:${opts?.visible}`);
         return () => {
@@ -23,6 +38,7 @@ const gpu = vi.hoisted(() => {
         };
       },
       reportLoss: () => {},
+      hasAddon: () => false,
       setVisible: (_term: unknown, v: boolean) => {
         state.calls.push(`visible:${v}`);
       },
@@ -30,12 +46,22 @@ const gpu = vi.hoisted(() => {
   };
 });
 vi.mock('../../webview/terminal-gpu', () => ({ terminalGpu: gpu.terminalGpu }));
+vi.mock('../../webview/bridge', async (original) => ({
+  ...(await original<typeof import('../../webview/bridge')>()),
+  post: (m: WebviewToHost) => gpu.state.posted.push(m),
+  subscribe: (listener: (m: HostToWebview) => void) => {
+    gpu.state.listeners.add(listener);
+    return () => gpu.state.listeners.delete(listener);
+  },
+}));
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     element: HTMLElement | undefined;
     textarea: HTMLTextAreaElement | undefined;
     options: Record<string, unknown> = {};
+    cols = 80;
+    rows = 24;
     modes = { bracketedPasteMode: false };
     parser = {
       registerCsiHandler: () => ({ dispose() {} }),
@@ -58,12 +84,24 @@ vi.mock('@xterm/xterm', () => ({
       gpu.state.initThrew = true;
       throw new Error('init failed after the renderer was chosen');
     }
+    resize(cols: number, rows: number) {
+      this.cols = cols;
+      this.rows = rows;
+    }
+    onData(listener: (data: string) => void) {
+      gpu.state.input = listener;
+      return { dispose() {} };
+    }
+    write(_data: string, done?: () => void) {
+      if (done) gpu.state.replayWrites.push(done);
+    }
     onWriteParsed() {
       return { dispose() {} };
     }
     dispose() {}
     // Anything else the pane wires up is a no-op subscription (only reached with throwInit off).
     constructor() {
+      gpu.state.term = this;
       // biome-ignore lint/correctness/noConstructorReturn: a permissive fake of the xterm surface.
       return new Proxy(this, {
         get: (t, k) =>
@@ -76,7 +114,21 @@ vi.mock('@xterm/xterm', () => ({
     }
   },
 }));
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class {} }));
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    proposeDimensions() {
+      const hint = document.querySelector<HTMLElement>('.terminal-size-hint');
+      return {
+        cols: gpu.state.fitCols,
+        rows: gpu.state.measureHint && hint && hint.style.display !== 'none' ? 38 : 40,
+      };
+    }
+    fit() {
+      const size = this.proposeDimensions();
+      gpu.state.term?.resize(size.cols, size.rows);
+    }
+  },
+}));
 vi.mock('@xterm/addon-search', () => ({ SearchAddon: class {} }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 vi.mock('../../webview/settings', () => ({
@@ -228,6 +280,175 @@ describe('TerminalPane WebGL follows visibility', () => {
       gpu.state.throwInit = true;
       vi.unstubAllGlobals();
       host.remove();
+    }
+  });
+});
+
+describe('TerminalPane sizing wiring', () => {
+  const id = 's1';
+  const mirror = { owner: 'other', name: 'Mac' } as const;
+  const owner = { owner: 'you', name: null } as const;
+  const unowned = { owner: 'none', name: null } as const;
+  const posts = () => gpu.state.posted.filter((m) => m.type === 'term:resize');
+  const sync = async (cols: number) =>
+    act(async () => {
+      gpu.state.fitCols = cols;
+      for (const callback of gpu.state.resizeCallbacks) callback();
+    });
+  const announce = async (
+    cols: number,
+    rows: number,
+    sizeOwner = owner as typeof mirror | typeof owner | typeof unowned,
+  ) => {
+    await act(async () => {
+      for (const callback of gpu.state.listeners)
+        callback({ type: 'term:size', sessionId: id, size: { cols, rows }, owner: sizeOwner });
+    });
+  };
+
+  async function mount(state: ServerUiState = { state: 'connected' }, visible = true) {
+    gpu.state.throwInit = false;
+    gpu.state.posted.length = 0;
+    gpu.state.resizeCallbacks.length = 0;
+    gpu.state.replayWrites.length = 0;
+    gpu.state.fitCols = 100;
+    gpu.state.measureHint = true;
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(640);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          gpu.state.resizeCallbacks.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const host = document.body.appendChild(document.createElement('div'));
+    const r = createRoot(host);
+    root = r;
+    const render = (serverState: ServerUiState) =>
+      act(async () =>
+        r.render(
+          <TerminalPane sessionId={id} rootsSig="" visible={visible} serverState={serverState} />,
+        ),
+      );
+    await render(state);
+    return {
+      render,
+      async close() {
+        await act(async () => r.unmount());
+        root = null;
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        gpu.state.throwInit = true;
+        gpu.state.measureHint = false;
+        host.remove();
+      },
+    };
+  }
+
+  it('does not start a hidden terminal on a font refresh', async () => {
+    const h = await mount({ state: 'connected' }, false);
+    try {
+      expect(gpu.state.fontRefresh).toBeTypeOf('function');
+      await act(async () => gpu.state.fontRefresh?.());
+      expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('starts on the connected prop even if the bridge event already passed', async () => {
+    const h = await mount({ state: 'reconnecting' });
+    try {
+      expect(gpu.state.posted.some((m) => m.type === 'term:start')).toBe(false);
+      await h.render({ state: 'connected' });
+      expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([
+        expect.objectContaining({ sessionId: id, cols: 100, rows: 40 }),
+      ]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it.each([
+    [unowned, 100, 38],
+    [mirror, 80, 24],
+  ])('attaches with an early size announcement from $owner', async (sizeOwner, cols, rows) => {
+    const h = await mount({ state: 'reconnecting' });
+    try {
+      await announce(80, 24, sizeOwner);
+      expect(gpu.state.posted.some((m) => m.type === 'term:start')).toBe(false);
+      await h.render({ state: 'connected' });
+      expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([
+        expect.objectContaining({ sessionId: id, cols, rows }),
+      ]);
+      expect(posts()).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('typing from a mirror sends one full-size claim and keeps the old buffer until the echo', async () => {
+    const h = await mount();
+    try {
+      await announce(75, 28, mirror);
+      await act(async () => gpu.state.input?.('b'));
+      expect(posts()).toEqual([
+        { type: 'term:resize', sessionId: id, cols: 100, rows: 40, claim: true },
+      ]);
+      expect(gpu.state.term).toMatchObject({ cols: 75, rows: 28 });
+      await announce(100, 40);
+      await sync(100);
+      expect(posts()).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('does not rewind after a delayed own resize acknowledgement', async () => {
+    const h = await mount();
+    try {
+      await sync(125);
+      await sync(120);
+      await announce(125, 40);
+      expect(gpu.state.term?.cols).toBe(120);
+      expect(posts().map((m) => m.cols)).toEqual([125, 120]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('the host acknowledgement updates the real pane sizing gate', async () => {
+    const h = await mount();
+    try {
+      await announce(80, 26, mirror);
+      await announce(80, 26);
+      await sync(100);
+      expect(posts()).toEqual([{ type: 'term:resize', sessionId: id, cols: 100, rows: 40 }]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('fits after replay if layout changed while the host grid was held', async () => {
+    const h = await mount();
+    try {
+      await act(async () => {
+        for (const callback of gpu.state.listeners)
+          callback({ type: 'term:data', sessionId: id, data: 'old', replay: [{ length: 3 }] });
+      });
+      await sync(125);
+      await announce(90, 30);
+      expect(posts()).toEqual([]);
+      await act(async () => {
+        for (const run of gpu.state.replayWrites.splice(0)) run();
+      });
+      expect(posts()).toEqual([{ type: 'term:resize', sessionId: id, cols: 125, rows: 40 }]);
+    } finally {
+      await h.close();
     }
   });
 });

@@ -1,6 +1,7 @@
 // User-facing strings for the Needs you panel, the request pop-up and tab, and the signals.
 // Words follow the owner's rule (UX.md §8): Space, Session, Request; the list is "Needs you".
 
+import type { RequestView } from '../src/conduit-mcp/request-types';
 import { countNoun } from '../src/menu-selection';
 
 const mmss = (totalSeconds: number): string => {
@@ -61,6 +62,8 @@ export const REQ_STR = {
   next: (n: number) => `Next: ${n} more`,
 
   answered: 'Answered',
+  answeredOn: (machine: string) => `Answered on ${machine}`,
+  answeredElsewhere: 'Answered on another machine',
   expired: 'Expired',
   withdrawnBy: (handle: string) => `Withdrawn by ${handle}`,
   withdrawnByConduit: 'Withdrawn by Conduit',
@@ -138,6 +141,14 @@ export const REQ_STR = {
     permissionDeny: 'Deny',
     permissionAllow: 'Allow',
     permissionAlways: 'Always for this target',
+    remotePermission: {
+      update: (machine: string) => `Update Conduit on ${machine} to allow this from here.`,
+      shownThere: (machine: string) =>
+        `The full request is only in Conduit on ${machine}. Answer it there.`,
+      noWindow: (machine: string) =>
+        `The full request can't be shown here, and no Conduit window on ${machine} shows it. Open Conduit there to read and answer it.`,
+      open: (machine: string) => `Open on ${machine}`,
+    },
     sending: 'Sending…',
     offlineHint: (machine: string) =>
       `${machine}'s link is down, so this can't be answered until it is back.`,
@@ -165,6 +176,14 @@ export const REQ_STR = {
     open: (title: string) => `Open request: ${title}`,
   },
 };
+
+export function answeredRequestLabel(r: RequestView): string {
+  if (r.answeredOn) return REQ_STR.answeredOn(r.answeredOn);
+  if (r.remote?.by === 'machine') return REQ_STR.answeredElsewhere;
+  return r.answer?.answeredBy.kind === 'default' || r.remote?.by === 'default'
+    ? REQ_STR.wentWithDefault
+    : REQ_STR.answered;
+}
 
 export const awayStr = {
   menuHeading: 'Set yourself away',

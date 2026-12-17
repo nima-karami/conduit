@@ -27,10 +27,11 @@ import type {
   ToolErrorCode,
 } from '../src/conduit-mcp/types';
 import type { AskSummary, McpGateState } from '../src/conduit-mcp/ui-types';
+// Only the tools whose On bypasses every prompt get a line under their row (spec §8).
+import { machineSharingNotice } from '../src/contracts/machines';
 import { countNoun } from '../src/menu-selection';
 import { plural } from '../src/plural';
 
-// Only the tools whose On bypasses every prompt get a line under their row (spec §8).
 const ON_WARNING: Partial<Record<ToolName, string>> = {
   open_terminal: 'Runs without asking. Codex never asks on its own.',
   close_session: 'Runs without asking: closes sessions and deletes their scrollback.',
@@ -209,6 +210,13 @@ export const MCP_STR = {
       screenCondition: 'Screen condition',
     },
     agents: {
+      machineAgents: (machine: string) => `What agents on ${machine} may do there`,
+      controllerDrive: (controller: string) =>
+        `Let agents from ${controller} type into sessions on this computer`,
+      controllerDriveConflict: 'This link changed. Review its current settings and try again.',
+      controllerDriveFailed: 'Could not save the typing permission. Try again.',
+      controllerAgents: (controller: string, machine: string) =>
+        `What agents from ${controller} may do on ${machine}`,
       title: 'Agents',
       empty: (role: string) => `No agents yet. New agents start with ${role}.`,
       newAgentsStartWith: 'New agents start with',
@@ -315,6 +323,7 @@ export const MCP_STR = {
     'no-connection': 'Notices held: agent not connected',
     busy: 'Notices held: busy',
     quiet: 'Notices held: waiting for quiet',
+    'recent-input': 'Notices held: waiting after terminal input',
     'blocking-prompt': 'Notices held: prompt on screen',
     'no-empty-input': 'Notices held: input not ready',
     draft: 'Notices held: you are typing',
@@ -412,11 +421,13 @@ export const MCP_STR = {
     ssh_unreachable: 'that machine can’t be reached right now',
     ssh_auth_failed: 'ssh refused the keys for that machine',
     remote_unsupported: 'Conduit has no build for that machine’s platform',
+    remote_app_closed: 'Open or update Conduit on that Mac, then try again.',
     install_failed: 'installing Conduit on that machine failed',
     identity_changed: 'that machine’s identity changed; confirm it from Machines',
     identity_conflict: 'that address reaches a machine already added under another name',
     policy_conflict: 'that machine’s rules changed since you started editing; its copy was kept',
     policy_unavailable: 'that machine can’t change its rules right now',
+    already_ended: 'that request has already been answered',
     not_controller: 'only the machine that added this one can change its rules',
   } satisfies Record<ToolErrorCode | 'capability_off', string>,
   noResponse: 'Conduit didn’t answer. Try again.',
@@ -567,7 +578,7 @@ export const MCP_STR = {
       list_machines: () => 'List your machines',
       connect_machine: (s) =>
         s.newMachine
-          ? `Add ${s.machine} and install Conduit on it over ssh`
+          ? `Add ${s.machine} and install Conduit on it over SSH. ${s.sharingNotice ?? machineSharingNotice(s.machine)}`
           : `Connect ${s.machine}`,
       disconnect_machine: (s) => `Disconnect ${s.machine}; its sessions keep running`,
     } satisfies { [K in AskSummary['tool']]: (s: Extract<AskSummary, { tool: K }>) => string },

@@ -34,11 +34,16 @@ const KIND_TITLE: Record<AgentKind, string> = {
 interface GroupTitleOpts {
   /** The Space's name for a By space group; absent = the group of agents without a Space. */
   spaceName?: string;
+  machine?: { name: string; offline: boolean };
 }
 
 /** A group header's title: status groups keep their state words, the others name their bucket. */
 function groupTitle(key: AgentGroupKey, o: GroupTitleOpts): string {
   if (key.startsWith('space:')) return o.spaceName ?? SPACELESS;
+  if (key.startsWith('machine:')) {
+    if (!o.machine) return 'This computer';
+    return o.machine.offline ? `${o.machine.name}, offline` : o.machine.name;
+  }
   if (key.startsWith('type:')) return KIND_TITLE[key.slice(5) as AgentKind] ?? key.slice(5);
   return GROUP[key as AgentGroup];
 }
@@ -69,6 +74,35 @@ export const SIDEBAR_STR = {
   newSpaceName: 'New space name',
   spaceNameHint: '1–80 characters',
   createSpaceFailed: 'Couldn’t create space',
+  anotherMachine: 'another machine',
+  remoteSpaceTip: (machines: readonly string[]) =>
+    machines.length === 1
+      ? `Agents on ${machines[0]}`
+      : `Agents on ${count(machines.length, 'machine', 'machines')}`,
+  heldSpaceTip: (machine: string) => `Deleted on ${machine}. Kept here because a rule needs it.`,
+  deleteSharedSpace: (
+    agents: number,
+    local: boolean,
+    machines: readonly { machineName: string; offline: boolean }[],
+  ) => {
+    const list = new Intl.ListFormat();
+    const names = machines.map((machine) => machine.machineName).sort((a, b) => a.localeCompare(b));
+    const places = list.format(local ? ['this computer', ...names] : names);
+    const offline = machines
+      .filter((machine) => machine.offline)
+      .map((machine) => machine.machineName)
+      .sort((a, b) => a.localeCompare(b));
+    const lead = `Its ${count(agents, 'agent', 'agents')} on ${places} ${agents === 1 ? 'keeps' : 'keep'} running. They move to No space unless a rule on a linked machine keeps them in the space.`;
+    const waiting =
+      offline.length === 1
+        ? ` ${offline[0]} will follow when it is back online.`
+        : offline.length > 1
+          ? ` ${list.format(offline)} will follow when they are back online.`
+          : '';
+    return lead + waiting;
+  },
+  deleteSpaceRule: (tool: string) =>
+    `Rules limiting ${tool.replaceAll('_', ' ')} will stop applying.`,
   all: 'All',
   noSpace: 'No space',
   agents: 'Agents',
@@ -128,14 +162,24 @@ export const SIDEBAR_STR = {
     group: 'Group',
     filter: 'Filter',
     agentType: 'Agent type',
+    machine: 'Machine',
+    thisComputer: 'This computer',
     sorts: { recent: 'Recent activity', name: 'Name', status: 'Status', created: 'Created' },
-    groups: { status: 'By status', space: 'By space', type: 'By agent type', none: 'None' },
+    groups: {
+      status: 'By status',
+      space: 'By space',
+      type: 'By agent type',
+      machine: 'By machine',
+      none: 'None',
+    },
     runningOnly: 'Running only',
     needsYou: 'Needs you',
     kinds: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', other: 'Other' },
     spacesSorts: { manual: 'Manual', name: 'Name', recent: 'Recent' },
     hideEmpty: 'Hide empty spaces',
     noAgentsMatch: 'No agents match',
+    clearFilters: 'Clear filters',
+    openRemote: 'Open',
   },
   // Pane menu.
   closeAll: 'Close all sessions',

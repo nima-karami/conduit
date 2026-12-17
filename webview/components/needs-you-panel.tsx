@@ -180,6 +180,7 @@ function permissionView(r: OwnerPermissionView): RequestView {
     state: r.state,
     endedAt: r.endedAt,
     answer: null,
+    answeredOn: r.answeredOn,
     withdrawnBy: r.state === 'withdrawn' ? 'conduit' : null,
     withdrawReason: r.withdrawReason,
     supersededBy: null,

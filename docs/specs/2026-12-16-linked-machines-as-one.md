@@ -161,7 +161,7 @@ per-machine groups now; linked spaces are vision") by LM-D1.
 | Online | Live | All actions |
 | Slow (degraded) | Live, no extra mark | All actions |
 | Offline | Kept, dimmed, state words replaced by "Offline"; excluded from counts of working agents | Open shows last-known info and **Reconnect**; settings read-only, last-known |
-| After local restart, before reconnect | Not shown until the first snapshot | Unavailable |
+| After local restart, before the first snapshot | Previously shown rows stay visible as offline until the first snapshot | Unavailable |
 | Older Conduit on that machine | Agents shown, no space (listed under "No space") | "Update Conduit on {machine} to manage it here", with **Update** |
 | Incompatible | Not shown; the Links row says so | Unavailable |
 

@@ -27,6 +27,7 @@ import {
   type SearchResult,
 } from '../contracts/library';
 import type { RoutedTool, WireRecipientOutcome } from '../contracts/link-protocol';
+import type { ConfigResult } from '../contracts/machine-config';
 import type { NativeSelection, NativeSessionUi } from '../contracts/native-launch';
 import type { RemoteCaller, RemotePrincipal } from '../contracts/remote-principal';
 import type { DraftPort, LaunchPort, McpHostDeps, ObservedEntry } from '../contracts/server-ports';
@@ -59,6 +60,7 @@ import {
 import { agentListing, listAgentsOutput } from './agent-listing';
 import { registeredIdFor } from './agent-resolve';
 import { createAppControlHandlers } from './app-control-tools';
+import { askDetail } from './ask-detail';
 import type { AttachmentSnapshot } from './attachments';
 import { snapshotAttachment } from './attachments';
 import { type AttentionEvent, reduceAttention, youAttention } from './attention-items';
@@ -86,7 +88,7 @@ import {
   type Prepared,
   reachAdmits,
 } from './control-tools';
-import { isCountedInput, nextDraftState, settleDraft, stripTerminalReplies } from './draft-input';
+import { nextDraftState, settleDraft, stripTerminalReplies } from './draft-input';
 import {
   GRANT_CHOICE_ON,
   GRANT_FORS,
@@ -127,8 +129,9 @@ import { type AttentionRaise, bannerCandidates, createNotifier, type Notifier } 
 import { reasonText, samePath } from './policy-engine';
 import { validatePolicyAssignment, validatePolicyProfile } from './policy-file';
 import { createPolicyIo, POLICY_MAX_BYTES, type PolicyIo } from './policy-file-fs';
-import { isNativeFamily } from './policy-native';
-import { createPolicyService } from './policy-service';
+import { assignmentMap, isNativeFamily, selectNative } from './policy-native';
+import { pointKey } from './policy-profiles';
+import { createPolicyService, type PolicyService } from './policy-service';
 import { captureTargets, forcesAsk, resolveTargets, type TargetDeps } from './policy-targets';
 import type {
   ActivityDecisionTraceV1,
@@ -136,9 +139,11 @@ import type {
   AssignmentPoint,
   GrantBatchResult,
   LocalPolicyEdit,
+  LocalPolicyReviewResult,
   OneUseOverride,
   PolicyDecision,
   PolicyInput,
+  PolicyState,
   PolicyTarget,
   Principal,
 } from './policy-types';
@@ -267,6 +272,7 @@ type HostLog = Record<
 >;
 
 export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
+  onConfigRulesChange?(): void;
   attention: Pick<
     McpHostDeps['attention'],
     'statusOf' | 'lastOutputAt' | 'onChange' | 'setStuck' | 'needsYouFacts'
@@ -289,6 +295,7 @@ export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
   ownerWindowOf(sessionId: string): number | null;
   appConnected(): boolean;
   windowReady(windowId: number): boolean;
+  sessionShown(sessionId: string): boolean;
   onScreen(windowId: number, sessionId: string): boolean;
   detectGraceMs?: number;
   log: HostLog;
@@ -346,6 +353,7 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   closeWhenDone(sessionId: string): Promise<void>;
   /** Navigation start, renderer gone, or closed: that window's asks end `cancelled`. */
   onWindowReset(windowId: number): void;
+  onRequestPresenceChanged(): void;
   /** The session now belongs to another window: its asks end `cancelled`. */
   onSessionMoved(sessionId: string): void;
   /**
@@ -371,6 +379,16 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   tick(): Promise<void>;
   libraryRoleOf(caller: string | RemotePrincipal): RoleId | null;
   networkPort(): McpNetworkPort;
+  configPort(): {
+    sessionRules(): Pick<Extract<ConfigResult, { op: 'sessionRules' }>, 'rev' | 'rows'>;
+    reviewSessionRule(
+      sessionId: string,
+      assignment: Assignment | null,
+      rev: string,
+    ): LocalPolicyReviewResult & { activatesNative?: boolean };
+    saveSessionRule: PolicyService['saveAssignment'];
+    activity: PolicyService['activity']['query'];
+  };
   /** A peer's link was revoked: its grants end. */
   peerRevoked(machineId: string): void;
   /** An audit event from the network, shown in the Activity log as a note row. */
@@ -518,7 +536,10 @@ const ownerOutcomeOf = (r: RequestRecord, withdrawalError?: ToolError): Result<A
 
 /** The peer refusal a failed remote answer carries to the renderer; other failures stay not_answerable. */
 const peerRefusalOf = (code: string): AnswerRefusal =>
-  code === 'peer_unreachable' || code === 'peer_incompatible' || code === 'peer_revoked'
+  code === 'peer_unreachable' ||
+  code === 'peer_incompatible' ||
+  code === 'peer_revoked' ||
+  code === 'already_ended'
     ? code
     : 'not_answerable';
 
@@ -569,6 +590,7 @@ interface Runtime {
   hasDraft: boolean;
   inputSeq: number;
   lastInputAt: number | undefined;
+  lastNoticeInputAt: number | undefined;
   lastNoticeAt: number | undefined;
   gate: McpGateState | null;
   /** Last gate a notice attempt logged; the per-tick badge pass doesn't log (volume). */
@@ -733,6 +755,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         hasDraft: false,
         inputSeq: 0,
         lastInputAt: undefined,
+        lastNoticeInputAt: undefined,
         lastNoticeAt: undefined,
         gate: null,
         loggedGate: null,
@@ -1221,7 +1244,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   });
 
   // A's mirror of remote requests: B writes it over the link, nothing is stored (CON-42 decision 2).
-  const remoteRequests = createRemoteRequests({ onChanged: () => scheduleBroadcast() });
+  const remoteRequests = createRemoteRequests({
+    onChanged: () => scheduleBroadcast(),
+    machineNameOf: (machineId) =>
+      machineId === deps.machineId ? deps.network?.selfName() : knownMachineName(machineId),
+  });
   // A's copy of each dialed machine's rules and its drafts (CON-46 L4). Its in-memory edits run on
   // the same clock and timers as the local policy.
   const remotePolicy = createRemotePolicy({
@@ -1237,10 +1264,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   remotePolicy.onChange(() => scheduleBroadcast());
 
   interface PendingRemotePermission {
+    principal: RemoteCaller;
     machineId: string;
     handle: string;
     tool: RoutedTool;
     targets: readonly PolicyTarget[];
+    args: Record<string, unknown>;
     forceAsk: boolean;
     conditions: PreparedPolicyConditions;
     deadline: number;
@@ -1253,6 +1282,17 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   const requestService: RequestService = createRequestService({
     io: createRequestsIo(path.join(deps.dir, 'requests.json')),
     machineId: deps.machineId,
+    machineName: (id) => answerMachineName(id),
+    sessionShown: deps.sessionShown,
+    permissionChoices: (record) => {
+      if (record.permission === null) return [];
+      const principal = record.remote
+        ? pendingRemotePermissions.get(record.id)?.principal
+        : record.session === null
+          ? null
+          : principalOf(record.session);
+      return principal ? permissionChoices(principal, record.permission.targets) : [];
+    },
     onRemotePermissionAnswer: (record, answer) => {
       const pending = pendingRemotePermissions.get(record.id);
       if (
@@ -1392,13 +1432,17 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         return { ok: false, reason: 'invalid_answer', message: SCOPE_UNAVAILABLE };
       }
       if (r.state === 'open') {
-        if (by.kind !== 'you' || by.windowId === null)
-          return {
-            ok: false,
-            reason: 'not_answerable',
-            message: 'nothing is waiting on this request',
-          };
-        return flow.answerPermission(r.id, a, by.windowId);
+        if (by.kind === 'remote') {
+          return flow.answerPermission(r.id, a, { kind: 'owner-link', machineId: by.machineId });
+        }
+        if (by.kind === 'you' && by.windowId !== null && deps.windowReady(by.windowId)) {
+          return flow.answerPermission(r.id, a, { kind: 'window', windowId: by.windowId });
+        }
+        return {
+          ok: false,
+          reason: 'not_answerable',
+          message: 'nothing is waiting on this request',
+        };
       }
       if (
         by.kind !== 'you' ||
@@ -1543,6 +1587,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       busy: deps.attention.statusOf(sessionId).busy,
       midTurnQueue: queuesMidTurn(adapter),
       lastOutputAt: deps.attention.lastOutputAt(sessionId),
+      lastInputAt: r.lastNoticeInputAt,
       screen,
       hasDraft: r.hasDraft,
       lastNoticeAt: r.lastNoticeAt,
@@ -2244,8 +2289,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       projectId: session.projectId ?? null,
     };
   };
+  const knownMachineName = (machineId: string): string | undefined =>
+    deps.network?.ownLinkName(machineId);
+  const answerMachineName = (machineId: string): string => knownMachineName(machineId) ?? machineId;
   const machineName = (machineId: string): string =>
-    deps.network?.listMachines().find((m) => m.machine_id === machineId)?.machine ?? machineId;
+    deps.network?.listMachines().find((machine) => machine.machine_id === machineId)?.machine ??
+    machineId;
   const policyService = createPolicyService({
     policyIo: deps.policyIo ?? createPolicyIo(path.join(deps.dir, 'policy.json')),
     lastGoodIo: createPolicyIo(path.join(deps.dir, 'policy.last-good.json')),
@@ -2277,6 +2326,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     onChanged: () => {
       syncToolLists();
       scheduleBroadcast();
+      deps.onConfigRulesChange?.();
     },
   });
   const validPoint = (point: unknown): point is AssignmentPoint => {
@@ -2407,6 +2457,19 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (targets.length === 0) return null;
     return targets.every((t) => grantScopeFor(choice.on, t, p) !== null) ? targets : null;
   };
+  const permissionChoices = (p: Principal, targets: readonly PolicyTarget[]): GrantChoice[] => {
+    const choices: GrantChoice[] = [];
+    for (const who of GRANT_WHO_KINDS)
+      for (const on of GRANT_CHOICE_ON)
+        for (const duration of GRANT_FORS) {
+          if (p.kind === 'remote' && duration === 'session-end') continue;
+          const choice: GrantChoice = { who, on, for: duration };
+          if (grantTargetsFor(choice, p, targets) !== null) choices.push(choice);
+        }
+    return choices;
+  };
+  const permissionDetail = (tool: ToolName, args: unknown, targets: readonly PolicyTarget[]) =>
+    askDetail(tool, args, targets, (id) => deps.sessions.get(id)?.name ?? null);
   /** One grant per covered target, all or none. */
   const grantsFor = (
     choice: GrantChoice,
@@ -2471,6 +2534,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           requester: r.caller.handle,
           title: r.tool,
           body: r.why,
+          detail: permissionDetail(r.tool, r.args, r.targets),
           permission: {
             tool: r.tool,
             why: r.why,
@@ -3399,7 +3463,13 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     pending.deadline = now() + REMOTE_ASK_MS;
     const created = requestService.createRemotePermission(
       { handle: remote.handle, machineId: remote.machineId },
-      { tool: name, why: reasonOf(decision), targets: [...targets], grantable: pending.grantable },
+      {
+        tool: name,
+        why: reasonOf(decision),
+        targets: [...targets],
+        grantable: pending.grantable,
+        detail: permissionDetail(name, pending.args, targets),
+      },
       new Date(pending.deadline).toISOString(),
     );
     pendingRemotePermissions.set(created.id, pending);
@@ -3480,10 +3550,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     const captured = policyService.decideWithTrace(policyInput, null);
     const decision = captured.decision;
     const pending: PendingRemotePermission = {
+      principal: remote,
       machineId: remote.machineId,
       handle: remote.handle,
       tool: name,
       targets,
+      args: rawArgs,
       forceAsk: policyInput.forceAsk,
       conditions: {
         when: decision.rule.when,
@@ -4077,6 +4149,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   async function answerRemote(
     ref: RemoteRequestRef,
     answer: AnswerInput,
+    senderId: number,
   ): Promise<RequestAnswerResult> {
     const refuse = (reason: AnswerRefusal, message: string): RequestAnswerResult => ({
       ok: false,
@@ -4084,6 +4157,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       message,
       request: ref.view,
     });
+    if (!Number.isSafeInteger(senderId) || senderId <= 0 || !deps.windowReady(senderId)) {
+      return refuse('not_answerable', 'answer this request from a ready Conduit window');
+    }
     if (ref.view.remote.stale || deps.network === undefined)
       return refuse('peer_unreachable', unreachableRemote(ref.view.remote.machineName).message);
     const checked = checkRemoteAnswer(ref, answer);
@@ -4311,11 +4387,15 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
 
   /** Input that is not a notice: it closes the gate as a draft and withholds an in-flight Enter. */
-  const noteInput = (sessionId: string, data: string): boolean => {
+  const noteInput = (sessionId: string, data: string, fromRenderer = false): boolean => {
     const r = runtime.get(sessionId);
-    if (!r || !isCountedInput(data)) return false;
+    if (!r) return false;
+    const input = stripTerminalReplies(data);
+    if (!input) return false;
     r.inputSeq += 1;
     r.lastInputAt = now();
+    // A programmatic Enter can start a new turn before it changes the screen, too.
+    if (fromRenderer || input.endsWith('\r')) r.lastNoticeInputAt = r.lastInputAt;
     r.hasDraft = nextDraftState(r.hasDraft, data);
     return true;
   };
@@ -4447,6 +4527,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       r.spawnedAt = now();
       r.hasDraft = false;
       r.lastInputAt = undefined;
+      r.lastNoticeInputAt = undefined;
       if (r.defAdapter && !r.unavailable) {
         // A retired PTY ends with no exit event, so the previous child's model would carry over.
         screens.release(sessionId);
@@ -4708,7 +4789,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       requestService.humanActive();
       // Ahead of noteInput's filter, which serves the notice gate's draft state only.
       detectTyped(sessionId, data);
-      if (!noteInput(sessionId, data)) return;
+      if (!noteInput(sessionId, data, true)) return;
       const handle = handleOf(sessionId);
       if (handle) dispatch({ t: 'renderer-input', handle });
     },
@@ -4821,6 +4902,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         deleting.delete(sessionId);
       }
     },
+
+    onRequestPresenceChanged: () => requestService.onPresenceChanged(),
 
     onWindowReset(windowId) {
       flow.windowReset(windowId);
@@ -5006,15 +5089,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               p !== null &&
               r.permission.lateGrant === null &&
               grantable;
-            const choices: GrantChoice[] = [];
-            if (grantable && p !== null && (live || late))
-              for (const who of GRANT_WHO_KINDS)
-                for (const on of GRANT_CHOICE_ON)
-                  for (const duration of GRANT_FORS) {
-                    const choice: GrantChoice = { who, on, for: duration };
-                    if (grantTargetsFor(choice, p, r.permission.targets) !== null)
-                      choices.push(choice);
-                  }
+            const choices =
+              grantable && p !== null && (live || late)
+                ? permissionChoices(p, r.permission.targets)
+                : [];
             if (r.state === 'expired' && p === null) return [];
             return [
               {
@@ -5032,6 +5110,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 expiresAt: r.expiresAt,
                 endedAt: r.endedAt,
                 withdrawReason: r.withdrawReason,
+                ...(r.answer?.answeredBy.kind === 'remote'
+                  ? { answeredOn: answerMachineName(r.answer.answeredBy.machineId) }
+                  : {}),
                 grantable,
                 answerable: live || (late && choices.length > 0),
                 nextTimeGrantSaved: r.permission.lateGrant !== null,
@@ -5620,7 +5701,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           const result =
             remote === null
               ? await requestService.answerFromRenderer(m.requestId, m.answer, senderId)
-              : await answerRemote(remote, m.answer);
+              : await answerRemote(remote, m.answer, senderId);
           reply({ type: 'mcp:requestResult', requestId: m.requestId, result });
           return;
         }
@@ -5743,7 +5824,78 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       });
     },
 
+    configPort: () => ({
+      sessionRules() {
+        const local = deps.sessions.list().map(({ id }) => ({
+          sessionId: id,
+          launchedCli: knownLaunchedCli(id),
+        }));
+        const view = policyService.ui(local);
+        const assignments = new Map(
+          view.assignments.flatMap(({ point, assignment }) =>
+            point.kind === 'session' ? [[point.sessionId, assignment] as const] : [],
+          ),
+        );
+        return {
+          rev: view.editToken,
+          rows: local.map(({ sessionId }) => ({
+            sessionId,
+            assignment: assignments.get(sessionId) ?? null,
+            inheritedPoint: view.sessions[sessionId].inheritedPoint,
+            inheritedProfileId: view.sessions[sessionId].inheritedProfileId,
+          })),
+        };
+      },
+      reviewSessionRule(sessionId, assignment, rev) {
+        if (!deps.sessions.get(sessionId)) return { ok: false, error: 'not-found' };
+        const point: AssignmentPoint = { kind: 'session', sessionId };
+        const edit = { kind: 'assignment' as const, point, assignment };
+        if (!knownAssignment(point, assignment) || !withinPolicyLimit(edit)) {
+          return { ok: false, error: 'invalid-value' };
+        }
+        const review = policyService.reviewLocalPolicy(edit, rev);
+        if (!review.ok || !review.requiresNativeReview) return review;
+        const view = policyService.ui([]);
+        const before: PolicyState = {
+          profiles: view.profiles,
+          assignments: assignmentMap(view.assignments),
+          grants: [],
+          overrides: [],
+          sessionDenials: [],
+          failClosed: false,
+        };
+        const assignments = new Map(before.assignments);
+        if (assignment) assignments.set(pointKey(point), assignment);
+        else assignments.delete(pointKey(point));
+        const after = { ...before, assignments };
+        const activatesNative = (['claude', 'codex'] as const).some((family) => {
+          const previous = selectNative(before, sessionId, family);
+          const next = selectNative(after, sessionId, family);
+          return (
+            next.status === 'available' &&
+            next.intent.optedIn &&
+            (previous.status !== 'available' ||
+              !previous.intent.optedIn ||
+              (next.intent.requested !== null &&
+                JSON.stringify(previous.intent.requested) !==
+                  JSON.stringify(next.intent.requested)))
+          );
+        });
+        return { ...review, activatesNative };
+      },
+      saveSessionRule(point, assignment, rev, nativeReview) {
+        if (point.kind !== 'session' || !deps.sessions.get(point.sessionId)) {
+          return { ok: false, error: 'not-found' };
+        }
+        const result = policyService.saveAssignment(point, assignment, rev, nativeReview);
+        if (result.ok) flow.recheck();
+        return result;
+      },
+      activity: (query) => policyService.activity.query(query),
+    }),
+
     networkPort: (): McpNetworkPort => ({
+      spaceRuleChanges: (from, to) => policyService.spaceRuleChanges(from, to),
       localDirectory: () => directory(),
       callAsRemote,
       remoteRequests: () => remoteRequests,
@@ -5784,8 +5936,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         flow.recheck();
         return res;
       },
-      applyRemoteAnswer: (requestId, answer, answerId, machineId) =>
-        requestService.applyRemoteAnswer(requestId, answer, answerId, machineId),
+      applyRemoteAnswer: (requestId, answer, answerId, machineId, minor) =>
+        requestService.applyRemoteAnswer(requestId, answer, answerId, machineId, minor),
       hasMessage: (id) => store.has(id),
       storedRecipients: (id) => store.get(id)?.to,
       messageGuestLink: (id, machineId) =>
@@ -5850,7 +6002,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           requestId: r.id,
           type: r.kind,
           summary: r.title.slice(0, 200),
-          sessionHandle: r.requester === 'conduit' ? null : r.requester,
+          sessionHandle: r.session === null ? null : (handleOf(r.session) ?? null),
+          priority: r.priority,
           createdAt: r.createdAt,
         })),
     }),

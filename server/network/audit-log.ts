@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { stripUnprintable } from '../../src/network/addresses';
 
 export type AuditKind =
   | 'pairing.linked'
@@ -22,7 +23,13 @@ export type AuditKind =
   | 'fs.refused'
   | 'policy.pushed'
   | 'policy.refused'
-  | 'bridge.refused';
+  | 'bridge.refused'
+  | 'space.sync'
+  | 'space.refused'
+  | 'config.set'
+  | 'config.refused'
+  | 'agent.manage'
+  | 'agent.refused';
 
 export interface AuditEvent {
   kind: AuditKind;
@@ -31,6 +38,7 @@ export interface AuditEvent {
   peerName?: string;
   attachments?: readonly { name: string; sha256: string }[];
   principal?: string;
+  target?: string;
   detail?: Record<string, string | number | boolean | null>;
 }
 
@@ -44,6 +52,7 @@ export interface AuditSink {
  */
 const AUDIT_STRING_MAX = 128;
 const capped = (s: string): string => s.slice(0, AUDIT_STRING_MAX);
+export const auditTarget = (s: string): string => capped(stripUnprintable(s));
 const capDetail = (d: NonNullable<AuditEvent['detail']>): AuditEvent['detail'] =>
   Object.fromEntries(Object.entries(d).map(([k, v]) => [k, typeof v === 'string' ? capped(v) : v]));
 
@@ -59,6 +68,7 @@ function capAuditEvent(e: AuditEvent): AuditEvent {
             sha256: capped(sha256),
           })),
         }),
+    ...(e.target === undefined ? {} : { target: auditTarget(e.target) }),
     ...(e.principal === undefined ? {} : { principal: capped(e.principal) }),
     ...(e.detail === undefined ? {} : { detail: capDetail(e.detail) }),
   };

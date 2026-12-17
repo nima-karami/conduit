@@ -6,11 +6,14 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerAttention } from '../../server/attention';
 import { compose } from '../../server/compose';
+import { disposeHarnesses, harness as domainHarness } from '../../server/domain/testing/fakes';
 import { loadIdentity } from '../../server/network/identity';
 import { openLinkStore } from '../../server/network/link-store';
+import * as monitorPublisher from '../../server/network/monitor-publisher';
 import { createServices, type Services, type ServicesOptions } from '../../server/services';
 import { type Peer, PipeTransport, type RpcAnswer } from '../../server/transport/pipe';
 import * as atomicWrite from '../../src/atomic-write';
+import { CONTROL_CHANNEL, FrameKind } from '../../src/contracts/frames';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   type InviteAddress,
@@ -393,6 +396,36 @@ describe('compose: dispatch routing', () => {
     expect(termInput).not.toHaveBeenCalled();
   });
 
+  it('releases the app owner and keeps the PTY grid when its only connection disconnects', async () => {
+    const { fake, services, sent, userData } = await harness();
+    fake.paint = Buffer.from('ready\r\n');
+    await services.core.start();
+    const sessionId = await services.openSession(SHELL.id, userData);
+    const peer = { subscribed: true };
+    const size = { cols: 100, rows: 35 };
+    await answer(services, 'term.resize', { sessionId, ...size }, peer);
+    await vi.waitFor(() => expect(services.runtime.get(sessionId)?.size).toEqual(size));
+    services.disconnected(peer);
+    expect(of(sent, 'term.size').at(-1)).toEqual({
+      sessionId,
+      size,
+      owner: { owner: 'none', name: null },
+    });
+    expect(services.runtime.get(sessionId)?.size).toEqual(size);
+  });
+
+  it('a scheduler delivery leaves terminal size ownership alone', async () => {
+    const h = await harness();
+    await h.services.core.start();
+    const sessionId = await h.services.openSession(SHELL.id, h.userData);
+    await answer(h.services, 'timers.set', {
+      schedule: { sessionId, message: 'scheduled input', trigger: { kind: 'in', delayMs: 1 } },
+    });
+    await answer(h.services, 'timers.test', { op: 'advance', ms: 10_000 });
+    await vi.waitFor(() => expect(of(h.sent, 'timers.fired')).toHaveLength(1), { timeout: 5000 });
+    expect(of(h.sent, 'term.size')).toEqual([]);
+  });
+
   it('routes term, ui and mcp traffic to the right service, and refuses the rest', async () => {
     const h = await harness();
     const { runtime, domain, mcp } = h.services;
@@ -548,6 +581,28 @@ describe.sequential('compose: per-peer events', () => {
     );
     // Which socket became peers[0] is arrival order, so check the split, not the names.
     expect([aGot, bGot].sort((x, y) => x.length - y.length)).toEqual([['all'], ['s', 'all']]);
+    const observer = client(transport.endpoint);
+    cleanups.push(() => {
+      observer.socket.destroy();
+    });
+    observer.send(1, 'hello', { appVersion: '9.9.9', generation: 1, auth: SECRET });
+    observer.send(2, 'ping');
+    await vi.waitFor(() => expect(peers).toHaveLength(3));
+    transport.emitTo(peers[2], 'remote.data', { viewId: 'view', data: 'before' });
+    observer.send(3, 'ping');
+    await vi.waitFor(() => expect(peers).toHaveLength(4));
+    expect(events(observer)).toEqual([]);
+    observer.send(4, 'events.subscribe');
+    observer.send(5, 'ping');
+    await vi.waitFor(() => expect(peers).toHaveLength(5));
+    transport.emitTo(peers[2], 'remote.data', { viewId: 'view', data: 'after' });
+    await vi.waitFor(() =>
+      expect(events(observer)).toMatchObject([
+        { type: 'remote.data', data: { viewId: 'view', data: 'after' } },
+      ]),
+    );
+    expect(events(a)).not.toContainEqual(expect.objectContaining({ type: 'remote.data' }));
+    expect(events(b)).not.toContainEqual(expect.objectContaining({ type: 'remote.data' }));
     a.socket.destroy();
     await vi.waitFor(() => expect(gone).toHaveLength(1));
     expect(peers).toContain(gone[0]);
@@ -696,6 +751,119 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     });
   });
 
+  it('requires consent before a shared-space start and gives a legacy caller an RPC error', async () => {
+    const dir = dirFor();
+    openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+      guestLinkRecord({ guestRole: 'joiner' }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+      name: 'Work',
+    });
+    await rpcResult(h.services, 'shares.setSpaceLevel', {
+      linkId: 'guest-fixture',
+      spaceId: projectId,
+      level: 'message',
+      confirmed: true,
+    });
+    const params = { agentId: SHELL.id, home: dir, projectId };
+    await expect(rpcResult(h.services, 'sessions.create', params)).rejects.toMatchObject({
+      kind: 'needs_confirmation',
+    });
+    const refused = await rpcResult(h.services, 'sessions.create', {
+      ...params,
+      confirm: { guests: [], rules: [] },
+    });
+    expect(refused).toMatchObject({
+      refusal: {
+        reason: 'needs_confirmation',
+        gains: [{ linkId: 'guest-fixture' }],
+        rules: [],
+      },
+    });
+    expect(h.services.core.snapshot().sessions).toHaveLength(0);
+    await expect(
+      rpcResult(h.services, 'sessions.create', {
+        ...params,
+        confirm: { guests: ['guest-fixture'], rules: [] },
+      }),
+    ).resolves.toMatchObject({ sessionId: expect.any(String) });
+    expect(h.services.core.snapshot().sessions[0]?.projectId).toBe(projectId);
+    await expect(
+      rpcResult(h.services, 'sessions.create', { ...params, projectId: 'missing' }),
+    ).resolves.toMatchObject({ sessionId: expect.any(String) });
+    expect(h.services.core.snapshot().sessions.find((session) => !session.projectId)).toBeDefined();
+  });
+
+  it('previews a space limit and requires its exact key before moving to No space', async () => {
+    const dir = dirFor();
+    fs.writeFileSync(
+      path.join(dir, 'projects.json'),
+      JSON.stringify({
+        version: 1,
+        projects: [{ id: 'work', name: 'Work', order: 0 }],
+      }),
+    );
+    const mcpDir = path.join(dir, 'conduit-mcp');
+    fs.mkdirSync(mcpDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(mcpDir, 'policy.json'),
+      JSON.stringify({
+        version: 1,
+        profiles: [],
+        overrides: [],
+        migratedFrom: null,
+        notes: { onScreenOnlyOffered: [] },
+        assignments: [
+          {
+            point: { kind: 'default' },
+            assignment: {
+              profileId: 'worker',
+              onScreenOnly: false,
+              exceptions: [
+                {
+                  tool: 'close_session',
+                  scope: { kind: 'space', projectId: 'work' },
+                  rule: { decision: 'deny' },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+      agentId: SHELL.id,
+      home: dir,
+      projectId: 'work',
+    });
+    const preview = await rpcResult<{ rules: { key: string }[] }>(
+      h.services,
+      'projects.deletePreview',
+      { id: 'work' },
+    );
+    expect(preview.rules).toMatchObject([{ tool: 'close_session', effect: 'limit_stops' }]);
+    const move = (confirmedRules?: string[]) =>
+      rpcResult(h.services, 'sessions.mutate', {
+        sessionId,
+        mutation: { op: 'setProject', projectId: null, confirmedGains: [], confirmedRules },
+      });
+    await expect(move()).resolves.toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+      rules: preview.rules,
+    });
+    await expect(move(['stale'])).resolves.toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+    });
+    await expect(move(preview.rules.map((rule) => rule.key))).resolves.toEqual({ ok: true });
+    expect(h.services.core.snapshot().sessions[0]?.projectId).toBeUndefined();
+  });
+
   it.each(['newer', 'unreadable'])(
     'pauses moves into spaces while the saved guest rules are %s',
     async (condition) => {
@@ -823,7 +991,23 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
         'sessions.create',
         { agentId: SHELL.id, home: dir, projectId: id },
       );
-      fs.writeFileSync(projectsFile, serializeProjects([{ id, name: 'Work', order: 0 }]));
+      fs.writeFileSync(
+        projectsFile,
+        serializeProjects({
+          spaces: [
+            {
+              id,
+              name: 'Work',
+              order: 0,
+              sharedIds: ['shared'],
+              stamp: { n: 0, by: 'fixture' },
+              fresh: true,
+            },
+          ],
+          tombstones: [],
+          peers: [],
+        }),
+      );
       fs.writeFileSync(sessionsFile, serializeSessions(h.services.core.snapshot().sessions));
       const realWrite = atomicWrite.atomicWriteFileSync;
       let projectWriteFailed = false;
@@ -894,6 +1078,49 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     ).resolves.toEqual({});
   });
 
+  it('retains the legacy projects file when its migration backup cannot be written', async () => {
+    const dir = dirFor();
+    const file = path.join(dir, 'projects.json');
+    const legacy = JSON.stringify({
+      version: 1,
+      projects: [{ id: 'local', name: 'Work', order: 0 }],
+    });
+    fs.writeFileSync(file, legacy);
+    const write = atomicWrite.atomicWriteFileSync;
+    vi.spyOn(atomicWrite, 'atomicWriteFileSync').mockImplementation((target, ...args) => {
+      if (target === path.join(dir, 'projects.pre-ids.bak.json'))
+        throw new Error('backup unavailable');
+      return write(target, ...args);
+    });
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
+    await expect(
+      rpcResult(h.services, 'projects.rename', { id: 'local', name: 'Home' }),
+    ).rejects.toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
+  });
+
+  it('fills and backs up a legacy project book when a blocked file becomes readable', async () => {
+    const dir = dirFor();
+    const file = path.join(dir, 'projects.json');
+    fs.writeFileSync(file, JSON.stringify({ version: 999, projects: [] }));
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const legacy = JSON.stringify({
+      version: 1,
+      projects: [{ id: 'local', name: 'Work', order: 0 }],
+    });
+    fs.writeFileSync(file, legacy);
+    await rpcResult(h.services, 'projects.reorder', { ids: ['local'] });
+    expect(fs.readFileSync(path.join(dir, 'projects.pre-ids.bak.json'), 'utf8')).toBe(legacy);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({
+      projects: [{ id: 'local', name: 'Work', fresh: true, sharedIds: [expect.any(String)] }],
+    });
+  });
+
   it.each([1, 999, 'unreadable'])(
     'only prunes a missing space when projects version %s is known',
     async (version) => {
@@ -926,7 +1153,20 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
       const sessionsFile = path.join(dir, 'sessions.json');
       const linksFile = path.join(dir, 'network', 'links.json');
       const guestFile = path.join(dir, 'network', 'guest-links.json');
-      const preDeleteProjects = serializeProjects([{ id, name: 'Work', order: 0 }]);
+      const preDeleteProjects = serializeProjects({
+        spaces: [
+          {
+            id,
+            name: 'Work',
+            order: 0,
+            sharedIds: ['shared'],
+            stamp: { n: 0, by: 'fixture' },
+            fresh: true,
+          },
+        ],
+        tombstones: [],
+        peers: [],
+      });
       fs.writeFileSync(projectFile, preDeleteProjects);
       const staleSessions = serializeSessions([
         {
@@ -1020,12 +1260,265 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     );
   });
 
-  it('a link revoke on this server reaches the MCP side with the peer machine', async () => {
-    const a = await harness({}, dirFor());
-    const b = await harness({}, dirFor());
-    await a.services.core.start();
-    await b.services.core.start();
-    const peerRevoked = vi.spyOn(a.services.mcp, 'peerRevoked');
+  async function linkedSizeOwner(
+    agentId = SHELL.id,
+    options: Partial<ServicesOptions> = {},
+    startTarget?: (app: Awaited<ReturnType<typeof harness>>) => Promise<string>,
+    claim = true,
+  ) {
+    const app = await harness(options, dirFor());
+    const controller = await harness({}, dirFor());
+    await app.services.core.start();
+    await controller.services.core.start();
+    const invitation = await rpcResult<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(app.services, 'pairing.start', {});
+    const joined = await rpcResult<{ pairingId: string }>(controller.services, 'pairing.join', {
+      code: invitation.code.join(' '),
+      addresses: invitation.inviteAddresses,
+    });
+    const state = (h: typeof app) => rpcResult<NetworkState>(h.services, 'link.list', {});
+    await eventually(() => lastNetState(app.sent)?.pairing?.state === 'confirm');
+    await rpcResult(app.services, 'pairing.confirm', { pairingId: invitation.pairingId });
+    await rpcResult(controller.services, 'pairing.confirm', { pairingId: joined.pairingId });
+    const appId = (await state(app)).machineId;
+    const controllerId = (await state(controller)).machineId;
+    await eventually(
+      () =>
+        lastNetState(app.sent)?.links.some(
+          (l) => l.machineId === controllerId && l.state === 'up',
+        ) === true,
+    );
+    const link = (await state(app)).links.find((l) => l.machineId === controllerId);
+    if (!link) throw new Error('paired controller missing');
+    await rpcResult(app.services, 'link.setCapability', {
+      machineId: controllerId,
+      capability: 'drive',
+      on: true,
+      expectedToken: link.editToken,
+    });
+    await eventually(
+      () =>
+        lastNetState(controller.sent)?.links.some(
+          (l) => l.machineId === appId && l.peerCapabilities?.drive,
+        ) === true,
+    );
+    const sessionId = startTarget
+      ? await startTarget(app)
+      : await app.services.openSession(agentId, app.userData);
+    const { viewId } = await rpcResult<{ viewId: string }>(controller.services, 'remote.attach', {
+      machineId: appId,
+      sessionId,
+    });
+    const large = { cols: 120, rows: 40 };
+    const firstOwner = () =>
+      of(controller.sent, 'remote.owner').find((e) => e.viewId === viewId)?.owner;
+    if (claim)
+      await answer(controller.services, 'remote.resize', {
+        machineId: appId,
+        sessionId,
+        viewId,
+        ...large,
+        claim: true,
+      });
+    if (claim)
+      await eventually(() => app.services.runtime.lastSizeOf(sessionId)?.cols === large.cols);
+    const expected = { sessionId, size: large, owner: { owner: 'other', name: link.name } };
+    if (claim) expect(of(app.sent, 'term.size').at(-1)).toEqual(expected);
+    const checkSizeOwner = async () => {
+      expect(app.services.runtime.get(sessionId)?.size).toEqual(large);
+      expect(app.services.runtime.lastSizeOf(sessionId)).toEqual(large);
+      await answer(app.services, 'term.resize', { sessionId, cols: 80, rows: 24 });
+      expect(of(app.sent, 'term.size').at(-1)).toEqual(expected);
+      expect(app.services.runtime.get(sessionId)?.size).toEqual(large);
+      expect(app.services.runtime.lastSizeOf(sessionId)).toEqual(large);
+    };
+    const writes = () =>
+      app.fake.frames
+        .filter((frame) => frame.channel !== CONTROL_CHANNEL && frame.kind === FrameKind.Data)
+        .map((frame) => Buffer.from(frame.payload).toString('utf8'));
+    const resizeCount = () =>
+      app.fake.frames.filter((frame) => frame.kind === FrameKind.Resize).length;
+    app.sent.length = 0;
+    return { app, sessionId, checkSizeOwner, writes, resizeCount, firstOwner };
+  }
+
+  it('a plain term.resize from the app does not change a size a link owns', async () => {
+    const h = await linkedSizeOwner();
+    await h.checkSizeOwner();
+  });
+
+  it('a reconnecting mirror gets its grid and owner before it sends any resize', async () => {
+    const { app, sessionId, resizeCount } = await linkedSizeOwner();
+    const peer = { subscribed: true };
+    const before = resizeCount();
+    await answer(app.services, 'term.facts', { sessionId, facts: { fg: '#fff' } }, peer);
+    expect(app.sent).toContainEqual({
+      peer,
+      type: 'term.size',
+      data: {
+        sessionId,
+        size: { cols: 120, rows: 40 },
+        owner: { owner: 'other', name: expect.any(String) },
+      },
+    });
+    expect(resizeCount()).toBe(before);
+  });
+
+  it('the first writable view adopts a session started without a pane', async () => {
+    const h = await linkedSizeOwner(SHELL.id, {}, undefined, false);
+    await vi.waitFor(() => expect(h.firstOwner()).toEqual({ owner: 'you', name: null }));
+  });
+
+  it('MCP send_input delivers bytes without claiming a linked terminal size', async () => {
+    const agent = { ...SHELL, id: 'e2e-fake-mcp', label: 'Fake MCP' };
+    let callerId = '';
+    let token = '';
+    const { app, sessionId, checkSizeOwner, writes, resizeCount } = await linkedSizeOwner(
+      agent.id,
+      {
+        host: {},
+        detectClis: () => [agent],
+      },
+      async (h) => {
+        callerId = await h.services.openSession(agent.id, h.userData);
+        const launch = h.fake.calls.findLast((call) => call.method === 'terminal.run');
+        const env: unknown = launch?.params.env;
+        if (
+          typeof env !== 'object' ||
+          env === null ||
+          !('CONDUIT_SESSION_TOKEN' in env) ||
+          typeof env.CONDUIT_SESSION_TOKEN !== 'string'
+        )
+          throw new Error('fake agent launch did not receive an MCP token');
+        token = env.CONDUIT_SESSION_TOKEN;
+        const handle = h.services.domain.sessions.list().find((s) => s.id === callerId)?.mcpHandle;
+        if (!handle) throw new Error('fake agent has no MCP handle');
+        const target = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+          agentId: agent.id,
+          home: h.userData,
+          openedBy: { sessionId: callerId, handle },
+        });
+        await answer(h.services, 'sessions.start', { sessionId: target.sessionId });
+        return target.sessionId;
+      },
+    );
+    const peer = { subscribed: true };
+    const windows = [
+      {
+        windowId: 1,
+        focused: true,
+        ready: true,
+        visibleSessionIds: [callerId, sessionId],
+        ownedSessionIds: [callerId, sessionId],
+      },
+    ];
+    await answer(app.services, 'ui.presence', { windows }, peer);
+    const socket = allowPeerReset(createConnection(app.names.mcpEndpoint));
+    cleanups.push(() => {
+      socket.destroy();
+    });
+    const replies: Record<string, unknown>[] = [];
+    onLines(socket, (line) => replies.push(JSON.parse(line)));
+    writeJsonLine(socket, { conduit: 2, token, shim: 'test', resume: null });
+    await vi.waitFor(() => expect(replies[0]).toEqual({ conduit: 2, ok: true }));
+    writeJsonLine(socket, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'fake', version: '1' },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(replies.find((entry) => entry.id === 1)).toHaveProperty('result'),
+    );
+    writeJsonLine(socket, { jsonrpc: '2.0', method: 'notifications/initialized' });
+    app.sent.length = 0;
+    const before = resizeCount();
+    writeJsonLine(socket, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'send_input',
+        arguments: { session: sessionId, text: 'agent input', submit: false },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(
+        app.services.mcp.pendingAsks()[0] ?? replies.find((entry) => entry.id === 2),
+      ).toBeDefined(),
+    );
+    const ask = app.services.mcp.pendingAsks()[0];
+    if (ask)
+      await answer(
+        app.services,
+        'mcp.fromRenderer',
+        {
+          windowId: 1,
+          message: { type: 'mcp:askAnswer', askId: ask.askId, answer: 'approve' },
+        },
+        peer,
+      );
+    await vi.waitFor(
+      () => {
+        const reply = replies.find((entry) => entry.id === 2);
+        expect(reply).toHaveProperty('result');
+        expect(reply?.result, JSON.stringify(reply)).not.toMatchObject({ isError: true });
+      },
+      { timeout: 5000 },
+    );
+    expect(writes()).toContain('agent input');
+    expect(resizeCount()).toBe(before);
+    expect(of(app.sent, 'term.size')).toEqual([]);
+    await checkSizeOwner();
+  });
+
+  it('auto-resume delivers bytes without claiming a linked terminal size', async () => {
+    const claude = { ...SHELL, id: 'claude', label: 'Claude' };
+    const { app, sessionId, checkSizeOwner, writes, resizeCount } = await linkedSizeOwner(
+      claude.id,
+      {
+        detectClis: () => [claude],
+      },
+    );
+    const reset = Math.floor(Date.now() / 1000) + 60;
+    app.services.domain.hookPost(sessionId, {
+      conduitHook: 1,
+      token: 'fixture',
+      event: 'StatusLine',
+      payload: { rate_limits: { five_hour: { used_percentage: 100, resets_at: reset } } },
+    });
+    app.services.domain.hookPost(sessionId, {
+      conduitHook: 1,
+      token: 'fixture',
+      event: 'StopFailure',
+      payload: { hook_event_name: 'StopFailure', error: 'rate_limit' },
+    });
+    expect(app.services.domain.snapshot().timers.jobs).toContainEqual(
+      expect.objectContaining({
+        sessionId,
+        trigger: expect.objectContaining({ kind: 'limit-reset' }),
+      }),
+    );
+    const before = resizeCount();
+    await answer(app.services, 'timers.test', { op: 'advance', ms: 200_000 });
+    await vi.waitFor(() => expect(writes()).toContain('Continue'), { timeout: 5000 });
+    await vi.waitFor(() => expect(of(app.sent, 'timers.fired')).toHaveLength(1), { timeout: 5000 });
+    expect(resizeCount()).toBe(before);
+    expect(of(app.sent, 'term.size')).toEqual([]);
+    await checkSizeOwner();
+  });
+
+  const pairOwn = async (
+    a: Awaited<ReturnType<typeof harness>>,
+    b: Awaited<ReturnType<typeof harness>>,
+  ) => {
     const started = await rpcResult<{
       pairingId: string;
       code: string[];
@@ -1043,7 +1536,268 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     await eventually(() =>
       Boolean(lastNetState(a.sent)?.links.some((l) => l.machineId === bId && l.state === 'up')),
     );
+    return bId;
+  };
+
+  it('publishes an attention-only completion to a linked machine', async () => {
+    const a = await harness({}, dirFor());
+    const onChange = vi.spyOn(ServerAttention.prototype, 'onChange');
+    const createPublisher = monitorPublisher.createMonitorPublisher;
+    const schedule = vi.fn();
+    vi.spyOn(monitorPublisher, 'createMonitorPublisher').mockImplementationOnce((deps) => {
+      const publisher = createPublisher(deps);
+      return {
+        ...publisher,
+        changed() {
+          schedule();
+          publisher.changed();
+        },
+      };
+    });
+    const b = await harness({}, dirFor());
+    await a.services.core.start();
+    await b.services.core.start();
+    const { sessionId } = await rpcResult<{ sessionId: string }>(b.services, 'sessions.create', {
+      agentId: SHELL.id,
+      home: b.userData,
+    });
+    const bId = await pairOwn(a, b);
+    const remoteCompletion = () =>
+      lastNetState(a.sent)
+        ?.links.find((link) => link.machineId === bId)
+        ?.snapshot?.sessions.find((session) => session.sessionId === sessionId)?.completions;
+    await vi.waitFor(() => expect(remoteCompletion()).toBe(0), { timeout: 3000 });
+
+    vi.spyOn(b.services.attention, 'statusOf').mockReturnValue({
+      busy: false,
+      needsAttention: false,
+      completedRun: true,
+      attentionReason: null,
+      completions: 1,
+    });
+    schedule.mockClear();
+    for (const [listener] of onChange.mock.calls) listener();
+    expect(schedule).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(of(b.sent, 'sessions.changed').at(-1)?.sessions).toContainEqual(
+        expect.objectContaining({ id: sessionId, completions: 1 }),
+      ),
+    );
+    await vi.waitFor(() => expect(remoteCompletion()).toBe(1), { timeout: 3000 });
+  });
+
+  it('a link revoke on this server reaches the MCP side with the peer machine', async () => {
+    const a = await harness({}, dirFor());
+    const b = await harness({}, dirFor());
+    await a.services.core.start();
+    await b.services.core.start();
+    const peerRevoked = vi.spyOn(a.services.mcp, 'peerRevoked');
+    const bId = await pairOwn(a, b);
     await rpcResult(a.services, 'link.revoke', { machineId: bId });
     expect(peerRevoked).toHaveBeenCalledWith(bId);
   });
+});
+
+describe('domain space sync', () => {
+  afterEach(disposeHarnesses);
+  const initial = JSON.stringify({
+    version: 1,
+    projects: [
+      {
+        id: 'local',
+        name: 'Work',
+        order: 0,
+        sharedIds: ['x'],
+        fresh: false,
+        stamp: { n: 1, by: 'self' },
+      },
+    ],
+    tombstones: [],
+    peers: [],
+  });
+  const deleted = {
+    first: false,
+    records: [{ ids: ['x'], name: '', deleted: true, fresh: false, stamp: { n: 2, by: 'peer' } }],
+  };
+
+  it('backs up the source, deletes the space, clears membership and announces share removal', async () => {
+    const h = domainHarness({ files: { 'projects.json': initial } });
+    const removed: string[] = [];
+    h.deps.projectDeleted = (id) => removed.push(id);
+    const sessionId = await h.create({ projectId: 'local' });
+    const started = await h.call('sessions.start', { sessionId });
+    expect(started).toMatchObject({ ok: true, generation: expect.any(Number) });
+    const before = h.domain.snapshot().sessions.find((session) => session.id === sessionId);
+    expect(h.domain.spaces.sharedOf('local')).toEqual({ sharedId: 'x', name: 'Work' });
+    expect(await h.domain.spaces.apply('peer', deleted)).toMatchObject({
+      ok: true,
+      changes: [{ kind: 'deleted', localId: 'local', name: 'Work' }],
+    });
+    expect(fs.readFileSync(path.join(h.userData, 'projects.pre-sync.bak.json'), 'utf8')).toBe(
+      initial,
+    );
+    expect(
+      h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+    ).toBeUndefined();
+    const after = h.domain.snapshot().sessions.find((session) => session.id === sessionId);
+    expect(after?.status).toBe('running');
+    expect(after?.runtime).toEqual(before?.runtime);
+    expect(h.runtime.spawns).toHaveLength(1);
+    expect(h.domain.snapshot().stores.projects).toEqual([]);
+    expect(removed).toEqual(['local']);
+  });
+
+  it('holds the space and its membership when an occupied space still has a limit', async () => {
+    const h = domainHarness({ files: { 'projects.json': initial } });
+    h.deps.spaceRuleChanges = () => [{ key: 'deny', tool: 'close_session', effect: 'limit_stops' }];
+    const sessionId = await h.create({ projectId: 'local' });
+    expect(await h.domain.spaces.apply('peer', deleted)).toMatchObject({
+      ok: true,
+      changes: [{ kind: 'held', localId: 'local', name: 'Work' }],
+    });
+    expect(
+      h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+    ).toBe('local');
+    expect(h.domain.spaces.sharedOf('local')).toBeNull();
+  });
+
+  it('keeps an uncovered space and its session on a partial delete', async () => {
+    const input = initial.replace('"sharedIds":["x"]', '"sharedIds":["x","y"]');
+    const h = domainHarness({ files: { 'projects.json': input } });
+    const remove = vi.fn();
+    h.deps.projectDeleted = remove;
+    const sessionId = await h.create({ projectId: 'local' });
+    expect(await h.domain.spaces.apply('peer', deleted)).toMatchObject({ ok: true, changes: [] });
+    expect(h.domain.spaces.localOf('y')).toBe('local');
+    expect(
+      h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+    ).toBe('local');
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('reports capacity once to the sender for each peer', async () => {
+    const projects = Array.from({ length: 500 }, (_, order) => ({
+      id: `local-${order}`,
+      name: 'Work',
+      order,
+    }));
+    const h = domainHarness({
+      files: { 'projects.json': JSON.stringify({ version: 1, projects }) },
+    });
+    const frame = {
+      first: false,
+      records: [
+        {
+          ids: ['remote'],
+          name: 'Different',
+          deleted: false,
+          fresh: false,
+          stamp: { n: 1, by: 'peer' },
+        },
+      ],
+    };
+    expect(await h.domain.spaces.apply('one', frame)).toMatchObject({
+      ok: true,
+      refused: [{ reason: 'capacity' }],
+    });
+    expect(await h.domain.spaces.apply('one', frame)).toMatchObject({ ok: true, refused: [] });
+    expect(await h.domain.spaces.apply('two', frame)).toMatchObject({
+      ok: true,
+      refused: [{ reason: 'capacity' }],
+    });
+  });
+
+  it('waits for an older coalesced membership write before applying a remote delete', async () => {
+    const h = domainHarness({ files: { 'projects.json': initial } });
+    const write = atomicWrite.atomicWriteFile;
+    let release: (() => void) | undefined;
+    let heldWrite = false;
+    const spy = vi.spyOn(atomicWrite, 'atomicWriteFile').mockImplementation((file, ...args) => {
+      if (file === path.join(h.userData, 'sessions.json') && !heldWrite) {
+        heldWrite = true;
+        release = () => {
+          release = undefined;
+          write(file, ...args);
+        };
+        return;
+      }
+      return write(file, ...args);
+    });
+    try {
+      await h.create({ projectId: 'local' });
+      await vi.waitFor(() => expect(release).toBeDefined());
+      const apply = h.domain.spaces.apply('peer', deleted);
+      const finished = vi.fn();
+      void apply.then(finished);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(finished).not.toHaveBeenCalled();
+      expect(h.domain.snapshot().stores.projects.map((space) => space.id)).toEqual(['local']);
+      release?.();
+      await expect(apply).resolves.toMatchObject({ ok: true });
+    } finally {
+      release?.();
+      spy.mockRestore();
+    }
+  });
+
+  it('warns once while the local book exceeds the wire space cap', async () => {
+    const projects = Array.from({ length: 501 }, (_, order) => ({
+      id: `local-${order}`,
+      name: 'Work',
+      order,
+    }));
+    const h = domainHarness({
+      files: { 'projects.json': JSON.stringify({ version: 1, projects }) },
+    });
+    expect(h.domain.spaces.frame('one')?.records).toHaveLength(500);
+    expect(h.domain.spaces.frame('two')?.records).toHaveLength(500);
+    expect(
+      h.logs.filter((line) => line.includes('Only the first 500 spaces are shared')),
+    ).toHaveLength(1);
+    await h.call('projects.rename', { id: 'local-0', name: 'Renamed above the cap' });
+    expect(h.domain.snapshot().stores.projects[0]?.name).toBe('Renamed above the cap');
+    expect(
+      h.logs.filter((line) => line.includes('Only the first 500 spaces are shared')),
+    ).toHaveLength(1);
+    await h.call('projects.delete', { id: 'local-500' });
+    await h.call('projects.create', { name: 'Over the cap again' });
+    expect(
+      h.logs.filter((line) => line.includes('Only the first 500 spaces are shared')),
+    ).toHaveLength(2);
+  });
+
+  it.each(['{corrupt', '{"version":999,"projects":[]}'])(
+    'refuses a blocked project file %s',
+    async (text) => {
+      const h = domainHarness({ files: { 'projects.json': text } });
+      expect(h.domain.spaces.frame('peer')).toBeNull();
+      expect(await h.domain.spaces.apply('peer', deleted)).toEqual({ ok: false });
+      expect(fs.readFileSync(path.join(h.userData, 'projects.json'), 'utf8')).toBe(text);
+    },
+  );
+
+  it.each(['projects.json', 'projects.pre-sync.bak.json'])(
+    'keeps the book and membership on a failed %s write',
+    async (fail) => {
+      const h = domainHarness({ files: { 'projects.json': initial } });
+      const sessionId = await h.create({ projectId: 'local' });
+      const write = atomicWrite.atomicWriteFileSync;
+      const spy = vi
+        .spyOn(atomicWrite, 'atomicWriteFileSync')
+        .mockImplementation((file, ...args) => {
+          if (file === path.join(h.userData, fail)) throw new Error('write unavailable');
+          return write(file, ...args);
+        });
+      try {
+        expect(await h.domain.spaces.apply('peer', deleted)).toEqual({ ok: false });
+        expect(
+          h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+        ).toBe('local');
+        expect(h.domain.spaces.sharedOf('local')).toEqual({ sharedId: 'x', name: 'Work' });
+        expect(fs.readFileSync(path.join(h.userData, 'projects.json'), 'utf8')).toBe(initial);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 });

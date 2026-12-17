@@ -50,6 +50,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
     );
   const caps = { messaging: true, monitor: true, drive: false };
   const link: MessagingLink = {
+    transport: 'tls',
     machineId: machine,
     state: 'up',
     capabilities: caps,
@@ -63,6 +64,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
   const outboxPresentAtAudit: boolean[] = [];
   const delivered: MessageRecord[] = [];
   const mcp: McpNetworkPort = {
+    spaceRuleChanges: () => [],
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
     messageGuestLink: vi.fn<McpNetworkPort['messageGuestLink']>(() =>
@@ -101,7 +103,11 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
     callAsRemote: () => Promise.reject(new Error('not used by this test')),
     remoteRequests: () => ({ apply: () => false, setLinkState: () => {} }),
     mirrorOf: () => [],
-    applyRemoteAnswer: () => ({ ok: false, reason: 'not_found', message: 'not used by this test' }),
+    applyRemoteAnswer: async () => ({
+      ok: false,
+      reason: 'not_found',
+      message: 'not used by this test',
+    }),
     requestsHasEnded: () => false,
     onRequestsMirrorChange: () => () => {},
     policyDoc: () => ({ rev: 0, doc: { profiles: [], assignments: [] }, grants: [] }),
@@ -150,7 +156,14 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
   });
   svc.start();
   return {
-    svc,
+    svc: {
+      ...svc,
+      onFrame: (
+        id: Parameters<typeof svc.onFrame>[0],
+        frame: Parameters<typeof svc.onFrame>[1],
+        channel: Parameters<typeof svc.onFrame>[2] = null,
+      ) => svc.onFrame(id, frame, channel),
+    },
     frames,
     delivered,
     mcp,

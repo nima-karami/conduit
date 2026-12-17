@@ -106,6 +106,15 @@ export async function setMachineMode(
   return reply?.result ?? TIMED_OUT;
 }
 
+export async function setAlertsMuted(machineId: string, muted: boolean): Promise<boolean> {
+  const reply = await requestHost(
+    (requestId) => ({ type: 'network:setAlertsMuted', requestId, machineId, muted }),
+    ['network:alertsMutedResult'],
+    ACTION_TIMEOUT_MS,
+  );
+  return reply?.ok ?? false;
+}
+
 export async function openSetupPane(
   machineId: string,
   cli: AgentCli,

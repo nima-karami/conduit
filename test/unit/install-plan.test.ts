@@ -22,6 +22,58 @@ function probe(over: Partial<ProbeResult> = {}): ProbeResult {
 }
 
 describe('planInstall', () => {
+  const mac = { os: 'macos', arch: 'arm64' } as const;
+  const desktop = { desktopProfile: true, guiLogin: true };
+  const older = { version: '1.3.9', linkMajor: 1 };
+
+  it('installs on macos arm64', () => {
+    expect(
+      planInstall(local, probe({ ...mac, mac: { ...desktop, desktopProfile: false } })),
+    ).toEqual({ kind: 'install', version: local.version });
+  });
+
+  it.each(['1.3.9', '1.4.0', '1.5.0'])(
+    'attaches to the installed desktop runtime %s',
+    (version) => {
+      const p = probe({
+        ...mac,
+        mac: desktop,
+        recorded: { version, linkMajor: 1 },
+        installed: [version],
+      });
+      expect(planInstall(local, p)).toEqual({ kind: 'attach', version });
+    },
+  );
+
+  it('upgrades an older server on a Mac that never had the app', () => {
+    const p = probe({ ...mac, mac: { ...desktop, desktopProfile: false }, recorded: older });
+    expect(planInstall(local, p)).toEqual({
+      kind: 'upgrade',
+      version: local.version,
+      from: older.version,
+    });
+  });
+
+  it('macos x64 is unsupported', () => {
+    const p = probe({ ...mac, arch: 'x64', mac: desktop });
+    expect(planInstall(local, p)).toEqual({ kind: 'unsupported', os: 'macos', arch: 'x64' });
+  });
+
+  it('refuses a desktop profile without a record even if a runtime is installed', () => {
+    const p = probe({ ...mac, mac: desktop, installed: [older.version] });
+    expect(planInstall(local, p)).toEqual({ kind: 'desktop-closed' });
+  });
+
+  it('refuses a desktop profile when the recorded runtime is missing', () => {
+    const p = probe({ ...mac, mac: desktop, recorded: older, installed: [local.version] });
+    expect(planInstall(local, p)).toEqual({ kind: 'desktop-closed' });
+  });
+
+  it('preserves an incompatible link major for a desktop profile', () => {
+    const p = probe({ ...mac, mac: desktop, recorded: { ...older, linkMajor: 2 } });
+    expect(planInstall(local, p)).toEqual({ kind: 'incompatible', remote: older.version });
+  });
+
   it('installs when nothing is recorded and the platform is supported', () => {
     expect(planInstall(local, probe())).toEqual({ kind: 'install', version: '1.4.0' });
   });

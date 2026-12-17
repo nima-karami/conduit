@@ -32,6 +32,7 @@ import type {
 import type { RuntimeHealth, SessionView, WindowPresence } from '../src/contracts/server-protocol';
 import type { InstanceNames } from '../src/contracts/session-identity';
 import type { AdoptedTerminal } from '../src/contracts/terminal-runtime';
+import type { SizeOwnerState, SizeViewer } from '../src/contracts/terminal-size';
 import { folderKey } from '../src/folder-key';
 import { HcDisconnectedError } from '../src/hc-client';
 import type { HostPlatform } from '../src/lsp-binary';
@@ -49,6 +50,7 @@ import type { AgentDefinition, SessionCommand } from '../src/types';
 import { createDomain, type DomainLog } from './domain';
 import { createClaudeHookFeed } from './domain/agent-identity';
 import { createCodexRolloutWatch } from './domain/codex-rollout-watch';
+import { createConfigFiles } from './domain/config-files';
 import { isLibraryConfig } from './library/config-store';
 import { createLibraryServer } from './library/service';
 import type { ShellCore } from './lifecycle/shell';
@@ -57,9 +59,11 @@ import { activityAuditSink } from './mcp/activity-audit-sink';
 import { agentRuntimePaths, refreshAgentRuntime } from './mcp/hook-client-file';
 import type { PreviousShim } from './mcp/install';
 import { createNetwork, type NetworkBootstrapDeps, type NetworkService } from './network';
+import { createAndStart } from './network/agent-serve';
 import { loadIdentity, readOnlyMachineId } from './network/identity';
 import { monitorRows } from './network/monitor-publisher';
 import { createRuntimeServices } from './runtime';
+import { createSizeArbiter } from './runtime/size-owner';
 import { RpcFault, type RpcHandler, RpcProtocolFault } from './transport/pipe';
 
 /** C2 `sessions.changed` is coalesced to at most one per this (server-protocol.ts). */
@@ -249,6 +253,7 @@ export function createServices(o: ServicesOptions) {
   const emit: ServerEventSink = (type, data) => {
     if (type === 'sessions.changed') {
       network?.localChanged();
+      network?.configChanged('sessionRules');
       invalidateSessions();
       return;
     }
@@ -257,6 +262,11 @@ export function createServices(o: ServicesOptions) {
     if (type === 'serverSettings.changed') {
       mcp?.refresh();
       void network?.settingsChanged();
+      network?.configChanged('settings');
+    }
+    if (type === 'data.changed' && 'store' in data) {
+      if (data.store === 'launchers') network?.configChanged('launchers');
+      if (data.store === 'projects') network?.configChanged('sessionRules');
     }
     // A peer's monitor view follows local sessions, asks and unread counts.
     if (
@@ -305,8 +315,50 @@ export function createServices(o: ServicesOptions) {
     }
     machineId = loaded.identity.machineId;
   }
+  const appViewer = { kind: 'app' } as const;
+  const appViews = new Map<object, Set<string>>();
+  const viewOnApp = (peer: object, sessionId: string): boolean => {
+    let sessions = appViews.get(peer);
+    if (!sessions) {
+      sessions = new Set();
+      appViews.set(peer, sessions);
+    }
+    if (sessions.has(sessionId)) return false;
+    sessions.add(sessionId);
+    sizeOwner.viewing(sessionId, appViewer);
+    return true;
+  };
+  const currentSize = (sessionId: string) =>
+    runtime.lastSizeOf(sessionId) ?? runtime.get(sessionId)?.size;
+  const appOwner = (owner: SizeViewer | null): SizeOwnerState =>
+    owner?.kind === 'link'
+      ? { owner: 'other', name: network?.sizeOwnerName(owner) ?? null }
+      : { owner: owner ? 'you' : 'none', name: null };
+  const sizeOwner = createSizeArbiter({
+    announce(sessionId, size, owner) {
+      o.emit('term.size', { sessionId, size, owner: appOwner(owner) });
+      network?.sizeAnnounced(sessionId, size);
+    },
+    apply(sessionId, size) {
+      runtime.resize(sessionId, size);
+      domain.resized(sessionId, size);
+    },
+    currentSize,
+    now: Date.now,
+    after(fn, ms) {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  });
   const claudeHookFeed = createClaudeHookFeed();
+  const spaceRuleChanges = (from: string | null, to: string | null) =>
+    from === to ? [] : (mcp?.networkPort().spaceRuleChanges(from, to) ?? null);
+  const samePlacementKeys = (actual: string[], confirmed: string[]) =>
+    actual.length === confirmed.length &&
+    new Set(confirmed).size === actual.length &&
+    actual.every((key) => confirmed.includes(key));
   const domain = createDomain({
+    onConfigChanged: (area) => network?.configChanged(area),
     userData: o.userData,
     homeDir: o.homeDir,
     platform: o.platform,
@@ -324,6 +376,8 @@ export function createServices(o: ServicesOptions) {
         m().launch.prepareLaunch(sessionId, def, spec, ids),
       async onSessionDeleted(sessionId) {
         await m().launch.onSessionDeleted(sessionId);
+        sizeOwner.forget(sessionId);
+        for (const sessions of appViews.values()) sessions.delete(sessionId);
         runtime.forgetSession(sessionId);
         attention.forgetSession(sessionId);
       },
@@ -338,17 +392,51 @@ export function createServices(o: ServicesOptions) {
     typing: rt.typing,
     emit,
     projectDeleted: (id) => network?.localChanged(id),
-    projectMoveRefusal: (sessionId, spaceId, confirmed) => {
-      if (network) return network.projectMoveRefusal(sessionId, spaceId, confirmed);
-      try {
-        fs.statSync(path.join(networkDir, 'guest-links.json'));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    spaceRuleChanges,
+    placementRefusal: (
+      sessionId,
+      spaceId,
+      confirmed,
+    ): import('../src/protocol').ProjectMoveRefusal | null => {
+      let gains: import('../src/protocol').MoveAccessGain[] = [];
+      if (spaceId !== null) {
+        const guest = network?.projectMoveRefusal(sessionId, spaceId, []);
+        if (guest?.reason === 'links-unavailable') return guest;
+        // The domain already checked that the moving session exists.
+        if (guest?.reason === 'unknown-session')
+          return { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE };
+        if (guest?.reason === 'needs_confirmation') gains = guest.gains;
+        if (!network) {
+          try {
+            fs.statSync(path.join(networkDir, 'guest-links.json'));
+            return { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE };
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+              return { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE };
+          }
+        }
       }
-      return {
-        reason: 'links-unavailable',
-        message: LINKS_MOVE_UNAVAILABLE_MESSAGE,
-      };
+      const from =
+        sessionId === null
+          ? null
+          : (domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId ??
+            null);
+      const rules = spaceRuleChanges(from, spaceId);
+      if (rules === null)
+        return { reason: 'links-unavailable', message: 'Space rules are unavailable' };
+      if (
+        !samePlacementKeys(
+          gains.map((gain) => gain.linkId),
+          confirmed.guests,
+        ) ||
+        !samePlacementKeys(
+          rules.map((rule) => rule.key),
+          confirmed.rules,
+        )
+      ) {
+        return { reason: 'needs_confirmation', gains, rules };
+      }
+      return null;
     },
     stopping: o.stopping,
     installState: (cli) => m().installState(cli),
@@ -374,22 +462,23 @@ export function createServices(o: ServicesOptions) {
     return delivered;
   };
 
-  /** C2 `sessions.create` then `sessions.start`, the same domain handlers the app's open runs. */
-  const createAndStart = async (params: Record<string, unknown>): Promise<string> => {
-    const created = await domain.handle({ id: 0, method: 'sessions.create', params });
-    if (!created || !('result' in created))
+  const openFromNetwork = async (params: Record<string, unknown>): Promise<string> => {
+    const opened = await createAndStart(domain.agents, params).catch(() => {
       throw new RpcFault('refused', 'could not create the session');
-    const { sessionId } = created.result as { sessionId: string };
-    // A start that refused or failed still leaves the session in its pane, as an app open does.
-    const started = await domain.handle({ id: 0, method: 'sessions.start', params: { sessionId } });
-    if (!started || 'error' in started) log.warn('drive', 'session created but did not start');
-    return sessionId;
+    });
+    if ('refusal' in opened) {
+      if (opened.refusal.reason === 'links-unavailable')
+        throw new RpcFault('unavailable', opened.refusal.message);
+      throw new RpcFault('needs_confirmation', 'Confirm the change in space access first');
+    }
+    // Drive's existing open leaves failed launches in their panes.
+    if (opened.started === null) log.warn('drive', 'session created but did not start');
+    return opened.created.sessionId;
   };
   const openSession = (agentId: string, folder: string): Promise<string> =>
-    createAndStart({ agentId, home: folder });
-  /** A command session the app opens the same way (sessions.create with a command). */
+    openFromNetwork({ agentId, home: folder });
   const openCommandSession = (command: SessionCommand, folder: string): Promise<string> =>
-    createAndStart({ agentId: COMMAND_AGENT_ID, home: folder, command });
+    openFromNetwork({ agentId: COMMAND_AGENT_ID, home: folder, command });
 
   /** C2 `sessions.remove`, the server-local close that kills or retires the terminal. */
   const closeSession = async (sessionId: string): Promise<void> => {
@@ -406,6 +495,10 @@ export function createServices(o: ServicesOptions) {
   // it through `mcp`, and mirror changes are bridged to the network once the host exists.
   const mirrorListeners = new Set<() => void>();
   const policyListeners = new Set<() => void>();
+  function configHost(): ServerMcp {
+    if (!mcp) throw new RpcFault('unavailable', 'Configuration service is starting');
+    return mcp;
+  }
   network =
     loaded.kind === 'newer'
       ? null
@@ -424,6 +517,8 @@ export function createServices(o: ServicesOptions) {
           linkSocketDir: o.names.linkSocketDir,
           secret: o.secret,
           identity: loaded.identity,
+          spaces: domain.spaces,
+          agents: domain.agents,
           settings: () => domain.settings(),
           // A peer reads a session's own folders only (fs-serve.ts), never an arbitrary path.
           sessionRoots: (sessionId) => {
@@ -431,7 +526,46 @@ export function createServices(o: ServicesOptions) {
             return s === undefined ? null : [s.home, ...s.roots];
           },
           emit: (state) => o.emit('network.changed', state),
+          emitAttention: (event) => o.emit('remote.attention', event),
+          emitConfigChanged: (event) => o.emit('remote.configChanged', event),
+          config: {
+            ...domain.config,
+            files: createConfigFiles(o.userData),
+            reloadAgents: () => domain.reloadAgents(),
+            setup: {
+              status: () => configHost().setup.status(null),
+              plan: (request) => configHost().setup.plan(request),
+              apply: (id) => configHost().setup.apply(id),
+            },
+            rules: {
+              view: () => {
+                const state = mcp?.configPort().sessionRules();
+                if (!state) return null;
+                return {
+                  op: 'sessionRules',
+                  ...state,
+                  spaces: domain
+                    .snapshot()
+                    .stores.projects.map(({ id, name }) => ({ projectId: id, name })),
+                  controllers: network?.configControllers() ?? [],
+                };
+              },
+              review: (sessionId, assignment, rev) =>
+                configHost().configPort().reviewSessionRule(sessionId, assignment, rev),
+              saveAssignment: (point, assignment, rev, review) =>
+                configHost().configPort().saveSessionRule(point, assignment, rev, review),
+            },
+            activity: (query) => configHost().configPort().activity(query),
+          },
           emitTo: o.emitTo,
+          sizeOwner: {
+            ...sizeOwner,
+            viewing(sessionId, viewer, initialSize) {
+              sizeOwner.viewing(sessionId, viewer);
+              if (initialSize && !runtime.lastSizeOf(sessionId) && !sizeOwner.ownerOf(sessionId))
+                sizeOwner.report(sessionId, viewer, { size: initialSize, claim: true });
+            },
+          },
           observe: (sessionId, events) => runtime.observe(sessionId, events),
           log: {
             debug: (msg, data) => log.debug('network', msg, data),
@@ -441,10 +575,8 @@ export function createServices(o: ServicesOptions) {
           },
           drive: {
             applyHumanInput: (sessionId, data) => applyHumanInput(sessionId, data, null),
-            resize: (sessionId, size) => {
-              runtime.resize(sessionId, size);
-              domain.resized(sessionId, size);
-            },
+            reportSize: (sessionId, viewer, report) =>
+              sizeOwner.report(sessionId, { kind: 'link', ...viewer }, report),
             liveSession: (sessionId) => runtime.get(sessionId)?.state === 'live',
             agentExists: (agentId) =>
               domain.snapshot().stores.agents.some((agent) => agent.id === agentId),
@@ -466,7 +598,7 @@ export function createServices(o: ServicesOptions) {
               },
               // An owner's answer lands on the host's applyRemoteAnswer. Until the host is up there is
               // nothing to apply it to, so it is refused, never taken silently.
-              applyRemoteAnswer: async (requestId, answer, answerId, machineId) => {
+              applyRemoteAnswer: async (requestId, answer, answerId, machineId, minor) => {
                 const port = mcp?.networkPort();
                 if (port === undefined) {
                   return {
@@ -478,7 +610,13 @@ export function createServices(o: ServicesOptions) {
                     },
                   };
                 }
-                const res = port.applyRemoteAnswer(requestId, answer, answerId, machineId);
+                const res = await port.applyRemoteAnswer(
+                  requestId,
+                  answer,
+                  answerId,
+                  machineId,
+                  minor,
+                );
                 if (res.ok) return { ok: true };
                 return {
                   ok: false,
@@ -487,8 +625,11 @@ export function createServices(o: ServicesOptions) {
               },
             },
             a: {
-              apply: (machineId, seq, requests, machineName) => {
-                mcp?.networkPort().remoteRequests().apply(machineId, seq, requests, machineName);
+              apply: (machineId, seq, requests, machineName, minor) => {
+                mcp
+                  ?.networkPort()
+                  .remoteRequests()
+                  .apply(machineId, seq, requests, machineName, minor);
               },
               setLinkState: (machineId, state) =>
                 mcp?.networkPort().remoteRequests().setLinkState(machineId, state),
@@ -541,7 +682,11 @@ export function createServices(o: ServicesOptions) {
 
   /** Local sessions with a handle, joined with their attention facts, as a peer sees them. */
   const monitorSessions = () =>
-    monitorRows(domain.snapshot().sessions, mcp?.networkPort().localDirectory() ?? []);
+    monitorRows(
+      withStatus(domain.snapshot().sessions),
+      mcp?.networkPort().localDirectory() ?? [],
+      domain.spaces.sharedOf,
+    );
 
   const agentRuntime = agentRuntimePaths(o.userData);
   const runtimeReady = refreshAgentRuntime({
@@ -644,6 +789,7 @@ export function createServices(o: ServicesOptions) {
 
   mcp = createMcp({
     library: libraryPort,
+    onConfigRulesChange: () => network?.configChanged('sessionRules'),
     machineId,
     network: network?.port(),
     sessions: domain.sessions,
@@ -707,7 +853,10 @@ export function createServices(o: ServicesOptions) {
   network?.setAuditTap(activityAuditSink(server.recordNote));
   network?.onRevoked((machineId) => server.peerRevoked(machineId));
 
-  const offChange = attention.onChange(invalidateSessions);
+  const offChange = attention.onChange(() => {
+    invalidateSessions();
+    network?.monitorChanged();
+  });
   const offEdge = attention.onEdge((edge) => emit('attention.edge', edge));
   let started = false;
   // Startup's own health is the start() verdict; forwarding reconcile's publish would report
@@ -845,13 +994,25 @@ export function createServices(o: ServicesOptions) {
       case 'term.resize': {
         const sessionId = str(p, 'sessionId');
         const size = { cols: int(p, 'cols'), rows: int(p, 'rows') };
-        runtime.resize(sessionId, size);
-        domain.resized(sessionId, size);
+        if (p.claim !== undefined && typeof p.claim !== 'boolean')
+          throw new RpcFault('invalid', 'Expected claim');
+        viewOnApp(peer, sessionId);
+        sizeOwner.report(sessionId, appViewer, { size, claim: p.claim === true });
         return { result: {} };
       }
       case 'term.facts': {
         if (!isFacts(p.facts)) throw new RpcFault('invalid', 'Expected facts');
-        runtime.facts(str(p, 'sessionId'), p.facts);
+        const sessionId = str(p, 'sessionId');
+        runtime.facts(sessionId, p.facts);
+        if (viewOnApp(peer, sessionId)) {
+          const size = currentSize(sessionId);
+          if (size)
+            o.emitTo(peer, 'term.size', {
+              sessionId,
+              size,
+              owner: appOwner(sizeOwner.ownerOf(sessionId)),
+            });
+        }
         return { result: {} };
       }
       case 'ui.presence': {
@@ -893,10 +1054,16 @@ export function createServices(o: ServicesOptions) {
         return { result: server.setup.status(null) };
       case 'mcp.setupPlan':
         return { result: server.setup.plan(p.request) };
-      case 'mcp.setupApply':
-        return { result: server.setup.apply(p.id) };
-      case 'mcp.installAct':
-        return { result: server.installAct(p.request) };
+      case 'mcp.setupApply': {
+        const result = server.setup.apply(p.id);
+        network?.configChanged('setup');
+        return { result };
+      }
+      case 'mcp.installAct': {
+        const result = server.installAct(p.request);
+        if (result.ok) network?.configChanged('setup');
+        return { result };
+      }
       default:
         throw new RpcProtocolFault(-32601, 'Method not found');
     }
@@ -916,6 +1083,11 @@ export function createServices(o: ServicesOptions) {
     closeSession,
     connected: () => domain.reloadAgents(),
     disconnected: (peer: object) => {
+      const sessions = appViews.get(peer);
+      appViews.delete(peer);
+      for (const id of sessions ?? []) {
+        if (![...appViews.values()].some((views) => views.has(id))) sizeOwner.left(id, appViewer);
+      }
       network?.disconnected(peer);
       server.appDisconnected(peer);
     },
@@ -923,6 +1095,7 @@ export function createServices(o: ServicesOptions) {
     close(): Promise<void> {
       closing ??= (async () => {
         clearTimeout(resendTimer);
+        sizeOwner.stop();
         offChange();
         offEdge();
         offHealth();

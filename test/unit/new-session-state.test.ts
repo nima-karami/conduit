@@ -166,6 +166,16 @@ describe('reduceNewSession', () => {
     expect(run(s, { type: 'start' })).toBe(s);
   });
 
+  it('cancels placement confirmation without losing the choice or showing an error', () => {
+    const editing = initialNewSessionState(seed({ home: '/w/a', projectId: 'p1' }));
+    const starting = run(editing, { type: 'start' });
+    expect(run(starting, { type: 'startCancelled' })).toEqual({
+      ...editing,
+      projectError: false,
+      startError: undefined,
+    });
+  });
+
   it('startFailed returns to editing with the copy', () => {
     const s = run(
       initialNewSessionState(seed({ home: '/w/a' })),
@@ -261,5 +271,24 @@ describe('startBlock', () => {
   it('otherwise null', () => {
     expect(startBlock(ready, view({ skippedAddDirRoots: [] }), agents)).toBeNull();
     expect(startBlock(ready, view(), agents)).toBeNull();
+  });
+});
+
+it('switches machine without carrying over the agent or folders and keeps the name and project', () => {
+  const seeded = initialNewSessionState({
+    agentId: 'cli:claude',
+    projectId: 'p1',
+    home: '/w/a',
+    roots: ['/w/b'],
+  });
+  const named = reduceNewSession(seeded, { type: 'setName', name: 'Build' }, ctx());
+  const remote = reduceNewSession(named, { type: 'setMachine', machineId: 'studio' }, ctx());
+  expect(remote).toMatchObject({
+    machineId: 'studio',
+    name: 'Build',
+    projectId: 'p1',
+    agentId: '',
+    folders: [],
+    probes: {},
   });
 });

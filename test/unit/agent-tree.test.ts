@@ -309,6 +309,35 @@ describe('buildSpaceRows', () => {
     for (const x of r) expect(['green', 'violet', 'blue', 'accent', 'neutral']).toContain(x.hue);
   });
 
+  it('counts remote agents and names machines only for spaces with all agents elsewhere', () => {
+    const remote = (id: string, machineName: string, offline: boolean) => ({
+      ...S(id, { projectId: 'p1', busy: true }),
+      remote: { machineId: machineName, machineName, offline },
+    });
+    const a = remote('a', 'Zulu', true);
+    const b = remote('b', 'Alpha', true);
+    const space = (sessions: Session[]) => rows(sessions).find((row) => row.key === 'p1');
+    expect(space([a, b])).toMatchObject({
+      count: 2,
+      machines: ['Alpha', 'Zulu'],
+      state: 'idle',
+    });
+    expect(space([a, S('local', { projectId: 'p1' })])).toMatchObject({ count: 2, machines: [] });
+    expect(space([])).toMatchObject({ count: 0, machines: [] });
+  });
+
+  it('uses the canonical shared id for colour and preserves the local colour without it', () => {
+    const hue = (id: string, sharedIds?: string[]) =>
+      buildSpaceRows({
+        projects: [{ id, name: 'Work', order: 0, sharedIds }],
+        sessions: [],
+        runtime: { seen: {}, stateSince: {} },
+        askSessionIds: new Set(),
+      })[1].hue;
+    expect(hue('p1', ['shared-a', 'shared-b'])).toBe(hue('p2', ['shared-a', 'shared-b']));
+    expect(hue('p1')).toBe(rows([]).find((row) => row.key === 'p1')?.hue);
+  });
+
   it('aggregates the most urgent own state, Done counted even for a displayed child', () => {
     const sessions = [
       S('p', { projectId: 'p1' }),
@@ -384,37 +413,42 @@ describe('revealActive', () => {
 });
 
 describe('buildAgentTree — remote children', () => {
-  const withRemote = (sessions: Session[], remote: Map<string, number>, folded: string[] = []) =>
-    buildAgentTree({
-      sessions,
+  const withRemote = (sessions: Session[], lead: string, count: number, folded: string[] = []) => {
+    const helpers = Array.from({ length: count }, (_, index) => ({
+      ...S(`remote-${index}`),
+      treeParentId: lead,
+      remote: { machineId: 'm-1', machineName: 'Awby', offline: false },
+    }));
+    const nodes = [...sessions, ...helpers];
+    return buildAgentTree({
+      sessions: nodes,
       runtime: runtimeOf(sessions),
       ui: { ...defaultSidebarUi(), foldedGroups: [], foldedSessions: folded },
-      matchingIds: new Set(sessions.map((s) => s.id)),
+      matchingIds: new Set(nodes.map((s) => s.id)),
       askSessionIds: new Set(),
-      remoteChildren: remote,
     });
+  };
 
   it('a lead with only remote children is foldable and counts them', () => {
     const sessions = [S('p')];
-    const open = withRemote(sessions, new Map([['p', 2]]));
+    const open = withRemote(sessions, 'p', 2);
     expect(open.rows.p).toMatchObject({
-      childIds: [],
+      childIds: ['remote-0', 'remote-1'],
       descendantCount: 2,
-      remoteChildCount: 2,
       folded: false,
     });
-    expect(open.visibleIds).toEqual(['p']);
-    const shut = withRemote(sessions, new Map([['p', 2]]), ['p']);
+    expect(open.visibleIds).toEqual(['p', 'remote-0', 'remote-1']);
+    const shut = withRemote(sessions, 'p', 2, ['p']);
     expect(shut.rows.p.folded).toBe(true);
   });
 
-  it('remote children count toward every local ancestor and create no rows', () => {
+  it('remote children count toward every local ancestor as tree rows', () => {
     const sessions = [S('p'), child('c', 'p')];
-    const t = withRemote(sessions, new Map([['c', 1]]));
-    expect(t.rows.c).toMatchObject({ descendantCount: 1, remoteChildCount: 1 });
+    const t = withRemote(sessions, 'c', 1);
+    expect(t.rows.c).toMatchObject({ descendantCount: 1 });
     expect(t.rows.p.descendantCount).toBe(2);
-    expect(Object.keys(t.rows).sort()).toEqual(['c', 'p']);
-    expect(t.visibleIds).toEqual(['p', 'c']);
+    expect(Object.keys(t.rows).sort()).toEqual(['c', 'p', 'remote-0']);
+    expect(t.visibleIds).toEqual(['p', 'c', 'remote-0']);
   });
 });
 

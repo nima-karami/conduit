@@ -539,6 +539,42 @@ describe('probe and agentPreview', () => {
     expect(await host.probe(f)).toEqual({ ok: false, error: 'brief-invalid' });
   });
 
+  it('returns text only for a previously probed file and rechecks UTF-8 and size', async () => {
+    const host = make();
+    const file = path.join(userData, 'role.md');
+    fs.writeFileSync(file, 'é work');
+    expect(await host.probe(file, true)).toEqual({ ok: false, error: 'brief-unreadable' });
+    expect(await host.probe(file)).toEqual({ ok: true, bytes: 7 });
+    expect(await host.probe(file, true)).toEqual({ ok: true, bytes: 7, text: 'é work' });
+    fs.writeFileSync(file, Buffer.from([0xff, 0xfe]));
+    expect(await host.probe(file, true)).toEqual({ ok: false, error: 'brief-invalid' });
+    fs.writeFileSync(file, 'x'.repeat(65_537));
+    expect(await host.probe(file, true)).toEqual({ ok: false, error: 'brief-too-large' });
+    const denied = path.join(userData, '.ssh');
+    fs.mkdirSync(denied);
+    const secret = path.join(denied, 'role.md');
+    fs.writeFileSync(secret, 'would disclose');
+    await host.probe(secret);
+    expect(await host.probe(secret, true)).toEqual({ ok: false, error: 'brief-unreadable' });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses to export a role file after its symlink is retargeted',
+    async () => {
+      const host = make();
+      const first = path.join(userData, 'chosen.md');
+      const other = path.join(userData, 'replacement.md');
+      const link = path.join(userData, 'role.md');
+      fs.writeFileSync(first, 'allowed');
+      fs.writeFileSync(other, 'different file');
+      fs.symlinkSync(first, link);
+      expect(await host.probe(link)).toEqual({ ok: true, bytes: 7 });
+      fs.unlinkSync(link);
+      fs.symlinkSync(other, link);
+      expect(await host.probe(link, true)).toEqual({ ok: false, error: 'brief-unreadable' });
+    },
+  );
+
   it('agentPreview reports support, first line and file path', async () => {
     const f = path.join(userData, 'role.md');
     fs.writeFileSync(f, `\n\n  ${'x'.repeat(200)}\nsecond`);

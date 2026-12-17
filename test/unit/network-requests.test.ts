@@ -8,10 +8,14 @@ import {
   type RequestMirrorSink,
   type RequestMirrorSource,
 } from '../../server/network/requests';
+import { ASK_DETAIL_MAX_BYTES } from '../../src/conduit-mcp/ask-detail';
 import {
+  LINK_FRAME_MAX_BYTES,
   type LinkFrame,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
+  parseLinkFrame,
+  REQUEST_MIRROR_MAX,
   type RequestMirror,
 } from '../../src/contracts/link-protocol';
 import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
@@ -47,8 +51,11 @@ const linkRecord = (machineId: string, over: Partial<OwnLinkRecord> = {}): OwnLi
 /** An inbound ssh controller: the peer dialed me over its own ssh session. */
 const controller = (machineId: string) => linkRecord(machineId);
 /** A machine I dialed over ssh. */
-const dialed = (machineId: string) =>
-  linkRecord(machineId, { ssh: { target: 'h', node: 'n', mainJs: 'm', userData: 'u' } });
+const dialed = (machineId: string, mutual = false) =>
+  linkRecord(machineId, {
+    ssh: { target: 'h', node: 'n', mainJs: 'm', userData: 'u' },
+    ...(mutual ? { controller: true } : {}),
+  });
 /** A TLS peer, which may never receive a mirror or answer one. */
 const tls = (machineId: string) => linkRecord(machineId, { transport: 'tls', cert: 'pem' });
 
@@ -92,7 +99,7 @@ interface Timer {
   cancelled: boolean;
 }
 
-function setup(opts: { sendOk?: boolean | null } = {}) {
+function setup(opts: { sendOk?: boolean | null; accepted?: LinkState } = {}) {
   const peers = new Map<string, Peer>();
   const sent: Array<{ machineId: string; frame: LinkFrame }> = [];
   const audit: AuditEvent[] = [];
@@ -127,6 +134,7 @@ function setup(opts: { sendOk?: boolean | null } = {}) {
     a,
     links: () => [...peers].map(([machineId, p]) => ({ machineId, state: p.state })),
     linkOf: (machineId) => peers.get(machineId)?.record ?? null,
+    servedState: (machineId) => opts.accepted ?? peers.get(machineId)?.state ?? null,
     peerMinor: (machineId) => peers.get(machineId)?.minor ?? null,
     send: (machineId, frame) => {
       sent.push({ machineId, frame });
@@ -158,7 +166,14 @@ function setup(opts: { sendOk?: boolean | null } = {}) {
       .map((s) => s.frame as Extract<LinkFrame, { t: T }>);
 
   return {
-    req,
+    req: {
+      ...req,
+      onFrame: (
+        id: Parameters<typeof req.onFrame>[0],
+        frame: Parameters<typeof req.onFrame>[1],
+        channel: Parameters<typeof req.onFrame>[2] = 'accepted',
+      ) => req.onFrame(id, frame, channel),
+    },
     b,
     a,
     audit,
@@ -379,6 +394,7 @@ describe('B: answers come only from an inbound ssh controller', () => {
       { outcome: 'choose', values: ['yes'] },
       'a-wire-1',
       CTRL,
+      3,
     );
     expect(w.sent).toEqual([
       { machineId: CTRL, frame: { t: 'request.answered', answerId: 'a-wire-1', ok: true } },
@@ -458,7 +474,7 @@ describe('A: mirrors are accepted only from machines I dialed', () => {
     w.put(dialed(DIALED), 'up', 3);
     const rows = [mirror({ id: 'r-5' })];
     w.req.onFrame(DIALED, mirrorFrame(7, rows));
-    expect(w.a.apply).toHaveBeenCalledWith(DIALED, 7, rows, `box-${DIALED}`);
+    expect(w.a.apply).toHaveBeenCalledWith(DIALED, 7, rows, `box-${DIALED}`, 3);
   });
 
   it('ignores and audits a mirror from a controller or a TLS peer', () => {
@@ -678,4 +694,122 @@ it('preserves policy storage failure across answered wire frames without replay'
   a.fire();
   a.changed();
   expect(a.frames('request.answer')).toHaveLength(1);
+});
+
+it('uses the accepted channel for a mutual controller’s request mirror and answer', async () => {
+  const w = setup({ accepted: 'up' });
+  w.put(dialed(DIALED, true), 'down', 13);
+  w.changed();
+  expect(w.frames('request.mirror', DIALED)).toHaveLength(1);
+  await w.req.onFrame(DIALED, {
+    t: 'request.answer',
+    requestId: 'r-1',
+    answerId: 'mutual',
+    answer: { outcome: 'confirm' },
+  });
+  expect(w.b.applyRemoteAnswer).toHaveBeenCalledTimes(1);
+});
+
+it('when only my dialed connection is up, no requests are served', async () => {
+  const w = setup({ accepted: 'down' });
+  w.put(dialed(DIALED, true), 'up', 13);
+  w.changed();
+  expect(w.frames('request.mirror', DIALED)).toEqual([]);
+  await w.req.onFrame(DIALED, {
+    t: 'request.answer',
+    requestId: 'r-1',
+    answerId: 'mutual',
+    answer: { outcome: 'confirm' },
+  });
+  expect(w.b.applyRemoteAnswer).not.toHaveBeenCalled();
+});
+
+it.each(['dialed', null] as const)(
+  'refuses a mutual controller answer received on %s',
+  async (channel) => {
+    const w = setup({ accepted: 'up' });
+    w.put(dialed(DIALED, true), 'up', 13);
+    await w.req.onFrame(DIALED, answerFrame(), channel);
+    expect(w.b.applyRemoteAnswer).not.toHaveBeenCalled();
+    expect(w.frames('request.answered', DIALED)).toEqual([
+      expect.objectContaining({ ok: false, error: expect.objectContaining({ code: 'refused' }) }),
+    ]);
+  },
+);
+
+describe('owner answer version compatibility', () => {
+  const full = mirror({
+    kind: 'permission',
+    sessionId: 'session-new',
+    answer: {
+      outcome: 'allowed',
+      at: '2026-12-17T00:00:00.000Z',
+      by: 'machine',
+      byName: 'New machine',
+      byMachineId: 'm-new-machine',
+    },
+    permission: {
+      tool: 'send_input',
+      why: 'test',
+      grantable: true,
+      detail: 'x'.repeat(ASK_DETAIL_MAX_BYTES),
+      choices: [{ who: 'session', on: 'target', for: '1h' }],
+      canDenySession: true,
+    },
+  });
+
+  it('removes the new fields and disables lasting grants on minor 14', () => {
+    const w = setup();
+    w.put(controller(CTRL_OLD), 'up', 14);
+    w.put(controller(CTRL), 'up', 15);
+    w.setRows([full]);
+    w.changed();
+    const old = w.frames('request.mirror', CTRL_OLD)[0]?.requests[0];
+    expect(old).not.toHaveProperty('sessionId');
+    expect(old?.answer).toEqual({ outcome: 'allowed', at: '2026-12-17T00:00:00.000Z' });
+    expect(old?.permission).toEqual({ tool: 'send_input', why: 'test', grantable: false });
+    expect(w.frames('request.mirror', CTRL)[0]?.requests).toEqual([full]);
+  });
+
+  it('never sends a new answer key or an Allow to minor 14', async () => {
+    const w = setup();
+    w.put(dialed(DIALED), 'up', 14);
+
+    for (const answer of [
+      { outcome: 'allowed' },
+      { outcome: 'allowed', grantChoice: { who: 'session', on: 'target', for: '1h' } },
+      { outcome: 'denied', scope: 'session' },
+    ] as const) {
+      const result = w.req.answerRemote(DIALED, 'request', answer);
+      expect(w.frames('request.answer', DIALED)).toEqual([]);
+      await expect(result).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'peer_incompatible' },
+      });
+    }
+
+    const denied = w.req.answerRemote(DIALED, 'request', { outcome: 'denied' });
+    const [sent] = w.frames('request.answer', DIALED);
+    expect(sent?.answer).toEqual({ outcome: 'denied' });
+    w.req.onFrame(DIALED, { t: 'request.answered', answerId: sent.answerId, ok: true }, 'dialed');
+    await expect(denied).resolves.toEqual({ ok: true });
+  });
+
+  it('fits a full mirror of 200 detailed permission requests in one frame', () => {
+    const w = setup();
+    w.put(controller(CTRL), 'up', 15);
+    const requests = Array.from({ length: REQUEST_MIRROR_MAX }, (_, index) => ({
+      ...full,
+      id: `request-${index}`,
+      state: 'open' as const,
+      answer: null,
+    }));
+    expect(requests).toHaveLength(200);
+    w.setRows(requests);
+    w.changed();
+    const [frame] = w.frames('request.mirror', CTRL);
+    expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThanOrEqual(LINK_FRAME_MAX_BYTES);
+    expect(parseLinkFrame(frame)).toEqual(frame);
+    expect(frame.requests).toEqual(requests);
+  });
 });

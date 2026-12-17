@@ -7,8 +7,13 @@ import type {
   MachineMode,
   MachineView,
 } from '../../src/contracts/machines';
-import type { BootstrapResult, SshFailure } from '../../src/contracts/ssh-link';
-import type { LinkRecord } from '../../src/network/link-file';
+import type {
+  AddSshPeerResult,
+  BootstrapResult,
+  SshEndpoint,
+  SshFailure,
+} from '../../src/contracts/ssh-link';
+import { isController, type LinkRecord } from '../../src/network/link-file';
 import { isSshTarget } from '../../src/network/ssh-argv';
 import { RpcFault } from '../transport/pipe';
 import type { AgentProbe } from './bootstrap';
@@ -31,7 +36,9 @@ export interface MachinesManager {
   view(machineId: string): { state: LinkState; lastActivity: string | null } | null;
   disconnect(machineId: string): boolean;
   enable(machineId: string): boolean;
+  addSshPeer(ssh: SshEndpoint, expected: LinkRecord): Promise<AddSshPeerResult>;
   forget(machineId: string): boolean;
+  forgetDialed(machineId: string): boolean;
   waitUp(
     machineId: string,
     ms: number,
@@ -48,6 +55,7 @@ export interface MachinesDeps {
   directory: { entries(): ReadonlyArray<{ machineId: string }> };
   /** The agent re-probe of one target (bootstrap.ts createAgentProbe). */
   probe(target: string): Promise<AgentProbe>;
+  refreshRuntime(ssh: SshEndpoint): Promise<SshEndpoint | null>;
   /** Something a peer may see changed: a mode or an agent list was written. */
   changed(): void;
 }
@@ -132,6 +140,8 @@ function machineErrorOf(e: BootstrapFailure): MachineError {
       return { code: 'ssh_unreachable', detail: { detail: e.code } };
     case 'remote_unsupported':
       return { code: 'remote_unsupported', detail: { os: e.os, arch: e.arch } };
+    case 'remote_app_closed':
+      return { code: 'remote_app_closed', detail: {} };
     case 'install_failed':
       return { code: 'install_failed', detail: { step: e.step, detail: e.detail } };
     case 'peer_incompatible':
@@ -141,7 +151,7 @@ function machineErrorOf(e: BootstrapFailure): MachineError {
     case 'identity-conflict':
       return { code: 'identity_conflict', detail: { machine: e.machine } };
     case 'incompatible':
-      return { code: 'peer_incompatible', detail: {} };
+      return { code: 'peer_incompatible', detail: e.machine ? { mutualMachine: e.machine } : {} };
     case 'bad-hello':
       return { code: 'ssh_unreachable', detail: { detail: 'bad_hello' } };
     case 'bad-proof':
@@ -225,14 +235,11 @@ export function createMachines(deps: MachinesDeps): Machines {
 
   // The one wait for a link to be up, shared by both paths: a bootstrap's pin does not mean up (the
   // link may still be settling), and a redial must not be reported before its dial finishes.
-  const waitForUp = async (machineId: string): Promise<MachineError | null> => {
-    // The wait has its own timer, so the caller's budget only needs to stop waiting, not the dial.
-    const waited = await deps.manager.waitUp(machineId, DIAL_WAIT_MS, new AbortController().signal);
-    if (waited.up) return null;
-    // A dial that reported why it failed answers with that reason; only a silent wait is a timeout.
-    if (waited.failure !== null) return machineErrorOf(waited.failure);
-    return downErrorOf(deps.manager.view(machineId)?.state);
-  };
+  const waitForUp = (machineId: string) =>
+    deps.manager.waitUp(machineId, DIAL_WAIT_MS, new AbortController().signal);
+
+  const waitError = (machineId: string, failure: SshFailure | null): MachineError =>
+    failure === null ? downErrorOf(deps.manager.view(machineId)?.state) : machineErrorOf(failure);
 
   const bootstrapTo = async (target: string): Promise<ConnectMachineResult> => {
     const r = await deps.bootstrap(target);
@@ -241,8 +248,8 @@ export function createMachines(deps: MachinesDeps): Machines {
     if (name === null) {
       return { ok: false, error: { code: 'ssh_unreachable', detail: { detail: 'not_recorded' } } };
     }
-    const notUp = await waitForUp(r.machineId);
-    if (notUp !== null) return { ok: false, error: notUp };
+    const waited = await waitForUp(r.machineId);
+    if (!waited.up) return { ok: false, error: waitError(r.machineId, waited.failure) };
     // Read after the wait: the owner may have changed the mode while the link came up.
     const mode = recordOf(deps.store, r.machineId)?.machine?.mode;
     if (mode === undefined) {
@@ -265,22 +272,37 @@ export function createMachines(deps: MachinesDeps): Machines {
     };
   };
 
-  const redialTo = async (record: LinkRecord, meta: MachineMeta): Promise<ConnectMachineResult> => {
+  const redialTo = async (record: LinkRecord): Promise<ConnectMachineResult> => {
     if (!deps.manager.enable(record.machineId)) {
       return { ok: false, error: { code: 'machine_unknown', detail: {} } };
     }
-    const notUp = await waitForUp(record.machineId);
-    if (notUp !== null) return { ok: false, error: notUp };
+    const waited = await waitForUp(record.machineId);
+    if (!waited.up) {
+      const failure = waitError(record.machineId, waited.failure);
+      if (waited.failure?.code !== 'ssh_failed' || record.ssh === null)
+        return { ok: false, error: failure };
+      const next = await deps.refreshRuntime(record.ssh);
+      if (next === null) return { ok: false, error: failure };
+      const added = await deps.manager.addSshPeer(next, record);
+      if (!added.ok) return { ok: false, error: machineErrorOf(added.error) };
+      const refreshed = await waitForUp(record.machineId);
+      if (!refreshed.up)
+        return { ok: false, error: waitError(record.machineId, refreshed.failure) };
+    }
+    const current = recordOf(deps.store, record.machineId);
+    if (current?.machine == null)
+      return { ok: false, error: { code: 'machine_unknown', detail: {} } };
+    const currentMeta = current.machine;
     return {
       ok: true,
       value: {
-        machine: record.name,
+        machine: current.name,
         machine_id: record.machineId,
         state: 'up',
-        os: meta.os,
-        arch: meta.arch,
-        mode: meta.mode,
-        conduit_version: meta.version,
+        os: currentMeta.os,
+        arch: currentMeta.arch,
+        mode: currentMeta.mode,
+        conduit_version: currentMeta.version,
         reused: false,
         installed: false,
         upgraded: false,
@@ -342,7 +364,7 @@ export function createMachines(deps: MachinesDeps): Machines {
           },
         });
       }
-      return shared(record.machineId, () => redialTo(record, meta), signal);
+      return shared(record.machineId, () => redialTo(record), signal);
     },
 
     async disconnect(machine) {
@@ -379,7 +401,11 @@ export function createMachines(deps: MachinesDeps): Machines {
 
     remove(machineId) {
       const record = sshRecordOf(deps.store, machineId);
-      if (!deps.manager.forget(record.machineId)) {
+      const removed =
+        record.ssh !== null && isController(record)
+          ? deps.manager.forgetDialed(record.machineId)
+          : deps.manager.forget(record.machineId);
+      if (!removed) {
         throw new RpcFault('not_found', `No machine ${machineId}`);
       }
     },

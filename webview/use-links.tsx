@@ -53,7 +53,7 @@ export function useLinks({
   docs: readonly OpenDoc[];
   dispatchDocs: (action: DocsAction) => void;
   shownSession: () => string;
-  showTab: () => void;
+  showTab: (keepSelection: boolean) => void;
   showConfirm: (confirm: ConfirmState) => void;
   selectAgent: (sessionId: string) => void;
   onMessage: (handle: string) => void;
@@ -107,19 +107,50 @@ export function useLinks({
           error: machineErrors.get(machine.machine),
         }),
       ),
+      ...(network?.links ?? []).flatMap((link): Connection[] => {
+        if (
+          link.trust !== 'own' ||
+          !visibleLink(link) ||
+          (!link.controller && link.transport !== 'tls') ||
+          machines.some((machine) => machine.machine_id === link.machineId)
+        )
+          return [];
+        return [
+          {
+            kind: 'machine',
+            id: link.machineId,
+            name: link.name,
+            linkOnly: true,
+            machine: {
+              machine_id: link.machineId,
+              machine: link.name,
+              target: '',
+              state: link.state,
+              mode: null,
+              os: null,
+              arch: null,
+              conduit_version: null,
+              sessions: 0,
+              agents: [],
+              last_seen: link.since,
+              survives_logout: null,
+            },
+          },
+        ];
+      }),
     ],
-    [guestLinks, machines, machineErrors],
+    [guestLinks, machines, machineErrors, network],
   );
   const openLinkTab = useCallback(
-    (path: string) => {
-      const owner = shownSession();
-      showTab();
+    (path: string, sessionId?: string) => {
+      const owner = sessionId ?? shownSession();
+      showTab(sessionId !== undefined);
       dispatchDocs({ type: 'open', kind: 'connection', path, sessionId: owner, shown: owner });
     },
     [dispatchDocs, shownSession, showTab],
   );
   const openConnection = useCallback(
-    (connection: Connection) => openLinkTab(connection.id),
+    (connection: Connection, sessionId?: string) => openLinkTab(connection.id, sessionId),
     [openLinkTab],
   );
   const closeTab = (path: string) => dispatchDocs({ type: 'close', id: `connection:${path}` });
@@ -218,6 +249,7 @@ export function useLinks({
     const items: MenuItem[] = includeOpen
       ? [{ label: 'Open', onClick: () => openConnection(connection) }]
       : [];
+    if (kind === 'machine' && connection.linkOnly) return items;
     const rename = {
       label: 'Rename',
       disabled: accessPending.has(connection.id),

@@ -53,8 +53,11 @@ try {
       userData: b.userData,
     },
   });
-  const aId = (await networkState(a)).machineId;
+  const stateA = await networkState(a);
+  const aId = stateA.machineId;
   const bId = (await networkState(b)).machineId;
+  const bName = stateA.machines.find(({ machine_id }) => machine_id === bId)?.machine;
+  assert(bName, 'B is missing from the machine list');
   assert(added?.ok === true && added.machineId === bId, `link failed: ${JSON.stringify(added)}`);
   await eventually('own SSH link', async () => (await linkView(a.c2, bId))?.state === 'up');
   const caller = await startAgent(a);
@@ -69,6 +72,20 @@ try {
   launched = await launchApp({ userDataDir: a.userData, openFolder: false });
   const { page } = launched;
   await tapMcp(page);
+  // Machine permissions use Settings. The mirrored request remains in Needs you.
+  await page.locator('.footbtn[title^="Settings"]').click();
+  await page.getByRole('button', { name: 'Links', exact: true }).click();
+  await page
+    .locator('.settings-links')
+    .getByRole('button', { name: `${bName}, connected`, exact: true })
+    .click();
+  await page
+    .locator('.link-page')
+    .getByRole('button', { name: 'Permissions', exact: true })
+    .click();
+  await page.getByRole('heading', { name: `MCP on ${bName}`, exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
+
   await showRightView(page, 'needs');
   phase('own remote permission rendered and answered on A');
   const before = agentRecords(a, caller.sessionId, 'RESULT').length;

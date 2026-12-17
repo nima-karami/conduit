@@ -15,6 +15,10 @@ export interface FolderProbe {
   detached?: boolean;
 }
 export interface NewSessionState {
+  machineId: string | null;
+  name: string;
+  folderError?: string;
+  launchUnconfirmed?: boolean;
   agentId: string;
   /** D13: once true, a home change no longer re-picks the launcher. */
   agentPicked: boolean;
@@ -35,6 +39,9 @@ export interface NewSessionState {
   announce?: string;
 }
 export type NewSessionAction =
+  | { type: 'setMachine'; machineId: string | null }
+  | { type: 'setName'; name: string }
+  | { type: 'remoteStartFailed'; reason: string; field?: 'folder'; unconfirmed?: boolean }
   | { type: 'pickAgent'; id: string; fromMore: boolean }
   | { type: 'addFolder'; path: string }
   | { type: 'removeFolder'; path: string }
@@ -45,6 +52,7 @@ export type NewSessionAction =
   | { type: 'revalidate' }
   | { type: 'clearStartError' }
   | { type: 'start' }
+  | { type: 'startCancelled' }
   | { type: 'startFailed'; reason: string; project: boolean };
 
 export interface LaunchPreviewView {
@@ -57,6 +65,8 @@ export interface StartBlock {
 
 export function initialNewSessionState(seed: NewSessionSeed): NewSessionState {
   return {
+    machineId: seed.machineId ?? null,
+    name: '',
     agentId: seed.agentId,
     agentPicked: false,
     projectId: seed.projectId,
@@ -74,12 +84,15 @@ const edited = (s: NewSessionState): NewSessionState => ({
   flashKey: undefined,
   hint: undefined,
   startError: undefined,
+  folderError: undefined,
 });
 
 function withHome(s: NewSessionState, folders: string[], ctx: SeedContext): NewSessionState {
   const homeChanged = folders[0] !== s.folders[0];
   const agentId =
-    homeChanged && !s.agentPicked ? agentForHome(folders[0], ctx) || s.agentId : s.agentId;
+    !s.machineId && homeChanged && !s.agentPicked
+      ? agentForHome(folders[0], ctx) || s.agentId
+      : s.agentId;
   return { ...s, folders, agentId };
 }
 
@@ -89,6 +102,27 @@ export function reduceNewSession(
   ctx: SeedContext,
 ): NewSessionState {
   switch (a.type) {
+    case 'setMachine':
+      if (a.machineId === s.machineId) return s;
+      return {
+        ...edited(s),
+        machineId: a.machineId,
+        agentId: '',
+        agentPicked: false,
+        extraPillId: undefined,
+        folders: [],
+        probes: {},
+      };
+    case 'setName':
+      return { ...edited(s), name: a.name };
+    case 'remoteStartFailed':
+      return {
+        ...s,
+        phase: 'editing',
+        announce: a.reason,
+        ...(a.field === 'folder' ? { folderError: a.reason } : { startError: a.reason }),
+        launchUnconfirmed: a.unconfirmed,
+      };
     case 'pickAgent':
       return {
         ...edited(s),
@@ -157,8 +191,9 @@ export function reduceNewSession(
       const registered = (id: string | undefined) =>
         id !== undefined && ctx.agents.some((ag) => ag.id === id);
       const projectOk = s.projectId === null || ctx.projects.some((p) => p.id === s.projectId);
-      const agentOk = registered(s.agentId);
-      const extraOk = s.extraPillId === undefined || registered(s.extraPillId);
+      const agentOk = s.machineId !== null || registered(s.agentId);
+      const extraOk =
+        s.machineId !== null || s.extraPillId === undefined || registered(s.extraPillId);
       if (projectOk && agentOk && extraOk) return s;
       return {
         ...s,
@@ -171,7 +206,15 @@ export function reduceNewSession(
       return { ...s, startError: undefined };
     case 'start':
       if (s.phase === 'starting') return s;
-      return { ...s, phase: 'starting', startError: undefined, projectError: false };
+      return {
+        ...s,
+        phase: 'starting',
+        startError: undefined,
+        folderError: undefined,
+        projectError: false,
+      };
+    case 'startCancelled':
+      return { ...s, phase: 'editing' };
     case 'startFailed':
       return a.project
         ? { ...s, phase: 'editing', projectError: true, announce: "Couldn't create space" }

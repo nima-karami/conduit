@@ -73,6 +73,13 @@ import {
 } from '../terminal-drop';
 import { terminalFontFamily } from '../terminal-fonts';
 import { terminalGpu } from '../terminal-gpu';
+import {
+  bindGridInput,
+  createGridView,
+  type GridView,
+  proposeInOwnerLayout,
+  registerGridView,
+} from '../terminal-grid';
 import { lastPick, notePick } from '../terminal-link-picks';
 import {
   detectCommitTokens,
@@ -105,6 +112,7 @@ import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
 import { PathCandidatePicker, type PickerMode } from './path-candidate-picker';
 import { detectedLinkRow, type PickerRow, pickerRows } from './path-candidate-picker-model';
 import { disposeTerminal } from './safe-dispose';
+import { SizeHint } from './size-hint';
 import { TermSearchBar } from './term-search-bar';
 
 const MENU_ICONS = {
@@ -181,9 +189,36 @@ const LINK_MENU_ICONS: Record<LinkMenuAction, ReactNode> = {
   openAsSession: <IconTerminal size={14} />,
 };
 
+type GridAnnouncement = Extract<HostToWebview, { type: 'term:size' }>;
+
 interface ReplayState {
   active: boolean;
   resyncDue: boolean;
+  grid?: GridAnnouncement;
+}
+
+export function applyTerminalGrid(
+  replay: ReplayState,
+  grid: GridAnnouncement,
+  view: Pick<GridView, 'apply'>,
+): void {
+  if (replay.active) replay.grid = grid;
+  else view.apply(grid.size, grid.owner);
+}
+
+export function finishTerminalReplay(
+  replay: ReplayState,
+  view: Pick<GridView, 'apply'>,
+  resync?: () => void,
+): boolean {
+  replay.active = false;
+  const grid = replay.grid;
+  const layoutChanged = replay.resyncDue;
+  replay.grid = undefined;
+  replay.resyncDue = false;
+  if (grid) view.apply(grid.size, grid.owner);
+  if (layoutChanged || !grid) resync?.();
+  return grid !== undefined;
 }
 
 /** Where a terminal link URI may go; `openFile` is the host-confined open. */
@@ -195,11 +230,6 @@ function linkUriSinks(openFile: (uri: string) => void): LinkUriSinks {
       window.open(uri, '_blank', 'noopener,noreferrer');
     },
   };
-}
-
-function tellHostSize(sent: { current: TermGeometry | null }, sessionId: string, term: Terminal) {
-  sent.current = { cols: term.cols, rows: term.rows };
-  post({ type: 'term:resize', sessionId, cols: term.cols, rows: term.rows });
 }
 
 /** hc answers a program's colour and cell-size queries from these (C2 term.facts). */
@@ -293,19 +323,11 @@ export function TerminalPane({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
-  const fitRef = useRef<FitAddon | null>(null);
-  const factsAfterFitRef = useRef<() => void>(() => {});
+  const gridRef = useRef<GridView | null>(null);
+  const syncGridRef = useRef<() => void>(() => {});
   // While a cold replay is queued its runs own the terminal's size: a fit landing between a run's
   // resize and its bytes would write them at the wrong width. Deferred fits rerun when it ends.
   const replayRef = useRef<ReplayState>({ active: false, resyncDue: false });
-  // The size the host's PTY was last given. Any fit that leaves the xterm at another size must
-  // tell the host, or the PTY addresses rows the xterm doesn't have (cursor below the prompt).
-  const sentSizeRef = useRef<TermGeometry | null>(null);
-  const ptySyncRef = useRef<{
-    afterFit(): void;
-    afterFontRefresh(): void;
-    dispose(): void;
-  } | null>(null);
   const visibleRef = useRef(visible);
   const searchRef = useRef<SearchAddon | null>(null);
   const { settings, update } = useSettings();
@@ -318,6 +340,10 @@ export function TerminalPane({
   const [search, dispatchSearch] = useReducer(termSearchReducer, initialTermSearchState);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [pathDragOver, setPathDragOver] = useState(false);
+  const [gridState, setGridState] = useState({
+    owner: { owner: 'you', name: null } as GridView['owner'],
+    scrollX: false,
+  });
   // Whether the viewport is pinned to the newest output. Mirrored into a ref because the
   // scroll listener fires per scrolled line under a busy agent — only a flip re-renders.
   const [following, setFollowing] = useState(true);
@@ -325,7 +351,6 @@ export function TerminalPane({
   // Read at mount without becoming an effect dep (a dep would recreate the terminal —
   // and kill the PTY — on every zoom step).
   const termFontRef = useRef(settings.terminalFontSize);
-  termFontRef.current = settings.terminalFontSize;
   const fontMonoRef = useRef(settings.fontMono);
   fontMonoRef.current = settings.fontMono;
 
@@ -632,7 +657,6 @@ export function TerminalPane({
         if (terms) terms[sessionId] = term;
       }
       fit = new FitAddon();
-      fitRef.current = fit;
       term.loadAddon(fit);
       matchConhostCellWidths(term);
       // Find-in-terminal (L4). Registered before open so its decorations attach.
@@ -1062,7 +1086,6 @@ export function TerminalPane({
         });
       });
     };
-    factsAfterFitRef.current = scheduleFactsAfterFit;
 
     // Fit only when the container has a real laid-out size — fitting a hidden pane
     // yields a garbage column count that wraps the PTY at ~2 columns (mangled output).
@@ -1105,7 +1128,6 @@ export function TerminalPane({
       report: (size, reason) => {
         if (reason === 'start') {
           started = true;
-          sentSizeRef.current = { cols: size.cols, rows: size.rows };
           tellHostFacts(sessionId, term);
           scheduleFactsAfterFit();
           post({
@@ -1118,14 +1140,42 @@ export function TerminalPane({
             ...(startModeRef.current === 'view' ? { mode: 'view' as const } : {}),
           });
           term.focus();
-        } else {
-          tellHostSize(sentSizeRef, sessionId, term);
+        } else if (grid.owner.owner === 'you') {
+          grid.noteReport(size);
+          post({ type: 'term:resize', sessionId, ...size });
         }
       },
     });
-    ptySyncRef.current = ptySize;
-
-    const onData = term.onData((data) => post({ type: 'term:input', sessionId, data }));
+    const grid = createGridView({
+      term,
+      fit,
+      proposeAsOwner: () => (ref.current ? proposeInOwnerLayout(ref.current, fit) : undefined),
+      visible: () =>
+        visibleRef.current && !!ref.current?.offsetWidth && !!ref.current?.offsetHeight,
+      chosenFontSize: () => termFontRef.current,
+      initialOwner: { owner: 'you', name: null },
+      report: (size, claim) => {
+        scheduleFactsAfterFit();
+        if (claim) {
+          ptySize.noteSize(size);
+          grid.noteReport(size);
+          post({ type: 'term:resize', sessionId, ...size, claim });
+        } else ptySize.afterFit();
+      },
+      send: (data) => post({ type: 'term:input', sessionId, data }),
+      onChange: setGridState,
+    });
+    gridRef.current = grid;
+    grid.setConnected(false);
+    const serverGrid = {
+      apply(size: TermGeometry, owner: GridView['owner']) {
+        const applied = grid.apply(size, owner);
+        if (applied) ptySize.noteSize(size);
+        return applied;
+      },
+    };
+    const unregisterGrid = registerGridView(sessionId, grid);
+    const disposeInput = bindGridInput(ref.current, term, grid.input);
     // Capture the at-bottom state BEFORE the write: a large/chunked write can defeat
     // xterm's own auto-follow and strand a following user mid-scroll, so re-pin after.
     // If the user had scrolled up, leave their position alone.
@@ -1140,17 +1190,13 @@ export function TerminalPane({
           replayRef.current.active = true;
           writeReplay(term, msg.data, msg.replay, fitIfVisible, () => {
             const r = replayRef.current;
-            r.active = false;
-            // A hidden pane fails both fits; the ResizeObserver's sync fits it once it shows.
-            if (r.resyncDue) {
-              r.resyncDue = false;
-              sync();
-            } else if (fitIfVisible()) {
-              ptySize.afterFit();
-            }
+            finishTerminalReplay(r, serverGrid, sync);
             term.scrollToBottom();
           });
         } else writeAndStick(msg.data);
+      } else if (msg.type === 'term:size' && msg.sessionId === sessionId) {
+        applyTerminalGrid(replayRef.current, msg, serverGrid);
+        scheduleFactsAfterFit();
       } else if (msg.type === 'term:exit' && msg.sessionId === sessionId) {
         writeAndStick(`\r\n\x1b[2m[process exited with code ${msg.code}]\x1b[0m\r\n`);
       }
@@ -1161,15 +1207,13 @@ export function TerminalPane({
     // selected face is measured — see createPtySizeSync.
     const sync = () => {
       if (deferWhileReplaying(replayRef.current)) return;
-      if (!fitIfVisible()) return;
-      ptySize.afterFit();
+      grid.refit(!started);
     };
+    syncGridRef.current = sync;
 
     refitAfterFonts = () => {
-      if (!fontsAlive) return;
-      if (ref.current && !deferWhileReplaying(replayRef.current)) {
-        if (fitIfVisible()) ptySize.afterFontRefresh();
-      }
+      if (!fontsAlive || deferWhileReplaying(replayRef.current)) return;
+      if (grid.refit(!started)) ptySize.afterFontRefresh();
       scheduleFactsAfterFit();
     };
 
@@ -1183,7 +1227,7 @@ export function TerminalPane({
       // throwy one (its dispose reads `_isDisposed`, undefined if the GL context never
       // initialized); dispose addons before the terminal that owns them.
       try {
-        onData.dispose();
+        disposeInput();
         for (const d of kittyParserDisposables) d.dispose();
         term.element?.removeEventListener('mousedown', suppressLinkMiddleDown, true);
       } catch {
@@ -1220,10 +1264,13 @@ export function TerminalPane({
       ro.disconnect();
       fontsAlive = false;
       if (factsFrame !== null) cancelAnimationFrame(factsFrame);
-      factsAfterFitRef.current = () => {};
+      syncGridRef.current = () => {};
       disposeLinkCaches();
-      ptySyncRef.current?.dispose();
-      ptySyncRef.current = null;
+      ptySize.dispose();
+      unregisterGrid();
+      grid.dispose();
+      gridRef.current = null;
+      replayRef.current = { active: false, resyncDue: false };
       if (started) post({ type: 'term:dispose', sessionId });
       unregisterGpu?.();
       disposeTerminal(term, [fit, search]);
@@ -1235,7 +1282,6 @@ export function TerminalPane({
         if (reg) delete reg[sessionId];
       }
       termRef.current = null;
-      fitRef.current = null;
       searchRef.current = null;
     };
     // Keyed on sessionId ONLY: agentId/cwd/fontMono are read via refs (above) or
@@ -1249,21 +1295,14 @@ export function TerminalPane({
     else textarea?.removeAttribute('aria-description');
   }, [exitDescription]);
 
-  // Refit and report the new cols/rows, but only when the pane is visible (fitting a
-  // hidden pane yields a garbage column count). Shared by the effects below.
-  const refitVisibleTerminal = useCallback(() => {
-    const term = termRef.current;
-    const el = ref.current;
-    if (!term || !el || el.offsetWidth === 0 || el.offsetHeight === 0) return;
-    if (deferWhileReplaying(replayRef.current)) return;
-    try {
-      fitRef.current?.fit();
-      ptySyncRef.current?.afterFit();
-      factsAfterFitRef.current();
-    } catch {
-      /* not visible yet */
-    }
-  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A new session's grid must join the current connection even if the state did not change.
+  useEffect(() => {
+    const connected = serverState.state === 'connected';
+    gridRef.current?.setConnected(connected);
+    if (connected) syncGridRef.current();
+  }, [serverState.state, sessionId]);
+
+  const refitVisibleTerminal = useCallback(() => syncGridRef.current(), []);
 
   // Re-theme the live terminal on theme/surface-colour change so its background recolours in
   // place to keep matching the code block (wishlist I1).
@@ -1285,7 +1324,7 @@ export function TerminalPane({
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
-    term.options.fontSize = settings.terminalFontSize;
+    termFontRef.current = settings.terminalFontSize;
     refitVisibleTerminal();
     tellHostFacts(sessionId, term);
   }, [settings.terminalFontSize, refitVisibleTerminal, sessionId]);
@@ -1611,56 +1650,78 @@ export function TerminalPane({
     });
   };
 
+  const mirror = gridState.owner.owner !== 'you';
   return (
     <div className="termpane-wrap">
-      <div
-        className={`termpane${pathDragOver ? ' termpane--dragover' : ''}`}
-        ref={ref}
-        onMouseDown={focusTerminal}
-        onContextMenu={openContextMenu}
-        onDragOver={onPathDragOver}
-        onDragLeave={onPathDragLeave}
-        onDrop={onPathDrop}
-        onKeyDownCapture={(e) => {
-          const mod = e.metaKey || e.ctrlKey;
-          // Control chords belong to the PTY, including on macOS.
-          const macCommand = IS_MAC && e.metaKey && !e.ctrlKey;
-          const zoom = macCommand ? fontZoomTarget(settings.terminalFontSize, e) : null;
-          if (zoom !== null) {
-            e.preventDefault();
-            e.stopPropagation();
-            update({ terminalFontSize: zoom });
-            return;
-          }
-          // Without the native Edit menu, Ctrl/Cmd+V has no clipboard accelerator.
-          const clip = termRef.current
-            ? terminalClipboardAction(e, termRef.current.hasSelection(), IS_MAC)
-            : null;
-          if (clip === 'copy') {
-            e.preventDefault();
-            e.stopPropagation();
-            copySelection();
-            return;
-          }
-          if (clip === 'paste') {
-            e.preventDefault();
-            e.stopPropagation();
-            void pasteToPane({ kind: 'clipboard' });
-            return;
-          }
-          if (e.key === 'ContextMenu' || (e.shiftKey && !mod && !e.altKey && e.key === 'F10')) {
-            e.preventDefault();
-            e.stopPropagation();
-            void openKeyboardMenu();
-            return;
-          }
-          if (macCommand && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
-            e.preventDefault();
-            e.stopPropagation();
-            dispatchSearch({ type: 'open' });
-          }
+      <SizeHint
+        owner={gridState.owner}
+        onClaim={() => {
+          gridRef.current?.claim();
+          focusTerminal();
         }}
       />
+      <div
+        className={`terminal-grid-scroll${mirror ? ' terminal-grid-scroll--mirror' : ''}${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
+        tabIndex={mirror ? 0 : undefined}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || !gridState.scrollX) return;
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          const term = termRef.current;
+          const width = term?.element?.querySelector('.xterm-screen')?.clientWidth;
+          if (!width || !term?.cols) return;
+          e.preventDefault();
+          e.currentTarget.scrollLeft += ((e.key === 'ArrowLeft' ? -4 : 4) * width) / term.cols;
+        }}
+      >
+        <div
+          className={`termpane${pathDragOver ? ' termpane--dragover' : ''}`}
+          ref={ref}
+          onMouseDown={focusTerminal}
+          onContextMenu={openContextMenu}
+          onDragOver={onPathDragOver}
+          onDragLeave={onPathDragLeave}
+          onDrop={onPathDrop}
+          onKeyDownCapture={(e) => {
+            const mod = e.metaKey || e.ctrlKey;
+            // Control chords belong to the PTY, including on macOS.
+            const macCommand = IS_MAC && e.metaKey && !e.ctrlKey;
+            const zoom = macCommand ? fontZoomTarget(settings.terminalFontSize, e) : null;
+            if (zoom !== null) {
+              e.preventDefault();
+              e.stopPropagation();
+              update({ terminalFontSize: zoom });
+              return;
+            }
+            // Without the native Edit menu, Ctrl/Cmd+V has no clipboard accelerator.
+            const clip = termRef.current
+              ? terminalClipboardAction(e, termRef.current.hasSelection(), IS_MAC)
+              : null;
+            if (clip === 'copy') {
+              e.preventDefault();
+              e.stopPropagation();
+              copySelection();
+              return;
+            }
+            if (clip === 'paste') {
+              e.preventDefault();
+              e.stopPropagation();
+              void pasteToPane({ kind: 'clipboard' });
+              return;
+            }
+            if (e.key === 'ContextMenu' || (e.shiftKey && !mod && !e.altKey && e.key === 'F10')) {
+              e.preventDefault();
+              e.stopPropagation();
+              void openKeyboardMenu();
+              return;
+            }
+            if (macCommand && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+              e.preventDefault();
+              e.stopPropagation();
+              dispatchSearch({ type: 'open' });
+            }
+          }}
+        />
+      </div>
       {serverState.state !== 'connected' && (
         <div className="term-paused" role="status">
           <span className="term-paused__label">

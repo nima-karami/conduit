@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LauncherDTO } from '../../src/launchers';
 import type { NewSessionPrefill, SeedContext } from '../../src/new-session-seed';
+import type { OsOpenPicker } from '../../src/os-open';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import type { AgentDefinition, BriefError, Project } from '../../src/types';
 import { BRIEF_STR } from '../../webview/role-brief-strings';
@@ -21,7 +22,10 @@ vi.mock('../../webview/bridge', () => ({
   },
 }));
 
-import { NewSessionModal } from '../../webview/components/new-session-modal';
+import {
+  NewSessionModal,
+  type NewSessionModalProps,
+} from '../../webview/components/new-session-modal';
 
 class StubResizeObserver {
   observe() {}
@@ -71,12 +75,19 @@ let root: Root | null = null;
 const onClose = vi.fn();
 const onStarted = vi.fn();
 
-async function render(prefill: NewSessionPrefill, c: SeedContext = ctx()) {
+async function render(
+  prefill: NewSessionPrefill,
+  c: SeedContext = ctx(),
+  osOpen?: OsOpenPicker,
+  remote?: NewSessionModalProps['remote'],
+) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root?.render(createElement(NewSessionModal, { prefill, ctx: c, onClose, onStarted }));
+    root?.render(
+      createElement(NewSessionModal, { prefill, ctx: c, osOpen, remote, onClose, onStarted }),
+    );
   });
 }
 
@@ -874,4 +885,147 @@ describe('NewSessionModal role brief', () => {
     });
     expect(q<HTMLInputElement>('.ns-brief input')?.value).toBe('/b/role.md');
   });
+});
+
+it('shows an OS-open placement refusal as a prompt and restores Start focus on cancel', async () => {
+  const prefill = { home: '/work', projectId: 'p1', agentId: 'shell:pwsh' };
+  await render(prefill, ctx(), {
+    id: 1,
+    prefill,
+    matching: [],
+    other: [],
+    selectedSessionId: null,
+    window: 'this',
+    targetPaths: ['/work/file'],
+    placementRefusal: {
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'sam', name: 'Sam' }],
+      rules: [],
+    },
+  });
+  await answerProbes();
+  await answerPreview();
+  await answerBriefPreview();
+  const prompt = document.querySelector('[role="alertdialog"]');
+  expect(prompt?.textContent).toContain('Sam will be able to message it.');
+  const cancel = [...(prompt?.querySelectorAll('button') ?? [])].find(
+    (button) => button.textContent === 'Cancel',
+  );
+  await click(cancel);
+  await vi.waitFor(() => expect(document.activeElement).toBe(startBtn()));
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Space: RMB pipeline"]')).not.toBeNull();
+});
+
+it('retries a refused start with the guest and rule ids the user confirmed', async () => {
+  await render({ home: '/work', projectId: 'p1', agentId: 'shell:pwsh' });
+  await answerProbes();
+  await answerPreview();
+  await answerBriefPreview();
+  await click(startBtn());
+  const first = last('openRepo');
+  expect(first?.confirm).toEqual({ guests: [], rules: [] });
+  await emit({
+    type: 'openRepo:result',
+    requestId: first?.requestId ?? -1,
+    droppedRoots: [],
+    refusal: {
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'guest-17', name: 'Sam' }],
+      rules: [{ key: 'close-scope-11', tool: 'close_session', effect: 'allow_starts' }],
+    },
+  });
+  expect(postedOf('openRepo')).toHaveLength(1);
+  const prompt = q('[role="alertdialog"]');
+  const confirm = [...(prompt?.querySelectorAll('button') ?? [])].find(
+    (button) => button.textContent === 'Start session',
+  );
+  await click(confirm);
+  expect(postedOf('openRepo')).toHaveLength(2);
+  expect(last('openRepo')).toMatchObject({
+    path: '/work',
+    projectId: 'p1',
+    confirm: { guests: ['guest-17'], rules: ['close-scope-11'] },
+  });
+});
+
+it('uses the remote agent catalogue, reads a chosen role file locally, and keeps the form on a missing folder', async () => {
+  vi.useFakeTimers();
+  const remote: NonNullable<NewSessionModalProps['remote']> = {
+    machines: [
+      { id: 'studio', name: 'Studio', agents: [{ id: 'remote-cli', label: 'Remote CLI' }] },
+    ],
+    list: vi.fn(),
+    onStarted: vi.fn(),
+    startOn: vi.fn<NonNullable<NewSessionModalProps['remote']>['startOn']>(async () => ({
+      ok: false,
+      error: 'folder_missing',
+      message: 'That folder is unavailable.',
+    })),
+  };
+  try {
+    await render(
+      { machineId: 'studio', home: '/work', agentId: 'remote-cli' },
+      ctx(),
+      undefined,
+      remote,
+    );
+    expect(q('[aria-label="Remote agent"]')?.textContent).toContain('Remote CLI');
+    expect(postedOf('folder:probe')).toEqual([]);
+    await type(q('input[placeholder="Optional"]'), 'Linked work');
+    await click(q('[data-mode="file"]'));
+    await type(q('.ns-brief input'), '/local/role.md');
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+    await emit({
+      type: 'brief:probed',
+      requestId: last('brief:probe')?.requestId ?? -1,
+      ok: true,
+      bytes: 4,
+    });
+    await click(startBtn());
+    expect(last('brief:probe')).toMatchObject({ includeText: true, path: '/local/role.md' });
+    await emit({
+      type: 'brief:probed',
+      requestId: last('brief:probe')?.requestId ?? -1,
+      ok: true,
+      bytes: 4,
+      text: 'role',
+    });
+    expect(remote.startOn).toHaveBeenCalledWith(
+      'studio',
+      expect.objectContaining({
+        name: 'Linked work',
+        folder: '/work',
+        brief: { kind: 'text', text: 'role' },
+      }),
+    );
+    expect(q('.ns-folders-frame [role="alert"]')?.textContent).toBe('That folder is unavailable.');
+    expect(q<HTMLInputElement>('input[placeholder="Optional"]')?.value).toBe('Linked work');
+    expect(q<HTMLInputElement>('.ns-brief input')?.value).toBe('/local/role.md');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('leaves a possible remote launch on its machine without a retry button', async () => {
+  await render({ machineId: 'studio', home: '/work', agentId: 'remote-cli' }, ctx(), undefined, {
+    machines: [
+      { id: 'studio', name: 'Studio', agents: [{ id: 'remote-cli', label: 'Remote CLI' }] },
+    ],
+    list: vi.fn(),
+    onStarted: vi.fn(),
+    startOn: vi.fn<NonNullable<NewSessionModalProps['remote']>['startOn']>(async () => ({
+      ok: false,
+      error: 'launch_unconfirmed',
+      message: 'Unknown',
+    })),
+  });
+  await click(startBtn());
+  expect(q('.ns__error')?.textContent).toBe(
+    'Remote CLI may have started on Studio. Check its row.',
+  );
+  expect(startBtn().disabled).toBe(true);
+  expect(qa('.ns__foot button').some((button) => button.textContent === 'Try again')).toBe(false);
 });

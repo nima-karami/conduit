@@ -56,6 +56,7 @@ function setup(opts: {
   mcp?: Pick<McpNetworkPort, 'callAsRemote'> | null;
   clock?: { t: number };
   state?: LinkState | null;
+  served?: LinkState | null;
   minor?: number | null;
   sendOk?: boolean | null;
 }) {
@@ -83,6 +84,7 @@ function setup(opts: {
     audit: { record: (e) => audit.push(e) },
     now: () => clock.t,
     linkState: () => state,
+    servedState: () => (opts.served === undefined ? state : opts.served),
     peerMinor: () => minor,
     newId: () => `r-${++n}`,
     log: (message, data) => logs.push({ message, data }),
@@ -102,7 +104,14 @@ function setup(opts: {
       }
   };
   return {
-    calls,
+    calls: {
+      ...calls,
+      serveCall: (
+        id: Parameters<typeof calls.serveCall>[0],
+        frame: Parameters<typeof calls.serveCall>[1],
+        channel: Parameters<typeof calls.serveCall>[2] = 'accepted',
+      ) => calls.serveCall(id, frame, channel),
+    },
     sent,
     logs,
     audit,
@@ -788,3 +797,23 @@ it('refuses inbound and outbound guest calls even if the record claims drive', a
   expect(callAsRemote).not.toHaveBeenCalled();
   expect(sent).toHaveLength(1);
 });
+
+it.each(['down', 'up'] as const)(
+  'checks the serving connection independently of the dialed one (%s)',
+  async (served) => {
+    const s = setup({ link: dialedSsh({ controller: true }), state: 'up', served });
+    await s.calls.serveCall(machine, call(), served === 'down' ? 'accepted' : 'dialed');
+    expect(s.callAsRemote).not.toHaveBeenCalled();
+    expect(s.sent[0]?.frame).toMatchObject({
+      t: 'call.result',
+      ok: false,
+      error: {
+        message:
+          served === 'down'
+            ? 'the controller link is down'
+            : 'calls are served only to an ssh controller',
+      },
+    });
+    if (served === 'down') expect(s.calls.inboundPrincipal(machine, 'agent-1')).toBeNull();
+  },
+);

@@ -1,5 +1,20 @@
+import { STATUS_TEXT_LIMIT } from '../agent-status-text';
+import { parseActivityEntry, parseActivityQuery } from '../conduit-mcp/activity-query';
+import { isAskDetail } from '../conduit-mcp/ask-detail';
+import {
+  GRANT_CHOICE_ON,
+  GRANT_FORS,
+  GRANT_WHO_KINDS,
+  type GrantChoice,
+} from '../conduit-mcp/grant-store';
+import { AGENT_CLIS } from '../conduit-mcp/install-types';
+import { validatePolicyAssignment } from '../conduit-mcp/policy-file';
+import type { RequestPriority } from '../conduit-mcp/request-types';
+import { CLI_KINDS, isToolName } from '../conduit-mcp/tool-policy';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
+import { MAX_ROOTS } from '../folder-validation';
 import { MAX_NAME_CHARS } from '../network/addresses';
+import type { PlacementConfirm, SpaceRuleChange } from '../placement';
 import type {
   CommitNode,
   DirEntryDTO,
@@ -9,14 +24,28 @@ import type {
   HistoryState,
   RepoSnapshot,
 } from '../protocol';
+import { BRIEF_MAX_BYTES } from '../role-brief';
+import { normalizeSessionLabel } from '../session-agent-identity';
+import { isSpaceSyncBody, type SpaceRecord } from '../space-sync';
 import type { TerminalImageWire } from '../terminal-attachments';
-import type { SessionAttentionFacts } from '../types';
+import type { AgentStatusText, SessionAttentionFacts, SessionIconKind } from '../types';
 import {
   LIBRARY_LIMITS,
   LIBRARY_WIRE_OPS,
   type LibraryErrorCode,
   type LibraryWireOp,
 } from './library';
+import {
+  CONFIG_AREAS,
+  CONFIG_ERRORS,
+  CONFIG_FILE_MAX_BYTES,
+  type ConfigArea,
+  type ConfigError,
+  type ConfigOp,
+  type ConfigResult,
+  type Consequence,
+  REMOTE_SETTINGS_KEYS,
+} from './machine-config';
 import type { GuestSessionDirectoryRow } from './network-state';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from './remote-policy';
 import type { Capabilities, Capability } from './remote-principal';
@@ -36,7 +65,22 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 9 added the hello's `nonce` and the `hello.proof` frame (plan 2026-11-16-remote-ssh-followups, F1).
 // minor 10 acknowledges image staging separately from terminal input.
 // minor 11 added `library.call` / `library.result`, sent by an ssh remote to its controller (CON-129).
-export const LINK_PROTOCOL = { major: 1, minor: 11 } as const;
+// minor 12 added size ownership; minor 13 added the session detail fields
+// (docs/plans/2026-12-16-linked-machines-as-one.plan.md, C1 and C2).
+// Minor 14 adds shared-space sync and agent management (shared-spaces plan D3 and D4).
+// Minor 15 adds owner answers and configuration (remote-settings plan, E2–E3).
+export const LINK_PROTOCOL = { major: 1, minor: 15 } as const;
+export const SPACE_SYNC_MIN_MINOR = 14;
+export const AGENT_MANAGE_MIN_MINOR = 14;
+export const AGENT_OP_MS = 15_000;
+export const AGENT_START_MS = 30_000;
+export const FOLDER_NAMES_MAX = 1000;
+export const CONFIG_MIN_MINOR = 15;
+export const OWNER_ANSWER_MIN_MINOR = 15;
+/** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
+export const SESSION_DETAIL_MIN_MINOR = 13;
+export const MUTUAL_LINK_MIN_MINOR = 13;
+export const SIZE_OWNER_MIN_MINOR = 12;
 /** The lowest peer minor that serves library calls; below it the caller gets `not_supported`. */
 export const LIBRARY_MIN_MINOR = 11;
 export const DRIVE_ATTACHMENTS_MIN_MINOR = 10;
@@ -147,6 +191,7 @@ export const REQUEST_OPTION_LABEL_MAX = 256;
 export const REQUEST_OPTION_DESCRIPTION_MAX = 1024;
 const REQUEST_TIMESTAMP_MAX = 64;
 const ANSWER_OUTCOME_MAX = 64;
+const ANSWER_MACHINE_ID_MAX = 64;
 export const ANSWER_VALUES_MAX = 8;
 export const ANSWER_VALUE_MAX = 256;
 export const ANSWER_REASON_MAX = 200;
@@ -193,7 +238,7 @@ export type LinkState =
   | 'identity-changed'
   | 'revoked';
 
-export type HelloOs = 'linux' | 'windows' | 'other';
+export type HelloOs = 'linux' | 'windows' | 'macos' | 'other';
 export type HelloArch = 'x64' | 'arm64' | 'other';
 export interface HelloPlatform {
   os: HelloOs;
@@ -220,12 +265,68 @@ export interface HelloFrame {
 
 /** Node's platform and arch names as the hello spells them; anything else is `other`. */
 export function helloPlatform(platform: string, arch: string): HelloPlatform {
-  const os: HelloOs = platform === 'linux' ? 'linux' : platform === 'win32' ? 'windows' : 'other';
+  const os: HelloOs =
+    platform === 'linux'
+      ? 'linux'
+      : platform === 'win32'
+        ? 'windows'
+        : platform === 'darwin'
+          ? 'macos'
+          : 'other';
   const cpu: HelloArch = arch === 'x64' || arch === 'arm64' ? arch : 'other';
   return { os, arch: cpu };
 }
 
+export type AgentOp =
+  | { op: 'rename'; sessionId: string; name: string }
+  | { op: 'move'; sessionId: string; space: string | null; confirm: PlacementConfirm }
+  | { op: 'relaunch' | 'remove'; sessionId: string }
+  | {
+      op: 'start';
+      agentId: string;
+      folder: string;
+      roots: string[];
+      name: string | null;
+      space: string | null;
+      brief: { kind: 'agent' } | { kind: 'none' } | { kind: 'text'; text: string };
+      confirm: PlacementConfirm;
+    }
+  | { op: 'folders'; path: string | null };
+
+export type AgentOpResult =
+  | { op: 'rename' | 'move' | 'relaunch' | 'remove' }
+  | { op: 'start'; sessionId: string; droppedRoots: string[] }
+  | { op: 'folders'; path: string; parent: string | null; names: string[]; truncated: boolean };
+
+const AGENT_OP_ERRORS = [
+  'not_found',
+  'invalid_value',
+  'space_missing',
+  'folder_missing',
+  'unknown_agent',
+  'launch_failed',
+  'launch_unconfirmed',
+  'still_running',
+  'needs_confirmation',
+  'links_unavailable',
+  'capability_off',
+  'unavailable',
+] as const;
+export type AgentOpError = (typeof AGENT_OP_ERRORS)[number];
+
+type AgentOpReply =
+  | { ok: true; result: AgentOpResult }
+  | {
+      ok: false;
+      error: AgentOpError;
+      message: string;
+      confirm?: { guests: string[]; rules: SpaceRuleChange[]; guestIds: string[] };
+    };
+
 export type LinkFrame =
+  | { t: 'space.sync'; first: boolean; records: SpaceRecord[] }
+  | { t: 'agent.req'; id: string; op: AgentOp }
+  | ({ t: 'agent.res'; id: string } & AgentOpReply)
   | HelloFrame
   /** An ssh peer's signature over our nonce, bound to both machine ids; see server/network/identity.ts. */
   | { t: 'hello.proof'; sig: string }
@@ -253,6 +354,7 @@ export type LinkFrame =
     }
   /** base64 */
   | { t: 'view.data'; viewId: string; data: string }
+  | { t: 'view.owner'; viewId: string; owner: 'you' | 'other' | 'none'; name: string | null }
   | { t: 'view.size'; viewId: string; size: { cols: number; rows: number } }
   | {
       t: 'view.end';
@@ -262,6 +364,14 @@ export type LinkFrame =
     }
   | { t: 'view.close'; viewId: string }
   | { t: 'drive.input'; sessionId: string; data: string }
+  | {
+      t: 'drive.size';
+      viewId: string;
+      sessionId: string;
+      cols: number;
+      rows: number;
+      claim: boolean;
+    }
   | { t: 'drive.resize'; sessionId: string; cols: number; rows: number }
   | { t: 'drive.open'; requestId: string; agentId: string; folder: string }
   | { t: 'drive.close'; requestId: string; sessionId: string }
@@ -338,6 +448,19 @@ export type LinkFrame =
   | { t: 'git.req'; id: string; op: GitOp; sessionId: string; root: string; args: GitReqArgs }
   | { t: 'git.res'; id: string; ok: true; result: GitResult }
   | { t: 'git.res'; id: string; ok: false; error: { code: FsErrorCode; message: string } }
+  | { t: 'config.req'; id: string; op: ConfigOp }
+  | { t: 'config.res'; id: string; ok: true; result: ConfigResult }
+  | {
+      t: 'config.res';
+      id: string;
+      ok: false;
+      error: ConfigError;
+      message: string;
+      key?: string;
+      consequences?: Consequence[];
+      current?: ConfigResult;
+    }
+  | { t: 'config.changed'; revs: Partial<Record<ConfigArea, string>> }
   /** B's open requests plus those that ended in the last 10 min; a newer seq replaces the old set. */
   | { t: 'request.mirror'; seq: number; requests: RequestMirror[] }
   /** A's owner answering a mirrored request on B. Never replayed: a drop is `peer_unreachable`. */
@@ -383,10 +506,7 @@ export const REQUEST_MIRROR_STATES = [
 ] as const;
 export type RequestMirrorState = (typeof REQUEST_MIRROR_STATES)[number];
 
-/**
- * A request as A renders and answers it. Plain wire types, not B's RequestView: targets, args and
- * session ids are B's private detail and never cross the link.
- */
+/** See the remote-settings plan, E2, for the owner-only fields. */
 export interface RequestMirror {
   id: string;
   kind: RequestMirrorKind;
@@ -401,8 +521,25 @@ export interface RequestMirror {
   /** A display string, e.g. `handle@machine`; never parsed back into an identity. */
   requester: string;
   state: RequestMirrorState;
-  answer: { outcome: string; text?: string; values?: string[]; reason?: string; at: string } | null;
-  permission: { tool: string; why: string; grantable: boolean } | null;
+  sessionId?: string;
+  answer: {
+    outcome: string;
+    text?: string;
+    values?: string[];
+    reason?: string;
+    at: string;
+    by?: 'you' | 'machine' | 'default';
+    byName?: string;
+    byMachineId?: string;
+  } | null;
+  permission: {
+    tool: string;
+    why: string;
+    grantable: boolean;
+    detail?: string;
+    choices?: GrantChoice[];
+    canDenySession?: boolean;
+  } | null;
 }
 
 export interface RequestAnswerBody {
@@ -411,6 +548,8 @@ export interface RequestAnswerBody {
   values?: string[];
   reason?: string;
   grant?: boolean;
+  grantChoice?: GrantChoice;
+  scope?: 'session';
 }
 
 export interface WireMessage {
@@ -461,6 +600,15 @@ export interface MonitorSession {
    * remote lead's. Absent from a peer below minor 2, which never sent it.
    */
   openedBy?: MonitorOpener | null;
+  /** The fields below are absent below SESSION_DETAIL_MIN_MINOR. Times are epoch milliseconds. */
+  createdAt?: number;
+  lastActiveAt?: number;
+  /** The text for the session's current state, at most STATUS_TEXT_LIMIT characters. */
+  statusText?: AgentStatusText;
+  /** `override` is a kebab-case Lucide name. */
+  icon?: { kind: SessionIconKind | null; override: string | null };
+  /** Shared-space identity, available to peers supporting D3. */
+  space?: { sharedId: string; name: string } | null;
 }
 
 export interface MonitorOpener {
@@ -477,6 +625,7 @@ export interface MonitorSnapshot {
     summary: string;
     sessionHandle: string | null;
     createdAt: string;
+    priority?: RequestPriority;
   }[];
   youUnread: number;
   ownerPresence: 'here' | 'away';
@@ -501,6 +650,52 @@ export function isTerminalAttachmentPath(value: unknown): value is string {
 export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | null {
   if (!isRec(raw) || typeof raw.t !== 'string') return null;
   switch (raw.t) {
+    case 'config.req':
+      return frame(raw, 'config.req', ['id', 'op'], (r) => isCallId(r.id) && isConfigOp(r.op))
+        ? raw
+        : null;
+    case 'config.res':
+      if (raw.ok === true) {
+        return frame(
+          raw,
+          'config.res',
+          ['id', 'ok', 'result'],
+          (r) => isCallId(r.id) && isConfigResult(r.result),
+        )
+          ? raw
+          : null;
+      }
+      return isCallId(raw.id) &&
+        raw.ok === false &&
+        hasKeys(raw, ['t', 'id', 'ok', 'error', 'message'], ['key', 'consequences', 'current']) &&
+        oneOf(raw.error, CONFIG_ERRORS) &&
+        str(raw.message) &&
+        optional(raw, 'key', str) &&
+        optional(raw, 'consequences', isConsequences) &&
+        optional(raw, 'current', isConfigResult)
+        ? (raw as FrameOf<'config.res'>)
+        : null;
+    case 'config.changed':
+      return frame(
+        raw,
+        'config.changed',
+        ['revs'],
+        (r) => hasKeys(r.revs, [], CONFIG_AREAS) && Object.values(r.revs).every(isConfigRev),
+      )
+        ? raw
+        : null;
+    case 'agent.req':
+      return frame(raw, 'agent.req', ['id', 'op'], (r) => isCallId(r.id) && isAgentOp(r.op))
+        ? raw
+        : null;
+    case 'agent.res':
+      return parseAgentReply(raw);
+    case 'space.sync':
+      return frame(raw, 'space.sync', ['first', 'records'], ({ first, records }) =>
+        isSpaceSyncBody({ first, records }),
+      )
+        ? raw
+        : null;
     case 'hello':
       return parseHello(raw, guestHello);
     case 'hello.proof':
@@ -598,6 +793,21 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
       return frame(raw, 'view.data', ['viewId', 'data'], (r) => str(r.viewId) && str(r.data))
         ? raw
         : null;
+    case 'view.owner':
+      return frame(
+        raw,
+        'view.owner',
+        ['viewId', 'owner', 'name'],
+        (r) =>
+          str(r.viewId) &&
+          oneOf(r.owner, ['you', 'other', 'none']) &&
+          nullable(
+            r.name,
+            (name) => str(name) && name.length <= MAX_NAME_CHARS && !/\p{Cc}/u.test(name),
+          ),
+      )
+        ? raw
+        : null;
     case 'view.size':
       return frame(raw, 'view.size', ['viewId', 'size'], (r) => str(r.viewId) && isSize(r.size))
         ? raw
@@ -619,6 +829,20 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
         'drive.input',
         ['sessionId', 'data'],
         (r) => str(r.sessionId) && str(r.data),
+      )
+        ? raw
+        : null;
+    case 'drive.size':
+      return frame(
+        raw,
+        'drive.size',
+        ['viewId', 'sessionId', 'cols', 'rows', 'claim'],
+        (r) =>
+          str(r.viewId) &&
+          str(r.sessionId) &&
+          dim(r.cols) &&
+          dim(r.rows) &&
+          typeof r.claim === 'boolean',
       )
         ? raw
         : null;
@@ -929,6 +1153,141 @@ function isGitResult(v: unknown): boolean {
 type Rec = Record<string, unknown>;
 type FrameOf<T extends LinkFrame['t']> = Extract<LinkFrame, { t: T }>;
 
+const isAgentId = (v: unknown): boolean => isPrintableCapped(v, 128);
+const isAgentName = (v: unknown): boolean => str(v) && normalizeSessionLabel(v) !== undefined;
+const isAgentPath = (v: unknown): boolean =>
+  str(v) && isFsPath(v) && /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/u.test(v);
+const isAgentSpaceId = (v: unknown): boolean => isPrintableCapped(v, 64);
+const isPlacementList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= 256 && v.every((id) => isPrintableCapped(id, 512));
+
+function isAgentBrief(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  if (v.kind === 'agent' || v.kind === 'none') return hasKeys(v, ['kind']);
+  return (
+    v.kind === 'text' &&
+    hasKeys(v, ['kind', 'text']) &&
+    str(v.text) &&
+    v.text.length <= BRIEF_MAX_BYTES &&
+    new TextEncoder().encode(v.text).length <= BRIEF_MAX_BYTES
+  );
+}
+
+function isAgentOp(v: unknown): v is AgentOp {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'rename':
+      return (
+        hasKeys(v, ['op', 'sessionId', 'name']) &&
+        isWireSessionId(v.sessionId) &&
+        isAgentName(v.name)
+      );
+    case 'move':
+      return (
+        hasKeys(v, ['op', 'sessionId', 'space', 'confirm']) &&
+        isWireSessionId(v.sessionId) &&
+        nullable(v.space, isAgentSpaceId) &&
+        isPlacementConfirm(v.confirm)
+      );
+    case 'relaunch':
+    case 'remove':
+      return hasKeys(v, ['op', 'sessionId']) && isWireSessionId(v.sessionId);
+    case 'start':
+      return (
+        hasKeys(v, ['op', 'agentId', 'folder', 'roots', 'name', 'space', 'brief', 'confirm']) &&
+        isAgentId(v.agentId) &&
+        isAgentPath(v.folder) &&
+        Array.isArray(v.roots) &&
+        v.roots.length <= MAX_ROOTS &&
+        v.roots.every(isAgentPath) &&
+        nullable(v.name, isAgentName) &&
+        nullable(v.space, isAgentSpaceId) &&
+        isAgentBrief(v.brief) &&
+        isPlacementConfirm(v.confirm)
+      );
+    case 'folders':
+      return hasKeys(v, ['op', 'path']) && nullable(v.path, isAgentPath);
+    default:
+      return false;
+  }
+}
+
+function isPlacementConfirm(v: unknown): boolean {
+  return hasKeys(v, ['guests', 'rules']) && isPlacementList(v.guests) && isPlacementList(v.rules);
+}
+
+function isAgentOpResult(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'rename':
+    case 'move':
+    case 'relaunch':
+    case 'remove':
+      return hasKeys(v, ['op']);
+    case 'start':
+      return (
+        hasKeys(v, ['op', 'sessionId', 'droppedRoots']) &&
+        isWireSessionId(v.sessionId) &&
+        Array.isArray(v.droppedRoots) &&
+        v.droppedRoots.length <= MAX_ROOTS &&
+        v.droppedRoots.every(isAgentPath)
+      );
+    case 'folders':
+      return (
+        hasKeys(v, ['op', 'path', 'parent', 'names', 'truncated']) &&
+        isAgentPath(v.path) &&
+        nullable(v.parent, isAgentPath) &&
+        bool(v.truncated) &&
+        Array.isArray(v.names) &&
+        v.names.length <= FOLDER_NAMES_MAX &&
+        v.names.every(
+          (name) =>
+            isPrintableCapped(name, FS_NAME_MAX) &&
+            !/[\\/]/u.test(name) &&
+            name !== '.' &&
+            name !== '..',
+        )
+      );
+    default:
+      return false;
+  }
+}
+
+function isAgentOpConfirmation(v: unknown): boolean {
+  return (
+    hasKeys(v, ['guests', 'guestIds', 'rules']) &&
+    isPlacementList(v.guests) &&
+    isPlacementList(v.guestIds) &&
+    v.guests.length === v.guestIds.length &&
+    Array.isArray(v.rules) &&
+    v.rules.length <= 256 &&
+    v.rules.every(
+      (rule) =>
+        hasKeys(rule, ['key', 'tool', 'effect']) &&
+        isPrintableCapped(rule.key, 512) &&
+        isToolName(rule.tool) &&
+        oneOf(rule.effect, ['allow_starts', 'limit_stops']),
+    )
+  );
+}
+
+function parseAgentReply(r: Rec): LinkFrame | null {
+  if (!isCallId(r.id) || !bool(r.ok)) return null;
+  if (r.ok)
+    return frame(r, 'agent.res', ['id', 'ok', 'result'], (v) => isAgentOpResult(v.result))
+      ? r
+      : null;
+  if (!oneOf(r.error, AGENT_OP_ERRORS) || !str(r.message) || r.message.length > ERROR_MESSAGE_MAX)
+    return null;
+  if (r.error === 'needs_confirmation')
+    return frame(r, 'agent.res', ['id', 'ok', 'error', 'message', 'confirm'], (v) =>
+      isAgentOpConfirmation(v.confirm),
+    )
+      ? r
+      : null;
+  return frame(r, 'agent.res', ['id', 'ok', 'error', 'message'], () => true) ? r : null;
+}
+
 const BYE_REASONS = [
   'duplicate',
   'revoked',
@@ -1059,7 +1418,7 @@ function isBase64Bytes(v: unknown, bytes: number): v is string {
   const pad = (3 - (bytes % 3)) % 3;
   return /^[A-Za-z0-9+/]*$/.test(v.slice(0, v.length - pad)) && v.endsWith('='.repeat(pad));
 }
-const HELLO_OSES = ['linux', 'windows', 'other'] as const;
+const HELLO_OSES = ['linux', 'windows', 'macos', 'other'] as const;
 const HELLO_ARCHES = ['x64', 'arm64', 'other'] as const;
 const isHelloOs = (v: unknown): v is HelloOs => HELLO_OSES.some((o) => o === v);
 const isHelloArch = (v: unknown): v is HelloArch => HELLO_ARCHES.some((a) => a === v);
@@ -1156,6 +1515,46 @@ function isMonitorOpener(v: unknown): boolean {
   );
 }
 
+const isEpochMs = (v: unknown): v is number => num(v) && v >= 0;
+function isStatusText(v: unknown): boolean {
+  return (
+    hasKeys(v, ['text'], ['more']) &&
+    str(v.text) &&
+    [...v.text].length <= STATUS_TEXT_LIMIT &&
+    (v.more === undefined || int(v.more))
+  );
+}
+// A record, so a new icon kind can't compile here without a decision about older peers.
+const SESSION_ICON_KINDS: Record<SessionIconKind, true> = {
+  claude: true,
+  powershell: true,
+  terminal: true,
+  codex: true,
+  opencode: true,
+  cursor: true,
+  gemini: true,
+  agent: true,
+};
+const ICON_OVERRIDE_MAX = 64;
+function isSessionIcon(v: unknown): boolean {
+  return (
+    hasKeys(v, ['kind', 'override']) &&
+    nullable(v.kind, (x) => str(x) && Object.hasOwn(SESSION_ICON_KINDS, x)) &&
+    nullable(
+      v.override,
+      (x) => str(x) && x.length <= ICON_OVERRIDE_MAX && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x),
+    )
+  );
+}
+function isSharedSpace(v: unknown): boolean {
+  return (
+    hasKeys(v, ['sharedId', 'name']) &&
+    str(v.sharedId) &&
+    v.sharedId !== '' &&
+    str(v.name) &&
+    v.name !== ''
+  );
+}
 function isMonitorSession(v: unknown): boolean {
   return (
     hasKeys(
@@ -1176,7 +1575,7 @@ function isMonitorSession(v: unknown): boolean {
         'limit',
         'status',
       ],
-      ['openedBy'],
+      ['openedBy', 'createdAt', 'lastActiveAt', 'statusText', 'icon', 'space'],
     ) &&
     str(v.sessionId) &&
     nullable(v.handle, isBareHandle) &&
@@ -1195,7 +1594,12 @@ function isMonitorSession(v: unknown): boolean {
       (x) => hasKeys(x, ['state', 'resumeAt']) && str(x.state) && nullable(x.resumeAt, str),
     ) &&
     oneOf(v.status, ['running', 'exited', 'stale'] as const) &&
-    (v.openedBy === undefined || nullable(v.openedBy, isMonitorOpener))
+    (v.openedBy === undefined || nullable(v.openedBy, isMonitorOpener)) &&
+    (v.createdAt === undefined || isEpochMs(v.createdAt)) &&
+    (v.lastActiveAt === undefined || isEpochMs(v.lastActiveAt)) &&
+    (v.statusText === undefined || isStatusText(v.statusText)) &&
+    (v.icon === undefined || isSessionIcon(v.icon)) &&
+    (v.space === undefined || nullable(v.space, isSharedSpace))
   );
 }
 
@@ -1207,12 +1611,13 @@ function isSnapshot(v: unknown): boolean {
     arrayOf(
       v.requests,
       (x) =>
-        hasKeys(x, ['requestId', 'type', 'summary', 'sessionHandle', 'createdAt']) &&
+        hasKeys(x, ['requestId', 'type', 'summary', 'sessionHandle', 'createdAt'], ['priority']) &&
         str(x.requestId) &&
         str(x.type) &&
         str(x.summary) &&
         nullable(x.sessionHandle, str) &&
-        str(x.createdAt),
+        str(x.createdAt) &&
+        (x.priority === undefined || oneOf(x.priority, ['normal', 'urgent'] as const)),
     ) &&
     num(v.youUnread) &&
     oneOf(v.ownerPresence, ['here', 'away'] as const) &&
@@ -1404,6 +1809,331 @@ function isPolicyPushedFailure(v: Rec): v is Rec & FrameOf<'policy.pushed'> {
 }
 
 /** Only the frame shape is checked here; the machine that owns the policy validates the doc deeply. */
+const SETUP_ITEMS = ['mcp', 'skill', 'hook'] as const;
+const SETUP_STATES = [
+  'current',
+  'outdated',
+  'edited',
+  'missing',
+  'other-conduit',
+  'foreign',
+  'unreadable',
+  'unsupported',
+] as const;
+
+const optional = (v: Rec, key: string, check: (value: unknown) => boolean): boolean =>
+  !Object.hasOwn(v, key) || check(v[key]);
+const isConfigRev = (v: unknown): boolean => isPrintableCapped(v, 128);
+const isConfigFile = (v: unknown): boolean => v === 'agents' || v === 'limits';
+const isConfigText = (v: unknown): boolean =>
+  str(v) && v.length <= CONFIG_FILE_MAX_BYTES && utf8.encode(v).byteLength <= CONFIG_FILE_MAX_BYTES;
+const isConsequences = (v: unknown): boolean =>
+  Array.isArray(v) &&
+  v.length <= 2 &&
+  v.every((item) => item === 'agents_lose_access' || item === 'native_launch');
+
+function isConfigSettings(v: unknown, partial: boolean): boolean {
+  return (
+    hasKeys(v, partial ? [] : REMOTE_SETTINGS_KEYS, partial ? REMOTE_SETTINGS_KEYS : []) &&
+    Object.entries(v).every(([key, value]) => {
+      if (key === 'autoResume') return oneOf(value, ['on', 'ask', 'off']);
+      if (key === 'defaultAgentId' || key === 'networkSelfName') return str(value);
+      return bool(value);
+    })
+  );
+}
+
+function isConfigAssignment(v: unknown, sessionId: string): boolean {
+  if (v === null) return true;
+  return (
+    hasKeys(v, ['profileId', 'exceptions', 'onScreenOnly'], ['applyNative', 'pinned']) &&
+    arrayOf(
+      v.exceptions,
+      (ex) =>
+        hasKeys(ex, ['tool', 'scope', 'rule']) &&
+        isRec(ex.scope) &&
+        hasKeys(
+          ex.scope,
+          ['kind'],
+          ex.scope.kind === 'anywhere'
+            ? []
+            : [
+                ex.scope.kind === 'space'
+                  ? 'projectId'
+                  : ex.scope.kind === 'session'
+                    ? 'sessionId'
+                    : 'path',
+              ],
+        ) &&
+        hasKeys(ex.rule, [], ['decision', 'when', 'reach', 'move']),
+    ) &&
+    validatePolicyAssignment({ kind: 'session', sessionId }, v) !== null
+  );
+}
+
+export function isConfigOp(v: unknown): v is ConfigOp {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'settings.get':
+    case 'launchers.get':
+    case 'launchers.rescan':
+    case 'setup.get':
+    case 'sessionRules.get':
+      return hasKeys(v, ['op']);
+    case 'settings.set':
+      return (
+        hasKeys(v, ['op', 'baseRev', 'patch', 'confirmed']) &&
+        isConfigRev(v.baseRev) &&
+        isConfigSettings(v.patch, true) &&
+        isConsequences(v.confirmed)
+      );
+    case 'file.get':
+      return hasKeys(v, ['op', 'file']) && isConfigFile(v.file);
+    case 'file.set':
+      return (
+        hasKeys(v, ['op', 'file', 'baseRev', 'text']) &&
+        isConfigFile(v.file) &&
+        isConfigRev(v.baseRev) &&
+        isConfigText(v.text)
+      );
+    case 'launchers.remove':
+      return hasKeys(v, ['op', 'id']) && isCallId(v.id);
+    case 'launchers.add':
+      return (
+        hasKeys(v, ['op', 'commandLine', 'label']) && str(v.commandLine) && nullable(v.label, str)
+      );
+    case 'setup.plan':
+      return (
+        hasKeys(v, ['op', 'request']) &&
+        hasKeys(v.request, ['action'], ['cli', 'item']) &&
+        oneOf(v.request.action, ['setup', 'remove', 'replace', 'adopt']) &&
+        optional(v.request, 'cli', (cli) => oneOf(cli, AGENT_CLIS)) &&
+        optional(v.request, 'item', (item) => oneOf(item, SETUP_ITEMS))
+      );
+    case 'setup.apply':
+      return hasKeys(v, ['op', 'planId']) && isCallId(v.planId);
+    case 'sessionRules.set':
+      return (
+        hasKeys(v, ['op', 'baseRev', 'sessionId', 'assignment', 'confirmed']) &&
+        isConfigRev(v.baseRev) &&
+        str(v.sessionId) &&
+        isWireSessionId(v.sessionId) &&
+        isConfigAssignment(v.assignment, v.sessionId) &&
+        isConsequences(v.confirmed)
+      );
+    case 'activity.get': {
+      if (!hasKeys(v, ['op', 'query'])) return false;
+      const query = parseActivityQuery(v.query);
+      return query !== null && (query.limit === undefined || query.limit <= 100);
+    }
+    default:
+      return false;
+  }
+}
+
+const isSetupHome = (v: unknown): boolean =>
+  hasKeys(v, ['path', 'prefix']) && str(v.path) && oneOf(v.prefix, ['~', '%USERPROFILE%']);
+const isSetupState = (v: unknown): boolean => oneOf(v, SETUP_STATES);
+const isSetupItemStatus = (v: unknown): boolean =>
+  hasKeys(v, ['state', 'path'], ['owner', 'errorCode']) &&
+  isSetupState(v.state) &&
+  str(v.path) &&
+  optional(v, 'owner', str) &&
+  optional(v, 'errorCode', str);
+const isSetupUser = (v: unknown): boolean =>
+  hasKeys(v, ['state', 'path'], ['errorCode', 'shadowedBy', 'owner', 'outdated']) &&
+  oneOf(v.state, [
+    'not-found',
+    'not-installed',
+    'installed',
+    'other-conduit',
+    'conflict',
+    'error',
+  ]) &&
+  str(v.path) &&
+  optional(v, 'errorCode', str) &&
+  optional(v, 'owner', str) &&
+  optional(v, 'outdated', bool) &&
+  optional(v, 'shadowedBy', (scope) => oneOf(scope, ['project', 'local']));
+const isSetupProject = (v: unknown): boolean =>
+  hasKeys(v, ['entries', 'installable', 'installPath']) &&
+  bool(v.installable) &&
+  nullable(v.installPath, str) &&
+  arrayOf(
+    v.entries,
+    (entry) =>
+      hasKeys(entry, ['scope', 'state', 'path'], ['errorCode']) &&
+      oneOf(entry.scope, ['project', 'local']) &&
+      oneOf(entry.state, ['ours', 'other-conduit', 'conflict', 'error']) &&
+      str(entry.path) &&
+      optional(entry, 'errorCode', str),
+  );
+const isSetupStatus = (v: unknown): boolean =>
+  hasKeys(v, ['home', 'clis', 'attention']) &&
+  isSetupHome(v.home) &&
+  arrayOf(
+    v.clis,
+    (cli) =>
+      hasKeys(cli, ['cli', 'found', 'user', 'project', 'items']) &&
+      oneOf(cli.cli, AGENT_CLIS) &&
+      bool(cli.found) &&
+      isSetupUser(cli.user) &&
+      nullable(cli.project, isSetupProject) &&
+      hasKeys(cli.items, SETUP_ITEMS) &&
+      Object.values(cli.items).every(isSetupItemStatus),
+  ) &&
+  arrayOf(
+    v.attention,
+    (item) =>
+      hasKeys(item, ['cli', 'item', 'state']) &&
+      oneOf(item.cli, AGENT_CLIS) &&
+      oneOf(item.item, SETUP_ITEMS) &&
+      isSetupState(item.state),
+  );
+const isSetupPlan = (v: unknown): boolean =>
+  hasKeys(v, ['id', 'home', 'permissions', 'entries']) &&
+  isCallId(v.id) &&
+  isSetupHome(v.home) &&
+  arrayOf(
+    v.permissions,
+    (permission) =>
+      hasKeys(permission, ['cli', 'path'], ['backupPath']) &&
+      oneOf(permission.cli, AGENT_CLIS) &&
+      str(permission.path) &&
+      optional(permission, 'backupPath', str),
+  ) &&
+  arrayOf(
+    v.entries,
+    (entry) =>
+      hasKeys(entry, ['cli', 'item', 'action', 'path'], ['reason', 'owner', 'backupPath']) &&
+      oneOf(entry.cli, AGENT_CLIS) &&
+      oneOf(entry.item, SETUP_ITEMS) &&
+      oneOf(entry.action, ['add', 'update', 'remove', 'skip']) &&
+      str(entry.path) &&
+      optional(entry, 'reason', isSetupState) &&
+      optional(entry, 'owner', str) &&
+      optional(entry, 'backupPath', str),
+  );
+const isSetupResult = (v: unknown): boolean =>
+  isRec(v) &&
+  bool(v.ok) &&
+  hasKeys(v, v.ok ? ['cli', 'ok', 'notes'] : ['cli', 'ok', 'notes', 'code', 'path']) &&
+  oneOf(v.cli, AGENT_CLIS) &&
+  arrayOf(v.notes, str) &&
+  (v.ok || (str(v.code) && str(v.path)));
+
+function isConfigPoint(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  switch (v.kind) {
+    case 'default':
+      return hasKeys(v, ['kind']);
+    case 'session':
+      return hasKeys(v, ['kind', 'sessionId']) && isWireSessionId(v.sessionId);
+    case 'peer':
+      return hasKeys(v, ['kind', 'machineId']) && str(v.machineId);
+    case 'cli':
+      return hasKeys(v, ['kind', 'cli']) && oneOf(v.cli, CLI_KINDS);
+    default:
+      return false;
+  }
+}
+
+function isConfigResult(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'settings':
+      return (
+        hasKeys(v, ['op', 'rev', 'values']) &&
+        isConfigRev(v.rev) &&
+        isConfigSettings(v.values, false)
+      );
+    case 'file':
+      return (
+        hasKeys(v, ['op', 'file', 'rev', 'text']) &&
+        isConfigFile(v.file) &&
+        isConfigRev(v.rev) &&
+        isConfigText(v.text)
+      );
+    case 'launchers':
+      return (
+        hasKeys(v, ['op', 'rev', 'launchers', 'agents']) &&
+        isConfigRev(v.rev) &&
+        arrayOf(
+          v.launchers,
+          (l) =>
+            hasKeys(l, ['id', 'kind', 'uses'], ['lastUsed', 'aliases']) &&
+            str(l.id) &&
+            oneOf(l.kind, ['cli', 'shell', 'config', 'custom']) &&
+            int(l.uses) &&
+            optional(l, 'lastUsed', int) &&
+            optional(l, 'aliases', (aliases) => arrayOf(aliases, str)),
+        ) &&
+        isNamedConfigRows(v.agents, 'id', 'label')
+      );
+    case 'setup':
+      return hasKeys(v, ['op', 'rev', 'status']) && isConfigRev(v.rev) && isSetupStatus(v.status);
+    case 'setupPlan':
+      return hasKeys(v, ['op', 'plan']) && isSetupPlan(v.plan);
+    case 'setupApplied':
+      return hasKeys(v, ['op', 'results']) && arrayOf(v.results, isSetupResult);
+    case 'sessionRules':
+      return (
+        hasKeys(v, ['op', 'rev', 'rows', 'spaces', 'controllers']) &&
+        isConfigRev(v.rev) &&
+        isNamedConfigRows(v.spaces, 'projectId', 'name') &&
+        isNamedConfigRows(v.controllers, 'machineId', 'name') &&
+        arrayOf(
+          v.rows,
+          (row) =>
+            hasKeys(row, ['sessionId', 'assignment', 'inheritedPoint', 'inheritedProfileId']) &&
+            str(row.sessionId) &&
+            isWireSessionId(row.sessionId) &&
+            isConfigAssignment(row.assignment, row.sessionId) &&
+            isConfigPoint(row.inheritedPoint) &&
+            str(row.inheritedProfileId) &&
+            /^(?:observer|worker|lead|p-.*)$/.test(row.inheritedProfileId),
+        )
+      );
+    case 'activity':
+      return (
+        hasKeys(v, ['op', 'page']) &&
+        hasKeys(v.page, ['rows', 'next', 'writable', 'error']) &&
+        nullable(v.page.next, str) &&
+        bool(v.page.writable) &&
+        nullable(v.page.error, str) &&
+        Array.isArray(v.page.rows) &&
+        v.page.rows.length <= 100 &&
+        v.page.rows.every(isConfigActivityRow)
+      );
+    default:
+      return false;
+  }
+}
+
+function isConfigActivityRow(row: unknown): boolean {
+  const parsed = parseActivityEntry(row);
+  return parsed !== null && sameConfigKeys(row, parsed);
+}
+
+function sameConfigKeys(value: unknown, parsed: unknown): boolean {
+  if (Array.isArray(parsed)) {
+    return (
+      Array.isArray(value) &&
+      value.length === parsed.length &&
+      parsed.every((item, index) => sameConfigKeys(value[index], item))
+    );
+  }
+  if (!isRec(parsed)) return value === parsed;
+  return (
+    hasKeys(value, Object.keys(parsed)) &&
+    Object.entries(parsed).every(([key, item]) => sameConfigKeys(value[key], item))
+  );
+}
+
+function isNamedConfigRows(v: unknown, id: string, label: string): boolean {
+  return arrayOf(v, (row) => hasKeys(row, [id, label]) && str(row[id]) && str(row[label]));
+}
+
 function isPolicyDoc(v: unknown): boolean {
   return isRec(v) && Array.isArray(v.profiles) && Array.isArray(v.assignments);
 }
@@ -1436,22 +2166,27 @@ function isRequestList(v: unknown): boolean {
 
 function isRequestMirror(v: unknown): boolean {
   return (
-    hasKeys(v, [
-      'id',
-      'kind',
-      'title',
-      'body',
-      'options',
-      'multi',
-      'draft',
-      'priority',
-      'createdAt',
-      'expiresAt',
-      'requester',
-      'state',
-      'answer',
-      'permission',
-    ]) &&
+    hasKeys(
+      v,
+      [
+        'id',
+        'kind',
+        'title',
+        'body',
+        'options',
+        'multi',
+        'draft',
+        'priority',
+        'createdAt',
+        'expiresAt',
+        'requester',
+        'state',
+        'answer',
+        'permission',
+      ],
+      ['sessionId'],
+    ) &&
+    (v.sessionId === undefined || isWireSessionId(v.sessionId)) &&
     isPrintableCapped(v.id, REQUEST_ID_MAX) &&
     oneOf(v.kind, REQUEST_MIRROR_KINDS) &&
     isPrintableCapped(v.title, REQUEST_TITLE_MAX) &&
@@ -1491,28 +2226,48 @@ function isAnswerFields(v: Rec): boolean {
   );
 }
 
+function isWireGrantChoice(v: unknown): boolean {
+  return (
+    hasKeys(v, ['who', 'on', 'for']) &&
+    oneOf(v.who, GRANT_WHO_KINDS) &&
+    oneOf(v.on, GRANT_CHOICE_ON) &&
+    oneOf(v.for, GRANT_FORS)
+  );
+}
+
 function isRequestAnswerBody(v: unknown): boolean {
   return (
-    hasKeys(v, ['outcome'], ['text', 'values', 'reason', 'grant']) &&
+    hasKeys(v, ['outcome'], ['text', 'values', 'reason', 'grant', 'grantChoice', 'scope']) &&
     isAnswerFields(v) &&
-    (v.grant === undefined || bool(v.grant))
+    (v.grant === undefined || bool(v.grant)) &&
+    (v.grantChoice === undefined || isWireGrantChoice(v.grantChoice)) &&
+    (v.scope === undefined || v.scope === 'session')
   );
 }
 
 function isRequestMirrorAnswer(v: unknown): boolean {
   return (
-    hasKeys(v, ['outcome', 'at'], ['text', 'values', 'reason']) &&
+    hasKeys(v, ['outcome', 'at'], ['text', 'values', 'reason', 'by', 'byName', 'byMachineId']) &&
     isAnswerFields(v) &&
-    isPrintableCapped(v.at, REQUEST_TIMESTAMP_MAX)
+    isPrintableCapped(v.at, REQUEST_TIMESTAMP_MAX) &&
+    (v.by === undefined || oneOf(v.by, ['you', 'machine', 'default'])) &&
+    (v.byName === undefined || isPrintableCapped(v.byName, MAX_NAME_CHARS)) &&
+    (v.byMachineId === undefined || isPrintableCapped(v.byMachineId, ANSWER_MACHINE_ID_MAX))
   );
 }
 
 function isRequestMirrorPermission(v: unknown): boolean {
   return (
-    hasKeys(v, ['tool', 'why', 'grantable']) &&
+    hasKeys(v, ['tool', 'why', 'grantable'], ['detail', 'choices', 'canDenySession']) &&
     isPrintableCapped(v.tool, PERMISSION_TOOL_MAX) &&
     isPrintableCapped(v.why, PERMISSION_WHY_MAX) &&
-    bool(v.grantable)
+    bool(v.grantable) &&
+    (v.detail === undefined || isAskDetail(v.detail)) &&
+    (v.choices === undefined ||
+      (Array.isArray(v.choices) &&
+        v.choices.length <= GRANT_WHO_KINDS.length * GRANT_CHOICE_ON.length * GRANT_FORS.length &&
+        v.choices.every(isWireGrantChoice))) &&
+    (v.canDenySession === undefined || bool(v.canDenySession))
   );
 }
 

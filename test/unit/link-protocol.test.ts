@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { STATUS_TEXT_LIMIT } from '../../src/agent-status-text';
+import { ASK_DETAIL_MAX_BYTES } from '../../src/conduit-mcp/ask-detail';
 import {
   FS_MIN_MINOR,
   FS_WRITE_DATA_MAX,
@@ -13,6 +15,7 @@ import {
   type MonitorSession,
   type MonitorSnapshot,
   OWN_DEFAULT_CAPABILITIES,
+  OWNER_ANSWER_MIN_MINOR,
   POLICY_MIN_MINOR,
   parseLinkFrame,
   REQUEST_MIRROR_MIN_MINOR,
@@ -121,6 +124,12 @@ const GRANT_VIEW: RemoteGrantView = {
 
 /** One valid sample per frame `t`; the mapped type fails to compile if a frame is missing. */
 const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
+  'config.req': { t: 'config.req', id: 'id', op: { op: 'settings.get' } },
+  'config.res': { t: 'config.res', id: 'id', ok: false, error: 'refused', message: 'Refused' },
+  'config.changed': { t: 'config.changed', revs: { settings: 'rev' } },
+  'space.sync': { t: 'space.sync', first: true, records: [] },
+  'agent.req': { t: 'agent.req', id: 'agent-1', op: { op: 'folders', path: null } },
+  'agent.res': { t: 'agent.res', id: 'agent-1', ok: true, result: { op: 'rename' } },
   hello: {
     t: 'hello',
     protocol: { major: 1, minor: 0 },
@@ -157,10 +166,12 @@ const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
     windowsPty: { backend: 'conpty', buildNumber: 22631 },
   },
   'view.data': { t: 'view.data', viewId: 'v-1', data: 'aGk=' },
+  'view.owner': { t: 'view.owner', viewId: 'v-1', owner: 'other', name: 'Mac' },
   'view.size': { t: 'view.size', viewId: 'v-1', size: SIZE },
   'view.end': { t: 'view.end', viewId: 'v-1', reason: 'exited', exitCode: 0 },
   'view.close': { t: 'view.close', viewId: 'v-1' },
   'drive.input': { t: 'drive.input', sessionId: 's-1', data: 'ls\r' },
+  'drive.size': { t: 'drive.size', viewId: 'v-1', sessionId: 's-1', ...SIZE, claim: true },
   'drive.resize': { t: 'drive.resize', sessionId: 's-1', cols: 120, rows: 40 },
   'drive.open': { t: 'drive.open', requestId: 'q-1', agentId: 'cli:claude', folder: '/home/me/p' },
   'drive.close': { t: 'drive.close', requestId: 'q-1', sessionId: 's-1' },
@@ -257,6 +268,17 @@ const SWEPT_TYPES = FRAME_TYPES.filter(
 );
 
 describe('parseLinkFrame', () => {
+  it('accepts the shared size frames', () => {
+    const size = { t: 'drive.size', viewId: 'v-1', sessionId: 's-1', ...SIZE, claim: true };
+    const owner = { t: 'view.owner', viewId: 'v-1', owner: 'other', name: 'Mac' };
+    expect(parseLinkFrame(size)).toEqual(size);
+    expect(parseLinkFrame(owner)).toEqual(owner);
+    expect(parseLinkFrame({ ...size, cols: 80.5 })).toBeNull();
+    expect(parseLinkFrame({ ...size, claim: 1 })).toBeNull();
+    expect(parseLinkFrame({ ...size, extra: true })).toBeNull();
+    expect(parseLinkFrame({ ...owner, name: 'Mac\n' })).toBeNull();
+  });
+
   it.each(FRAME_TYPES)('accepts a valid %s frame unchanged', (t) => {
     const sample = SAMPLES[t];
     expect(parseLinkFrame(structuredClone(sample))).toEqual(sample);
@@ -278,7 +300,8 @@ describe('parseLinkFrame', () => {
     const sample = SAMPLES[t] as Record<string, unknown>;
     for (const key of Object.keys(sample)) {
       if (key === 't') continue;
-      expect(parseLinkFrame({ ...sample, [key]: {} }), `${t}.${key}={}`).toBeNull();
+      const wrong = t === 'config.changed' ? null : {};
+      expect(parseLinkFrame({ ...sample, [key]: wrong }), `${t}.${key}`).toBeNull();
     }
   });
 
@@ -361,6 +384,33 @@ describe('parseLinkFrame', () => {
       ],
     };
     expect(parseLinkFrame({ t: 'snapshot', snapshot: bad })).toBeNull();
+  });
+
+  it('reads both monitor request priorities and legacy rows without priority', () => {
+    const request = {
+      requestId: 'r1',
+      type: 'confirm',
+      summary: 'Build',
+      sessionHandle: 'worker',
+      createdAt: 'now',
+    };
+    const frame = {
+      t: 'snapshot',
+      snapshot: {
+        ...SNAPSHOT,
+        requests: [request, { ...request, priority: 'normal' }, { ...request, priority: 'urgent' }],
+      },
+    };
+    expect(parseLinkFrame(frame)).toEqual(frame);
+    expect(
+      parseLinkFrame({
+        ...frame,
+        snapshot: {
+          ...frame.snapshot,
+          requests: [{ ...request, priority: 'unknown' }],
+        },
+      }),
+    ).toBeNull();
   });
 
   it('reads a snapshot session with an opener, and one from an older peer without it', () => {
@@ -462,8 +512,44 @@ describe('call and call.result frames (protocol 1.2)', () => {
     expect(parseLinkFrame(frame)).toEqual(frame);
   });
 
+  describe('session detail (minor 13)', () => {
+    const DETAIL: Partial<MonitorSession> = {
+      createdAt: 1_765_900_000_000,
+      lastActiveAt: 0,
+      statusText: { text: 'Running tests', more: 2 },
+      icon: { kind: 'claude', override: 'git-branch' },
+      space: null,
+    };
+    const withRow = (row: Record<string, unknown>) =>
+      parseLinkFrame({
+        t: 'snapshot',
+        snapshot: { ...SNAPSHOT, sessions: [{ ...SESSION, ...row }] },
+      });
+
+    it('a row with every detail field parses', () => {
+      expect(withRow({ ...DETAIL })).toEqual({
+        t: 'snapshot',
+        snapshot: { ...SNAPSHOT, sessions: [{ ...SESSION, ...DETAIL }] },
+      });
+      expect(withRow({ space: { sharedId: 'sp-1', name: 'Compass' } })).not.toBeNull();
+    });
+
+    it.each([
+      ['a negative time', { createdAt: -1 }],
+      ['a time that is no number', { lastActiveAt: Number.NaN }],
+      ['a status text over the limit', { statusText: { text: 'x'.repeat(STATUS_TEXT_LIMIT + 1) } }],
+      ['an unknown icon kind', { icon: { kind: 'constructor', override: null } }],
+      ['a 65-character icon', { icon: { kind: null, override: 'a'.repeat(65) } }],
+      ['an icon that is no Lucide name', { icon: { kind: null, override: '../x' } }],
+      ['an empty space', { space: {} }],
+      ['an unknown key', { colour: 'red' }],
+    ])('refuses %s', (_name, row) => {
+      expect(withRow(row)).toBeNull();
+    });
+  });
+
   it('exposes the minor version and the seven routed tools', () => {
-    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 11 });
+    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 15 });
     expect([...ROUTED_TOOLS]).toEqual([
       'list_agents',
       'open_session',
@@ -653,7 +739,8 @@ describe('hello platform and version (protocol 1.1)', () => {
     expect(helloPlatform('linux', 'x64')).toEqual({ os: 'linux', arch: 'x64' });
     expect(helloPlatform('win32', 'x64')).toEqual({ os: 'windows', arch: 'x64' });
     expect(helloPlatform('linux', 'arm64')).toEqual({ os: 'linux', arch: 'arm64' });
-    expect(helloPlatform('darwin', 'x64')).toEqual({ os: 'other', arch: 'x64' });
+    expect(helloPlatform('darwin', 'x64')).toEqual({ os: 'macos', arch: 'x64' });
+    expect(helloPlatform('darwin', 'arm64')).toEqual({ os: 'macos', arch: 'arm64' });
     expect(helloPlatform('linux', 'ia32')).toEqual({ os: 'linux', arch: 'other' });
   });
 });
@@ -674,6 +761,47 @@ describe('request.mirror, request.answer and request.answered frames (protocol 1
 
   it('round-trips the mirror with an answered permission, a draft and an expiry', () => {
     expect(parseLinkFrame(structuredClone(MIRROR_FRAME))).toEqual(MIRROR_FRAME);
+  });
+
+  it('parses optional owner answer and description fields from minor 15', () => {
+    expect(OWNER_ANSWER_MIN_MINOR).toBe(15);
+    const grantChoice = { who: 'session', on: 'target', for: 'session-end' };
+    const answer = { ...ANSWER, answer: { outcome: 'allowed', grantChoice, scope: 'session' } };
+    expect(parseLinkFrame(answer)).toEqual(answer);
+
+    const mirror = {
+      ...MIRROR_FRAME,
+      requests: [
+        {
+          ...PERMISSION_MIRROR,
+          sessionId: 'session-1',
+          answer: {
+            outcome: 'allowed',
+            at: '2026-11-16',
+            by: 'machine',
+            byMachineId: 'm-laptop',
+            byName: 'Laptop',
+          },
+          permission: {
+            tool: 'send_input',
+            why: 'needs consent',
+            grantable: true,
+            detail: 'text: "hello"',
+            choices: [grantChoice],
+            canDenySession: true,
+          },
+        },
+      ],
+    };
+    expect(parseLinkFrame(mirror)).toEqual(mirror);
+    expect(
+      parseLinkFrame({
+        ...answer,
+        answer: { ...answer.answer, grantChoice: { ...grantChoice, for: 'always' } },
+      }),
+    ).toBeNull();
+    mirror.requests[0].permission.detail = 'x'.repeat(ASK_DETAIL_MAX_BYTES + 1);
+    expect(parseLinkFrame(mirror)).toBeNull();
   });
 
   it('round-trips an answered request.answered with an error and a hint', () => {
@@ -1147,5 +1275,152 @@ describe('isWireSessionId', () => {
     expect(isWireSessionId('a'.repeat(65))).toBe(false);
     expect(isWireSessionId('a\u0007b')).toBe(false);
     expect(isWireSessionId(42)).toBe(false);
+  });
+});
+
+it('parses only complete space-sync frames with a valid D1 body', () => {
+  const frame = {
+    t: 'space.sync',
+    first: true,
+    records: [
+      { ids: ['shared'], name: 'Work', stamp: { n: 2, by: 'peer' }, deleted: false, fresh: true },
+    ],
+  };
+  expect(parseLinkFrame(frame)).toEqual(frame);
+  expect(parseLinkFrame({ ...frame, extra: true })).toBeNull();
+  expect(parseLinkFrame({ ...frame, records: [{ ...frame.records[0], ids: [] }] })).toBeNull();
+});
+
+it('validates each configuration operation', () => {
+  const request = (op: unknown) => ({ t: 'config.req', id: 'config-1', op });
+  const settings = {
+    op: 'settings.set',
+    baseRev: 'rev',
+    patch: { trackCwd: true, autoResume: 'ask' },
+    confirmed: [],
+  };
+  for (const op of [
+    { op: 'settings.get' },
+    settings,
+    { op: 'file.get', file: 'limits' },
+    { op: 'file.set', file: 'agents', baseRev: 'rev', text: '{}' },
+    { op: 'launchers.get' },
+    { op: 'launchers.rescan' },
+    { op: 'launchers.remove', id: 'launcher-1' },
+    { op: 'launchers.add', commandLine: 'bash', label: null },
+    { op: 'setup.get' },
+    { op: 'setup.plan', request: { action: 'remove', cli: 'codex', item: 'skill' } },
+    { op: 'setup.apply', planId: 'plan-1' },
+    { op: 'sessionRules.get' },
+    {
+      op: 'sessionRules.set',
+      baseRev: 'rev',
+      sessionId: 'session-1',
+      assignment: null,
+      confirmed: [],
+    },
+    { op: 'activity.get', query: { limit: 100 } },
+  ]) {
+    expect(parseLinkFrame(request(op)), op.op).toEqual(request(op));
+  }
+  expect(parseLinkFrame(request({ op: 'settings.reset' }))).toBeNull();
+  expect(parseLinkFrame(request({ op: 'settings.get', extra: true }))).toBeNull();
+  expect(parseLinkFrame(request({ op: 'file.get', file: 'library' }))).toBeNull();
+  expect(parseLinkFrame(request({ op: 'activity.get', query: { limit: 101 } }))).toBeNull();
+  expect(
+    parseLinkFrame(
+      request({
+        op: 'file.set',
+        file: 'agents',
+        baseRev: 'rev',
+        text: 'é'.repeat(128 * 1024 + 1),
+      }),
+    ),
+  ).toBeNull();
+});
+
+it.each(['networkPort', '__proto__'])(
+  'rejects the boolean setting key %s outside the allowlist',
+  (key) => {
+    expect(
+      parseLinkFrame({
+        t: 'config.req',
+        id: 'config-1',
+        op: { op: 'settings.set', baseRev: 'rev', patch: { [key]: true }, confirmed: [] },
+      }),
+    ).toBeNull();
+  },
+);
+
+it('validates configuration result and revision payloads', () => {
+  const reply = (result: unknown) => ({ t: 'config.res', id: 'config-1', ok: true, result });
+  const file = { op: 'file', file: 'agents', rev: 'rev', text: '{}' };
+  expect(parseLinkFrame(reply(file))).toEqual(reply(file));
+  expect(parseLinkFrame(reply({ ...file, extra: true }))).toBeNull();
+  expect(
+    parseLinkFrame(
+      reply({
+        op: 'activity',
+        page: { rows: Array(101).fill(null), next: null, writable: true, error: null },
+      }),
+    ),
+  ).toBeNull();
+  expect(parseLinkFrame({ t: 'config.changed', revs: { library: 'rev' } })).toBeNull();
+});
+
+describe('remote agent frames', () => {
+  const confirm = { guests: [], rules: [] };
+  const start = {
+    op: 'start',
+    agentId: 'claude',
+    folder: '/work',
+    roots: ['C:\\repo'],
+    name: null,
+    space: 'shared',
+    brief: { kind: 'text', text: 'Work here' },
+    confirm,
+  };
+  const req = (op: unknown) => ({ t: 'agent.req', id: 'agent-1', op });
+  it.each([
+    { op: 'rename', sessionId: 'session-a', name: 'Build' },
+    { op: 'move', sessionId: 'session-a', space: null, confirm },
+    { op: 'relaunch', sessionId: 'session-a' },
+    { op: 'remove', sessionId: 'session-a' },
+    start,
+    { op: 'folders', path: null },
+  ])('parses $op', (op) => expect(parseLinkFrame(req(op))).toEqual(req(op)));
+
+  it.each([
+    { ...start, extra: true },
+    { ...start, folder: 'relative' },
+    { ...start, roots: Array.from({ length: 33 }, () => '/work') },
+    { ...start, brief: { kind: 'file', path: '/work/role.md' } },
+    { ...start, brief: { kind: 'text', text: 'é'.repeat(32769) } },
+    { ...start, confirm: { ...confirm, extra: true } },
+  ])('rejects malformed start %#', (op) => expect(parseLinkFrame(req(op))).toBeNull());
+
+  it('parses a placement refusal and rejects fields from the other variant', () => {
+    const reply = {
+      t: 'agent.res',
+      id: 'agent-1',
+      ok: false,
+      error: 'needs_confirmation',
+      message: 'Confirm the change',
+      confirm: { guests: ['Guest'], guestIds: ['link'], rules: [] },
+    };
+    expect(parseLinkFrame(reply)).toEqual(reply);
+    expect(parseLinkFrame({ ...reply, result: { op: 'move' } })).toBeNull();
+    expect(parseLinkFrame({ ...reply, confirm: { ...reply.confirm, guestIds: [] } })).toBeNull();
+    const started = {
+      t: 'agent.res',
+      id: 'agent-1',
+      ok: true,
+      result: {
+        op: 'start',
+        sessionId: 'session-a',
+        droppedRoots: ['/gone'],
+      },
+    };
+    expect(parseLinkFrame(started)).toEqual(started);
   });
 });

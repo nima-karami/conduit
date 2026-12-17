@@ -121,6 +121,9 @@ function harness(opts: { initial?: string | null; budgetMs?: number } = {}): Har
     rollbackRemotePermissionGrants: () => ({ ok: true }),
     io: store.io,
     machineId: 'm-00000001',
+    machineName: (id) => id,
+    sessionShown: () => false,
+    permissionChoices: () => [],
     now: c.now,
     newId: () => `r-${++seq}`,
     setTimer: (fn, ms) => c.setTimer(fn, ms),
@@ -711,7 +714,7 @@ describe('request service: needs-you sources', () => {
       { outcome: 'answered', text: 'b' },
       2,
     );
-    expect(second).toMatchObject({ ok: false, reason: 'not_answerable' });
+    expect(second).toMatchObject({ ok: false, reason: 'already_ended' });
     release(true);
     expect(await first).toMatchObject({ ok: true, request: { state: 'answered' } });
     expect(h.reply).toHaveBeenCalledTimes(1);

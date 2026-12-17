@@ -9,6 +9,8 @@ import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import { createShimEndpoint } from '../../server/mcp/endpoint';
 import { type Identity, loadIdentity } from '../../server/network/identity';
 import { createNetwork, type NetworkService } from '../../server/network/index';
+import * as linkManager from '../../server/network/link-manager';
+import { openLinkStore } from '../../server/network/link-store';
 import { createSessionScreens, type SessionScreens } from '../../server/runtime/session-screens';
 import { createTokenStore } from '../../server/runtime/testing/token-store';
 import { AgentRegistry } from '../../src/agent-registry';
@@ -60,7 +62,7 @@ import {
   type ToolName,
   type ToolPolicyPatch,
 } from '../../src/conduit-mcp/tool-policy';
-import { CONDUIT_INSTRUCTIONS } from '../../src/conduit-mcp/tool-schemas';
+import { CONDUIT_INSTRUCTIONS, toolSchemas } from '../../src/conduit-mcp/tool-schemas';
 import { RATE_LIMIT_PER_MIN } from '../../src/conduit-mcp/tools';
 import { type MessageRecord, THREAD_AGENT_LIMIT, toolError } from '../../src/conduit-mcp/types';
 import {
@@ -71,7 +73,14 @@ import {
   type ReadResult,
   type SearchResult,
 } from '../../src/contracts/library';
-import type { MonitorSession, RequestMirror } from '../../src/contracts/link-protocol';
+import {
+  LINK_PROTOCOL,
+  type LinkFrame,
+  type MonitorSession,
+  parseLinkFrame,
+  type RequestMirror,
+  ROUTED_TOOLS,
+} from '../../src/contracts/link-protocol';
 import type {
   ConnectMachineOk,
   ConnectMachineResult,
@@ -115,6 +124,7 @@ afterEach(async () => {
 
 /** What a test server's ports answer with: its ssh config, its sessions, and its observer and events. */
 interface ServerOpts {
+  beforeCreate?(dir: string): void;
   identity?: Identity;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
@@ -132,6 +142,7 @@ function grantNetworkServer(
   const dir = join(root, 'network');
   const loaded = loadIdentity(dir);
   if (loaded.kind === 'newer') throw new Error('unexpected');
+  opts.beforeCreate?.(dir);
   const secret = writeServerSecret(root);
   const states: NetworkState[] = [];
   const opened: Array<{ command: SessionCommand; folder: string }> = [];
@@ -153,6 +164,7 @@ function grantNetworkServer(
     emit: (s) => states.push(s),
     log: { ...quiet, info: () => undefined },
     observe: opts.observe ?? (async () => null),
+    emitAttention: () => {},
     emitTo: opts.emitTo ?? (() => {}),
     openCommandSession: async (command, folder) => {
       opened.push({ command, folder });
@@ -168,9 +180,15 @@ function grantNetworkServer(
       runtime: { nodeExe: null, serverDir: root, hcExe: root, shimFile: root },
       noDownload: false,
     },
+    sizeOwner: {
+      viewing: () => {},
+      left: () => {},
+      leftEverywhere: () => {},
+      ownerOf: () => null,
+    },
     drive: {
       applyHumanInput: () => false,
-      resize: () => {},
+      reportSize: () => {},
       liveSession: () => false,
       agentExists: () => false,
       isDirectory: async () => false,
@@ -434,6 +452,7 @@ function harness(
     bracketedPaste?: () => boolean;
     /** Timers fire only through advance(); otherwise asks and UI waits never expire. */
     manualTimers?: boolean;
+    appConnected?: () => boolean;
     hookClientPath?: string | null;
     guidePath?: string;
     gitBashPath?: () => string | undefined;
@@ -785,8 +804,14 @@ function harness(
     },
     emit,
     ownerWindowOf: (id) => (owners.has(id) ? (owners.get(id) ?? null) : 1),
-    appConnected: () => true,
+    appConnected: opts.appConnected ?? (() => true),
     windowReady: (w) => presence.ready.has(w),
+    sessionShown: (id) =>
+      [...presence.ready].some(
+        (windowId) =>
+          presence.shown.get(windowId)?.has(id) ??
+          (owners.has(id) ? owners.get(id) : 1) === windowId,
+      ),
     onScreen: (w, id) => presence.shown.get(w)?.has(id) ?? true,
     newAskId: () => `ask-${++askN}`,
     setTimer: (fn, ms) => {
@@ -2519,7 +2544,7 @@ describe('createConduitMcpHost — notices', () => {
     expect(h.host.uiState().sessions.s2?.gate).toBe('blocking-prompt');
   });
 
-  it('renderer input "fix the" → no submit until "\\r"', async () => {
+  it('waits for input to settle after the renderer submits a draft', async () => {
     const h = harness();
     const { ca } = await pair(h);
     h.host.onRendererInput('s2', 'fix the');
@@ -2528,6 +2553,31 @@ describe('createConduitMcpHost — notices', () => {
     expect(writesTo(h, 's2')).toEqual([]);
     expect(h.host.uiState().sessions.s2?.gate).toBe('draft');
     h.host.onRendererInput('s2', '\r');
+    h.clock.t += 2_999;
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([]);
+    h.clock.t += 1;
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
+  });
+
+  it('waits for the CLI after programmatic input has been submitted', async () => {
+    const h = harness();
+    const { ca } = await pair(h);
+    h.host.noteHostInput('s2', 'helper command\r');
+    await ca.call('send_message', { to: ['fake-2'], body: 'see' });
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([]);
+    h.clock.t += 3_000;
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
+  });
+
+  it('does not hold a notice when programmatic input clears a draft without submitting', async () => {
+    const h = harness();
+    const { ca } = await pair(h);
+    h.host.noteHostInput('s2', 'helper draft\x03');
+    await ca.call('send_message', { to: ['fake-2'], body: 'see' });
     await h.host.tick();
     expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
   });
@@ -5311,6 +5361,205 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
     const c = await rawClient(h.ep, a.token);
     return { h, c };
   }
+
+  it('resumes the local agent when its owner answers over the link without a window', async () => {
+    const { h, c } = await asking({ manualTimers: true, appConnected: () => false });
+    await setPolicy(h, { open_session: { access: 'ask', when: 'always' } });
+    h.owners.set('s1', 0);
+    h.presence.ready.clear();
+    c.call(1, 'open_session', OPEN);
+    const port = h.host.networkPort();
+    const [request] = await waitForAsks(h);
+    expect(
+      await port.applyRemoteAnswer(
+        request.id,
+        { outcome: 'allowed' },
+        'owner-answer',
+        'm-0123abcd',
+        15,
+      ),
+    ).toEqual({ ok: true });
+    expect(c.errorOf(await c.reply(1))).toBe('ok');
+    expect(h.opens).toHaveLength(1);
+    expect(port.mirrorOf().find((row) => row.id === request.id)).toMatchObject({
+      state: 'answered',
+      answer: { by: 'machine', byMachineId: 'm-0123abcd' },
+    });
+  });
+
+  it('keeps owner answers, policy writes, and configuration off the agent tool wire', async () => {
+    const machineId = 'm-0123abcd';
+    const frames: LinkFrame[] = [];
+    const createManager = linkManager.createLinkManager;
+    let receive!: Parameters<typeof createManager>[0]['onFrame'];
+    const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+      receive = deps.onFrame;
+      return {
+        ...createManager(deps),
+        channelState: () => 'up',
+        peerMinor: () => LINK_PROTOCOL.minor,
+        send: (_machineId, frame) => {
+          frames.push(frame);
+          return true;
+        },
+      };
+    });
+    grantNetworkCleanup.push(() => spy.mockRestore());
+    const { net: network } = grantNetworkServer('tool-wire', undefined, {
+      beforeCreate(dir) {
+        const links = openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet });
+        links.addSsh({
+          machineId,
+          serverKey: 'fixture-key',
+          ownerKey: null,
+          name: 'Controller',
+          ssh: { target: 'controller', node: 'node', mainJs: 'main', userData: 'data' },
+        });
+        links.update(machineId, { controller: true });
+      },
+    });
+    // The same recorder must see a real owner request before it can prove absence on the tool path.
+    const owner = network.handle('remote.config', { machineId, op: { op: 'settings.get' } });
+    const sent = frames.pop();
+    expect(sent?.t).toBe('config.req');
+    if (sent?.t !== 'config.req') throw new Error('The recorder missed the configuration request');
+    receive(
+      machineId,
+      {
+        t: 'config.res',
+        id: sent.id,
+        ok: false,
+        error: 'refused',
+        message: 'Fixture reply',
+      },
+      'dialed',
+    );
+    await expect(owner).resolves.toMatchObject({ error: 'refused' });
+
+    const { h, c } = await asking({ manualTimers: true, network: network.port() });
+    const port = h.host.networkPort();
+    network.setMcp(port);
+    const otherLaunch = await launch(h, 's2');
+    const other = await rawClient(h.ep, otherLaunch.token);
+    c.call(1, 'open_session', OPEN);
+    const [permission] = await waitForAsks(h);
+    c.call(2, 'request_input', { kind: 'confirm', title: 'Continue?', wait_s: 0 });
+    expect(c.errorOf(await c.reply(2))).toBe('ok');
+    const question = port.mirrorOf().find((row) => row.kind === 'confirm');
+    if (!question) throw new Error('Question was not raised');
+
+    const schemas = toolSchemas();
+    const argsFor = (tool: ToolName, requestId: string) =>
+      Object.fromEntries(
+        Object.entries(
+          schemas.find((schema) => schema.name === tool)?.inputSchema.properties ?? {},
+        ).map(([key, schema]) => {
+          const type =
+            typeof schema === 'object' && schema !== null && 'type' in schema ? schema.type : null;
+          return [key, type === 'array' ? [requestId] : type === 'integer' ? 0 : requestId];
+        }),
+      );
+
+    let sequence = 10;
+    const localCalls: number[] = [];
+    for (const row of [permission, question]) {
+      for (const tool of TOOL_NAMES) {
+        const id = ++sequence;
+        other.call(id, tool, argsFor(tool, row.id));
+        localCalls.push(id);
+      }
+      for (const tool of ROUTED_TOOLS) {
+        const id = `tool-${++sequence}`;
+        receive(
+          machineId,
+          {
+            t: 'call',
+            id,
+            tool,
+            args: argsFor(tool, row.id),
+            principal: { handle: 'remote-agent' },
+          },
+          'accepted',
+        );
+        await until(() => frames.some((frame) => frame.t === 'call.result' && frame.id === id));
+      }
+    }
+    await other.barrier(++sequence);
+    for (const id of localCalls) other.cancel(id);
+    await other.barrier(++sequence);
+    expect(port.mirrorOf()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: permission.id, state: 'open' }),
+        expect.objectContaining({ id: question.id, state: 'open' }),
+      ]),
+    );
+    expect(
+      frames.filter(({ t }) => t === 'config.req' || t === 'policy.push' || t === 'request.answer'),
+    ).toEqual([]);
+  });
+
+  it('mirrors choices and ready sessions, and saves the chosen local grant on this machine', async () => {
+    const { h, c } = await asking({
+      manualTimers: true,
+      network: { ...inboundNetwork(() => null), ownLinkName: () => 'Controller laptop' },
+    });
+    await setPolicy(h, { open_session: { access: 'ask', when: 'always' } });
+    c.call(1, 'open_session', OPEN);
+    const port = h.host.networkPort();
+    const [request] = await waitForAsks(h);
+    const choice: GrantChoice = { who: 'session', on: 'target', for: '1h' };
+    expect(request).toMatchObject({
+      sessionId: 's1',
+      permission: {
+        detail: expect.stringContaining('agent: "e2e-fake-mcp"'),
+        choices: expect.arrayContaining([choice]),
+        canDenySession: true,
+      },
+    });
+    const mirrorChanged = vi.fn();
+    const off = port.onRequestsMirrorChange(mirrorChanged);
+    h.presence.shown.set(1, new Set());
+    h.host.onRequestPresenceChanged();
+    expect(mirrorChanged).toHaveBeenCalledOnce();
+    expect(port.mirrorOf()[0]).not.toHaveProperty('sessionId');
+    off();
+
+    expect(
+      await port.applyRemoteAnswer(
+        request.id,
+        { outcome: 'allowed', grantChoice: { ...choice, who: 'peer' } },
+        'invalid-choice',
+        'm-0123abcd',
+        15,
+      ),
+    ).toMatchObject({ ok: false, reason: 'invalid_args' });
+    expect(h.host.uiState().policy.grants).toEqual([]);
+    expect(
+      await port.applyRemoteAnswer(
+        request.id,
+        { outcome: 'allowed', grantChoice: choice },
+        'chosen-grant',
+        'm-0123abcd',
+        15,
+      ),
+    ).toEqual({ ok: true });
+    expect(c.errorOf(await c.reply(1))).toBe('ok');
+    expect(h.host.uiState().policy.grants).toMatchObject([
+      { who: { kind: 'session', sessionId: 's1' }, on: { kind: 'path', path: '/w' }, for: '1h' },
+    ]);
+    const history: HostToWebview[] = [];
+    await h.host.handleRenderer(
+      { type: 'mcp:ownerPermissions:get', requestId: 42, state: 'closed' },
+      (message) => history.push(message),
+      1,
+    );
+    expect(history).toMatchObject([
+      { page: { permissions: [{ id: request.id, answeredOn: 'Controller laptop' }] } },
+    ]);
+    c.call(2, 'open_session', OPEN);
+    expect(c.errorOf(await c.reply(2))).toBe('ok');
+    expect(asksOf(h)).toHaveLength(1);
+  });
 
   it.each([
     { tool: 'open_session', args: { agent: 'e2e-fake-mcp' } },
@@ -8865,6 +9114,7 @@ describe('createConduitMcpHost — wait_sessions', () => {
         ok: false,
         error: { code: 'machine_unknown', detail: {} },
       }),
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
       nativeSupport: () => false,
@@ -9370,29 +9620,44 @@ describe('createConduitMcpHost — requests', () => {
     expect(h.host.uiState().attention.filter((a) => a.reason === 'message-to-you')).toEqual([]);
   });
 
-  it('answering the question request posts a thread reply and marks it read', async () => {
-    const h = harness();
-    const ca = await pairForRequests(h);
-    const sent = await ca.call('send_message', {
-      to: ['you'],
-      body: 'Which branch?',
-      kind: 'question',
-    });
-    await expect.poll(() => openIds(h).length).toBe(1);
-    const [requestId] = openIds(h);
-    const replies = await answerFrom(h, requestId, { outcome: 'answered', text: 'main, please' });
-    expect(replies).toEqual([
-      { type: 'mcp:requestResult', requestId, result: expect.objectContaining({ ok: true }) },
-    ]);
-    const inbox = await ca.call('read_inbox', {});
-    expect(inbox.body.messages[0]).toMatchObject({
-      thread_id: sent.body.thread_id,
-      from: 'you',
-      body: expect.stringContaining('main, please'),
-    });
-    expect(h.host.uiState().youUnread).toBe(0);
-    expect(openIds(h)).toEqual([]);
-  });
+  it.each(['window', 'owner link'])(
+    '%s answers a question with one thread reply and marks it read',
+    async (from) => {
+      const h = harness();
+      const ca = await pairForRequests(h);
+      const sent = await ca.call('send_message', {
+        to: ['you'],
+        body: 'Which branch?',
+        kind: 'question',
+      });
+      await expect.poll(() => openIds(h).length).toBe(1);
+      const [requestId] = openIds(h);
+      const answer = { outcome: 'answered', text: 'main, please' } as const;
+      if (from === 'window') {
+        const replies = await answerFrom(h, requestId, answer);
+        expect(replies).toEqual([
+          { type: 'mcp:requestResult', requestId, result: expect.objectContaining({ ok: true }) },
+        ]);
+      } else {
+        const port = h.host.networkPort();
+        expect(await port.applyRemoteAnswer(requestId, answer, 'first', 'controller', 15)).toEqual({
+          ok: true,
+        });
+        expect(
+          await port.applyRemoteAnswer(requestId, answer, 'second', 'controller', 15),
+        ).toMatchObject({ ok: false, reason: 'already_ended' });
+      }
+      const inbox = await ca.call('read_inbox', {});
+      expect(inbox.body.messages).toHaveLength(1);
+      expect(inbox.body.messages[0]).toMatchObject({
+        thread_id: sent.body.thread_id,
+        from: 'you',
+        body: expect.stringContaining('main, please'),
+      });
+      expect(h.host.uiState().youUnread).toBe(0);
+      expect(openIds(h)).toEqual([]);
+    },
+  );
 
   it('a blocked hidden session from needsYouFacts appears as an attend request', async () => {
     const h = harness();
@@ -9411,6 +9676,21 @@ describe('createConduitMcpHost — requests', () => {
     ]);
     h.setNeedsYouFacts([]);
     expect(openIds(h)).toEqual([]);
+  });
+
+  it('publishes the target handle for a scheduler request created by Conduit', async () => {
+    const h = harness();
+    await pairForRequests(h);
+    h.setNeedsYouFacts([
+      { sessionId: 's1', blocked: false, visible: false, resumeIssue: 'Usage limit' },
+      { sessionId: 'shell', blocked: 'permission', visible: false, resumeIssue: null },
+    ]);
+    expect(h.host.networkPort().requestsSummary()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'choose', sessionHandle: 'fake-1', priority: 'normal' }),
+        expect.objectContaining({ type: 'attend', sessionHandle: null, priority: 'normal' }),
+      ]),
+    );
   });
 
   it('list_sessions shows human presence', async () => {
@@ -10805,6 +11085,7 @@ describe('machine tools at the host (spec 4.6, 5.1, RS-D6)', () => {
       disconnectMachine:
         over.disconnectMachine ??
         (async () => ({ ok: true, value: { machine: 'win-box', state: 'down' } })),
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
       nativeSupport: () => false,
@@ -11075,6 +11356,7 @@ function inboundNetwork(principal: () => RemoteCaller | null): NetworkPort {
     answerRemoteRequest: unused,
     nativeSupport: () => false,
     pushPolicy: unused,
+    ownLinkName: () => undefined,
     selfName: () => 'this machine',
     revokeRemoteGrant: unused,
   };
@@ -11285,11 +11567,15 @@ describe('createConduitMcpHost — a remote lead (routed calls, CON-40 S2, plan 
     const [asked] = await waitForAsks(h);
     expect(asked).toMatchObject({
       requester: 'claude-3@m-0123abcd',
-      permission: { tool: 'open_session', grantable: true },
+      permission: {
+        tool: 'open_session',
+        grantable: true,
+        detail: expect.stringContaining('agent: "e2e-fake-mcp"'),
+      },
     });
     expect(h.toOwner.filter((m) => m.msg.type === 'mcp:ask')).toEqual([]);
     expect(h.opens).toEqual([]);
-    port.applyRemoteAnswer(asked.id, { outcome: 'denied' }, 'ask-deny', LEAD.machineId);
+    await port.applyRemoteAnswer(asked.id, { outcome: 'denied' }, 'ask-deny', LEAD.machineId, 15);
     expect(await call).toMatchObject({ ok: false, error: { code: 'denied' } });
   });
 
@@ -11342,7 +11628,7 @@ describe('createConduitMcpHost — a remote lead: the refusals the host adds (CO
     const port = h.host.networkPort();
     const call = port.callAsRemote(LEAD, 'open_session', { path: '/w/wt', agent: 'yes' }, LIVE);
     const [asked] = await waitForAsks(h);
-    port.applyRemoteAnswer(asked.id, { outcome: 'denied' }, 'bare-1', LEAD.machineId);
+    await port.applyRemoteAnswer(asked.id, { outcome: 'denied' }, 'bare-1', LEAD.machineId, 15);
     const r = await call;
     expect(r).toMatchObject({ ok: false, error: { code: 'denied' } });
     expect(h.opens).toEqual([]);
@@ -11606,11 +11892,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
       const call = port.callAsRemote(LEAD, tool, args, LIVE);
       const [asked] = await waitForAsks(h);
       await peerRule(h, tool, { decision: 'ask', when: 'always', reach: 'self' });
-      const result = port.applyRemoteAnswer(
+      const result = await port.applyRemoteAnswer(
         asked.id,
-        { outcome: 'allowed', grant: true },
+        { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
         'narrowed',
         LEAD.machineId,
+        15,
       );
       expect(port.mirrorOf().find((r) => r.id === asked.id)?.state).toBe('withdrawn');
       await call;
@@ -11629,7 +11916,13 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const [asked] = await waitForAsks(h);
     await peerRule(h, 'open_session', { decision: 'ask', when: 'always', move: 'no' });
     expect(
-      port.applyRemoteAnswer(asked.id, { outcome: 'allowed', grant: true }, 'move', LEAD.machineId),
+      await port.applyRemoteAnswer(
+        asked.id,
+        { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
+        'move',
+        LEAD.machineId,
+        15,
+      ),
     ).toMatchObject({ ok: false, reason: 'policy_unavailable' });
     expect(port.mirrorOf().find((r) => r.id === asked.id)?.state).toBe('withdrawn');
     await call;
@@ -11637,7 +11930,7 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const second = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), ctl.signal);
     const [next] = await waitForAsks(h);
     expect(
-      port.applyRemoteAnswer(next.id, { outcome: 'allowed' }, 'allow', LEAD.machineId),
+      await port.applyRemoteAnswer(next.id, { outcome: 'allowed' }, 'allow', LEAD.machineId, 15),
     ).toEqual({ ok: true });
     ctl.abort();
     expect(await second).toMatchObject({ ok: false });
@@ -11667,11 +11960,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     );
     const [asked] = await waitForAsks(h);
     principal = { ...principal, capabilities: { ...principal.capabilities, drive: false } };
-    const result = port.applyRemoteAnswer(
+    const result = await port.applyRemoteAnswer(
       asked.id,
-      { outcome: 'allowed', grant: true },
+      { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
       'caps',
       LEAD.machineId,
+      15,
     );
     expect(port.mirrorOf().find((r) => r.id === asked.id)?.state).toBe('withdrawn');
     await call;
@@ -11745,7 +12039,13 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const call = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     const [asked] = await waitForAsks(h);
     expect(
-      port.applyRemoteAnswer(asked.id, { outcome: 'allowed', grant: true }, 'ack', LEAD.machineId),
+      await port.applyRemoteAnswer(
+        asked.id,
+        { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
+        'ack',
+        LEAD.machineId,
+        15,
+      ),
     ).toEqual({ ok: true });
     const changed = peerRule(h, 'open_session', { decision: 'ask', when: 'always', move: 'no' });
     await changed;
@@ -11755,7 +12055,7 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const second = port.callAsRemote(LEAD, 'open_session', openArgs('/w/src'), LIVE);
     const [next] = await waitForAsks(h);
     expect(
-      port.applyRemoteAnswer(next.id, { outcome: 'allowed' }, 'second', LEAD.machineId),
+      await port.applyRemoteAnswer(next.id, { outcome: 'allowed' }, 'second', LEAD.machineId, 15),
     ).toEqual({ ok: true });
     principal = null;
     expect(await second).toMatchObject({ ok: false, error: { code: 'peer_unreachable' } });
@@ -11769,11 +12069,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const call = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), ctl.signal);
     const [asked] = await waitForAsks(h);
     h.clock.t += 45_000;
-    const result = port.applyRemoteAnswer(
+    const result = await port.applyRemoteAnswer(
       asked.id,
-      { outcome: 'allowed', grant: true },
+      { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
       'late',
       LEAD.machineId,
+      15,
     );
     ctl.abort();
     await call;
@@ -11824,11 +12125,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const port = h.host.networkPort();
     const call = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), ctl.signal);
     const [asked] = await waitForAsks(h);
-    const result = port.applyRemoteAnswer(
+    const result = await port.applyRemoteAnswer(
       asked.id,
-      { outcome: 'allowed', grant: true },
+      { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
       'commit',
       LEAD.machineId,
+      15,
     );
     vi.restoreAllMocks();
     expect(result).toEqual({
@@ -11888,7 +12190,13 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
       });
       const [asked] = await waitForAsks(h);
       expect(
-        port.applyRemoteAnswer(asked.id, { outcome: 'allowed' }, 'timely', LEAD.machineId),
+        await port.applyRemoteAnswer(
+          asked.id,
+          { outcome: 'allowed' },
+          'timely',
+          LEAD.machineId,
+          15,
+        ),
       ).toEqual({ ok: true });
       await vi.waitFor(() => expect(entered || finished).toBe(true));
       expect(entered).toBe(true);
@@ -11955,11 +12263,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const port = h.host.networkPort();
     const call = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     const [asked] = await waitForAsks(h);
-    const refusal = port.applyRemoteAnswer(
+    const refusal = await port.applyRemoteAnswer(
       asked.id,
-      { outcome: 'allowed', grant: true },
+      { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
       'failed',
       LEAD.machineId,
+      15,
     );
     expect(refusal).toEqual({
       ok: false,
@@ -11971,28 +12280,31 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     expect(port.mirrorOf().find((r) => r.id === asked.id)?.state).toBe('open');
     failed = false;
     expect(
-      port.applyRemoteAnswer(
+      await port.applyRemoteAnswer(
         asked.id,
-        { outcome: 'allowed', grant: true },
+        { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
         'failed',
         LEAD.machineId,
+        15,
       ),
     ).toEqual(refusal);
     expect(writes).toHaveLength(0);
     expect(
-      port.applyRemoteAnswer(
+      await port.applyRemoteAnswer(
         asked.id,
-        { outcome: 'allowed', grant: true },
+        { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
         'retry',
         LEAD.machineId,
+        15,
       ),
     ).toEqual({ ok: true });
     expect(
-      port.applyRemoteAnswer(
+      await port.applyRemoteAnswer(
         asked.id,
-        { outcome: 'allowed', grant: true },
+        { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
         'retry',
         LEAD.machineId,
+        15,
       ),
     ).toEqual({ ok: true });
     expect((await call).ok).toBe(true);
@@ -12018,11 +12330,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
       else if (change === 'deny')
         await peerRule(h, 'open_session', { decision: 'deny', when: 'always', move: 'yes' });
       else if (principal) principal.controller = false;
-      const refusal = port.applyRemoteAnswer(
+      const refusal = await port.applyRemoteAnswer(
         asked.id,
-        { outcome: 'allowed', grant: true },
+        { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
         'a',
         LEAD.machineId,
+        15,
       );
       expect(refusal.ok).toBe(false);
       expect(port.mirrorOf().find((r) => r.id === asked.id)?.state).toBe('withdrawn');
@@ -12045,11 +12358,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
       principal = structuredClone(LEAD);
       await peerRule(h, 'open_session', { decision: 'ask', when: 'always', move: 'yes' });
       expect(
-        port.applyRemoteAnswer(
+        await port.applyRemoteAnswer(
           asked.id,
-          { outcome: 'allowed', grant: true },
+          { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
           'relaxed',
           LEAD.machineId,
+          15,
         ),
       ).toMatchObject({ ok: false, reason: 'already_ended' });
       expect(h.opens).toEqual([]);
@@ -12074,7 +12388,9 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     });
     await settle();
     expect(h.opens).toEqual([]);
-    expect(port.applyRemoteAnswer(asked.id, { outcome: 'allowed' }, 'a1', LEAD.machineId)).toEqual({
+    expect(
+      await port.applyRemoteAnswer(asked.id, { outcome: 'allowed' }, 'a1', LEAD.machineId, 15),
+    ).toEqual({
       ok: true,
     });
     expect(await call).toMatchObject({ ok: true, value: { agent: 'e2e-fake-mcp' } });
@@ -12086,11 +12402,12 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const port = h.host.networkPort();
     const call = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     const [asked] = await waitForAsks(h);
-    port.applyRemoteAnswer(
+    await port.applyRemoteAnswer(
       asked.id,
       { outcome: 'denied', reason: 'not now' },
       'a2',
       LEAD.machineId,
+      15,
     );
     expect(await call).toMatchObject({ ok: false, error: { code: 'denied' } });
     expect(h.opens).toEqual([]);
@@ -12110,7 +12427,13 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const port = h.host.networkPort();
     const first = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     const [asked] = await waitForAsks(h);
-    port.applyRemoteAnswer(asked.id, { outcome: 'allowed', grant: true }, 'g1', LEAD.machineId);
+    await port.applyRemoteAnswer(
+      asked.id,
+      { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
+      'g1',
+      LEAD.machineId,
+      15,
+    );
     expect(await first).toMatchObject({ ok: true });
     const second = await port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     expect(second).toMatchObject({ ok: true });
@@ -12124,7 +12447,13 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const port = h.host.networkPort();
     const first = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     const [asked] = await waitForAsks(h);
-    port.applyRemoteAnswer(asked.id, { outcome: 'allowed', grant: true }, 'g2', LEAD.machineId);
+    await port.applyRemoteAnswer(
+      asked.id,
+      { outcome: 'allowed', grantChoice: { who: 'peer', on: 'target', for: 'until-revoked' } },
+      'g2',
+      LEAD.machineId,
+      15,
+    );
     await first;
     const other = port.callAsRemote(LEAD, 'open_session', openArgs('/w/src'), LIVE);
     const [again] = await waitForAsks(h);
@@ -12139,7 +12468,7 @@ describe('createConduitMcpHost — a routed ask waits for the owner on this mach
     const port = h.host.networkPort();
     const first = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     const [asked] = await waitForAsks(h);
-    port.applyRemoteAnswer(asked.id, { outcome: 'allowed' }, 'n1', LEAD.machineId);
+    await port.applyRemoteAnswer(asked.id, { outcome: 'allowed' }, 'n1', LEAD.machineId, 15);
     await first;
     const second = port.callAsRemote(LEAD, 'open_session', openArgs('/w/wt'), LIVE);
     const [again] = await waitForAsks(h);
@@ -12198,6 +12527,7 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
       listMachines: () => [],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: vi.fn(answer),
       nativeSupport: () => false,
@@ -12213,7 +12543,7 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
     h.host
       .networkPort()
       .remoteRequests()
-      .apply(M, 1, [mirror({ id: 'r1' })], WIN);
+      .apply(M, 1, [mirror({ id: 'r1' })], WIN, 15);
     setup(h);
     const replies: HostToWebview[] = [];
     await h.host.handleRenderer(
@@ -12223,6 +12553,32 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
     );
     return replies[0];
   }
+
+  it.each([0, -1, 42, 2])(
+    'refuses a mirrored answer from unready or unknown window %s',
+    async (sender) => {
+      const network = remoteNet(async () => ({ ok: true, value: null }));
+      const h = harness({ network });
+      h.presence.ready.delete(2);
+      await h.host.start();
+      h.host
+        .networkPort()
+        .remoteRequests()
+        .apply(M, 1, [mirror({ id: 'r1' })], WIN, 15);
+      const replies: HostToWebview[] = [];
+      await h.host.handleRenderer(
+        {
+          type: 'mcp:requestAnswer',
+          requestId: `r1@${M}`,
+          answer: { outcome: 'chosen', values: ['A'] },
+        },
+        (reply) => replies.push(reply),
+        sender,
+      );
+      expect(replies[0]).toMatchObject({ result: { ok: false, reason: 'not_answerable' } });
+      expect(network.answerRemoteRequest).not.toHaveBeenCalled();
+    },
+  );
 
   it('a link that is down is peer_unreachable, and nothing is sent', async () => {
     const network = remoteNet(async () => ({ ok: true, value: null }));
@@ -12238,6 +12594,7 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
     ['peer_incompatible', 'peer_incompatible'],
     ['peer_revoked', 'peer_revoked'],
     ['peer_unsupported', 'not_answerable'],
+    ['already_ended', 'already_ended'],
     ['policy_unavailable', 'not_answerable'],
   ] as const)('a %s from the link reaches the renderer as %s', async (code, reason) => {
     const network = remoteNet(async () => ({
@@ -12322,6 +12679,7 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
       listMachines: () => over.machines ?? [WIN],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
       nativeSupport: () => false,
@@ -12669,6 +13027,7 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
       listMachines: () => [],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest,
       nativeSupport: () => false,
@@ -12685,7 +13044,7 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
   }
 
   const feed = (h: Harness, seq: number, requests: RequestMirror[]) =>
-    h.host.networkPort().remoteRequests().apply(M, seq, requests, WIN);
+    h.host.networkPort().remoteRequests().apply(M, seq, requests, WIN, 15);
 
   async function answerFrom(h: Harness, requestId: string, answer: AnswerInput) {
     const replies: HostToWebview[] = [];
@@ -12790,7 +13149,7 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
     expect(reply).toMatchObject({ result: { ok: false, message: 'the link dropped' } });
   });
 
-  it('a remote permission allow with a grant is sent when the mirror says grantable', async () => {
+  it('a remote permission allow forwards the selected choice from a complete grantable mirror', async () => {
     const { network, answerRemoteRequest } = remoteNet();
     const h = harness({ network });
     await h.host.start();
@@ -12799,11 +13158,20 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
         id: 'p1',
         kind: 'permission',
         title: 'Open a session',
-        permission: { tool: 'open_session', why: 'routed', grantable: true },
+        permission: {
+          tool: 'open_session',
+          why: 'routed',
+          grantable: true,
+          detail: 'Tool: open_session',
+          choices: [grant],
+        },
       }),
     ]);
     const replies = await answerFrom(h, `p1@${M}`, { outcome: 'allowed', grant });
-    expect(answerRemoteRequest).toHaveBeenCalledWith(M, 'p1', { outcome: 'allowed', grant: true });
+    expect(answerRemoteRequest).toHaveBeenCalledWith(M, 'p1', {
+      outcome: 'allowed',
+      grantChoice: grant,
+    });
     expect(replies[0]).toMatchObject({ result: { ok: true } });
   });
 
@@ -12815,7 +13183,12 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
       mirrorOf({
         id: 'p2',
         kind: 'permission',
-        permission: { tool: 'open_session', why: 'forced', grantable: false },
+        permission: {
+          tool: 'open_session',
+          why: 'forced',
+          grantable: false,
+          detail: 'Tool: open_session',
+        },
       }),
     ]);
     const replies = await answerFrom(h, `p2@${M}`, { outcome: 'allowed', grant });
@@ -12931,6 +13304,7 @@ describe('remote policy edits from this machine (CON-46 L4)', () => {
       listMachines: () => [VIEW_M1],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: unused,
       nativeSupport: () => false,

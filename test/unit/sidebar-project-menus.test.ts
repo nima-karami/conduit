@@ -10,6 +10,7 @@ import type { Project, Session } from '../../src/types';
 import type { ConfirmState } from '../../webview/components/confirm-dialog';
 import { Sidebar } from '../../webview/components/sidebar';
 import { projectAnnouncer } from '../../webview/project-announcer';
+import type { RemoteSessionRow } from '../../webview/remote-sessions';
 import { SidebarTreeProvider } from '../../webview/sidebar-tree-state';
 
 const posted = vi.hoisted((): WebviewToHost[] => []);
@@ -20,7 +21,15 @@ vi.mock('../../webview/bridge', async (orig) => ({
 }));
 vi.mock('../../webview/host-request', () => ({
   requestHost: (build: (id: number) => unknown) => {
-    requests.push(build(7));
+    const request = build(7);
+    requests.push(request);
+    if ((request as WebviewToHost).type === 'project:deletePreview') {
+      return Promise.resolve({
+        type: 'project:deletePreviewResult',
+        requestId: 7,
+        rules: [{ key: 'close-limit', tool: 'close_session', effect: 'limit_stops' }],
+      });
+    }
     return Promise.resolve(null);
   },
 }));
@@ -66,11 +75,40 @@ function session(id: string, projectId?: string): Session {
   };
 }
 
+const remote: RemoteSessionRow = {
+  key: { machineId: 'm-studio', sessionId: 'focused' },
+  id: 'remote:m-studio:focused',
+  machineName: 'Studio',
+  machineState: 'down',
+  parentId: null,
+  session: {
+    sessionId: 'focused',
+    handle: null,
+    label: 'Remote agent',
+    agent: 'shell:cmd',
+    home: '/work',
+    roots: [],
+    status: 'running',
+    presence: 'busy',
+    messaging: 'connected',
+    messageable: true,
+    notices: 'typed',
+    attention: { attentionReason: null, completions: 0 },
+    completions: 0,
+    limit: null,
+    space: { sharedId: 'shared-a', name: 'Alpha' },
+  },
+};
+const sharedProjects = [{ ...projects[0], sharedIds: ['shared-a'] }, projects[1]];
+
 const noop = () => {};
 
 async function render(
   o: {
     onConfirm?: (c: ConfirmState) => void;
+    projects?: Project[];
+    remoteRows?: RemoteSessionRow[];
+    sessions?: Session[];
     onNewInProject?: (id: string | null) => void;
     onOpenBoard?: (id: string) => void;
     onCloseAll?: () => void;
@@ -101,8 +139,8 @@ async function render(
           },
         },
         createElement(Sidebar, {
-          sessions: [session('s1', 'p-a'), session('s2', 'p-b'), session('s3')],
-          projects,
+          sessions: o.sessions ?? [session('s1', 'p-a'), session('s2', 'p-b'), session('s3')],
+          projects: o.projects ?? projects,
           windowCount: 1,
           onNewInProject: o.onNewInProject ?? noop,
           onOpenBoard: o.onOpenBoard ?? noop,
@@ -121,7 +159,7 @@ async function render(
           mcpNotConnected: {},
           mcpEnabled: false,
           onSetRenaming: noop,
-          remoteRows: [],
+          remoteRows: o.remoteRows ?? [],
           linksPanel: null,
           onMoveSession: (id, projectId, text) =>
             projectAnnouncer.moveSession(id, projectId, text, () => {}),
@@ -172,8 +210,63 @@ describe('Sidebar: Space menus', () => {
     await act(async () => menuItem('Delete space…')?.click());
     expect(confirm?.confirmLabel).toBe('Delete space');
     expect(confirm?.danger).toBe(true);
+    expect(confirm?.message).toContain('Rules limiting close session will stop applying.');
     await act(async () => confirm?.onConfirm());
     expect(requests).toContainEqual({ type: 'project:delete', id: 'p-a', requestId: 7 });
+  });
+
+  it('names the remote machine in the accessible name for a remote-only space', async () => {
+    await render({ projects: sharedProjects, remoteRows: [remote], sessions: [] });
+    const row = space('p-a');
+    expect(row.getAttribute('aria-label')).toBe('Alpha, Agents on Studio');
+    expect(row.textContent).not.toContain('Studio');
+    expect(row.querySelector('.space__notice svg')).not.toBeNull();
+  });
+
+  it('ignores pointer focus and shows the notice on hover anywhere in the row', async () => {
+    await render({ projects: sharedProjects, remoteRows: [remote], sessions: [] });
+    const row = space('p-a');
+    const matches = row.matches.bind(row);
+    const focusVisible = vi
+      .spyOn(row, 'matches')
+      .mockImplementation((selector) =>
+        selector === ':focus-visible' ? false : matches(selector),
+      );
+    const tooltip = () => document.querySelector('[role="tooltip"]');
+    try {
+      await act(async () => row.focus());
+      expect(tooltip()).toBeNull();
+      await act(async () => row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+      expect(tooltip()?.textContent).toBe('Agents on Studio');
+      await act(async () => row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
+      expect(tooltip()).toBeNull();
+    } finally {
+      focusVisible.mockRestore();
+    }
+  });
+
+  it('counts agents on both machines and explains the offline delay in the delete dialog', async () => {
+    const onConfirm = vi.fn<(c: ConfirmState) => void>();
+    await render({ projects: sharedProjects, remoteRows: [remote], onConfirm });
+    expect(space('p-a').getAttribute('aria-label')).toBe('Alpha');
+    expect(space('p-a').querySelector('.space__notice')).toBeNull();
+    await contextMenu(space('p-a'));
+    await act(async () => menuItem('Delete space…')?.click());
+    expect(onConfirm.mock.calls[0]?.[0].message).toContain(
+      'Its 2 agents on this computer and Studio keep running. They move to No space unless a rule on a linked machine keeps them in the space. Studio will follow when it is back online.',
+    );
+  });
+
+  it('marks a held space and keeps its rename and rule-aware delete available', async () => {
+    const onConfirm = vi.fn<(c: ConfirmState) => void>();
+    await render({ projects: [{ ...projects[0], held: { by: 'unknown' } }], onConfirm });
+    expect(space('p-a').getAttribute('aria-label')).toBe(
+      'Alpha, Deleted on another machine. Kept here because a rule needs it.',
+    );
+    await contextMenu(space('p-a'));
+    expect(menuLabels()).toContain('Rename…');
+    await act(async () => menuItem('Delete space…')?.click());
+    expect(onConfirm.mock.calls[0]?.[0].message).toContain('Rules limiting close session');
   });
 
   it('Rename… opens the inline input; Enter posts the rename', async () => {
@@ -244,6 +337,7 @@ describe('Sidebar: drag a row onto a Space', () => {
         projectId: 'p-b',
         requestId: 7,
         confirmedGains: [],
+        confirmedRules: [],
       },
     ]);
     expect(space('p-b').className).not.toContain('space--drop');
@@ -261,6 +355,7 @@ describe('Sidebar: drag a row onto a Space', () => {
         projectId: null,
         requestId: 7,
         confirmedGains: [],
+        confirmedRules: [],
       },
     ]);
   });

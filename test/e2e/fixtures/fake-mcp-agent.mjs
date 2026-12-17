@@ -245,6 +245,11 @@ async function submit() {
     prompt();
     return;
   }
+  if (got === 'report blocked') {
+    write(`${ESC}]7501;state=blocked:kind=permission\x07`);
+    prompt();
+    return;
+  }
   if (got === 'permit') {
     permit = true;
     write(`\r\nAllow tool?\r\n❯ 1. Yes\r\n  2. No${'\r\n'.repeat(10)}Esc to cancel`);

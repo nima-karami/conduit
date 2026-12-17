@@ -7,6 +7,7 @@ import type {
   SaveResult,
   SourceCheck,
 } from './library';
+import type { ConfigOp, ConfigReply } from './machine-config';
 // C2 — app ↔ Conduit server: JSON-RPC 2.0, one message per line, on \\.\pipe\conduit-server-<h>.
 // Requests and the `term.*` notifications go app → server; event notifications go server → app. Of
 // this protocol only `hello`, `server.restart` and `server.stopAll` are frozen (D12): a version
@@ -29,10 +30,12 @@ import type { SetupPlan, SetupResult, SetupStatus } from '../conduit-mcp/setup-t
 import type { McpUiState } from '../conduit-mcp/ui-types';
 import type { DroppedRoot } from '../folder-validation';
 import type { LauncherDTO } from '../launchers';
+import type { PlacementConfirm, SpaceRuleChange } from '../placement';
 import type {
   DirEntryDTO,
   FileContentDTO,
   HostToWebview,
+  ProjectMoveRefusal,
   RemoteWriteResult,
   TermGeometry,
   TermStartMode,
@@ -52,7 +55,7 @@ import type {
 } from '../types';
 import type { ConversationRecoveryMethods } from './agent-identity';
 import type { DisplayFacts } from './frames';
-import type { Capability, GitOp, GitReqArgs, GitResult } from './link-protocol';
+import type { AgentOp, Capability, GitOp, GitReqArgs, GitResult, LinkFrame } from './link-protocol';
 import type {
   AgentSetupStep,
   ConnectMachineResult,
@@ -76,6 +79,7 @@ import {
   type SpawnFinished,
   type SpawnUnconfirmed,
 } from './terminal-runtime';
+import type { SizeOwnerState } from './terminal-size';
 
 export const SERVER_PROTOCOL_GENERATION = 1;
 
@@ -240,6 +244,7 @@ export const SERVER_SETTINGS_KEYS = [
   'networkBindHost',
   'networkPort',
   'networkSelfName',
+  'defaultAgentId',
 ] as const satisfies readonly (keyof AppSettings)[];
 export type ServerSettings = Pick<AppSettings, (typeof SERVER_SETTINGS_KEYS)[number]>;
 
@@ -254,7 +259,12 @@ export type SessionMutation =
   | { op: 'addRoot'; path: string }
   | { op: 'removeRoot'; path: string }
   | { op: 'replaceRoot'; from: string; to: string }
-  | { op: 'setProject'; projectId: string | null; confirmedGains: string[] };
+  | {
+      op: 'setProject';
+      projectId: string | null;
+      confirmedGains: string[];
+      confirmedRules?: string[];
+    };
 
 export interface ServerSnapshot {
   seq: number;
@@ -453,6 +463,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
    */
   'sessions.create': {
     params: {
+      confirm?: PlacementConfirm;
       agentId: string;
       home: string;
       name?: string;
@@ -467,7 +478,9 @@ export interface ServerMethods extends ConversationRecoveryMethods {
       cardId?: string;
     };
     /** Requested roots that were dropped, with why (today's openRepo:result toast). */
-    result: { sessionId: string; droppedRoots?: DroppedRoot[] };
+    result:
+      | { sessionId: string; droppedRoots?: DroppedRoot[]; refusal?: never }
+      | { refusal: ProjectMoveRefusal; sessionId?: never; droppedRoots?: never };
   };
   /**
    * Spawns if not live; concurrent calls for one session share one spawn (F2). Resolves on hc's
@@ -519,6 +532,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'projects.create': { params: Msg<'project:create'>; result: Reply<'project:created'> };
   /** Failures are RPC errors, as for projects.delete and projects.reorder. */
   'projects.rename': { params: Msg<'project:rename'>; result: Empty };
+  'projects.deletePreview': { params: { id: string }; result: { rules: SpaceRuleChange[] } };
   'projects.delete': { params: { id: string }; result: Empty };
   'projects.reorder': { params: Msg<'project:reorder'>; result: Empty };
   'launchers.rescan': { params: Empty; result: Empty };
@@ -576,6 +590,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'pairing.confirm': { params: { pairingId: string; peerName?: string }; result: Empty };
   'pairing.decline': { params: { pairingId: string }; result: Record<string, never> };
   'pairing.cancel': { params: { pairingId: string }; result: Record<string, never> };
+  'link.setAlertsMuted': { params: { machineId: string; muted: boolean }; result: Empty };
   'link.list': { params: Record<string, never>; result: NetworkState };
   /** Dials an ssh target and links it; the interim producer until the machine registry (slice 4). */
   'link.sshAdd': { params: { ssh: SshEndpoint }; result: AddSshPeerResult };
@@ -624,6 +639,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     result: Record<string, never>;
   };
 
+  'remote.config': { params: { machineId: string; op: ConfigOp }; result: ConfigReply };
   'remote.attach': {
     params: { machineId: string; sessionId: string };
     result: {
@@ -643,9 +659,20 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     params: { machineId: string; sessionId: string; batchId: string };
     result: Empty;
   };
+  'remote.agent': {
+    params: { machineId: string; requestId: string; op: AgentOp };
+    result: RemoteAgentReply;
+  };
   'remote.input': { params: { machineId: string; sessionId: string; data: string }; result: Empty };
   'remote.resize': {
-    params: { machineId: string; sessionId: string; cols: number; rows: number };
+    params: {
+      machineId: string;
+      sessionId: string;
+      cols: number;
+      rows: number;
+      viewId?: string;
+      claim?: boolean;
+    };
     result: Empty;
   };
   'remote.open': {
@@ -723,7 +750,7 @@ export interface ServerNotifications {
    * a prompt (D29).
    */
   'term.input': { sessionId: string; generation: number; data: string };
-  'term.resize': { sessionId: string } & TermGeometry;
+  'term.resize': { sessionId: string; claim?: boolean } & TermGeometry;
   /**
    * From the renderer's `term:facts` (lead-owned, W7 implements). The server keeps the last per
    * session and passes it as `display` on every attach, so hc answers display queries.
@@ -744,6 +771,8 @@ export interface ServerNotifications {
 }
 export type ServerNotification = keyof ServerNotifications;
 
+export const CONFIG_OP_MS = 15_000;
+
 export interface ServerEvents {
   /**
    * Coalesced (≤ every 150 ms) full list; the session count is small enough that deltas don't pay.
@@ -760,6 +789,7 @@ export interface ServerEvents {
    * them into the xterm the way it writes `prelude`; mid-stream ones come framed ESC7…ESC8.
    */
   'term.show': { sessionId: string; data: string };
+  'term.size': { sessionId: string; size: TermGeometry; owner: SizeOwnerState };
   /**
    * A message for a renderer: mcp:state/ask/askClosed/ui/thread, openFileInEditor, activateSession.
    * `raise` brings the routed window to the front: today's focus_session raises only when the target
@@ -788,7 +818,21 @@ export interface ServerEvents {
   'server.stopping': { reason: 'update' | 'user' | 'idle' | 'stopAll' };
   'library.changed': LibraryUiState;
   'network.changed': NetworkState;
+  'remote.configChanged': {
+    machineId: string;
+    revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'];
+  };
+  'remote.attention': {
+    machineId: string;
+    sessionId: string;
+    machineName: string;
+    label: string;
+    kind: 'run-end' | 'needs-you';
+    requestKind?: RequestKind;
+    count?: number;
+  };
   'remote.data': { viewId: string; data: string };
+  'remote.owner': { viewId: string; owner: SizeOwnerState };
   'remote.fs.changed': { watchId: string; paths: string[] };
   'remote.state': {
     viewId: string;
@@ -815,12 +859,24 @@ export interface ServerEventEnvelope<E extends ServerEvent = ServerEvent> {
  * SessionStartResult instead, MCP opens in their tool result (C7 DomainOpenOutcome). A stale
  * `term.input` generation is dropped silently, so no error kind exists for it.
  */
+type RemoteAgentSuccess = Omit<Extract<LinkFrame, { t: 'agent.res'; ok: true }>, 't' | 'id'>;
+type RemoteAgentRefusal = Omit<Extract<LinkFrame, { t: 'agent.res'; ok: false }>, 't' | 'id'>;
+export type RemoteAgentReply =
+  | RemoteAgentSuccess
+  | RemoteAgentRefusal
+  | {
+      ok: false;
+      error: 'peer_unreachable' | 'peer_incompatible' | 'peer_revoked' | 'no_answer';
+      message: string;
+    };
+
 export type ServerErrorKind =
   | 'not_found'
   | 'conflict'
   | 'refused'
   | 'unavailable'
   | 'invalid'
+  | 'invalid_value'
   | 'server_stopping'
   | 'peer_unreachable'
   | 'peer_revoked'

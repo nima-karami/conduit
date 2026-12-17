@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
+import { bookOf, ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
 
+const options = { newSharedId: () => 'generated', machineId: () => 'self' };
+const asBook = (projects: { id: string; name: string; order: number }[]) =>
+  bookOf({ projects, tombstones: [], peers: [] }, { ...options, machineId: options.machineId() })
+    .book;
+const emptyMetadata = { tombstones: [], peers: [] };
 const text = (v: unknown) => ({ kind: 'text' as const, text: JSON.stringify(v) });
 
 describe('parseProjects', () => {
@@ -46,6 +51,7 @@ describe('parseProjects', () => {
     );
     expect(r).toEqual({
       kind: 'ok',
+      ...emptyMetadata,
       projects: [
         { id: 'a', name: 'First', order: 0 },
         { id: 'b', name: 'B', order: 1 },
@@ -66,6 +72,7 @@ describe('parseProjects', () => {
     );
     expect(r).toEqual({
       kind: 'ok',
+      ...emptyMetadata,
       projects: [
         { id: 'a', name: 'Untitled project', order: 0 },
         { id: 'b', name: 'Untitled project', order: 1 },
@@ -88,6 +95,7 @@ describe('parseProjects', () => {
     );
     expect(r).toEqual({
       kind: 'ok',
+      ...emptyMetadata,
       projects: [
         { id: 'a', name: 'A', order: 0 },
         { id: 'b', name: 'B', order: 1 },
@@ -102,9 +110,14 @@ describe('parseProjects', () => {
       { id: 'p-1', name: 'One', order: 0 },
       { id: 'p-2', name: 'Two', order: 1 },
     ];
-    const blob = serializeProjects(projects);
-    expect(JSON.parse(blob)).toEqual({ version: 1, projects });
-    expect(parseProjects({ kind: 'text', text: blob })).toEqual({ kind: 'ok', projects });
+    const book = asBook(projects);
+    const blob = serializeProjects(book);
+    expect(JSON.parse(blob)).toEqual({ version: 1, projects: book.spaces, ...emptyMetadata });
+    expect(parseProjects({ kind: 'text', text: blob })).toEqual({
+      kind: 'ok',
+      projects: book.spaces,
+      ...emptyMetadata,
+    });
   });
 });
 
@@ -114,7 +127,7 @@ describe('ProjectStore', () => {
       { id: 'b', name: 'B', order: 1 },
       { id: 'a', name: 'A', order: 0 },
     ];
-    const store = new ProjectStore(initial, () => 'unused');
+    const store = new ProjectStore(asBook(initial), { ...options, newId: () => 'unused' });
     const listed = store.list();
     expect(listed.map((p) => p.id)).toEqual(['a', 'b']);
     listed[0].name = 'mutated';
@@ -135,7 +148,7 @@ describe('ProjectStore mutations', () => {
     ],
   ) {
     let n = 0;
-    const s = new ProjectStore(initial, () => `new${n++}`);
+    const s = new ProjectStore(asBook(initial), { ...options, newId: () => `new${n++}` });
     const h = { s, emits: 0 };
     s.onChange(() => h.emits++);
     return h;
@@ -209,10 +222,10 @@ describe('ProjectStore mutations', () => {
     expect(h.emits).toBe(1);
   });
 
-  it('replaceAll replaces and emits', () => {
+  it('replaceBook replaces and emits', () => {
     const h = store();
     const next = [{ id: 'z', name: 'Z', order: 0 }];
-    h.s.replaceAll(next);
+    h.s.replaceBook(asBook(next));
     next[0].name = 'mutated';
     expect(h.s.list()).toEqual([{ id: 'z', name: 'Z', order: 0 }]);
     expect(h.s.has('a')).toBe(false);

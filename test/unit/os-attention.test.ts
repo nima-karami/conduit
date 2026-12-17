@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { attentionBody, shouldRaiseOsAttention } from '../../src/os-attention';
+import * as osAttention from '../../src/os-attention';
+
+const { attentionBody, shouldRaiseOsAttention } = osAttention;
 
 describe('shouldRaiseOsAttention', () => {
   it('fires when enabled, on the edge, and window is unfocused', () => {
@@ -99,4 +101,31 @@ describe('attentionBody', () => {
     expect(body).not.toContain(agentTitle);
     expect(body).toBe('Builder needs your approval');
   });
+});
+
+it('remote notification bodies use the local phrasing and name the machine', () => {
+  expect(osAttention).toHaveProperty('remoteAttentionBody', expect.any(Function));
+  expect(
+    osAttention.remoteAttentionBody({ label: 'build', machineName: 'Awby', kind: 'run-end' }),
+  ).toBe('build finished on Awby');
+  expect(
+    osAttention.remoteAttentionBody({
+      label: 'build',
+      machineName: 'Awby',
+      kind: 'needs-you',
+      requestKind: 'confirm',
+    }),
+  ).toBe('build needs your approval on Awby');
+});
+
+it('flattens and limits the remote label and names the machine in grouped notices', () => {
+  const common = { machineName: 'Awby', kind: 'needs-you' as const };
+  expect(osAttention.remoteAttentionBody({ ...common, label: '  build\n  nightly\t' })).toBe(
+    'build nightly is waiting on Awby',
+  );
+  const long = 'x'.repeat(1000);
+  expect(osAttention.remoteAttentionBody({ ...common, label: long }).length).toBeLessThan(120);
+  expect(osAttention.remoteAttentionBody({ ...common, label: 'build', count: 12 })).toBe(
+    '12 new requests need you on Awby',
+  );
 });

@@ -1,15 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
+import { AGENT_MANAGE_MIN_MINOR } from '../../src/contracts/link-protocol';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
-import type { Capability } from '../../src/contracts/remote-principal';
 import { triggerMenu } from '../../src/menu-position';
 import type { GuestNetworkRequest, GuestNetworkResult } from '../../src/protocol';
 import type { SpacesView } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
+import { post } from '../bridge';
 import { IconMore } from '../icons';
-import { ownCapabilityValue, sshDriveHint } from '../link-capabilities';
+import { setAlertsMuted } from '../machines-store';
 import { clock, MACHINES_STR } from '../machines-strings';
-import { setLinkCapability } from '../network-store';
 import { type RemoteKey, type RemoteSessionRow, remoteAgentLabel } from '../remote-sessions';
 import type { ConfirmState } from './confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
@@ -42,57 +42,46 @@ export function machineActionLabel(action: MachineAction): string {
   }[action];
 }
 
-const capabilityLabels: Record<Capability, string> = {
-  messaging: 'Message its agents',
-  monitor: 'Watch its sessions',
-  drive: 'Type into its sessions',
-};
+function MachineAlerts({ link }: { link: Extract<NetworkLinkView, { trust: 'own' }> }) {
+  const stored = link.alertsMuted === true;
+  const linkRef = useRef(link);
+  linkRef.current = link;
+  const [pending, setPending] = useState<{
+    muted: boolean;
+    acknowledgedWith: typeof link | null;
+  } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (pending?.acknowledgedWith && pending.acknowledgedWith !== link) setPending(null);
+  }, [link, pending]);
 
-export function MachineCapabilities({ link }: { link: NetworkLinkView }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const change = async (capability: Capability) => {
-    setBusy(true);
-    setError('');
-    const result = await setLinkCapability(
-      link.machineId,
-      capability,
-      !link.capabilities[capability],
-      link.editToken,
-    );
-    setBusy(false);
-    if (result !== 'ok')
-      setError(
-        result === 'conflict'
-          ? 'This link changed. Review its current settings and try again.'
-          : 'The capability could not be changed.',
-      );
+  const change = async (muted: boolean) => {
+    setPending({ muted, acknowledgedWith: null });
+    setFailed(false);
+    if (await setAlertsMuted(link.machineId, muted)) {
+      setPending({ muted, acknowledgedWith: linkRef.current });
+      post({ type: 'network:get' });
+    } else {
+      setPending(null);
+      setFailed(true);
+    }
   };
-  const sshController = link.transport === 'ssh';
-  const capabilities: Capability[] = ['messaging', 'monitor', 'drive'];
+
   return (
     <section className="link-page__section">
-      <h2>Agents here may</h2>
-      {capabilities.map((capability) => {
-        const ssh = capability === 'drive' && sshController;
-        const value = ownCapabilityValue(link, capability, sshController);
-        return (
-          <div key={capability} className="link-page__line" data-readonly={ssh ? '' : undefined}>
-            <span>
-              {capabilityLabels[capability]} {ssh && <small>{sshDriveHint(value)}</small>}
-            </span>
-            <Toggle
-              ariaLabel={capabilityLabels[capability]}
-              value={value === true}
-              disabled={busy || ssh}
-              onChange={() => void change(capability)}
-            />
-          </div>
-        );
-      })}
-      {error && (
+      <h2>{MACHINES_STR.alerts}</h2>
+      <div className="link-page__line">
+        <span>{MACHINES_STR.muteAlerts}</span>
+        <Toggle
+          ariaLabel={MACHINES_STR.muteAlerts}
+          value={pending?.muted ?? stored}
+          onChange={(muted) => void change(muted)}
+          disabled={pending !== null}
+        />
+      </div>
+      {failed && (
         <p className="modal__error" role="alert">
-          {error}
+          {MACHINES_STR.muteFailed}
         </p>
       )}
     </section>
@@ -115,7 +104,7 @@ export function LinkPage({
   onMachineAction,
   onOpenRemote,
   onMessage,
-  onRules,
+  onPermissions,
   requestCount,
   onRequest,
   onRemove,
@@ -138,7 +127,7 @@ export function LinkPage({
   onMachineAction: (action: MachineAction) => void;
   onOpenRemote: (key: RemoteKey) => void;
   onMessage: (handle: string) => void;
-  onRules: () => void;
+  onPermissions: () => void;
   requestCount: number;
   onRequest: () => void;
   onRemove: () => void;
@@ -156,7 +145,8 @@ export function LinkPage({
   const offline = `Offline${since}`;
   const revoked = state === 'revoked';
   const identityChanged = state === 'identity-changed';
-  const action = kind === 'machine' ? machineStateAction(connection) : null;
+  const linkOnly = kind === 'machine' && connection.linkOnly;
+  const action = kind === 'machine' && !linkOnly ? machineStateAction(connection) : null;
   const fix =
     kind === 'machine'
       ? MACHINES_STR.fixLine(connection.machine, appVersion)
@@ -171,6 +161,13 @@ export function LinkPage({
     }
   };
   let banner = '';
+  if (
+    state === 'up' &&
+    ownLink?.trust === 'own' &&
+    ownLink.protocolMinor !== undefined &&
+    ownLink.protocolMinor < AGENT_MANAGE_MIN_MINOR
+  )
+    banner = MACHINES_STR.remoteUpdateSteps(name);
   if (state === 'connecting') banner = 'Connecting…';
   if (state === 'degraded') banner = 'Slow connection';
   if (state === 'down')
@@ -235,22 +232,24 @@ export function LinkPage({
             {action === 'retry' && fault && state !== 'down' ? 'Retry' : machineActionLabel(action)}
           </button>
         )}
-        <button
-          type="button"
-          className="iconbtn"
-          aria-label={`Actions for ${name}`}
-          aria-haspopup="menu"
-          aria-expanded={!!menu}
-          onClick={(e) =>
-            setMenu({
-              ...triggerMenu(e.currentTarget.getBoundingClientRect()),
-              keyboard: e.detail === 0,
-              items: menuItems,
-            })
-          }
-        >
-          <IconMore size={16} />
-        </button>
+        {menuItems.length > 0 && (
+          <button
+            type="button"
+            className="iconbtn"
+            aria-label={`Actions for ${name}`}
+            aria-haspopup="menu"
+            aria-expanded={!!menu}
+            onClick={(e) =>
+              setMenu({
+                ...triggerMenu(e.currentTarget.getBoundingClientRect()),
+                keyboard: e.detail === 0,
+                items: menuItems,
+              })
+            }
+          >
+            <IconMore size={16} />
+          </button>
+        )}
       </header>
       {banner && (
         <div className="link-page__banner" data-tone={status.tone}>
@@ -260,7 +259,7 @@ export function LinkPage({
               Copy fix
             </button>
           )}
-          {(revoked || identityChanged) && (
+          {!linkOnly && (revoked || identityChanged) && (
             <button
               type="button"
               className="btn btn--sm"
@@ -318,33 +317,38 @@ export function LinkPage({
       )}
       {kind === 'machine' && (
         <>
-          <section className="link-page__section">
-            <h2>Sessions</h2>
-            {state !== 'up' && state !== 'degraded' ? (
-              <p>Unavailable while offline</p>
-            ) : remoteRows.length === 0 ? (
-              <p>None running</p>
-            ) : (
-              remoteRows.map((row) => (
-                <div className="link-page__line" key={row.id}>
-                  <span>
-                    <bdi>{row.session.label}</bdi>{' '}
-                    <small>{remoteAgentLabel(row.session.agent, ownLink?.snapshot?.agents)}</small>
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => onOpenRemote(row.key)}
-                  >
-                    Open
-                  </button>
-                </div>
-              ))
-            )}
-          </section>
-          {ownLink && <MachineCapabilities link={ownLink} />}
+          {!linkOnly && (
+            <section className="link-page__section">
+              <h2>Sessions</h2>
+              {state !== 'up' && state !== 'degraded' ? (
+                <p>Unavailable while offline</p>
+              ) : remoteRows.length === 0 ? (
+                <p>None running</p>
+              ) : (
+                remoteRows.map((row) => (
+                  <div className="link-page__line" key={row.id}>
+                    <span>
+                      <bdi>{row.session.label}</bdi>{' '}
+                      <small>
+                        {remoteAgentLabel(row.session.agent, ownLink?.snapshot?.agents)}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => onOpenRemote(row.key)}
+                    >
+                      Open
+                    </button>
+                  </div>
+                ))
+              )}
+            </section>
+          )}
+          {!linkOnly && ownLink?.trust === 'own' && ownLink.transport === 'ssh' && (
+            <MachineAlerts key={ownLink.machineId} link={ownLink} />
+          )}
           <section className="link-page__section link-page__line">
-            <h2>Rules and activity</h2>
             <div className="link-page__rules-actions">
               {requestCount > 0 && (
                 <button
@@ -356,8 +360,13 @@ export function LinkPage({
                   {requestCount}
                 </button>
               )}
-              <button type="button" className="btn btn--sm" onClick={onRules} disabled={!ownLink}>
-                Open
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={onPermissions}
+                disabled={!ownLink}
+              >
+                Permissions
               </button>
             </div>
           </section>

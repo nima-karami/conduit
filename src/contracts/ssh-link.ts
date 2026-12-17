@@ -1,4 +1,5 @@
 import type { Duplex } from 'node:stream';
+import type { MachineArch, MachineOs } from './machines';
 
 // see docs/plans/2026-11-16-remote-ssh-stdio-link.plan.md §Contracts: shared by the link manager, the ssh
 // dialer, the bridge and the stdio-link endpoint, which are built in parallel lanes.
@@ -59,14 +60,14 @@ export type AddSshPeerResult =
         | { code: 'identity-conflict'; machine: string }
         | { code: 'bad-hello' }
         | { code: 'bad-proof' }
-        | { code: 'incompatible' }
+        | { code: 'incompatible'; machine?: string }
         | { code: 'timeout' };
     };
 
 /** What a bootstrap did on the remote, for the UI and the e2e. */
 export interface BootstrapSummary {
-  os: 'linux' | 'windows';
-  arch: 'x64';
+  os: MachineOs;
+  arch: MachineArch;
   installed: boolean;
   upgraded: boolean;
   reused: boolean;
@@ -83,6 +84,7 @@ export type BootstrapResult =
       error:
         | SshFailure
         | { code: 'remote_unsupported'; os: string; arch: string }
+        | { code: 'remote_app_closed' }
         | {
             code: 'install_failed';
             step: 'download' | 'checksum' | 'disk' | 'start' | 'unpack';

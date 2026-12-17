@@ -38,8 +38,8 @@ function rig(over: Partial<ServerEventRouterDeps> = {}) {
   let osAttention = true;
   const deps: ServerEventRouterDeps = {
     store,
-    terminals: { sessionsChanged: () => {}, show: () => {} },
-    remotePanes: { data: () => {}, state: () => {} },
+    terminals: { sessionsChanged: () => {}, show: () => {}, sized: () => {} },
+    remotePanes: { data: () => {}, state: () => {}, owner: () => {} },
     remoteFiles: { changed: () => {} },
     broadcastState: () => {
       const ids = store.list().map((s) => s.id);
@@ -61,6 +61,7 @@ function rig(over: Partial<ServerEventRouterDeps> = {}) {
     osAttention: () => osAttention,
     anyWindowFocused: () => false,
     notifyAttention: (id, edge) => trace.push(`notify:${id}:${edge.kind}`),
+    notifyRemoteAttention: (edge) => trace.push(`remote:${edge.sessionId}:${edge.kind}`),
     flash: (id) => trace.push(`flash:${id}`),
     place: (e) => {
       owners.set(e.sessionId, 2);
@@ -102,6 +103,7 @@ const snapshot = (sessions: SessionView[]): ServerSnapshot => ({
     networkBindHost: DEFAULT_SETTINGS.networkBindHost,
     networkPort: DEFAULT_SETTINGS.networkPort,
     networkSelfName: DEFAULT_SETTINGS.networkSelfName,
+    defaultAgentId: DEFAULT_SETTINGS.defaultAgentId,
   },
   stores: { agents: [], launchers: [], projects: [] },
   runtime: { state: 'starting' },
@@ -225,6 +227,27 @@ describe('server-events router', () => {
         edge: { sessionId: 's1', kind: 'request', requestKind: 'review', count: 4 },
       },
     ]);
+  });
+
+  it('routes remote attention through the OS focus and setting gate', () => {
+    let focused = false;
+    const r = rig({ anyWindowFocused: () => focused });
+    const edge = ev('remote.attention', {
+      machineId: 'awby',
+      machineName: 'Awby',
+      sessionId: 's1',
+      label: 'Build',
+      kind: 'needs-you',
+    });
+    r.setOsAttention(false);
+    r.router.event(edge);
+    r.setOsAttention(true);
+    focused = true;
+    r.router.event(edge);
+    expect(r.trace).toEqual([]);
+    focused = false;
+    r.router.event(edge);
+    expect(r.trace).toEqual(['remote:s1:needs-you']);
   });
 
   it('a snapshot re-posts pending asks to their owners', () => {

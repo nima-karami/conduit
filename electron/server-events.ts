@@ -19,8 +19,8 @@ type OpenFileInEditor = Extract<HostToWebview, { type: 'openFileInEditor' }>;
 
 export interface ServerEventRouterDeps {
   store: Pick<AppSessionStore, 'applyServer' | 'list'>;
-  terminals: Pick<TerminalHost, 'sessionsChanged' | 'show'>;
-  remotePanes: Pick<RemotePanes, 'data' | 'state'>;
+  terminals: Pick<TerminalHost, 'sessionsChanged' | 'show' | 'sized'>;
+  remotePanes: Pick<RemotePanes, 'data' | 'state' | 'owner'>;
   remoteFiles: Pick<RemoteFiles, 'changed'>;
   broadcastState(): void;
   broadcast(m: HostToWebview): void;
@@ -38,6 +38,7 @@ export interface ServerEventRouterDeps {
   osAttention(): boolean;
   anyWindowFocused(): boolean;
   notifyAttention(sessionId: string, edge: ServerEvents['attention.edge']): void;
+  notifyRemoteAttention(edge: ServerEvents['remote.attention']): void;
   flash(sessionId: string): void;
   /** Before the `sessions.changed` that first lists the session (C2 sessions.opened). */
   place(e: ServerEvents['sessions.opened']): void;
@@ -153,24 +154,28 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
 
   const approvalRecipients = new Set<number>();
 
+  const raisesAttention = () =>
+    shouldRaiseOsAttention({
+      becameNeedsAttention: true,
+      windowFocused: d.anyWindowFocused(),
+      enabled: d.osAttention(),
+    });
+
   const handlers: { [E in keyof ServerEvents]: (data: ServerEvents[E]) => void } = {
     'sessions.changed': (data) => {
       sessions(data.sessions);
       d.broadcastState();
     },
     'sessions.opened': (data) => d.place(data),
+    'term.size': (data) => d.terminals.sized(data),
     'term.show': (data) => d.terminals.show(data.sessionId, data.data),
     'ui.post': (data) => post(data.route, data.message, data.raise),
     'approvals.changed': (data) => syncApprovals(data.pending),
     'attention.edge': (data) => {
-      if (
-        shouldRaiseOsAttention({
-          becameNeedsAttention: true,
-          windowFocused: d.anyWindowFocused(),
-          enabled: d.osAttention(),
-        })
-      )
-        d.notifyAttention(data.sessionId, data);
+      if (raisesAttention()) d.notifyAttention(data.sessionId, data);
+    },
+    'remote.attention': (data) => {
+      if (raisesAttention()) d.notifyRemoteAttention(data);
     },
     'attention.flash': (data) => {
       if (d.osAttention()) d.flash(data.sessionId);
@@ -184,8 +189,10 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
     // Consumed by the Machines UI (CON-28).
     'library.changed': (state) => d.broadcast({ type: 'library:state', state }),
     'network.changed': (state) => d.broadcast({ type: 'network:state', state }),
+    'remote.owner': (data) => d.remotePanes.owner(data),
     'remote.data': (data) => d.remotePanes.data(data),
     'remote.fs.changed': (data) => d.remoteFiles.changed(data),
+    'remote.configChanged': (data) => d.broadcast({ type: 'remote:configChanged', ...data }),
     'remote.state': (data) => d.remotePanes.state(data),
     'server.stopping': (data) => {
       d.noteStopping?.(data.reason);

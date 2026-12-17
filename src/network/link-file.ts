@@ -11,7 +11,7 @@ import type {
   GuestSpaceGrant,
 } from '../contracts/network-state';
 import type { Capabilities, LinkTrust } from '../contracts/remote-principal';
-import { judgePersistedVersion } from '../contracts/session-identity';
+import { judgePersistedVersion, SERVER_FILE_VERSION } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
 
 import { printableName } from './addresses';
@@ -20,6 +20,7 @@ import {
   GUEST_SESSION_FILE_MAX,
   GUEST_SPACE_GRANT_MAX,
 } from './guest-access';
+import { machinePlatformOf } from './machine-platform';
 
 interface LinkRecordBase {
   linkId: string;
@@ -40,6 +41,9 @@ export interface OwnLinkRecord extends LinkRecordBase {
   transport: 'tls' | 'ssh';
   ssh: SshEndpoint | null;
   machine: MachineMeta | null;
+  /** Stored only when true, so an older links file reads as not muted. */
+  alertsMuted?: true;
+  controller?: true;
 }
 
 export interface GuestLinkRecord extends LinkRecordBase {
@@ -59,6 +63,16 @@ export interface GuestLinkRecord extends LinkRecordBase {
 }
 
 export type LinkRecord = OwnLinkRecord | GuestLinkRecord;
+
+export function ownLinkCapabilities(record: LinkRecord): Capabilities {
+  const current = record.capabilities;
+  if (record.trust === 'guest' || (current.messaging && current.monitor)) return current;
+  return { ...current, messaging: true, monitor: true };
+}
+
+/** This peer dialed us. Older controller records have no endpoint. */
+export const isController = (r: LinkRecord): boolean =>
+  r.trust === 'own' && r.transport === 'ssh' && (r.controller === true || r.ssh === null);
 
 export interface Tombstone {
   trust?: 'guest';
@@ -100,9 +114,9 @@ const stringsOf = (v: unknown): string[] | null => {
 const parseMachine = (v: unknown): MachineMeta | undefined => {
   if (!isObj(v)) return undefined;
   const agents = stringsOf(v.agents);
+  const platform = machinePlatformOf(v.os, v.arch);
   if (
-    (v.os !== 'linux' && v.os !== 'windows') ||
-    v.arch !== 'x64' ||
+    platform === null ||
     !isStr(v.version) ||
     (v.mode !== 'full' && v.mode !== 'light') ||
     agents === null ||
@@ -111,8 +125,8 @@ const parseMachine = (v: unknown): MachineMeta | undefined => {
   )
     return undefined;
   return {
-    os: v.os,
-    arch: v.arch,
+    os: platform.os,
+    arch: platform.arch,
     version: v.version,
     mode: v.mode,
     agents,
@@ -234,7 +248,17 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
   const ownerTransfer = v.ownerTransfer;
   if (ownerTransfer !== 'send' && ownerTransfer !== 'receive' && ownerTransfer !== null)
     return null;
-  return { ...common, trust, transport, ownerKey, ownerTransfer, ssh, machine };
+  return {
+    ...common,
+    trust,
+    transport,
+    ownerKey,
+    ownerTransfer,
+    ssh,
+    machine,
+    ...(v.alertsMuted === true ? { alertsMuted: true as const } : {}),
+    ...(transport === 'ssh' && v.controller === true ? { controller: true as const } : {}),
+  };
 };
 
 function isGuestShareGeneration(value: unknown): value is Record<string, number> {
@@ -362,5 +386,9 @@ export function serializeLinksFile(f: LinksFile): string {
     if (link.guestEffectiveSessionIds.length > GUEST_EFFECTIVE_SESSION_MAX)
       throw new Error('Guest effective access exceeds the saved session limit');
   }
-  return `${JSON.stringify(f)}\n`;
+  // Older readers must preserve Mac records instead of treating the file as corrupt.
+  const version = f.links.some((link) => link.machine?.os === 'macos')
+    ? SERVER_FILE_VERSION['network/links.json']
+    : f.version;
+  return `${JSON.stringify({ ...f, version })}\n`;
 }

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, promises as fsp, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { join, resolve } from 'node:path';
@@ -21,6 +21,7 @@ import type {
   ResumeRefusalReason,
 } from '../../src/contracts/agent-identity';
 import type { HookPost } from '../../src/contracts/hook-protocol';
+import type { ConfigArea } from '../../src/contracts/machine-config';
 import {
   type NativeLaunchEvidence,
   type NativeLaunchFailure,
@@ -87,8 +88,9 @@ import { CwdScanner } from '../../src/osc-cwd';
 import { isInsideAnyRealRoot } from '../../src/path-guard';
 import { userRootsOf } from '../../src/path-link-roots';
 import { parseSessions, serializeSessions } from '../../src/persistence';
+import type { PlacementConfirm, SpaceRuleChange } from '../../src/placement';
 import { PROJECT_DELETE_ERRORS } from '../../src/project-delete-errors';
-import { ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
+import { bookOf, ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
 import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../../src/role-brief-host';
 import { Scheduler, toTimedMessage } from '../../src/scheduler';
@@ -107,9 +109,18 @@ import {
 } from '../../src/session-command';
 import { presentRoots } from '../../src/session-folders';
 import { SessionManager } from '../../src/session-manager';
-import { buildStartupModel } from '../../src/session-migration';
+import { buildStartupModel, PROJECTS_PRE_IDS_BACKUP } from '../../src/session-migration';
 import { createSessionOps } from '../../src/session-ops';
 import { expandShortNames, hostShortNameDeps } from '../../src/short-names';
+import {
+  isSpaceSyncBody,
+  mergeSpaces,
+  recordsOf,
+  SPACE_RECORDS_MAX,
+  type SpaceBook,
+  type SpacePort,
+  wireName,
+} from '../../src/space-sync';
 import {
   PASTE_MODE_OFF,
   type PasteModeState,
@@ -127,6 +138,8 @@ import type {
   StartRefusal,
 } from '../../src/types';
 import { HC_XDG_ISOLATED_ENV } from '../hc-cli';
+import type { AgentOpsPort } from '../network/agent-serve';
+import type { LaunchersPort } from '../network/config-serve';
 import { type RpcAnswer, RpcFault, type RpcRequest } from '../transport/pipe';
 import { createIdentityRegistry } from './agent-identity';
 import { createClaudeFeedGap } from './claude-feed-gap';
@@ -145,6 +158,7 @@ export type DomainLog = Record<
 >;
 
 export interface DomainDeps {
+  onConfigChanged?(area: ConfigArea): void;
   userData: string;
   homeDir: string;
   platform: NodeJS.Platform;
@@ -167,11 +181,12 @@ export interface DomainDeps {
   typing: TypingPort;
   emit: ServerEventSink;
   projectDeleted(id: string): void;
-  projectMoveRefusal(
-    sessionId: string,
-    spaceId: string,
-    confirmed: string[],
+  placementRefusal(
+    sessionId: string | null,
+    spaceId: string | null,
+    confirm: PlacementConfirm,
   ): ProjectMoveRefusal | null;
+  spaceRuleChanges(from: string | null, to: string | null): SpaceRuleChange[] | null;
   /** ServerLifecycle.stopping (D32): MCP opens refuse with `server_stopping`. */
   stopping(): boolean;
   /** W5's install module (DomainPort.installState). */
@@ -195,6 +210,8 @@ export interface Domain {
   /** The C2 methods and notifications W4 owns; undefined for any other method. */
   handle(request: RpcRequest): Promise<RpcAnswer> | undefined;
   sessions: SessionStorePort;
+  spaces: SpacePort;
+  agents: AgentOpsPort;
   domain: DomainPort;
   /**
    * After C1 reconcile (F1.4.5): adopted sessions become live, then D40 decides what reopens.
@@ -211,6 +228,10 @@ export interface Domain {
   snapshot(): DomainSnapshot;
   projectIds(): { ids: ReadonlySet<string>; complete: boolean };
   settings(): ServerSettings;
+  config: {
+    settings: Pick<ServerSettingsStore, 'remoteView' | 'setChecked'>;
+    launchers: LaunchersPort;
+  };
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
   hookPost(sessionId: string, post: HookPost): void;
@@ -335,7 +356,11 @@ export function createDomain(deps: DomainDeps): Domain {
   };
   const resolveCommand = (c: string) => deps.resolveCommand(c);
 
-  const settingsStore = new ServerSettingsStore(userData, (m) => log.error('persist', m));
+  const settingsStore = new ServerSettingsStore(
+    userData,
+    (m) => log.error('persist', m),
+    (id) => registry.list().some((agent) => agent.id === id),
+  );
   const settings = () => settingsStore.get();
 
   const registry = new AgentRegistry([]);
@@ -389,25 +414,41 @@ export function createDomain(deps: DomainDeps): Domain {
   if (!sessionsWritable)
     log.warn('persist', 'sessions.json has a newer version; writes blocked this run');
   const projectsDisk = parseProjects(readFileState(file('projects.json')));
-  const startup = buildStartupModel({ sessions: sessionsDisk, projects: projectsDisk });
+  const projectOptions = {
+    newId: () => `p-${randomBytes(6).toString('hex')}`,
+    newSharedId: () => randomBytes(16).toString('hex'),
+    machineId: deps.identityMachineId ?? (() => deps.instance),
+  };
+  const startup = buildStartupModel({
+    sessions: sessionsDisk,
+    projects: projectsDisk,
+    machineId: projectOptions.machineId(),
+    newSharedId: projectOptions.newSharedId,
+  });
   for (const warning of startup.warnings) log.warn('persist', warning);
-  for (const backup of startup.backups) {
-    const to = file(backup.to);
-    if (!backup.overwrite && existsSync(to)) continue;
+  const backupFile = (from: string, destination: string, overwrite: boolean): boolean => {
+    const to = file(destination);
+    if (!overwrite && existsSync(to)) return true;
     try {
-      atomicWriteFileSync(to, readFileSync(file(backup.from)));
+      atomicWriteFileSync(to, readFileSync(file(from)));
+      return true;
     } catch (err) {
-      log.warn('persist', `backup to ${backup.to} failed`, { err: String(err) });
+      log.warn('persist', `backup to ${destination} failed`, { err: String(err) });
+      return false;
+    }
+  };
+  let projectsWritable = startup.projectsWritable;
+  for (const backup of startup.backups) {
+    if (!backupFile(backup.from, backup.to, backup.overwrite) && backup.from === 'projects.json') {
+      projectsWritable = false;
     }
   }
-  let projectsWritable = startup.projectsWritable;
   let projectsKnown = projectsDisk.kind === 'ok' || projectsDisk.kind === 'absent';
   let projectsDirty = startup.writeProjects;
-  const projectStore = new ProjectStore(
-    startup.projects,
-    () => `p-${randomBytes(6).toString('hex')}`,
-  );
-  if (startup.writeProjects) writeSync('projects.json', serializeProjects(startup.projects));
+  const projectStore = new ProjectStore(startup.book, projectOptions);
+  if (projectsWritable && startup.writeProjects) {
+    projectsDirty = !writeSync('projects.json', serializeProjects(startup.book));
+  }
 
   const roleBriefs = createRoleBriefHost({
     userData,
@@ -521,7 +562,7 @@ export function createDomain(deps: DomainDeps): Domain {
           )
         : null,
     projects: () =>
-      projectsWritable && projectsDirty ? serializeProjects(projectStore.list()) : null,
+      projectsWritable && projectsDirty ? serializeProjects(projectStore.book()) : null,
   };
   const fileOf = {
     sessions: 'sessions.json',
@@ -577,12 +618,33 @@ export function createDomain(deps: DomainDeps): Domain {
     for (const [id, source] of next.briefs) agentBriefs.set(id, source);
     launcherHost.setConfig(next.defs);
     const rescanned = launcherHost.rescan();
+    if (changedConfig) deps.onConfigChanged?.('agents');
     if (changedConfig || rescanned) launchersChanged();
   };
   const launchersChanged = () => {
     startRefusals.clear();
     dataChanged();
     changed(false);
+  };
+
+  const configLaunchers: LaunchersPort = {
+    list: () => ({
+      launchers: launcherHost.dtos(),
+      agents: registry.list().map(({ id, label }) => ({ id, label })),
+    }),
+    rescan: () => {
+      if (launcherHost.rescan()) launchersChanged();
+    },
+    addCustom: (commandLine, label) => {
+      const result = launcherHost.addCustom(commandLine, label);
+      if (result.ok) launchersChanged();
+      return result;
+    },
+    removeCustom: (id) => {
+      const removed = launcherHost.removeCustom(id);
+      if (removed) launchersChanged();
+      return removed;
+    },
   };
 
   function views(): SessionView[] {
@@ -710,7 +772,10 @@ export function createDomain(deps: DomainDeps): Domain {
       read: (p) => readBlob(p) ?? null,
       writeAtomic: (p, data) => atomicWriteFileSync(p, data),
     },
-    onChange: () => log.info('scheduler', 'limit rules reloaded'),
+    onChange: () => {
+      log.info('scheduler', 'limit rules reloaded');
+      deps.onConfigChanged?.('limits');
+    },
     log: schedulerLog,
   });
 
@@ -857,8 +922,17 @@ export function createDomain(deps: DomainDeps): Domain {
   if (startup.writeSessions && sessionsWriteAllowed())
     writeSync('sessions.json', serializeSessions(persistedSessions()));
 
+  let spaceCut = false;
+  const warnSpaceCut = () => {
+    const cut = projectStore.list().filter((space) => !space.held).length > SPACE_RECORDS_MAX;
+    if (cut && !spaceCut)
+      log.warn('persist', `Only the first ${SPACE_RECORDS_MAX} spaces are shared`);
+    spaceCut = cut;
+  };
+  warnSpaceCut();
   mgr.onChange(() => changed());
   projectStore.onChange(() => {
+    warnSpaceCut();
     projectsDirty = true;
     schedulePersist('projects');
     deps.emit('data.changed', { store: 'projects', value: projectStore.list() });
@@ -1112,7 +1186,10 @@ export function createDomain(deps: DomainDeps): Domain {
     return undefined;
   };
 
+  const removingStopped = new Set<string>();
   function start(id: string, retry: boolean, startNew = false): Promise<SessionStartResult> {
+    if (removingStopped.has(id))
+      return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
     const inFlight = starts.get(id);
     if (inFlight) return inFlight.then((r) => attachResult(id) ?? r);
     if (!mgr.get(id)) return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
@@ -1503,10 +1580,11 @@ export function createDomain(deps: DomainDeps): Domain {
 
   async function create(
     i: CreateInput,
+    prepared?: Awaited<ReturnType<typeof prepareOpen>>,
   ): Promise<{ sessionId: string; droppedRoots: DroppedRoot[] } | { error: string }> {
     const def = effectiveDef({ agentId: i.agentId, command: i.command }, registry);
     if (!def) return { error: 'unknown_agent' };
-    const { home, initial } = await prepareOpen(i.home, i.roots);
+    const { home, initial } = prepared ?? (await prepareOpen(i.home, i.roots));
     const projectId =
       typeof i.projectId === 'string' && projectStore.has(i.projectId) ? i.projectId : undefined;
     const c = roleBriefs.beginCreate({ def, request: i.brief, dialog: true });
@@ -1547,8 +1625,26 @@ export function createDomain(deps: DomainDeps): Domain {
     return { sessionId: id, droppedRoots: initial.dropped };
   }
 
+  function placementConfirmation(value: unknown): PlacementConfirm {
+    if (value === undefined) return { guests: [], rules: [] };
+    const ids = (input: unknown): input is string[] =>
+      Array.isArray(input) && input.every((entry) => typeof entry === 'string');
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('guests' in value) ||
+      !ids(value.guests) ||
+      !('rules' in value) ||
+      !ids(value.rules)
+    ) {
+      throw new RpcFault('invalid', 'Expected confirmed guest link and rule ids');
+    }
+    return { guests: value.guests, rules: value.rules };
+  }
+
   async function createFromApp(
     p: Record<string, unknown>,
+    requireProject = false,
   ): Promise<ServerMethods['sessions.create']['result']> {
     if (deps.stopping()) throw new RpcFault('server_stopping', 'Conduit is stopping');
     const agentId = str(p, 'agentId');
@@ -1563,25 +1659,42 @@ export function createDomain(deps: DomainDeps): Domain {
     const brief = parseBriefRequest(p.brief);
     if (p.brief !== undefined && brief === undefined)
       throw new RpcFault('invalid', 'brief-invalid');
+    const canReceiveRefusal = p.confirm !== undefined;
+    const confirmed = placementConfirmation(p.confirm);
+    const prepared = await prepareOpen(home, p.roots);
+    const projectId =
+      typeof p.projectId === 'string' && projectStore.has(p.projectId) ? p.projectId : null;
+    if (requireProject && typeof p.projectId === 'string' && projectId === null)
+      throw new RpcFault('not_found', 'space-missing');
+    const refusal = deps.placementRefusal(null, projectId, confirmed);
+    if (refusal) {
+      if (canReceiveRefusal) return { refusal };
+      if (refusal.reason === 'links-unavailable')
+        throw new RpcFault('unavailable', refusal.message);
+      throw new RpcFault('needs_confirmation', 'Confirm the change in space access first');
+    }
     const placement = p.placement as { nearSessionId?: unknown; focus?: unknown } | undefined;
-    const r = await create({
-      agentId,
-      home,
-      ...(typeof p.name === 'string' ? { name: p.name } : {}),
-      roots: p.roots,
-      projectId: p.projectId,
-      brief,
-      ...optional('command', coerceSessionCommand(p.command)),
-      // The app's opener is always local: only the server's routed-call path names a remote one.
-      ...optional('openedBy', coerceLocalOpenedBy(p.openedBy)),
-      ...(typeof p.cardId === 'string' ? { cardId: p.cardId } : {}),
-      opener: {
-        ...(typeof placement?.nearSessionId === 'string'
-          ? { sessionId: placement.nearSessionId }
-          : {}),
-        focus: placement?.focus !== false,
+    const r = await create(
+      {
+        agentId,
+        home,
+        ...(typeof p.name === 'string' ? { name: p.name } : {}),
+        roots: p.roots,
+        projectId,
+        brief,
+        ...optional('command', coerceSessionCommand(p.command)),
+        // The app's opener is always local: only the server's routed-call path names a remote one.
+        ...optional('openedBy', coerceLocalOpenedBy(p.openedBy)),
+        ...(typeof p.cardId === 'string' ? { cardId: p.cardId } : {}),
+        opener: {
+          ...(typeof placement?.nearSessionId === 'string'
+            ? { sessionId: placement.nearSessionId }
+            : {}),
+          focus: placement?.focus !== false,
+        },
       },
-    });
+      prepared,
+    );
     if ('error' in r)
       throw new RpcFault(r.error === 'unknown_agent' ? 'invalid' : 'refused', r.error);
     return r;
@@ -1835,18 +1948,16 @@ export function createDomain(deps: DomainDeps): Domain {
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
       case 'setProject': {
-        const { projectId, confirmedGains } = m;
+        const { projectId, confirmedGains, confirmedRules } = m;
+        const confirmed = placementConfirmation({
+          guests: confirmedGains,
+          rules: confirmedRules === undefined ? [] : confirmedRules,
+        });
         if (
-          !Array.isArray(confirmedGains) ||
-          !confirmedGains.every((value: unknown) => typeof value === 'string')
-        )
-          throw new RpcFault('invalid', 'Expected confirmed guest link ids');
-        if (
-          typeof projectId === 'string' &&
-          projectStore.has(projectId) &&
-          mgr.get(id)?.projectId !== projectId
+          (projectId === null || (typeof projectId === 'string' && projectStore.has(projectId))) &&
+          (mgr.get(id)?.projectId ?? null) !== projectId
         ) {
-          const refusal = deps.projectMoveRefusal(id, projectId, confirmedGains);
+          const refusal = deps.placementRefusal(id, projectId, confirmed);
           if (refusal) return { ok: false, ...refusal };
         }
         return op(sessionOps.setProject(id, projectId));
@@ -1861,9 +1972,19 @@ export function createDomain(deps: DomainDeps): Domain {
     if (projectsWritable) return true;
     const load = parseProjects(readFileState(file('projects.json')));
     if (load.kind !== 'ok' && load.kind !== 'absent') return false;
+    const { book, filled } = bookOf(
+      load.kind === 'ok' ? load : { projects: [], tombstones: [], peers: [] },
+      { machineId: projectOptions.machineId(), newSharedId: projectOptions.newSharedId },
+    );
+    if (
+      filled &&
+      (!backupFile('projects.json', PROJECTS_PRE_IDS_BACKUP, false) ||
+        !writeSync('projects.json', serializeProjects(book)))
+    )
+      return false;
     projectsWritable = true;
     projectsKnown = true;
-    projectStore.replaceAll(load.kind === 'ok' ? load.projects : []);
+    projectStore.replaceBook(book);
     return true;
   };
 
@@ -1871,6 +1992,115 @@ export function createDomain(deps: DomainDeps): Domain {
     if (!mgr.setAutoResume(sessionId, mode)) return false;
     monitor.onModeChanged();
     return true;
+  };
+
+  async function removeSpaces(ids: string[], next: SpaceBook, sync = false): Promise<void> {
+    const removing = new Set(ids);
+    const originalSessions = persistedSessions();
+    const sessions = originalSessions.map((session) =>
+      session.projectId && removing.has(session.projectId)
+        ? { ...session, projectId: undefined }
+        : session,
+    );
+    // A folder-derived project could be restored from stale membership on the next launch.
+    if (!sessionsWriteAllowed() || !writeSync('sessions.json', serializeSessions(sessions)))
+      throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.saveSessions);
+    if (!writeSync('projects.json', serializeProjects(next))) {
+      if (writeSync('sessions.json', serializeSessions(originalSessions)))
+        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.restored);
+      if (!sync) for (const id of ids) mgr.clearProject(id);
+      throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.partial);
+    }
+    for (const id of ids) mgr.clearProject(id);
+    held = held.map((session) =>
+      session.projectId && removing.has(session.projectId)
+        ? { ...session, projectId: undefined }
+        : session,
+    );
+    projectStore.replaceBook(next);
+    projectsDirty = false;
+    for (const id of ids) deps.projectDeleted(id);
+  }
+
+  const capacityReported = new Set<string>();
+  const syncFile = () => {
+    if (!projectsKnown || !projectsWritable) return null;
+    const read = readFileState(file('projects.json'));
+    const disk = parseProjects(read);
+    return disk.kind === 'ok' || disk.kind === 'absent' ? disk.kind : null;
+  };
+  const publishedSpaces = () =>
+    projectStore
+      .list()
+      .filter((space) => !space.held)
+      .slice(0, SPACE_RECORDS_MAX);
+  const spaces: SpacePort = {
+    frame(peer) {
+      if (syncFile() === null) return null;
+      const book = projectStore.book();
+      return { first: !book.peers.includes(peer), records: recordsOf(book) };
+    },
+    async apply(from, frame) {
+      if (!isSpaceSyncBody(frame)) return { ok: false };
+      while (pendingWrites.size > 0) await Promise.all(pendingWrites);
+      const source = syncFile();
+      if (source === null) return { ok: false };
+      const before = projectStore.book();
+      const sessions = persistedSessions();
+      const { book, changes, refused } = mergeSpaces(before, from, frame, {
+        newLocalId: projectOptions.newId,
+        mustKeep: (id) => {
+          if (!sessions.some((session) => session.projectId === id)) return false;
+          const rules = deps.spaceRuleChanges(id, null);
+          return rules === null || rules.length > 0;
+        },
+        hash: (id) => createHash('sha256').update(id).digest('hex'),
+      });
+      const previous = serializeProjects(before);
+      const text = serializeProjects(book);
+      if (text !== previous) {
+        const backup = 'projects.pre-sync.bak.json';
+        if (!existsSync(file(backup))) {
+          const saved =
+            source === 'absent'
+              ? writeSync(backup, previous)
+              : backupFile('projects.json', backup, false);
+          if (!saved) return { ok: false };
+        }
+        const removed = changes
+          .filter((change) => change.kind === 'deleted')
+          .map((change) => change.localId);
+        if (removed.length) {
+          try {
+            await removeSpaces(removed, book, true);
+          } catch (error) {
+            if (!(error instanceof RpcFault)) throw error;
+            log.warn('persist', 'Space sync deletion failed', { error: error.message });
+            return { ok: false };
+          }
+        } else {
+          if (!writeSync('projects.json', text)) return { ok: false };
+          projectStore.replaceBook(book);
+          projectsDirty = false;
+        }
+      }
+      const report = refused.filter(
+        (entry) => entry.reason !== 'capacity' || !capacityReported.has(from),
+      );
+      if (report.some((entry) => entry.reason === 'capacity')) capacityReported.add(from);
+      return { ok: true, changes, refused: report };
+    },
+    sharedOf(localId) {
+      const space = publishedSpaces().find((candidate) => candidate.id === localId);
+      const sharedId = space?.sharedIds?.[0];
+      return space && sharedId ? { sharedId, name: wireName(space.name) } : null;
+    },
+    localOf(sharedId) {
+      return publishedSpaces().find((space) => space.sharedIds?.includes(sharedId))?.id ?? null;
+    },
+    onChange(cb) {
+      return projectStore.onChange(cb).dispose;
+    },
   };
 
   const methods: Handlers = {
@@ -1957,32 +2187,19 @@ export function createDomain(deps: DomainDeps): Domain {
       if (!projectStore.rename(str(p, 'id'), p.name)) throw new RpcFault('invalid', 'invalid-name');
       return {};
     },
+    'projects.deletePreview': (p) => {
+      const id = str(p, 'id');
+      const rules = deps.spaceRuleChanges(id, null);
+      if (rules === null) throw new RpcFault('unavailable', 'Space rules are unavailable');
+      return { rules };
+    },
     'projects.delete': async (p) => {
       const id = str(p, 'id');
       // An older coalesced sessions write must land before the membership removal.
       while (pendingWrites.size > 0) await Promise.all(pendingWrites);
       if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
-      if (!projectStore.has(id)) return {};
-      const originalSessions = persistedSessions();
-      const sessions = originalSessions.map((session) =>
-        session.projectId === id ? { ...session, projectId: undefined } : session,
-      );
-      // A folder-derived project could be restored from stale membership on the next launch.
-      if (!sessionsWriteAllowed() || !writeSync('sessions.json', serializeSessions(sessions)))
-        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.saveSessions);
-      const remaining = projectStore
-        .list()
-        .filter((project) => project.id !== id)
-        .map((project, order) => ({ ...project, order }));
-      if (!writeSync('projects.json', serializeProjects(remaining))) {
-        if (writeSync('sessions.json', serializeSessions(originalSessions)))
-          throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.restored);
-        mgr.clearProject(id);
-        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.partial);
-      }
-      mgr.clearProject(id);
-      projectStore.delete(id);
-      deps.projectDeleted(id);
+      const candidate = new ProjectStore(projectStore.book(), projectOptions);
+      if (candidate.delete(id)) await removeSpaces([id], candidate.book());
       return {};
     },
     'projects.reorder': (p) => {
@@ -1991,17 +2208,15 @@ export function createDomain(deps: DomainDeps): Domain {
       return {};
     },
     'launchers.rescan': () => {
-      if (launcherHost.rescan()) launchersChanged();
+      configLaunchers.rescan();
       return {};
     },
     'launchers.addCustom': (p) => {
-      const r = launcherHost.addCustom(p.commandLine, p.label);
-      if (!r.ok) return { error: r.error };
-      launchersChanged();
-      return { id: r.id };
+      const result = configLaunchers.addCustom(p.commandLine, p.label);
+      return result.ok ? { id: result.id } : { error: result.error };
     },
     'launchers.removeCustom': (p) => {
-      if (launcherHost.removeCustom(p.id)) launchersChanged();
+      configLaunchers.removeCustom(p.id);
       return {};
     },
     'launchers.preview': (p) =>
@@ -2019,8 +2234,7 @@ export function createDomain(deps: DomainDeps): Domain {
         },
       ),
     'briefs.probe': async (p) => {
-      const r = await roleBriefs.probe(p.path);
-      return r.ok ? { ok: true, bytes: r.bytes } : { ok: false, error: r.error };
+      return roleBriefs.probe(p.path, p.includeText === true);
     },
     'briefs.agentPreview': (p) =>
       roleBriefs.agentPreview(typeof p.agentId === 'string' ? registry.get(p.agentId) : undefined),
@@ -2196,6 +2410,40 @@ export function createDomain(deps: DomainDeps): Domain {
   return {
     handle,
     sessions,
+    spaces,
+    agents: {
+      get: (id) => mgr.get(id),
+      rename: (id, name) => mutate(id, { op: 'rename', name }),
+      setProject: (id, projectId, confirm) =>
+        mutate(id, {
+          op: 'setProject',
+          projectId,
+          confirmedGains: confirm.guests,
+          confirmedRules: confirm.rules,
+        }),
+      relaunch: (ids) => relaunch(ids, true),
+      create: (params) => createFromApp(params, true),
+      start: (id) => start(id, false),
+      close: async (id, onlyStopped) => {
+        if (!onlyStopped) return closeSession(id);
+        const session = mgr.get(id);
+        if (!session || removingStopped.has(id))
+          return { ok: false, code: 'unknown_session', message: 'The agent no longer exists.' };
+        if (
+          session.status === 'running' ||
+          isLive(id) ||
+          starts.has(id) ||
+          factsOf(id).spawn === 'unconfirmed'
+        )
+          return { ok: false, code: 'still_running', message: 'The agent is still running.' };
+        removingStopped.add(id);
+        try {
+          return await closeSession(id);
+        } finally {
+          removingStopped.delete(id);
+        }
+      },
+    },
     domain,
     adopted,
     presence: (windows) => folders.presence(windows),
@@ -2218,6 +2466,19 @@ export function createDomain(deps: DomainDeps): Domain {
       timers: timersState(),
     }),
     settings,
+    config: {
+      settings: {
+        remoteView: () => settingsStore.remoteView(),
+        setChecked: (baseRev, patch) => {
+          const result = settingsStore.setChecked(baseRev, patch);
+          if (result.ok && result.rev !== baseRev) {
+            deps.emit('serverSettings.changed', { settings: settings() });
+          }
+          return result;
+        },
+      },
+      launchers: configLaunchers,
+    },
     // A verify window must outlive an idle shutdown too; a proposal waits on a human, not a timer.
     pendingTimers: () =>
       timers

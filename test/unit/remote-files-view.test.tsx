@@ -59,7 +59,7 @@ function rowWith(machineState: RemoteSessionRow['machineState']): RemoteSessionR
     machineName: 'box',
     machineState,
     session: SESSION,
-    parentSessionId: null,
+    parentId: null,
   };
 }
 

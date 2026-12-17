@@ -13,6 +13,26 @@ const v051Settings = (settings: Record<string, unknown>) =>
   JSON.stringify({ version: 1, settings });
 
 describe('server domain: server settings', () => {
+  it('checks remote default agents against the domain’s live registry', () => {
+    const h = harness();
+    const { settings } = h.domain.config;
+    const view = settings.remoteView();
+    if ('error' in view) throw new Error('Expected readable settings');
+    expect(settings.setChecked(view.rev, { defaultAgentId: 'made-up-agent' })).toEqual({
+      ok: false,
+      error: 'invalid_value',
+      key: 'defaultAgentId',
+    });
+    const agent = h.domain.snapshot().stores.agents[0];
+    expect(agent).toBeDefined();
+    expect(settings.setChecked(view.rev, { defaultAgentId: agent.id })).toMatchObject({ ok: true });
+    expect(h.domain.settings().defaultAgentId).toBe(agent.id);
+    expect(h.events).toContainEqual({
+      type: 'serverSettings.changed',
+      data: { settings: h.domain.settings() },
+    });
+  });
+
   it('seeds server-settings.json once from v0.51 settings.json, server keys only', async () => {
     const h = harness({
       files: {

@@ -1,9 +1,11 @@
 import type { LinkState } from './link-protocol';
 
 export type MachineMode = 'full' | 'light';
+export type MachineOs = 'linux' | 'windows' | 'macos';
+export type MachineArch = 'x64' | 'arm64';
 export interface MachineMeta {
-  os: 'linux' | 'windows';
-  arch: 'x64';
+  os: MachineOs;
+  arch: MachineArch;
   version: string;
   mode: MachineMode;
   agents: string[];
@@ -48,6 +50,7 @@ export type MachineErrorCode =
   | 'ssh_unreachable'
   | 'ssh_auth_failed'
   | 'remote_unsupported'
+  | 'remote_app_closed'
   | 'install_failed'
   | 'identity_changed'
   | 'identity_conflict'
@@ -69,3 +72,6 @@ export type MachineActionResult =
   | { ok: false; error: MachineError };
 /** An owner's agent-CLI setup step on a machine, each run in a visible terminal (spec F2, RS-D12). */
 export type AgentSetupStep = 'install' | 'login';
+
+export const machineSharingNotice = (machine: string) =>
+  `This shares your spaces and gives this computer full control of ${machine}.`;

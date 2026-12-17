@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { connect } from 'node:tls';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase } from './harness.mjs';
-import { LinkProxy, linkView, networkState, startServerPair } from './net-helpers.mjs';
+import { LinkProxy, linkView, networkState, readAudit, startServerPair } from './net-helpers.mjs';
 
 const log = makeLog('net-guest-pairing');
 const WAIT_MS = 15_000;
@@ -169,6 +169,19 @@ async function run() {
       folder: a.work,
     });
     writeFrame(socket, {
+      t: 'space.sync',
+      first: true,
+      records: [
+        {
+          ids: ['guest-space'],
+          name: 'Guest space',
+          stamp: { n: 1, by: bId },
+          deleted: false,
+          fresh: true,
+        },
+      ],
+    });
+    writeFrame(socket, {
       t: 'guest.directory',
       sessions: [{ handle: 'guest-check', label: 'Barrier', tasks: false }],
     });
@@ -179,9 +192,12 @@ async function run() {
     });
     assert(
       !received.some((frame) =>
-        ['owner', 'snapshot', 'call.result', 'drive.result'].includes(frame.t),
+        ['owner', 'snapshot', 'call.result', 'drive.result', 'space.sync'].includes(frame.t),
       ),
       'guest received a privileged frame',
+    );
+    await eventually('guest space sync refusal was not audited', () =>
+      readAudit(a.userData).some((event) => event.kind === 'space.refused' && event.peer === bId),
     );
     const actual = await linkView(a.c2, bId);
     assert(

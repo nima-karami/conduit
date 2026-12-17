@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { MachineActionResult, MachineErrorCode } from '../../src/contracts/machines';
+import type { MachineActionResult, MachineError } from '../../src/contracts/machines';
 import { logToHost } from '../bridge';
 import { MACHINES_STR } from '../machines-strings';
 import { ModalLayer } from './modal-layer';
@@ -7,7 +7,7 @@ import { ModalLayer } from './modal-layer';
 /** Where the last attempt stopped: a needs-person prompt the owner answers in a terminal, or a fault. */
 type Fault =
   | { kind: 'needs'; target: string; reason: string }
-  | { kind: 'error'; code: MachineErrorCode };
+  | { kind: 'error'; error: MachineError };
 
 /**
  * Add a machine (docs/specs/archive/2026-11-16-remote-ssh.md §9.1, §9.2). Hosts from the ssh config fill
@@ -26,6 +26,7 @@ export function AddMachineDialog({
   onClose: () => void;
 }) {
   const titleId = useId();
+  const sharingId = useId();
   const hostsId = useId();
   const fieldId = useId();
   const [target, setTarget] = useState('');
@@ -59,7 +60,7 @@ export function AddMachineDialog({
       setFault(
         error.code === 'ssh_needs_person'
           ? { kind: 'needs', target: machine, reason: error.detail.reason ?? '' }
-          : { kind: 'error', code: error.code },
+          : { kind: 'error', error },
       );
     } catch (error) {
       logToHost('add machine: the connect request failed', {
@@ -69,7 +70,7 @@ export function AddMachineDialog({
       });
       // The request itself failed (the link or the server went away): the owner sees the same
       // line as an unreachable machine, and can retry.
-      setFault({ kind: 'error', code: 'ssh_unreachable' });
+      setFault({ kind: 'error', error: { code: 'ssh_unreachable', detail: {} } });
     } finally {
       busyRef.current = false;
       setPending(null);
@@ -81,6 +82,11 @@ export function AddMachineDialog({
     if (last !== null) void submit(last);
   };
 
+  const mutualRefusal =
+    fault?.kind === 'error' &&
+    fault.error.code === 'peer_incompatible' &&
+    !!fault.error.detail.mutualMachine;
+
   // One polite region carries the progress and any fault, so both are announced.
   const message =
     pending !== null
@@ -89,7 +95,9 @@ export function AddMachineDialog({
         ? ''
         : fault.kind === 'needs'
           ? MACHINES_STR.needsYou(fault.target, fault.reason)
-          : MACHINES_STR.error(fault.code);
+          : mutualRefusal
+            ? MACHINES_STR.errorText(fault.error)
+            : MACHINES_STR.error(fault.error.code);
 
   return (
     <ModalLayer onDismiss={onClose}>
@@ -98,6 +106,7 @@ export function AddMachineDialog({
         role="dialog"
         aria-modal
         aria-labelledby={titleId}
+        aria-describedby={sharingId}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal__head">
@@ -106,6 +115,9 @@ export function AddMachineDialog({
           </span>
         </div>
         <div className="modal__body">
+          <p id={sharingId} className="machine-dialog__hint">
+            {MACHINES_STR.addSharing(target.trim())}
+          </p>
           <span id={hostsId} className="machine-dialog__label">
             {MACHINES_STR.hostsLabel}
           </span>
@@ -154,8 +166,8 @@ export function AddMachineDialog({
           </form>
           <p
             className={`machine-dialog__progress${fault !== null && pending === null ? ' modal__error' : ''}`}
-            role="status"
-            aria-live="polite"
+            role={mutualRefusal ? 'alert' : 'status'}
+            aria-live={mutualRefusal ? undefined : 'polite'}
           >
             {message}
           </p>

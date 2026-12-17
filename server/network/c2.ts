@@ -7,6 +7,8 @@ import {
   type GitOp,
   type GitReqArgs,
   GUEST_LABEL_MAX,
+  isConfigOp,
+  parseLinkFrame,
   SHA256_HEX,
 } from '../../src/contracts/link-protocol';
 import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
@@ -21,6 +23,7 @@ import { GUEST_INVITE_MAX_ADDRESSES } from '../../src/network/guest-invite';
 import { isSshTarget } from '../../src/network/ssh-argv';
 import { decodeTerminalImages } from '../../src/terminal-attachments';
 import { RpcFault } from '../transport/pipe';
+import type { createConfigClient } from './config-client';
 import { DRIVE_INPUT_MAX_BYTES, type Drive } from './drive';
 import type { FsClient } from './fs-client';
 import type { GitClient } from './git-client';
@@ -28,6 +31,7 @@ import type { LinkManager } from './link-manager';
 import { parseHostPort } from './listener';
 import type { Machines } from './machines';
 import type { PairingService } from './pairing-service';
+import type { createRemoteAgents } from './remote-agents';
 import type { createViewRelay } from './view-relay';
 
 // C2 methods for linked machines (plan "C2 additions"). Every parameter is checked here; the
@@ -66,6 +70,8 @@ export interface NetworkCallDeps {
   fs: FsClient;
   /** A's git client for remote.git (plan CON-45). */
   git: GitClient;
+  config: ReturnType<typeof createConfigClient>;
+  agent: Pick<ReturnType<typeof createRemoteAgents>, 'request'>;
   /** The Host aliases in the user's ssh config, for the Add dialog's list. */
   sshHosts(): string[];
   link: { renameGuest(linkId: string, name: string): void };
@@ -112,6 +118,11 @@ export function handleNetworkCall(
 ): Promise<unknown> | null {
   const p = paramsOf(raw);
   switch (method) {
+    case 'remote.config':
+      if (Object.keys(p).length !== 2 || !isConfigOp(p.op))
+        throw new RpcFault('invalid', 'Expected a configuration operation');
+      return d.config.request(str(p, 'machineId'), p.op);
+
     case 'pairing.start': {
       const trust = p.trust ?? 'own';
       if (trust !== 'own' && trust !== 'guest') throw new RpcFault('invalid', 'Expected trust');
@@ -157,6 +168,13 @@ export function handleNetworkCall(
     case 'pairing.cancel':
       d.pairing.cancel(str(p, 'pairingId'));
       return Promise.resolve({});
+    case 'remote.agent': {
+      if (!d.peer) throw new RpcFault('invalid', 'Expected connection');
+      const request = parseLinkFrame({ t: 'agent.req', id: p.requestId, op: p.op });
+      if (request?.t !== 'agent.req')
+        throw new RpcFault('invalid_value', 'Expected a valid agent operation and request id');
+      return d.agent.request(str(p, 'machineId'), request.id, request.op);
+    }
     case 'remote.attach':
       if (!d.peer) throw new RpcFault('invalid', 'Expected connection');
       return d.relay.attach(d.peer, str(p, 'machineId'), str(p, 'sessionId'));
@@ -188,7 +206,13 @@ export function handleNetworkCall(
       const rows = p.rows;
       if (!isDimension(cols) || !isDimension(rows))
         throw new RpcFault('invalid', 'Expected cols and rows');
-      d.drive.resize(str(p, 'machineId'), str(p, 'sessionId'), cols, rows);
+      const viewId = p.viewId === undefined ? null : str(p, 'viewId');
+      if (p.claim !== undefined && typeof p.claim !== 'boolean')
+        throw new RpcFault('invalid', 'Expected claim');
+      d.drive.size(str(p, 'machineId'), str(p, 'sessionId'), viewId, {
+        size: { cols, rows },
+        claim: viewId === null || p.claim === true,
+      });
       return Promise.resolve({});
     }
     case 'remote.open':
@@ -268,6 +292,14 @@ export function handleNetworkCall(
       known(d.manager.revoke(machineId), machineId);
       return Promise.resolve({});
     }
+    case 'link.setAlertsMuted': {
+      const machineId = str(p, 'machineId');
+      if (typeof p.muted !== 'boolean') throw new RpcFault('invalid', 'Expected muted');
+      const result = d.manager.setAlertsMuted(machineId, p.muted);
+      if (result === 'not-found') throw new RpcFault('not_found', `No link to ${machineId}`);
+      if (result === 'refused') throw new RpcFault('invalid', 'Expected a dialed SSH machine');
+      return Promise.resolve({});
+    }
     case 'link.setCapability': {
       const machineId = str(p, 'machineId');
       const capability = CAPABILITIES.find((c) => c === p.capability);
@@ -277,7 +309,14 @@ export function handleNetworkCall(
       if (capability === 'drive' && d.manager.isSshController(machineId))
         throw new RpcFault('invalid', 'drive on an ssh controller is granted by its connection');
       const result = d.manager.setCapability(machineId, capability, p.on, str(p, 'expectedToken'));
-      if (result === 'refused') throw new RpcFault('refused', 'Guest capabilities are fixed');
+      if (result === 'refused') {
+        throw new RpcFault(
+          'refused',
+          d.manager.view(machineId)?.trust === 'guest'
+            ? 'Guest capabilities are fixed'
+            : 'Messaging and monitoring stay on for your linked machines',
+        );
+      }
       if (result === 'conflict')
         throw new RpcFault('conflict', 'Link changed; refresh before editing');
       if (result === 'not-found') throw new RpcFault('not_found', `No link to ${machineId}`);

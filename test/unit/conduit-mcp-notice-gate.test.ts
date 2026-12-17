@@ -28,6 +28,7 @@ const OPEN: GateInput = {
   busy: false,
   midTurnQueue: false,
   lastOutputAt: NOW - IDLE_QUIET_MS,
+  lastInputAt: undefined,
   screen: 'empty-input',
   hasDraft: false,
   lastNoticeAt: NOW - NOTICE_SPACING_MS,
@@ -54,6 +55,8 @@ describe('evaluateGate', () => {
     ['no-empty-input', { screen: 'unknown' }],
     ['no-empty-input', { screen: 'notice-echoed' }],
     ['draft', { hasDraft: true }],
+    ['recent-input', { lastInputAt: NOW - 2_999, hasDraft: false }],
+    ['recent-input', { midTurnQueue: true, busy: true, lastInputAt: NOW }],
     ['spacing', { lastNoticeAt: NOW - 29_999 }],
   ];
   it.each(closed)('closed: %s', (reason, flip) => {

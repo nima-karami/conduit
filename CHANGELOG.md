@@ -6,6 +6,21 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Add an Apple silicon Mac over SSH from Linux or Windows. If the Mac already runs Conduit, the link uses the desktop app’s existing server.
+- Two linked machines can add each other over SSH and control each other’s terminals. Removing a machine from your list keeps any connection it opened to this computer.
+- Linked machines can alert you when an agent finishes or needs you. Click the notification to open the session, or use **Mute alerts** on the machine’s page.
+- Agents from linked machines appear in the Agents tree and search. Group or filter them by machine, and open their terminals from the same list. Offline agents stay visible with their last known information.
+- Answer questions and permission requests from your linked machines in **Needs you**. Review the full action before allowing it, and see which machine answered.
+- Spaces sync across your linked SSH machines. Conduit asks before starting or moving a session into a space when the change grants guest access or loosens a rule.
+- Rename, move, close, relaunch, and start agents on your own SSH-linked machines from the Agents tree. Conduit asks before a move or start widens access.
+- Pick a linked machine in **Settings** to change its defaults, agents, launchers, and usage-limit rules. When a link drops, Settings keeps its last values visible until you reconnect.
+
+### Changed
+
+- Messages and session monitoring, including alerts, are always on between your own linked machines. Existing links restore messaging and monitoring at startup. Manage a linked machine’s agent roles and permissions under **Settings → MCP**.
+
 ### Fixed
 
 - Long names and paths wrap inside confirmation dialogs.
@@ -13,6 +28,11 @@ All notable user-facing changes to Conduit. Format follows
 - The editor checks CSS and JSON for mistakes and recognizes links in HTML source again.
 - Closing a file diff no longer triggers an editor error.
 - Plan comment and diagram pickers now have solid backgrounds so the text behind them stays hidden.
+- Conduit waits until you stop typing in an agent's terminal before it types a new-messages notice there, so the notice never mixes into your line.
+- A terminal opened by an agent now starts when you first view it, even if no window had shown it yet.
+- Reconnect finds a linked machine’s running server after the old runtime folder has been cleaned up.
+- A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.
+- Linked machine sessions refresh as soon as the machine reconnects after a restart.
 
 ## [0.80.3] — 2026-12-17
 

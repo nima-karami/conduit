@@ -6,6 +6,7 @@ import { getRequestsSnapshot } from './use-conduit-mcp';
 interface RequestOpeners {
   openTab(r: RequestView): void;
   openTerminal(sessionId: string): void;
+  openRemote(machineId: string, sessionId: string): boolean;
   closeTab(requestId: string): void;
 }
 
@@ -66,9 +67,15 @@ export function createRequestOpen(deps: RequestOpenDeps) {
       o.openTab(r);
       return true;
     }
-    if (r.session === null) return false;
-    o.openTerminal(r.session);
-    return true;
+    return openRequestTerminal(r);
+  }
+
+  function openRequestTerminal(r: RequestView): boolean {
+    if (r.remote) {
+      const id = r.remote.sessionId;
+      return id !== undefined && openers?.openRemote(r.machine, id) === true;
+    }
+    return r.session !== null && openSessionTerminal(r.session);
   }
 
   function openSessionTerminal(sessionId: string): boolean {
@@ -85,7 +92,14 @@ export function createRequestOpen(deps: RequestOpenDeps) {
     return true;
   }
 
-  return { openRequest, openSessionTerminal, closeRequestTab, requestPopup, setRequestOpeners };
+  return {
+    openRequest,
+    openRequestTerminal,
+    openSessionTerminal,
+    closeRequestTab,
+    requestPopup,
+    setRequestOpeners,
+  };
 }
 
 const instance = createRequestOpen({
@@ -95,6 +109,7 @@ const instance = createRequestOpen({
 
 export const {
   openRequest,
+  openRequestTerminal,
   openSessionTerminal,
   closeRequestTab,
   requestPopup,

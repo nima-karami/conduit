@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { docsReducer, initialDocs } from '../../webview/docs';
 import { tabStateKey } from '../../webview/editor-group-context';
 import {
   asKeyboardLanding,
@@ -8,6 +9,7 @@ import {
   type FocusTarget,
   registerFocusTarget,
   requestDocFocus,
+  shownFocusKeys,
   terminalFocusKey,
 } from '../../webview/focus-targets';
 
@@ -236,4 +238,29 @@ describe('focus-targets — keyboard landings paint the focus ring', () => {
     requestDocFocus(doc1);
     expect(t.seen).toEqual([undefined]);
   });
+});
+
+it('keeps remote focus pending through attach only while its terminal is selected', () => {
+  const machine = { machineId: 'studio', sessionId: 'worker' };
+  const remote = 'remote:studio:worker';
+  const remoteTerminal = terminalFocusKey(remote);
+  const withFile = docsReducer(initialDocs, {
+    type: 'open',
+    kind: 'remote-file',
+    path: '/work/note.txt',
+    machine,
+    sessionId: remote,
+  });
+  const withTerminal = docsReducer(withFile, { type: 'activate', id: null, sessionId: remote });
+  expect(shownFocusKeys(withFile, [], remote).has(remoteTerminal)).toBe(false);
+  expect(shownFocusKeys(withTerminal, [], 'remote:studio:elsewhere').has(remoteTerminal)).toBe(
+    false,
+  );
+
+  asKeyboardLanding(() => requestDocFocus(remoteTerminal));
+  const shown = shownFocusKeys(withTerminal, [], remote);
+  dropDocFocusUnless((key) => shown.has(key));
+  const terminal = target();
+  reg(remoteTerminal, terminal);
+  expect(terminal.focused).toBe(1);
 });

@@ -1,5 +1,7 @@
+import { createPrivateKey } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { connect } from 'node:tls';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase } from './harness.mjs';
 import {
@@ -29,9 +31,79 @@ function dumpServerLog(server) {
   if (existsSync(file))
     log(`${server.label} server.log tail:\n`, readFileSync(file, 'utf8').slice(-8000));
 }
+function networkFile(server, name) {
+  return JSON.parse(readFileSync(join(server.userData, 'network', name), 'utf8'));
+}
+
+async function connectLegacyPeer(a, b, aId, bId) {
+  const aLink = networkFile(a, 'links.json').links.find((link) => link.machineId === bId);
+  const bLink = networkFile(b, 'links.json').links.find((link) => link.machineId === aId);
+  const identity = networkFile(b, 'identity.json');
+  assert(aLink?.cert && bLink?.cert && identity.ownerKey, 'TLS fixture identities were not paired');
+  await b.stop();
+  await eventually(
+    'B gone before replacing its authenticated wire',
+    async () => (await linkView(a.c2, bId))?.state !== 'up',
+  );
+  const address = (await networkState(a)).listening[0];
+  assert(address?.startsWith('127.0.0.1:'), `A listener: ${address}`);
+  const socket = connect({
+    host: '127.0.0.1',
+    port: Number(address.slice(address.lastIndexOf(':') + 1)),
+    servername: aId,
+    ca: bLink.cert,
+    cert: aLink.cert,
+    key: createPrivateKey({
+      key: Buffer.from(identity.serverKey.privateKey, 'base64'),
+      type: 'pkcs8',
+      format: 'der',
+    }).export({ type: 'pkcs8', format: 'pem' }),
+    minVersion: 'TLSv1.3',
+  });
+  let pending = Buffer.alloc(0);
+  let hello;
+  let failure;
+  socket.on('error', (error) => {
+    failure = error;
+  });
+  const readHello = (chunk) => {
+    pending = Buffer.concat([pending, chunk]);
+    if (pending.length < 4 || pending.length < pending.readUInt32BE() + 4) return;
+    hello = JSON.parse(pending.subarray(4, pending.readUInt32BE() + 4));
+    socket.off('data', readHello);
+  };
+  socket.on('data', readHello);
+  try {
+    await eventually('A said hello to the replacement over pinned TLS', () => {
+      if (failure) throw failure;
+      return hello?.t === 'hello';
+    });
+    const body = Buffer.from(
+      JSON.stringify({
+        t: 'hello',
+        protocol: { ...hello.protocol, minor: 14 },
+        machineId: bId,
+        serverKey: aLink.serverKey,
+        ownerKey: identity.ownerKey.publicKey,
+        selfName: 'net-b',
+        features: hello.features,
+        capabilities: { messaging: true, monitor: false, drive: false },
+      }),
+    );
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(body.length);
+    socket.write(Buffer.concat([length, body]));
+    return socket;
+  } catch (error) {
+    socket.destroy();
+    throw error;
+  }
+}
+
 async function run() {
   let pair;
   let proxy;
+  let legacy;
   try {
     phase('1. pair servers and route the link through a loopback proxy');
     pair = await startServerPair();
@@ -163,10 +235,19 @@ async function run() {
     );
     proxy.resume();
     await eventually('link reconnected', () => linkView(a.c2, bId).then((l) => l?.state === 'up'));
-    await setCapability(b, { machineId: aId, capability: 'monitor', on: false });
-    await eventually('peer capability disabled', () =>
-      linkView(a.c2, bId).then((l) => l?.peerCapabilities?.monitor === false),
-    );
+    let fixed = false;
+    try {
+      await setCapability(b, { machineId: aId, capability: 'monitor', on: false });
+    } catch (error) {
+      fixed = String(error).includes('refused');
+    }
+    assert(fixed, 'the local C2 path allowed turning off an own capability');
+    proxy.pause();
+    legacy = await connectLegacyPeer(a, b, aId, bId);
+    await eventually('the authenticated older peer advertises monitor off', async () => {
+      const link = await linkView(a.c2, bId);
+      return link?.state === 'up' && link.peerCapabilities?.monitor === false;
+    });
     let refused = false;
     try {
       await a.c2.call('remote.attach', { machineId: bId, sessionId: echo });
@@ -179,6 +260,7 @@ async function run() {
     if (proxy?.errors.length) log('proxy errors:', proxy.errors);
     throw error;
   } finally {
+    legacy?.destroy();
     await proxy?.close();
     await pair?.stopAll();
   }

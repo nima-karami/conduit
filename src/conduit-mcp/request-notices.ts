@@ -4,26 +4,28 @@ import type { RequestKind, RequestRecord } from './request-types';
 
 export const REQUEST_NOTICE_WINDOW_MS = 10_000;
 
-export interface RequestNoticesDeps {
+export interface RequestNoticesDeps<Kind = RequestKind> {
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(t: unknown): void;
   away(): boolean;
-  emit(edge: { sessionId: string; kind: 'request'; requestKind: RequestKind; count: number }): void;
+  emit(edge: { sessionId: string; kind: 'request'; requestKind: Kind; count: number }): void;
 }
 
-export interface RequestNotices {
-  added(r: Pick<RequestRecord, 'session' | 'kind' | 'priority'>): void;
+export interface RequestNotices<Kind = RequestKind> {
+  added(r: Pick<RequestRecord, 'session' | 'priority'> & { kind: Kind }): void;
   dispose(): void;
 }
 
-interface Burst {
+interface Burst<Kind> {
   timer: unknown;
   held: number;
-  first: { sessionId: string; kind: RequestKind } | null;
+  first: { sessionId: string; kind: Kind } | null;
 }
 
-export function createRequestNotices(deps: RequestNoticesDeps): RequestNotices {
-  let burst: Burst | null = null;
+export function createRequestNotices<Kind = RequestKind>(
+  deps: RequestNoticesDeps<Kind>,
+): RequestNotices<Kind> {
+  let burst: Burst<Kind> | null = null;
   let disposed = false;
 
   const openBurst = (): void => {

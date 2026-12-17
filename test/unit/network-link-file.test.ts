@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isController,
   type LinkRecord,
   type LinksFile,
+  ownLinkCapabilities,
   parseLinksFile,
   serializeLinksFile,
 } from '../../src/network/link-file';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse('2026-11-14T00:00:00.000Z');
@@ -59,6 +62,32 @@ const sshLink: LinkRecord = {
 const sample: LinksFile = { version: 3, links: [link], tombstones: [tombstone(1)] };
 
 describe('links file', () => {
+  it('restores only own messaging and monitor, leaving drive and guest flags alone', () => {
+    const capabilities = { messaging: false, monitor: false, drive: true };
+    expect(ownLinkCapabilities({ ...link, capabilities })).toEqual({
+      messaging: true,
+      monitor: true,
+      drive: true,
+    });
+    const guest = guestLinkRecord({
+      capabilities: { messaging: false, monitor: false, drive: false },
+    });
+    expect(ownLinkCapabilities(guest)).toBe(guest.capabilities);
+  });
+
+  it('a file without alertsMuted reads as not muted, and true survives a rewrite', () => {
+    const read = (row: object) => {
+      const text = JSON.stringify({ ...sample, links: [row] });
+      const parsed = parseLinksFile(text, NOW, 'own');
+      return parsed.kind === 'ok' ? parsed.file.links[0] : null;
+    };
+    expect(read(link)).not.toHaveProperty('alertsMuted');
+    expect(read({ ...link, alertsMuted: 'yes' })).not.toHaveProperty('alertsMuted');
+    const muted = read({ ...link, alertsMuted: true });
+    expect(muted).toHaveProperty('alertsMuted', true);
+    expect(read(JSON.parse(JSON.stringify(muted)))).toHaveProperty('alertsMuted', true);
+  });
+
   it('round-trips links and tombstones', () => {
     expect(parseLinksFile(serializeLinksFile(sample), NOW, 'own')).toEqual({
       kind: 'ok',
@@ -145,6 +174,29 @@ describe('links file', () => {
     expect(parseLinksFile(serializeLinksFile(f), NOW, 'own')).toEqual({ kind: 'ok', file: f });
   });
 
+  it('macos arm64 round-trips and is written as version 4', () => {
+    const f: LinksFile = {
+      ...sample,
+      links: [{ ...sshLink, machine: { ...meta, os: 'macos', arch: 'arm64' } }],
+    };
+    const serialized = serializeLinksFile(f);
+    expect(JSON.parse(serialized).version).toBe(4);
+    expect(parseLinksFile(serialized, NOW, 'own')).toEqual({ kind: 'ok', file: f });
+    expect(parseLinksFile(serialized, NOW, 'guest')).toEqual({ kind: 'newer' });
+  });
+
+  it('a file with no Mac is still written as version 3', () => {
+    expect(JSON.parse(serializeLinksFile({ ...sample, links: [sshLink] })).version).toBe(3);
+  });
+
+  it.each([
+    ['macos', 'x64'],
+    ['linux', 'arm64'],
+  ])('%s %s is not a supported saved pair', (os, arch) => {
+    const f = { ...sample, links: [{ ...sshLink, machine: { ...meta, os, arch } }] };
+    expect(parseLinksFile(JSON.stringify(f), NOW, 'own')).toEqual({ kind: 'corrupt' });
+  });
+
   it('machine metadata with survivesLogout null (never bootstrapped by us) round-trips', () => {
     const unknown = { ...sshLink, machine: { ...meta, survivesLogout: null } };
     const f: LinksFile = { version: 3, links: [unknown], tombstones: [] };
@@ -210,7 +262,7 @@ describe('links file', () => {
   });
 
   it('a newer version is newer', () => {
-    expect(parseLinksFile(JSON.stringify({ ...sample, version: 4 }), NOW, 'own')).toEqual({
+    expect(parseLinksFile(JSON.stringify({ ...sample, version: 5 }), NOW, 'own')).toEqual({
       kind: 'newer',
     });
   });
@@ -252,4 +304,27 @@ describe('links file', () => {
     if (parsed.kind !== 'ok') return;
     expect(parsed.file.tombstones.map((t) => t.linkId)).toEqual(['l-recent']);
   });
+});
+
+it('a version-3 record with no endpoint and no key is a controller; a dialed one is not', () => {
+  const inbound = { ...sshLink, ssh: null };
+  const parsed = parseLinksFile(
+    serializeLinksFile({ ...sample, links: [inbound, sshLink, link] }),
+    NOW,
+    'own',
+  );
+  if (parsed.kind !== 'ok') throw new Error('invalid fixture');
+  expect(parsed.file.links.map((row) => isController(row))).toEqual([true, false, false]);
+});
+
+it('drops a stored controller key from a TLS record', () => {
+  const parsed = parseLinksFile(
+    serializeLinksFile({ ...sample, links: [{ ...link, controller: true }] }),
+    NOW,
+    'own',
+  );
+  expect(parsed.kind).toBe('ok');
+  if (parsed.kind !== 'ok') throw new Error('invalid TLS fixture');
+  expect(parsed.file.links[0]).not.toHaveProperty('controller');
+  expect(parsed.file.links).toEqual([link]);
 });

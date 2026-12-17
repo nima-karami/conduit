@@ -18,7 +18,7 @@ import {
 import type { GuestLinkRecord } from '../../src/network/link-file';
 import { backoffMs } from '../../src/network/link-state';
 import { realPathLeaf } from '../../src/path-guard';
-import type { ProjectMoveRefusal } from '../../src/protocol';
+import type { MoveAccessGain, ProjectMoveRefusal } from '../../src/protocol';
 import { RpcFault } from '../transport/pipe';
 import type { AuditSink } from './audit-log';
 import { GUEST_LINK_BACKUP_HINT, type LinkStore } from './link-store';
@@ -67,6 +67,8 @@ function effective(link: Rules, session: LocalMonitorSession | undefined) {
       'Agent');
   return { level, label, viaSpace: !!space && (!row || row.level === 'inherit') };
 }
+
+export type GuestProjectMoveRefusal = ProjectMoveRefusal | { reason: 'unknown-session' };
 
 export function createGuestAccess(deps: {
   store: LinkStore;
@@ -255,6 +257,14 @@ export function createGuestAccess(deps: {
     }
   }
 
+  const startGains = (spaceId: string): MoveAccessGain[] | null => {
+    if (!store.status('guest').known) return null;
+    return deps
+      .activeGuestLinks()
+      .filter((link) => hasSpaceGrant(link.spaceGrants, spaceId))
+      .map(({ linkId, name }) => ({ linkId, name }));
+  };
+
   return {
     views(links: readonly { link: GuestLinkRecord; shareable: boolean }[]) {
       const byLinkId = new Map<string, GuestAccessView>();
@@ -284,13 +294,15 @@ export function createGuestAccess(deps: {
       }
       return byLinkId;
     },
+    startGains,
     projectMoveRefusal(
-      sessionId: string,
+      sessionId: string | null,
       spaceId: string,
       confirmed: readonly string[],
-    ): ProjectMoveRefusal | null {
-      const current = sessions().get(sessionId);
-      if (!current || current.spaceId === spaceId) return null;
+    ): GuestProjectMoveRefusal | null {
+      const current = sessionId === null ? undefined : sessions().get(sessionId);
+      if (sessionId !== null && !current) return { reason: 'unknown-session' };
+      if (current?.spaceId === spaceId) return null;
       const status = store.status('guest');
       if (!status.known)
         return {
@@ -300,19 +312,20 @@ export function createGuestAccess(deps: {
               ? `${LINKS_MOVE_UNAVAILABLE_MESSAGE} ${GUEST_LINK_BACKUP_HINT}`
               : LINKS_MOVE_UNAVAILABLE_MESSAGE,
         };
-      const destination = { ...current, spaceId };
-      const gains = deps
-        .activeGuestLinks()
-        .filter(
-          (link) =>
-            effective(link, current).level === 'none' &&
-            effective(link, destination).level !== 'none',
-        )
-        .map(({ linkId, name }) => ({ linkId, name }));
+      const gains = current
+        ? deps
+            .activeGuestLinks()
+            .filter(
+              (link) =>
+                effective(link, current).level === 'none' &&
+                effective(link, { ...current, spaceId }).level !== 'none',
+            )
+            .map(({ linkId, name }) => ({ linkId, name }))
+        : (startGains(spaceId) ?? []);
       const accepted = new Set(confirmed);
       return gains.length > 0 &&
         (accepted.size !== gains.length || gains.some(({ linkId }) => !accepted.has(linkId)))
-        ? { reason: 'needs_confirmation', gains }
+        ? { reason: 'needs_confirmation', gains, rules: [] }
         : null;
     },
     directory(link: GuestLinkRecord) {

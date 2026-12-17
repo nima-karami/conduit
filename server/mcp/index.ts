@@ -79,6 +79,7 @@ export interface McpServerDeps extends Omit<McpHostDeps, 'tokens'> {
   library?: LibraryPort;
   guidePath?: string;
   machineLabel?: () => string;
+  onConfigRulesChange?(): void;
   gitBashPath: () => string | undefined;
   /** A hook post the endpoint authenticated. */
   onHook: (sessionId: string, post: HookPost, ids: LaunchIds) => void;
@@ -106,6 +107,7 @@ export interface ServerMcp {
   libraryRoleOf: ConduitMcpHost['libraryRoleOf'];
   /** For the network's remote directory and monitor snapshot (Slice 5). */
   networkPort(): McpNetworkPort;
+  configPort: ConduitMcpHost['configPort'];
   /** NET's onRevoked: that peer's grants end. */
   peerRevoked(machineId: string): void;
   /** NET's audit tap: one Activity note row. */
@@ -177,6 +179,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     attention: deps.attention,
     onSessionMoved: (s) => host?.onSessionMoved(s),
     onWindowReset: (w) => host?.onWindowReset(w),
+    onReadyChange: () => host?.onRequestPresenceChanged(),
   });
 
   /** Each open ask, with the namespaced window it was shown in. */
@@ -280,6 +283,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     hookLauncher: deps.hookLauncher,
     guidePath: deps.guidePath,
     machineLabel: deps.machineLabel,
+    onConfigRulesChange: deps.onConfigRulesChange,
     gitBashPath: deps.gitBashPath,
     homeDir: deps.homeDir,
     platform: deps.platform,
@@ -288,6 +292,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     ownerWindowOf: presence.ownerWindowOf,
     appConnected: () => presence.connected(),
     windowReady: presence.windowReady,
+    sessionShown: presence.sessionShown,
     onScreen: presence.onScreen,
     createEndpoint: (o) =>
       createShimEndpoint({
@@ -340,6 +345,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     closeWhenDone: (sessionId) => h.closeWhenDone(sessionId),
     libraryRoleOf: (caller) => h.libraryRoleOf(caller),
     networkPort: () => h.networkPort(),
+    configPort: () => h.configPort(),
     peerRevoked: (machineId) => h.peerRevoked(machineId),
     recordNote: (note) => h.recordNote(note),
     recordObserved: (sessionId, cli, entry) => h.recordObserved(sessionId, cli, entry),

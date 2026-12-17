@@ -75,7 +75,7 @@ export const offlineRemoteSession: RemoteSessionRow = {
   id: remoteKeyId(remoteKey),
   machineName: 'Orchard preview',
   machineState: 'down',
-  parentSessionId: null,
+  parentId: null,
   session: {
     sessionId: remoteKey.sessionId,
     handle: null,

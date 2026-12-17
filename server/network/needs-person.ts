@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { AgentCli } from '../../src/conduit-mcp/install-types';
-import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
+import type { AgentSetupStep, MachineMode, MachineOs } from '../../src/contracts/machines';
 import type { SshFailure } from '../../src/contracts/ssh-link';
 import { setupCommand } from '../../src/network/agent-setup-commands';
 import {
@@ -36,7 +36,7 @@ export type NeedsPersonOptions = PaneOptions;
 /** The machine a setup pane runs on: its ssh target, and what its block says of OS and mode. */
 export interface SetupMachine {
   target: string;
-  os: 'linux' | 'windows' | null;
+  os: MachineOs | null;
   mode: MachineMode | null;
 }
 

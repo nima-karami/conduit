@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { until } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, makeLog, phase } from './harness.mjs';
+import { assert, finishScenario, launchApp, makeLog, phase } from './harness.mjs';
 import {
   LinkProxy,
   linkView,
@@ -53,9 +53,10 @@ function dumpServerLog(server) {
 async function run() {
   let pair;
   let proxy;
+  let launched;
   try {
     phase('1. pair servers and route the link through a loopback proxy');
-    pair = await startServerPair();
+    pair = await startServerPair({ electronProfile: true });
     const { a, b } = pair;
     const { aId, bId } = await pairServers(a, b);
     await b.c2.call('link.setAddresses', { machineId: aId, addresses: ['127.0.0.1:1'] });
@@ -105,7 +106,21 @@ async function run() {
     assert(!echoed(a, view.viewId, 'ECHO:refused'), 'echo received refused input');
 
     phase('3. B enables drive; A types and B echoes');
-    await setCapability(b, { machineId: aId, capability: 'drive', on: true });
+    launched = await launchApp({ userDataDir: b.userData, openFolder: false });
+    const { page } = launched;
+    await page.locator('.footbtn[title^="Settings"]').click();
+    const settings = page.getByRole('region', { name: 'Settings', exact: true });
+    await settings.getByRole('button', { name: 'Links', exact: true }).click();
+    await settings.getByRole('button', { name: `${bSeesA.name}, connected`, exact: true }).click();
+    await page
+      .locator('.link-page')
+      .getByRole('button', { name: 'Permissions', exact: true })
+      .click();
+    const drive = settings.getByRole('switch', {
+      name: `Let agents from ${bSeesA.name} type into sessions on this computer`,
+      exact: true,
+    });
+    await drive.click();
     await eventually('B drive capability seen by A', () =>
       linkView(a.c2, bId).then((l) => l?.peerCapabilities.drive === true),
     );
@@ -116,7 +131,14 @@ async function run() {
     // The PTY's own size is the observable: lastSize only moves on an hc size event, and Node on
     // Windows fires no stdout 'resize' for a line-mode reader under ConPTY, so the program reports
     // its console size when asked.
-    await a.c2.call('remote.resize', { machineId: bId, sessionId: echo, cols: 120, rows: 40 });
+    await a.c2.call('remote.resize', {
+      machineId: bId,
+      sessionId: echo,
+      viewId: view.viewId,
+      cols: 120,
+      rows: 40,
+      claim: true,
+    });
     let askedAt = 0;
     await eventually('B PTY resized to 120x40', async () => {
       if (echoed(a, view.viewId, 'SIZE:120x40')) return true;
@@ -152,7 +174,8 @@ async function run() {
     assert(!echoed(a, view.viewId, 'ECHO:cut-input'), 'input sent during the cut reached B');
 
     phase('6. B turns drive off; the next remote input is refused');
-    await setCapability(b, { machineId: aId, capability: 'drive', on: false });
+    await drive.focus();
+    await page.keyboard.press('Space');
     await eventually('B drive capability off seen by A', () =>
       linkView(a.c2, bId).then((l) => l?.peerCapabilities.drive === false),
     );
@@ -208,8 +231,12 @@ async function run() {
     if (proxy?.errors.length) log('proxy errors:', proxy.errors);
     throw error;
   } finally {
-    await proxy?.close();
-    await pair?.stopAll();
+    try {
+      await launched?.cleanup();
+    } finally {
+      await proxy?.close();
+      await pair?.stopAll();
+    }
   }
 }
 

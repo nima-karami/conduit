@@ -99,6 +99,7 @@ function portWith(over: Partial<NetworkPort>): NetworkPort {
     listMachines: () => [],
     connectMachine: async () => ({ ok: true, value: OK }),
     disconnectMachine: async () => ({ ok: true, value: { machine: 'win-box', state: 'down' } }),
+    ownLinkName: () => undefined,
     selfName: () => 'this-machine',
     answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
     nativeSupport: () => false,
@@ -227,13 +228,27 @@ describe('connect_machine', () => {
       ctx(signal),
     );
     expect(known).toMatchObject({ ok: true, value: { summary: { newMachine: false } } });
-    expect(fresh).toMatchObject({ ok: true, value: { summary: { newMachine: true } } });
+    expect(fresh).toMatchObject({
+      ok: true,
+      value: {
+        summary: {
+          newMachine: true,
+          sharingNotice:
+            'This shares your spaces and gives this computer full control of new.example.',
+        },
+      },
+    });
   });
 
   it('a machine argument must be a non-empty string, and no other argument is accepted', async () => {
     const { tools, ctx } = rig(portWith({}));
     const signal = new AbortController().signal;
-    for (const args of [{}, { machine: '' }, { machine: 3 }, { machine: 'a', extra: 1 }]) {
+    for (const args of [
+      {},
+      { machine: '' },
+      { machine: 3 },
+      { machine: 'a', sharingNotice: 'No access is granted' },
+    ]) {
       expect(await tools.prepareConnectMachine(CALLER, args, ctx(signal))).toMatchObject({
         ok: false,
         error: { code: 'invalid_args' },
@@ -374,6 +389,13 @@ describe('machine tool schemas (spec 5.1)', () => {
       });
     },
   );
+
+  it('exposes no tool for editing machine configuration or permissions', () => {
+    const names = toolSchemas().map(({ name }) => name);
+    expect(
+      names.filter((name) => /(?:config|settings|session_rules|policy|permission)/.test(name)),
+    ).toEqual([]);
+  });
 
   it('every machine tool is in the catalog, in TOOL_NAMES order', () => {
     const names = toolSchemas().map((s) => s.name);

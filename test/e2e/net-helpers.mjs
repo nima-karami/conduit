@@ -131,11 +131,11 @@ async function attachApp(endpoint, userData, previousSecret) {
  * Starts one standalone server: temp userData/work/records, the echo and fake MCP agents, a
  * private hc session, the supervisor through `hc run`, and a C2 connection.
  * @param {string} label
- * @param {{ electronProfile?: boolean, withOwnerKey?: boolean }} [options]
+ * @param {{ electronProfile?: boolean, withOwnerKey?: boolean, restartByApp?: boolean, serverEnv?: Record<string, string> }} [options]
  */
 export async function startServer(
   label,
-  { electronProfile = false, withOwnerKey = false, serverEnv = {} } = {},
+  { electronProfile = false, withOwnerKey = false, restartByApp = false, serverEnv = {} } = {},
 ) {
   const version = await execFile(HC, ['--version'], { windowsHide: true });
   const versionText = `${version.stdout}${version.stderr}`;
@@ -210,6 +210,8 @@ export async function startServer(
         names.supervisorName,
         '--label',
         'conduit.role=server',
+        '--label',
+        `conduit.instance=${names.instance}`,
         '--',
         process.execPath,
         supervise,
@@ -228,6 +230,7 @@ export async function startServer(
     const app = await attachApp(names.serverEndpoint, userData);
     c2 = app.c2;
     let secret = app.secret;
+    let supervisor = app.hello.supervisor?.terminal;
     assert(
       app.hello.supervisor?.name === names.supervisorName,
       `hello.supervisor (${label}): ${JSON.stringify(app.hello)}`,
@@ -246,25 +249,38 @@ export async function startServer(
       stop: stopOne,
       restart: async (afterStop) => {
         const old = server.c2;
-        await old.call('server.restart', { reason: 'user' });
+        await old.call('server.restart', { reason: 'user' }).catch((error) => {
+          if (!old.closed) throw error;
+        });
         assert(await until(() => old.closed, 15_000), 'server did not close');
-        assert(
-          await until(async () => {
-            const result = await execFile(HC, ['get', names.supervisorName, '--json'], {
-              env,
-              windowsHide: true,
-              timeout: 5_000,
-            });
-            return JSON.parse(result.stdout).state !== 'live';
-          }, 15_000),
-          'supervisor did not stop',
-        );
-        await afterStop?.();
-        await startSupervisor();
+        // Electron can reuse the supervisor name before a poll sees it stopped.
+        if (!restartByApp) {
+          assert(
+            await until(async () => {
+              const result = await execFile(HC, ['get', names.supervisorName, '--json'], {
+                env,
+                windowsHide: true,
+                timeout: 5_000,
+              });
+              return JSON.parse(result.stdout).state !== 'live';
+            }, 15_000),
+            'supervisor did not stop',
+          );
+          await afterStop?.();
+          await startSupervisor();
+        }
         const next = await attachApp(names.serverEndpoint, userData, secret);
         secret = next.secret;
         c2 = next.c2;
         server.c2 = c2;
+        const replacement = next.hello.supervisor;
+        assert(
+          replacement?.name === names.supervisorName &&
+            typeof replacement.terminal === 'string' &&
+            replacement.terminal !== supervisor,
+          `supervisor did not change (${label}): ${supervisor} → ${JSON.stringify(replacement)}`,
+        );
+        supervisor = replacement.terminal;
         assert(
           await until(() => runtimeState(c2, next.snapshot) === 'ready', 15_000),
           'runtime did not recover',

@@ -17,7 +17,8 @@ import {
   type RoutedTool,
 } from '../../src/contracts/link-protocol';
 import type { RemoteCaller } from '../../src/contracts/remote-principal';
-import type { LinkRecord } from '../../src/network/link-file';
+import type { LinkChannel } from '../../src/network/link-channel';
+import { isController, type LinkRecord, type OwnLinkRecord } from '../../src/network/link-file';
 import type { AuditSink } from './audit-log';
 
 // Routed calls (CON-40, plan decisions 1, 4 and 5). Both halves live here. B runs a session tool
@@ -49,17 +50,17 @@ export const isDialedSsh = (record: LinkRecord | null): boolean =>
   record?.trust === 'own' && record.transport === 'ssh' && record.ssh !== null;
 
 /**
- * An inbound ssh controller: the peer reached me over its own ssh session, so its record has no
- * ssh endpoint. Only these are served (calls, and file reads of CON-43).
+ * An inbound SSH controller reached me over its own SSH session.
  */
-export const isInboundSsh = (record: LinkRecord | null): record is LinkRecord & { trust: 'own' } =>
-  record?.trust === 'own' && record.transport === 'ssh' && record.ssh === null;
+export const isInboundSsh = (record: LinkRecord | null): record is OwnLinkRecord =>
+  record !== null && isController(record);
 
 export interface CallsDeps {
   /** My record of the link to a machine: what it is and what I let it do. */
   linkOf(machineId: string): LinkRecord | null;
   /** The state of my link to a machine, or null when I have none. */
   linkState(machineId: string): LinkState | null;
+  servedState(machineId: string): LinkState | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
   peerMinor(machineId: string): number | null;
   /** The MCP host, once it exists. */
@@ -76,7 +77,7 @@ export interface CallsDeps {
 export interface Calls {
   inboundPrincipal(machineId: string, handle: string): RemoteCaller | null;
   /** Serving side for a `call` frame; always answers it with exactly one call.result. */
-  serveCall(machineId: string, frame: CallFrame): Promise<void>;
+  serveCall(machineId: string, frame: CallFrame, channel: LinkChannel | null): Promise<void>;
   /** Routing side: runs a session tool on a machine I dialed, as `principalHandle` on my side. */
   call(
     machineId: string,
@@ -170,7 +171,7 @@ export function createCalls(deps: CallsDeps): Calls {
 
   const inboundPrincipal = (machineId: string, handle: string): RemoteCaller | null => {
     const link = deps.linkOf(machineId);
-    if (!BARE_HANDLE.test(handle) || !isInboundSsh(link) || deps.linkState(machineId) !== 'up')
+    if (!BARE_HANDLE.test(handle) || !isInboundSsh(link) || deps.servedState(machineId) !== 'up')
       return null;
     return {
       kind: 'remote',
@@ -182,15 +183,21 @@ export function createCalls(deps: CallsDeps): Calls {
     };
   };
 
-  const serveCall = async (machineId: string, frame: CallFrame): Promise<void> => {
+  const serveCall = async (
+    machineId: string,
+    frame: CallFrame,
+    channel: LinkChannel | null,
+  ): Promise<void> => {
     const link = deps.linkOf(machineId);
-    if (link === null || !isInboundSsh(link))
+    if (channel !== 'accepted' || !isInboundSsh(link))
       return refuse(
         machineId,
         frame.id,
         'not_controller',
         'calls are served only to an ssh controller',
       );
+    if (!live(deps.servedState(machineId)))
+      return refuse(machineId, frame.id, 'not_controller', 'the controller link is down');
     // The handle is the only identity on the wire: a handle with an '@' would pose as an address.
     if (!BARE_HANDLE.test(frame.principal.handle))
       return refuse(machineId, frame.id, 'bad_handle', 'the principal is not a bare handle');
@@ -408,14 +415,17 @@ export function createCalls(deps: CallsDeps): Calls {
       );
     },
     linkChanged(machineId) {
-      if (live(deps.linkState(machineId))) return;
-      // No record at all is a machine that was removed, which is as final as a revoke.
+      const served = deps.servedState(machineId);
+      if (!live(served))
+        abortServed(
+          (m) => m === machineId,
+          served === 'revoked' || served === null
+            ? 'the machine was revoked or removed'
+            : 'the link dropped',
+        );
       const state = deps.linkState(machineId);
-      const gone = state === 'revoked' || state === null;
-      abortServed(
-        (m) => m === machineId,
-        gone ? 'the machine was revoked or removed' : 'the link dropped',
-      );
+      const gone = state === 'revoked' || state === null || !isDialedSsh(deps.linkOf(machineId));
+      if (live(state) && !gone) return;
       for (const [id, p] of [...pending]) {
         if (p.machineId !== machineId) continue;
         finish(

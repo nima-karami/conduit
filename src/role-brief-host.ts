@@ -7,8 +7,10 @@ import { atomicWriteFileSync } from './atomic-write';
 import { adapterFor, type BriefSupport } from './conduit-mcp/adapters';
 import { batchGuarded } from './launch-args';
 import type { HostPlatform } from './lsp-binary';
+import { isDenied } from './network/fs-deny';
 import type { HostToWebview } from './protocol';
 import {
+  BRIEF_MAX_BYTES,
   type BriefBannerReason,
   briefArgs,
   briefBanner,
@@ -69,7 +71,10 @@ export interface RoleBriefHost {
   pathForContext(sessionId: string): string | null;
   onSessionDeleted(sessionId: string): Promise<void>;
   sweep(keepIds: ReadonlySet<string>): void;
-  probe(p: unknown): Promise<{ ok: true; bytes: number } | { ok: false; error: BriefError }>;
+  probe(
+    p: unknown,
+    includeText?: boolean,
+  ): Promise<{ ok: true; bytes: number; text?: string | null } | { ok: false; error: BriefError }>;
   agentPreview(def: AgentDefinition | undefined): Promise<AgentPreview>;
 }
 
@@ -126,6 +131,7 @@ function firstLineOf(text: string): string | undefined {
 
 export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
   const { userData, agentBriefs, mgr, platform, e2e, log } = deps;
+  const verifiedPaths = new Map<string, string>();
   const storeDir = path.join(userData, 'brief-store');
   const exposedRoot = path.join(userData, 'briefs');
   const canonicalOf = (id: string): string | null => {
@@ -348,20 +354,58 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
       }
     },
 
-    async probe(p) {
-      // A numeric path would be read as a file descriptor, a relative one against the cwd.
-      if (typeof p !== 'string' || !path.isAbsolute(p)) {
+    async probe(p, includeText = false) {
+      if (typeof p !== 'string' || !path.isAbsolute(p))
         return { ok: false, error: 'brief-unreadable' };
-      }
+      const file = path.normalize(p);
       let bytes: Uint8Array;
+      let real: string;
       try {
-        bytes = await fs.promises.readFile(p);
+        if (includeText && (isDenied(file) || !verifiedPaths.has(file)))
+          return { ok: false, error: 'brief-unreadable' };
+        real = await fs.promises.realpath(file);
+        if (includeText) {
+          if (verifiedPaths.get(file) !== real || isDenied(real))
+            return { ok: false, error: 'brief-unreadable' };
+          const handle = await fs.promises.open(
+            real,
+            fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | (fs.constants.O_NOFOLLOW ?? 0),
+          );
+          try {
+            const stat = await handle.stat();
+            if (!stat.isFile()) return { ok: false, error: 'brief-unreadable' };
+            if (stat.size > BRIEF_MAX_BYTES) return { ok: false, error: 'brief-too-large' };
+            const buffer = Buffer.alloc(BRIEF_MAX_BYTES + 1);
+            let size = 0;
+            while (size < buffer.length) {
+              const { bytesRead } = await handle.read(buffer, size, buffer.length - size, size);
+              if (bytesRead === 0) break;
+              size += bytesRead;
+            }
+            if (size > BRIEF_MAX_BYTES) return { ok: false, error: 'brief-too-large' };
+            bytes = buffer.subarray(0, size);
+          } finally {
+            await handle.close();
+          }
+        } else bytes = await fs.promises.readFile(real);
       } catch {
         return { ok: false, error: 'brief-unreadable' };
       }
       const decoded = decodeBrief(bytes);
       if (!decoded.ok) return { ok: false, error: decoded.error };
-      return { ok: true, bytes: decoded.text === null ? 0 : briefByteCount(decoded.text) };
+      if (!includeText && !isDenied(file) && !isDenied(real)) {
+        verifiedPaths.delete(file);
+        verifiedPaths.set(file, real);
+        if (verifiedPaths.size > 64) {
+          const oldest = verifiedPaths.keys().next();
+          if (!oldest.done) verifiedPaths.delete(oldest.value);
+        }
+      }
+      return {
+        ok: true,
+        bytes: decoded.text === null ? 0 : briefByteCount(decoded.text),
+        ...(includeText && { text: decoded.text }),
+      };
     },
 
     async agentPreview(def) {

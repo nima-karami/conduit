@@ -1,3 +1,4 @@
+import type { AgentNode } from './agent-node';
 import {
   type AgentGroupKey,
   type AgentRuntime,
@@ -11,7 +12,10 @@ import {
   type AgentKind,
   type AgentsView,
   DEFAULT_AGENTS_VIEW,
+  effectiveAgentsView,
   kindGroupKey,
+  LOCAL_MACHINE,
+  machineGroupKey,
   spaceGroupKey,
 } from './sidebar-view';
 import type { Project, Session } from './types';
@@ -21,7 +25,7 @@ import type { Project, Session } from './types';
  * Pure and iterative throughout: ancestry comes from persisted, possibly malformed records.
  */
 
-export function sessionTreeParent(session: Session): string | null {
+export function sessionTreeParent(session: AgentNode): string | null {
   return session.treeParentId === undefined
     ? (session.openedBy?.sessionId ?? null)
     : session.treeParentId;
@@ -53,8 +57,6 @@ export interface AgentTreeRow {
   childIds: string[];
   descendantCount: number;
   childState: AgentState | null;
-  /** Remote sessions this lead opened: rows the sidebar draws under it, not tree rows here. */
-  remoteChildCount: number;
   folded: boolean;
 }
 export interface AgentTreeGroup {
@@ -86,32 +88,34 @@ const maxState = (a: AgentState, b: AgentState): AgentState => (RANK[a] >= RANK[
 const discount = (s: AgentState): AgentState => (s === 'done' ? 'idle' : s);
 const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function inSelection(s: Session, selection: SpaceSelection): boolean {
+export function inSelection(s: AgentNode, selection: SpaceSelection): boolean {
   if (selection.kind === 'all') return true;
   if (selection.kind === 'none') return s.projectId === undefined;
   return s.projectId === selection.projectId;
 }
 
 /** A row the runtime has not seen yet ages from lastActiveAt, never from the future. */
-function sinceFallback(s: Session): number {
+function sinceFallback(s: AgentNode): number {
   const now = Date.now();
   return Number.isFinite(s.lastActiveAt) ? Math.min(s.lastActiveAt, now) : now;
 }
 
 /** Without a seen entry the id is baselined, so it can never read as Done. */
-function ownState(s: Session, runtime: AgentRuntime, asks: ReadonlySet<string>): AgentState {
+function ownState(s: AgentNode, runtime: AgentRuntime, asks: ReadonlySet<string>): AgentState {
   return agentOwnState(s, runtime.seen[s.id] ?? Number.POSITIVE_INFINITY, asks.has(s.id));
 }
 
 /** Running only, Needs you (own state, so a lead is never kept for its helper) and the kinds. */
 function passesFilters(
-  s: Session,
+  s: AgentNode,
   view: AgentsView,
   runtime: AgentRuntime,
   asks: ReadonlySet<string>,
-  kindOf: (s: Session) => AgentKind,
+  kindOf: (s: AgentNode) => AgentKind,
 ): boolean {
-  if (view.runningOnly && s.status !== 'running') return false;
+  if (view.runningOnly && (s.status !== 'running' || s.remote?.offline)) return false;
+  if (view.machines.length > 0 && !view.machines.includes(s.remote?.machineId ?? LOCAL_MACHINE))
+    return false;
   if (view.needsYou && ownState(s, runtime, asks) !== 'blocked') return false;
   return view.kinds.length === 0 || view.kinds.includes(kindOf(s));
 }
@@ -136,11 +140,11 @@ function breakCycles(parent: Map<string, string | null>): void {
   }
 }
 
-const byName = (a: Session | undefined, b: Session | undefined) =>
+const byName = (a: AgentNode | undefined, b: AgentNode | undefined) =>
   (a?.name ?? '').localeCompare(b?.name ?? '', undefined, { sensitivity: 'base', numeric: true });
 
 export function buildAgentTree(input: {
-  sessions: readonly Session[];
+  sessions: readonly AgentNode[];
   knownSessionIds?: ReadonlySet<string>;
   runtime: AgentRuntime;
   ui: SidebarUiState;
@@ -149,19 +153,17 @@ export function buildAgentTree(input: {
   /** The ⋯ menu's options; absent = the defaults, which are the sidebar as it was. */
   view?: AgentsView;
   /** Which agent family a session belongs to (the kind filter and By agent type). */
-  kindOf?: (s: Session) => AgentKind;
+  kindOf?: (s: AgentNode) => AgentKind;
   /** The Spaces in panel order: the By space groups follow it. */
   spaces?: readonly { id: string }[];
-  /**
-   * Lead session id to the count of remote sessions it opened (docs/plans/2026-11-16-remote-ssh-
-   * machines-ui.plan.md decision 8). They count toward the fold and the descendant count, and make
-   * a lead foldable; they create no rows here, the sidebar draws them.
-   */
-  remoteChildren?: ReadonlyMap<string, number>;
+  machines?: readonly { id: string }[];
 }): AgentTreeModel {
   const { runtime, ui } = input;
-  const remoteOf = (id: string) => input.remoteChildren?.get(id) ?? 0;
-  const view = input.view ?? DEFAULT_AGENTS_VIEW;
+  const machines = input.machines ?? [];
+  const view = effectiveAgentsView(
+    input.view ?? DEFAULT_AGENTS_VIEW,
+    new Set(machines.map((m) => m.id)),
+  );
   const kindOf = input.kindOf ?? (() => 'other' as const);
   const included = input.sessions.filter(
     (s) =>
@@ -177,7 +179,9 @@ export function buildAgentTree(input: {
   const parent = new Map<string, string | null>();
   for (const s of included) {
     const p = sessionTreeParent(s);
-    parent.set(s.id, p && p !== s.id && byKey.has(p) && !pinnedSet.has(s.id) ? p : null);
+    const lead = p === null ? undefined : byKey.get(p);
+    const sameMachine = view.group !== 'machine' || lead?.remote?.machineId === s.remote?.machineId;
+    parent.set(s.id, lead && p !== s.id && sameMachine && !pinnedSet.has(s.id) ? p : null);
   }
   breakCycles(parent);
 
@@ -205,7 +209,7 @@ export function buildAgentTree(input: {
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i];
     let best: AgentState | null = null;
-    let count = remoteOf(id);
+    let count = 0;
     for (const c of children.get(id) ?? []) {
       const m = subtreeMax.get(c) ?? 'stopped';
       best = best === null ? m : maxState(best, m);
@@ -226,7 +230,6 @@ export function buildAgentTree(input: {
     const state = d === 0 ? mine : discount(mine);
     const below = descMax.get(id) ?? null;
     const kids = children.get(id) ?? [];
-    const remote = remoteOf(id);
     const requested = sessionTreeParent(s);
     rows[id] = {
       sessionId: id,
@@ -239,8 +242,7 @@ export function buildAgentTree(input: {
       childIds: kids,
       descendantCount: descCount.get(id) ?? 0,
       childState: below,
-      remoteChildCount: remote,
-      folded: (kids.length > 0 || remote > 0) && ui.foldedSessions.includes(id),
+      folded: kids.length > 0 && ui.foldedSessions.includes(id),
     };
   }
 
@@ -290,6 +292,23 @@ export function buildAgentTree(input: {
       push(
         key,
         unpinned.filter((id) => placed(id) === key),
+      );
+  } else if (view.group === 'machine') {
+    const listed = new Set([
+      machineGroupKey(undefined),
+      ...machines.map(({ id }) => machineGroupKey(id)),
+    ]);
+    const missing = new Map<ReturnType<typeof machineGroupKey>, string>();
+    for (const node of included) {
+      if (!node.remote) continue;
+      const key = machineGroupKey(node.remote.machineId);
+      if (!listed.has(key)) missing.set(key, node.remote.machineName);
+    }
+    const extras = [...missing].sort((a, b) => a[1].localeCompare(b[1])).map(([key]) => key);
+    for (const key of [...listed, ...extras])
+      push(
+        key,
+        unpinned.filter((id) => machineGroupKey(byKey.get(id)?.remote?.machineId) === key),
       );
   } else if (view.group === 'type') {
     for (const kind of AGENT_KINDS)
@@ -359,11 +378,12 @@ export interface SpaceRowModel {
   hue: SpaceHue;
   state: AgentState | null;
   count: number;
+  machines: string[];
 }
 
 const HUES: readonly SpaceHue[] = ['green', 'violet', 'blue', 'accent'];
 
-/** FNV-1a over the immutable id, so a rename or reorder never repaints a Space (§3). */
+/** FNV-1a over the canonical shared id or the original local id (§3). */
 function hueOf(projectId: string): SpaceHue {
   let h = 0x811c9dc5;
   for (let i = 0; i < projectId.length; i++) {
@@ -375,12 +395,13 @@ function hueOf(projectId: string): SpaceHue {
 
 export function buildSpaceRows(input: {
   projects: readonly Project[];
-  sessions: readonly Session[];
+  showEmptyLoose?: boolean;
+  sessions: readonly AgentNode[];
   runtime: AgentRuntime;
   askSessionIds: ReadonlySet<string>;
 }): SpaceRowModel[] {
   const { sessions, runtime, askSessionIds } = input;
-  const stateOf = (members: readonly Session[]): AgentState | null => {
+  const stateOf = (members: readonly AgentNode[]): AgentState | null => {
     let best: AgentState | null = null;
     for (const s of members) {
       const st = ownState(s, runtime, askSessionIds);
@@ -398,22 +419,32 @@ export function buildSpaceRows(input: {
       hue: 'neutral',
       state: stateOf(sessions),
       count: sessions.length,
+      machines: [],
     },
   ];
   for (const p of [...input.projects].sort((a, b) => a.order - b.order || byId(a.id, b.id))) {
     const members = sessions.filter((s) => s.projectId === p.id);
+    const machines = new Map<string, string>();
+    for (const member of members) {
+      if (!member.remote) {
+        machines.clear();
+        break;
+      }
+      machines.set(member.remote.machineId, member.remote.machineName);
+    }
     rows.push({
       key: p.id,
       projectId: p.id,
       name: p.name,
       letter: letterOf(p.name),
-      hue: hueOf(p.id),
+      hue: hueOf(p.sharedIds?.[0] ?? p.id),
       state: stateOf(members),
       count: members.length,
+      machines: [...machines.values()].sort((a, b) => a.localeCompare(b)),
     });
   }
   const loose = sessions.filter((s) => s.projectId === undefined);
-  if (loose.length > 0)
+  if (loose.length > 0 || input.showEmptyLoose)
     rows.push({
       key: 'no-space',
       projectId: null,
@@ -422,6 +453,7 @@ export function buildSpaceRows(input: {
       hue: 'neutral',
       state: stateOf(loose),
       count: loose.length,
+      machines: [],
     });
   return rows;
 }

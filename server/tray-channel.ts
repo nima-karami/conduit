@@ -6,7 +6,12 @@ import {
   type TrayCounts,
 } from '../src/contracts/tray-protocol';
 import type { SessionStateFields } from '../src/session-icon';
-import { type TrayNeeds, trayCounts } from '../src/tray-counts';
+import {
+  type RemoteTrayNeeds,
+  remoteTrayNeeds,
+  type TrayNeeds,
+  trayCounts,
+} from '../src/tray-counts';
 import type { ShellStopAll } from './compose';
 
 // See docs/plans/2026-11-03-tray-helper.plan.md S5 and P8.
@@ -93,6 +98,7 @@ export function startTrayChannel(options: TrayChannelOptions): {
   let current: TrayCounts | null = null;
   let sent: TrayCounts | null = null;
   let announced = false;
+  let remote: RemoteTrayNeeds | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
@@ -106,7 +112,7 @@ export function startTrayChannel(options: TrayChannelOptions): {
 
   const recompute = (flushNow: boolean): void => {
     if (!announced || sessions === null || needs === null || health === null) return;
-    current = trayCounts(sessions, health, stopping, needs);
+    current = trayCounts(sessions, health, stopping, needs, remote);
     if (sent && sameCounts(sent, current)) return;
     // The server exits right after announcing a stop, so the stopping state cannot wait out a window.
     if (flushNow) flush();
@@ -126,6 +132,9 @@ export function startTrayChannel(options: TrayChannelOptions): {
         };
         recompute(false);
       }
+    } else if (type === 'network.changed') {
+      remote = remoteTrayNeeds(data as ServerEvents['network.changed']);
+      recompute(false);
     } else if (type === 'runtime.changed') {
       health = (data as RuntimeHealth).state;
       recompute(false);
@@ -165,7 +174,7 @@ export function startTrayChannel(options: TrayChannelOptions): {
       sessions ??= seed.sessions;
       needs ??= seed.needs;
       health ??= seed.health;
-      current = trayCounts(sessions, health, stopping, needs);
+      current = trayCounts(sessions, health, stopping, needs, remote);
       send({ type: 'ready' });
       sent = current;
       send({ type: 'counts', counts: current });

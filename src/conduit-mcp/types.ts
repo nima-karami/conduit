@@ -68,11 +68,13 @@ const TOOL_ERROR_CODES = [
   'ssh_unreachable',
   'ssh_auth_failed',
   'remote_unsupported',
+  'remote_app_closed',
   'install_failed',
   'identity_changed',
   'identity_conflict',
   'policy_conflict',
   'policy_unavailable',
+  'already_ended',
   'not_controller',
 ] as const;
 export type ToolErrorCode = (typeof TOOL_ERROR_CODES)[number];
@@ -226,6 +228,7 @@ export type GateClosedReason =
   | 'no-connection'
   | 'busy'
   | 'quiet'
+  | 'recent-input'
   | 'blocking-prompt'
   | 'no-empty-input'
   | 'draft'
