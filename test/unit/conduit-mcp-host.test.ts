@@ -5355,7 +5355,7 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
     });
   });
 
-  it('does not let any local or routed tool answer a pending request', async () => {
+  it('keeps owner answers, policy writes, and configuration off the agent tool surface', async () => {
     const principal: RemoteCaller = {
       kind: 'remote',
       handle: 'remote-agent',
@@ -5368,10 +5368,12 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
       ok: true,
       value: null,
     }));
-    const { h, c } = await asking({
-      manualTimers: true,
-      network: { ...inboundNetwork(() => principal), answerRemoteRequest },
-    });
+    const pushPolicy = vi.fn<NetworkPort['pushPolicy']>();
+    const config = vi.fn();
+    const network = { ...inboundNetwork(() => principal), answerRemoteRequest, pushPolicy, config };
+    const { h, c } = await asking({ manualTimers: true, network });
+    const configPort = vi.spyOn(h.host, 'configPort');
+
     const otherLaunch = await launch(h, 's2');
     const other = await rawClient(h.ep, otherLaunch.token);
     c.call(1, 'open_session', OPEN);
@@ -5423,6 +5425,9 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
       ]),
     );
     expect(answerRemoteRequest).not.toHaveBeenCalled();
+    expect(pushPolicy).not.toHaveBeenCalled();
+    expect(config).not.toHaveBeenCalled();
+    expect(configPort).not.toHaveBeenCalled();
   });
 
   it('mirrors choices and ready sessions, and saves the chosen local grant on this machine', async () => {

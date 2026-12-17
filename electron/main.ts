@@ -4488,6 +4488,31 @@ app.whenReady().then(() => {
         case 'network:get':
           replyHere({ type: 'network:state', state: await callServer('link.list', {}) });
           break;
+        case 'remote:config': {
+          if (
+            e.senderFrame !== e.sender.mainFrame ||
+            windows.get(senderId) !== senderWin ||
+            !presence.isReady(senderId) ||
+            !Number.isSafeInteger(m.requestId) ||
+            m.requestId <= 0
+          )
+            break;
+          let result: ServerMethods['remote.config']['result'];
+          try {
+            result = await callServer('remote.config', { machineId: m.machineId, op: m.op });
+          } catch (error) {
+            result = {
+              ok: false,
+              error:
+                error instanceof ServerCallError && error.kind === 'invalid'
+                  ? 'invalid_value'
+                  : 'unavailable',
+              message: 'Could not manage this machine’s configuration.',
+            };
+          }
+          replyHere({ type: 'remote:configResult', requestId: m.requestId, result });
+          break;
+        }
         case 'remote:attach':
           await remotePanes.attach(senderId, m);
           break;

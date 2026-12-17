@@ -24,6 +24,7 @@ import {
   type RemoteSettings,
 } from '../../src/contracts/machine-config';
 import type { LauncherDTO } from '../../src/launchers';
+import type { LinkChannel } from '../../src/network/link-channel';
 import type { ConfigFiles } from '../domain/config-files';
 import type { ServerSettingsStore } from '../domain/server-settings';
 import type { AuditEvent } from './audit-log';
@@ -53,11 +54,15 @@ export interface SetupPort {
 
 export interface SessionRulesPort {
   view(): SessionRules | null;
-  review(sessionId: string, assignment: Assignment | null, rev: string): LocalPolicyReviewResult;
+  review(
+    sessionId: string,
+    assignment: Assignment | null,
+    rev: string,
+  ): LocalPolicyReviewResult & { activatesNative?: boolean };
   saveAssignment: PolicyService['saveAssignment'];
 }
 
-interface ConfigServeDeps {
+export interface ConfigServeDeps {
   controller(machineId: string): { name: string } | null;
   /** Live owner links with the configuration minor on their accepted channel. */
   controllers(): string[];
@@ -70,7 +75,7 @@ interface ConfigServeDeps {
   activity(query: ActivityQuery): ActivityPage;
   send(machineId: string, frame: ConfigResponse): void;
   audit(event: AuditEvent): void;
-  setTimer(callback: () => void, delayMs: number): void;
+  setTimer(callback: () => void, delayMs: number): () => void;
 }
 
 const FILE_NAMES: Record<ConfigFile, string> = {
@@ -163,18 +168,16 @@ export function createConfigServe(d: ConfigServeDeps) {
     }
   }
 
-  let scheduled = false;
+  let cancelFlush: (() => void) | null = null;
   function changed(area: ConfigArea): void {
     dirty.add(area);
-    if (scheduled) return;
-    scheduled = true;
-    d.setTimer(flush, 250);
+    cancelFlush ??= d.setTimer(flush, 250);
   }
 
   function flush(): void {
     const areas = [...dirty];
     dirty.clear();
-    scheduled = false;
+    cancelFlush = null;
     const controllers = d.controllers();
     if (controllers.length === 0) return;
     const revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'] = {};
@@ -275,7 +278,11 @@ export function createConfigServe(d: ConfigServeDeps) {
           return failure('not_found');
         const review = d.rules.review(op.sessionId, op.assignment, op.baseRev);
         if (!review.ok) return failure(policyError(review.error));
-        if (review.requiresNativeReview && !op.confirmed.includes('native_launch')) {
+        if (
+          review.requiresNativeReview &&
+          review.activatesNative !== false &&
+          !op.confirmed.includes('native_launch')
+        ) {
           return failure('needs_confirmation', { consequences: ['native_launch'] });
         }
         const result = d.rules.saveAssignment(
@@ -297,8 +304,12 @@ export function createConfigServe(d: ConfigServeDeps) {
   }
 
   return {
-    async request(machineId: string, frame: ConfigRequest): Promise<void> {
-      const controller = d.controller(machineId);
+    async request(
+      machineId: string,
+      frame: ConfigRequest,
+      channel: LinkChannel | null,
+    ): Promise<void> {
+      const controller = channel === 'accepted' ? d.controller(machineId) : null;
       let response: ServedReply;
       if (!controller) {
         const now = Date.now();
@@ -318,5 +329,12 @@ export function createConfigServe(d: ConfigServeDeps) {
       d.send(machineId, { t: 'config.res', id: frame.id, ...response });
     },
     changed,
+    stop() {
+      cancelFlush?.();
+      cancelFlush = null;
+      dirty.clear();
+      planOwners.clear();
+      refusedUntil.clear();
+    },
   };
 }

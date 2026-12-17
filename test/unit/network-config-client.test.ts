@@ -63,12 +63,12 @@ describe('requesting linked-machine configuration', () => {
   it('matches the answer to the machine, request, and result type', async () => {
     const h = harness();
     const pending = h.client.request('peer', { op: 'launchers.get' });
-    const result = { op: 'launchers', rev: 'rev', launchers: [], agents: [] } as const;
+    const result = { op: 'launchers' as const, rev: 'rev', launchers: [], agents: [] };
     const frame = {
       t: 'config.res',
       ok: true,
       id: 'request-1',
-      result: { ...result, launchers: [], agents: [] },
+      result,
     } as const;
     h.client.result('other', frame);
     h.client.result('peer', { ...frame, id: 'other' });

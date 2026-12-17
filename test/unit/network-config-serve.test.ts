@@ -39,8 +39,29 @@ function harness() {
     write: vi.fn(() => ({ ok: true as const, rev: 'next' })),
   };
   const reloadAgents = vi.fn();
-  const schedule = vi.fn<(callback: () => void, delay: number) => void>();
-  const rules = { view: vi.fn(), review: vi.fn(), saveAssignment: vi.fn() };
+  const schedule = vi.fn((_callback: () => void, _delay: number) => () => {});
+  const rules = {
+    view: vi.fn<Parameters<typeof createConfigServe>[0]['rules']['view']>(() => ({
+      op: 'sessionRules' as const,
+      rev: 'start',
+      spaces: [],
+      controllers: [],
+      rows: [
+        {
+          sessionId: 'session',
+          assignment: null,
+          inheritedPoint: { kind: 'default' as const },
+          inheritedProfileId: 'worker' as const,
+        },
+      ],
+    })),
+    review: vi.fn<NonNullable<Parameters<typeof createConfigServe>[0]['rules']['review']>>(() => ({
+      ok: true,
+      requiresNativeReview: false,
+    })),
+    saveAssignment: vi.fn(() => ({ ok: true as const })),
+  };
+  const home = { path: '/home/test', prefix: '~' as const };
   const serve = createConfigServe({
     controller: (id) => (id === 'owner' ? { name: 'Laptop' } : null),
     controllers: () => ['owner'],
@@ -53,7 +74,11 @@ function harness() {
       addCustom: vi.fn(() => ({ ok: true as const, id: 'new' })),
       removeCustom: vi.fn(() => true),
     },
-    setup: { status: vi.fn(), plan: vi.fn(), apply: vi.fn() },
+    setup: {
+      status: () => ({ home, clis: [], attention: [] }),
+      plan: () => ({ id: 'plan', home, permissions: [], entries: [] }),
+      apply: () => [],
+    },
     rules,
     activity: vi.fn(() => ({ rows: [], next: null, writable: true, error: null })),
     send,
@@ -61,7 +86,7 @@ function harness() {
     setTimer: schedule,
   });
   const request = (op: ConfigOp, machineId = 'owner') =>
-    serve.request(machineId, { t: 'config.req', id: 'request', op });
+    serve.request(machineId, { t: 'config.req', id: 'request', op }, 'accepted');
   return { serve, send, audit, settings, files, reloadAgents, schedule, request, rules };
 }
 
@@ -86,6 +111,21 @@ describe('serving linked-machine configuration', () => {
       expect(h.schedule).not.toHaveBeenCalled();
     },
   );
+
+  it('serves every operation while Conduit MCP is off', async () => {
+    const h = harness();
+    h.settings.remoteView.mockReturnValue({
+      rev: 'start',
+      values: { ...DEFAULT_SETTINGS, conduitMcp: false },
+    });
+    for (const op of ops) {
+      await h.request(op);
+      expect(h.send, op.op).toHaveBeenLastCalledWith(
+        'owner',
+        expect.objectContaining({ ok: true }),
+      );
+    }
+  });
 
   it('requires confirmation before turning off agent access', async () => {
     const h = harness();
@@ -158,6 +198,19 @@ describe('serving linked-machine configuration', () => {
       edit.assignment,
       'start',
       'review',
+    );
+    h.rules.review.mockReturnValue({
+      ok: true,
+      requiresNativeReview: true,
+      digest: 'remove',
+      activatesNative: false,
+    });
+    await h.request({ ...edit, assignment: null, confirmed: [] });
+    expect(h.rules.saveAssignment).toHaveBeenLastCalledWith(
+      { kind: 'session', sessionId: 'local' },
+      null,
+      'start',
+      'remove',
     );
   });
 

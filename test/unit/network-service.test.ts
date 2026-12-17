@@ -26,7 +26,7 @@ import {
   verifyProof,
 } from '../../server/network/identity';
 import { createNetwork, type NetworkDeps, type NetworkService } from '../../server/network/index';
-import { openConnection } from '../../server/network/link-connection';
+import * as linkConnections from '../../server/network/link-connection';
 import * as linkManager from '../../server/network/link-manager';
 import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
@@ -70,6 +70,8 @@ afterEach(async () => {
 
 /** What a test server's ports answer with: its ssh config, its sessions, and its observer and events. */
 interface ServerOpts {
+  config?: NetworkDeps['config'];
+  emitConfigChanged?: NetworkDeps['emitConfigChanged'];
   applyHumanInput?: (sessionId: string, data: string) => boolean;
   now?: () => number;
   identity?: Identity;
@@ -581,6 +583,8 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
   const opened: Array<{ command: SessionCommand; folder: string }> = [];
   const net = createNetwork({
     now: opts.now,
+    config: opts.config,
+    emitConfigChanged: opts.emitConfigChanged,
     dir,
     userData: root,
     instance: 'service-test',
@@ -861,7 +865,7 @@ async function signedPeer(
   const hello = { ...testHello(id), protocol: { major: LINK_PROTOCOL.major, minor } };
   if (!hello.nonce) throw new Error('missing nonce');
   const nonce = hello.nonce;
-  const result = await openConnection(stream, {
+  const result = await linkConnections.openConnection(stream, {
     hello,
     now: Date.now,
     log: quiet,
@@ -938,7 +942,119 @@ async function mutualViewPeer(opts: ServerOpts = {}) {
   return { local, id, dial, accept, dialed, accepted };
 }
 
+function configPorts(): NonNullable<NetworkDeps['config']> {
+  return {
+    settings: { remoteView: vi.fn(), setChecked: vi.fn() },
+    files: { read: vi.fn(), write: vi.fn() },
+    reloadAgents: vi.fn(),
+    launchers: {
+      list: vi.fn(() => ({ launchers: [], agents: [] })),
+      addCustom: vi.fn(),
+      removeCustom: vi.fn(),
+      rescan: vi.fn(),
+    },
+    setup: { status: vi.fn(), plan: vi.fn(), apply: vi.fn() },
+    rules: { view: vi.fn(), review: vi.fn(), saveAssignment: vi.fn() },
+    activity: vi.fn(() => ({ rows: [], next: null, writable: true, error: null })),
+  };
+}
+
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
+  it('sends configuration over the dialed channel and serves it on the accepted channel', async () => {
+    const config = configPorts();
+    const emitConfigChanged = vi.fn();
+    const { a, b, bId } = await linkedOverSsh([], cleanup, {
+      a: { emitConfigChanged },
+      b: { config },
+    });
+    const reply = await call(a.net, 'remote.config', {
+      machineId: bId,
+      op: { op: 'activity.get', query: {} },
+    });
+    expect(reply).toEqual({
+      ok: true,
+      result: {
+        op: 'activity',
+        page: { rows: [], next: null, writable: true, error: null },
+      },
+    });
+    expect(config.activity).toHaveBeenCalledExactlyOnceWith({ limit: 100 });
+    b.net.configChanged('launchers');
+    b.net.configChanged('launchers');
+    await until(() => emitConfigChanged.mock.calls.length > 0);
+    expect(emitConfigChanged).toHaveBeenCalledExactlyOnceWith({
+      machineId: bId,
+      revs: { launchers: expect.any(String) },
+    });
+    expect(a.net.port()).not.toHaveProperty('config');
+    expect(a.net.port()).not.toHaveProperty('configPort');
+    await expect(
+      call(b.net, 'remote.config', {
+        machineId: a.net.state().machineId,
+        op: { op: 'activity.get', query: {} },
+      }),
+    ).resolves.toMatchObject({ error: 'peer_unreachable' });
+  });
+
+  it('excludes a controller below the config minor even with a current dialed channel', async () => {
+    const config = configPorts();
+    const { local, accepted, id } = await mutualViewPeer({ config, acceptedMinor: 14 });
+    expect(local.net.configControllers()).toEqual([]);
+    const audit: AuditEvent[] = [];
+    local.net.setAuditTap({ record: (event) => audit.push(event) });
+    accepted.connection.send({ t: 'config.req', id: 'old', op: { op: 'activity.get', query: {} } });
+    await until(() => audit.some((event) => event.kind === 'config.refused' && event.peer === id));
+    expect(config.activity).not.toHaveBeenCalled();
+    expect(accepted.frames.some(({ t }) => t === 'config.res' || t === 'config.changed')).toBe(
+      false,
+    );
+  });
+
+  it('audits an authenticated guest configuration request without accessing its ports', async () => {
+    const config = configPorts();
+    const a = server('owner', undefined, { seedOwner: true, config });
+    const b = server('guest', undefined, { seedOwner: true });
+    const guestId = b.net.state().machineId;
+    const open = linkConnections.openConnection;
+    const guestConnections: Array<Exclude<Awaited<ReturnType<typeof open>>, { error: unknown }>> =
+      [];
+    const spy = vi
+      .spyOn(linkConnections, 'openConnection')
+      .mockImplementation(async (stream, opts) => {
+        const result = await open(stream, opts);
+        if (!('error' in result) && opts.guest && opts.hello.machineId === guestId) {
+          guestConnections.push(result);
+        }
+        return result;
+      });
+    cleanup.push(() => spy.mockRestore());
+    const audit: AuditEvent[] = [];
+    a.net.setAuditTap({ record: (event) => audit.push(event) });
+    await Promise.all([a.net.start(), b.net.start()]);
+    const invite = await call<{
+      code: string[];
+      pairingId: string;
+      inviteAddresses: InviteAddress[];
+    }>(a.net, 'pairing.start', { trust: 'guest' });
+    const joined = await call<{ pairingId: string }>(b.net, 'pairing.join', {
+      code: invite.code.join(' '),
+      addresses: invite.inviteAddresses,
+      expectedTrust: 'guest',
+    });
+    await until(() => [a, b].every(({ net }) => net.state().pairing?.state === 'confirm'));
+    await call(a.net, 'pairing.confirm', { pairingId: invite.pairingId, peerName: 'Sam' });
+    await call(b.net, 'pairing.confirm', { pairingId: joined.pairingId, peerName: 'Ann' });
+    await until(() => [a, b].every(({ net }) => net.state().links[0]?.state === 'up'));
+    const wire = guestConnections.at(-1);
+    if (!wire) throw new Error('Missing guest link');
+    wire.send({ t: 'config.req', id: 'request', op: { op: 'activity.get', query: {} } });
+    await until(() =>
+      audit.some((event) => event.kind === 'config.refused' && event.peer === guestId),
+    );
+    expect(config.activity).not.toHaveBeenCalled();
+    expect(config.rules.view).not.toHaveBeenCalled();
+  });
+
   it('uses one wire for space sync across both up channels of a mutual SSH link', async () => {
     const apply = vi.fn(async () => ({ ok: true as const, changes: [], refused: [] }));
     const fixture = await mutualViewPeer({

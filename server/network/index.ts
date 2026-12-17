@@ -12,6 +12,7 @@ import type {
 import type { LibraryServer } from '../../src/contracts/library';
 import {
   type Capabilities,
+  CONFIG_MIN_MINOR,
   GUEST_CAPABILITIES,
   LINK_PROTOCOL,
   type LinkState,
@@ -20,6 +21,7 @@ import {
   type RequestAnswerBody,
   SPACE_SYNC_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
+import type { ConfigArea } from '../../src/contracts/machine-config';
 import type {
   GuestAccessLevel,
   GuestSessionDirectoryRow,
@@ -69,6 +71,8 @@ import {
 } from './bootstrap';
 import { handleNetworkCall } from './c2';
 import { createCalls, isDialedSsh, isInboundSsh } from './calls';
+import { createConfigClient } from './config-client';
+import { type ConfigServeDeps, createConfigServe } from './config-serve';
 import { createDrive, type Drive, type DriveDeps, driveAllowed } from './drive';
 import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
@@ -128,6 +132,8 @@ export interface NetworkDeps {
   identity: Identity;
   settings(): NetworkSettings;
   emit(state: NetworkState): void;
+  config?: Omit<ConfigServeDeps, 'controller' | 'controllers' | 'send' | 'audit' | 'setTimer'>;
+  emitConfigChanged?(event: ServerEvents['remote.configChanged']): void;
   emitAttention(event: ServerEvents['remote.attention']): void;
   log: NetLog & {
     info(msg: string, data?: Record<string, unknown>): void;
@@ -199,6 +205,8 @@ export interface NetworkService {
   sizeOwnerName(owner: SizeViewer): string | null;
   /** Server settings changed: re-bind the listener if its host or port changed. */
   settingsChanged(): Promise<void>;
+  configChanged(area: ConfigArea): void;
+  configControllers(): { machineId: string; name: string }[];
   state(): NetworkState;
   onRevoked(listener: (machineId: string) => void): () => void;
   /** Dials an ssh target and links it; the C2 link.sshAdd call lands here. */
@@ -368,6 +376,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       selfName(),
     );
     for (const v of views) {
+      if (!live(manager.channelState(v.machineId, 'dialed') ?? undefined))
+        configClient.linkDown(v.machineId);
       const previous = seen.get(v.machineId);
       const before = previous?.state;
       const muted = v.trust === 'own' && v.alertsMuted === true;
@@ -436,6 +446,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const messageBefore = messageSeen.get(machineId);
       pruneLibrarySessions(machineId);
       seen.delete(machineId);
+      configClient.linkDown(machineId);
       snapshotGenerations.delete(machineId);
       remoteAttention.forget(machineId);
       capsSeen.delete(machineId);
@@ -563,7 +574,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     onMalformedSpaceSync: (machineId) => spaceSync?.malformed(machineId),
     onMalformedMessage: (machineId, envelope) => messaging.onMalformedMessage(machineId, envelope),
     onFrame: (machineId, f, channel) => {
-      if (f.t === 'space.sync') {
+      if (f.t === 'config.req') {
+        void configServe
+          ?.request(machineId, f, channel)
+          .catch(() => deps.log.error('configuration response failed'));
+      } else if (f.t === 'config.res') {
+        if (channel === 'dialed') configClient.result(machineId, f);
+      } else if (f.t === 'config.changed') {
+        if (channel === 'dialed') configClient.changed(machineId, f);
+      } else if (f.t === 'space.sync') {
         spaceSync?.frame(
           machineId,
           f,
@@ -666,6 +685,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       if (channel === 'dialed' && cause === 'replacement') {
         fsClient.reconnected(machineId);
         gitClient.reconnected(machineId);
+        configClient.linkDown(machineId);
       }
     },
   });
@@ -862,6 +882,46 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     newId: () => `g_${randomBytes(12).toString('hex')}`,
     after,
   });
+  const configClient = createConfigClient({
+    peer: (machineId) => {
+      const view = manager.view(machineId);
+      const revoked = view?.revokedBy != null;
+      const up =
+        isDialedSsh(store.get(machineId)) &&
+        live(manager.channelState(machineId, 'dialed') ?? undefined);
+      return {
+        state: revoked ? 'revoked' : up ? 'up' : 'down',
+        minor: manager.peerMinor(machineId, 'dialed'),
+      };
+    },
+    send: (machineId, frame) => manager.send(machineId, frame),
+    emit: (event) => deps.emitConfigChanged?.(event),
+    newId: () => `config_${randomBytes(12).toString('hex')}`,
+    after,
+  });
+  const configControllers = () =>
+    manager.views().flatMap(({ machineId }) => {
+      const link = store.get(machineId);
+      return isInboundSsh(link) &&
+        live(manager.channelState(machineId, 'accepted') ?? undefined) &&
+        (manager.peerMinor(machineId, 'accepted') ?? 0) >= CONFIG_MIN_MINOR
+        ? [{ machineId, name: link.name }]
+        : [];
+    });
+  const configServe =
+    deps.config &&
+    createConfigServe({
+      ...deps.config,
+      controller: (machineId) =>
+        configControllers().find((controller) => controller.machineId === machineId) ?? null,
+      controllers: () => configControllers().map(({ machineId }) => machineId),
+      send: (machineId, frame) => {
+        if ((manager.peerMinor(machineId, 'accepted') ?? 0) >= CONFIG_MIN_MINOR)
+          manager.send(machineId, frame);
+      },
+      audit: (event) => audit.record(event),
+      setTimer: after,
+    });
   const fsServe = createFsServe({
     linkOf: (machineId) => store.get(machineId),
     servedState,
@@ -1429,6 +1489,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       libraryLink.stop();
       fsClient.stop();
       gitClient.stop();
+      configClient.stop();
+      configServe?.stop();
       requests.stop();
       policy.stop();
       spaceSync?.close();
@@ -1455,6 +1517,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         sshHosts,
         fs: fsClient,
         git: gitClient,
+        config: configClient,
         shares: shareCalls,
         link: linkCalls,
         peer,
@@ -1463,6 +1526,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       relay.disconnected(peer);
       fsClient.peerGone(peer);
     },
+    configChanged: (area) => configServe?.changed(area),
+    configControllers,
     async settingsChanged() {
       const s = deps.settings();
       if (bound && (bound.host !== s.networkBindHost || bound.port !== s.networkPort)) {

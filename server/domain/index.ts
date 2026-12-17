@@ -21,6 +21,7 @@ import type {
   ResumeRefusalReason,
 } from '../../src/contracts/agent-identity';
 import type { HookPost } from '../../src/contracts/hook-protocol';
+import type { ConfigArea } from '../../src/contracts/machine-config';
 import {
   type NativeLaunchEvidence,
   type NativeLaunchFailure,
@@ -156,6 +157,7 @@ export type DomainLog = Record<
 >;
 
 export interface DomainDeps {
+  onConfigChanged?(area: ConfigArea): void;
   userData: string;
   homeDir: string;
   platform: NodeJS.Platform;
@@ -614,6 +616,7 @@ export function createDomain(deps: DomainDeps): Domain {
     for (const [id, source] of next.briefs) agentBriefs.set(id, source);
     launcherHost.setConfig(next.defs);
     const rescanned = launcherHost.rescan();
+    if (changedConfig) deps.onConfigChanged?.('agents');
     if (changedConfig || rescanned) launchersChanged();
   };
   const launchersChanged = () => {
@@ -767,7 +770,10 @@ export function createDomain(deps: DomainDeps): Domain {
       read: (p) => readBlob(p) ?? null,
       writeAtomic: (p, data) => atomicWriteFileSync(p, data),
     },
-    onChange: () => log.info('scheduler', 'limit rules reloaded'),
+    onChange: () => {
+      log.info('scheduler', 'limit rules reloaded');
+      deps.onConfigChanged?.('limits');
+    },
     log: schedulerLog,
   });
 

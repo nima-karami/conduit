@@ -7,6 +7,7 @@ import {
   type GitOp,
   type GitReqArgs,
   GUEST_LABEL_MAX,
+  isConfigOp,
   SHA256_HEX,
 } from '../../src/contracts/link-protocol';
 import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
@@ -21,6 +22,7 @@ import { GUEST_INVITE_MAX_ADDRESSES } from '../../src/network/guest-invite';
 import { isSshTarget } from '../../src/network/ssh-argv';
 import { decodeTerminalImages } from '../../src/terminal-attachments';
 import { RpcFault } from '../transport/pipe';
+import type { createConfigClient } from './config-client';
 import { DRIVE_INPUT_MAX_BYTES, type Drive } from './drive';
 import type { FsClient } from './fs-client';
 import type { GitClient } from './git-client';
@@ -66,6 +68,7 @@ export interface NetworkCallDeps {
   fs: FsClient;
   /** A's git client for remote.git (plan CON-45). */
   git: GitClient;
+  config: ReturnType<typeof createConfigClient>;
   /** The Host aliases in the user's ssh config, for the Add dialog's list. */
   sshHosts(): string[];
   link: { renameGuest(linkId: string, name: string): void };
@@ -112,6 +115,11 @@ export function handleNetworkCall(
 ): Promise<unknown> | null {
   const p = paramsOf(raw);
   switch (method) {
+    case 'remote.config':
+      if (Object.keys(p).length !== 2 || !isConfigOp(p.op))
+        throw new RpcFault('invalid', 'Expected a configuration operation');
+      return d.config.request(str(p, 'machineId'), p.op);
+
     case 'pairing.start': {
       const trust = p.trust ?? 'own';
       if (trust !== 'own' && trust !== 'guest') throw new RpcFault('invalid', 'Expected trust');

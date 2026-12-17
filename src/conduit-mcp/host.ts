@@ -27,6 +27,7 @@ import {
   type SearchResult,
 } from '../contracts/library';
 import type { RoutedTool, WireRecipientOutcome } from '../contracts/link-protocol';
+import type { ConfigResult } from '../contracts/machine-config';
 import type { NativeSelection, NativeSessionUi } from '../contracts/native-launch';
 import type { RemoteCaller, RemotePrincipal } from '../contracts/remote-principal';
 import type { DraftPort, LaunchPort, McpHostDeps, ObservedEntry } from '../contracts/server-ports';
@@ -128,8 +129,9 @@ import { type AttentionRaise, bannerCandidates, createNotifier, type Notifier } 
 import { reasonText, samePath } from './policy-engine';
 import { validatePolicyAssignment, validatePolicyProfile } from './policy-file';
 import { createPolicyIo, POLICY_MAX_BYTES, type PolicyIo } from './policy-file-fs';
-import { isNativeFamily } from './policy-native';
-import { createPolicyService } from './policy-service';
+import { assignmentMap, isNativeFamily, selectNative } from './policy-native';
+import { pointKey } from './policy-profiles';
+import { createPolicyService, type PolicyService } from './policy-service';
 import { captureTargets, forcesAsk, resolveTargets, type TargetDeps } from './policy-targets';
 import type {
   ActivityDecisionTraceV1,
@@ -137,9 +139,11 @@ import type {
   AssignmentPoint,
   GrantBatchResult,
   LocalPolicyEdit,
+  LocalPolicyReviewResult,
   OneUseOverride,
   PolicyDecision,
   PolicyInput,
+  PolicyState,
   PolicyTarget,
   Principal,
 } from './policy-types';
@@ -268,6 +272,7 @@ type HostLog = Record<
 >;
 
 export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
+  onConfigRulesChange?(): void;
   attention: Pick<
     McpHostDeps['attention'],
     'statusOf' | 'lastOutputAt' | 'onChange' | 'setStuck' | 'needsYouFacts'
@@ -374,6 +379,16 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   tick(): Promise<void>;
   libraryRoleOf(caller: string | RemotePrincipal): RoleId | null;
   networkPort(): McpNetworkPort;
+  configPort(): {
+    sessionRules(): Pick<Extract<ConfigResult, { op: 'sessionRules' }>, 'rev' | 'rows'>;
+    reviewSessionRule(
+      sessionId: string,
+      assignment: Assignment | null,
+      rev: string,
+    ): LocalPolicyReviewResult & { activatesNative?: boolean };
+    saveSessionRule: PolicyService['saveAssignment'];
+    activity: PolicyService['activity']['query'];
+  };
   /** A peer's link was revoked: its grants end. */
   peerRevoked(machineId: string): void;
   /** An audit event from the network, shown in the Activity log as a note row. */
@@ -2308,6 +2323,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     onChanged: () => {
       syncToolLists();
       scheduleBroadcast();
+      deps.onConfigRulesChange?.();
     },
   });
   const validPoint = (point: unknown): point is AssignmentPoint => {
@@ -5799,6 +5815,76 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         count: null,
       });
     },
+
+    configPort: () => ({
+      sessionRules() {
+        const local = deps.sessions.list().map(({ id }) => ({
+          sessionId: id,
+          launchedCli: knownLaunchedCli(id),
+        }));
+        const view = policyService.ui(local);
+        const assignments = new Map(
+          view.assignments.flatMap(({ point, assignment }) =>
+            point.kind === 'session' ? [[point.sessionId, assignment] as const] : [],
+          ),
+        );
+        return {
+          rev: view.editToken,
+          rows: local.map(({ sessionId }) => ({
+            sessionId,
+            assignment: assignments.get(sessionId) ?? null,
+            inheritedPoint: view.sessions[sessionId].inheritedPoint,
+            inheritedProfileId: view.sessions[sessionId].inheritedProfileId,
+          })),
+        };
+      },
+      reviewSessionRule(sessionId, assignment, rev) {
+        if (!deps.sessions.get(sessionId)) return { ok: false, error: 'not-found' };
+        const point: AssignmentPoint = { kind: 'session', sessionId };
+        const edit = { kind: 'assignment' as const, point, assignment };
+        if (!knownAssignment(point, assignment) || !withinPolicyLimit(edit)) {
+          return { ok: false, error: 'invalid-value' };
+        }
+        const review = policyService.reviewLocalPolicy(edit, rev);
+        if (!review.ok || !review.requiresNativeReview) return review;
+        const view = policyService.ui([]);
+        const before: PolicyState = {
+          profiles: view.profiles,
+          assignments: assignmentMap(view.assignments),
+          grants: [],
+          overrides: [],
+          sessionDenials: [],
+          failClosed: false,
+        };
+        const assignments = new Map(before.assignments);
+        if (assignment) assignments.set(pointKey(point), assignment);
+        else assignments.delete(pointKey(point));
+        const after = { ...before, assignments };
+        const activatesNative = (['claude', 'codex'] as const).some((family) => {
+          const previous = selectNative(before, sessionId, family);
+          const next = selectNative(after, sessionId, family);
+          return (
+            next.status === 'available' &&
+            next.intent.optedIn &&
+            (previous.status !== 'available' ||
+              !previous.intent.optedIn ||
+              (next.intent.requested !== null &&
+                JSON.stringify(previous.intent.requested) !==
+                  JSON.stringify(next.intent.requested)))
+          );
+        });
+        return { ...review, activatesNative };
+      },
+      saveSessionRule(point, assignment, rev, nativeReview) {
+        if (point.kind !== 'session' || !deps.sessions.get(point.sessionId)) {
+          return { ok: false, error: 'not-found' };
+        }
+        const result = policyService.saveAssignment(point, assignment, rev, nativeReview);
+        if (result.ok) flow.recheck();
+        return result;
+      },
+      activity: (query) => policyService.activity.query(query),
+    }),
 
     networkPort: (): McpNetworkPort => ({
       spaceRuleChanges: (from, to) => policyService.spaceRuleChanges(from, to),

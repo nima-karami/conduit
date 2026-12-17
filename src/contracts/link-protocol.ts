@@ -64,7 +64,7 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 12 added size ownership; minor 13 added the session detail fields
 // (docs/plans/2026-12-16-linked-machines-as-one.plan.md, C1 and C2).
 // Minor 14 adds shared-space sync (shared-spaces plan D3).
-// Minor 15 adds owner answers and their permission descriptions (remote-settings plan, E2).
+// Minor 15 adds owner answers and configuration (remote-settings plan, E2–E3).
 export const LINK_PROTOCOL = { major: 1, minor: 15 } as const;
 export const SPACE_SYNC_MIN_MINOR = 14;
 export const CONFIG_MIN_MINOR = 15;
@@ -1674,7 +1674,7 @@ function isConfigAssignment(v: unknown, sessionId: string): boolean {
   );
 }
 
-function isConfigOp(v: unknown): boolean {
+export function isConfigOp(v: unknown): v is ConfigOp {
   if (!isRec(v)) return false;
   switch (v.op) {
     case 'settings.get':
