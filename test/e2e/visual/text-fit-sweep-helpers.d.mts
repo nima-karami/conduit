@@ -46,3 +46,8 @@ export function captureSweepCrop(
   options?: { clip?: Clip },
   log?: (message: string) => void,
 ): Promise<Clip | null>;
+
+export function applyRecropClips(
+  findings: { id: string; clip?: Clip | null }[],
+  clips: ReadonlyMap<string, Clip | null>,
+): void;

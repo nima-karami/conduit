@@ -42,7 +42,7 @@ import {
 } from '../harness.mjs';
 import { auditTextFit } from './text-fit.mjs';
 import { buildStressFixture, NOSPACE_FILE } from './text-fit-fixture.mjs';
-import { captureSweepCrop, withSweepPass } from './text-fit-sweep-helpers.mjs';
+import { applyRecropClips, captureSweepCrop, withSweepPass } from './text-fit-sweep-helpers.mjs';
 import { auditVCenter } from './v-center.mjs';
 
 const THEMES = ['aero', 'aero-dark', 'neon'];
@@ -55,6 +55,7 @@ const flag = (name, fallback) => {
 const outDir = flag('out', join(tmpdir(), 'claude-scratch', 'text-fit-sweep'));
 const recropFile = flag('recrop', '');
 const recrop = recropFile ? JSON.parse(readFileSync(recropFile, 'utf8')) : null;
+const recropClips = new Map();
 const recropPasses = recrop ? [...new Set(recrop.map((f) => f.pass))] : [];
 const themeArg = flag('theme', '');
 const sizeArg = flag('size', '');
@@ -713,8 +714,7 @@ async function capturePass({
     for (const f of recropFor(name)) {
       signal.throwIfAborted();
       const clip = await captureSweepCrop(page, f, join(crops, `${f.id}.png`), { clip: f.clip });
-      const current = findings.find(({ id }) => id === f.id);
-      if (current) current.clip = clip;
+      recropClips.set(f.id, clip);
     }
     console.log(`  ${pass}/${name}.png  (${found.length} finding${found.length === 1 ? '' : 's'})`);
   };
@@ -858,7 +858,9 @@ async function capturePass({
     const kept = existsSync(file)
       ? JSON.parse(readFileSync(file, 'utf8')).filter((f) => !covered.includes(f.shot))
       : [];
-    writeFileSync(file, JSON.stringify([...kept, ...findings], null, 2));
+    const passFindings = [...kept, ...findings];
+    applyRecropClips(passFindings, recropClips);
+    writeFileSync(file, JSON.stringify(passFindings, null, 2));
   }
   return { pass, covered, count: findings.length };
 }
@@ -904,6 +906,7 @@ async function sweep(signal) {
     const f = join(outDir, d.name, 'findings.json');
     if (d.isDirectory() && existsSync(f)) merged.push(...JSON.parse(readFileSync(f, 'utf8')));
   }
+  applyRecropClips(merged, recropClips);
   writeFileSync(join(outDir, 'findings.json'), JSON.stringify(merged, null, 2));
   for (const r of results)
     console.log(`[text-fit] ${r.pass}: ${r.covered.length} shots, ${r.count} findings`);

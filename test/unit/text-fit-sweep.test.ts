@@ -2,7 +2,11 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { captureSweepCrop, withSweepPass } from '../e2e/visual/text-fit-sweep-helpers.mjs';
+import {
+  applyRecropClips,
+  captureSweepCrop,
+  withSweepPass,
+} from '../e2e/visual/text-fit-sweep-helpers.mjs';
 
 describe('text-fit pass cleanup', () => {
   it('releases the profile when writing findings fails', async () => {
@@ -19,23 +23,34 @@ describe('text-fit pass cleanup', () => {
     expect(release).toHaveBeenCalledExactlyOnceWith(session);
   });
 
-  it('logs cleanup failure without masking the scene error', async () => {
+  const cleanupFailure = new Error('profile removal failed');
+  const failingRelease = (log: (message: string) => void) => ({
+    launch: async () => ({}),
+    release: async () => {
+      throw cleanupFailure;
+    },
+    signal: new AbortController().signal,
+    log,
+  });
+
+  it('logs and rejects a cleanup failure after a successful pass', async () => {
     const log = vi.fn();
+    await expect(withSweepPass(failingRelease(log), () => 'done')).rejects.toBe(cleanupFailure);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('profile removal failed'));
+  });
+
+  it('keeps the scene error and attaches the cleanup failure', async () => {
+    const log = vi.fn();
+    const sceneFailure = new Error('scene failed');
     await expect(
-      withSweepPass(
-        {
-          launch: async () => ({}),
-          release: async () => {
-            throw new Error('profile removal failed');
-          },
-          signal: new AbortController().signal,
-          log,
-        },
-        async () => {
-          throw new Error('scene failed');
-        },
-      ),
-    ).rejects.toThrow('scene failed');
+      withSweepPass(failingRelease(log), () => {
+        throw sceneFailure;
+      }),
+    ).rejects.toMatchObject({
+      name: 'AggregateError',
+      message: 'scene failed',
+      errors: [sceneFailure, cleanupFailure],
+    });
     expect(log).toHaveBeenCalledWith(expect.stringContaining('profile removal failed'));
   });
 
@@ -118,4 +133,23 @@ describe('text-fit crop isolation', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('screenshot timed out'));
     expect(screenshot).toHaveBeenCalledTimes(2);
   });
+});
+
+it('updates all findings for a recrop, including findings carried from eye review', () => {
+  const clip = { x: 1, y: 2, width: 100, height: 20 };
+  const recoveredClip = { ...clip, x: 5 };
+  const findings = [
+    { id: 'failed', source: 'eye', clip: { ...clip } },
+    { id: 'failed', source: 'detector', clip: { ...clip } },
+    { id: 'recovered', source: 'eye', clip: null },
+    { id: 'other', source: 'eye', clip },
+  ];
+  applyRecropClips(
+    findings,
+    new Map([
+      ['failed', null],
+      ['recovered', recoveredClip],
+    ]),
+  );
+  expect(findings.map((finding) => finding.clip)).toEqual([null, null, recoveredClip, clip]);
 });

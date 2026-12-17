@@ -19,20 +19,35 @@ export async function withSweepPass({ launch, release, signal, log = console.err
       .then(release, () => undefined)
       .catch((error) => {
         log(`  ! pass cleanup failed: ${messageOf(error)}`);
+        return { error };
       }));
   const interrupt = () => {
     // A pending screenshot may not settle until its window closes.
     void close();
   };
   signal.addEventListener('abort', interrupt, { once: true });
+  let result;
+  let passFailure;
   try {
     const session = await opening;
     signal.throwIfAborted();
-    return await run(session);
+    result = await run(session);
+  } catch (error) {
+    passFailure = { error };
   } finally {
     signal.removeEventListener('abort', interrupt);
-    await close();
   }
+  const cleanupFailure = await close();
+  if (passFailure && cleanupFailure) {
+    throw new AggregateError(
+      [passFailure.error, cleanupFailure.error],
+      messageOf(passFailure.error),
+      { cause: passFailure.error },
+    );
+  }
+  if (passFailure) throw passFailure.error;
+  if (cleanupFailure) throw cleanupFailure.error;
+  return result;
 }
 
 export async function captureSweepCrop(page, finding, path, { clip } = {}, log = console.log) {
@@ -48,4 +63,11 @@ export async function captureSweepCrop(page, finding, path, { clip } = {}, log =
       }
     },
   });
+}
+
+export function applyRecropClips(findings, clips) {
+  for (const finding of findings) {
+    const clip = clips.get(finding.id);
+    if (clip !== undefined) finding.clip = clip;
+  }
 }
