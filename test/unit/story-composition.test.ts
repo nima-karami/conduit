@@ -65,10 +65,25 @@ it('subscribes only to the current story, restores an outline and resets list de
   expect(state.outline('main')).toBe('AgentRow');
   expect(state.changed('main', [])).toBe(true);
   expect(state.changed('main', [])).toBe(false);
+  state.update('main', { storyId: 'other', active: true, id: 'wrong' });
+  expect(state.isActive('main')).toBe(true);
+  expect(state.outline('main')).toBe('AgentRow');
+  expect(state.changed('main', [])).toBe(false);
   state.update('main', { storyId: 'main', active: false, id: 'AgentRow' });
   expect(state.isActive('main')).toBe(false);
   expect(state.outline('main')).toBeNull();
   expect(state.changed('main', [])).toBe(false);
   state.update('main', { storyId: 'main', active: true, id: 'AgentRow' });
   expect(state.changed('main', [])).toBe(true);
+});
+
+it('preserves the line of a default export expression on the line after export default', async () => {
+  const { markComponents } = await import('../../storybook/plugins/component-marks');
+  const { parseSource } = await import('../../storybook/checks/components.mjs');
+  const file = '/repo/webview/demo.tsx';
+  const source = 'export default\n  () => <main />;\nexport function Later() { return <div />; }';
+  const transformed = markComponents(source, file, 'webview/demo.tsx');
+  expect(transformed?.split('\n')[1]).toContain('() => <main />');
+  expect(transformed?.split('\n')[2]).toContain('function Later');
+  expect(() => parseSource(transformed ?? '', file)).not.toThrow();
 });

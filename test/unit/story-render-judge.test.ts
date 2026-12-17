@@ -4,6 +4,7 @@ import {
   judgeVisit,
   type StoryVisit,
   storiesToVisit,
+  visitProblemDetail,
 } from '../../storybook/checks/render-judge.mjs';
 
 const visit: StoryVisit = {
@@ -115,3 +116,21 @@ it('rejects missing and inconsistent manifests', () => {
   expect(() => indexedStoryIds({}, [path], [path], false)).toThrow(/index entry/i);
   expect(indexedStoryIds({ demo: entry }, [path], [path], true)).toEqual(['demo--on']);
 });
+
+it.each(['Page crashed', 'visit exceeded 20 seconds'])(
+  'keeps collected diagnostics when the visit ends with %s',
+  (reason) => {
+    expect(
+      visitProblemDetail(
+        {
+          ...visit,
+          ready: false,
+          consoleErrors: ['console error'],
+          pageErrors: ['uncaught'],
+          faults: [{ kind: 'message', name: 'unknown' }],
+        },
+        reason,
+      ),
+    ).toBe(`console error; uncaught; ${reason}; unhandled host message: unknown`);
+  },
+);

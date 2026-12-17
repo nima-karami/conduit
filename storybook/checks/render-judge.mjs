@@ -6,7 +6,7 @@ function errorMessage(text) {
   return text;
 }
 
-export function judgeVisit(visit) {
+export function visitProblemDetail(visit, interruption) {
   const errors = new Set([...visit.consoleErrors.map(errorMessage), ...visit.pageErrors]);
   for (const { kind, name } of visit.faults) {
     errors.delete(`[story host] unhandled ${kind}: ${name}`);
@@ -17,10 +17,15 @@ export function judgeVisit(visit) {
   }
   problems.push(...errors);
   if (visit.storyError) problems.push(visit.storyError);
-  else if (!visit.ready) problems.push('story never became ready');
+  if (interruption) problems.push(interruption);
+  else if (!visit.storyError && !visit.ready) problems.push('story never became ready');
   problems.push(...visit.faults.map(({ kind, name }) => `unhandled host ${kind}: ${name}`));
   problems.push(...visit.foreignRequests.map((url) => `blocked foreign request: ${url}`));
-  const detail = [...new Set(problems)].join('; ').replace(/\s*\r?\n\s*/g, ' ');
+  return [...new Set(problems)].join('; ').replace(/\s*\r?\n\s*/g, ' ');
+}
+
+export function judgeVisit(visit) {
+  const detail = visitProblemDetail(visit);
   return detail ? [`${visit.id} [${visit.theme}] ${detail}`] : [];
 }
 

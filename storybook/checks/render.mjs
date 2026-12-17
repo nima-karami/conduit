@@ -8,7 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
-import { indexedStoryIds, judgeVisit, storiesToVisit } from './render-judge.mjs';
+import {
+  indexedStoryIds,
+  judgeVisit,
+  storiesToVisit,
+  visitProblemDetail,
+} from './render-judge.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
 
 const site = fileURLToPath(new URL('../out/site', import.meta.url));
@@ -173,6 +178,9 @@ function createVisitor(page, origin, session) {
           page.once('crash', onCrash);
         }),
       ]);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(visitProblemDetail(visitResult, reason), { cause: error });
     } finally {
       clearTimeout(timer);
       page.off('crash', onCrash);
