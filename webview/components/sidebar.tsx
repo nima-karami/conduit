@@ -21,8 +21,10 @@ import {
   wouldCreateTreeCycle,
 } from '../../src/agent-tree';
 import type { McpNotConnected, McpSessionBadge } from '../../src/conduit-mcp/ui-types';
+import { AGENT_MANAGE_MIN_MINOR } from '../../src/contracts/link-protocol';
 import { type Rect, triggerMenu } from '../../src/menu-position';
 import { normalizeProjectName, renamedProjectName } from '../../src/project-name';
+import { normalizeSessionLabel } from '../../src/session-agent-identity';
 import {
   deleteProjectDialog,
   openBoardTarget,
@@ -53,6 +55,7 @@ import { MACHINES_STR } from '../machines-strings';
 import { cardMcpStatus } from '../mcp-card-status';
 import { type MoveGrip, panelMoveDragProps } from '../panel-move-grip';
 import { type MoveSession, projectAnnouncer } from '../project-announcer';
+import type { RemoteManage } from '../remote-manage';
 import { type RemoteKey, type RemoteSessionRow as RemoteRow, remoteNode } from '../remote-sessions';
 import { computeWindow } from '../review-window';
 import {
@@ -206,6 +209,9 @@ export function Sidebar({
   activeRemoteId,
   onSelectRemote,
   onCloseRemote,
+  onManageRemote,
+  onNewRemote,
+  onUpdateRemote,
   onMoveSession,
   externalTreeParentIds,
   expandTreeParent,
@@ -259,6 +265,9 @@ export function Sidebar({
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
   onCloseRemote?: (key: RemoteKey) => void;
+  onManageRemote?: RemoteManage['run'];
+  onNewRemote?: (row: RemoteRow) => void;
+  onUpdateRemote?: (machineId: string) => void;
   onMoveSession: MoveSession;
 }) {
   const tree = useSidebarTreeState();
@@ -315,6 +324,13 @@ export function Sidebar({
   );
   const labelFor = useCallback((s: Session) => sessionAgentLabel(agents, s), [agents]);
 
+  const [renamingRemote, setRenamingRemote] = useState<string | null>(null);
+  const [remoteDrag, setRemoteDrag] = useState<RemoteRow | null>(null);
+  const online = (row: RemoteRow) => row.machineState === 'up' || row.machineState === 'degraded';
+  const manageRemote = (row: RemoteRow) =>
+    online(row) &&
+    (row.protocolMinor ?? 0) >= AGENT_MANAGE_MIN_MINOR &&
+    onManageRemote !== undefined;
   const nodes = useMemo<AgentNode[]>(
     () => [...sessions, ...remoteRows.map((row) => remoteNode(row, projects))],
     [sessions, remoteRows, projects],
@@ -348,10 +364,11 @@ export function Sidebar({
       buildSpaceRows({
         projects,
         sessions: nodes,
+        showEmptyLoose: remoteDrag !== null,
         runtime,
         askSessionIds,
       }),
-    [projects, nodes, runtime, askSessionIds],
+    [projects, nodes, runtime, askSessionIds, remoteDrag],
   );
   const visibleSpaceRows = useMemo(
     () =>
@@ -506,16 +523,34 @@ export function Sidebar({
   const [dropKey, setDropKey] = useState<string | null>(null);
   const sessionsById = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
 
+  const moveRemote = (row: RemoteRow, space: string | null) => {
+    if (!manageRemote(row) || (row.session.space?.sharedId ?? null) === space) return;
+    void onManageRemote?.(row.key, {
+      op: 'move',
+      sessionId: row.key.sessionId,
+      space,
+      confirm: { guests: [], rules: [] },
+    });
+  };
+
   const spaceDrop = (row: SpaceRowModel): SpaceDropHandlers | undefined => {
     if (row.key === SPACE_KEY_ALL) return undefined;
     const target = row.projectId ?? undefined;
+    const project = projects.find((entry) => entry.id === target);
+    const shared =
+      target === undefined ? null : project?.held ? undefined : project?.sharedIds?.[0];
+    const acceptsRemote =
+      remoteDrag !== null &&
+      manageRemote(remoteDrag) &&
+      shared !== undefined &&
+      (remoteDrag.session.space?.sharedId ?? null) !== shared;
     const accepts = () => {
       const s = dragIdRef.current ? sessionsById.get(dragIdRef.current) : undefined;
       return s !== undefined && s.projectId !== target ? s : undefined;
     };
     return {
       onDragOver: (e) => {
-        if (!accepts()) return;
+        if (!accepts() && !acceptsRemote) return;
         e.preventDefault();
         setDropKey(row.key);
       },
@@ -525,6 +560,8 @@ export function Sidebar({
       },
       onDrop: (e) => {
         e.preventDefault();
+        if (remoteDrag && acceptsRemote && shared !== undefined) moveRemote(remoteDrag, shared);
+        setRemoteDrag(null);
         const s = accepts();
         if (s)
           onMoveSession(s.id, row.projectId, {
@@ -944,15 +981,76 @@ export function Sidebar({
     at: Pick<MenuState, 'x' | 'y' | 'anchor' | 'keyboard'>,
   ) => {
     noteMenuRow(row.id);
-    const items: MenuItem[] = [
+    const items: MenuState['items'] = [
       { label: SIDEBAR_STR.viewMenu.openRemote, onClick: () => onSelectRemote(row.key) },
     ];
-    if (row.session.status === 'running' && onCloseRemote) {
-      items.push({
-        label: SIDEBAR_STR.menu.close,
-        disabled: row.machineState !== 'up' && row.machineState !== 'degraded',
-        onClick: () => onCloseRemote(row.key),
-      });
+    if (manageRemote(row)) {
+      items.push(
+        { label: SIDEBAR_STR.menu.rename, hint: 'F2', onClick: () => setRenamingRemote(row.id) },
+        {
+          label: MACHINES_STR.moveRemoteSpace,
+          submenu: () => [
+            { label: SIDEBAR_STR.noSpace, onClick: () => moveRemote(row, null) },
+            ...[...projects]
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((project) => ({
+                label: project.name,
+                disabled: project.held !== undefined || !project.sharedIds?.length,
+                onClick: () => {
+                  if (project.sharedIds?.[0]) moveRemote(row, project.sharedIds[0]);
+                },
+              })),
+          ],
+        },
+      );
+      if (row.session.status !== 'running') {
+        items.push(
+          {
+            label: 'Relaunch',
+            onClick: () =>
+              void onManageRemote?.(row.key, {
+                op: 'relaunch',
+                sessionId: row.key.sessionId,
+              }),
+          },
+          {
+            label: SIDEBAR_STR.menu.close,
+            onClick: () =>
+              void onManageRemote?.(row.key, {
+                op: 'remove',
+                sessionId: row.key.sessionId,
+              }),
+          },
+        );
+      } else if (onCloseRemote)
+        items.push({
+          label: SIDEBAR_STR.menu.close,
+          onClick: () => onCloseRemote(row.key),
+        });
+      if (onNewRemote)
+        items.push({ label: MACHINES_STR.newAgentRemote, onClick: () => onNewRemote(row) });
+    } else if (online(row)) {
+      if (row.session.status === 'running' && onCloseRemote)
+        items.push({
+          label: SIDEBAR_STR.menu.close,
+          onClick: () => onCloseRemote(row.key),
+        });
+      if (
+        row.protocolMinor !== undefined &&
+        row.protocolMinor < AGENT_MANAGE_MIN_MINOR &&
+        onUpdateRemote
+      )
+        items.push(
+          {
+            label: MACHINES_STR.remoteManageOld(row.machineName),
+            disabled: true,
+            onClick: () => {},
+          },
+          {
+            label: MACHINES_STR.remoteUpdateAction,
+            onClick: () => onUpdateRemote(row.key.machineId),
+          },
+        );
     }
     setMenu({ ...at, items });
   };
@@ -1064,9 +1162,10 @@ export function Sidebar({
         setSelection((cur) => applyRowClick(cur, id, { ctrl: true, shift: false }, visibleRowIds));
         return;
       case 'F2':
-        if (remote) return;
+        if (remote && !manageRemote(remote)) return;
         e.preventDefault();
-        onSetRenaming(id);
+        if (remote) setRenamingRemote(remote.id);
+        else onSetRenaming(id);
         return;
       case 'ContextMenu':
       case 'F10': {
@@ -1311,6 +1410,33 @@ export function Sidebar({
           onSelectRemote(remote.key);
         }}
         onToggleFold={() => toggleFold(remote.id)}
+        editing={renamingRemote === remote.id}
+        onRenameEnd={(draft) => {
+          setRenamingRemote(null);
+          const name = draft === null ? undefined : normalizeSessionLabel(draft);
+          if (name && name !== remote.session.label && manageRemote(remote))
+            void onManageRemote?.(remote.key, {
+              op: 'rename',
+              sessionId: remote.key.sessionId,
+              name,
+            });
+          requestAnimationFrame(() => focusItem(remote.id));
+        }}
+        drag={
+          manageRemote(remote)
+            ? {
+                onDragStart: (event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', remote.id);
+                  setRemoteDrag(remote);
+                },
+                onDragEnd: () => {
+                  setRemoteDrag(null);
+                  setDropKey(null);
+                },
+              }
+            : undefined
+        }
         onTooltipEscape={() => setSelection(NO_SELECTION)}
         onContextMenu={(e) => {
           e.preventDefault();

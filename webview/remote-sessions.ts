@@ -4,7 +4,11 @@ import { MACHINES_STR } from './machines-strings';
 // never local Sessions (plan CON-41 decisions 6–7).
 
 import type { AgentNode } from '../src/agent-node';
-import type { MonitorSession, MonitorSnapshot } from '../src/contracts/link-protocol';
+import {
+  AGENT_MANAGE_MIN_MINOR,
+  type MonitorSession,
+  type MonitorSnapshot,
+} from '../src/contracts/link-protocol';
 import type { MachineState } from '../src/contracts/machines';
 import type { NetworkState } from '../src/contracts/network-state';
 import { folderKey } from '../src/folder-key';
@@ -23,6 +27,7 @@ export interface RemoteSessionRow {
   id: string;
   machineName: string;
   machineState: MachineState;
+  protocolMinor?: number;
   session: MonitorSession;
   parentId: string | null;
 }
@@ -43,6 +48,36 @@ export function remoteFolders(row: RemoteSessionRow): string[] {
 
 export function remoteAgentLabel(agentId: string, agents?: MonitorSnapshot['agents']): string {
   return agents?.find(({ id }) => id === agentId)?.label ?? agentId;
+}
+
+export interface NewSessionMachineOption {
+  id: string;
+  name: string;
+  unavailable?: 'Offline' | 'Update Conduit';
+  agents: readonly { id: string; label: string }[];
+}
+
+export function remoteMachineChoices(network: NetworkState | null): NewSessionMachineOption[] {
+  if (!network) return [];
+  return network.machines
+    .flatMap((machine): NewSessionMachineOption[] => {
+      const link = network.links.find((entry) => entry.machineId === machine.machine_id);
+      if (link?.trust !== 'own' || link.transport !== 'ssh') return [];
+      return [
+        {
+          id: machine.machine_id,
+          name: machine.machine,
+          agents: link.snapshot?.agents ?? [],
+          unavailable:
+            machine.state !== 'up' && machine.state !== 'degraded'
+              ? 'Offline'
+              : (link.protocolMinor ?? 0) < AGENT_MANAGE_MIN_MINOR
+                ? 'Update Conduit'
+                : undefined,
+        },
+      ];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function remoteSessionRows(
@@ -70,6 +105,7 @@ export function remoteSessionRows(
         id,
         machineName: machine.machine,
         machineState: machine.state,
+        protocolMinor: link.trust === 'own' ? link.protocolMinor : undefined,
         session,
         parentId: null,
       });

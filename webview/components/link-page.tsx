@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
+import { AGENT_MANAGE_MIN_MINOR } from '../../src/contracts/link-protocol';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import type { Capability } from '../../src/contracts/remote-principal';
 import { triggerMenu } from '../../src/menu-position';
@@ -219,6 +220,13 @@ export function LinkPage({
     }
   };
   let banner = '';
+  if (
+    state === 'up' &&
+    ownLink?.trust === 'own' &&
+    ownLink.protocolMinor !== undefined &&
+    ownLink.protocolMinor < AGENT_MANAGE_MIN_MINOR
+  )
+    banner = MACHINES_STR.remoteUpdateSteps(name);
   if (state === 'connecting') banner = 'Connecting…';
   if (state === 'degraded') banner = 'Slow connection';
   if (state === 'down')

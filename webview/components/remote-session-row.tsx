@@ -10,7 +10,7 @@ import { MACHINES_STR } from '../machines-strings';
 import { type RemoteSessionRow as Row, remoteNode } from '../remote-sessions';
 import { SIDEBAR_STR } from '../sidebar-strings';
 import { Popover } from './popover';
-import { AgentMark, type RowGuides } from './session-card';
+import { AgentMark, RenameInput, type RowGuides } from './session-card';
 
 export function remoteSessionIcon(session: Row['session']): ResolvedSessionIcon {
   if (session.icon?.override) return { type: 'lucide', name: session.icon.override };
@@ -33,6 +33,9 @@ export function RemoteSessionRow({
   onSelect,
   onToggleFold,
   onTooltipEscape,
+  editing,
+  onRenameEnd,
+  drag,
   onContextMenu,
   onFocus,
 }: {
@@ -48,6 +51,9 @@ export function RemoteSessionRow({
   onSelect: () => void;
   onToggleFold: () => void;
   onTooltipEscape: () => void;
+  editing?: boolean;
+  onRenameEnd: (draft: string | null) => void;
+  drag?: { onDragStart: React.DragEventHandler; onDragEnd: React.DragEventHandler };
   onContextMenu: (event: React.MouseEvent) => void;
   onFocus?: () => void;
 }) {
@@ -93,6 +99,9 @@ export function RemoteSessionRow({
         descendantNeedsYou,
       })}
       tabIndex={tabbable ? 0 : -1}
+      draggable={drag !== undefined && !editing}
+      onDragStart={drag?.onDragStart}
+      onDragEnd={drag?.onDragEnd}
       style={{ '--agent-depth': depth } as React.CSSProperties}
       onFocus={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -122,25 +131,34 @@ export function RemoteSessionRow({
           aria-hidden
         />
       )}
-      <button
-        type="button"
-        className="session__select"
-        data-agent-action="select"
-        aria-label={label}
-        tabIndex={-1}
-        onClick={onSelect}
-      >
-        <SessionGlyph icon={remoteSessionIcon(session)} size={depth > 0 ? 13 : 15} />
-        <span className="session__label">
-          <span className="session__name">{label}</span>
-          {status && (
-            <span className="session__status-text" aria-hidden>
-              {' · '}
-              <bdi>{status}</bdi>
-            </span>
-          )}
-        </span>
-      </button>
+      {editing ? (
+        <RenameInput
+          name={label}
+          label={`Rename ${label}`}
+          className="proj__rename remote-session__rename"
+          onEnd={onRenameEnd}
+        />
+      ) : (
+        <button
+          type="button"
+          className="session__select"
+          data-agent-action="select"
+          aria-label={label}
+          tabIndex={-1}
+          onClick={onSelect}
+        >
+          <SessionGlyph icon={remoteSessionIcon(session)} size={depth > 0 ? 13 : 15} />
+          <span className="session__label">
+            <span className="session__name">{label}</span>
+            {status && (
+              <span className="session__status-text" aria-hidden>
+                {' · '}
+                <bdi>{status}</bdi>
+              </span>
+            )}
+          </span>
+        </button>
+      )}
       {tree.childIds.length > 0 && (
         <button
           type="button"

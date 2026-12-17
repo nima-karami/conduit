@@ -273,3 +273,22 @@ describe('startBlock', () => {
     expect(startBlock(ready, view(), agents)).toBeNull();
   });
 });
+
+it('switches machine without carrying over the agent or folders and keeps the name and project', () => {
+  const seeded = initialNewSessionState({
+    agentId: 'cli:claude',
+    projectId: 'p1',
+    home: '/w/a',
+    roots: ['/w/b'],
+  });
+  const named = reduceNewSession(seeded, { type: 'setName', name: 'Build' }, ctx());
+  const remote = reduceNewSession(named, { type: 'setMachine', machineId: 'studio' }, ctx());
+  expect(remote).toMatchObject({
+    machineId: 'studio',
+    name: 'Build',
+    projectId: 'p1',
+    agentId: '',
+    folders: [],
+    probes: {},
+  });
+});

@@ -33,6 +33,7 @@ import type { AgentCli } from '../src/conduit-mcp/install-types';
 import { pointKey } from '../src/conduit-mcp/policy-profiles';
 import type { Handle } from '../src/conduit-mcp/types';
 import type { McpNotConnected, McpSessionBadge } from '../src/conduit-mcp/ui-types';
+import { AGENT_START_MS, type AgentOp } from '../src/contracts/link-protocol';
 import {
   type DeleteOutcome,
   permanentConfirmMessage,
@@ -326,6 +327,7 @@ import { quitStopFailureDialog } from './quit-stop-dialog';
 import { pushRecentDoc, type RecentDoc, recentPaletteId, recentSubtitle } from './recent-docs';
 import { closeRemoteBuffer } from './remote-file-saves';
 import { remoteRepoPath } from './remote-git-store';
+import { createRemoteManage } from './remote-manage';
 import {
   localCommandSession,
   missingRemoteState,
@@ -333,6 +335,7 @@ import {
   type RemoteSessionRow,
   remoteCloseConfirmation,
   remoteKeyId,
+  remoteMachineChoices,
   remoteNode,
   remoteSessionRows,
 } from './remote-sessions';
@@ -2504,9 +2507,67 @@ export function App() {
     selectAgent,
     onMessage: messageLink,
   });
-  const remoteRows = useMemo(
+  const rawRemoteRows = useMemo(
     () => (network ? remoteSessionRows(network, sessions) : []),
     [network, sessions],
+  );
+  const remoteFacts = useRef({ rows: rawRemoteRows, projects: state?.projects });
+  remoteFacts.current = { rows: rawRemoteRows, projects: state?.projects };
+  const requestAgent = useCallback(async (machineId: string, attempt: string, op: AgentOp) => {
+    const reply = await requestHost(
+      (requestId) => ({ type: 'remote:manage', machineId, attempt, op, requestId }),
+      ['remote:managed'],
+      AGENT_START_MS + 5000,
+    );
+    return (
+      reply?.reply ?? {
+        ok: false as const,
+        error: 'no_answer' as const,
+        message: 'The machine has not answered yet.',
+      }
+    );
+  }, []);
+  const remoteCloseGuard = useRef(confirmRemoteClose);
+  remoteCloseGuard.current = confirmRemoteClose;
+  const remoteRemoved = useRef<(key: RemoteKey) => void>(() => {});
+  const [remoteManage] = useState(() =>
+    createRemoteManage({
+      request: requestAgent,
+      beforeRemove: (key) => remoteCloseGuard.current(key),
+      onRemoved: (key) => remoteRemoved.current(key),
+      confirm: showConfirm,
+      toast: pushToast,
+      describe: (key, op) => ({
+        agent:
+          remoteFacts.current.rows.find((row) => row.id === remoteKeyId(key))?.session.label ??
+          'Agent',
+        space:
+          op.op === 'move' && op.space
+            ? (remoteFacts.current.projects?.find((project) =>
+                project.sharedIds?.includes(op.space ?? ''),
+              )?.name ?? 'Space')
+            : SIDEBAR_STR.noSpace,
+      }),
+    }),
+  );
+  const remoteEditVersion = useSyncExternalStore(remoteManage.subscribe, remoteManage.snapshot);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the revision invalidates the overlays.
+  const remoteRows = useMemo(
+    () => rawRemoteRows.map(remoteManage.overlay),
+    [rawRemoteRows, remoteManage, remoteEditVersion],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a snapshot can precede its RPC reply.
+  useEffect(
+    () => remoteManage.reconcile(rawRemoteRows),
+    [rawRemoteRows, remoteManage, remoteEditVersion],
+  );
+  const remoteMachines = useMemo(() => remoteMachineChoices(network), [network]);
+  const listRemoteFolders = useCallback(
+    async (machineId: string, path: string | null) => {
+      const reply = await requestAgent(machineId, crypto.randomUUID(), { op: 'folders', path });
+      return reply.ok && reply.result.op === 'folders' ? reply.result : null;
+    },
+    [requestAgent],
   );
   remoteRowsRef.current = remoteRows;
   const activityMachines = useMemo(
@@ -5180,6 +5241,7 @@ export function App() {
     [forceCloseDoc],
   );
 
+  remoteRemoved.current = onRemoteClosed;
   const closeRemoteFromSidebar = useCallback(
     async (key: RemoteKey) => {
       if (!(await confirmRemoteClose(key))) return;
@@ -6279,6 +6341,24 @@ export function App() {
             activeRemoteId={activeRemoteId}
             onSelectRemote={selectRemote}
             onCloseRemote={closeRemoteFromSidebar}
+            onManageRemote={remoteManage.run}
+            onNewRemote={(row) => {
+              const projectId = remoteNode(row, state?.projects ?? []).projectId ?? null;
+              setNewSession({
+                machineId: row.key.machineId,
+                projectId,
+                agentId: row.session.agent,
+                home: row.session.home,
+                roots: row.session.roots,
+              });
+            }}
+            onUpdateRemote={(machineId) => {
+              const connection = connections.find(
+                ({ id, kind }) => id === machineId && kind === 'machine',
+              );
+              if (!connection) return;
+              openConnection(connection);
+            }}
             onMoveSession={moveSessionToSpace}
             onSessionDragEnd={(sessionId, screenX, screenY) => {
               const drop = () => post({ type: 'session:dragEnd', sessionId, screenX, screenY });
@@ -6604,6 +6684,21 @@ export function App() {
               prefill={sessionPrefill}
               osOpen={shownOsOpen}
               serverConnected={serverState.state === 'connected'}
+              remote={{
+                machines: remoteMachines,
+                list: listRemoteFolders,
+                startOn: remoteManage.startOn,
+                onStarted: (machineId, sessionId, dropped) => {
+                  setNewSession(null);
+                  newSessionReturnFocus.current = null;
+                  selectRemote({ machineId, sessionId });
+                  for (const folder of dropped)
+                    pushToast({
+                      message: `Skipped ${sessionNameFromPath(folder)}: not a valid folder`,
+                      variant: 'error',
+                    });
+                },
+              }}
               ctx={{
                 active,
                 sessions,

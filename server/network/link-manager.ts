@@ -1139,6 +1139,9 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       : {
           ...view,
           trust: 'own',
+          ...(peerHello && {
+            protocolMinor: Math.min(peerHello.protocol.minor, LINK_PROTOCOL.minor),
+          }),
           ...(p.record.alertsMuted ? { alertsMuted: true as const } : {}),
         };
   };

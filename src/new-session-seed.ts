@@ -4,6 +4,7 @@ import type { RepoDTO } from './protocol';
 import type { AgentDefinition, Project, Session } from './types';
 
 export interface NewSessionPrefill {
+  machineId?: string;
   agentId?: string;
   projectId?: string | null;
   home?: string;
@@ -23,6 +24,7 @@ export interface SeedContext {
 }
 
 export interface NewSessionSeed {
+  machineId?: string;
   agentId: string;
   projectId: string | null;
   home?: string;
@@ -94,6 +96,15 @@ export function seedNewSession(prefill: NewSessionPrefill, ctx: SeedContext): Ne
       : typeof prefill.projectId === 'string' && live(prefill.projectId)
         ? prefill.projectId
         : projectForNewSession(ctx.active, ctx.projects);
+  if (prefill.machineId) {
+    return {
+      machineId: prefill.machineId,
+      agentId: prefill.agentId ?? '',
+      projectId,
+      ...(prefill.home && { home: prefill.home }),
+      roots: prefill.home ? (prefill.roots ?? []) : [],
+    };
+  }
   const { home, roots } = folderSeed(prefill, projectId, ctx);
   const seen = new Set(home === undefined ? [] : [folderKey(home)]);
   const dedupedRoots =

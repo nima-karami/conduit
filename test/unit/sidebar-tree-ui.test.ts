@@ -106,11 +106,15 @@ interface Setup {
   renamingId?: string;
   onRowMenu?: (s: Session, at: { anchor: unknown; keyboard: true }) => void;
   remote?: RemoteSessionRow[];
+  spaces?: Project[];
   machines?: MachineView[];
   agentsView?: Partial<AgentsView>;
   activeRemoteId?: string | null;
   onSelectRemote?: (key: RemoteKey) => void;
   onCloseRemote?: (key: RemoteKey) => void;
+  onManageRemote?: import('../../webview/remote-manage').RemoteManage['run'];
+  onNewRemote?: (row: RemoteSessionRow) => void;
+  onUpdateRemote?: (machineId: string) => void;
 }
 
 const spies = {
@@ -164,7 +168,7 @@ async function render(s: Setup) {
       { value },
       createElement(Sidebar, {
         sessions,
-        projects,
+        projects: s.spaces ?? projects,
         windowCount: 1,
         onNewInProject: () => {},
         onOpenBoard: () => {},
@@ -195,6 +199,9 @@ async function render(s: Setup) {
         activeRemoteId: s.activeRemoteId ?? null,
         onSelectRemote: s.onSelectRemote ?? (() => {}),
         onCloseRemote: s.onCloseRemote,
+        onManageRemote: s.onManageRemote,
+        onNewRemote: s.onNewRemote,
+        onUpdateRemote: s.onUpdateRemote,
       }),
     );
   }
@@ -1178,7 +1185,128 @@ it('hands focus to the next linked row when its predecessor disappears', async (
   expect(document.activeElement).toBe(q(`[data-remote-id="${two.id}"]`));
 });
 
-it('offers a disabled Close offline and no Close on a stopped row, and excludes both from live count', async () => {
+it('renames a supported remote row with F2 and offers only Open offline', async () => {
+  const online = { ...remoteRow('a', null), protocolMinor: 14 };
+  const offline = { ...remoteRow('b', null), protocolMinor: 14, machineState: 'down' as const };
+  const manage = vi.fn(async () => true);
+  await render({ sessions: [], remote: [online, offline], onManageRemote: manage });
+  await key(q(`[data-remote-id="${online.id}"]`), 'F2');
+  const input = q<HTMLInputElement>('.remote-session input');
+  expect(input).not.toBeNull();
+  input.value = 'Renamed';
+  await key(input, 'Enter');
+  expect(manage).toHaveBeenCalledWith(online.key, {
+    op: 'rename',
+    sessionId: online.key.sessionId,
+    name: 'Renamed',
+  });
+  await key(q(`[data-remote-id="${offline.id}"]`), 'ContextMenu');
+  expect(qa('[role=menuitem]').map((item) => item.textContent)).toEqual(['Open']);
+});
+
+it('offers the full menu for current peers and upgrade guidance for an older peer', async () => {
+  const online = { ...remoteRow('a', null), protocolMinor: 14 };
+  const old = { ...remoteRow('b', null), protocolMinor: 13 };
+  const other = remoteRow('c', null);
+  const stopped = {
+    ...other,
+    protocolMinor: 14,
+    session: { ...other.session, status: 'exited' as const },
+  };
+  const onManageRemote = vi.fn(async () => true);
+  const onUpdateRemote = vi.fn();
+  await render({
+    sessions: [],
+    remote: [online, old, stopped],
+    ui: { foldedGroups: [] },
+    onManageRemote,
+    onCloseRemote: vi.fn(),
+    onNewRemote: vi.fn(),
+    onUpdateRemote,
+  });
+  const menu = async (id: string) => {
+    await key(q(`[data-remote-id="${id}"]`), 'ContextMenu');
+    return qa('[role=menuitem]').map((item) => item.querySelector('.ctxmenu__label')?.textContent);
+  };
+  expect(await menu(online.id)).toEqual([
+    'Open',
+    'Rename',
+    'Move to space',
+    'Close',
+    'New agent here',
+  ]);
+  expect(await menu(stopped.id)).toEqual([
+    'Open',
+    'Rename',
+    'Move to space',
+    'Relaunch',
+    'Close',
+    'New agent here',
+  ]);
+  const close = qa('[role=menuitem]').find((item) => item.textContent === 'Close');
+  await act(async () => close?.click());
+  expect(onManageRemote).toHaveBeenCalledWith(stopped.key, {
+    op: 'remove',
+    sessionId: stopped.key.sessionId,
+  });
+  const older = await menu(old.id);
+  expect(older).toEqual([
+    'Open',
+    'Close',
+    expect.stringContaining('Update Conduit'),
+    'How to update',
+  ]);
+  await act(async () =>
+    qa('[role=menuitem]')
+      .find((item) => item.textContent === 'How to update')
+      ?.click(),
+  );
+  expect(onUpdateRemote).toHaveBeenCalledWith(old.key.machineId);
+});
+
+it.each([
+  { target: 'space-1', initial: null, next: 'shared-1' },
+  { target: 'no-space', initial: 'shared-1', next: null },
+])(
+  'drops a remote agent on $target using the shared ID or a null space',
+  async ({ target, initial, next }) => {
+    const original = remoteRow('a', null);
+    const row = {
+      ...original,
+      protocolMinor: 14,
+      session: {
+        ...original.session,
+        space: initial === null ? null : { sharedId: initial, name: 'Work' },
+      },
+    };
+    const onManageRemote = vi.fn(async () => true);
+    await render({
+      sessions: [],
+      remote: [row],
+      onManageRemote,
+      spaces: [{ id: 'space-1', name: 'Work', order: 0, sharedIds: ['shared-1'] }],
+    });
+    const start = new Event('dragstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(start, 'dataTransfer', {
+      value: { effectAllowed: '', setData: vi.fn() },
+    });
+    await act(async () => q(`[data-remote-id="${row.id}"]`).dispatchEvent(start));
+    expect(q(`[data-space-id="${target}"]`)).not.toBeNull();
+    await act(async () =>
+      q(`[data-space-id="${target}"]`).dispatchEvent(
+        new Event('drop', { bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(onManageRemote).toHaveBeenCalledWith(row.key, {
+      op: 'move',
+      sessionId: row.key.sessionId,
+      space: next,
+      confirm: { guests: [], rules: [] },
+    });
+  },
+);
+
+it('offers only Open offline and on a stopped row without management, and excludes both from live count', async () => {
   const online = remoteRow('a', null);
   const offline = { ...remoteRow('b', null), machineState: 'down' as const };
   const sessionRow = remoteRow('c', null);
@@ -1191,10 +1319,7 @@ it('offers a disabled Close offline and no Close on a stopped row, and excludes 
   });
   expect(q('.sidebar__live').textContent).toBe('1 live');
   await key(q(`[data-remote-id="${offline.id}"]`), 'ContextMenu');
-  const close = qa<HTMLButtonElement>('[role=menuitem]').find(
-    (item) => item.textContent === 'Close',
-  );
-  expect(close?.disabled || close?.getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(qa('[role=menuitem]').map((item) => item.textContent)).toEqual(['Open']);
   await key(q(`[data-remote-id="${stopped.id}"]`), 'ContextMenu');
   expect(qa('[role=menuitem]').map((item) => item.textContent)).toEqual(['Open']);
 });
