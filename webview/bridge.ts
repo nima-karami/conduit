@@ -387,7 +387,8 @@ export async function mcpInstallAct(req: McpInstallRequest): Promise<McpInstallR
   return result;
 }
 
-export const libraryBridge = host?.library;
+/** Read on each call, as every other bridge accessor does: a host installed after import (Storybook) must be seen. */
+export const getLibraryBridge = () => host?.library;
 
 export const agentSetupStatus = () => host?.mcpSetup?.status() ?? Promise.resolve(null);
 

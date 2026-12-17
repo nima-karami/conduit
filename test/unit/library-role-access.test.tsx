@@ -17,7 +17,7 @@ const { api, listeners, pushToast } = vi.hoisted(() => ({
   },
 }));
 vi.mock('../../webview/bridge', () => ({
-  libraryBridge: api,
+  getLibraryBridge: () => api,
   subscribe: (listener: (message: HostToWebview) => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);

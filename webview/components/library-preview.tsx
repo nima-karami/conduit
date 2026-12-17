@@ -13,7 +13,7 @@ import {
   type PreviewEntry,
   type SourceStatus,
 } from '../../src/contracts/library';
-import { libraryBridge } from '../bridge';
+import { getLibraryBridge } from '../bridge';
 import { IconChevron } from '../icons';
 import { agentPath, collectionFileCount, matchingExclude, rowExclude } from '../library-browser';
 import { libraryError } from '../library-state';
@@ -349,9 +349,10 @@ function PreviewNode({
   const committedVersion = committedSource && sourcePreviewVersion(committedSource);
 
   useEffect(() => {
-    if (!load || !libraryBridge || committedVersion === undefined) return;
+    const library = getLibraryBridge();
+    if (!load || !library || committedVersion === undefined) return;
     let active = true;
-    void libraryBridge.preview(collectionId, sourceId, rel).then(
+    void library.preview(collectionId, sourceId, rel).then(
       (result) => {
         if (active)
           setLoaded({

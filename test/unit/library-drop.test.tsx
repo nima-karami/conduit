@@ -14,8 +14,9 @@ const state: LibraryUiState = {
   },
   sources: {},
 };
+const library = { get: async () => state };
 vi.mock('../../webview/bridge', () => ({
-  libraryBridge: { get: async () => state },
+  getLibraryBridge: () => library,
   subscribe: () => () => {},
 }));
 vi.mock('../../webview/network-store', () => ({ useNetworkState: () => null }));
