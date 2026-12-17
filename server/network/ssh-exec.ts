@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { SshFailure } from '../../src/contracts/ssh-link';
 import type { RemoteCommand } from '../../src/network/remote-scripts';
-import { classifySshFailure, sshArgv } from '../../src/network/ssh-argv';
+import { classifySshFailure, controlPathIn, sshArgv } from '../../src/network/ssh-argv';
 import { prepareControlDir } from './ssh-dialer';
 
 // One-shot ssh for the bootstrap: a fixed remote script, run to its exit, with its output
@@ -50,7 +50,7 @@ export function sshExec(o: SshExecOptions): Promise<SshExecResult> {
   }
   const argv = sshArgv({
     target: o.target,
-    controlPath: path.join(o.controlDir, '%C'),
+    controlPath: controlPathIn(o.controlDir, path.join),
     rawRemote: o.command,
   });
   if ('error' in argv) return Promise.resolve(failed({ code: 'ssh_failed', detail: argv.error }));

@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { Duplex, finished, PassThrough } from 'node:stream';
 import type { SshDial, SshDialed, SshEndpoint, SshFailure } from '../../src/contracts/ssh-link';
-import { classifySshFailure, sshArgv } from '../../src/network/ssh-argv';
+import { classifySshFailure, controlPathIn, sshArgv } from '../../src/network/ssh-argv';
 import type { NetLog } from './listener';
 
 // ssh is spawned only here (plan Global constraints). The child is killed only through its own
@@ -31,7 +31,7 @@ function dialOne(o: SshDialOptions, ssh: SshEndpoint): SshDialed {
   }
   const argv = sshArgv({
     target: ssh.target,
-    controlPath: path.join(o.controlDir, '%C'),
+    controlPath: controlPathIn(o.controlDir, path.join),
     remote: [ssh.node, ssh.mainJs, '--link-stdio', '--user-data', ssh.userData],
   });
   if ('error' in argv) {

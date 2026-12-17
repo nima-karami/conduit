@@ -3,7 +3,12 @@ import type { AgentCli } from '../../src/conduit-mcp/install-types';
 import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
 import type { SshFailure } from '../../src/contracts/ssh-link';
 import { setupCommand } from '../../src/network/agent-setup-commands';
-import { isSshTarget, personSshArgv, setupSshArgv } from '../../src/network/ssh-argv';
+import {
+  controlPathIn,
+  isSshTarget,
+  personSshArgv,
+  setupSshArgv,
+} from '../../src/network/ssh-argv';
 import type { SessionCommand } from '../../src/types';
 import { RpcFault } from '../transport/pipe';
 
@@ -50,7 +55,7 @@ function paneControlPath(o: PaneOptions): string {
   if (failure !== null) {
     throw new RpcFault('unavailable', 'detail' in failure ? failure.detail : failure.code);
   }
-  return path.join(o.controlDir, '%C');
+  return controlPathIn(o.controlDir, path.join);
 }
 
 function openPane(o: PaneOptions, argv: string[]): Promise<string> {
