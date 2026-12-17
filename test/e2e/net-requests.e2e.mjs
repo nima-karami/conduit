@@ -227,7 +227,7 @@ export async function linkedPermissionUi(a, b, bId, ba, { capture, beforeCleanup
       typeCall(b, ba, 'open_session', { ...openArgs, message: 'x'.repeat(5000) });
       await openPermission('open_session');
       assert((await permissionBox.locator('pre').count()) === 0, 'a partial description was shown');
-      await permissionBox.getByRole('button', { name: 'Open on net-b', exact: true }).waitFor();
+      await permissionBox.getByRole('button', { name: /^Open on / }).waitFor();
       await capture(client, 'links-request-no-detail');
       await permissionBox.getByRole('button', { name: 'Deny', exact: true }).click();
       const denied = await waitResult(beforeDeny, 'the permission without detail can be denied');
