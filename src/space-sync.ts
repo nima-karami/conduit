@@ -325,8 +325,7 @@ export function mergeSpaces(
 
   const touched = new Set<string>();
   const pending: SpaceRecord[] = [];
-  const knownDeletes = [...next.tombstones, ...incoming];
-  for (const record of groupLive(live, next.spaces)) {
+  const hitById = (record: SpaceRecord, knownDeletes: SpaceTombstone[]): boolean => {
     const hits = next.spaces.filter(
       (space) =>
         sharesId(space.sharedIds, record.ids) &&
@@ -334,10 +333,7 @@ export function mergeSpaces(
           !knownDeletes.some((tombstone) => covers(tombstone, record.ids, record.stamp))),
     );
     const [winner, ...split] = hits;
-    if (!winner) {
-      pending.push(record);
-      continue;
-    }
+    if (!winner) return false;
     const ids = [...new Set([...record.ids, ...hits.flatMap((space) => space.sharedIds)])].sort();
     combine(winner, { ...record, ids }, changes, false);
     for (const [i, space] of split.entries()) {
@@ -348,6 +344,11 @@ export function mergeSpaces(
       space.fresh = false;
     }
     for (const hit of hits) touched.add(hit.id);
+    return true;
+  };
+  const knownDeletes = [...next.tombstones, ...incoming];
+  for (const record of groupLive(live, next.spaces)) {
+    if (!hitById(record, knownDeletes)) pending.push(record);
   }
 
   for (const tombstone of incoming) {
@@ -365,6 +366,8 @@ export function mergeSpaces(
   let capacityReported = false;
   for (const record of pending) {
     if (next.tombstones.some((tombstone) => covers(tombstone, record.ids, record.stamp))) continue;
+    // A split can assign an ID that an earlier record already advertised.
+    if (hitById(record, next.tombstones)) continue;
     const name = wireName(record.name).toLowerCase();
     const match = next.spaces.find(
       (space) =>

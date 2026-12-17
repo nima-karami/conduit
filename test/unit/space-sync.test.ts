@@ -170,6 +170,85 @@ describe('mergeSpaces', () => {
     expect(repeat.changes).toEqual([]);
   });
 
+  it('rechecks pending IDs after a split creates a hash already in the frame', () => {
+    const hash = createHash('sha256').update('s11\ns20').digest('hex');
+    const local = {
+      ...book(
+        { ...space('P', 'Café', ['s20'], 22, '1'), fresh: false },
+        { ...space('Q', 'Café', ['s11'], 19, '1'), fresh: false },
+      ),
+      peers: ['peer'],
+    };
+    const frame = {
+      first: false,
+      records: [
+        { ...live, ids: [hash, 's19'], name: 'Work', stamp: { n: 15, by: '0' }, fresh: false },
+        { ...live, ids: ['s11', 's20'], name: 'Café', stamp: { n: 19, by: '1' }, fresh: false },
+      ],
+    };
+    const result = apply(local, frame);
+    expect(result.book.spaces.map(({ id, name, sharedIds }) => [id, name, sharedIds])).toEqual([
+      ['P', 'Café', ['s11', 's20']],
+      ['Q', 'Café', [hash, 's19']],
+    ]);
+    expect(apply(result.book, frame)).toEqual({ book: result.book, changes: [], refused: [] });
+  });
+
+  it('keeps the local full name when its wire name and stamp tie', () => {
+    const name = 'a'.repeat(100);
+    const local = book(space('local', name, ['x']));
+    const result = apply(local, body({ ...live, name: 'a'.repeat(80) }));
+    expect(result.book.spaces[0]?.name).toBe(name);
+    expect(result.changes).toEqual([]);
+  });
+
+  it('retains exactly the highest-stamped tombstones at the cap', () => {
+    const tombstones = Array.from({ length: 1000 }, (_, n) => ({
+      ids: [`deleted-${n}`],
+      stamp: { n, by: 'a' },
+    }));
+    const result = apply(
+      { ...book(), tombstones },
+      body({ ...dead, ids: ['newer'], stamp: { n: 1000, by: 'a' } }),
+    );
+    expect(result.book.tombstones).toHaveLength(1000);
+    expect(result.book.tombstones[0]?.ids).toEqual(['newer']);
+    expect(result.book.tombstones.at(-1)?.ids).toEqual(['deleted-1']);
+  });
+
+  it('caps the IDs of a newly added group and inherits freshness from any record', () => {
+    const aliases = Array.from({ length: 17 }, (_, i) => `id-${String(i).padStart(2, '0')}`);
+    const frame = {
+      first: false,
+      records: [
+        { ...live, ids: aliases.slice(0, 16), fresh: false },
+        { ...live, ids: aliases.slice(15), fresh: true },
+      ],
+    };
+    const added = apply(book(), frame).book;
+    expect(added.spaces.map((s) => s.sharedIds)).toEqual([aliases.slice(0, 16)]);
+    const established = {
+      ...book({ ...space('local', 'Work', ['zz']), fresh: false }),
+      peers: ['peer'],
+    };
+    const matched = apply(established, frame);
+    expect(matched.book.spaces.map(({ id, sharedIds }) => [id, sharedIds])).toEqual([
+      ['local', aliases.slice(0, 16)],
+    ]);
+  });
+
+  it('revives a held ID when only the local record is covered', () => {
+    const original = { ...space('held', 'Work', ['x']), held: { by: 'peer' }, fresh: false };
+    const tombstones = [{ ids: ['x'], stamp: { n: 3, by: 'peer' } }];
+    const result = apply(
+      { ...book(original), tombstones },
+      body({ ...live, ids: ['x', 'y'] }),
+      () => true,
+    );
+    expect(result.book.spaces).toEqual([{ ...space('held', 'Work', ['x', 'y']), fresh: false }]);
+    expect(result.book.tombstones).toEqual([]);
+  });
+
   it('groups incoming records with the same ID without adding overlapping spaces', () => {
     const result = apply(
       book(),
@@ -734,8 +813,8 @@ function minimizeHistory(
 }
 
 it('converges after seeded offline edits and reordered deliveries', () => {
-  for (const seed of [...Array.from({ length: 200 }, (_, i) => i + 1), 7013]) {
-    const count = 3 + (Math.floor(seed / 3) % 3);
+  for (const seed of [...Array.from({ length: 200 }, (_, i) => i + 1), 7013, 7226]) {
+    const count = seed === 7226 ? 3 : 3 + (Math.floor(seed / 3) % 3);
     const shape = seed % 3;
     const edges = Array.from(
       { length: count - 1 },
