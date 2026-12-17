@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { LibraryPreview } from '../../../webview/components/library-preview';
 import { catalogueLibrary, libraryHost } from '../../fixtures/messages';
 
@@ -20,6 +20,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Populated: Story = {};
+export const ExpandedSource: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /Release guides/ }));
+    await expect(await canvas.findByText('release-checklist.md')).toBeVisible();
+  },
+};
 export const Empty: Story = { args: { collection: { ...catalogueLibrary, sources: [] } } };
 export const Indexing: Story = {
   args: { statuses: { 's-14b956af': { state: 'indexing', files: 0, capped: false } } },
