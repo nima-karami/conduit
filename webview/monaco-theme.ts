@@ -17,7 +17,8 @@ function withAlpha(hex: string, a: number): string {
  *  hex; returns the fallback when the value is neither. */
 function toHex(css: string, fallback: string): string {
   const v = css.trim();
-  if (/^#[0-9a-f]{3,8}$/i.test(v)) return v;
+  if (/^#[0-9a-f]{3,4}$/i.test(v)) return v.replace(/[0-9a-f]/gi, (digit) => digit.repeat(2));
+  if (/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return v;
   const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)$/i.exec(v);
   if (!m) return fallback;
   const hex = (n: string) =>
