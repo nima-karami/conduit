@@ -64,13 +64,12 @@ export async function listFolders(
   }
 
   const names: string[] = [];
-  let truncated = children.length > MAX_ENTRIES;
   const candidates = children
-    .slice(0, MAX_ENTRIES)
     .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
     .map(({ name }) => name)
     .sort();
-  for (const name of candidates) {
+  let truncated = candidates.length > MAX_ENTRIES;
+  for (const name of candidates.slice(0, MAX_ENTRIES)) {
     if (name === '.' || name === '..' || name === '' || style.basename(name) !== name) continue;
     if ((await openFolder(style.join(directory, name), io)) === null) continue;
     if (names.length === MAX_FOLDERS) {

@@ -91,21 +91,25 @@ describe('linked folder listing', () => {
   });
 });
 
-it('does not resolve ordinary files and bounds entry inspection', async () => {
-  const { io, resolved } = fixture('/home', []);
-  let inspected = 0;
-  io.readdir = async () =>
-    Array.from({ length: 50_000 }, (_, i) => ({
-      ...entry(`file-${i}`, false),
-      isDirectory: () => {
-        inspected++;
-        return false;
-      },
-    }));
-  expect(await listFolders(null, io)).toMatchObject({ names: [], truncated: true });
-  expect(resolved).toEqual(['/home']);
-  expect(inspected).toBeGreaterThan(0);
-  expect(inspected).toBeLessThan(50_000);
+it('finds a directory after 50,000 ordinary files without resolving any files', async () => {
+  const { io, resolved } = fixture('/home', ['/home/z-dir']);
+  io.readdir = async () => [
+    ...Array.from({ length: 50_000 }, (_, i) => entry(`file-${i}`, false)),
+    entry('z-dir', true),
+  ];
+  expect(await listFolders(null, io)).toMatchObject({ names: ['z-dir'], truncated: false });
+  expect(resolved).toEqual(['/home', '/home/z-dir']);
+});
+
+it('sorts candidates before limiting resolutions and indicates truncation', async () => {
+  const { io, resolved } = fixture('/home', ['/home/a-dir']);
+  io.readdir = async () => [
+    ...Array.from({ length: 4096 }, (_, i) => entry(`link-${i}`, false, true)),
+    entry('a-dir', true),
+  ];
+  expect(await listFolders(null, io)).toMatchObject({ names: ['a-dir'], truncated: true });
+  expect(resolved[1]).toBe('/home/a-dir');
+  expect(resolved).toHaveLength(4097);
 });
 
 it('rejects a relative target before resolving it', async () => {
