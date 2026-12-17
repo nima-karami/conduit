@@ -322,14 +322,19 @@ describe('reviewed machine settings', () => {
     });
   });
 
-  it('preserves sparse explicit policy when adding the default agent to the file', () => {
+  it('preserves sparse explicit policy and unknown keys when adding the default agent', () => {
     const dir = roots.root();
     const file = join(dir, 'server-settings.json');
     const mcpToolPolicy = { send_input: { access: 'ask' } };
     const original = {
       version: 1,
       extra: { opaque: [' keep spacing ', 0, false, null] },
-      settings: { mcpToolPolicy, autoResumeOnLimit: false, trackCwd: 'wrong type' },
+      settings: {
+        mcpToolPolicy,
+        autoResumeOnLimit: false,
+        trackCwd: 'wrong type',
+        futureKey: { x: 1, opaque: [' keep nested spacing ', null] },
+      },
     };
     writeFileSync(file, JSON.stringify(original));
     const first = new ServerSettingsStore(dir, () => {});
