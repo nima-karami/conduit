@@ -55,13 +55,14 @@ runScenario(
     log('Terminal acquired unclaimed focus');
 
     const delayed = await openDeferredTerminal(page);
+    await page.locator('.session-bar__schedule:visible').click();
+    const input = page.locator('.tmdlg__input');
+    await input.click();
+    assert(await input.evaluate((el) => el === document.activeElement), 'Dialog input owns focus');
     await page.evaluate((id) => {
       window.__startFocusInput = [];
       window.__terms[id].onData((data) => window.__startFocusInput.push(data));
     }, delayed.id);
-    await page.locator('.session-bar__schedule:visible').click();
-    const input = page.locator('.tmdlg__input');
-    await input.click();
     await page.keyboard.press('End');
     const initial = await input.inputValue();
     await page.keyboard.type('a');
