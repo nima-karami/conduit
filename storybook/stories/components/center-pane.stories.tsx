@@ -10,6 +10,13 @@ const meta = {
   title: 'Components/Shell/Center pane',
   component: CenterPane,
   parameters: { layout: 'fullscreen' },
+  decorators: [
+    (Story) => (
+      <div className="centercol" style={{ height: '100vh' }}>
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     sessions: [],
     agents: demoAgents,
@@ -84,9 +91,12 @@ export const Terminal: Story = {
 };
 export const MissingWorkingFolder: Story = {
   args: { sessions: [{ ...session, status: 'exited', homeMissing: true }], activeId: session.id },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('button', { name: /locate/i })).toBeVisible(),
 };
 export const Stopped: Story = {
   args: { sessions: [{ ...session, status: 'exited' }], activeId: session.id },
+  play: async ({ canvas }) => expect(await canvas.findByText('Process exited')).toBeVisible(),
 };
 export const LongSessionName: Story = {
   args: { sessions: [{ ...session, name: LONG_TEXT }], activeId: session.id, home: session.home },
