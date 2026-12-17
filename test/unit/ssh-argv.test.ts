@@ -4,9 +4,9 @@ import { win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { remoteForTest } from '../../src/network/remote-scripts';
 import {
-  CONTROL_DIR_MAX_BYTES,
   classifySshFailure,
   controlDir,
+  controlDirMaxBytes,
   controlPathIn,
   personSshArgv,
   posixQuote,
@@ -239,18 +239,38 @@ describe('controlDir', () => {
   };
   const at = (length: number) => `/${'u'.repeat(length - '/ssh'.length - 1)}`;
 
-  it('allows 45-byte dirs', () => {
-    expect(CONTROL_DIR_MAX_BYTES).toBe(45);
+  it('allows 49-byte dirs on Linux and Windows and 45 on macOS, the BSDs and anything else', () => {
+    expect(controlDirMaxBytes('linux')).toBe(49);
+    expect(controlDirMaxBytes('win32')).toBe(49);
+    expect(controlDirMaxBytes('darwin')).toBe(45);
+    expect(controlDirMaxBytes('freebsd')).toBe(45);
+    expect(controlDirMaxBytes('aix')).toBe(45);
   });
 
-  for (const platform of ['linux', 'darwin', 'freebsd'] as const) {
-    it(`on ${platform}, uses <userData>/ssh at 45 bytes and moves on at 46`, () => {
-      expect(controlDir({ ...base, platform, userData: at(45), join })).toBe(`${at(45)}/ssh`);
-      expect(controlDir({ ...base, platform, userData: at(46), join })).toBe(
+  for (const [platform, max] of [
+    ['linux', 49],
+    ['darwin', 45],
+    ['freebsd', 45],
+  ] as const) {
+    it(`on ${platform}, uses <userData>/ssh at ${max} bytes and moves on at ${max + 1}`, () => {
+      expect(controlDir({ ...base, platform, userData: at(max), join })).toBe(`${at(max)}/ssh`);
+      expect(controlDir({ ...base, platform, userData: at(max + 1), join })).toBe(
         '/tmp/conduit-ssh-1000-abc',
       );
     });
   }
+
+  it('on Windows, keeps a 49-byte <userData>\\ssh, since it has no /tmp fallback', () => {
+    const userData = `C:\\${'u'.repeat(49 - 'C:\\'.length - '\\ssh'.length)}`;
+    const win = {
+      ...base,
+      platform: 'win32' as const,
+      tmpdir: 'C:\\T'.repeat(20),
+      join: win32.join,
+    };
+    expect(controlDir({ ...win, userData })).toBe(`${userData}\\ssh`);
+    expect(controlDir({ ...win, userData: `${userData}u` })).toBeNull();
+  });
 
   it('keeps a userData with a space when it fits', () => {
     expect(controlDir({ ...base, userData: '/home/First Last/.c', join })).toBe(
@@ -322,7 +342,9 @@ describe('controlDir', () => {
       join,
     });
     expect(dir).toBe(`/tmp/conduit-ssh-4294967295-${'f'.repeat(16)}`);
-    expect(new TextEncoder().encode(dir ?? '').length).toBeLessThanOrEqual(CONTROL_DIR_MAX_BYTES);
+    expect(new TextEncoder().encode(dir ?? '').length).toBeLessThanOrEqual(
+      controlDirMaxBytes('darwin'),
+    );
   });
 
   it('returns null on Windows when no candidate fits, since it has no /tmp fallback', () => {
@@ -355,10 +377,10 @@ describe('controlDir', () => {
   });
 
   it('counts bytes, not characters', () => {
-    // 22 characters but 42 bytes: the dir is 46 bytes once '/ssh' is added, one past the limit.
-    const userData = `/${'é'.repeat(20)}x`;
-    expect(userData.length + '/ssh'.length).toBeLessThanOrEqual(45);
-    expect(new TextEncoder().encode(userData).length + '/ssh'.length).toBe(46);
+    // 24 characters but 46 bytes: the dir is 50 bytes once '/ssh' is added, one past Linux's 49.
+    const userData = `/${'é'.repeat(22)}x`;
+    expect(userData.length + '/ssh'.length).toBeLessThanOrEqual(49);
+    expect(new TextEncoder().encode(userData).length + '/ssh'.length).toBe(50);
     expect(controlDir({ ...base, userData, join })).toBe('/tmp/conduit-ssh-1000-abc');
   });
 });

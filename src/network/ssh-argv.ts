@@ -118,16 +118,19 @@ export function setupSshArgv(o: {
 
 // OpenSSH's mux listener binds `<ControlPath>.<16 random chars>` and renames it into place, so the
 // bound path is 17 bytes longer than the expanded ControlPath. Measured on the Linux VM: a 49-byte
-// dir binds, a 50-byte one fails with "unix_listener: path … too long" (plan decision 8). One limit
-// for every platform, the smallest sun_path in use: macOS and the BSDs hold 103 bytes before the
-// NUL, four fewer than Linux (hc's own sockets use the same 103/107 split, instance-names.ts).
-const SOCKET_PATH_MAX_BYTES = 103;
+// dir binds, a 50-byte one fails with "unix_listener: path … too long" (plan decision 8). Linux and
+// Windows hold 107 bytes before the NUL; macOS and the BSDs hold 103, and so does any platform we
+// have not measured (hc's own sockets use the same 103/107 split, instance-names.ts). Windows has no
+// /tmp fallback, so it must keep the full 107.
 const MUX_BIND_SUFFIX_BYTES = 17;
 // '/' plus the 40-hex hash that %C expands to.
 const CONTROL_HASH_SUFFIX_BYTES = 41;
-/** The longest control dir that binds everywhere: 45 bytes. */
-export const CONTROL_DIR_MAX_BYTES =
-  SOCKET_PATH_MAX_BYTES - MUX_BIND_SUFFIX_BYTES - CONTROL_HASH_SUFFIX_BYTES;
+
+/** The longest control dir that binds on a platform: 49 bytes on Linux and Windows, else 45. */
+export function controlDirMaxBytes(platform: NodeJS.Platform): number {
+  const socketPathMax = platform === 'linux' || platform === 'win32' ? 107 : 103;
+  return socketPathMax - MUX_BIND_SUFFIX_BYTES - CONTROL_HASH_SUFFIX_BYTES;
+}
 
 function isAbsoluteFor(dir: string, platform: NodeJS.Platform): boolean {
   return platform === 'win32' ? /^([A-Za-z]:[\\/]|\\\\)/.test(dir) : dir.startsWith('/');
@@ -141,7 +144,7 @@ function isAbsoluteFor(dir: string, platform: NodeJS.Platform): boolean {
 function usableControlDir(dir: string, platform: NodeJS.Platform): boolean {
   if (!isAbsoluteFor(dir, platform) || dir.includes('${')) return false;
   // Bytes, not characters: the kernel measures a socket path in bytes.
-  return new TextEncoder().encode(dir).length <= CONTROL_DIR_MAX_BYTES;
+  return new TextEncoder().encode(dir).length <= controlDirMaxBytes(platform);
 }
 
 /**
@@ -156,7 +159,7 @@ export function controlPathIn(dir: string, join: (...p: string[]) => string): st
  * The first candidate directory whose ControlPath fits, or null. Candidates are ordered so the
  * per-user location wins: userData, then XDG_RUNTIME_DIR (per-user and 0700), then tmpdir, then
  * /tmp on posix, where a Mac's per-user TMPDIR is already too long. /tmp always fits: with a
- * 10-digit uid and the 16-hex instance it is 44 bytes. The shared dirs are named by uid, and the
+ * 10-digit uid and the 16-hex instance it is 44 bytes, under every platform's limit. The shared dirs are named by uid, and the
  * dialer's owner check refuses one another local user created (prepareControlDir).
  */
 export function controlDir(o: {
