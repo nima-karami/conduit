@@ -1389,6 +1389,28 @@ async function captureOfflineGuest(page, profile, visual) {
     .waitFor({ timeout: 30_000 });
 }
 
+function setHiddenSceneSize(app) {
+  return app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
+      window.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
+}
+
+async function writeHiddenScene({ app, page, dest, theme, name }) {
+  const path = join(dest, `${name}.png`);
+  if (argv.includes('--skip-existing') && existsSync(path)) return 0;
+  await waitForOpenAnimations(page);
+  const png = await captureHiddenWindow(app);
+  assert(png, `hidden window returned no pixels for ${name}`);
+  writeFileSync(path, Buffer.from(png, 'base64'));
+  console.log(`  ${theme}/${name}.png`);
+  return 1;
+}
+
 async function captureLinks(theme, sceneNames, withOffline) {
   const dest = join(outDir, theme || 'default');
   mkdirSync(dest, { recursive: true });
@@ -1411,26 +1433,10 @@ async function captureLinks(theme, sceneNames, withOffline) {
   let shots = 0;
   const finishedSelection = Symbol();
   const captureAll = sceneNames.includes('links-all');
-  const prepare = (electronApp) =>
-    electronApp.evaluate(
-      ({ BrowserWindow }, size) => {
-        const window = BrowserWindow.getAllWindows()[0];
-        if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
-        window.setContentSize(size.width, size.height);
-      },
-      { width, height },
-    );
+  const prepare = setHiddenSceneSize;
   const capture = async (page, electronApp, name) => {
     if (!captureAll && !sceneNames.includes(name)) return;
-    const path = join(dest, `${name}.png`);
-    if (!argv.includes('--skip-existing') || !existsSync(path)) {
-      await waitForOpenAnimations(page);
-      const png = await captureHiddenWindow(electronApp);
-      assert(png, `hidden window returned no pixels for ${name}`);
-      writeFileSync(path, Buffer.from(png, 'base64'));
-      shots++;
-      console.log(`  ${theme}/${name}.png`);
-    }
+    shots += await writeHiddenScene({ app: electronApp, page, dest, theme, name });
     captured.add(name);
     if (!captureAll && sceneNames.every((scene) => captured.has(scene))) throw finishedSelection;
   };
@@ -1620,26 +1626,11 @@ async function captureLinkedAgents(theme, names, fixture) {
   const captured = new Set();
   let shots = 0;
   try {
-    await launched.app.evaluate(
-      ({ BrowserWindow }, size) => {
-        const window = BrowserWindow.getAllWindows()[0];
-        if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
-        window.setContentSize(size.width, size.height);
-      },
-      { width, height },
-    );
+    await setHiddenSceneSize(launched.app);
     await fixture.runLinkedAgents(launched, {
       capture: async (name) => {
         if (!names.includes(name)) return;
-        const path = join(dest, `${name}.png`);
-        if (!argv.includes('--skip-existing') || !existsSync(path)) {
-          await waitForOpenAnimations(launched.page);
-          const png = await captureHiddenWindow(launched.app);
-          assert(png, `hidden window returned no pixels for ${name}`);
-          writeFileSync(path, Buffer.from(png, 'base64'));
-          shots++;
-          console.log(`  ${theme}/${name}.png`);
-        }
+        shots += await writeHiddenScene({ ...launched, dest, theme, name });
         captured.add(name);
       },
     });

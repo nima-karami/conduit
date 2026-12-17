@@ -2584,7 +2584,8 @@ body.resizing .panel__resize::after {
 /* Flat at rest; hover comes from the shared quiet ladder. Selection is the accent edge and the
    selection fill; Needs you (own or a descendant's) is the attention wash and edge. The
    component never renders both, so neither has to out-rank the other. */
-.session {
+.session,
+.remote-session {
   position: relative;
   display: flex;
   align-items: center;
@@ -2602,7 +2603,8 @@ body.resizing .panel__resize::after {
   color: var(--text);
   font: inherit;
 }
-.session--child {
+.session--child,
+.remote-session--child {
   height: var(--density-agent-child-h);
   color: var(--text-dim);
 }
@@ -2786,22 +2788,6 @@ body.resizing .panel__resize::after {
   gap: 2px;
 }
 /* ---------- linked agents in the Agents tree ---------- */
-.remote-session {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: var(--density-agent-row-h);
-  box-sizing: border-box;
-  padding: 0 8px 0 0;
-  --notch-line: transparent;
-  --session-status-color: var(--text-dim);
-  border: 1px solid var(--notch-line);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-}
 .remote-session:hover {
   background: var(--state-hover-bg);
 }
@@ -2812,10 +2798,6 @@ body.resizing .panel__resize::after {
 .remote-session--active {
   --notch-line: var(--accent);
   background: var(--state-sel-bg);
-}
-.remote-session--child {
-  height: var(--density-agent-child-h);
-  color: var(--text-dim);
 }
 .remote-session--offline {
   color: var(--text-dim);

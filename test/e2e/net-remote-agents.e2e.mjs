@@ -77,7 +77,7 @@ async function seedSessions(peer) {
   return ids;
 }
 
-async function visibleBox(page, locator, name) {
+export async function visibleBox(page, locator, name) {
   await locator.waitFor({ state: 'visible', timeout: WAIT_MS });
   const [box, viewport] = await Promise.all([
     locator.boundingBox(),
@@ -93,6 +93,26 @@ async function visibleBox(page, locator, name) {
       box.y + box.height <= viewport.height + 1,
     `off-screen ${name}: ${JSON.stringify(box)}`,
   );
+}
+
+export async function waitForLinkedAgent(page, machineId, sessionId, machineName, timeout) {
+  const row = page
+    .getByRole('tree', { name: 'Agents', exact: true })
+    .locator(`[data-remote-id="remote:${machineId}:${sessionId}"]`);
+  assert(
+    await pollUntil(
+      async () =>
+        row.evaluateAll(
+          (nodes, name) =>
+            nodes.some((node) => node.getAttribute('aria-label')?.includes(`on ${name}`)),
+          machineName,
+        ),
+      timeout,
+      100,
+    ),
+    `no linked agent for ${machineName} within ${timeout} ms`,
+  );
+  return row;
 }
 
 export async function runLinkedAgents(
