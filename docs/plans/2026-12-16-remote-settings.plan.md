@@ -71,7 +71,8 @@ export type ConfigFile = 'agents' | 'limits';                       // agents.js
 export const CONFIG_FILE_MAX_BYTES = 256 * 1024;
 export type Consequence = 'agents_lose_access' | 'native_launch';
 // server/domain/server-settings.ts   ServerSettingsStore gains
-remoteView(): { rev: string; values: RemoteSettings };
+remoteView(): { rev: string; values: RemoteSettings } | { error: 'unavailable' };
+// The store's known-agent predicate comes from the live registry; '' selects no default.
 setChecked(baseRev: string, patch: unknown): { ok: true; rev: string } | { ok: false; error: 'stale' | 'unavailable' } | { ok: false; error: 'invalid_value'; key: string };
 // server/domain/config-files.ts  (new)
 export interface ConfigFiles {
@@ -85,7 +86,7 @@ export interface ConfigFiles {
 export const LINK_PROTOCOL = { major: 1, minor: 15 } as const;   export const OWNER_ANSWER_MIN_MINOR = 15;
 // RequestMirror.permission gains  detail?: string; choices?: GrantChoice[]; canDenySession?: boolean       (own controllers only; stripped below 15)
 // RequestMirror gains             sessionId?: string     (one of its own sessions, and only while a ready Conduit window there shows it; stripped below 15)
-// RequestMirror.answer gains      by?: 'you' | 'machine' | 'default'; byName?: string     (stripped below 15)
+// RequestMirror.answer gains      by?: 'you' | 'machine' | 'default'; byMachineId?: string; byName?: string     (stripped below 15)
 // RequestAnswerBody gains         grantChoice?: GrantChoice; scope?: 'session'            (sent only to 15 and above)
 // src/conduit-mcp/ask-detail.ts  (new)
 export const ASK_DETAIL_MAX_BYTES = 4096;
@@ -97,6 +98,8 @@ answerPermission(askId: string, answer: PermissionAnswer, from: AnswerFrom): Pro
 // src/conduit-mcp/request-service.ts, src/conduit-mcp/remote-routing.ts
 applyRemoteAnswer(requestId: string, answer: RequestAnswerBody, answerId: string, machineId: string, minor: number | null): Promise<RemoteAnswerResult>;   // minor: the controller's; null counts as below 15
 ```
+The controller resolves an answering machine's display name from its own link records using `byMachineId`. It ignores any name received in `byName`.
+
 `detail` is never cut: a partial one would hide what is allowed, so it is left out. It is kept in memory beside the open request, never written to `requests.json`, and gone once the request ends. `mirrorOf()` sends at most 1 MiB of descriptions, oldest request first; one that doesn't fit counts as having none, so the request service always knows what can be allowed. **Allow once** and **Always allow** show only when it is present; `grantChoice` must be one of `choices`. Without it there is **Deny**, and with a `sessionId` also **Open on {machine}**, which opens that agent's terminal here, under "The full request is only in Conduit on {machine}. Answer it there." Without a `sessionId` (no Conduit window there, a lead's routed call, or an older machine) there is only **Deny**, under "The full request can't be shown here, and no Conduit window on {machine} shows it. Open Conduit there to read and answer it." For an older machine the line is "Update Conduit on {machine} to allow this from here."
 ### E3 — configuration on the wire (link minor 15)
 ```ts
@@ -164,7 +167,7 @@ export function useSettingsTarget(): SettingsTarget;
 | An agent tries to change settings | No tool or routed call produces these frames. An agent with a shell already runs as the owner (accepted in spec §3) | 3.4 |
 | A guest, a TLS peer or a machine I dialed sends one | Refused and recorded as `config.refused`, at most once a minute per peer | 3.2 |
 | Link drops during a save | "Not saved" with **Try again**; the page re-reads first, so a change that did land shows as landed | 3.3, 4.2 |
-| Settings file there is corrupt or newer | `unavailable`; the page says "{machine} can't save settings" and is read-only. Nothing is written | 1.2 |
+| Settings file there is corrupt or newer | `unavailable`; the page says "{machine} can't save settings" and is read-only. Startup still backs up and recovers a corrupt file locally; remote reads and writes stay unavailable until a restart reads a good file. A newer or unreadable file stays untouched | 1.2 |
 | Two windows answer one request | First wins. The other gets `already_ended` and shows "Answered on {machine}" | 2.2, 2.3, 2.4 |
 | Machine offline | Last-known values, disabled, with **Reconnect**. After a restart here nothing is known yet: "Reconnect to see {machine}'s settings" | 4.2 |
 ## Producer/consumer map
@@ -225,9 +228,9 @@ export function useSettingsTarget(): SettingsTarget;
 **Files:** First commit, now: create `src/contracts/machine-config.ts` with `ConfigFile` and `CONFIG_FILE_MAX_BYTES`. Second, after M1's lanes: its other E1 parts, `src/contracts/server-protocol.ts`, `src/settings-mirror.ts`. Test `test/unit/contracts.test.ts`, `test/unit/settings-mirror.test.ts`.
 - [ ] 'the remote keys leave out the network address, port, and old policy keys' — an exact list, so a new server key must be decided on. `defaultAgentId` joins the server keys. 'a key the server didn't send keeps the app's value': `mirrorServerKeys` copies `server[k]` even when it is undefined (`src/settings-mirror.ts:10`), so an older server would wipe the default agent. It now skips keys the server's object doesn't own; a key sent as `''` still lands.
 #### Task 1.2: Settings (G1)
-**Files:** Modify `server/domain/server-settings.ts`. Test `test/unit/server-settings-migration.test.ts`.
+**Files:** Modify `server/domain/server-settings.ts` and wire its known-agent predicate to the live registry where the store is built in `server/domain/index.ts`. Test `test/unit/server-settings-migration.test.ts`.
 - [ ] 'an existing server file without defaultAgentId takes it once from settings.json'; a later change to `settings.json` doesn't win; with neither file it is `''`.
-- [ ] 'setChecked refuses an old rev and changes nothing'. 'a value coercion would alter is invalid_value with its key': an unknown `autoResume` mode, a machine name `printableName` rejects, a number for a boolean. 'a key outside the remote list, `autoResumeMessage` too, is invalid_value'. 'a file that can't be written is unavailable, and memory keeps the old value'. `patch` keeps its behaviour for the local window.
+- [ ] 'setChecked refuses an old rev and changes nothing'. 'a value coercion would alter is invalid_value with its key': an unknown `autoResume` mode, a machine name `printableName` rejects, a number for a boolean. 'a key outside the remote list, `autoResumeMessage` too, is invalid_value'. 'a file that can't be written is unavailable, and memory keeps the old value'. `setChecked` accepts only a known agent id or `''` for `defaultAgentId`; `patch` keeps its behaviour for the local window.
 #### Task 1.3: The two files (G2)
 **Files:** Create `server/domain/config-files.ts`. Modify `src/config.ts` (export `checkAgentsText(text: string): { ok: true; defs: AgentDefinition[] } | { ok: false; message: string }`, built on `parseEntry`). Test `test/unit/config-files.test.ts`.
 - [ ] 'one bad agent entry refuses the whole file and names it', as do a duplicate id, more than `MAX_AGENTS`, and text that isn't an array; the loader at start stays forgiving.
@@ -275,6 +278,7 @@ One task, because the return type changes through all of these at once. Three co
 - [ ] 'turning the master switch off and turning on a native launch mode each need their own confirmation; nothing else does'. 'with the master switch off every op still works'.
 - [ ] 'stale carries the current value'. 'a saved agents.json is live at once'. 'sessionRules.set is limited to a session on this machine, and refuses a rule for another point'.
 - [ ] 'each change is one config.set with the key or file name and the controller's name; the value, the file text and the message text appear in no log line'. 'a local change sends config.changed to every controller, at most every 250 ms, and to none below 15'.
+- [ ] 'the domain's checked settings port refuses a made-up default agent id and accepts an id from the live registry'.
 #### Task 3.3: Sending (G2)
 **Files:** Create `server/network/config-client.ts`. Test `test/unit/network-config-client.test.ts`.
 **Produces:** `createConfigClient(deps): { request(machineId: string, op: ConfigOp): Promise<ConfigReply>; result(machineId: string, f): void; changed(machineId: string, f): void; linkDown(machineId: string): void }`.

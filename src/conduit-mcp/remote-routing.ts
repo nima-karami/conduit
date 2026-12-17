@@ -150,6 +150,7 @@ export interface NetworkPort {
   disconnectMachine(machine: string): Promise<DisconnectMachineResult>;
   /** This machine's name, shown to a remote lead that must be answered here (remote_ask). */
   selfName(): string;
+  ownLinkName(machineId: string): string | undefined;
   /**
    * Sends the owner's answer to a request on a controlled machine (request.answer, CON-42). Resolves
    * when that machine acknowledges it; a drop is peer_unreachable and the answer is not replayed.
@@ -177,7 +178,13 @@ export interface NetworkPort {
  * decides whether it is newer); `setLinkState` marks it stale on down and drops it on gone.
  */
 export interface RemoteRequestSink {
-  apply(machineId: string, seq: number, requests: RequestMirror[], machineName: string): boolean;
+  apply(
+    machineId: string,
+    seq: number,
+    requests: RequestMirror[],
+    machineName: string,
+    minor: number | null,
+  ): boolean;
   setLinkState(machineId: string, state: 'up' | 'down' | 'gone'): void;
 }
 
@@ -276,7 +283,8 @@ export interface McpNetworkPort {
     answer: RequestAnswerBody,
     answerId: string,
     machineId: string,
-  ): RemoteAnswerResult;
+    minor: number | null,
+  ): Promise<RemoteAnswerResult>;
   /** True while the mirror holds an ended entry, so the snapshot is re-sent until it ages out (CON-42 L5b). */
   requestsHasEnded(): boolean;
   /** Fires when a mirrored request changes; returns its unsubscribe (CON-42 L5b). */

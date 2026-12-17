@@ -14,7 +14,7 @@ import type {
   RequestView,
 } from '../../src/conduit-mcp/request-types';
 import { clearDraft, setDraft, useDraft } from '../request-drafts';
-import { REQ_STR } from '../request-strings';
+import { answeredRequestLabel, REQ_STR } from '../request-strings';
 import { ageLabel, isConduit, type RequestType, typeOf } from '../request-view-model';
 import { PermissionsRequestBody } from './permissions-request-body';
 import { RequestTypeIcon } from './request-type-icon';
@@ -109,7 +109,7 @@ function endedLine(r: RequestView, handle: string): string | null {
     case 'open':
       return null;
     case 'answered':
-      return r.answer?.answeredBy.kind === 'default' ? REQ_STR.wentWithDefault : REQ_STR.answered;
+      return answeredRequestLabel(r);
     case 'expired':
       return REQ_STR.expired;
     case 'withdrawn':
@@ -477,7 +477,10 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
             permission={remotePerm}
             machineName={r.remote?.machineName ?? ''}
             stale={stale}
-            answerable={!ended && !guarded}
+            answerable={!ended}
+            guarded={guarded}
+            ownerAnswerSupported={r.remote?.ownerAnswerSupported === true}
+            onOpenTerminal={r.remote?.sessionId ? p.onOpenTerminal : undefined}
             answer={async (_id, answer) => {
               if (guardedNow() || inFlight.current || sent || locked) {
                 return {

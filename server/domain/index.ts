@@ -347,7 +347,11 @@ export function createDomain(deps: DomainDeps): Domain {
   };
   const resolveCommand = (c: string) => deps.resolveCommand(c);
 
-  const settingsStore = new ServerSettingsStore(userData, (m) => log.error('persist', m));
+  const settingsStore = new ServerSettingsStore(
+    userData,
+    (m) => log.error('persist', m),
+    (id) => registry.list().some((agent) => agent.id === id),
+  );
   const settings = () => settingsStore.get();
 
   const registry = new AgentRegistry([]);

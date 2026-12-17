@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RequestView } from '../../src/conduit-mcp/request-types';
-import { closeRequestTab, openRequest, openSessionTerminal } from '../request-open';
+import { closeRequestTab, openRequest, openRequestTerminal } from '../request-open';
 import { REQ_STR } from '../request-strings';
 import { type SessionInfo, sortRequests, typeOf } from '../request-view-model';
 import { useConduitMcp } from '../use-conduit-mcp';
@@ -82,7 +82,7 @@ export function RequestTab({ requestId, sessionName, onTitle }: RequestTabProps)
         }}
         onOpenAsTab={() => openRequest(r.id, { asTab: true })}
         onOpenTerminal={() => {
-          if (r.session !== null) openSessionTerminal(r.session);
+          openRequestTerminal(r);
         }}
       />
     </div>

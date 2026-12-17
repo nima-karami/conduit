@@ -112,7 +112,12 @@ beforeEach(() => {
   document.body.appendChild(host);
   bridge.post.mockReset();
   closeTab.mockReset();
-  setRequestOpeners({ openTab: vi.fn(), openTerminal: vi.fn(), closeTab });
+  setRequestOpeners({
+    openTab: vi.fn(),
+    openTerminal: vi.fn(),
+    openRemote: vi.fn(() => true),
+    closeTab,
+  });
 });
 
 afterEach(async () => {

@@ -2,6 +2,7 @@ import {
   ANSWER_REASON_MAX,
   ANSWER_VALUE_MAX,
   ANSWER_VALUES_MAX,
+  OWNER_ANSWER_MIN_MINOR,
   PERMISSION_WHY_MAX,
   REQUEST_BODY_MAX_BYTES,
   REQUEST_MIRROR_MAX,
@@ -12,6 +13,7 @@ import {
   type RequestAnswerBody,
   type RequestMirror,
 } from '../contracts/link-protocol';
+import { isAskDetail } from './ask-detail';
 import type { GrantChoice } from './grant-store';
 import type { PermissionAnswer, PolicyEditResult, PolicyTarget } from './policy-types';
 import {
@@ -66,9 +68,7 @@ export const PERSIST_COALESCE_MS = 250;
 const REMOTE_ANSWER_DEDUPE_MAX = 256;
 // Ended requests stay in the mirror this long, so A can show how they ended.
 const MIRROR_ENDED_MS = 10 * 60_000;
-// The remote Always answer: a grant for the peer on the asked target, until revoked. Scope and
-// lifetime are fixed here, so the wire carries one bit (remote-ssh spec §4.6).
-const REMOTE_GRANT: GrantChoice = { who: 'peer', on: 'target', for: 'until-revoked' };
+const MIRROR_DETAIL_MAX_BYTES = 1024 * 1024;
 
 export type RemoteAnswerResult =
   | { ok: true }
@@ -92,6 +92,7 @@ export interface RemotePermissionFields {
   why: string;
   targets: PolicyTarget[];
   grantable: boolean;
+  detail?: string | null;
 }
 
 const capBytes = (s: string, maxBytes: number): string => {
@@ -120,6 +121,9 @@ const sanitizeText = (s: string, maxBytes: number): string =>
   );
 
 const mirrorAnswerOf = (a: RequestAnswer): RequestMirror['answer'] => ({
+  ...(a.answeredBy.kind === 'remote'
+    ? { by: 'machine', byMachineId: a.answeredBy.machineId }
+    : { by: a.answeredBy.kind }),
   outcome: a.outcome,
   ...(a.text === undefined ? {} : { text: sanitizeText(a.text, REQUEST_BODY_MAX_BYTES) }),
   ...(a.values === undefined
@@ -131,8 +135,12 @@ const mirrorAnswerOf = (a: RequestAnswer): RequestMirror['answer'] => ({
   at: a.at,
 });
 
-// Targets and args are B's private detail, so the mirror is built field by field, never spread.
-const mirrorOfRecord = (r: RequestRecord): RequestMirror => ({
+// See the remote-settings plan, E2, for the only permission facts that cross the link.
+const mirrorOfRecord = (
+  r: RequestRecord,
+  deps: Pick<RequestServiceDeps, 'sessionShown' | 'permissionChoices'>,
+  detail: string | undefined,
+): RequestMirror => ({
   id: r.id,
   kind: r.kind,
   title: sanitizeLine(r.title, REQUEST_TITLE_MAX),
@@ -150,6 +158,7 @@ const mirrorOfRecord = (r: RequestRecord): RequestMirror => ({
   expiresAt: r.expiresAt,
   requester: sanitizeLine(r.requester, REQUESTER_MAX),
   state: r.state,
+  ...(r.session && deps.sessionShown(r.session) ? { sessionId: r.session } : {}),
   answer: r.answer === null ? null : mirrorAnswerOf(r.answer),
   permission:
     r.permission === null
@@ -158,16 +167,27 @@ const mirrorOfRecord = (r: RequestRecord): RequestMirror => ({
           tool: r.permission.tool,
           why: sanitizeLine(r.permission.why, PERMISSION_WHY_MAX),
           grantable: r.permission.grantable !== false,
+          ...(detail === undefined
+            ? {}
+            : {
+                detail,
+                choices: r.permission.grantable === false ? [] : deps.permissionChoices(r),
+                canDenySession: r.remote == null && r.session !== null,
+              }),
         },
 });
 
 export type PermissionFields = Pick<RequestRecord, 'title' | 'body' | 'permission'> & {
   requester: Handle;
+  detail?: string | null;
 };
 
 export interface RequestServiceDeps {
   io: RequestsIo;
   machineId: string;
+  machineName(machineId: string): string;
+  sessionShown(sessionId: string): boolean;
+  permissionChoices(record: RequestRecord): GrantChoice[];
   now(): number;
   newId(): string;
   setTimer(fn: () => void, ms: number): unknown;
@@ -244,12 +264,14 @@ export interface RequestService {
   /** True while the mirror holds an ended entry, so the sender re-sends it as the window closes. */
   hasEnded(): boolean;
   onMirrorChange(listener: () => void): () => void;
+  onPresenceChanged(): void;
   applyRemoteAnswer(
     requestId: string,
     answer: RequestAnswerBody,
     answerId: string,
     machineId: string,
-  ): RemoteAnswerResult;
+    minor: number | null,
+  ): Promise<RemoteAnswerResult>;
   endPermission(
     id: string,
     end: 'answered' | 'withdrawn',
@@ -324,8 +346,12 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   let awayTimer: Timer | null = null;
   const inFlight = new Set<string>();
   const remoteWaits = new Map<string, (r: RequestRecord) => void>();
-  const remoteAnswers = new Map<string, RemoteAnswerResult>();
+  const remoteAnswers = new Map<
+    string,
+    { result: Promise<RemoteAnswerResult>; settled: boolean }
+  >();
   const mirrorListeners = new Set<() => void>();
+  const permissionDetails = new Map<string, string>();
 
   const view = (r: VisibleRequestRecord): RequestView => {
     // The record's `remote` names a peer that asked for a permission; a visible row never carries it.
@@ -335,6 +361,9 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       ...visible,
       waiting: until !== null,
       waitingUntil: until === null ? null : new Date(until).toISOString(),
+      ...(r.answer?.answeredBy.kind === 'remote'
+        ? { answeredOn: deps.machineName(r.answer.answeredBy.machineId) }
+        : {}),
     };
   };
 
@@ -386,7 +415,15 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   const changed = (): void => {
     markDirty();
     reportNotification(null, 'onChanged', () => deps.onChanged());
+    notifyMirror();
+  };
+  const notifyMirror = (): void => {
     for (const listener of mirrorListeners) reportNotification(null, 'mirror', listener);
+  };
+  const rememberDetail = (id: string, detail: string | null | undefined): void => {
+    if (!isAskDetail(detail)) return;
+    permissionDetails.set(id, detail);
+    notifyMirror();
   };
 
   const deliverOne = async (id: string): Promise<void> => {
@@ -429,6 +466,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     clearTimer: (t) => deps.clearTimer(t),
     onEnded: (r) => {
       forgetAttendUpdate(r.id);
+      permissionDetails.delete(r.id);
       const hadWaiter = waits.isWaiting(r.id);
       const settle = remoteWaits.get(r.id);
       remoteWaits.delete(r.id);
@@ -710,11 +748,116 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     }
   };
 
+  const finishVisibleAnswer = (
+    requestId: string,
+    answer: unknown,
+    by: AnsweredBy,
+  ): RequestAnswerResult => {
+    const result = queue.answer(requestId, answer, by);
+    if (!result.ok) {
+      const after = queue.get(requestId);
+      return {
+        ok: false,
+        reason: result.reason,
+        message: result.message,
+        request: after === undefined ? null : viewOf(after),
+      };
+    }
+    const answered = result.record;
+    if (!isVisibleRequest(answered)) {
+      return {
+        ok: false,
+        reason: 'not_answerable',
+        message: 'permission requests are answered through the policy',
+        request: null,
+      };
+    }
+    if (answered.source === 'scheduler' && answered.session !== null) {
+      // Acting can re-enter onAttention synchronously while its issue persists.
+      handledIssues.set(answered.session, answered.body);
+      actOnScheduler(answered, answered.session);
+    }
+    return { ok: true, request: view(answered) };
+  };
+
+  const answerVisible = async (
+    requestId: string,
+    answer: unknown,
+    by: AnsweredBy,
+  ): Promise<RequestAnswerResult> => {
+    const record = queue.get(requestId);
+    if (record !== undefined && !isVisibleRequest(record)) {
+      return {
+        ok: false,
+        reason: 'not_answerable',
+        message: 'permission requests are answered through the policy',
+        request: null,
+      };
+    }
+    if (record?.source !== 'message' || record.state !== 'open') {
+      return finishVisibleAnswer(requestId, answer, by);
+    }
+
+    const key = record.messageId ?? record.id;
+    if (replying.has(key)) {
+      return {
+        ok: false,
+        reason: 'already_ended',
+        message: 'the reply is already being sent',
+        request: view(record),
+      };
+    }
+    const checked = validateAnswer(record, answer);
+    if (!checked.ok) {
+      return {
+        ok: false,
+        reason: 'invalid_answer',
+        message: checked.error.message,
+        request: view(record),
+      };
+    }
+    const { outcome, text } = checked.value;
+    if (outcome !== 'answered' || text === undefined) {
+      return finishVisibleAnswer(requestId, checked.value, by);
+    }
+
+    replying.add(key);
+    try {
+      if (await deps.replyToQuestion(record, text)) {
+        return finishVisibleAnswer(requestId, checked.value, by);
+      }
+      return {
+        ok: false,
+        reason: 'not_answerable',
+        message: 'the reply could not be sent; try again',
+        request: view(record),
+      };
+    } finally {
+      replying.delete(key);
+    }
+  };
+
+  const describedPermissions = (open: readonly RequestRecord[]): Map<string, string> => {
+    const result = new Map<string, string>();
+    const encoder = new TextEncoder();
+    let remaining = MIRROR_DETAIL_MAX_BYTES;
+    for (const record of open.slice(0, REQUEST_MIRROR_MAX)) {
+      const detail = permissionDetails.get(record.id);
+      if (detail === undefined) continue;
+      const size = encoder.encode(detail).byteLength;
+      if (size > remaining) continue;
+      remaining -= size;
+      result.set(record.id, detail);
+    }
+    return result;
+  };
+
   const applyRemote = (
     requestId: string,
     answer: RequestAnswerBody,
     machineId: string,
-  ): RemoteAnswerResult => {
+    minor: number | null,
+  ): RemoteAnswerResult | Promise<RemoteAnswerResult> => {
     const refuse = (
       reason: Extract<RemoteAnswerResult, { ok: false }>['reason'],
       message: string,
@@ -723,41 +866,72 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     if (r === undefined) return refuse('not_found', `no request ${requestId}`);
     if (r.state !== 'open')
       return refuse('already_ended', `request ${requestId} already ${r.state}`);
-    // A local policy ask is woken by the host's call flow, which a sync answer here cannot reach.
-    if (r.permission !== null && !r.remote) {
-      return refuse('invalid_args', `answer it on ${deps.machineId}`);
-    }
-    // Only the controller whose routed call asked may answer it; another link must not decide it.
     if (r.remote && r.remote.machineId !== machineId) {
       return refuse('invalid_args', 'answered on the machine that asked');
     }
-    // Message questions and scheduler/observed requests carry side effects only the local path runs.
-    if (r.permission === null && r.source !== 'agent') {
-      return refuse('invalid_args', `${r.source} requests are answered on ${deps.machineId}`);
+    const { grant: legacyGrant, grantChoice, ...rest } = answer;
+    const ownerAnswer = (minor ?? 0) >= OWNER_ANSWER_MIN_MINOR;
+    if (legacyGrant === true || (!ownerAnswer && (grantChoice !== undefined || rest.scope))) {
+      return refuse('invalid_args', 'update Conduit to save a grant or session denial from here');
     }
-    const { grant: wantsGrant, ...rest } = answer;
-    if (wantsGrant === true && (r.permission === null || r.permission.grantable === false)) {
-      return refuse('invalid_args', 'a grant needs a grantable permission');
+    if (r.permission !== null && rest.outcome === 'allowed') {
+      const described = ownerAnswer
+        ? describedPermissions(queue.open()).has(requestId)
+        : r.remote != null;
+      if (!described)
+        return refuse('invalid_args', 'the full permission must be shown to allow it');
     }
-    const input = wantsGrant === true ? { ...rest, grant: REMOTE_GRANT } : rest;
+    if (
+      grantChoice !== undefined &&
+      (r.permission === null ||
+        r.permission.grantable === false ||
+        !deps
+          .permissionChoices(r)
+          .some(
+            (choice) =>
+              choice.who === grantChoice.who &&
+              choice.on === grantChoice.on &&
+              choice.for === grantChoice.for,
+          ))
+    ) {
+      return refuse('invalid_args', 'the requested grant choice is unavailable');
+    }
+    if (rest.scope !== undefined && r.remote != null) {
+      return refuse('invalid_args', 'session scope requires a local permission');
+    }
+    const input = grantChoice === undefined ? rest : { ...rest, grant: grantChoice };
+    const by: AnsweredBy = { kind: 'remote', machineId };
+    const remoteResult = (result: PermissionAnswerResult): RemoteAnswerResult => {
+      if (result.ok) return { ok: true };
+      if (result.reason === 'already_ended' || result.reason === 'not_found')
+        return refuse(result.reason, result.message);
+      return refuse(
+        result.reason === 'invalid_answer' ? 'invalid_args' : 'policy_unavailable',
+        result.message,
+      );
+    };
+    if (r.permission === null) return answerVisible(requestId, input, by).then(remoteResult);
+
     const checked = validateAnswer(r, input);
     if (!checked.ok) return refuse('invalid_args', checked.error.message);
-    let createdGrantIds: readonly string[] = [];
-    if (r.remote && r.permission) {
-      let preflight: RemotePermissionPreflightResult;
-      try {
-        preflight = deps.onRemotePermissionAnswer(r, checked.value);
-      } catch (error) {
-        deps.warn('remote permission preflight failed', { requestId, stage: 'preflight', error });
-        return refuse(
-          'policy_unavailable',
-          'Permissions could not be saved; no answer was committed',
-        );
-      }
-      if (!preflight.ok) return preflight;
-      createdGrantIds = preflight.createdGrantIds;
+    if (r.remote == null) {
+      const permission = toPermissionAnswer(checked.value);
+      if (!permission) return refuse('invalid_args', 'not an answer to a permission');
+      return deps.onPermissionAnswer(r, permission, by).then(remoteResult);
     }
-    const res = queue.answer(requestId, checked.value, { kind: 'remote', machineId });
+    let preflight: RemotePermissionPreflightResult;
+    try {
+      preflight = deps.onRemotePermissionAnswer(r, checked.value);
+    } catch (error) {
+      deps.warn('remote permission preflight failed', { requestId, stage: 'preflight', error });
+      return refuse(
+        'policy_unavailable',
+        'Permissions could not be saved; no answer was committed',
+      );
+    }
+    if (!preflight.ok) return preflight;
+    const { createdGrantIds } = preflight;
+    const res = queue.answer(requestId, checked.value, by);
     if (res.ok) return { ok: true };
     if (createdGrantIds.length > 0) {
       try {
@@ -856,79 +1030,8 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       listRequests,
     },
 
-    async answerFromRenderer(requestId, answer, windowId) {
-      const record = queue.get(requestId);
-      if (record !== undefined && !isVisibleRequest(record)) {
-        return {
-          ok: false,
-          reason: 'not_answerable',
-          message: 'permission requests are answered through the policy',
-          request: null,
-        };
-      }
-      if (record !== undefined && record.source === 'message' && record.state === 'open') {
-        const checked = validateAnswer(record, answer);
-        if (!checked.ok) {
-          return {
-            ok: false,
-            reason: 'invalid_answer',
-            message: checked.error.message,
-            request: viewOf(record),
-          };
-        }
-        const { outcome, text } = checked.value;
-        if (outcome === 'answered' && text !== undefined) {
-          if (record.messageId !== null && replying.has(record.messageId)) {
-            return {
-              ok: false,
-              reason: 'not_answerable',
-              message: 'the reply is already being sent',
-              request: viewOf(record),
-            };
-          }
-          if (record.messageId !== null) replying.add(record.messageId);
-          let sent: boolean;
-          try {
-            sent = await deps.replyToQuestion(record, text);
-          } finally {
-            if (record.messageId !== null) replying.delete(record.messageId);
-          }
-          if (!sent) {
-            return {
-              ok: false,
-              reason: 'not_answerable',
-              message: 'the reply could not be sent; try again',
-              request: viewOf(record),
-            };
-          }
-        }
-      }
-
-      const result = queue.answer(requestId, answer, { kind: 'you', windowId });
-      if (!result.ok) {
-        const after = queue.get(requestId);
-        return {
-          ok: false,
-          reason: result.reason,
-          message: result.message,
-          request: after === undefined ? null : viewOf(after),
-        };
-      }
-      const answered = result.record;
-      if (!isVisibleRequest(answered)) {
-        return {
-          ok: false,
-          reason: 'not_answerable',
-          message: 'permission requests are answered through the policy',
-          request: null,
-        };
-      }
-      if (answered.source === 'scheduler' && answered.session !== null) {
-        // Before acting: acting can re-enter onAttention synchronously while the issue persists.
-        handledIssues.set(answered.session, answered.body);
-        actOnScheduler(answered, answered.session);
-      }
-      return { ok: true, request: view(answered) };
+    answerFromRenderer(requestId, answer, windowId) {
+      return answerVisible(requestId, answer, { kind: 'you', windowId });
     },
 
     setAway,
@@ -978,11 +1081,13 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       return presence;
     },
     createPermission(sessionId, fields, expiresAt) {
-      return queue.createBound(
+      const created = queue.createBound(
         { requester: fields.requester, ...deps.stampOf(sessionId) },
         { title: fields.title, body: fields.body, permission: fields.permission, remote: null },
         expiresAt,
       );
+      rememberDetail(created.id, fields.detail);
+      return created;
     },
 
     createRemotePermission(principal, fields, expiresAt) {
@@ -1004,15 +1109,18 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
         expiresAt,
       );
       const ended = new Promise<RequestRecord>((resolve) => remoteWaits.set(created.id, resolve));
+      rememberDetail(created.id, fields.detail);
       return { id: created.id, ended };
     },
 
     mirrorOf() {
       const inWindow = (r: RequestRecord): boolean =>
         r.endedAt !== null && deps.now() - Date.parse(r.endedAt) <= MIRROR_ENDED_MS;
-      return [...queue.open(), ...queue.ended(REQUEST_MIRROR_MAX, inWindow)]
+      const open = queue.open();
+      const details = describedPermissions(open);
+      return [...open, ...queue.ended(REQUEST_MIRROR_MAX, inWindow)]
         .slice(0, REQUEST_MIRROR_MAX)
-        .map(mirrorOfRecord);
+        .map((record) => mirrorOfRecord(record, deps, details.get(record.id)));
     },
 
     hasEnded() {
@@ -1031,18 +1139,27 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       };
     },
 
-    applyRemoteAnswer(requestId, answer, answerId, machineId) {
+    onPresenceChanged: notifyMirror,
+
+    applyRemoteAnswer(requestId, answer, answerId, machineId, minor) {
       const cacheKey = `${machineId}:${answerId}`;
       const seen = remoteAnswers.get(cacheKey);
-      if (seen !== undefined) return seen;
-      const result = applyRemote(requestId, answer, machineId);
-      remoteAnswers.set(cacheKey, result);
-      if (remoteAnswers.size > REMOTE_ANSWER_DEDUPE_MAX) {
-        for (const oldest of remoteAnswers.keys()) {
-          remoteAnswers.delete(oldest);
-          break;
-        }
-      }
+      if (seen) return seen.result;
+
+      const result = Promise.resolve()
+        .then(() => applyRemote(requestId, answer, machineId, minor))
+        .finally(() => {
+          entry.settled = true;
+          if (remoteAnswers.size <= REMOTE_ANSWER_DEDUPE_MAX) return;
+          for (const [oldest, cached] of remoteAnswers) {
+            if (cached.settled) {
+              remoteAnswers.delete(oldest);
+              break;
+            }
+          }
+        });
+      const entry = { result, settled: false };
+      remoteAnswers.set(cacheKey, entry);
       return result;
     },
 

@@ -755,7 +755,11 @@ async function linkedOverSsh(
     callAsRemote: () => Promise.reject(new Error('not used by this test')),
     remoteRequests: () => ({ apply: () => false, setLinkState: () => {} }),
     mirrorOf: () => [],
-    applyRemoteAnswer: () => ({ ok: false, reason: 'not_found', message: 'not used by this test' }),
+    applyRemoteAnswer: async () => ({
+      ok: false,
+      reason: 'not_found',
+      message: 'not used by this test',
+    }),
     requestsHasEnded: () => false,
     onRequestsMirrorChange: () => () => {},
     policyDoc: () => ({ rev: 0, doc: { profiles: [], assignments: [] }, grants: [] }),
@@ -2252,6 +2256,18 @@ describe('a linked machine seen from the owner side', () => {
       await call(a.net, 'machines.remove', { machineId: bId });
       expect(await pending).toMatchObject({ ok: false, error: { code: 'peer_revoked' } });
       expect(a.net.state().machines).toEqual([]);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'looks up an inbound-only controller by its stored name without listing it as dialable',
+    async () => {
+      const { a, b } = await linkedOverSsh([], cleanup);
+      const aId = a.net.state().machineId;
+      await until(() => b.net.state().links.some((l) => l.machineId === aId && l.state === 'up'));
+      expect(b.net.port().listMachines()).toEqual([]);
+      expect(b.net.port().ownLinkName(aId)).toBe('net-a');
+      expect(b.net.port().ownLinkName('m-unknown')).toBeUndefined();
     },
   );
 
