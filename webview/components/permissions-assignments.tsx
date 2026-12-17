@@ -509,7 +509,12 @@ export function PermissionsAssignments({
       key: pointKey(item),
       title: name,
       subtitle: item.kind === 'session' ? item.sessionId : label(item),
-      profile: profileFor(policy, assignmentAt(policy, item) ?? inherited(item)),
+      profile: profileFor(
+        policy,
+        editing && pointKey(editing.point) === pointKey(item)
+          ? editing.draft
+          : (assignmentAt(policy, item) ?? inherited(item)),
+      ),
       changes: assignmentAt(policy, item)?.exceptions.length ?? 0,
     };
   };
@@ -1054,7 +1059,12 @@ export function PermissionsAssignments({
             profiles={policy.profiles}
             selectedKey={openRow?.key ?? null}
             readOnly={listReadOnly}
-            newAgentRole={(assignmentAt(policy, { kind: 'default' }) ?? fallback).profileId}
+            newAgentRole={
+              (editing?.point.kind === 'default'
+                ? editing.draft
+                : (assignmentAt(policy, { kind: 'default' }) ?? fallback)
+              ).profileId
+            }
             onNewAgentRole={(id) => start({ kind: 'default' }, id)}
             onSelect={(row) => {
               setSelected(row.key);

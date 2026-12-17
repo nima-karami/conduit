@@ -18,6 +18,7 @@ import { SettingsProvider } from '../../webview/settings';
 import type { SettingsTarget } from '../../webview/settings-target';
 
 const remoteRows = vi.hoisted(() => ({ current: [] as RemotePolicyUi[] }));
+const remoteEdit = vi.hoisted(() => vi.fn());
 const linksState = vi.hoisted(() => ({ current: null as NetworkState | null }));
 const setTlsLinkDrive = vi.hoisted(() => vi.fn());
 vi.mock('../../webview/network-store', () => ({
@@ -90,6 +91,7 @@ const policyFixture = (): PolicyUiState => ({
 });
 vi.mock('../../webview/use-conduit-mcp', () => ({
   useConduitMcp: () => ({
+    remoteEdit,
     state: { requests: { open: [] }, policy: { ...policyFixture(), machines: remoteRows.current } },
   }),
 }));
@@ -656,6 +658,31 @@ it('labels the default role control on the selected machine’s MCP Agents page'
     expect(role?.value).toBe('observer');
     expect(role?.labels?.[0]?.textContent).toBe('New agents start with');
     expect(role?.disabled).toBe(false);
+    if (!role) throw new Error('Missing default-role select');
+    remoteEdit.mockResolvedValue({ ok: true });
+    await act(async () => {
+      role.value = 'worker';
+      role.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(role.value).toBe('worker');
+    expect(remoteEdit).not.toHaveBeenCalled();
+    for (const label of ['Review changes', 'Confirm and save']) {
+      const button = [...host.querySelectorAll('button')].find(
+        (item) => item.textContent === label,
+      );
+      expect(button).toBeDefined();
+      await act(async () => button?.click());
+    }
+    expect(remoteEdit).toHaveBeenCalledWith(
+      'studio',
+      'v1',
+      {
+        kind: 'assignment',
+        point: { kind: 'default' },
+        assignment: { profileId: 'worker', exceptions: [], onScreenOnly: false },
+      },
+      undefined,
+    );
   } finally {
     linksState.current = null;
     remoteRows.current = [];

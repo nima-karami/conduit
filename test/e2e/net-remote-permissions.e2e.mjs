@@ -35,10 +35,11 @@ async function saveRule(page, select, profile, keyboard = false) {
   if (keyboard) {
     await select.focus();
     await select.press('ArrowDown');
-    await select.press('Enter');
   } else {
     await select.selectOption(profile);
   }
+  const selected = await select.inputValue();
+  assert(selected === profile, `Staged role: expected ${profile}, selected ${selected}`);
   const review = settings(page).getByRole('button', { name: 'Review changes', exact: true });
   const confirm = settings(page).getByRole('button', { name: 'Confirm and save', exact: true });
   if (keyboard) {
@@ -197,22 +198,44 @@ export async function runRemotePermissions({
       (await mcpState(b)).policy.assignments.find(({ point }) => point.kind === 'default')
         ?.assignment.profileId;
     const pushesFromA = () =>
-      readAudit(b.userData).filter((row) => row.kind === 'policy.pushed' && row.peer === aId)
-        .length;
-    const auditBefore = pushesFromA();
+      readAudit(b.userData).filter((row) => row.kind === 'policy.pushed' && row.peer === aId);
+    const auditBefore = pushesFromA().length;
+    const verifyDefault = async (profile, count) => {
+      let observed;
+      const received = await until(async () => {
+        observed = await defaultOnB();
+        return observed === profile;
+      }, 30_000);
+      assert(
+        received,
+        `Expected B’s default ${profile}, got ${observed}. A’s applied audit revisions on B: ${JSON.stringify(pushesFromA().map(({ detail }) => detail?.rev))}`,
+      );
+      await eventually(`A records ${profile} as applied`, async () => {
+        const mirror = (await mcpState(a)).policy.machines.find(
+          ({ machineId }) => machineId === bId,
+        );
+        return (
+          mirror?.status === 'applied' &&
+          mirror.policy.assignments.some(
+            ({ point, assignment }) => point.kind === 'default' && assignment.profileId === profile,
+          )
+        );
+      });
+      assert(
+        pushesFromA().length === auditBefore + count,
+        `Expected ${count} applied edits of B’s default by A, got ${pushesFromA().length - auditBefore}`,
+      );
+    };
     await saveRule(page, defaultRole, 'observer');
-    await eventually(
-      'Observer is B’s default',
-      async () => (await defaultOnB()) === 'observer' && pushesFromA() === auditBefore + 1,
-    );
+    await verifyDefault('observer', 1);
     await saveRule(page, defaultRole, 'worker', true);
-    await eventually(
-      'Worker is B’s default',
-      async () => (await defaultOnB()) === 'worker' && pushesFromA() === auditBefore + 2,
-    );
+    await verifyDefault('worker', 2);
 
     phase('4. A can restore both rules and the master switch after denying its agents access');
-    const peerRole = settings(page).getByLabel('Role for This computer', { exact: true });
+    const peerRole = settings(page).getByRole('combobox', {
+      name: 'Role for This computer',
+      exact: true,
+    });
     const controllerRole = async () =>
       (await mcpState(b)).policy.assignments.find(
         ({ point }) => point.kind === 'peer' && point.machineId === aId,
