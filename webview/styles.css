@@ -3029,9 +3029,6 @@ body.resizing .panel__resize::after {
 .link-page__banner[data-tone="failed"] {
   border-inline-start-color: var(--red);
 }
-.link-page__line[data-readonly] {
-  color: var(--text-dim);
-}
 .link-page__section {
   display: grid;
   gap: 8px;
@@ -18607,49 +18604,6 @@ button.toggle--on .toggle__knob {
   margin: 0 0 16px;
   font-size: calc(16px * var(--font-scale));
 }
-.settings-links__detail {
-  display: grid;
-  gap: 8px;
-  margin-block-start: 20px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-}
-.settings-links__detail h3,
-.settings-links__detail h4,
-.settings-links__detail p,
-.settings-links__detail dl,
-.settings-links__detail dd {
-  margin: 0;
-}
-.settings-links__detail-group {
-  display: grid;
-  gap: 8px;
-  padding-block: 10px;
-  border-block-start: 1px solid var(--border);
-}
-.settings-links__detail ul {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.settings-links__detail-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 30px;
-}
-.settings-links__detail dl > div + div {
-  border-block-start: 1px solid var(--border);
-}
-.settings-links__detail small {
-  display: block;
-  color: var(--text-dim);
-}
-.settings-links__detail-actions,
 .link-page__rules-actions {
   display: flex;
   justify-content: flex-end;
@@ -18689,6 +18643,11 @@ button.link-page__request-badge:hover {
 }
 .permissions-agents-list h3 {
   margin: 0 0 8px;
+}
+.permissions-agents-list__controller {
+  margin-block-start: 20px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border);
 }
 .permissions-agents-list__new {
   display: flex;

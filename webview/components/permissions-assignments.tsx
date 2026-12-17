@@ -420,6 +420,7 @@ export function PermissionsAssignments({
   machineName,
   controllers,
   sessionLabels,
+  sessionRulesWritable,
   spaceName,
   registerBack,
 }: {
@@ -437,6 +438,7 @@ export function PermissionsAssignments({
   onRelaunch?(sessionId: string, generation: number | null): Promise<void>;
   machineName?: string;
   controllers?: readonly { machineId: string; name: string }[];
+  sessionRulesWritable?: boolean;
   sessionLabels?: Readonly<Record<string, string>>;
   spaceName?(id: string): string;
   workspace?: { onClose(): void; onOpenInSettings(): void; opener?: HTMLElement };
@@ -453,7 +455,7 @@ export function PermissionsAssignments({
   const wasReview = useRef(false);
   const editingRef = useRef(editing);
   editingRef.current = editing;
-  const readOnly = policy.readOnly || !serverConnected;
+  const listReadOnly = policy.readOnly || !serverConnected;
   const points: AssignmentPoint[] = [
     { kind: 'default' },
     ...CLI_KINDS.map((cli): AssignmentPoint => ({ kind: 'cli', cli })),
@@ -491,6 +493,7 @@ export function PermissionsAssignments({
   const selectedRow = rows.find((row) => row.key === selected);
   const openRow = editing ? rowFor(editing.point) : selectedRow;
   const openSessionId = openRow?.point.kind === 'session' ? openRow.point.sessionId : undefined;
+  const readOnly = listReadOnly || (openSessionId !== undefined && sessionRulesWritable === false);
   const openSession = sessions.find((session) => session.id === openSessionId);
   const closeWorkspace = workspace?.onClose;
   const rowsRef = useRef(rows);
@@ -1011,7 +1014,7 @@ export function PermissionsAssignments({
     : openRow?.subtitle;
   return (
     <>
-      {!workspace && readOnly && (
+      {!workspace && listReadOnly && (
         <p role="status">
           Permissions are read-only while the policy store is unavailable or disconnected.
         </p>
@@ -1023,9 +1026,10 @@ export function PermissionsAssignments({
             rows={rows}
             machineName={machineName}
             showControllers={controllers !== undefined || machineName !== undefined}
+            sessionRulesWritable={sessionRulesWritable}
             profiles={policy.profiles}
             selectedKey={openRow?.key ?? null}
-            readOnly={readOnly}
+            readOnly={listReadOnly}
             newAgentRole={(assignmentAt(policy, { kind: 'default' }) ?? fallback).profileId}
             onNewAgentRole={(id) => start({ kind: 'default' }, id)}
             onSelect={(row) => {

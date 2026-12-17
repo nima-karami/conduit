@@ -15,6 +15,7 @@ export interface PermissionsAgentsListProps {
   rows: readonly AgentRow[];
   machineName?: string;
   showControllers?: boolean;
+  sessionRulesWritable?: boolean;
   profiles: readonly Profile[];
   selectedKey: string | null;
   readOnly: boolean;
@@ -34,9 +35,17 @@ function AgentTable({
   onSelect,
   onRoleChange,
   showControllers,
+  sessionRulesWritable,
 }: Pick<
   PermissionsAgentsListProps,
-  'rows' | 'profiles' | 'selectedKey' | 'readOnly' | 'onSelect' | 'onRoleChange' | 'showControllers'
+  | 'rows'
+  | 'profiles'
+  | 'selectedKey'
+  | 'readOnly'
+  | 'onSelect'
+  | 'onRoleChange'
+  | 'showControllers'
+  | 'sessionRulesWritable'
 >) {
   const onKeyDown = (event: KeyboardEvent, row: AgentRow) => {
     if (event.target !== event.currentTarget) return;
@@ -74,7 +83,11 @@ function AgentTable({
                   className="selectfield"
                   aria-label={STR.roleFor(row.title)}
                   value={row.profile?.id ?? ''}
-                  disabled={readOnly || !editable}
+                  disabled={
+                    readOnly ||
+                    !editable ||
+                    (row.point.kind === 'session' && sessionRulesWritable === false)
+                  }
                   onClick={(event) => event.stopPropagation()}
                   onChange={(event) => {
                     const next = profiles.find((profile) => profile.id === event.target.value);
@@ -109,6 +122,7 @@ export function PermissionsAgentsList({
   readOnly,
   machineName,
   showControllers,
+  sessionRulesWritable,
   newAgentRole,
   onNewAgentRole,
   onSelect,
@@ -119,8 +133,19 @@ export function PermissionsAgentsList({
     (row) => row.point.kind !== 'session' && (!showControllers || row.point.kind !== 'peer'),
   );
   const controllers = rows.filter((row) => row.point.kind === 'peer');
-  const table = { profiles, selectedKey, readOnly, onSelect, onRoleChange, showControllers };
-  const title = showControllers ? STR.machineAgents(machineName ?? 'this computer') : STR.title;
+  const table = {
+    profiles,
+    selectedKey,
+    readOnly,
+    onSelect,
+    onRoleChange,
+    showControllers,
+    sessionRulesWritable,
+  };
+  const title =
+    machineName || (showControllers && controllers.length > 0)
+      ? STR.machineAgents(machineName ?? 'this computer')
+      : STR.title;
   return (
     <section className="permissions-agents-list" aria-label={title}>
       <h3>{title}</h3>
@@ -157,7 +182,7 @@ export function PermissionsAgentsList({
       )}
       {showControllers &&
         controllers.map((controller) => (
-          <section key={controller.key}>
+          <section className="permissions-agents-list__controller" key={controller.key}>
             <h3>{STR.controllerAgents(controller.title, machineName ?? 'this computer')}</h3>
             <AgentTable rows={[controller]} {...table} />
           </section>

@@ -20,6 +20,7 @@ export interface McpSectionProps {
   machineName?: string;
   activityAvailable?: boolean;
   controllers?: readonly { machineId: string; name: string }[];
+  sessionRulesWritable?: boolean;
   sessionLabels?: Readonly<Record<string, string>>;
   spaceName?(id: string): string;
   onTabChange(tab: McpTabId): void;
@@ -46,6 +47,7 @@ export function McpSection({
   activityAvailable = true,
   controllers,
   sessionLabels,
+  sessionRulesWritable,
   spaceName,
   onTabChange,
   onOpenLibrary,
@@ -219,6 +221,7 @@ export function McpSection({
             machineName={machineName}
             controllers={controllers}
             sessionLabels={sessionLabels}
+            sessionRulesWritable={sessionRulesWritable}
             spaceName={spaceName}
             sessions={sessions}
             exceptionSeed={exceptionSeed}
@@ -235,6 +238,8 @@ export function McpSection({
         {tab === 'grants' && policy && (
           <PermissionsGrants
             policy={serverConnected ? policy : { ...policy, readOnly: true }}
+            remoteGrants={remote?.grants}
+            spaceName={spaceName}
             grantLifecycle={mcp.grantLifecycle}
           />
         )}

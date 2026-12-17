@@ -1807,12 +1807,17 @@ const remoteSettings = await import('../net-remote-settings.e2e.mjs');
 const machineSettingsScenes = wanted.filter((name) =>
   remoteSettings.REMOTE_SETTINGS_SCENES.includes(name),
 );
-const otherScenes = wanted.filter((name) => !machineSettingsScenes.includes(name));
+const remotePermissions = await import('../net-remote-permissions.e2e.mjs');
+const remotePermissionScenes = wanted.filter((name) =>
+  remotePermissions.REMOTE_PERMISSIONS_SCENES.includes(name),
+);
+const machineScenes = [...machineSettingsScenes, ...remotePermissionScenes];
+const otherScenes = wanted.filter((name) => !machineScenes.includes(name));
 const {
   scenes,
   links: requestedLinks,
   withOffline,
-} = machineSettingsScenes.length && !otherScenes.length
+} = machineScenes.length && !otherScenes.length
   ? { scenes: [], links: [], withOffline: false }
   : process.platform === 'linux' &&
       otherScenes.length &&
@@ -1855,7 +1860,7 @@ const {
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];
 
 console.log(
-  `[shoot] ${scenes.length + requestedLinks.length + machineSettingsScenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
+  `[shoot] ${scenes.length + requestedLinks.length + machineScenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
 );
 let linksShots = 0;
 if (requestedLinks.length) {
@@ -1915,14 +1920,18 @@ if (requestedLinks.length) {
   }
   if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
 }
-if (machineSettingsScenes.length) {
+for (const [selected, runScenarios] of [
+  [machineSettingsScenes, remoteSettings.runRemoteSettings],
+  [remotePermissionScenes, remotePermissions.runRemotePermissions],
+]) {
+  if (!selected.length) continue;
   for (const theme of themes) {
     const dest = join(outDir, theme || 'default');
     mkdirSync(dest, { recursive: true });
     const captured = new Set();
-    await remoteSettings.runRemoteSettings({
+    await runScenarios({
       theme,
-      scenes: machineSettingsScenes,
+      scenes: selected,
       prepare: ({ app }) => setHiddenSceneSize(app),
       capture: async (name, launched) => {
         linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
@@ -1930,7 +1939,7 @@ if (machineSettingsScenes.length) {
       },
     });
     assert(
-      machineSettingsScenes.every((name) => captured.has(name)),
+      selected.every((name) => captured.has(name)),
       'A linked Settings scene was not reached',
     );
   }
@@ -1950,7 +1959,7 @@ assert(
 );
 console.log('[shoot] done');
 if (
-  machineSettingsScenes.length ||
+  machineScenes.length ||
   scenes.some(isLibraryScene) ||
   requestedLinks.some(
     (name) =>

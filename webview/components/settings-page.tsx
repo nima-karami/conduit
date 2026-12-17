@@ -666,6 +666,7 @@ function RemoteSettingsPage({
           serverConnected={machine.state !== 'revoked'}
           activityAvailable={state.kind !== 'old'}
           sessions={[]}
+          sessionRulesWritable={state.kind === 'ready'}
           sessionLabels={Object.fromEntries(
             (
               network?.links?.find(({ machineId }) => machineId === machine.machineId)?.snapshot

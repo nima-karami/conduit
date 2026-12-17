@@ -16,6 +16,10 @@ All notable user-facing changes to Conduit. Format follows
 
 - Pick a linked machine in **Settings** to change its defaults, agents, launchers, and usage-limit rules. When a link drops, Settings keeps its last values visible until you reconnect.
 
+### Changed
+
+- Messaging and monitoring between your own linked machines are always on. Manage a linked machine’s agent roles and permissions under **Settings → MCP**.
+
 ### Fixed
 
 - Reconnect finds a linked machine’s running server after the old runtime folder has been cleaned up.
