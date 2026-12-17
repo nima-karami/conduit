@@ -185,9 +185,9 @@ export function machineMcpApi(
       portable({ kind: 'delete-profile', profileId, replacement }, token, digest),
     async reviewLocalPolicy(edit, token) {
       const receiverToken =
-        edit.kind === 'assignment' && edit.point.kind === 'peer'
-          ? remote?.policy.editToken
-          : policy?.editToken;
+        edit.kind === 'assignment' && edit.point.kind === 'session'
+          ? policy?.editToken
+          : remote?.policy.editToken;
       if (!policy || receiverToken !== token) {
         return { ok: false, error: 'conflict' };
       }

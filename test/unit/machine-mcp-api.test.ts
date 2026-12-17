@@ -102,7 +102,7 @@ it('labels a space from the selected machine’s session rules', () => {
   expect(machineSpaceName(machine.name, [], 'only-there')).toBe('a space on Laptop');
 });
 
-it('can review a portable rule with its own token after the session rules change', async () => {
+function apiAfterSessionRulesChange() {
   const remotePolicy = {
     editToken: 'portable',
     profiles: [...BUILT_IN_PROFILES],
@@ -118,13 +118,17 @@ it('can review a portable rule with its own token after the session rules change
     remotePolicy: vi.fn<ConduitMcpApi['remotePolicy']>(),
     revokeGrant: vi.fn<ConduitMcpApi['revokeGrant']>(),
   };
-  const api = machineMcpApi(base, machine, vi.fn<SettingsTarget['config']>(), {
+  return machineMcpApi(base, machine, vi.fn<SettingsTarget['config']>(), {
     op: 'sessionRules',
     rev: 'sessions-v2',
     rows: [],
     spaces: [],
     controllers: [],
   });
+}
+
+it('can review a portable rule with its own token after the session rules change', async () => {
+  const api = apiAfterSessionRulesChange();
   expect(api.state?.policy.editToken).not.toBe('portable');
   await expect(
     api.reviewLocalPolicy(
@@ -138,10 +142,29 @@ it('can review a portable rule with its own token after the session rules change
       JSON.stringify(['portable', 'sessions-v2']),
     ),
   ).resolves.toEqual({ ok: false, error: 'conflict' });
+});
+
+it('rejects a stale session assignment review after the session rules change', async () => {
+  const api = apiAfterSessionRulesChange();
   await expect(
     api.reviewLocalPolicy(
       { kind: 'assignment', point: { kind: 'session', sessionId: 'session' }, assignment },
       JSON.stringify(['portable', 'sessions-v1']),
     ),
   ).resolves.toEqual({ ok: false, error: 'conflict' });
+});
+
+it.each([
+  { kind: 'assignment', point: { kind: 'default' }, assignment },
+  { kind: 'assignment', point: { kind: 'cli', cli: 'codex' }, assignment },
+  {
+    kind: 'profile',
+    profile: { ...BUILT_IN_PROFILES[0], id: 'p-custom', name: 'Custom', builtIn: false },
+  },
+] as const)('reviews a portable $kind edit after session rules change (%#)', async (edit) => {
+  await expect(
+    apiAfterSessionRulesChange().reviewLocalPolicy(edit, 'portable'),
+  ).resolves.toMatchObject({
+    ok: true,
+  });
 });

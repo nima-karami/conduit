@@ -85,6 +85,8 @@ async function mount(initial: {
   onFocusAgentSpent?: () => void;
   onOpenActivity?: (sessionId: string) => void;
   reviewResult?: unknown;
+  machineName?: string;
+  state?: ConduitMcpApi['state'];
 }): Promise<Mount> {
   const reviewLocalPolicy = vi.fn(
     async (_edit: LocalPolicyEdit, _token: string) =>
@@ -92,6 +94,7 @@ async function mount(initial: {
   );
   const saveAssignment = vi.fn(async () => ({ ok: true as const }));
   const mcp = {
+    state: initial.state,
     reviewLocalPolicy,
     saveAssignment,
     getActivity: async () => ({ rows: [], next: null, writable: true, error: null }),
@@ -113,6 +116,7 @@ async function mount(initial: {
           sessions={over.sessions ?? initial.sessions ?? []}
           mcp={mcp}
           serverConnected
+          machineName={initial.machineName}
           focusAgentKey={'focusAgentKey' in over ? over.focusAgentKey : initial.focusAgentKey}
           focusAgentStage={initial.focusAgentStage}
           onFocusAgentSpent={initial.onFocusAgentSpent}
@@ -609,4 +613,36 @@ it('returns focus to the row when the drawer closes', async () => {
   });
   expect(drawer(m.host)).toBeNull();
   expect(document.activeElement).toBe(rowOf(m.host, 'First'));
+});
+
+it.each([
+  ['Default', false],
+  ['First', true],
+] as const)('updates the %s review only when its revision changes', async (row, stale) => {
+  const portable = policyWith([], ['s1']);
+  const policyAt = (rev: string) => ({
+    ...portable,
+    editToken: JSON.stringify([portable.editToken, rev]),
+  });
+  const { host, root, render } = await mount({
+    machineName: 'Laptop',
+    state: {
+      sessions: {},
+      native: {},
+      policy: { machines: [{ policy: portable }] },
+    } as ConduitMcpApi['state'],
+    policy: policyAt('sessions-v1'),
+    sessions: [session('s1', 'First')],
+  });
+  try {
+    await act(async () => rowOf(host, row).click());
+    await click(host, 'Edit assignment');
+    await click(host, 'Review changes');
+    expect(button(host, 'Confirm and save')?.disabled).toBe(false);
+    await render({ policy: policyAt('sessions-v2') });
+    expect(button(host, 'Confirm and save')?.disabled).toBe(stale);
+    expect(Boolean(button(host, 'Apply mine'))).toBe(stale);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
