@@ -1627,20 +1627,16 @@ async function captureLinkedAgents(theme, names, fixture) {
   });
   const captured = new Set();
   let shots = 0;
-  try {
-    await setHiddenSceneSize(launched.app);
-    await fixture.runLinkedAgents(launched, {
-      capture: async (name) => {
-        if (!names.includes(name)) return;
-        shots += await writeHiddenScene({ ...launched, dest, theme, name });
-        captured.add(name);
-      },
-    });
-    for (const name of names) assert(captured.has(name), `Missing linked agent scene ${name}`);
-    return shots;
-  } finally {
-    await launched.cleanup();
-  }
+  await fixture.runLinkedAgents(launched, {
+    prepare: () => setHiddenSceneSize(launched.app),
+    capture: async (name) => {
+      if (!names.includes(name)) return;
+      shots += await writeHiddenScene({ ...launched, dest, theme, name });
+      captured.add(name);
+    },
+  });
+  for (const name of names) assert(captured.has(name), `Missing linked agent scene ${name}`);
+  return shots;
 }
 
 // ── main ─────────────────────────────────────────────────────────────────────
