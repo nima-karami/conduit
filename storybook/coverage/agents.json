@@ -1,14 +1,8 @@
 {
   "notYet": [
-    "webview/components/agent-scope-banner.tsx#AgentScopeBanner",
     "webview/components/agent-setup-dialog.tsx#AgentSetupDialog",
     "webview/components/agent-setup-group.tsx#AgentSetupGroup",
-    "webview/components/away-banner.tsx#AwayBanner",
-    "webview/components/away-menu.tsx#AwayMenu",
     "webview/components/icon-picker-modal.tsx#IconPickerModal",
-    "webview/components/missing-folder.tsx#MissingFolder",
-    "webview/components/missing-home-state.tsx#MissingHomeState",
-    "webview/components/missing-home-state.tsx#StartRefusedState",
     "webview/components/new-session-folders.tsx#NewSessionFolders",
     "webview/components/new-session-launch-row.tsx#NewSessionLaunchRow",
     "webview/components/new-session-modal.tsx#NewSessionModal",

@@ -13,3 +13,36 @@ export const linkedMachines: NewSessionMachineOption[] = [
 ];
 
 export const orchardPath = offlineRemoteSession.session.home ?? '/demo/orchard-preview';
+
+export const linkedMachine: import('../../src/contracts/machines').MachineView = {
+  machine: previewMachine.name,
+  machine_id: previewMachine.id,
+  target: 'preview.example.com',
+  state: 'up',
+  mode: 'full',
+  os: 'linux',
+  arch: 'x64',
+  conduit_version: '0.80.3',
+  agents: ['codex'],
+  sessions: 1,
+  last_seen: '2026-01-15T09:55:00Z',
+  survives_logout: true,
+};
+
+export const agentSetupStatus: import('../../src/conduit-mcp/setup-types').SetupStatus = {
+  home: { path: '/demo/compass', prefix: '~' },
+  clis: [
+    {
+      cli: 'codex',
+      found: true,
+      user: { state: 'installed', path: '/demo/compass/.codex/config.toml' },
+      project: null,
+      items: {
+        mcp: { state: 'current', path: '/demo/compass/.codex/config.toml' },
+        skill: { state: 'current', path: '/demo/compass/.codex/skills/conduit/SKILL.md' },
+        hook: { state: 'missing', path: '/demo/compass/.codex/hooks.json' },
+      },
+    },
+  ],
+  attention: [{ cli: 'codex', item: 'hook', state: 'missing' }],
+};
