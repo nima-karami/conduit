@@ -436,7 +436,7 @@ export function ColorField(p: { value: string; onChange: (v: string) => void }):
 - [ ] A move: same markup, classes and labels. Proof: existing Settings unit tests stay green, and a headless capture of Settings › Appearance in all three themes is pixel-equal before and after.
 
 #### Task 3.5: Render check (G5)
-**Files:** Create `storybook/checks/render.mjs`, `storybook/checks/render-judge.mjs`, `storybook/checks/render-judge.d.mts`. Test: `test/unit/story-render-judge.test.ts`.
+**Files:** Extract `loadPlaywright` into `test/e2e/load-playwright.mjs`, re-export from `test/e2e/harness.mjs`, and test in `test/unit/load-playwright.test.ts` in a separate commit. Create `storybook/checks/render.mjs`, `storybook/checks/render-judge.mjs`, `storybook/checks/render-judge.d.mts`. Test: `test/unit/story-render-judge.test.ts`.
 **Interfaces:**
 ```ts
 export interface StoryVisit {
@@ -449,7 +449,7 @@ export function storiesToVisit(i: {
   stories: Record<string, string[]>; preview: string[]; changed: string[]; all: boolean;
 }): string[];
 ```
-Consumes `out/site/story-modules.json` (T1.1), `loadPlaywright()` from `test/e2e/harness.mjs`, `auditTextFit(page)` from `test/e2e/visual/text-fit.mjs`.
+Consumes `out/site/story-modules.json` (T1.1), `loadPlaywright()` from `test/e2e/load-playwright.mjs`, `auditTextFit(page)` from `test/e2e/visual/text-fit.mjs`.
 - [ ] Failing test: 'a thrown error, a logged error, a network request and an unknown message each fail and name the story' — four visits, each giving one line that starts with the story id and theme. Also: 'a change to a file the preview loads selects every story'; 'a change to one component selects only the stories that import it'; 'an expected error that never happens fails'.
 - [ ] Each visit is a new page at `iframe.html?id=…`, reduced motion on, 4 at a time, 20 s limit. Any origin but the local server's is blocked and recorded.
 - [ ] Prove it: plant a story that posts an unknown message, see exit 1 naming it, remove it.

@@ -1,0 +1,277 @@
+import { execFileSync } from 'node:child_process';
+import { readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { availableParallelism } from 'node:os';
+import { resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
+import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
+import { indexedStoryIds, judgeVisit, storiesToVisit } from './render-judge.mjs';
+import { renderPool, renderPoolSize } from './render-pool.mjs';
+
+const site = fileURLToPath(new URL('../out/site', import.meta.url));
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const themes = ['aero-dark', 'aero', 'neon'];
+const deadline = 20_000;
+const mimeTypes = {
+  css: 'text/css',
+  html: 'text/html',
+  js: 'text/javascript',
+  json: 'application/json',
+  mjs: 'text/javascript',
+  png: 'image/png',
+  svg: 'image/svg+xml',
+  wasm: 'application/wasm',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+};
+
+async function serve(req, res) {
+  const path = resolve(
+    site,
+    `.${decodeURIComponent(new URL(req.url, 'http://localhost').pathname)}`,
+  );
+  if (!path.startsWith(site + sep)) {
+    res.writeHead(404).end();
+    return;
+  }
+  try {
+    if (!(await stat(path)).isFile()) {
+      res.writeHead(404).end();
+      return;
+    }
+    const body = await readFile(path);
+    res.writeHead(200, {
+      'Content-Type': mimeTypes[path.split('.').at(-1)] ?? 'application/octet-stream',
+    });
+    res.end(body);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+      res.writeHead(404).end();
+      return;
+    }
+    throw error;
+  }
+}
+
+async function selectedStories() {
+  const { values, positionals } = parseArgs({
+    options: {
+      all: { type: 'boolean' },
+      base: { type: 'string' },
+      only: { type: 'string', multiple: true },
+    },
+    allowPositionals: true,
+  });
+  const modes = [values.all, values.base, values.only].filter(Boolean);
+  if (modes.length !== 1 || (positionals.length && !values.only)) {
+    throw new Error('Usage: render.mjs --all | --base <commit> | --only <story files…>');
+  }
+  const { stories, preview } = JSON.parse(
+    await readFile(resolve(site, 'story-modules.json'), 'utf8'),
+  );
+  const { entries } = JSON.parse(await readFile(resolve(site, 'index.json'), 'utf8'));
+  let files;
+  if (values.only) {
+    files = [...values.only, ...positionals].map((file) => file.replace(/^\.\//, ''));
+    for (const file of files) {
+      if (!Object.hasOwn(stories, file)) throw new Error(`Unknown story file: ${file}`);
+    }
+  } else {
+    const changed = values.base
+      ? execFileSync('git', ['diff', '--name-only', '-z', values.base, '--'], {
+          cwd: repo,
+          encoding: 'utf8',
+        }).split('\0')
+      : [];
+    files = storiesToVisit({ stories, preview, changed, all: values.all });
+  }
+  return indexedStoryIds(entries, Object.keys(stories), files, values.all);
+}
+
+function createVisitor(page, origin, session) {
+  let result;
+  const requests = page.route('**/*', (route) => {
+    const url = route.request().url();
+    if (new URL(url).origin === origin) return route.continue();
+    result?.foreignRequests.push(url);
+    return route.abort();
+  });
+  const routes = page.routeWebSocket('**/*', (socket) => {
+    result?.foreignRequests.push(socket.url());
+    return socket.close();
+  });
+  page.on('console', (message) => {
+    if (!result || message.type() !== 'error') return;
+    const error = message.text();
+    const fault = /^\[story host\] unhandled (message|bridge): (.+)$/.exec(error);
+    if (fault) result.faults.push({ kind: fault[1], name: fault[2] });
+    else result.consoleErrors.push(error);
+  });
+  page.on('pageerror', (error) => result?.pageErrors.push(error.message));
+
+  return async function visit(id, theme) {
+    const started = performance.now();
+    const visitResult = {
+      id,
+      theme,
+      ready: false,
+      storyError: null,
+      consoleErrors: [],
+      pageErrors: [],
+      foreignRequests: [],
+      faults: [],
+      expectedErrors: [],
+    };
+    result = visitResult;
+    let timer;
+    let onCrash;
+    const render = async () => {
+      await Promise.all([requests, routes]);
+      await page.context().clearCookies();
+      const params = new URLSearchParams({
+        id,
+        viewMode: 'story',
+        globals: `theme:${theme};reduceMotion:on`,
+      });
+      await page.goto(`${origin}/iframe.html?${params}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => {
+        const { storyReady, storyError } = document.documentElement.dataset;
+        return storyReady === 'true' || storyError !== undefined;
+      });
+      await delay(300);
+      const state = await page.evaluate((id) => {
+        const { storyReady, storyError } = document.documentElement.dataset;
+        const render = globalThis.__STORYBOOK_PREVIEW__?.storyRenders.find(
+          (item) => item.id === id,
+        );
+        return {
+          ready: storyReady === 'true',
+          storyError: storyError ?? null,
+          expectedErrors: render?.story?.parameters.expectedErrors ?? [],
+        };
+      }, id);
+      Object.assign(visitResult, state);
+      const findings = visitResult.ready ? await auditTextFit(page) : [];
+      await page.goto('about:blank', { timeout: deadline });
+      await session.send('Storage.clearDataForOrigin', {
+        origin,
+        storageTypes: 'indexeddb,cache_storage',
+      });
+      return findings;
+    };
+
+    let findings;
+    try {
+      findings = await Promise.race([
+        render(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('visit exceeded 20 seconds')), deadline);
+          onCrash = () => reject(new Error('Page crashed'));
+          page.once('crash', onCrash);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      page.off('crash', onCrash);
+      result = undefined;
+    }
+    return {
+      problems: judgeVisit(visitResult),
+      duration: performance.now() - started,
+      label: `${id} [${theme}]`,
+      textFit: findings.map(
+        ({ kind, path, text }) =>
+          `${id} [${theme}] text fit (${kind}) at ${path}: ${JSON.stringify(text)}`,
+      ),
+    };
+  };
+}
+
+async function main() {
+  const ids = await selectedStories();
+  if (!ids.length) {
+    console.log('No affected stories');
+    return;
+  }
+  const server = createServer((req, res) => {
+    serve(req, res).catch((error) => {
+      console.error(error);
+      res.writeHead(500).end();
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const { chromium } = loadPlaywright();
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const jobs = themes.flatMap((theme) => ids.map((id) => ({ id, theme })));
+      const started = performance.now();
+      const workers = renderPoolSize(jobs.length, availableParallelism());
+      const results = await renderPool(
+        jobs,
+        workers,
+        async () => {
+          const page = await browser.newPage({
+            viewport: { width: 1440, height: 900 },
+            reducedMotion: 'reduce',
+            serviceWorkers: 'block',
+          });
+          try {
+            await page.addInitScript((origin) => {
+              if (location.origin === origin) sessionStorage.clear();
+            }, origin);
+            const session = await page.context().newCDPSession(page);
+            const visit = createVisitor(page, origin, session);
+            return {
+              visit: ({ id, theme }) => visit(id, theme),
+              close: () => page.close(),
+            };
+          } catch (error) {
+            await page.close();
+            throw error;
+          }
+        },
+        ({ id, theme }, error, duration) => ({
+          label: `${id} [${theme}]`,
+          problems: [
+            `${id} [${theme}] ${(error instanceof Error ? error.message : String(error)).replace(/\s*\r?\n\s*/g, ' ')}`,
+          ],
+          textFit: [],
+          duration,
+        }),
+      );
+      for (const result of results) {
+        for (const warning of result.textFit) console.warn(warning);
+        for (const problem of result.problems) console.error(problem);
+      }
+      console.log(
+        `Visited ${jobs.length} story/theme combinations in ${((performance.now() - started) / 1000).toFixed(1)} s using ${workers} pages`,
+      );
+      console.log('Slowest visits');
+      for (const { label, duration } of [...results]
+        .sort((a, b) => b.duration - a.duration)
+        .slice(0, 10)) {
+        console.log(`  ${(duration / 1000).toFixed(2)} s  ${label}`);
+      }
+      if (results.some(({ problems }) => problems.length)) process.exitCode = 1;
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await new Promise((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

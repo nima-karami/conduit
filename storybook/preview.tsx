@@ -1,4 +1,5 @@
 import './host/install';
+import './composition/commit-hook';
 import '../webview/monaco-setup';
 import '../webview/fonts';
 import '../webview/styles.css';
@@ -11,6 +12,17 @@ import {
 import { addons } from 'storybook/preview-api';
 import { loadBootFonts } from '../webview/terminal-fonts';
 import { THEMES } from '../webview/themes';
+import { onCompositionCommit } from './composition/commit-hook';
+import {
+  COMPOSITION_LIST,
+  COMPOSITION_OUTLINE,
+  COMPOSITION_READY,
+  COMPOSITION_REQUEST,
+  type CompositionSubscription,
+} from './composition/events';
+import { outlineComponent } from './composition/outline';
+import { indexCompositionStories, readComposition } from './composition/read-composition';
+import { createCompositionSubscription } from './composition/subscription';
 import { DocsPage } from './docs/docs-page';
 import { setStoryHost } from './host/story-host';
 import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals, settingsFor } from './lib/globals';
@@ -28,6 +40,49 @@ const viewport = (width: number, height: number) => ({
 });
 
 let shown: string | undefined;
+let compositionReady = false;
+let compositionFrame = 0;
+const subscription = createCompositionSubscription();
+let storyIndex: Promise<void> | undefined;
+
+function loadCompositionIndex() {
+  storyIndex ??= fetch('./index.json')
+    .then((response) => {
+      if (!response.ok) throw new Error(`Story index returned ${response.status}`);
+      return response.json();
+    })
+    .then(({ entries }) => indexCompositionStories(entries))
+    .catch((error) => console.error(error));
+  return storyIndex;
+}
+
+async function publishComposition() {
+  if (!compositionReady || !subscription.isActive(shown)) return;
+  await loadCompositionIndex();
+  if (!compositionReady || !subscription.isActive(shown)) return;
+  const items = readComposition();
+  if (!subscription.changed(shown, items)) return;
+  channel.emit(COMPOSITION_LIST, { storyId: shown, items });
+}
+
+function scheduleComposition() {
+  if (!subscription.isActive(shown) || !compositionReady || compositionFrame) return;
+  compositionFrame = requestAnimationFrame(() => {
+    compositionFrame = 0;
+    void publishComposition();
+  });
+}
+
+onCompositionCommit(scheduleComposition);
+channel.on(COMPOSITION_REQUEST, (request: CompositionSubscription) => {
+  if (request.storyId !== shown) return;
+  subscription.update(shown, request);
+  outlineComponent(subscription.outline(shown));
+  scheduleComposition();
+});
+channel.on(COMPOSITION_OUTLINE, ({ id, storyId }: { id: string | null; storyId: string }) => {
+  if (subscription.isActive(shown) && storyId === shown) outlineComponent(id);
+});
 channel.on(FORCE_REMOUNT, ({ storyId }: { storyId: string }) => {
   if (shown === storyId) location.reload();
 });
@@ -48,27 +103,39 @@ const preview: Preview = {
     },
     density: {
       name: 'Density',
-      toolbar: { dynamicTitle: true, items: [...GLOBAL_CHOICES.density] },
+      toolbar: {
+        dynamicTitle: true,
+        items: GLOBAL_CHOICES.density.map((value) => ({ value, title: `Density ${value}` })),
+      },
     },
     fontSize: {
       name: 'Text size',
       toolbar: {
         dynamicTitle: true,
         items: [
-          { value: 'small', title: '0.9' },
-          { value: 'medium', title: '1' },
-          { value: 'large', title: '1.12' },
-          { value: 'xlarge', title: '1.25' },
+          { value: 'small', title: 'Text size 0.9' },
+          { value: 'medium', title: 'Text size 1' },
+          { value: 'large', title: 'Text size 1.12' },
+          { value: 'xlarge', title: 'Text size 1.25' },
         ],
       },
     },
     background: {
       name: 'Background',
-      toolbar: { dynamicTitle: true, items: [...GLOBAL_CHOICES.background] },
+      toolbar: {
+        dynamicTitle: true,
+        items: GLOBAL_CHOICES.background.map((value) => ({ value, title: `Background ${value}` })),
+      },
     },
     reduceMotion: {
       name: 'Reduce motion',
-      toolbar: { dynamicTitle: true, items: [...GLOBAL_CHOICES.reduceMotion] },
+      toolbar: {
+        dynamicTitle: true,
+        items: GLOBAL_CHOICES.reduceMotion.map((value) => ({
+          value,
+          title: `Reduce motion ${value}`,
+        })),
+      },
     },
   },
   parameters: {
@@ -87,6 +154,7 @@ const preview: Preview = {
       await new Promise<never>(() => {});
     }
     shown = id;
+    compositionReady = false;
     setStoryHost(parameters.host ?? {});
     delete document.documentElement.dataset.storyReady;
     delete document.documentElement.dataset.storyError;
@@ -96,6 +164,11 @@ const preview: Preview = {
   async afterEach({ abortSignal }) {
     try {
       await markStoryReady(abortSignal);
+      if (!abortSignal.aborted && document.documentElement.dataset.storyReady === 'true') {
+        compositionReady = true;
+        channel.emit(COMPOSITION_READY, shown);
+        scheduleComposition();
+      }
     } catch (error) {
       markStoryError(error);
       throw error;
