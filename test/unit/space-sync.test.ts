@@ -98,7 +98,7 @@ describe('space sync wire contract', () => {
 
   it('normalizes names into parsable records without cutting a surrogate pair', () => {
     expect(wireName('x'.repeat(120))).toHaveLength(80);
-    expect(wireName('x'.repeat(79) + '😀')).toBe('x'.repeat(79));
+    expect(wireName(`${'x'.repeat(79)}😀`)).toBe('x'.repeat(79));
     expect(wireName(' \t ')).toBe('Untitled project');
     for (let i = 0; i < 128; i++) {
       const book: SpaceBook = {
@@ -140,7 +140,7 @@ describe('mergeSpaces', () => {
       hash: (input) => createHash('sha256').update(input).digest('hex'),
     });
   };
-  const exchange = (a: SpaceBook, b: SpaceBook) => [
+  const exchange = (a: SpaceBook, b: SpaceBook): [SpaceBook, SpaceBook] => [
     apply(a, body(...recordsOf(b))).book,
     apply(b, body(...recordsOf(a))).book,
   ];
@@ -159,7 +159,7 @@ describe('mergeSpaces', () => {
       ['b2', 1],
       ['added-2', 2],
     ]);
-    expect(spaceDigest(recordsOf(left!))).toBe(spaceDigest(recordsOf(right!)));
+    expect(spaceDigest(recordsOf(left))).toBe(spaceDigest(recordsOf(right)));
   });
 
   it.each([
@@ -172,6 +172,68 @@ describe('mergeSpaces', () => {
     );
     expect(a?.spaces[0]?.name).toBe('Work');
     expect(b?.spaces[0]?.name).toBe('Work');
+  });
+
+  it.each(['a', 'b'])('keeps the two Work histories apart when C links to %s first', (first) => {
+    const books = new Map([
+      [
+        'a',
+        {
+          ...book(space('a-old', 'Old', ['ab'], 2), space('a-work', 'Work', ['new'], 3)),
+          peers: ['b'],
+        },
+      ],
+      ['b', { ...book(space('b-work', 'Work', ['ab'], 1)), peers: ['a'] }],
+      ['c', book(space('c-work', 'Work', ['c'], 0, 'c'))],
+    ]);
+    let nextId = 0;
+    const options = {
+      newLocalId: () => `local-${++nextId}`,
+      mustKeep: () => false,
+      hash: (input: string) => createHash('sha256').update(input).digest('hex'),
+    };
+    const pair = (left: string, right: string) => {
+      const l = books.get(left);
+      const r = books.get(right);
+      if (!l || !r) throw new Error('missing fixture book');
+      const leftFrame = { first: !l.peers.includes(right), records: recordsOf(l) };
+      const rightFrame = { first: !r.peers.includes(left), records: recordsOf(r) };
+      books.set(left, mergeSpaces(l, right, rightFrame, options).book);
+      books.set(right, mergeSpaces(r, left, leftFrame, options).book);
+    };
+    pair('c', first);
+    pair('c', first === 'a' ? 'b' : 'a');
+    for (let round = 0; round < 2; round++) {
+      pair('a', 'b');
+      pair('a', 'c');
+      pair('b', 'c');
+    }
+    for (const result of books.values()) {
+      expect(result.spaces.map(({ name }) => name).sort()).toEqual(['Old', 'Work']);
+      expect(new Set(result.spaces.flatMap(({ sharedIds }) => sharedIds)).size).toBe(3);
+    }
+    expect(new Set([...books.values()].map((result) => spaceDigest(recordsOf(result)))).size).toBe(
+      1,
+    );
+    expect(books.get('c')?.spaces.find(({ id }) => id === 'c-work')?.name).toBe(
+      first === 'a' ? 'Work' : 'Old',
+    );
+  });
+
+  it('matches 17 machines while keeping the same smallest 16 wire IDs', () => {
+    const aliases = Array.from({ length: 17 }, (_, i) => `alias-${String(i).padStart(2, '0')}`);
+    let combined = book(space('first', 'Work', aliases.slice(0, 1)));
+    const machines = aliases.slice(1).map((alias) => book(space(alias, 'Work')));
+    for (const machine of machines) [combined] = exchange(combined, machine);
+    const final = [
+      combined,
+      ...machines.map((machine) => apply(machine, body(...recordsOf(combined))).book),
+    ];
+    for (const result of final) {
+      expect(result.spaces.map(({ sharedIds }) => sharedIds)).toEqual([aliases.slice(0, 16)]);
+      expect(isSpaceSyncBody(body(...recordsOf(result)))).toBe(true);
+    }
+    expect(new Set(final.map((result) => spaceDigest(recordsOf(result)))).size).toBe(1);
   });
 
   it('matches fresh names apart and protects an already hit space from a duplicate', () => {
@@ -278,106 +340,240 @@ describe('mergeSpaces', () => {
   });
 });
 
+type HistoryStep = {
+  id: number;
+  machine: number;
+  select: number;
+  action: number;
+  name: string;
+  edge: number;
+  capture: boolean;
+  deliver: number | null;
+};
+
+function seededHistory(seed: number, machines: number, edges: number): HistoryStep[] {
+  let state = seed;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+  return Array.from({ length: 40 }, (_, id) => ({
+    id,
+    machine: Math.floor(random() * machines),
+    select: random(),
+    action: Math.floor(random() * 3),
+    name: `name-${Math.floor(random() * 5)}`,
+    edge: Math.floor(random() * edges),
+    capture: random() >= 0.25,
+    deliver: random() >= 0.5 ? random() : null,
+  }));
+}
+
+function replayHistory(
+  count: number,
+  directions: readonly (readonly [number, number])[],
+  steps: readonly HistoryStep[],
+): { rule: string; detail: string; history: string[] } | null {
+  const books = Array.from(
+    { length: count },
+    (): SpaceBook => ({ peers: [], spaces: [], tombstones: [] }),
+  );
+  const placements = Array.from({ length: count }, () => new Map<string, string | null>());
+  const trace: string[] = [];
+  const failure = (rule: string, detail: string) => ({ rule, detail, history: [...trace] });
+  let nextId = 0;
+  const options = {
+    newLocalId: () => `local-${++nextId}`,
+    mustKeep: () => false,
+    hash: (input: string) => createHash('sha256').update(input).digest('hex'),
+  };
+  const machineBook = (machine: number): SpaceBook => {
+    const book = books[machine];
+    if (!book) throw new Error(`unknown machine ${machine}`);
+    return book;
+  };
+  const snapshot = (from: number, to: number) => {
+    const sender = machineBook(from);
+    return {
+      from,
+      to,
+      frame: { first: !sender.peers.includes(String(to)), records: recordsOf(sender) },
+    };
+  };
+  type Delivery = ReturnType<typeof snapshot>;
+  const pending: Delivery[] = [];
+  const compare = (a: SpaceRecord, b: SpaceRecord): number => {
+    const cmp = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
+    return a.stamp.n - b.stamp.n || cmp(a.stamp.by, b.stamp.by) || cmp(a.name, b.name);
+  };
+  const apply = ({ from, to, frame }: Delivery) => {
+    const before = machineBook(to);
+    const originalFrame = JSON.stringify(frame);
+    const result = mergeSpaces(before, String(from), frame, options);
+    if (JSON.stringify(frame) !== originalFrame) return failure('frame changed', originalFrame);
+
+    const sessions = placements[to];
+    if (!sessions) throw new Error(`unknown placement machine ${to}`);
+    for (const event of result.changes) {
+      if (event.kind !== 'deleted') continue;
+      for (const [session, project] of sessions) {
+        if (project === event.localId) sessions.set(session, null);
+      }
+    }
+    for (const old of before.spaces) {
+      if (result.book.spaces.some((space) => space.id === old.id)) continue;
+      const covered = [
+        ...before.tombstones,
+        ...frame.records.filter((record) => record.deleted),
+      ].some((tombstone) => old.sharedIds.every((id) => tombstone.ids.includes(id)));
+      if (!covered) return failure('uncovered delete', old.id);
+    }
+
+    for (const project of sessions.values()) {
+      if (project !== null && !result.book.spaces.some((space) => space.id === project)) {
+        return failure('session lost its space without a delete event', project);
+      }
+    }
+
+    const available = [...recordsOf(before), ...frame.records];
+    for (const current of result.book.spaces) {
+      const old = before.spaces.find((space) => space.id === current.id);
+      const oldRecord = old && recordsOf({ spaces: [old], peers: [], tombstones: [] })[0];
+      const newer = frame.records.filter(
+        (record) => !record.deleted && record.ids.some((id) => current.sharedIds.includes(id)),
+      );
+      if (oldRecord) newer.push(oldRecord);
+      const best = newer.sort(compare).at(-1);
+      const actual = {
+        ids: current.sharedIds,
+        name: current.name,
+        stamp: current.stamp,
+        deleted: false,
+        fresh: current.fresh,
+      };
+      const sameEdit = (record: SpaceRecord) => !record.deleted && compare(record, actual) === 0;
+      // A split can retain a winning edit from an earlier hit even after its aliases move.
+      if ((best && compare(actual, best) < 0) || !available.some(sameEdit)) {
+        return failure('highest name', JSON.stringify({ current, best }));
+      }
+    }
+    books[to] = result.book;
+    return null;
+  };
+
+  for (const step of steps) {
+    const current = machineBook(step.machine);
+    const spaces = [...current.spaces];
+    const tombstones = [...current.tombstones];
+    const sessions = placements[step.machine];
+    if (!sessions) throw new Error(`unknown placement machine ${step.machine}`);
+    const selected = Math.floor(step.select * spaces.length);
+    const previous = spaces[selected];
+    const stamp = { n: clockOf(current) + 1, by: String(step.machine) };
+    if (!previous || step.action === 0) {
+      const shared = `shared-${step.id}`;
+      spaces.push({
+        id: shared,
+        sharedIds: [shared],
+        name: step.name,
+        stamp,
+        fresh: true,
+        order: step.id + 1000,
+      });
+      sessions.set(`session-${step.id}`, shared);
+      trace.push(`${step.machine} creates ${shared} named ${step.name}`);
+    } else if (step.action === 1) {
+      spaces[selected] = { ...previous, name: step.name, stamp };
+      trace.push(`${step.machine} renames ${previous.id} to ${step.name}`);
+    } else {
+      spaces.splice(selected, 1);
+      for (const [session, project] of sessions) {
+        if (project === previous.id) sessions.set(session, null);
+      }
+      tombstones.push({ ids: previous.sharedIds, stamp });
+      trace.push(`${step.machine} deletes ${previous.sharedIds.join(',')}`);
+    }
+    books[step.machine] = { ...current, spaces, tombstones };
+    const direction = directions[step.edge];
+    if (!direction) throw new Error(`unknown edge ${step.edge}`);
+    if (step.capture) pending.push(snapshot(...direction));
+    if (pending.length && step.deliver !== null) {
+      const [delivery] = pending.splice(Math.floor(step.deliver * pending.length), 1);
+      if (!delivery) throw new Error('missing queued frame');
+      trace.push(
+        `${delivery.from} sends saved records to ${delivery.to}: ${spaceDigest(delivery.frame.records)}`,
+      );
+      const failed = apply(delivery);
+      if (failed) return failed;
+    }
+  }
+
+  for (let round = 0; round < 12; round++) {
+    for (const [from, to] of directions) {
+      const failed = apply(snapshot(from, to));
+      if (failed)
+        return {
+          ...failed,
+          detail: `settlement round ${round}, ${from} to ${to}: ${failed.detail}`,
+        };
+    }
+    const digests = books.map((book) => spaceDigest(recordsOf(book)));
+    if (new Set(digests).size === 1) return null;
+  }
+  return failure('convergence', books.map((book) => spaceDigest(recordsOf(book))).join('\n'));
+}
+
+function minimizeHistory(
+  steps: HistoryStep[],
+  fails: (candidate: HistoryStep[]) => boolean,
+): HistoryStep[] {
+  let shortest = steps;
+  for (let width = Math.ceil(shortest.length / 2); width >= 1; width = Math.floor(width / 2)) {
+    let start = 0;
+    while (start < shortest.length) {
+      const candidate = [...shortest.slice(0, start), ...shortest.slice(start + width)];
+      if (fails(candidate)) {
+        shortest = candidate;
+        start = 0;
+      } else {
+        start += width;
+      }
+    }
+  }
+  return shortest;
+}
+
 it('converges after seeded offline edits and reordered deliveries', () => {
   for (let seed = 1; seed <= 200; seed++) {
-    let state = seed;
-    const random = (max: number) => {
-      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-      return Math.floor((state / 2 ** 32) * max);
-    };
     const count = 3 + (seed % 2);
     const shape = seed % 3;
-    const edges = Array.from({ length: count - 1 }, (_, i) => [shape === 0 ? 0 : i, i + 1]);
-    if (shape === 2) edges.push([count - 1, 0]);
+    const edges = Array.from(
+      { length: count - 1 },
+      (_, i) => [shape === 0 ? 0 : i, i + 1] as const,
+    );
+    if (shape === 2) edges.push([2, 0]);
     const directions = edges.flatMap(
       ([a, b]) =>
         [
-          [a!, b!],
-          [b!, a!],
+          [a, b],
+          [b, a],
         ] as const,
     );
-    const books: SpaceBook[] = Array.from({ length: count }, () => ({
-      peers: [],
-      spaces: [],
-      tombstones: [],
-    }));
-    const frames: { from: number; to: number; frame: SpaceSyncBody }[] = [];
-    const history: string[] = [];
-    let id = 0;
-    const snapshot = (from: number, to: number) => ({
-      from,
-      to,
-      frame: { first: !books[from]!.peers.includes(String(to)), records: recordsOf(books[from]!) },
-    });
-    const apply = ({ from, to, frame }: ReturnType<typeof snapshot>) => {
-      const before = books[to]!;
-      const serialized = JSON.stringify(frame);
-      const result = mergeSpaces(before, String(from), frame, {
-        newLocalId: () => `local-${++id}`,
-        mustKeep: () => false,
-        hash: (input) => createHash('sha256').update(input).digest('hex'),
-      });
-      if (JSON.stringify(frame) !== serialized)
-        throw new Error(`seed ${seed}: merge changed frame ${serialized}\n${history.join('\n')}`);
-      for (const old of before.spaces) {
-        if (result.book.spaces.some((space) => space.id === old.id)) continue;
-        const covering = [
-          ...before.tombstones,
-          ...frame.records.filter((record) => record.deleted),
-        ].some((tombstone) => old.sharedIds.every((shared) => tombstone.ids.includes(shared)));
-        if (!covering)
-          throw new Error(
-            `seed ${seed}: removed ${old.id} without coverage\n${history.join('\n')}`,
-          );
-      }
-      books[to] = result.book;
-    };
-
-    for (let step = 0; step < 40; step++) {
-      const machine = random(count);
-      const current = books[machine]!;
-      const previous = current.spaces[random(current.spaces.length)];
-      const action = random(3);
-      const name = `name-${random(5)}`;
-      const stamp = { n: clockOf(current) + 1, by: String(machine) };
-      const spaces = [...current.spaces];
-      const tombstones = [...current.tombstones];
-      if (!previous || action === 0) {
-        const shared = `shared-${++id}`;
-        spaces.push({
-          id: shared,
-          sharedIds: [shared],
-          name,
-          stamp,
-          fresh: true,
-          order: step + 1000,
-        });
-        history.push(`${machine} create ${shared} ${name}`);
-      } else if (action === 1) {
-        spaces[spaces.indexOf(previous)] = { ...previous, name, stamp };
-        history.push(`${machine} rename ${previous.id} ${name}`);
-      } else {
-        spaces.splice(spaces.indexOf(previous), 1);
-        tombstones.push({ ids: previous.sharedIds, stamp });
-        history.push(`${machine} delete ${previous.sharedIds.join(',')}`);
-      }
-      books[machine] = { ...current, spaces, tombstones };
-      const [from, to] = directions[random(directions.length)]!;
-      if (random(4) !== 0) frames.push(snapshot(from, to));
-      if (frames.length && random(2)) {
-        const [delivery] = frames.splice(random(frames.length), 1);
-        history.push(`${delivery!.from} → ${delivery!.to} ${spaceDigest(delivery!.frame.records)}`);
-        apply(delivery!);
-      }
-    }
-    for (let round = 0; round < 12; round++) {
-      for (const [from, to] of directions) apply(snapshot(from, to));
-    }
-    const digests = books.map((current) => spaceDigest(recordsOf(current)));
-    expect(
-      new Set(digests).size,
-      `seed ${seed}\n${history.join('\n')}\n${digests.join('\n')}`,
-    ).toBe(1);
+    const history = seededHistory(seed, count, directions.length);
+    const replay = (steps: HistoryStep[]) => replayHistory(count, directions, steps);
+    const issue = replay(history);
+    if (!issue) continue;
+    const minimized = minimizeHistory(history, (steps) => replay(steps)?.rule === issue.rule);
+    const shortest = replay(minimized);
+    if (!shortest) throw new Error(`seed ${seed}: minimization lost ${issue.rule}`);
+    throw new Error(
+      [
+        `seed ${seed}: ${shortest.rule}, reduced from ${history.length} to ${minimized.length} steps`,
+        ...shortest.history,
+        shortest.detail,
+        JSON.stringify(minimized),
+      ].join('\n'),
+    );
   }
 });
 
