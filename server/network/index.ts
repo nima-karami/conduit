@@ -11,6 +11,7 @@ import type {
 } from '../../src/conduit-mcp/remote-routing';
 import type { LibraryServer } from '../../src/contracts/library';
 import {
+  AGENT_MANAGE_MIN_MINOR,
   type Capabilities,
   CONFIG_MIN_MINOR,
   GUEST_CAPABILITIES,
@@ -61,6 +62,7 @@ import {
   writeServerVersion,
 } from '../lifecycle/server-secret';
 import { RpcFault } from '../transport/pipe';
+import { type AgentOpsPort, createAgentServe } from './agent-serve';
 import { type AuditSink, openAuditLog, teeAudit } from './audit-log';
 import {
   type BootstrapperOptions,
@@ -74,6 +76,7 @@ import { createCalls, isDialedSsh, isInboundSsh } from './calls';
 import { createConfigClient } from './config-client';
 import { type ConfigServeDeps, createConfigServe } from './config-serve';
 import { createDrive, type Drive, type DriveDeps, driveAllowed } from './drive';
+import { listFolders, openFolder } from './folder-list';
 import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
 import { createGitClient } from './git-client';
@@ -91,6 +94,7 @@ import { createNeedsPerson, createSetupPane } from './needs-person';
 import { createPairingPort } from './pairing-port';
 import { createPairingService, type PairingService } from './pairing-service';
 import { createPolicySync, type PolicyDocSource } from './policy';
+import { createRemoteAgents } from './remote-agents';
 import { createRemoteAttention } from './remote-attention';
 import {
   createRequests,
@@ -145,6 +149,7 @@ export interface NetworkDeps {
   /** This server's sessions, asks and agents as linked peers may see them (monitor push). */
   monitor: MonitorSource;
   spaces?: SpacePort;
+  agents?: AgentOpsPort;
   observe: TerminalRuntime['observe'];
   /** The server's side of drive: the human input path, sessions and folders. */
   drive: Pick<
@@ -426,6 +431,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         publisher.pushTo(v.machineId);
       relay.linkChanged(v.machineId);
       drive.linkChanged(v.machineId);
+      if (!live(manager.channelState(v.machineId, 'dialed') ?? undefined))
+        remoteAgents.linkDown(v.machineId);
       calls.linkChanged(v.machineId);
       libraryLink.linkChanged(
         v.machineId,
@@ -459,6 +466,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         (viewer) => viewer.kind === 'link' && viewer.machineId === machineId,
       );
       drive.linkChanged(machineId);
+      remoteAgents.linkDown(machineId);
+      agentServe?.forget(machineId);
       fsServe.linkDown(machineId);
       libraryLink.linkChanged(machineId, false);
     }
@@ -582,6 +591,20 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         if (channel === 'dialed') configClient.result(machineId, f);
       } else if (f.t === 'config.changed') {
         if (channel === 'dialed') configClient.changed(machineId, f);
+      } else if (f.t === 'agent.req') {
+        void agentServe?.request(
+          machineId,
+          f,
+          channel === 'accepted' &&
+            (manager.peerMinor(machineId, channel) ?? 0) >= AGENT_MANAGE_MIN_MINOR,
+        );
+      } else if (f.t === 'agent.res') {
+        if (
+          channel === 'dialed' &&
+          isDialedSsh(store.get(machineId)) &&
+          (manager.peerMinor(machineId, channel) ?? 0) >= AGENT_MANAGE_MIN_MINOR
+        )
+          remoteAgents.result(machineId, f);
       } else if (f.t === 'space.sync') {
         spaceSync?.frame(
           machineId,
@@ -686,6 +709,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         fsClient.reconnected(machineId);
         gitClient.reconnected(machineId);
         configClient.linkDown(machineId);
+        remoteAgents.linkDown(machineId);
       }
     },
   });
@@ -861,6 +885,46 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     newId: () => `l_${randomBytes(12).toString('hex')}`,
     setTimer: after,
   });
+  const remoteAgents = createRemoteAgents({
+    peerMinor: (machineId) =>
+      isDialedSsh(store.get(machineId)) &&
+      live(manager.channelState(machineId, 'dialed') ?? undefined)
+        ? manager.peerMinor(machineId, 'dialed')
+        : null,
+    send: (machineId, frame) => manager.send(machineId, frame),
+    after,
+  });
+  const folderIo = {
+    home: os.homedir(),
+    realpath: fs.promises.realpath,
+    readdir: (folder: string) => fs.promises.readdir(folder, { withFileTypes: true }),
+    stat: fs.promises.stat,
+  };
+  const agentServe =
+    deps.agents &&
+    createAgentServe({
+      controller: (machineId) => isInboundSsh(store.get(machineId)),
+      drive: (machineId) => {
+        const view = manager.view(machineId);
+        const state = manager.channelState(machineId, 'accepted');
+        return view !== null && state !== null && driveAllowed({ ...view, state });
+      },
+      peerName: (machineId) => store.get(machineId)?.name,
+      domain: deps.agents,
+      spaces: deps.spaces ?? { localOf: () => null },
+      folders: (folder) => listFolders(folder, folderIo),
+      resolveFolder: (folder) => openFolder(folder, folderIo),
+      send: (machineId, frame) => {
+        if (
+          isInboundSsh(store.get(machineId)) &&
+          (manager.peerMinor(machineId, 'accepted') ?? 0) >= AGENT_MANAGE_MIN_MINOR
+        )
+          manager.send(machineId, frame);
+      },
+      audit,
+      now,
+    });
+
   const fsClient = createFsClient({
     linkOf: (machineId) => store.get(machineId),
     linkState: (machineId) => manager.view(machineId)?.state ?? null,
@@ -1491,6 +1555,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       gitClient.stop();
       configClient.stop();
       configServe?.stop();
+      remoteAgents.stop();
       requests.stop();
       policy.stop();
       spaceSync?.close();
@@ -1518,6 +1583,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         fs: fsClient,
         git: gitClient,
         config: configClient,
+        agent: remoteAgents,
         shares: shareCalls,
         link: linkCalls,
         peer,

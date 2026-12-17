@@ -138,6 +138,7 @@ import type {
   StartRefusal,
 } from '../../src/types';
 import { HC_XDG_ISOLATED_ENV } from '../hc-cli';
+import type { AgentOpsPort } from '../network/agent-serve';
 import type { LaunchersPort } from '../network/config-serve';
 import { type RpcAnswer, RpcFault, type RpcRequest } from '../transport/pipe';
 import { createIdentityRegistry } from './agent-identity';
@@ -210,6 +211,7 @@ export interface Domain {
   handle(request: RpcRequest): Promise<RpcAnswer> | undefined;
   sessions: SessionStorePort;
   spaces: SpacePort;
+  agents: AgentOpsPort;
   domain: DomainPort;
   /**
    * After C1 reconcile (F1.4.5): adopted sessions become live, then D40 decides what reopens.
@@ -1184,7 +1186,10 @@ export function createDomain(deps: DomainDeps): Domain {
     return undefined;
   };
 
+  const removingStopped = new Set<string>();
   function start(id: string, retry: boolean, startNew = false): Promise<SessionStartResult> {
+    if (removingStopped.has(id))
+      return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
     const inFlight = starts.get(id);
     if (inFlight) return inFlight.then((r) => attachResult(id) ?? r);
     if (!mgr.get(id)) return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
@@ -1639,6 +1644,7 @@ export function createDomain(deps: DomainDeps): Domain {
 
   async function createFromApp(
     p: Record<string, unknown>,
+    requireProject = false,
   ): Promise<ServerMethods['sessions.create']['result']> {
     if (deps.stopping()) throw new RpcFault('server_stopping', 'Conduit is stopping');
     const agentId = str(p, 'agentId');
@@ -1658,6 +1664,8 @@ export function createDomain(deps: DomainDeps): Domain {
     const prepared = await prepareOpen(home, p.roots);
     const projectId =
       typeof p.projectId === 'string' && projectStore.has(p.projectId) ? p.projectId : null;
+    if (requireProject && typeof p.projectId === 'string' && projectId === null)
+      throw new RpcFault('not_found', 'space-missing');
     const refusal = deps.placementRefusal(null, projectId, confirmed);
     if (refusal) {
       if (canReceiveRefusal) return { refusal };
@@ -2404,6 +2412,39 @@ export function createDomain(deps: DomainDeps): Domain {
     handle,
     sessions,
     spaces,
+    agents: {
+      get: (id) => mgr.get(id),
+      rename: (id, name) => mutate(id, { op: 'rename', name }),
+      setProject: (id, projectId, confirm) =>
+        mutate(id, {
+          op: 'setProject',
+          projectId,
+          confirmedGains: confirm.guests,
+          confirmedRules: confirm.rules,
+        }),
+      relaunch: (ids) => relaunch(ids, true),
+      create: (params) => createFromApp(params, true),
+      start: (id) => start(id, false),
+      close: async (id, onlyStopped) => {
+        if (!onlyStopped) return closeSession(id);
+        const session = mgr.get(id);
+        if (!session || removingStopped.has(id))
+          return { ok: false, code: 'unknown_session', message: 'The agent no longer exists.' };
+        if (
+          session.status === 'running' ||
+          isLive(id) ||
+          starts.has(id) ||
+          factsOf(id).spawn === 'unconfirmed'
+        )
+          return { ok: false, code: 'still_running', message: 'The agent is still running.' };
+        removingStopped.add(id);
+        try {
+          return await closeSession(id);
+        } finally {
+          removingStopped.delete(id);
+        }
+      },
+    },
     domain,
     adopted,
     presence: (windows) => folders.presence(windows),

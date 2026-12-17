@@ -128,6 +128,8 @@ const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
   'config.res': { t: 'config.res', id: 'id', ok: false, error: 'refused', message: 'Refused' },
   'config.changed': { t: 'config.changed', revs: { settings: 'rev' } },
   'space.sync': { t: 'space.sync', first: true, records: [] },
+  'agent.req': { t: 'agent.req', id: 'agent-1', op: { op: 'folders', path: null } },
+  'agent.res': { t: 'agent.res', id: 'agent-1', ok: true, result: { op: 'rename' } },
   hello: {
     t: 'hello',
     protocol: { major: 1, minor: 0 },
@@ -1352,4 +1354,61 @@ it('validates configuration result and revision payloads', () => {
     ),
   ).toBeNull();
   expect(parseLinkFrame({ t: 'config.changed', revs: { library: 'rev' } })).toBeNull();
+});
+
+describe('remote agent frames', () => {
+  const confirm = { guests: [], rules: [] };
+  const start = {
+    op: 'start',
+    agentId: 'claude',
+    folder: '/work',
+    roots: ['C:\\repo'],
+    name: null,
+    space: 'shared',
+    brief: { kind: 'text', text: 'Work here' },
+    confirm,
+  };
+  const req = (op: unknown) => ({ t: 'agent.req', id: 'agent-1', op });
+  it.each([
+    { op: 'rename', sessionId: 'session-a', name: 'Build' },
+    { op: 'move', sessionId: 'session-a', space: null, confirm },
+    { op: 'relaunch', sessionId: 'session-a' },
+    { op: 'remove', sessionId: 'session-a' },
+    start,
+    { op: 'folders', path: null },
+  ])('parses $op', (op) => expect(parseLinkFrame(req(op))).toEqual(req(op)));
+
+  it.each([
+    { ...start, extra: true },
+    { ...start, folder: 'relative' },
+    { ...start, roots: Array.from({ length: 33 }, () => '/work') },
+    { ...start, brief: { kind: 'file', path: '/work/role.md' } },
+    { ...start, brief: { kind: 'text', text: 'é'.repeat(32769) } },
+    { ...start, confirm: { ...confirm, extra: true } },
+  ])('rejects malformed start %#', (op) => expect(parseLinkFrame(req(op))).toBeNull());
+
+  it('parses a placement refusal and rejects fields from the other variant', () => {
+    const reply = {
+      t: 'agent.res',
+      id: 'agent-1',
+      ok: false,
+      error: 'needs_confirmation',
+      message: 'Confirm the change',
+      confirm: { guests: ['Guest'], guestIds: ['link'], rules: [] },
+    };
+    expect(parseLinkFrame(reply)).toEqual(reply);
+    expect(parseLinkFrame({ ...reply, result: { op: 'move' } })).toBeNull();
+    expect(parseLinkFrame({ ...reply, confirm: { ...reply.confirm, guestIds: [] } })).toBeNull();
+    const started = {
+      t: 'agent.res',
+      id: 'agent-1',
+      ok: true,
+      result: {
+        op: 'start',
+        sessionId: 'session-a',
+        droppedRoots: ['/gone'],
+      },
+    };
+    expect(parseLinkFrame(started)).toEqual(started);
+  });
 });

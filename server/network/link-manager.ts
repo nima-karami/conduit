@@ -1025,8 +1025,13 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           p.record = deps.store.update(p.record.machineId, { ownerTransfer: null }) ?? p.record;
         return;
       default:
-        // The config and space handlers audit ineligible requests before accessing their ports.
-        if (f.t !== 'space.sync' && f.t !== 'config.req' && !linkPolicy(p.record).admits(f.t))
+        // Their receivers audit these trust and version refusals.
+        if (
+          f.t !== 'space.sync' &&
+          f.t !== 'agent.req' &&
+          f.t !== 'config.req' &&
+          !linkPolicy(p.record).admits(f.t)
+        )
           return;
         deps.onFrame(p.record.machineId, f, p.record.transport === 'ssh' ? direction : null);
     }

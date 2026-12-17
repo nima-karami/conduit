@@ -21,6 +21,8 @@ const LANES: Record<LinkFrame['t'], FrameLane> = {
   'config.res': 'served',
   'config.changed': 'served',
   'space.sync': 'either',
+  'agent.req': 'control',
+  'agent.res': 'served',
   'guest.directory': 'either',
   'view.open': 'control',
   'view.opened': 'served',

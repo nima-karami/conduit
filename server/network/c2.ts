@@ -8,6 +8,7 @@ import {
   type GitReqArgs,
   GUEST_LABEL_MAX,
   isConfigOp,
+  parseLinkFrame,
   SHA256_HEX,
 } from '../../src/contracts/link-protocol';
 import type { AgentSetupStep, MachineMode } from '../../src/contracts/machines';
@@ -30,6 +31,7 @@ import type { LinkManager } from './link-manager';
 import { parseHostPort } from './listener';
 import type { Machines } from './machines';
 import type { PairingService } from './pairing-service';
+import type { createRemoteAgents } from './remote-agents';
 import type { createViewRelay } from './view-relay';
 
 // C2 methods for linked machines (plan "C2 additions"). Every parameter is checked here; the
@@ -69,6 +71,7 @@ export interface NetworkCallDeps {
   /** A's git client for remote.git (plan CON-45). */
   git: GitClient;
   config: ReturnType<typeof createConfigClient>;
+  agent: Pick<ReturnType<typeof createRemoteAgents>, 'request'>;
   /** The Host aliases in the user's ssh config, for the Add dialog's list. */
   sshHosts(): string[];
   link: { renameGuest(linkId: string, name: string): void };
@@ -165,6 +168,13 @@ export function handleNetworkCall(
     case 'pairing.cancel':
       d.pairing.cancel(str(p, 'pairingId'));
       return Promise.resolve({});
+    case 'remote.agent': {
+      if (!d.peer) throw new RpcFault('invalid', 'Expected connection');
+      const request = parseLinkFrame({ t: 'agent.req', id: p.requestId, op: p.op });
+      if (request?.t !== 'agent.req')
+        throw new RpcFault('invalid_value', 'Expected a valid agent operation and request id');
+      return d.agent.request(str(p, 'machineId'), request.id, request.op);
+    }
     case 'remote.attach':
       if (!d.peer) throw new RpcFault('invalid', 'Expected connection');
       return d.relay.attach(d.peer, str(p, 'machineId'), str(p, 'sessionId'));

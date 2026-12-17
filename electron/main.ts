@@ -4523,6 +4523,33 @@ app.whenReady().then(() => {
           replyHere({ type: 'remote:configResult', requestId: m.requestId, result });
           break;
         }
+        case 'remote:manage': {
+          try {
+            const reply = await callServer('remote.agent', {
+              machineId: m.machineId,
+              requestId: m.attempt,
+              op: m.op,
+            });
+            replyHere({ type: 'remote:managed', requestId: m.requestId, reply });
+          } catch (error) {
+            replyHere({
+              type: 'remote:managed',
+              requestId: m.requestId,
+              reply: {
+                ok: false,
+                error:
+                  error instanceof ServerCallError && error.kind === 'invalid_value'
+                    ? 'invalid_value'
+                    : 'unavailable',
+                message:
+                  error instanceof ServerCallError
+                    ? error.message
+                    : 'The agent operation is unavailable.',
+              },
+            });
+          }
+          break;
+        }
         case 'remote:attach':
           await remotePanes.attach(senderId, m);
           break;

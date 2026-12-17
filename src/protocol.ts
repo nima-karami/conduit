@@ -42,12 +42,17 @@ import type { SearchFileResult, SearchQuery, TruncatedBy } from './content-searc
 import type { ResolveConversationResume } from './contracts/agent-identity';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
-import type { GitOp, GitReqArgs, GitResult, LinkFrame } from './contracts/link-protocol';
+import type { AgentOp, GitOp, GitReqArgs, GitResult, LinkFrame } from './contracts/link-protocol';
 import type { AgentSetupStep, MachineActionResult, MachineMode } from './contracts/machines';
 import type { CodexPostureView } from './contracts/native-launch';
 import type { NetworkState } from './contracts/network-state';
 import type { Job, LimitEpisode } from './contracts/scheduler';
-import type { RuntimeHealth, ServerMethods, ServerSettings } from './contracts/server-protocol';
+import type {
+  RemoteAgentReply,
+  RuntimeHealth,
+  ServerMethods,
+  ServerSettings,
+} from './contracts/server-protocol';
 import type { SizeOwnerState } from './contracts/terminal-size';
 import type { DroppedRoot, SessionOpReason as FolderSessionOpReason } from './folder-validation';
 import type { GitFailure } from './git-exec';
@@ -720,6 +725,7 @@ export type HostToWebview =
       machineId: string;
       revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'];
     }
+  | { type: 'remote:managed'; requestId: number; reply: RemoteAgentReply }
   | { type: 'remote:attached'; requestId: number; result: RemoteAttachResult }
   | { type: 'remote:owner'; viewId: string; owner: SizeOwnerState }
   | { type: 'remote:data'; viewId: string; data: string }
@@ -1633,6 +1639,7 @@ export type WebviewToHost =
       expectedToken: string;
     }
   | ({ type: 'remote:config'; requestId: number } & ServerMethods['remote.config']['params'])
+  | { type: 'remote:manage'; requestId: number; attempt: string; machineId: string; op: AgentOp }
   | { type: 'remote:attach'; requestId: number; machineId: string; sessionId: string }
   | { type: 'remote:detach'; viewId: string }
   | { type: 'remote:input'; machineId: string; sessionId: string; data: string }

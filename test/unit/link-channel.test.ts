@@ -86,3 +86,8 @@ it('accepts configuration requests only from the controller and results only fro
     expect(admits(frameLane(type), 'dialed')).toBe(true);
   }
 });
+
+it('sends agent requests on the control lane and responses on the served lane', () => {
+  expect(frameLane('agent.req')).toBe('control');
+  expect(frameLane('agent.res')).toBe('served');
+});
