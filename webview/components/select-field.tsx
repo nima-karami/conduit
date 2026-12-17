@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { triggerMenu } from '../../src/menu-position';
+import { selectMenuMinWidth, triggerMenu } from '../../src/menu-position';
 import { menuToggleIntent } from '../../src/menu-toggle';
 import { IconCheck, IconChevronDown } from '../icons';
 import { ContextMenu, type MenuState } from './context-menu';
@@ -41,6 +41,7 @@ export function SelectField({
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const current = options.find((o) => o.value === value);
+  const label = current?.label ?? value;
 
   const open = () => {
     const el = triggerRef.current;
@@ -63,6 +64,7 @@ export function SelectField({
           key: o.value,
           label: o.label,
           detail: o.detail,
+          wrapLabel: true,
           icon: o.value === value ? <IconCheck size={13} /> : undefined,
           onClick: () => onChange(o.value),
         },
@@ -88,7 +90,7 @@ export function SelectField({
           else open();
         }}
       >
-        <span className="selectfield__value">{current?.label ?? value}</span>
+        <span className="selectfield__value">{label}</span>
         <IconChevronDown size={13} className="selectfield__caret" />
       </button>
       {menu && (
@@ -96,7 +98,10 @@ export function SelectField({
           menu={menu}
           onClose={() => setMenu(null)}
           triggerRef={triggerRef}
-          minWidth={Math.max(triggerRef.current?.getBoundingClientRect().width ?? 0, 160)}
+          minWidth={selectMenuMinWidth(
+            triggerRef.current?.getBoundingClientRect().width ?? 0,
+            window.innerWidth,
+          )}
         />
       )}
     </>

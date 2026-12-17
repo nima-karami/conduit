@@ -12,6 +12,8 @@ export interface StoryVisit {
   expectedErrors: string[];
 }
 
+export function visitProblemDetail(visit: StoryVisit, interruption?: string): string;
+
 export function judgeVisit(visit: StoryVisit): string[];
 export function storiesToVisit(input: {
   stories: Record<string, string[]>;

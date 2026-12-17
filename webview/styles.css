@@ -2199,7 +2199,8 @@ body.resizing .panel__resize::after {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-width: 160px;
+  min-width: min(160px, 100%);
+  max-width: 100%;
   font: inherit;
   font-size: calc(12.5px * var(--font-scale));
   color: var(--text);
@@ -8693,6 +8694,12 @@ body.gh-resizing {
   align-items: center;
   gap: 10px;
 }
+.set__control:has(> .selectfield) {
+  flex-shrink: 1;
+  min-width: 0;
+  /* The percentage minimum on the field cannot size its intrinsically sized parent. */
+  flex-basis: calc-size(max-content, max(size, 160px));
+}
 .set__number {
   width: 96px;
   padding: 5px 8px;
@@ -9298,7 +9305,7 @@ body.gh-resizing {
   position: fixed;
   z-index: var(--layer-popover);
   min-width: var(--ctxmenu-min-w, 184px);
-  /* clampMenuPosition keeps 8px clear on each side; a label wider than that ellipsizes. */
+  /* clampMenuPosition keeps 8px clear on each side. */
   max-width: var(--ctxmenu-max-w, calc(100vw - 16px));
   max-height: min(480px, 80vh);
   display: flex;
@@ -9399,13 +9406,19 @@ body.gh-resizing {
   text-transform: none;
   white-space: nowrap;
 }
-/* Secondary text after the label (a repo name): a name keeps its case under an uppercasing
-   theme, and it is what gives way when the menu is capped narrower than the row. */
-.ctxmenu__label:has(+ .ctxmenu__detail) {
-  flex: 0 0 auto;
+.ctxmenu__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Label-and-detail actions keep the two pieces on one line so the detail stays associated. */
+.ctxmenu__label:not([data-wrap]):has(+ .ctxmenu__detail) {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ctxmenu__detail {
+  /* The action label needs room before the detail. */
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -9929,11 +9942,13 @@ button.toggle--on .toggle__knob {
 .confirm__title {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: calc(15px * var(--font-scale));
 }
 .confirm__msg {
+  overflow-wrap: anywhere;
   color: var(--text-dim);
   font-size: calc(13px * var(--font-scale));
   line-height: 1.5;
