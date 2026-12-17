@@ -6,6 +6,7 @@ import { ConfirmDialog } from './confirm-dialog';
 import { ConflictLine } from './conflict-line';
 import { type ActivityScope, PermissionsActivity } from './permissions-activity';
 import type { ActivityExceptionSource } from './permissions-activity-why';
+import type { PermissionController } from './permissions-agents-list';
 import { type AssignmentExceptionSeed, PermissionsAssignments } from './permissions-assignments';
 import { PermissionsGrants } from './permissions-grants';
 import { PermissionsRoles } from './permissions-roles';
@@ -19,7 +20,7 @@ export interface McpSectionProps {
   mcp?: ConduitMcpApi;
   machineName?: string;
   activityAvailable?: boolean;
-  controllers?: readonly { machineId: string; name: string }[];
+  controllers?: readonly PermissionController[];
   sessionRulesWritable?: boolean;
   sessionLabels?: Readonly<Record<string, string>>;
   spaceName?(id: string): string;

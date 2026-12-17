@@ -19,7 +19,11 @@ import type { SettingsTarget } from '../../webview/settings-target';
 
 const remoteRows = vi.hoisted(() => ({ current: [] as RemotePolicyUi[] }));
 const linksState = vi.hoisted(() => ({ current: null as NetworkState | null }));
-vi.mock('../../webview/network-store', () => ({ useNetworkState: () => linksState.current }));
+const setTlsLinkDrive = vi.hoisted(() => vi.fn());
+vi.mock('../../webview/network-store', () => ({
+  useNetworkState: () => linksState.current,
+  setTlsLinkDrive,
+}));
 
 const S = MCP_STR.install;
 const status = (project: boolean): McpInstallStatus => ({
@@ -655,5 +659,52 @@ it('labels the default role control on the selected machine’s MCP Agents page'
   } finally {
     linksState.current = null;
     remoteRows.current = [];
+  }
+});
+
+it('keeps drive editable only for the selected own TLS connection', async () => {
+  const link: NetworkLinkView = {
+    machineId: 'studio',
+    linkId: 'link',
+    name: 'Studio',
+    trust: 'own',
+    transport: 'tls',
+    state: 'up',
+    editToken: 'shown-revision',
+    since: '',
+    revokedBy: null,
+    addresses: [],
+    capabilities: { messaging: true, monitor: true, drive: true },
+    peerCapabilities: null,
+    unsupported: [],
+    fingerprint: '',
+    lastActivity: null,
+    snapshot: null,
+  };
+  linksState.current = {
+    machineId: 'self',
+    selfName: 'Self',
+    listening: [],
+    machines: [],
+    pairing: null,
+    pendingInvite: null,
+    links: [
+      link,
+      { ...link, machineId: 'laptop', name: 'Laptop', transport: 'ssh', controller: true },
+    ],
+  };
+  try {
+    setTlsLinkDrive.mockResolvedValue('ok');
+    await mount({ page: { initialMcpTab: 'agents', initialAgentKey: 'peer:studio' } });
+    const switches = host.querySelectorAll<HTMLButtonElement>('button[role="switch"]');
+    expect(switches).toHaveLength(1);
+    expect(switches[0].getAttribute('aria-label')).toBe(
+      'Let agents from Studio type into sessions on this computer',
+    );
+    expect(switches[0].getAttribute('aria-checked')).toBe('true');
+    await act(async () => switches[0].click());
+    expect(setTlsLinkDrive).toHaveBeenCalledWith('studio', false, 'shown-revision');
+  } finally {
+    linksState.current = null;
   }
 });

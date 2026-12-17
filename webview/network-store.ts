@@ -73,6 +73,27 @@ export function useNetworkState(): NetworkState | null {
   return useSyncExternalStore(subscribeNetworkState, getNetworkState, getNetworkState);
 }
 
+export async function setTlsLinkDrive(
+  machineId: string,
+  on: boolean,
+  expectedToken: string,
+): Promise<'ok' | 'conflict' | 'failed'> {
+  const reply = await requestHost(
+    (requestId) => ({
+      type: 'network:setCapability',
+      requestId,
+      machineId,
+      capability: 'drive',
+      on,
+      expectedToken,
+    }),
+    ['network:capabilityResult'],
+    15_000,
+  ).catch(() => null);
+  post({ type: 'network:get' });
+  return reply?.result ?? 'failed';
+}
+
 export async function guestNetworkCall(request: GuestNetworkRequest): Promise<GuestNetworkResult> {
   const reply = await requestHost(
     (requestId) => ({ type: 'network:guest', requestId, ...request }),

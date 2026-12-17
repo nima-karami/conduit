@@ -18655,6 +18655,12 @@ button.link-page__request-badge:hover {
   padding-block-start: 14px;
   border-block-start: 1px solid var(--border);
 }
+.permissions-agents-list__drive {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .permissions-agents-list__new {
   display: flex;
   flex-wrap: wrap;

@@ -1,6 +1,16 @@
-import { type KeyboardEvent, useId } from 'react';
+import { type KeyboardEvent, useId, useState } from 'react';
 import type { AssignmentPoint, Profile, ProfileId } from '../../src/conduit-mcp/policy-types';
+import type { NetworkLinkView } from '../../src/contracts/network-state';
 import { MCP_STR } from '../conduit-mcp-strings';
+
+import { setTlsLinkDrive } from '../network-store';
+import { Toggle } from './toggle';
+
+export interface PermissionController {
+  machineId: string;
+  name: string;
+  driveLink?: NetworkLinkView & { trust: 'own' };
+}
 
 export interface AgentRow {
   point: AssignmentPoint;
@@ -9,6 +19,7 @@ export interface AgentRow {
   subtitle: string;
   profile: Profile | undefined;
   changes: number;
+  driveLink?: PermissionController['driveLink'];
 }
 
 export interface PermissionsAgentsListProps {
@@ -115,6 +126,34 @@ function AgentTable({
   );
 }
 
+function TlsDrivePermission({ link }: { link: NonNullable<PermissionController['driveLink']> }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const title = STR.controllerDrive(link.name);
+  async function save(on: boolean) {
+    setPending(true);
+    setError('');
+    const result = await setTlsLinkDrive(link.machineId, on, link.editToken);
+    setPending(false);
+    if (result === 'conflict') setError(STR.controllerDriveConflict);
+    else if (result !== 'ok') setError(STR.controllerDriveFailed);
+  }
+  return (
+    <>
+      <div className="permissions-agents-list__drive">
+        <span>{title}</span>
+        <Toggle
+          ariaLabel={title}
+          value={link.capabilities.drive}
+          disabled={pending || link.state === 'identity-changed' || link.state === 'incompatible'}
+          onChange={(on) => void save(on)}
+        />
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
 export function PermissionsAgentsList({
   rows,
   profiles,
@@ -187,6 +226,7 @@ export function PermissionsAgentsList({
           <section className="permissions-agents-list__controller" key={controller.key}>
             <h3>{STR.controllerAgents(controller.title, machineName ?? 'this computer')}</h3>
             <AgentTable rows={[controller]} {...table} />
+            {controller.driveLink && <TlsDrivePermission link={controller.driveLink} />}
           </section>
         ))}
     </section>

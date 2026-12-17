@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { defaultPeerAssignment } from '../../src/conduit-mcp/policy-engine';
 import { pointKey } from '../../src/conduit-mcp/policy-profiles';
 import type {
   Assignment,
@@ -22,7 +23,11 @@ import { MCP_STR } from '../conduit-mcp-strings';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
 import { ConflictLine } from './conflict-line';
 import type { BackHandler } from './mcp-section';
-import { type AgentRow, PermissionsAgentsList } from './permissions-agents-list';
+import {
+  type AgentRow,
+  type PermissionController,
+  PermissionsAgentsList,
+} from './permissions-agents-list';
 import { PermissionsAssignmentExceptions } from './permissions-assignment-exceptions';
 import { PermissionsCheckRequest } from './permissions-check-request';
 import { PermissionsDrawer } from './permissions-drawer';
@@ -74,8 +79,12 @@ function label(point: AssignmentPoint): string {
 function assignmentAt(policy: PolicyUiState, point: AssignmentPoint): Assignment | undefined {
   return policy.assignments.find((entry) => pointKey(entry.point) === pointKey(point))?.assignment;
 }
-function inheritedAt(policy: PolicyUiState, point: AssignmentPoint): Assignment {
-  if (point.kind === 'peer') return { ...fallback, profileId: 'lead' };
+function inheritedAt(
+  policy: PolicyUiState,
+  point: AssignmentPoint,
+  controller = false,
+): Assignment {
+  if (point.kind === 'peer') return defaultPeerAssignment(controller);
   if (point.kind === 'session') {
     const row = policy.sessions[point.sessionId];
     if (row)
@@ -437,7 +446,7 @@ export function PermissionsAssignments({
   onOpenActivity?: OpenSessionActivity;
   onRelaunch?(sessionId: string, generation: number | null): Promise<void>;
   machineName?: string;
-  controllers?: readonly { machineId: string; name: string }[];
+  controllers?: readonly PermissionController[];
   sessionRulesWritable?: boolean;
   sessionLabels?: Readonly<Record<string, string>>;
   spaceName?(id: string): string;
@@ -471,6 +480,17 @@ export function PermissionsAssignments({
   const peerPoints = [...peers.keys()].map(
     (machineId): AssignmentPoint => ({ kind: 'peer', machineId }),
   );
+  const inherited = (point: AssignmentPoint) =>
+    inheritedAt(
+      policy,
+      point,
+      point.kind === 'peer' &&
+        Boolean(
+          controllers?.some(
+            ({ machineId, driveLink }) => machineId === point.machineId && !driveLink,
+          ),
+        ),
+    );
   const rowFor = (item: AssignmentPoint): AgentRow => {
     const name =
       item.kind === 'session'
@@ -482,10 +502,14 @@ export function PermissionsAssignments({
           : label(item);
     return {
       point: item,
+      driveLink:
+        item.kind === 'peer'
+          ? controllers?.find(({ machineId }) => machineId === item.machineId)?.driveLink
+          : undefined,
       key: pointKey(item),
       title: name,
       subtitle: item.kind === 'session' ? item.sessionId : label(item),
-      profile: profileFor(policy, assignmentAt(policy, item) ?? inheritedAt(policy, item)),
+      profile: profileFor(policy, assignmentAt(policy, item) ?? inherited(item)),
       changes: assignmentAt(policy, item)?.exceptions.length ?? 0,
     };
   };
@@ -613,7 +637,7 @@ export function PermissionsAssignments({
     .map((session) => ({ id: session.id, label: session.name }));
 
   const start = (target: AssignmentPoint, profileId?: ProfileId, inline = false): Edit => {
-    const current = assignmentAt(policy, target) ?? inheritedAt(policy, target);
+    const current = assignmentAt(policy, target) ?? inherited(target);
     const edit: Edit = {
       point: target,
       draft: { ...structuredClone(current), ...(profileId ? { profileId } : {}) },
@@ -656,7 +680,7 @@ export function PermissionsAssignments({
       setReview({
         ...from,
         candidate: frozen,
-        after: structuredClone(frozen ?? inheritedAt(policy, from.point)),
+        after: structuredClone(frozen ?? inherited(from.point)),
         ...(result.requiresNativeReview ? { digest: result.digest } : {}),
         ...(canRelaunch && sessionId ? { nativeRelaunch: { sessionId, generation } } : {}),
       });
@@ -1005,7 +1029,7 @@ export function PermissionsAssignments({
   const drawerAssignment = openRow
     ? editing?.inline
       ? editing.draft
-      : (assignmentAt(policy, openRow.point) ?? inheritedAt(policy, openRow.point))
+      : (assignmentAt(policy, openRow.point) ?? inherited(openRow.point))
     : undefined;
   const drawerProfile = editing?.inline ? profileFor(policy, editing.draft) : openRow?.profile;
   const handle = openSession ? mcp.state?.sessions[openSession.id]?.handle : undefined;

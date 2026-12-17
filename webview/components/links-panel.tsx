@@ -23,7 +23,7 @@ export type Connection =
       name: string;
       machine: MachineView;
       error?: MachineError;
-      controllerOnly?: true;
+      linkOnly?: true;
     };
 
 export function connectionStatus(connection: Connection) {

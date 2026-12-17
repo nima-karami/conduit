@@ -6183,7 +6183,7 @@ export function App() {
                       if (connection.kind !== 'machine') return;
                       openSettingsAt('mcp', undefined, {
                         mcpTab: 'agents',
-                        ...(connection.controllerOnly
+                        ...(connection.linkOnly
                           ? { agentKey: pointKey({ kind: 'peer', machineId: connection.id }) }
                           : { machineId: connection.id }),
                       });

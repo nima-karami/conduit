@@ -211,6 +211,10 @@ export const MCP_STR = {
     },
     agents: {
       machineAgents: (machine: string) => `What agents on ${machine} may do there`,
+      controllerDrive: (controller: string) =>
+        `Let agents from ${controller} type into sessions on this computer`,
+      controllerDriveConflict: 'This link changed. Review its current settings and try again.',
+      controllerDriveFailed: 'Could not save the typing permission. Try again.',
       controllerAgents: (controller: string, machine: string) =>
         `What agents from ${controller} may do on ${machine}`,
       title: 'Agents',

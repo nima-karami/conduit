@@ -144,8 +144,8 @@ export function LinkPage({
   const offline = `Offline${since}`;
   const revoked = state === 'revoked';
   const identityChanged = state === 'identity-changed';
-  const controllerOnly = kind === 'machine' && connection.controllerOnly;
-  const action = kind === 'machine' && !controllerOnly ? machineStateAction(connection) : null;
+  const linkOnly = kind === 'machine' && connection.linkOnly;
+  const action = kind === 'machine' && !linkOnly ? machineStateAction(connection) : null;
   const fix =
     kind === 'machine'
       ? MACHINES_STR.fixLine(connection.machine, appVersion)
@@ -251,7 +251,7 @@ export function LinkPage({
               Copy fix
             </button>
           )}
-          {!controllerOnly && (revoked || identityChanged) && (
+          {!linkOnly && (revoked || identityChanged) && (
             <button
               type="button"
               className="btn btn--sm"
@@ -309,7 +309,7 @@ export function LinkPage({
       )}
       {kind === 'machine' && (
         <>
-          {!controllerOnly && (
+          {!linkOnly && (
             <section className="link-page__section">
               <h2>Sessions</h2>
               {state !== 'up' && state !== 'degraded' ? (
@@ -337,7 +337,7 @@ export function LinkPage({
               )}
             </section>
           )}
-          {!controllerOnly && ownLink?.trust === 'own' && ownLink.transport === 'ssh' && (
+          {!linkOnly && ownLink?.trust === 'own' && ownLink.transport === 'ssh' && (
             <MachineAlerts key={ownLink.machineId} link={ownLink} />
           )}
           <section className="link-page__section link-page__line">

@@ -111,7 +111,7 @@ export function useLinks({
         if (
           link.trust !== 'own' ||
           !visibleLink(link) ||
-          !link.controller ||
+          (!link.controller && link.transport !== 'tls') ||
           machines.some((machine) => machine.machine_id === link.machineId)
         )
           return [];
@@ -120,7 +120,7 @@ export function useLinks({
             kind: 'machine',
             id: link.machineId,
             name: link.name,
-            controllerOnly: true,
+            linkOnly: true,
             machine: {
               machine_id: link.machineId,
               machine: link.name,
@@ -249,7 +249,7 @@ export function useLinks({
     const items: MenuItem[] = includeOpen
       ? [{ label: 'Open', onClick: () => openConnection(connection) }]
       : [];
-    if (kind === 'machine' && connection.controllerOnly) return items;
+    if (kind === 'machine' && connection.linkOnly) return items;
     const rename = {
       label: 'Rename',
       disabled: accessPending.has(connection.id),

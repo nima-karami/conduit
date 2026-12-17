@@ -411,8 +411,16 @@ export function SettingsPage({
                       onTabChange={setMcpTab}
                       controllers={
                         network?.links?.flatMap((link) =>
-                          link.trust === 'own' && link.controller && link.state !== 'revoked'
-                            ? [{ machineId: link.machineId, name: link.name }]
+                          link.trust === 'own' &&
+                          link.state !== 'revoked' &&
+                          (link.controller || link.transport === 'tls')
+                            ? [
+                                {
+                                  machineId: link.machineId,
+                                  name: link.name,
+                                  driveLink: link.transport === 'tls' ? link : undefined,
+                                },
+                              ]
                             : [],
                         ) ?? []
                       }
