@@ -78,6 +78,7 @@ const requiredReplies: Partial<Record<WebviewToHost['type'], HostToWebview['type
   updateSettings: 'state',
   readDir: 'dirEntries',
   searchFiles: 'searchResults',
+  'git:headBlob': 'git:headBlobResult',
   getReleaseNotes: 'releaseNotes',
   'network:get': 'network:state',
   'review:loadNotes': 'review:notes',
