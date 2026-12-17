@@ -42,7 +42,9 @@
     "version": "node tools/sync-readme-version.mjs && git add README.md",
     "prepare": "husky",
     "shots": "node test/e2e/visual/shoot.mjs",
-    "text-fit": "node test/e2e/visual/text-fit-sweep.mjs"
+    "text-fit": "node test/e2e/visual/text-fit-sweep.mjs",
+    "storybook": "node storybook/run.mjs dev",
+    "storybook:build": "node storybook/run.mjs build"
   },
   "build": {
     "beforePack": "./build/check-runtime.mjs",

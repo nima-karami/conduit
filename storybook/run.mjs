@@ -1,0 +1,78 @@
+import { spawn } from 'node:child_process';
+import { copyFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+const mode = process.argv[2];
+if (mode !== 'dev' && mode !== 'build') throw new Error('Expected dev or build');
+const cwd = fileURLToPath(new URL('.', import.meta.url));
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const outdir = fileURLToPath(new URL('./out/workers/', import.meta.url));
+const workers = {
+  absWorkingDir: repo,
+  bundle: true,
+  target: 'es2022',
+  platform: 'browser',
+  outdir,
+};
+await Promise.all([
+  build({
+    ...workers,
+    format: 'iife',
+    entryPoints: {
+      'monaco-editor.worker': 'monaco-editor/esm/vs/editor/editor.worker.js',
+      'ts.worker': 'webview/ts.worker.ts',
+    },
+  }),
+  build({
+    ...workers,
+    format: 'esm',
+    entryPoints: { 'pdf.worker': 'pdfjs-dist/build/pdf.worker.min.mjs' },
+  }),
+]);
+for (const icon of ['icon.png', 'icon-dev.png']) {
+  copyFileSync(
+    new URL(`../assets/${icon}`, import.meta.url),
+    new URL(`./out/workers/${icon}`, import.meta.url),
+  );
+}
+
+function availablePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    const host = '127.0.0.1';
+    probe.once('error', (error) => {
+      if (error.code !== 'EADDRINUSE') {
+        reject(error);
+        return;
+      }
+      probe.once('error', reject);
+      probe.listen(0, host);
+    });
+    probe.once('listening', () => {
+      const { port } = probe.address();
+      probe.close((error) => (error ? reject(error) : resolve(port)));
+    });
+    probe.listen(6006, host);
+  });
+}
+
+const args =
+  mode === 'build'
+    ? ['--output-dir', 'out/site']
+    : ['--host', '127.0.0.1', '--port', String(await availablePort()), '--no-open', '--ci'];
+const cli = fileURLToPath(
+  new URL('./node_modules/storybook/dist/bin/dispatcher.js', import.meta.url),
+);
+const child = spawn(process.execPath, [cli, mode, '-c', '.', ...args], { cwd, stdio: 'inherit' });
+const signalHandlers = new Map();
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  const forward = () => child.kill(signal);
+  signalHandlers.set(signal, forward);
+  process.on(signal, forward);
+}
+child.once('exit', (code) => {
+  for (const [signal, handler] of signalHandlers) process.off(signal, handler);
+  process.exitCode = code ?? 1;
+});
