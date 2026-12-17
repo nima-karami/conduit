@@ -1,7 +1,4 @@
 {
-  "notYet": [
-    "webview/components/changes-view.tsx#ChangesView",
-    "webview/components/review-view.tsx#ReviewView"
-  ],
+  "notYet": [],
   "exempt": []
 }
