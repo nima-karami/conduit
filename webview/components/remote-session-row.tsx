@@ -30,6 +30,7 @@ export function RemoteSessionRow({
   tabbable,
   onSelect,
   onToggleFold,
+  onTooltipEscape,
   onContextMenu,
   onFocus,
 }: {
@@ -43,11 +44,13 @@ export function RemoteSessionRow({
   tabbable: boolean;
   onSelect: () => void;
   onToggleFold: () => void;
+  onTooltipEscape: () => void;
   onContextMenu: (event: React.MouseEvent) => void;
   onFocus?: () => void;
 }) {
   const { session } = row;
-  const { depth, state, folded } = tree;
+  const { depth, state, folded, effectiveState, childState } = tree;
+  const descendantNeedsYou = state !== 'blocked' && childState === 'blocked';
   const label = session.label || session.sessionId;
   const node = remoteNode(row);
   const age = formatStateAge(tree.stateSince, now, true);
@@ -67,7 +70,7 @@ export function RemoteSessionRow({
     depth > 0 && 'remote-session--child',
     selected && 'remote-session--active',
     offline && 'remote-session--offline',
-    state === 'blocked' && !selected && !offline && 'remote-session--attention',
+    effectiveState === 'blocked' && !selected && !offline && 'remote-session--attention',
   ]
     .filter(Boolean)
     .join(' ');
@@ -84,6 +87,7 @@ export function RemoteSessionRow({
         state: SIDEBAR_STR.state(state),
         machine: row.machineName,
         offline,
+        descendantNeedsYou,
       })}
       tabIndex={tabbable ? 0 : -1}
       style={{ '--agent-depth': depth } as React.CSSProperties}
@@ -143,7 +147,11 @@ export function RemoteSessionRow({
           tabIndex={-1}
           onClick={onToggleFold}
         >
-          {folded && <span className="session__kids">{tree.descendantCount}</span>}
+          {folded && (
+            <span className={`session__kids session__kids--${childState ?? 'idle'}`}>
+              {tree.descendantCount}
+            </span>
+          )}
           <IconChevron
             size={9}
             className={`session__chev${folded ? '' : ' session__chev--open'}`}
@@ -167,6 +175,10 @@ export function RemoteSessionRow({
           aria-hidden
           className="remote-machine-tooltip"
           onClose={hideTip}
+          onEscape={() => {
+            hideTip();
+            onTooltipEscape();
+          }}
         >
           {tooltip}
         </Popover>
@@ -176,7 +188,10 @@ export function RemoteSessionRow({
           {age}
         </span>
       )}
-      <AgentMark state={offline ? 'idle' : state} className="session__mark" />
+      <AgentMark
+        state={offline ? 'idle' : folded ? effectiveState : state}
+        className="session__mark"
+      />
     </div>
   );
 }

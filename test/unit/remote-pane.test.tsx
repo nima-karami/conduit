@@ -393,10 +393,11 @@ describe('RemotePane', () => {
     await emit(attached(true));
     const term = h.terms[0];
     await emit({ type: 'remote:state', viewId: 'v1', state: 'resyncing', since: null, size: null });
-    expect(term.resets).toBe(1);
+    expect(term.resets).toBe(0);
     expect(sent('remote:detach')).toHaveLength(0);
     expect(h.terms).toHaveLength(1);
     await emit({ type: 'remote:data', viewId: 'v1', data: 'fresh' });
+    expect(term.resets).toBe(1);
     expect(term.written.at(-1)).toBe('fresh');
   });
 
@@ -478,4 +479,57 @@ it('keeps the last screen and says Session ended if its row disappears', async (
   expect(h.terms[0].written).toContain('HELLO');
   expect(h.terms[0].disposed).toBe(false);
   expect(host.querySelector('.remote-pane-note')?.textContent).toBe('Session ended');
+});
+
+it('retains the screen when resync starts and the session ends before a fresh paint', async () => {
+  await renderPane();
+  await emit(attached());
+  const state = (status: 'resyncing' | 'exited'): HostToWebview => ({
+    type: 'remote:state',
+    viewId: 'v1',
+    state: status,
+    since: null,
+    size: null,
+  });
+  await emit(state('resyncing'));
+  expect(h.terms[0].resets).toBe(0);
+  await emit(state('exited'));
+  expect(h.terms[0].resets).toBe(0);
+  expect(h.terms[0].written).toContain('HELLO');
+});
+
+it.each([
+  { offline: true },
+  { ended: true },
+  { unavailable: 'server' as const },
+  { unavailable: 'removed' as const },
+])('keeps the screen and guards input, resize and paste when unavailable %j', async (overrides) => {
+  await renderPane();
+  await emit(attached());
+  await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+  await updatePane(overrides);
+  const term = h.terms[0];
+  const count = sent('remote:resize').length;
+  term.dataHandler?.('q');
+  expect(inputs()).toEqual([]);
+  h.fitTo = { cols: 140, rows: 45 };
+  await act(async () => {
+    for (const callback of h.roCallbacks) callback();
+  });
+  expect(sent('remote:resize')).toHaveLength(count);
+  await act(async () =>
+    host.querySelector('textarea')?.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  expect(h.pasteIntoTerminal).not.toHaveBeenCalled();
+  expect(term.written).toContain('HELLO');
+  if (overrides.unavailable === 'server')
+    expect(host.textContent).toContain(MACHINES_STR.paneServerRestart);
+  if (overrides.unavailable === 'removed') expect(host.textContent).toContain('bee was removed');
 });

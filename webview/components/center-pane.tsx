@@ -158,6 +158,7 @@ export function CenterPane({
   onDiscardLaunch,
   activeRemote = null,
   activeRemoteGone = null,
+  activeRemoteState,
   onReconnectMachine,
   remoteRows = [],
   onRemoteClosed,
@@ -274,6 +275,7 @@ export function CenterPane({
   activeRemote?: RemoteKey | null;
   remoteRows?: readonly RemoteSessionRow[];
   activeRemoteGone?: RemoteSessionRow | null;
+  activeRemoteState?: import('../remote-sessions').MissingRemoteState;
   onReconnectMachine?: (machineId: string) => void;
   /** The remote pane's session was closed on its machine; the app clears that selection only. */
   onRemoteClosed?: (remote: RemoteKey) => void;
@@ -697,8 +699,16 @@ export function CenterPane({
               machineName={remoteRow.machineName}
               label={remoteRow.session.label}
               folder={remoteRow.session.home}
-              offline={remoteRow.machineState !== 'up' && remoteRow.machineState !== 'degraded'}
-              ended={remoteRow === activeRemoteGone}
+              offline={
+                activeRemoteState === 'offline' ||
+                (remoteRow.machineState !== 'up' && remoteRow.machineState !== 'degraded')
+              }
+              ended={activeRemoteState === 'ended'}
+              unavailable={
+                activeRemoteState === 'server' || activeRemoteState === 'removed'
+                  ? activeRemoteState
+                  : undefined
+              }
               onReconnect={() => onReconnectMachine?.(remoteRow.key.machineId)}
               visible={groupOne.activeDocId === null}
               confirmClose={confirmRemoteClose}

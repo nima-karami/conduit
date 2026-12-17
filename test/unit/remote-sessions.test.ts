@@ -3,7 +3,14 @@ import type { MonitorSession, MonitorSnapshot } from '../../src/contracts/link-p
 import type { MachineState, MachineView } from '../../src/contracts/machines';
 import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
 import { MACHINES_STR } from '../../webview/machines-strings';
-import { remoteAgentLabel, remoteNode, remoteSessionRows } from '../../webview/remote-sessions';
+import {
+  localCommandSession,
+  missingRemoteState,
+  remoteAgentLabel,
+  remoteCloseConfirmation,
+  remoteNode,
+  remoteSessionRows,
+} from '../../webview/remote-sessions';
 
 const LOCAL = 'm-00000001';
 const B = 'm-0000000b';
@@ -245,4 +252,51 @@ it('maps remote activity, status text, parent and details to an agent node', () 
     treeParentId: lead.id,
     remote: { machineId: B, machineName: 'bee', offline: false },
   });
+});
+
+it('requires a current snapshot before reporting a missing session as ended', () => {
+  expect(missingRemoteState({ machineId: B, sessionId: 's1' }, null, true)).toBe('server');
+  expect(
+    missingRemoteState({ machineId: B, sessionId: 's1' }, state([], [machine(B, 'bee')]), false),
+  ).toBe('server');
+  expect(
+    missingRemoteState(
+      { machineId: B, sessionId: 's1' },
+      state([link(B, 'bee', { snapshot: null })], [machine(B, 'bee')]),
+      true,
+    ),
+  ).toBe('offline');
+  expect(
+    missingRemoteState(
+      { machineId: B, sessionId: 's1' },
+      state(
+        [link(B, 'bee', { state: 'down', snapshot: snapshot([]) })],
+        [machine(B, 'bee', { state: 'down' })],
+      ),
+      true,
+    ),
+  ).toBe('offline');
+  expect(
+    missingRemoteState(
+      { machineId: B, sessionId: 's1' },
+      state([link(B, 'bee', { snapshot: snapshot([]) })], [machine(B, 'bee')]),
+      true,
+    ),
+  ).toBe('ended');
+  expect(missingRemoteState({ machineId: B, sessionId: 's1' }, state([]), true)).toBe('removed');
+});
+
+it('targets local commands only when the local pane is selected', () => {
+  const local = { id: 'local' };
+  expect(localCommandSession(local, null)).toBe(local);
+  expect(localCommandSession(local, { machineId: B, sessionId: 's1' })).toBeNull();
+});
+
+it('uses the local close-confirmation rule and names the linked machine', () => {
+  const [row] = remoteSessionRows(state([link(B, 'bee')], [machine(B, 'bee')]), []);
+  expect(remoteCloseConfirmation(row, true, false)).toContain('s1” is running on bee');
+  expect(remoteCloseConfirmation(row, false, false)).toBeNull();
+  const shell = { ...row, session: { ...row.session, agent: 'shell:bash' } };
+  expect(remoteCloseConfirmation(shell, true, false)).toBeNull();
+  expect(remoteCloseConfirmation(shell, true, true)).toContain('bee');
 });

@@ -4,6 +4,7 @@ import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { needYouEntries, presentationSessions } from '../../src/attention';
+import type { MachineView } from '../../src/contracts/machines';
 import { defaultSidebarUi, type SidebarUiState } from '../../src/sidebar-state';
 import {
   type AgentsView,
@@ -105,6 +106,8 @@ interface Setup {
   renamingId?: string;
   onRowMenu?: (s: Session, at: { anchor: unknown; keyboard: true }) => void;
   remote?: RemoteSessionRow[];
+  machines?: MachineView[];
+  agentsView?: Partial<AgentsView>;
   activeRemoteId?: string | null;
   onSelectRemote?: (key: RemoteKey) => void;
   onCloseRemote?: (key: RemoteKey) => void;
@@ -126,7 +129,10 @@ async function render(s: Setup) {
     const [ui, setUi] = useState<SidebarUiState>({ ...defaultSidebarUi(), ...s.ui });
     const [filterRequest, setFilterRequest] = useState(0);
     bumpFilter = () => setFilterRequest((n) => n + 1);
-    const [agentsView, setAgentsView] = useState<AgentsView>(DEFAULT_AGENTS_VIEW);
+    const [agentsView, setAgentsView] = useState<AgentsView>({
+      ...DEFAULT_AGENTS_VIEW,
+      ...s.agentsView,
+    });
     const [spacesView, setSpacesView] = useState<SpacesView>(DEFAULT_SPACES_VIEW);
     const [activeId, setCurrent] = useState(s.activeId);
     setActive = setCurrent;
@@ -182,6 +188,7 @@ async function render(s: Setup) {
         onRowMenu: s.onRowMenu,
         sessionsLoaded: s.sessionsLoaded,
         remoteRows,
+        machines: s.machines,
         linksPanel: null,
         onMoveSession: (id, projectId, text) =>
           projectAnnouncer.moveSession(id, projectId, text, () => {}),
@@ -1063,4 +1070,172 @@ describe('linked agent rows', () => {
     expect(qa('[data-remote-id]').length).toBeGreaterThan(0);
     expect(qa('[data-remote-id]').length).toBeLessThan(150);
   });
+});
+
+it('keeps the focused tree row mounted when its scroll window leaves it', async () => {
+  await render({ sessions: Array.from({ length: 150 }, (_, i) => session(`agent-${i}`)) });
+  const target = q<HTMLElement>('.session[role=treeitem]');
+  await act(async () => target.focus());
+  const scroller = q('.sidebar__scroll');
+  await act(async () => {
+    scroller.scrollTop = 3600;
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+  });
+  expect(document.activeElement).toBe(target);
+  expect(target.tabIndex).toBe(0);
+});
+
+it('a folded linked lead exposes its blocked descendant in its label', async () => {
+  const lead = remoteRow('lead', null);
+  const rowModel = remoteRow('helper', lead.id);
+  const helper = {
+    ...rowModel,
+    session: {
+      ...rowModel.session,
+      attention: { attentionReason: 'blocked' as const, completions: 0 },
+    },
+  };
+  await render({ sessions: [], remote: [lead, helper], ui: { foldedSessions: [lead.id] } });
+  const row = q(`[data-remote-id="${lead.id}"]`);
+  expect(row.getAttribute('aria-label')).toContain('a sub-agent needs you');
+  await click(row.querySelector('[data-agent-action=fold]'));
+  expect(q(`[data-remote-id="${helper.id}"]`)).not.toBeNull();
+});
+
+it('announces linked agent attention and machine connectivity changes', async () => {
+  const one = remoteRow('one', null);
+  const two = remoteRow('two', null);
+  await render({ sessions: [], remote: [one, two] });
+  const blocked = {
+    ...one,
+    session: { ...one.session, attention: { attentionReason: 'blocked' as const, completions: 0 } },
+  };
+  const region = q('.sidebar > [aria-live=polite]:last-child');
+  await act(async () => setRemote([blocked, two]));
+  expect(region.textContent).toContain('one on win-box');
+  expect(region.textContent).toContain('Needs you');
+  await act(async () =>
+    setRemote([
+      { ...blocked, machineState: 'down' },
+      { ...two, machineState: 'down' },
+    ]),
+  );
+  expect(region.textContent).toBe('win-box is offline');
+  await act(async () => setRemote([blocked, two]));
+  expect(region.textContent).toBe('win-box reconnected');
+});
+
+it('consumes Space on a linked row without selecting or renaming it', async () => {
+  const onSetRenaming = vi.fn();
+  const onSelectRemote = vi.fn();
+  await render({ sessions: [], remote: [remoteRow('one', null)], onSetRenaming, onSelectRemote });
+  const row = q('[data-remote-id]');
+  const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+  await act(async () => row.dispatchEvent(space));
+  expect(space.defaultPrevented).toBe(true);
+  await key(row, 'F2');
+  expect(onSetRenaming).not.toHaveBeenCalled();
+  expect(onSelectRemote).not.toHaveBeenCalled();
+});
+
+it('reveals a selected remote below a folded lead and opens it on click', async () => {
+  const lead = remoteRow('lead', null);
+  const child = remoteRow('child', lead.id);
+  const onSelectRemote = vi.fn();
+  await render({
+    sessions: [],
+    remote: [lead, child],
+    ui: { foldedSessions: [lead.id] },
+    activeRemoteId: child.id,
+    onSelectRemote,
+  });
+  const row = q(`[data-remote-id="${child.id}"]`);
+  expect(row.getAttribute('aria-selected')).toBe('true');
+  await click(row.querySelector('[data-agent-action=select]'));
+  expect(onSelectRemote).toHaveBeenCalledWith(child.key);
+});
+
+it('hands focus to the next linked row when its predecessor disappears', async () => {
+  const one = remoteRow('a', null);
+  const two = remoteRow('b', null);
+  await render({ sessions: [], remote: [one, two] });
+  await act(async () => q(`[data-remote-id="${one.id}"]`).focus());
+  await act(async () => setRemote([two]));
+  expect(document.activeElement).toBe(q(`[data-remote-id="${two.id}"]`));
+});
+
+it('offers a disabled Close offline and no Close on a stopped row, and excludes both from live count', async () => {
+  const online = remoteRow('a', null);
+  const offline = { ...remoteRow('b', null), machineState: 'down' as const };
+  const sessionRow = remoteRow('c', null);
+  const stopped = { ...sessionRow, session: { ...sessionRow.session, status: 'exited' as const } };
+  await render({
+    sessions: [],
+    remote: [online, offline, stopped],
+    ui: { foldedGroups: [] },
+    onCloseRemote: vi.fn(),
+  });
+  expect(q('.sidebar__live').textContent).toBe('1 live');
+  await key(q(`[data-remote-id="${offline.id}"]`), 'ContextMenu');
+  const close = qa<HTMLButtonElement>('[role=menuitem]').find(
+    (item) => item.textContent === 'Close',
+  );
+  expect(close?.disabled || close?.getAttribute('aria-disabled') === 'true').toBe(true);
+  await key(q(`[data-remote-id="${stopped.id}"]`), 'ContextMenu');
+  expect(qa('[role=menuitem]').map((item) => item.textContent)).toEqual(['Open']);
+});
+
+it('announces a named offline machine group and clears the saved machine chip', async () => {
+  const row = { ...remoteRow('a', null), machineState: 'down' as const };
+  const machine: MachineView = {
+    machine: 'win-box',
+    machine_id: 'm1',
+    target: 'win-box',
+    state: 'down',
+    mode: 'full',
+    os: 'windows',
+    arch: 'x64',
+    conduit_version: '1',
+    agents: [],
+    sessions: 1,
+    last_seen: null,
+    survives_logout: null,
+  };
+  await render({
+    sessions: [session('local')],
+    remote: [row],
+    machines: [machine],
+    agentsView: {
+      machines: ['m1'],
+      runningOnly: true,
+      kinds: ['codex'],
+      group: 'machine',
+    },
+  });
+  await click(qa('button').find((button) => button.textContent === 'Clear filters') ?? null);
+  expect(q('[data-sessionid=local]')).not.toBeNull();
+  expect(q('[data-agent-group="machine:m1"]').getAttribute('aria-label')).toBe(
+    'win-box, offline (1)',
+  );
+});
+
+it('opens the linked tooltip by pointer and keyboard and Escape clears local selection', async () => {
+  await render({ sessions: [session('local')], remote: [remoteRow('a', null)] });
+  const row = q('[data-remote-id]');
+  const icon = row.querySelector('.remote-machine-icon');
+  await act(async () => icon?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+  expect(q('[role=tooltip]')?.textContent).toBe('On win-box');
+  await act(async () => icon?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
+  await click(rowEl('local').querySelector('[data-agent-action=select]'));
+  expect(rowEl('local').getAttribute('aria-selected')).toBe('true');
+  const matches = row.matches.bind(row);
+  const focusVisible = vi
+    .spyOn(row, 'matches')
+    .mockImplementation((selector) => selector === ':focus-visible' || matches(selector));
+  await act(async () => row.focus());
+  focusVisible.mockRestore();
+  expect(q('[role=tooltip]')?.textContent).toBe('On win-box');
+  await key(row, 'Escape');
+  expect(q('[role=tooltip]')).toBeNull();
+  expect(rowEl('local').getAttribute('aria-selected')).toBe('false');
 });

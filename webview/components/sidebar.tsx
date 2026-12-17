@@ -49,6 +49,7 @@ import { agentRowTooltip } from '../card-fields';
 import { MCP_STR } from '../conduit-mcp-strings';
 import { requestHost } from '../host-request';
 import { IconBoard, IconPencil, IconPlus, IconSearch, IconSettings, IconTrash } from '../icons';
+import { MACHINES_STR } from '../machines-strings';
 import { cardMcpStatus } from '../mcp-card-status';
 import { type MoveGrip, panelMoveDragProps } from '../panel-move-grip';
 import { type MoveSession, projectAnnouncer } from '../project-announcer';
@@ -719,6 +720,23 @@ export function Sidebar({
         measured: EMPTY_MEASUREMENTS,
       })
     : { startIndex: 0, endIndex: items.length - 1, padTop: 0, padBottom: 0 };
+  const renderedTreeItems: (TreeItem | { kind: 'gap'; key: string; height: number })[] = [];
+  let gap = 0;
+  for (const [index, item] of items.entries()) {
+    const kept =
+      (index >= slice.startIndex && index <= slice.endIndex) ||
+      item.navId === tabId ||
+      item.key === renamingId ||
+      dragIds?.has(item.key);
+    if (!kept) {
+      gap += rowHeight(index);
+      continue;
+    }
+    if (gap > 0) renderedTreeItems.push({ kind: 'gap', key: `gap:${item.navId}`, height: gap - 1 });
+    gap = 0;
+    renderedTreeItems.push(item);
+  }
+  if (gap > 0) renderedTreeItems.push({ kind: 'gap', key: 'gap:end', height: gap - 1 });
   const itemElement = useCallback((navId: string) => {
     const selector = isGroupNavId(navId)
       ? `[data-agent-group="${cssId(navId.slice(GROUP_NAV.length))}"]`
@@ -1008,8 +1026,8 @@ export function Sidebar({
         }
         return;
       case ' ':
-        if (remote) return;
         e.preventDefault();
+        if (remote) return;
         setSelection((cur) => applyRowClick(cur, id, { ctrl: true, shift: false }, visibleRowIds));
         return;
       case 'F2':
@@ -1049,26 +1067,40 @@ export function Sidebar({
   // Status changes into Needs you or Done are announced once; ages never are (spec §9).
   const [treeAnnouncement, setTreeAnnouncement] = useState('');
   const lastStatesRef = useRef<Map<string, AgentState> | null>(null);
+  const lastMachineStates = useRef(new Map<string, boolean>());
   useEffect(() => {
     const next = new Map(Object.values(model.rows).map((r) => [r.sessionId, r.state]));
     const prev = lastStatesRef.current;
     lastStatesRef.current = next;
-    if (!prev) return;
     const said: string[] = [];
+    const previousMachines = lastMachineStates.current;
+    lastMachineStates.current = new Map();
+    for (const [id, machine] of machineGroup) {
+      lastMachineStates.current.set(id, machine.offline);
+      const wasOffline = previousMachines.get(id);
+      if (wasOffline !== undefined && wasOffline !== machine.offline) {
+        said.push(
+          machine.offline
+            ? MACHINES_STR.paneOffline(machine.name)
+            : MACHINES_STR.machineReconnected(machine.name),
+        );
+      }
+    }
     for (const [id, st] of next) {
-      if (prev.get(id) === undefined || prev.get(id) === st) continue;
+      if (prev?.get(id) === undefined || prev.get(id) === st) continue;
       if (st !== 'blocked' && st !== 'done') continue;
-      const s = sessionsById.get(id);
+      const s = nodes.find((node) => node.id === id);
       if (s) {
         const statusText = agentRowStatusText(s, st, askSessionIds.has(id));
-        const state = `${s.name}: ${SIDEBAR_STR.state(st)}`;
+        const name = s.remote ? `${s.name} on ${s.remote.machineName}` : s.name;
+        const state = `${name}: ${SIDEBAR_STR.state(st)}`;
         said.push(statusText ? `${state}. ${SIDEBAR_STR.agentSays(statusText)}` : state);
       }
     }
     // A live region speaks only on a change, so a repeat differs by a zero-width space.
     const text = said.join('. ');
     if (said.length > 0) setTreeAnnouncement((cur) => (cur === text ? `${text}${ZWSP}` : text));
-  }, [model, sessionsById, askSessionIds]);
+  });
 
   // ---- Search ---------------------------------------------------------------------------------
   // Bumped on every reveal, so a reveal of an already open filter still moves focus to it.
@@ -1242,6 +1274,7 @@ export function Sidebar({
           onSelectRemote(remote.key);
         }}
         onToggleFold={() => toggleFold(remote.id)}
+        onTooltipEscape={() => setSelection(NO_SELECTION)}
         onContextMenu={(e) => {
           e.preventDefault();
           openRemoteMenu(remote, { x: e.clientX, y: e.clientY });
@@ -1460,11 +1493,6 @@ export function Sidebar({
           <div
             ref={treeRef}
             className={windowed ? 'agents agents--windowed' : 'agents'}
-            style={
-              windowed
-                ? { paddingTop: slice.padTop, paddingBottom: Math.max(0, slice.padBottom - 1) }
-                : undefined
-            }
             data-agent-tree=""
             role="tree"
             aria-label={SIDEBAR_STR.agents}
@@ -1477,7 +1505,11 @@ export function Sidebar({
                 treeHadFocusRef.current = false;
             }}
           >
-            {items.slice(slice.startIndex, slice.endIndex + 1).map((it) => {
+            {renderedTreeItems.map((it) => {
+              if (it.kind === 'gap')
+                return (
+                  <div key={it.key} aria-hidden style={{ height: it.height, flexShrink: 0 }} />
+                );
               if (it.kind === 'group')
                 return (
                   <AgentGroupHeader

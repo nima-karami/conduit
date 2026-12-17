@@ -322,8 +322,11 @@ import { pushRecentDoc, type RecentDoc, recentPaletteId, recentSubtitle } from '
 import { closeRemoteBuffer } from './remote-file-saves';
 import { remoteRepoPath } from './remote-git-store';
 import {
+  localCommandSession,
+  missingRemoteState,
   type RemoteKey,
   type RemoteSessionRow,
+  remoteCloseConfirmation,
   remoteKeyId,
   remoteNode,
   remoteSessionRows,
@@ -874,12 +877,37 @@ export function App() {
     },
     [sessionDirty],
   );
+  const selectAgent = useCallback((sessionId: string) => {
+    setActiveRemote(null);
+    setActiveId(sessionId);
+    setCenterView('editor');
+  }, []);
   // A remote session's unsaved file tabs ask before it closes, as a local session's files do.
   const confirmRemoteClose = useCallback(
     async (key: RemoteKey): Promise<boolean> => {
       const owner = remoteKeyId(key);
       const paths = sessionDirty([owner]);
-      if (paths.length === 0) return true;
+      if (paths.length === 0) {
+        const row = remoteRowsRef.current.find(({ id }) => id === owner);
+        const message =
+          row &&
+          remoteCloseConfirmation(
+            row,
+            settings.confirmCloseRunning,
+            docsRef.current.some((doc) => doc.sessionId === owner),
+          );
+        if (!message) return true;
+        return new Promise<boolean>((resolve) =>
+          showConfirm({
+            title: 'Close session?',
+            message,
+            confirmLabel: 'Close session',
+            danger: true,
+            onConfirm: () => resolve(true),
+            onCancel: () => resolve(false),
+          }),
+        );
+      }
       const answer = await dirtyCloseRef.current.ask({
         reason: 'sessionClose',
         paths,
@@ -888,7 +916,7 @@ export function App() {
       });
       return answer !== 'cancel';
     },
-    [sessionDirty],
+    [sessionDirty, settings.confirmCloseRunning, showConfirm],
   );
   const [quitLocked, setQuitLocked] = useState(false);
   const responder = useMemo(
@@ -1008,7 +1036,7 @@ export function App() {
       } else if (msg.type === 'activateSession') {
         // Host requests the renderer to bring a session into focus — e.g. after the
         // user clicks an OS notification for a backgrounded session (T1A).
-        setActiveId(msg.sessionId);
+        selectAgent(msg.sessionId);
       } else if (msg.type === 'suppressAutoSwitch') {
         // Sent before the state post that introduces the session, so the autoSwitch effect sees
         // the id when that session first appears (control-tools spec §3.1, focus).
@@ -1074,7 +1102,7 @@ export function App() {
         responder.onQuitAborted(msg.requestId);
       }
     });
-  }, [hydrate, showConfirm, responder, settleServerPatch, applySidebarUi]);
+  }, [hydrate, showConfirm, responder, settleServerPatch, applySidebarUi, selectAgent]);
 
   // `ready` is the handshake the host answers with the whole startup burst (state, win:list,
   // restoreDocs, review:marks), so it must not be posted before this subscription exists. It used
@@ -2405,11 +2433,7 @@ export function App() {
       }),
     [sessions, activeId, needYou, openRequests],
   );
-  const selectAgent = useCallback((sessionId: string) => {
-    setActiveRemote(null);
-    setActiveId(sessionId);
-    setCenterView('editor');
-  }, []);
+
   const focusSessionsOnReveal = useRef(false);
   focusSessionsRef.current = () => {
     if (sidebarCollapsed) {
@@ -2501,6 +2525,10 @@ export function App() {
     lastActiveRemoteRow.current?.id === remoteKeyId(activeRemote)
       ? lastActiveRemoteRow.current
       : null;
+  const activeRemoteState =
+    activeRemote && (!activeRemoteRow || serverState.state !== 'connected')
+      ? missingRemoteState(activeRemote, network, serverState.state === 'connected')
+      : undefined;
   const reconnectMachine = useCallback(
     (machineId: string) => {
       const machine = network?.machines.find((entry) => entry.machine_id === machineId);
@@ -5452,7 +5480,8 @@ export function App() {
         },
       });
     }
-    if (active) {
+    const localActive = localCommandSession(active, activeRemote);
+    if (localActive) {
       cmds.push(
         {
           id: 'cmd:reveal',
@@ -5460,7 +5489,7 @@ export function App() {
           keywords: ['finder', 'file manager', 'show in folder'],
           group: 'Commands',
           icon: <IconExternal size={14} />,
-          run: () => post({ type: 'revealInExplorer', path: active.home }),
+          run: () => post({ type: 'revealInExplorer', path: localActive.home }),
         },
         {
           id: 'cmd:close',
@@ -5468,7 +5497,7 @@ export function App() {
           keywords: ['kill session', 'end session'],
           group: 'Commands',
           icon: <IconTrash size={14} />,
-          run: () => requestKill(active.id),
+          run: () => requestKill(localActive.id),
         },
         {
           id: 'cmd:moveSessionNewWindow',
@@ -5477,8 +5506,8 @@ export function App() {
           group: 'Commands',
           icon: <IconExternal size={14} />,
           run: () =>
-            guardSessionRemoval([active.id], 'sessionMove', () =>
-              post({ type: 'session:move', sessionId: active.id, target: { kind: 'new' } }),
+            guardSessionRemoval([localActive.id], 'sessionMove', () =>
+              post({ type: 'session:move', sessionId: localActive.id, target: { kind: 'new' } }),
             ),
         },
       );
@@ -5490,18 +5519,18 @@ export function App() {
           group: 'Commands',
           icon: <IconDoc size={14} />,
           run: () => {
-            openDetectedLinkIn(active.id);
+            openDetectedLinkIn(localActive.id);
           },
         });
       }
-      if (canRelaunch(active))
+      if (canRelaunch(localActive))
         cmds.push({
           id: 'cmd:relaunch',
           title: 'Relaunch active session',
           keywords: ['restart', 'reload session'],
           group: 'Commands',
           icon: <IconSparkle size={14} />,
-          run: () => post({ type: 'relaunch', id: active.id }),
+          run: () => post({ type: 'relaunch', id: localActive.id }),
         });
     }
     const activeDoc = docState.docs.find((d) => d.id === docState.activeId);
@@ -5745,7 +5774,7 @@ export function App() {
       group: 'Sessions',
       icon: <SessionGlyph icon={resolveSessionIcon(s, agents)} size={14} />,
       ...sessionPaletteFields(s, activeId),
-      run: () => setActiveId(s.id),
+      run: () => selectAgent(s.id),
     }));
     const splitCmds: PaletteEntry[] = sessions
       .filter((s) => s.status === 'running' && s.id !== activeId)
@@ -5837,6 +5866,8 @@ export function App() {
     joinEditorGroups,
     focusGroupByCommand,
     active,
+    activeRemote,
+    selectAgent,
     activeHasTerminal,
     activeGridKey,
     canClaimGrid,
@@ -5953,6 +5984,7 @@ export function App() {
               activeRemote={activeRemote}
               remoteRows={remoteRows}
               activeRemoteGone={activeRemoteGone}
+              activeRemoteState={activeRemoteState}
               onReconnectMachine={reconnectMachine}
               onRemoteClosed={onRemoteClosed}
               confirmRemoteClose={confirmRemoteClose}

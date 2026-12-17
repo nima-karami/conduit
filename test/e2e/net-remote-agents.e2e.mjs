@@ -197,7 +197,18 @@ export async function runLinkedAgents(
     await trigger.click();
     await visibleBox(page, menu.getByRole('menuitemradio', { name: 'By machine' }), 'By machine');
     await capture('links-agents-view-menu');
-    await menu.getByRole('menuitemradio', { name: 'By machine' }).click();
+    const byMachine = menu.getByRole('menuitemradio', { name: 'By machine' });
+    await byMachine.click();
+    assert(
+      (await byMachine.getAttribute('aria-checked')) === 'true',
+      'pointer did not group by machine',
+    );
+    await menu.getByRole('menuitemradio', { name: 'By status' }).press('Enter');
+    await byMachine.press('Enter');
+    assert(
+      (await byMachine.getAttribute('aria-checked')) === 'true',
+      'keyboard did not group by machine',
+    );
     await menu.getByRole('menuitemcheckbox', { name: bName, exact: true }).click();
     await localRow.waitFor({ state: 'detached' });
     const machineChip = menu.getByRole('menuitemcheckbox', { name: bName, exact: true });
@@ -247,6 +258,12 @@ export async function runLinkedAgents(
     await page.keyboard.press('Alt+Shift+ArrowLeft');
     await pane.waitFor({ state: 'visible' });
 
+    const hasEcho = async (echo) =>
+      (await logicalLines(page, key(ids[0])))?.some((line) => line.includes(`ECHO:${echo}`));
+    assert(
+      await pollUntil(() => hasEcho('k'), WAIT_MS, 100),
+      'terminal did not restore its earlier echo',
+    );
     phase('restart preserves the selected row and its last terminal screen');
     await peer.restart(async () => {
       const offline = row(ids[0]);
@@ -269,6 +286,7 @@ export async function runLinkedAgents(
         pane.getByRole('button', { name: 'Reconnect', exact: true }),
         'reconnect',
       );
+      assert(await hasEcho('k'), 'offline pane erased the visible terminal');
       await capture('links-remote-pane-offline');
     });
     assert(
@@ -281,9 +299,13 @@ export async function runLinkedAgents(
     );
     assert((await first.getAttribute('aria-selected')) === 'true', 'reconnect lost selection');
 
+    await pane.locator('.xterm').click();
+    await page.keyboard.press('r');
+    assert(await pollUntil(() => hasEcho('r'), WAIT_MS, 100), 'peer did not echo after reconnect');
     phase('an ended session keeps its screen');
     await peer.c2.call('sessions.remove', { sessionId: ids[0] });
     await visibleBox(page, pane.getByText('Session ended', { exact: true }), 'ended terminal');
+    assert(await hasEcho('r'), 'ended pane erased the visible terminal');
     await capture('links-remote-pane-ended');
 
     phase('removing the last machine ignores saved machine grouping and filters');

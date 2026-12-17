@@ -1,3 +1,5 @@
+import { shouldConfirmClose } from '../src/close-decision';
+import { MACHINES_STR } from './machines-strings';
 // Remote sessions as the sidebar shows them: rows read from each ssh link's monitor snapshot,
 // never local Sessions (plan CON-41 decisions 6–7).
 
@@ -110,4 +112,44 @@ export function remoteNode(row: RemoteSessionRow): AgentNode {
       offline: machineState !== 'up' && machineState !== 'degraded',
     },
   };
+}
+
+export type MissingRemoteState = 'server' | 'offline' | 'removed' | 'ended';
+
+export function missingRemoteState(
+  key: RemoteKey,
+  network: NetworkState | null,
+  serverConnected: boolean,
+): MissingRemoteState {
+  if (!serverConnected || !network) return 'server';
+  const machine = network.machines.find((item) => item.machine_id === key.machineId);
+  if (!machine) return 'removed';
+  const link = network.links.find((item) => item.machineId === key.machineId);
+  if (
+    (machine.state === 'up' || machine.state === 'degraded') &&
+    (link?.state === 'up' || link?.state === 'degraded') &&
+    link.snapshot &&
+    !link.snapshot.sessions.some((session) => session.sessionId === key.sessionId)
+  )
+    return 'ended';
+  return 'offline';
+}
+
+export function localCommandSession<T>(local: T, activeRemote: RemoteKey | null): T | null {
+  return activeRemote ? null : local;
+}
+
+export function remoteCloseConfirmation(
+  row: RemoteSessionRow,
+  confirmEnabled: boolean,
+  hasOpenEditors: boolean,
+): string | null {
+  return shouldConfirmClose({
+    status: row.session.status,
+    agentId: row.session.agent,
+    hasOpenEditors,
+    confirmEnabled,
+  })
+    ? MACHINES_STR.confirmCloseOn(row.session.label, row.machineName)
+    : null;
 }

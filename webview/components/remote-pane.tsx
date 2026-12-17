@@ -43,6 +43,7 @@ export interface RemotePaneProps {
   label: string;
   folder?: string;
   offline?: boolean;
+  unavailable?: 'server' | 'removed';
   ended: boolean;
   onReconnect(): void;
   visible: boolean;
@@ -62,6 +63,7 @@ export function RemotePane({
   label,
   folder,
   offline = false,
+  unavailable: unavailableReason,
   ended,
   onReconnect,
   visible,
@@ -76,8 +78,9 @@ export function RemotePane({
   const termRef = useRef<Terminal | null>(null);
   const viewRef = useRef<string | null>(null);
   const pasteReady = useRef(false);
-  const unavailable = useRef(offline || ended);
-  unavailable.current = offline || ended;
+  const suspended = offline || unavailableReason !== undefined;
+  const unavailable = useRef(suspended || ended);
+  unavailable.current = suspended || ended;
   const canDrive = () => pasteReady.current && !unavailable.current;
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dropOver, setDropOver] = useState(false);
@@ -88,9 +91,9 @@ export function RemotePane({
   machineNameRef.current = machineName;
   const [gridState, setGridState] = useState({ owner: NO_OWNER, scrollX: false });
   const mountedRef = useRef(true);
-  const [attaching, setAttaching] = useState(!offline && !ended);
-  const [attempt, setAttempt] = useState(offline || ended ? 0 : 1);
-  const wasOffline = useRef(offline);
+  const [attaching, setAttaching] = useState(!suspended && !ended);
+  const [attempt, setAttempt] = useState(suspended || ended ? 0 : 1);
+  const wasOffline = useRef(suspended);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState(false);
   const [exited, setExited] = useState(false);
@@ -137,11 +140,11 @@ export function RemotePane({
   }, [settings.terminalFontSize, settings.theme, settings.surfaceColor]);
 
   useEffect(() => {
-    const returned = wasOffline.current && !offline;
-    wasOffline.current = offline;
+    const returned = wasOffline.current && !suspended;
+    wasOffline.current = suspended;
     // A live relay restores its own view. A pane opened offline still needs its first attach.
     if (!ended && returned && viewRef.current === null) setAttempt((n) => n + 1);
-  }, [offline, ended]);
+  }, [suspended, ended]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -152,6 +155,7 @@ export function RemotePane({
     let unregisterGpu: (() => void) | null = null;
     let driveOn = false;
     let ended = false;
+    let awaitingFirstPaint = false;
     let ready = false;
     let grid: GridView | null = null;
     let unregisterGrid: (() => void) | undefined;
@@ -184,6 +188,11 @@ export function RemotePane({
         return;
       }
       if (m.type === 'remote:data') {
+        if (ended) return;
+        if (awaitingFirstPaint) {
+          term.reset();
+          awaitingFirstPaint = false;
+        }
         term.write(m.data);
         return;
       }
@@ -208,8 +217,8 @@ export function RemotePane({
           return;
         case 'resyncing':
           pasteReady.current = false;
-          // The relay re-opens this same view: its fresh first paint follows as remote:data.
-          term.reset();
+          // A missing session may answer with exited before any fresh paint arrives.
+          awaitingFirstPaint = true;
           return;
       }
     };
@@ -382,19 +391,23 @@ export function RemotePane({
       ],
     });
 
-  const disconnected = !ended && !exited && (offline || frozen);
+  const disconnected = !ended && !exited && (offline || frozen || !!unavailableReason);
   const note =
     ended || exited
       ? MACHINES_STR.exited
-      : disconnected
-        ? MACHINES_STR.paneOffline(machineName)
-        : (closeError ??
-          attachError ??
-          (attaching
-            ? MACHINES_STR.attaching(machineName)
-            : drive
-              ? ''
-              : MACHINES_STR.readOnly(machineName)));
+      : unavailableReason === 'removed'
+        ? MACHINES_STR.paneMachineRemoved(machineName)
+        : unavailableReason === 'server'
+          ? MACHINES_STR.paneServerRestart
+          : disconnected
+            ? MACHINES_STR.paneOffline(machineName)
+            : (closeError ??
+              attachError ??
+              (attaching
+                ? MACHINES_STR.attaching(machineName)
+                : drive
+                  ? ''
+                  : MACHINES_STR.readOnly(machineName)));
 
   return (
     <section
@@ -499,7 +512,7 @@ export function RemotePane({
         <span role="status" aria-live="polite">
           {note}
         </span>
-        {disconnected && (
+        {disconnected && !unavailableReason && (
           <button
             type="button"
             className="btn btn--sm"

@@ -127,10 +127,21 @@ export const MACHINES_STR = {
   onMachine: (name: string) => `On ${name}`,
   onMachineOffline: (name: string) => `On ${name}, offline`,
   offline: 'Offline',
+  machineReconnected: (name: string) => `${name} reconnected`,
   paneOffline: (name: string) => `${name} is offline`,
   reconnect: 'Reconnect',
-  remoteRowLabel: (o: { label: string; state: string; machine: string; offline: boolean }) =>
-    `${o.label}, ${o.offline ? 'Offline' : o.state}, on ${o.machine}`,
+  remoteRowLabel: (o: {
+    label: string;
+    state: string;
+    machine: string;
+    offline: boolean;
+    descendantNeedsYou?: boolean;
+  }) =>
+    `${o.label}, ${o.offline ? 'Offline' : o.state}, on ${o.machine}${o.descendantNeedsYou ? ', a sub-agent needs you' : ''}`,
+  paneServerRestart: 'Waiting for this computer’s background service',
+  paneMachineRemoved: (name: string) => `${name} was removed`,
+  confirmCloseOn: (label: string, machine: string) =>
+    `“${label}” is running on ${machine}. Closing it will terminate its terminal.`,
   // Add dialog.
   addTitle: 'Add a machine',
   hostsLabel: 'Hosts in your ssh config',
