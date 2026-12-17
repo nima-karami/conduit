@@ -75,6 +75,37 @@ function parseEntry(entry: unknown, warn: Warn): Parsed {
   return { ok: true, def, brief };
 }
 
+export function checkAgentsText(
+  text: string,
+): { ok: true; defs: AgentDefinition[] } | { ok: false; message: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, message: 'agents.json is not valid JSON' };
+  }
+  if (!Array.isArray(raw)) return { ok: false, message: 'agents.json must hold an array' };
+  if (raw.length > MAX_AGENTS) {
+    return { ok: false, message: `agents.json supports at most ${MAX_AGENTS} agents` };
+  }
+
+  const defs: AgentDefinition[] = [];
+  const ids = new Set<string>();
+  for (const [index, entry] of raw.entries()) {
+    let warning: string | undefined;
+    const parsed = parseEntry(entry, (message) => {
+      warning = message;
+    });
+    const id = isRecord(entry) && typeof entry.id === 'string' ? entry.id : `#${index + 1}`;
+    if (!parsed.ok) return { ok: false, message: `${id}: ${parsed.reason}` };
+    if (warning) return { ok: false, message: `${id}: ${warning}` };
+    if (ids.has(id)) return { ok: false, message: `Duplicate agent id: ${id}` };
+    ids.add(id);
+    defs.push(parsed.def);
+  }
+  return { ok: true, defs };
+}
+
 /**
  * Load agent definitions from agents.json (an array of {@link AgentDefinition}). Each entry is
  * checked on its own: a bad one is dropped with one warning and the rest load. A missing file is
