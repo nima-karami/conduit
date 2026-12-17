@@ -192,10 +192,13 @@ describe('AgentRowPreview', () => {
 });
 
 const CSS = readFileSync(join(__dirname, '..', '..', 'webview', 'styles.css'), 'utf8');
+const uncommented = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
 const rule = (selector: string) => {
-  const at = CSS.indexOf(`\n${selector} {`);
-  expect(at, selector).toBeGreaterThan(-1);
-  return CSS.slice(at, CSS.indexOf('}', at));
+  const matches = [...uncommented.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selectors]) =>
+    selectors.split(',').some((member) => member.trim() === selector),
+  );
+  expect(matches.length, selector).toBeGreaterThan(0);
+  return matches.map(([, , body]) => body).join('\n');
 };
 
 describe('agent row CSS', () => {
@@ -220,6 +223,8 @@ describe('agent row CSS', () => {
   it('rows and Spaces take their heights from density, never a theme block', () => {
     expect(rule('.session')).toContain('height: var(--density-agent-row-h)');
     expect(rule('.session--child')).toContain('height: var(--density-agent-child-h)');
+    expect(rule('.remote-session')).toContain('height: var(--density-agent-row-h)');
+    expect(rule('.remote-session--child')).toContain('height: var(--density-agent-child-h)');
     expect(rule('.space')).toContain('height: var(--density-agent-row-h)');
     const themed = [...CSS.matchAll(/([^{}]*)\{([^}]*)\}/g)].filter(
       ([, sel, body]) =>
