@@ -1,0 +1,46 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { fn, userEvent } from 'storybook/test';
+import { LibraryPreview, LibraryTree } from '../../../webview/components/library-preview';
+import { catalogueLibrary, libraryHost } from '../../fixtures/messages';
+
+const meta = {
+  title: 'Components/Messages/LibraryTree',
+  component: LibraryTree,
+  parameters: { layout: 'centered', host: libraryHost() },
+
+  args: {
+    children: (
+      <LibraryPreview
+        collection={catalogueLibrary}
+        revision={1}
+        onAction={fn()}
+        busy={false}
+        view={{ role: 'Worker', readable: true }}
+      />
+    ),
+  },
+} satisfies Meta<typeof LibraryTree>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Fields: Story = {};
+export const NoSources: Story = {
+  args: {
+    children: (
+      <LibraryPreview
+        collection={{ ...catalogueLibrary, sources: [] }}
+        revision={1}
+        onAction={fn()}
+        busy={false}
+        view={{ role: 'Worker', readable: true }}
+      />
+    ),
+  },
+};
+export const KeyboardNavigation: Story = {
+  play: async ({ canvas }) => {
+    const table = canvas.getByRole('treegrid');
+    table.querySelector<HTMLElement>('[data-tree-row]')?.focus();
+    await userEvent.keyboard('{ArrowDown}');
+  },
+};
