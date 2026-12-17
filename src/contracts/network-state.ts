@@ -114,7 +114,7 @@ export interface NetworkLinkViewBase {
 }
 
 export type NetworkLinkView =
-  | (NetworkLinkViewBase & { trust: 'own'; alertsMuted?: true })
+  | (NetworkLinkViewBase & { trust: 'own'; alertsMuted?: true; protocolMinor?: number })
   | (NetworkLinkViewBase & {
       trust: 'guest';
       access: GuestAccessView | null;

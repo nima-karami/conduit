@@ -2205,8 +2205,7 @@ export function createDomain(deps: DomainDeps): Domain {
         },
       ),
     'briefs.probe': async (p) => {
-      const r = await roleBriefs.probe(p.path);
-      return r.ok ? { ok: true, bytes: r.bytes } : { ok: false, error: r.error };
+      return roleBriefs.probe(p.path, p.includeText === true);
     },
     'briefs.agentPreview': (p) =>
       roleBriefs.agentPreview(typeof p.agentId === 'string' ? registry.get(p.agentId) : undefined),

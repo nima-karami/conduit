@@ -943,6 +943,14 @@ async function mutualViewPeer(opts: ServerOpts = {}) {
 }
 
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
+  it('reports the negotiated minor of an own link to C2', async () => {
+    const { local, id } = await mutualViewPeer({ acceptedMinor: 13 });
+    expect(local.net.state().links.find((link) => link.machineId === id)).toMatchObject({
+      trust: 'own',
+      protocolMinor: LINK_PROTOCOL.minor,
+    });
+  });
+
   it('sends agent management only over the C2 control path and matches its reply', async () => {
     const { local, id, dialed, accepted } = await mutualViewPeer();
     for (const tool of ROUTED_TOOLS) {
@@ -1537,6 +1545,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await call(b.net, 'pairing.confirm', { pairingId: joined.pairingId, peerName: 'Ann' });
     await until(() => [a, b].every((side) => side.net.state().links[0]?.state === 'up'));
     expect(a.net.state().links[0]).toMatchObject({ trust: 'guest', name: 'Sam' });
+    expect(a.net.state().links[0]).not.toHaveProperty('protocolMinor');
     expect(b.net.state().links[0]).toMatchObject({
       trust: 'guest',
       name: 'Ann',

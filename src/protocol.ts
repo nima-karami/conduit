@@ -1060,7 +1060,14 @@ export type HostToWebview =
       droppedRoots: DroppedRoot[];
       error?: 'home-missing' | 'invalid-path' | 'unknown-agent' | 'server-unavailable' | BriefError;
     }
-  | { type: 'brief:probed'; requestId: number; ok: boolean; bytes?: number; error?: BriefError }
+  | {
+      type: 'brief:probed';
+      requestId: number;
+      ok: boolean;
+      bytes?: number;
+      text?: string | null;
+      error?: BriefError;
+    }
   | {
       type: 'brief:agentPreviewed';
       requestId: number;
@@ -1250,7 +1257,7 @@ export type WebviewToHost =
       /** true ⇒ append the elided brief args. */
       brief?: boolean;
     }
-  | { type: 'brief:probe'; requestId: number; path: string }
+  | { type: 'brief:probe'; requestId: number; path: string; includeText?: true }
   | { type: 'brief:agentPreview'; requestId: number; agentId: string }
   | { type: 'file:pick'; requestId: number; title: string }
   // The session's view moved to `path`: the host arms its watch, rescans repos and checks folder

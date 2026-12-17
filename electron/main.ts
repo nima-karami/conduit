@@ -3043,7 +3043,10 @@ app.whenReady().then(() => {
           replyHere({
             type: 'brief:probed',
             requestId: m.requestId,
-            ...(await callServer('briefs.probe', { path: m.path })),
+            ...(await callServer('briefs.probe', {
+              path: m.path,
+              ...(m.includeText === true && { includeText: true }),
+            })),
           });
           break;
         case 'brief:agentPreview':
