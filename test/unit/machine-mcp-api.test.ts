@@ -101,3 +101,41 @@ it('labels a space from the selected machine’s session rules', () => {
   );
   expect(machineSpaceName(machine.name, [], 'only-there')).toBe('a space on Laptop');
 });
+
+it('can review a portable rule with its own token after the session rules change', async () => {
+  const remotePolicy = {
+    editToken: 'portable',
+    profiles: [...BUILT_IN_PROFILES],
+    assignments: [],
+    sessions: {},
+  };
+  const base = {
+    state: {
+      policy: { machines: [{ machineId: machine.machineId, policy: remotePolicy }] },
+      requests: { open: [], ended: [] },
+    } as unknown as ConduitMcpApi['state'],
+    remoteEdit: vi.fn<ConduitMcpApi['remoteEdit']>(),
+    remotePolicy: vi.fn<ConduitMcpApi['remotePolicy']>(),
+    revokeGrant: vi.fn<ConduitMcpApi['revokeGrant']>(),
+  };
+  const api = machineMcpApi(base, machine, vi.fn<SettingsTarget['config']>(), {
+    op: 'sessionRules',
+    rev: 'sessions-v2',
+    rows: [],
+    spaces: [],
+    controllers: [],
+  });
+  expect(api.state?.policy.editToken).not.toBe('portable');
+  await expect(
+    api.reviewLocalPolicy(
+      { kind: 'assignment', point: { kind: 'peer', machineId: 'other' }, assignment },
+      'portable',
+    ),
+  ).resolves.toMatchObject({ ok: true });
+  await expect(
+    api.reviewLocalPolicy(
+      { kind: 'assignment', point: { kind: 'session', sessionId: 'session' }, assignment },
+      JSON.stringify(['portable', 'sessions-v1']),
+    ),
+  ).resolves.toEqual({ ok: false, error: 'conflict' });
+});

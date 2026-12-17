@@ -255,6 +255,21 @@ export async function runRemotePermissions({
           )
         );
       });
+      await eventually(`A's renderer shows ${profile} as applied`, () =>
+        page.evaluate(
+          ({ machineId, profileId }) => {
+            const mirror = window.__mcp?.policy.machines.find((row) => row.machineId === machineId);
+            return (
+              mirror?.status === 'applied' &&
+              mirror.policy.assignments.some(
+                ({ point, assignment }) =>
+                  point.kind === 'default' && assignment.profileId === profileId,
+              )
+            );
+          },
+          { machineId: bId, profileId: profile },
+        ),
+      );
       assert(
         pushesFromA().length === auditBefore + count,
         `Expected ${count} applied edits of B’s default by A, got ${pushesFromA().length - auditBefore}`,
@@ -262,6 +277,11 @@ export async function runRemotePermissions({
     };
     await saveRule(page, defaultRole, 'observer');
     await verifyDefault('observer', 1);
+    await eventually(
+      'A’s role control shows Observer and is ready for the next edit',
+      async () =>
+        (await defaultRole.inputValue()) === 'observer' && (await defaultRole.isEnabled()),
+    );
     await saveRule(page, defaultRole, 'worker', true);
     await eventually('B receives the Worker default assignment', () =>
       policyFrames().some(

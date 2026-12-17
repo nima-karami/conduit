@@ -184,7 +184,13 @@ export function machineMcpApi(
     deleteProfile: (profileId, replacement, token, digest) =>
       portable({ kind: 'delete-profile', profileId, replacement }, token, digest),
     async reviewLocalPolicy(edit, token) {
-      if (!policy || policy.editToken !== token) return { ok: false, error: 'conflict' };
+      const receiverToken =
+        edit.kind === 'assignment' && edit.point.kind === 'peer'
+          ? remote?.policy.editToken
+          : policy?.editToken;
+      if (!policy || (policy.editToken !== token && receiverToken !== token)) {
+        return { ok: false, error: 'conflict' };
+      }
       const next = candidate(policy, edit);
       let display: ProfileReviewDisplay | undefined;
       if (edit.kind === 'profile') {

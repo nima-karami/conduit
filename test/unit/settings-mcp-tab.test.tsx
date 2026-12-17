@@ -698,6 +698,34 @@ it('labels the default role control on the selected machine’s MCP Agents page'
       },
       undefined,
     );
+
+    // The RPC can reply before the renderer sees the next policy broadcast.
+    expect(role.value).toBe('worker');
+    expect(role.disabled).toBe(true);
+    const [remote] = remoteRows.current;
+    remoteRows.current = [
+      {
+        ...remote,
+        rev: 2,
+        policy: {
+          ...remote.policy,
+          editToken: 'v2',
+          assignments: [
+            {
+              point: { kind: 'default' },
+              assignment: {
+                profileId: 'worker',
+                exceptions: [],
+                onScreenOnly: false,
+              },
+            },
+          ],
+        },
+      },
+    ];
+    await render({ page: { initialMachineId: 'studio', initialMcpTab: 'agents' } });
+    expect(role.value).toBe('worker');
+    expect(role.disabled).toBe(false);
   } finally {
     linksState.current = null;
     remoteRows.current = [];

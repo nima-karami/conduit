@@ -457,6 +457,7 @@ export function PermissionsAssignments({
   const [editing, setEditing] = useState<Edit | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [pending, setPending] = useState(false);
+  const [accepted, setAccepted] = useState<Pick<Review, 'point' | 'after' | 'token'> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [addingChange, setAddingChange] = useState(false);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -469,6 +470,12 @@ export function PermissionsAssignments({
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const listReadOnly = policy.readOnly || !serverConnected;
+  const remote = machineName ? mcp.state?.policy.machines[0] : undefined;
+  const displayedSave = accepted?.token === remote?.policy.editToken ? accepted : null;
+  // Peer assignments never change native launch modes, and have their own portable revision.
+  const tokenFor = (point: AssignmentPoint) =>
+    point.kind === 'peer' ? (remote?.policy.editToken ?? policy.editToken) : policy.editToken;
+  const portableBusy = Boolean(displayedSave || remote?.status === 'pushing');
   const points: AssignmentPoint[] = [
     { kind: 'default' },
     ...CLI_KINDS.map((cli): AssignmentPoint => ({ kind: 'cli', cli })),
@@ -495,6 +502,12 @@ export function PermissionsAssignments({
           ),
         ),
     );
+  const displayedAssignment = (point: AssignmentPoint): Assignment => {
+    const key = pointKey(point);
+    if (editing && pointKey(editing.point) === key) return editing.draft;
+    if (displayedSave && pointKey(displayedSave.point) === key) return displayedSave.after;
+    return assignmentAt(policy, point) ?? inherited(point);
+  };
   const rowFor = (item: AssignmentPoint): AgentRow => {
     const name =
       item.kind === 'session'
@@ -513,12 +526,7 @@ export function PermissionsAssignments({
       key: pointKey(item),
       title: name,
       subtitle: item.kind === 'session' ? item.sessionId : label(item),
-      profile: profileFor(
-        policy,
-        editing && pointKey(editing.point) === pointKey(item)
-          ? editing.draft
-          : (assignmentAt(policy, item) ?? inherited(item)),
-      ),
+      profile: profileFor(policy, displayedAssignment(item)),
       changes: assignmentAt(policy, item)?.exceptions.length ?? 0,
     };
   };
@@ -526,7 +534,8 @@ export function PermissionsAssignments({
   const selectedRow = rows.find((row) => row.key === selected);
   const openRow = editing ? rowFor(editing.point) : selectedRow;
   const openSessionId = openRow?.point.kind === 'session' ? openRow.point.sessionId : undefined;
-  const readOnly = listReadOnly || (openSessionId !== undefined && sessionRulesWritable === false);
+  const readOnly =
+    listReadOnly || (openSessionId === undefined ? portableBusy : sessionRulesWritable === false);
   const openSession = sessions.find((session) => session.id === openSessionId);
   const closeWorkspace = workspace?.onClose;
   const rowsRef = useRef(rows);
@@ -646,7 +655,7 @@ export function PermissionsAssignments({
       const button = reviewButton.current;
       (button && !button.disabled ? button : editorHeading.current)?.focus();
     }
-    if (!editing && restoreEditFocus.current) {
+    if (!editing && !portableBusy && restoreEditFocus.current) {
       restoreEditFocus.current = false;
       const opener = editOpener.current;
       (opener?.isConnected && !opener.matches(':disabled')
@@ -655,7 +664,7 @@ export function PermissionsAssignments({
       )?.focus();
       editOpener.current = null;
     }
-  }, [editing, review]);
+  }, [editing, portableBusy, review]);
   const checkSessions = sessions
     .filter((session) => policy.sessions[session.id])
     .map((session) => ({ id: session.id, label: session.name }));
@@ -671,7 +680,7 @@ export function PermissionsAssignments({
       point: target,
       draft: { ...structuredClone(current), ...(profileId ? { profileId } : {}) },
       before: structuredClone(current),
-      token: policy.editToken,
+      token: tokenFor(target),
       inline,
     };
     setEditing(edit);
@@ -723,7 +732,7 @@ export function PermissionsAssignments({
   const launchChanged =
     restart !== undefined && (openSession?.runtime?.generation ?? null) !== restart.generation;
   const save = async (relaunch = false) => {
-    if (!review || review.token !== policy.editToken || launchChanged) {
+    if (!review || review.token !== tokenFor(review.point) || launchChanged) {
       setError('Permissions changed. Cancel and review again.');
       return;
     }
@@ -738,6 +747,10 @@ export function PermissionsAssignments({
       );
       if (!result?.ok) setError(`Could not save permissions (${result?.error ?? 'timeout'}).`);
       else {
+        // The edit reply can arrive before the updated portable policy reaches this window.
+        if (remote && review.point.kind !== 'session') {
+          setAccepted({ point: review.point, after: review.after, token: remote.policy.editToken });
+        }
         if (!workspace) restoreEditFocus.current = true;
         setReview(null);
         setEditing(null);
@@ -759,8 +772,9 @@ export function PermissionsAssignments({
       setPending(false);
     }
   };
-  const draftToken = (review ?? editing)?.token;
-  const stale = launchChanged || (draftToken !== undefined && draftToken !== policy.editToken);
+  const currentDraft = review ?? editing;
+  const stale =
+    launchChanged || (currentDraft !== null && currentDraft.token !== tokenFor(currentDraft.point));
   const conflict = machineName && stale && (
     <ConflictLine
       machine={machineName}
@@ -1087,13 +1101,8 @@ export function PermissionsAssignments({
             sessionRulesWritable={sessionRulesWritable}
             profiles={policy.profiles}
             selectedKey={openRow?.key ?? null}
-            readOnly={listReadOnly}
-            newAgentRole={
-              (editing?.point.kind === 'default'
-                ? editing.draft
-                : (assignmentAt(policy, { kind: 'default' }) ?? fallback)
-              ).profileId
-            }
+            readOnly={listReadOnly || pending || portableBusy}
+            newAgentRole={displayedAssignment({ kind: 'default' }).profileId}
             onNewAgentRole={(id) => start({ kind: 'default' }, id)}
             onSelect={(row) => {
               setSelected(row.key);
