@@ -17,7 +17,13 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { markCoverageIncomplete, startCoverage, stopCoverage } from './coverage-capture.mjs';
-import { attemptDir, screenshotWindows, startCapture, stopTrace } from './failure-artifacts.mjs';
+import {
+  attemptDir,
+  saveHostLog,
+  screenshotWindows,
+  startCapture,
+  stopTrace,
+} from './failure-artifacts.mjs';
 import {
   assertOwnSession,
   hcEnv,
@@ -209,6 +215,8 @@ const liveApps = new Set();
 let armed = false;
 let finishing = null;
 let launchStartedAt = 0;
+/** @type {number | undefined} The scenario's host-log window starts at its first launch. */
+let firstLaunchAt;
 let currentPhase = null;
 
 /**
@@ -295,6 +303,7 @@ export async function launchElectron(launchOpts, { headless = false, onWindow } 
     setBelowNormal();
   }
   launchStartedAt = Date.now();
+  firstLaunchAt ??= launchStartedAt;
   armOnce(lockWaitMs);
   const { _electron } = loadPlaywright();
   const env = launchOpts.env ?? process.env;
@@ -379,6 +388,7 @@ export function finishScenario(code) {
     try {
       if (dir && code !== 0) {
         await captureFailure();
+        if (firstLaunchAt !== undefined) saveHostLog(firstLaunchAt);
         for (const app of liveApps) killAppTree(app);
       } else if (dir) {
         rmSync(dir, { recursive: true, force: true });
@@ -895,6 +905,7 @@ export async function openHistory(page, { repo } = {}) {
  */
 export async function answerQuitAsks(app, { proceed }) {
   const asks = [];
+  const failures = [];
   const install = async (page) => {
     try {
       const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id);
@@ -924,13 +935,15 @@ export async function answerQuitAsks(app, { proceed }) {
         },
         { windowId, proceed },
       );
-    } catch {
-      /* window gone before the hook landed */
+    } catch (e) {
+      // A window that closed first has nothing to answer; any other miss leaves its ask open.
+      if (!page.isClosed()) failures.push(e?.message || String(e));
     }
   };
   await Promise.all(app.windows().map(install));
+  if (failures.length > 0) throw new Error(`answerQuitAsks: hook not installed: ${failures}`);
   app.on('window', (page) => void install(page));
-  return { asks: async () => [...asks] };
+  return { asks: async () => [...asks], failures: () => [...failures] };
 }
 
 /**
@@ -953,7 +966,20 @@ export async function closeApp(app, _page) {
   const answerer = await answerQuitAsks(app, { proceed: true });
   await app.evaluate((electron) => electron.app.quit()).catch(() => {});
   // Closing the last window comes before Electron releases the profile's singleton lock.
-  assert(await appExited(app, EXIT_WAIT_MS), 'Electron did not exit after the quit guard');
+  if (!(await appExited(app, EXIT_WAIT_MS))) {
+    // Tells an ask nobody answered (windows open, main responsive) from a hung main process.
+    const main = await Promise.race([
+      app
+        .evaluate((electron) => electron.BrowserWindow.getAllWindows().map((w) => w.id))
+        .then((ids) => `responsive, windows ${JSON.stringify(ids)}`)
+        .catch((e) => `evaluate failed: ${e?.message || e}`),
+      new Promise((r) => setTimeout(() => r('no answer within 2000 ms'), 2000)),
+    ]);
+    assert(
+      false,
+      `Electron did not exit within ${EXIT_WAIT_MS} ms after the quit guard (asks answered ${JSON.stringify(await answerer.asks())}; hook failures ${JSON.stringify(answerer.failures())}; main process ${main})`,
+    );
+  }
   if (startIds.length > 1) {
     const asked = new Set((await answerer.asks()).map((a) => a.windowId));
     const missed = startIds.filter((id) => !asked.has(id));

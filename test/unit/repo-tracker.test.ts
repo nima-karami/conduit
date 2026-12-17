@@ -10,6 +10,8 @@ import {
   createRepoTracker,
   FOCUS_PRIORITY,
   FOCUS_STALE_MS,
+  META_RETRY_BASE_MS,
+  META_RETRY_MAX_MS,
   type RepoTrackerDeps,
   type TrackerUpdate,
 } from '../../src/repo-tracker';
@@ -763,6 +765,42 @@ describe('createRepoTracker', () => {
     expect(h.reads.map((r) => r.root)).toEqual(['/t/1/A']);
     expect(h.interrogations).toEqual(['/t/1/A']);
     expect(h.updates.some((u) => u.git !== undefined)).toBe(false);
+  });
+
+  it('a first-fill interrogation git never answered retries on its own with backoff, with no further fire', async () => {
+    const h = harness();
+    h.visible.add('s1');
+    h.git.set('/t/1/A', { info: { kind: 'none' }, failure: 'timeout' });
+    h.tracker.setSessionRepos('s1', [info('/t/1/A', 'home')]);
+    await settleAll();
+    expect(h.interrogations).toEqual(['/t/1/A']);
+    expect(h.updates.some((u) => u.snapshot !== undefined)).toBe(true);
+    expect(h.updates.some((u) => u.git !== undefined)).toBe(false);
+    // Failed at t=0: the retry marks at t=1000 and runs after the settle, at t=1300.
+    const t0 = REFRESH_SETTLE_MS + REFRESH_COOLDOWN_MS + 50;
+    await flush(META_RETRY_BASE_MS + REFRESH_SETTLE_MS + 50 - t0);
+    expect(h.interrogations).toEqual(['/t/1/A', '/t/1/A']);
+    // That second failure waits twice as long: next run at t=1300 + 2000 + 300.
+    await flush(2 * META_RETRY_BASE_MS + REFRESH_SETTLE_MS - 100);
+    expect(h.interrogations).toHaveLength(2);
+    h.git.delete('/t/1/A');
+    await flush(100);
+    expect(h.interrogations).toHaveLength(3);
+    expect(h.updates.find((u) => u.git)?.git).toMatchObject({ kind: 'branch', branch: 'main' });
+    await flush(META_RETRY_MAX_MS * 2);
+    expect(h.interrogations).toHaveLength(3);
+  });
+
+  it('a pending interrogation retry dies with its repo', async () => {
+    const h = harness();
+    h.visible.add('s1');
+    h.git.set('/t/1/A', { info: { kind: 'none' }, failure: 'timeout' });
+    h.tracker.setSessionRepos('s1', [info('/t/1/A', 'home')]);
+    await settleAll();
+    h.clear();
+    h.tracker.dropSession('s1');
+    await flush(META_RETRY_MAX_MS * 2);
+    expect(h.interrogations).toEqual([]);
   });
 
   it('lostFolders marks every repo under the folder (and every repo whose commonDir is under it) tree+meta', async () => {
