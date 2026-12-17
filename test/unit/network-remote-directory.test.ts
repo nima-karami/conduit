@@ -112,6 +112,22 @@ describe('remote directory entries', () => {
     ]);
   });
 
+  it('keeps offline rows while resetting the sequence for a restarted peer', () => {
+    const dir = createRemoteDirectory();
+    dir.setLinks([link(LAPTOP, 'Laptop', 'up')], 'Mine');
+    dir.apply(LAPTOP, snapshot(20, [session('old')]));
+    dir.setLinks([link(LAPTOP, 'Laptop', 'down')], 'Mine');
+    expect(dir.entries().map(({ handle }) => handle)).toEqual(['old']);
+    dir.setLinks([link(LAPTOP, 'Laptop', 'up')], 'Mine');
+    expect(dir).toHaveProperty('resetSnapshotSequence', expect.any(Function));
+    dir.resetSnapshotSequence(LAPTOP);
+    expect(dir.entries().map(({ handle }) => handle)).toEqual(['old']);
+    dir.apply(LAPTOP, snapshot(1, [session('new')]));
+    expect(dir.entries().map(({ handle }) => handle)).toEqual(['new']);
+    dir.apply(LAPTOP, snapshot(1, [session('duplicate')]));
+    expect(dir.entries().map(({ handle }) => handle)).toEqual(['new']);
+  });
+
   it('treats a connecting link as down', () => {
     const dir = createRemoteDirectory();
     dir.setLinks([link(LAPTOP, 'Laptop', 'connecting')], 'Mine');

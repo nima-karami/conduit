@@ -153,6 +153,7 @@ function grantNetworkServer(
     emit: (s) => states.push(s),
     log: { ...quiet, info: () => undefined },
     observe: opts.observe ?? (async () => null),
+    emitAttention: () => {},
     emitTo: opts.emitTo ?? (() => {}),
     openCommandSession: async (command, folder) => {
       opened.push({ command, folder });
@@ -9417,6 +9418,21 @@ describe('createConduitMcpHost — requests', () => {
     ]);
     h.setNeedsYouFacts([]);
     expect(openIds(h)).toEqual([]);
+  });
+
+  it('publishes the target handle for a scheduler request created by Conduit', async () => {
+    const h = harness();
+    await pairForRequests(h);
+    h.setNeedsYouFacts([
+      { sessionId: 's1', blocked: false, visible: false, resumeIssue: 'Usage limit' },
+      { sessionId: 'shell', blocked: 'permission', visible: false, resumeIssue: null },
+    ]);
+    expect(h.host.networkPort().requestsSummary()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'choose', sessionHandle: 'fake-1', priority: 'normal' }),
+        expect.objectContaining({ type: 'attend', sessionHandle: null, priority: 'normal' }),
+      ]),
+    );
   });
 
   it('list_sessions shows human presence', async () => {

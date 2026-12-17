@@ -231,6 +231,7 @@ async function harness(
     osAttention: () => false,
     anyWindowFocused: () => false,
     notifyAttention() {},
+    notifyRemoteAttention() {},
     flash() {},
     place() {},
     log() {},

@@ -704,6 +704,7 @@ export type HostToWebview =
     }
   | { type: 'library:state'; state: LibraryUiState }
   | { type: 'network:state'; state: NetworkState }
+  | { type: 'network:alertsMutedResult'; requestId: number; ok: boolean }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).
   | { type: 'remote:attached'; requestId: number; result: RemoteAttachResult }
@@ -943,6 +944,7 @@ export type HostToWebview =
   // Host requests the renderer to activate (focus) a specific session — sent when the
   // user clicks an OS notification for a backgrounded session (T1A).
   | { type: 'activateSession'; sessionId: string }
+  | { type: 'activateRemote'; machineId: string; sessionId: string }
   // One-shot tab restore (editor-tabs-persist): the persisted open file docs, sent once after
   // sessions are restored so the renderer can re-seed `docState` attached to its (stale)
   // sessions. Only sent when `restoreSessions` is on; absent/older docs.json ⇒ no message ⇒ no
@@ -1597,6 +1599,7 @@ export type WebviewToHost =
   | { type: 'mcp:attachments:pick'; requestId: number; keep: string[]; remote: boolean }
   | { type: 'mcp:attachment:save'; requestId: number; messageId: string; attachmentId: string }
   | { type: 'network:get' }
+  | { type: 'network:setAlertsMuted'; requestId: number; machineId: string; muted: boolean }
   | {
       type: 'network:setCapability';
       requestId: number;

@@ -577,6 +577,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'pairing.confirm': { params: { pairingId: string; peerName?: string }; result: Empty };
   'pairing.decline': { params: { pairingId: string }; result: Record<string, never> };
   'pairing.cancel': { params: { pairingId: string }; result: Record<string, never> };
+  'link.setAlertsMuted': { params: { machineId: string; muted: boolean }; result: Empty };
   'link.list': { params: Record<string, never>; result: NetworkState };
   /** Dials an ssh target and links it; the interim producer until the machine registry (slice 4). */
   'link.sshAdd': { params: { ssh: SshEndpoint }; result: AddSshPeerResult };
@@ -797,6 +798,15 @@ export interface ServerEvents {
   'server.stopping': { reason: 'update' | 'user' | 'idle' | 'stopAll' };
   'library.changed': LibraryUiState;
   'network.changed': NetworkState;
+  'remote.attention': {
+    machineId: string;
+    sessionId: string;
+    machineName: string;
+    label: string;
+    kind: 'run-end' | 'needs-you';
+    requestKind?: RequestKind;
+    count?: number;
+  };
   'remote.data': { viewId: string; data: string };
   'remote.owner': { viewId: string; owner: SizeOwnerState };
   'remote.fs.changed': { watchId: string; paths: string[] };

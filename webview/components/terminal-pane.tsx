@@ -1660,8 +1660,8 @@ export function TerminalPane({
         }}
       />
       <div
-        className={`terminal-grid-scroll${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
-        tabIndex={gridState.scrollX ? 0 : undefined}
+        className={`terminal-grid-scroll${gridState.owner.owner !== 'you' ? ' terminal-grid-scroll--mirror' : ''}${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
+        tabIndex={gridState.owner.owner !== 'you' ? 0 : undefined}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget || !gridState.scrollX) return;
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

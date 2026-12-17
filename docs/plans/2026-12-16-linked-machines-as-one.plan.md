@@ -81,6 +81,8 @@ Spaces sync, rename, move, relaunch and start on a remote (M2). Settings picker,
 The lead commits each block **before** opening that slice's lanes: C1 is Task 1.1, C2 is Task 2.1, C3 is Task 4.1, C4 is Task 5.1. Nothing is added to them by a lane.
 
 ### C1 — terminal size (link minor 12)
+
+Minor 12 does not receive the monitor request priority added with minor 13.
 ```ts
 // src/contracts/terminal-size.ts  (new)
 import type { TermGeometry } from '../protocol';
@@ -111,6 +113,8 @@ export const SIZE_OWNER_MIN_MINOR = 12;
 Validation: `drive.size` takes the checks of `drive.resize` plus a string `viewId` and boolean `claim`. `view.owner.name` is null or printable and at most `MAX_NAME_CHARS`. A `remote.resize` without `viewId` comes from an app older than this server and counts as a claim.
 
 ### C2 — remote rows (link minor 13)
+
+Monitor requests carry optional `priority: RequestPriority` from minor 13. Missing priority is normal. The strict snapshot parser rejects invalid priority values.
 ```ts
 // src/contracts/link-protocol.ts
 export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
@@ -152,13 +156,13 @@ A `Session` is assignable to `AgentNode`; an `AgentNode` is not assignable to `S
 // src/network/link-file.ts   OwnLinkRecord gains:  alertsMuted?: true;
 // src/contracts/server-protocol.ts
 'link.setAlertsMuted': { params: { machineId: string; muted: boolean }; result: Record<string, never> };
-'remote.attention': { machineId: string; sessionId: string; machineName: string; label: string; kind: 'run-end' | 'needs-you'; requestKind?: RequestKind };  // event
+'remote.attention': { machineId: string; sessionId: string; machineName: string; label: string; kind: 'run-end' | 'needs-you'; requestKind?: RequestKind; count?: number };  // event
 // src/protocol.ts
   | { type: 'activateRemote'; machineId: string; sessionId: string }                                    // host → webview
   | { type: 'network:alertsMutedResult'; requestId: number; ok: boolean }                               // host → webview
   | { type: 'network:setAlertsMuted'; requestId: number; machineId: string; muted: boolean }            // webview → host
 ```
-`link.setAlertsMuted` throws `RpcFault('not_found')` for an unknown machine and `RpcFault('invalid')` for a guest or TLS link, or a non-boolean `muted`. `MachineView` is not changed: it is the shape the MCP tool `list_machines` returns.
+`link.setAlertsMuted` throws `RpcFault('not_found')` for an unknown machine and `RpcFault('invalid')` for a guest or TLS link, or a non-boolean `muted`. `MachineView` is not changed: it is the shape the MCP tool `list_machines` returns. Grouped remote request alerts use the local request notice window per machine and this computer’s Away setting.
 
 ### C4 — two connections
 ```ts
@@ -660,7 +664,7 @@ T3.1 and T3.2 land in one commit because the row's tree model is first available
 - Modify: `src/contracts/server-protocol.ts`, `src/contracts/network-state.ts`, `src/protocol.ts`, `src/network/link-file.ts` (own branch of `parseLink` :239), `server/network/link-store.ts` (the `update` patch's `Pick` gains `alertsMuted`), `server/network/link-manager.ts` (own view), `server/network/c2.ts`, `electron/server-events.ts`, `electron/main.ts` (:2471 and the message switch), `src/os-attention.ts`, `webview/app.tsx` (`activateRemote` → `selectRemote`), `webview/machines-strings.ts` (`muteAlerts` "Mute alerts", `muteFailed` "Couldn't change alerts. Try again.")
 - Test: `test/unit/network-link-file.test.ts`, `test/unit/network-link-store.test.ts`, `test/unit/os-attention.test.ts`
 
-**Interfaces:** Produces C3, and `remoteAttentionBody(e: Pick<ServerEvents['remote.attention'], 'label' | 'machineName' | 'kind' | 'requestKind'>): string` in `src/os-attention.ts`. `alertsMuted` is in the `LinkStore.update` patch as `alertsMuted?: boolean`, stored only when true.
+**Interfaces:** `LinkManager.setAlertsMuted(machineId, muted)` returns `ok`, `not-found`, or `refused` and updates the live record with the stored value without sending a frame. Electron event-router fixtures include its remote notification callback. Produces C3, and `remoteAttentionBody(e: Pick<ServerEvents['remote.attention'], 'label' | 'machineName' | 'kind' | 'requestKind'>): string` in `src/os-attention.ts`. `alertsMuted` is in the `LinkStore.update` patch as `alertsMuted?: boolean`, stored only when true.
 
 **Steps:**
 - [ ] 'a links file without the key reads as not muted, and true survives a rewrite'. The file's version stays 3.
@@ -696,8 +700,8 @@ export function createRemoteAttention(deps: {
 
 #### Task 4.3: Tray (G2)
 **Files:**
-- Modify: `src/tray-counts.ts`, `server/tray-channel.ts`
-- Test: `test/unit/tray-counts.test.ts`, `test/unit/server-tray-channel.test.ts`
+- Modify: `src/tray-counts.ts`, `server/tray-channel.ts`, `src/tray-view.ts` (show while the needs-you count is positive).
+- Test: `test/unit/tray-counts.test.ts`, `test/unit/server-tray-channel.test.ts`, `test/unit/tray-view.test.ts`.
 
 **Interfaces:**
 ```ts
@@ -719,7 +723,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 **Steps:**
 - [ ] 'a remote agent that asked and is blocked counts once'. 'a remote request open at connect counts'.
 - [ ] 'muted and offline machines add nothing' — a mirrored request with `remote.stale`, or from a muted machine, is left out.
-- [ ] 'running counts only local sessions', as today.
+- [ ] 'running counts only local sessions', as today. The tray appears for a remote request even with zero local agents.
 
 #### Task 4.4: The switch (G3)
 **Files:**
@@ -735,7 +739,8 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 #### Task 4.5: Wiring, e2e, scene (lead, serial)
 **Files:**
 - Create: `test/e2e/net-remote-alerts.e2e.mjs`
-- Modify: `server/network/index.ts` (the snapshot coalescer's `apply` :355, link changes, forget), `test/e2e/visual/shoot.mjs`, `CHANGELOG.md`
+- Modify: `server/network/index.ts` (the snapshot coalescer's `apply` :355, link changes, forget), `test/e2e/visual/shoot.mjs`, `CHANGELOG.md`, `server/services.ts` (pass the named `NetworkDeps.emitAttention` broadcast callback), and network fixtures that construct `NetworkDeps`.
+- Separate prerequisite: reset the remote directory's snapshot sequence guard on a new connection while retaining its rows. `server/network/index.ts` rejects coalesced snapshots from old connection generations.
 
 **Steps:**
 - [ ] The e2e replaces `Notification` in the main process with a recorder, so no OS notification is shown. A finish on B records one with "on {bName}" in its body.

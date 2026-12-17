@@ -27,6 +27,14 @@ describe('trayView', () => {
     expect(view(serving, server({ running: 0 })).visible).toBe(false);
   });
 
+  it('shows needs you when no local agents are running', () => {
+    expect(view(serving, server({ running: 0, needsYou: 1 }))).toMatchObject({
+      visible: true,
+      icon: 'needsYou',
+      tooltip: 'Conduit — 0 agents running, 1 needs you',
+    });
+  });
+
   it('running only', () => {
     expect(view(serving, server())).toMatchObject({
       visible: true,

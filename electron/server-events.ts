@@ -38,6 +38,7 @@ export interface ServerEventRouterDeps {
   osAttention(): boolean;
   anyWindowFocused(): boolean;
   notifyAttention(sessionId: string, edge: ServerEvents['attention.edge']): void;
+  notifyRemoteAttention(edge: ServerEvents['remote.attention']): void;
   flash(sessionId: string): void;
   /** Before the `sessions.changed` that first lists the session (C2 sessions.opened). */
   place(e: ServerEvents['sessions.opened']): void;
@@ -153,6 +154,13 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
 
   const approvalRecipients = new Set<number>();
 
+  const raisesAttention = () =>
+    shouldRaiseOsAttention({
+      becameNeedsAttention: true,
+      windowFocused: d.anyWindowFocused(),
+      enabled: d.osAttention(),
+    });
+
   const handlers: { [E in keyof ServerEvents]: (data: ServerEvents[E]) => void } = {
     'sessions.changed': (data) => {
       sessions(data.sessions);
@@ -164,14 +172,10 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
     'ui.post': (data) => post(data.route, data.message, data.raise),
     'approvals.changed': (data) => syncApprovals(data.pending),
     'attention.edge': (data) => {
-      if (
-        shouldRaiseOsAttention({
-          becameNeedsAttention: true,
-          windowFocused: d.anyWindowFocused(),
-          enabled: d.osAttention(),
-        })
-      )
-        d.notifyAttention(data.sessionId, data);
+      if (raisesAttention()) d.notifyAttention(data.sessionId, data);
+    },
+    'remote.attention': (data) => {
+      if (raisesAttention()) d.notifyRemoteAttention(data);
     },
     'attention.flash': (data) => {
       if (d.osAttention()) d.flash(data.sessionId);

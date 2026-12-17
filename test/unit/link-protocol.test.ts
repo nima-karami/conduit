@@ -377,6 +377,33 @@ describe('parseLinkFrame', () => {
     expect(parseLinkFrame({ t: 'snapshot', snapshot: bad })).toBeNull();
   });
 
+  it('reads both monitor request priorities and legacy rows without priority', () => {
+    const request = {
+      requestId: 'r1',
+      type: 'confirm',
+      summary: 'Build',
+      sessionHandle: 'worker',
+      createdAt: 'now',
+    };
+    const frame = {
+      t: 'snapshot',
+      snapshot: {
+        ...SNAPSHOT,
+        requests: [request, { ...request, priority: 'normal' }, { ...request, priority: 'urgent' }],
+      },
+    };
+    expect(parseLinkFrame(frame)).toEqual(frame);
+    expect(
+      parseLinkFrame({
+        ...frame,
+        snapshot: {
+          ...frame.snapshot,
+          requests: [{ ...request, priority: 'unknown' }],
+        },
+      }),
+    ).toBeNull();
+  });
+
   it('reads a snapshot session with an opener, and one from an older peer without it', () => {
     const local = { ...SESSION, openedBy: { handle: 'claude-1', machineId: null } };
     const remote = { ...SESSION, openedBy: { handle: 'claude-2', machineId: 'm-0000000a' } };

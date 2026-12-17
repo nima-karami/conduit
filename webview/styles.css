@@ -5191,31 +5191,26 @@ body.gh-resizing {
   overflow-x: auto;
 }
 
-.terminal-grid-scroll--wide:focus-visible {
-  box-shadow: var(--focus-ring-inset);
-}
-
-.terminal-size-hint + .terminal-grid-scroll,
-.terminal-grid-scroll--wide {
+.terminal-grid-scroll--mirror {
+  overflow-y: auto;
   background: var(--panel);
 }
 
-:is(.terminal-size-hint + .terminal-grid-scroll, .terminal-grid-scroll--wide)
-  > :is(.termpane, .remote-pane-body) {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+.terminal-grid-scroll--mirror:focus-visible {
+  box-shadow: var(--focus-ring-inset);
 }
 
-/* The auto margin absorbs spare height and lets an oversized grid keep its bottom in view. */
-:is(.terminal-size-hint + .terminal-grid-scroll, .terminal-grid-scroll--wide)
-  > :is(.termpane, .remote-pane-body)
-  > .xterm {
+.terminal-grid-scroll--mirror > :is(.termpane, .remote-pane-body) {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Keep the entire grid in the scrollable area, including the first row. */
+.terminal-grid-scroll--mirror > :is(.termpane, .remote-pane-body) > .xterm {
   flex: none;
   align-self: flex-start;
   width: max-content;
   height: auto;
-  margin-bottom: auto;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }

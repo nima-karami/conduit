@@ -31,6 +31,7 @@ import * as linkManager from '../../server/network/link-manager';
 import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
 import type { LocalMonitorSession } from '../../server/network/monitor-publisher';
+import * as remoteAttention from '../../server/network/remote-attention';
 import * as sshDialer from '../../server/network/ssh-dialer';
 import { RpcFault } from '../../server/transport/pipe';
 import { CONNECT_BUDGET_MS } from '../../src/conduit-mcp/machine-tools';
@@ -43,10 +44,12 @@ import {
   LINK_FEATURES,
   LINK_PROTOCOL,
   type LinkFrame,
+  type LinkState,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
+import type { ServerEvents } from '../../src/contracts/server-protocol';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
 import { controlDir, controlPathIn, personSshArgv } from '../../src/network/ssh-argv';
 import {
@@ -78,9 +81,12 @@ interface ServerOpts {
   policySnapshot?: ReturnType<NetworkDeps['policyPorts']['b']['policyDoc']>;
   sshConfig?: () => string | null;
   sessions?: LocalMonitorSession[];
+  ownerPresence?: NetworkDeps['monitor']['ownerPresence'];
+  requests?: NetworkDeps['monitor']['requests'];
   log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
+  emitAttention?: (event: ServerEvents['remote.attention']) => void;
   sizeViewing?: NetworkDeps['sizeOwner']['viewing'];
   sizeLeft?: NetworkDeps['sizeOwner']['left'];
   sizeLeftEverywhere?: NetworkDeps['sizeOwner']['leftEverywhere'];
@@ -265,6 +271,174 @@ it('refuses persisted guest return paths when startup reconciliation throws', as
   expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBe(1);
 });
 
+function seedSnapshotPeer(dir: string, machineId: string): void {
+  openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet }).addSsh({
+    machineId,
+    serverKey: 'fixture-key',
+    name: 'Peer',
+    ownerKey: null,
+    ssh: { target: 'peer', node: 'node', mainJs: 'main', userData: 'data' },
+  });
+}
+
+it('discards a queued snapshot from a closed connection and accepts the restarted peer sequence', async () => {
+  const create = linkManager.createLinkManager;
+  const machineId = 'm-00000001';
+  let wire: Parameters<typeof create>[0] | undefined;
+  let state: LinkState = 'up';
+  const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+    wire = deps;
+    const manager = create(deps);
+    const views: typeof manager.views = () => [
+      {
+        machineId,
+        linkId: 'link',
+        trust: 'own',
+        transport: 'ssh',
+        state,
+        name: 'Peer',
+        since: '',
+        revokedBy: null,
+        editToken: '',
+        addresses: [],
+        capabilities: OWN_DEFAULT_CAPABILITIES,
+        peerCapabilities: OWN_DEFAULT_CAPABILITIES,
+        unsupported: [],
+        fingerprint: '',
+        lastActivity: null,
+      },
+    ];
+    return { ...manager, views, messagingView: () => ({ ...views()[0], state: 'up' }) };
+  });
+  vi.useFakeTimers();
+  try {
+    const { net } = server('Local', undefined, {
+      beforeCreate: (dir) => seedSnapshotPeer(dir, machineId),
+    });
+    if (!wire) throw new Error('Network did not create a link manager');
+    const frame = (seq: number) => ({
+      t: 'snapshot' as const,
+      snapshot: {
+        seq,
+        sessions: [],
+        requests: [],
+        agents: [],
+        ownerPresence: 'here' as const,
+        youUnread: 0,
+      },
+    });
+    const seq = () => net.state().links[0]?.snapshot?.seq;
+    wire.changed();
+    wire.onFrame(machineId, frame(20), 'dialed');
+    expect(seq()).toBe(20);
+    wire.onFrame(machineId, frame(21), 'dialed');
+    expect(seq()).toBe(20);
+
+    state = 'down';
+    wire.changed();
+    expect(seq()).toBe(20);
+    state = 'up';
+    wire.changed();
+    expect(seq()).toBe(20);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(seq()).toBe(20);
+    wire.onFrame(machineId, frame(1), 'dialed');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(seq()).toBe(1);
+  } finally {
+    vi.useRealTimers();
+    spy.mockRestore();
+  }
+});
+
+it('resets attention on down, up and replacement, cancels mute work, and forgets removed peers', async () => {
+  const create = linkManager.createLinkManager;
+  const machineId = 'm-00000001';
+  const attention = { snapshot: vi.fn(), linkChanged: vi.fn(), forget: vi.fn(), muted: vi.fn() };
+  const attentionSpy = vi
+    .spyOn(remoteAttention, 'createRemoteAttention')
+    .mockReturnValue(attention);
+  let wire: Parameters<typeof create>[0] | undefined;
+  let state: LinkState = 'up';
+  let muted = false;
+  let linked = true;
+  const managerSpy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+    wire = deps;
+    return {
+      ...create(deps),
+      views: () =>
+        linked
+          ? [
+              {
+                machineId,
+                linkId: 'link',
+                trust: 'own',
+                transport: 'ssh',
+                state,
+                name: 'Peer',
+                since: '',
+                revokedBy: null,
+                editToken: '',
+                addresses: [],
+                capabilities: OWN_DEFAULT_CAPABILITIES,
+                peerCapabilities: { ...OWN_DEFAULT_CAPABILITIES, monitor: false },
+                unsupported: [],
+                fingerprint: '',
+                lastActivity: null,
+                ...(muted ? { alertsMuted: true as const } : {}),
+              },
+            ]
+          : [],
+    };
+  });
+  try {
+    const { net } = server('Local', undefined, {
+      beforeCreate: (dir) => seedSnapshotPeer(dir, machineId),
+    });
+    if (!wire) throw new Error('Network did not create a link manager');
+    wire.changed();
+    expect(attention.linkChanged).toHaveBeenCalledExactlyOnceWith(machineId);
+    wire.onFrame(
+      machineId,
+      {
+        t: 'snapshot',
+        snapshot: {
+          seq: 20,
+          sessions: [],
+          requests: [],
+          agents: [],
+          ownerPresence: 'here',
+          youUnread: 0,
+        },
+      },
+      'dialed',
+    );
+    state = 'down';
+    wire.changed();
+    expect(attention.linkChanged).toHaveBeenCalledTimes(2);
+    state = 'up';
+    wire.changed();
+    expect(attention.linkChanged).toHaveBeenCalledTimes(3);
+    expect(net.state().links[0]?.snapshot?.seq).toBe(20);
+    wire.connectionReplaced(machineId, 'dialed', 'replacement');
+    expect(attention.linkChanged).toHaveBeenCalledTimes(4);
+    wire.connectionReplaced(machineId, 'accepted', 'replacement');
+    expect(attention.linkChanged).toHaveBeenCalledTimes(4);
+    wire.connectionReplaced(machineId, 'dialed', 'fallback');
+    expect(attention.linkChanged).toHaveBeenCalledTimes(5);
+    muted = true;
+    wire.changed();
+    expect(attention.muted).toHaveBeenCalledExactlyOnceWith(machineId);
+    expect(attention.snapshot).not.toHaveBeenCalled();
+    linked = false;
+    wire.changed();
+    expect(attention.forget).toHaveBeenCalledExactlyOnceWith(machineId);
+  } finally {
+    managerSpy.mockRestore();
+    attentionSpy.mockRestore();
+  }
+});
+
 it('reconciles persisted generations before starting link admission', async () => {
   const order: number[] = [];
   const create = linkManager.createLinkManager;
@@ -418,6 +592,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     emit: (s) => states.push(s),
     log: opts.log ?? { ...quiet, info: () => undefined },
     observe: opts.observe ?? (async () => null),
+    emitAttention: opts.emitAttention ?? (() => {}),
     emitTo: opts.emitTo ?? (() => {}),
     openCommandSession: async (command, folder) => {
       opened.push({ command, folder });
@@ -477,9 +652,9 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     monitor: {
       sessions: () => opts.sessions ?? [],
       spaceIds: () => ({ ids: opts.spaceIds ?? new Set(), complete: true }),
-      requests: () => [],
+      requests: opts.requests ?? (() => []),
       youUnread: () => 0,
-      ownerPresence: () => 'here',
+      ownerPresence: opts.ownerPresence ?? (() => 'here'),
       agents: () => [],
     },
   });
@@ -1630,6 +1805,160 @@ describe('machines C2 methods', () => {
 });
 
 describe('a linked machine seen from the owner side', () => {
+  it.skipIf(process.platform === 'win32')(
+    'uses local Away for remote request notices and ignores messaging-only snapshots for attention',
+    async () => {
+      const createAttention = remoteAttention.createRemoteAttention;
+      const received = vi.fn();
+      const spy = vi
+        .spyOn(remoteAttention, 'createRemoteAttention')
+        .mockImplementationOnce((deps) => {
+          const attention = createAttention(deps);
+          const snapshot = attention.snapshot;
+          attention.snapshot = (...args) => {
+            received(...args);
+            snapshot(...args);
+          };
+          return attention;
+        });
+      cleanup.push(() => spy.mockRestore());
+
+      const emitAttention = vi.fn();
+      const session = monitoredSession('remote-build', '/work');
+      const requests: ReturnType<NetworkDeps['monitor']['requests']> = [];
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: { emitAttention, ownerPresence: () => 'away' },
+        b: { requests: () => requests, sessions: [session] },
+      });
+      const view = () => a.net.state().links.find(({ machineId }) => machineId === bId);
+      await until(() => view()?.snapshot?.sessions.length === 1);
+
+      requests.push({
+        requestId: 'normal',
+        sessionHandle: session.handle,
+        type: 'confirm',
+        summary: 'Build',
+        createdAt: 'now',
+      });
+      b.net.localChanged();
+      await until(() => view()?.snapshot?.requests.length === 1);
+      expect(emitAttention).not.toHaveBeenCalled();
+
+      requests.push({ ...requests[0], requestId: 'urgent', priority: 'urgent' });
+      b.net.localChanged();
+      await until(() => view()?.snapshot?.requests.length === 2);
+      expect(emitAttention).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          kind: 'needs-you',
+          requestKind: 'confirm',
+        }),
+      );
+
+      received.mockClear();
+      await call(b.net, 'link.setCapability', {
+        machineId: a.net.state().machineId,
+        capability: 'monitor',
+        on: false,
+      });
+      await until(
+        () =>
+          view()?.peerCapabilities?.monitor === false && view()?.snapshot?.requests.length === 0,
+      );
+      expect(received).not.toHaveBeenCalled();
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'baselines completions after a disconnected interval and when monitoring resumes',
+    async () => {
+      const emitAttention = vi.fn();
+      const session = monitoredSession('remote-build', '/work');
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: { emitAttention },
+        b: { sessions: [session] },
+      });
+      const aId = a.net.state().machineId;
+      const current = () => a.net.state().links.find((link) => link.machineId === bId);
+      const completions = () => current()?.snapshot?.sessions[0]?.completions;
+      await until(() => completions() === 0);
+
+      expect(await call(a.net, 'machines.disconnect', { machine: bId })).toMatchObject({
+        ok: true,
+      });
+      await until(() => current()?.state === 'down');
+      session.completions = 3;
+      b.net.localChanged();
+      expect(await call(a.net, 'machines.connect', { machine: bId })).toMatchObject({ ok: true });
+      await until(() => completions() === 3);
+      expect(emitAttention).not.toHaveBeenCalled();
+
+      const monitor = (on: boolean) =>
+        call(b.net, 'link.setCapability', {
+          machineId: aId,
+          capability: 'monitor',
+          on,
+          expectedToken: b.net.state().links.find((link) => link.machineId === aId)?.editToken,
+        });
+      await monitor(false);
+      await until(() => current()?.peerCapabilities?.monitor === false && completions() === 0);
+      session.completions = 7;
+      b.net.localChanged();
+      await monitor(true);
+      await until(() => completions() === 7);
+      expect(emitAttention).not.toHaveBeenCalled();
+      session.completions = 8;
+      b.net.localChanged();
+      await until(() => completions() === 8);
+      expect(emitAttention).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'publishes a dialed peer completion and tracks later completions while muted',
+    async () => {
+      const emitAttention = vi.fn();
+      const session = monitoredSession('remote-build', '/work');
+      session.completions = 3;
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: { emitAttention },
+        b: { sessions: [session] },
+      });
+      const remoteSession = () =>
+        a.net.state().links.find((link) => link.machineId === bId)?.snapshot?.sessions[0];
+      await until(() => remoteSession()?.completions === 3);
+      expect(emitAttention).not.toHaveBeenCalled();
+
+      session.completions = 4;
+      b.net.localChanged();
+      await until(() => remoteSession()?.completions === 4);
+      expect(emitAttention).toHaveBeenCalledExactlyOnceWith({
+        machineId: bId,
+        sessionId: session.sessionId,
+        machineName: 'fake-target',
+        label: session.label,
+        kind: 'run-end',
+      });
+      await call(a.net, 'link.setAlertsMuted', { machineId: bId, muted: true });
+      session.completions = 5;
+      b.net.localChanged();
+      await until(() => remoteSession()?.completions === 5);
+      await call(a.net, 'link.setAlertsMuted', { machineId: bId, muted: false });
+      const beforeReplay = a.net.state().links[0]?.snapshot?.seq ?? 0;
+      b.net.localChanged();
+      await until(() => (a.net.state().links[0]?.snapshot?.seq ?? 0) > beforeReplay);
+      expect(emitAttention).toHaveBeenCalledTimes(1);
+      await expect(
+        call(a.net, 'link.setAlertsMuted', { machineId: 'm-00000000', muted: true }),
+      ).rejects.toMatchObject({ kind: 'not_found' });
+      await expect(
+        call(a.net, 'link.setAlertsMuted', { machineId: bId, muted: 'yes' }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+      await expect(
+        call(b.net, 'link.setAlertsMuted', { machineId: a.net.state().machineId, muted: true }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+    },
+  );
+
   it.skipIf(process.platform === 'win32')(
     "a linked machine's sessions all reach the network state, opened by an agent or not",
     async () => {

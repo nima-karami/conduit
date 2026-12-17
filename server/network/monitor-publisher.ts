@@ -199,7 +199,10 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
     const snapshot = snapshotFor(link.capabilities, deps.source, seq);
     if (!snapshot) return;
     const minor = link.peerMinor ?? 0;
-    if (minor < SESSION_DETAIL_MIN_MINOR) snapshot.sessions = snapshot.sessions.map(withoutDetail);
+    if (minor < SESSION_DETAIL_MIN_MINOR) {
+      snapshot.sessions = snapshot.sessions.map(withoutDetail);
+      snapshot.requests = snapshot.requests.map(({ priority: _priority, ...request }) => request);
+    }
     if (minor < OPENER_MIN_MINOR) snapshot.sessions = snapshot.sessions.map(withoutOpeners);
     deps.send(link.machineId, {
       t: 'snapshot',
