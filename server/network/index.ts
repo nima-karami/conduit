@@ -280,7 +280,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   /** The last state each link was seen in, to act once on up and down. */
   const seen = new Map<string, LinkState>();
   /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
-  const servedSeen = new Map<string, LinkState>();
+  const servedSeen = new Map<string, { channel: 'accepted' | undefined; state: LinkState }>();
   const waitingForSnapshot = new Set<string>();
   const capsSeen = new Map<string, string>();
   const live = (st: LinkState | undefined) => st === 'up' || st === 'degraded';
@@ -333,8 +333,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       else if (!live(v.state) && directory.snapshotOf(v.machineId))
         waitingForSnapshot.add(v.machineId);
       const servedNow = channel ? (manager.channelState(v.machineId, channel) ?? 'down') : v.state;
-      servedSeen.set(v.machineId, servedNow);
-      if (live(servedNow) && (!live(servedBefore) || capsBefore !== capsNow))
+      servedSeen.set(v.machineId, { channel, state: servedNow });
+      if (
+        live(servedNow) &&
+        (servedBefore?.channel !== channel || !live(servedBefore?.state) || capsBefore !== capsNow)
+      )
         publisher.pushTo(v.machineId);
       relay.linkChanged(v.machineId);
       drive.linkChanged(v.machineId);

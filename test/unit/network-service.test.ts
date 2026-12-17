@@ -1479,8 +1479,10 @@ describe('a linked machine seen from the owner side', () => {
         limit: null,
         status: 'running',
       };
+      const aSessions: LocalMonitorSession[] = [];
       const { a, b, bId, bridge } = await linkedOverSsh([], cleanup, {
         a: {
+          sessions: aSessions,
           applyHumanInput: (_sessionId, data) => {
             messages.push(data);
             return true;
@@ -1489,6 +1491,8 @@ describe('a linked machine seen from the owner side', () => {
         b: { sessions: [session] },
       });
       const aId = a.net.state().machineId;
+      await call(a.net, 'link.setCapability', { machineId: bId, capability: 'drive', on: true });
+      aSessions.push({ ...session, sessionId: 'studio-session', handle: 'echo-2' });
       expect(
         await call(b.net, 'link.sshAdd', {
           ssh: {
@@ -1499,6 +1503,14 @@ describe('a linked machine seen from the owner side', () => {
           },
         }),
       ).toEqual({ ok: true, machineId: aId });
+      await until(
+        () =>
+          b.net
+            .state()
+            .links.find((link) => link.machineId === aId)
+            ?.snapshot?.sessions.some((row) => row.sessionId === 'studio-session') === true,
+        2_500,
+      );
       const aView = () => a.net.state().links.find((link) => link.machineId === bId);
       await until(
         () => aView()?.snapshot?.sessions.some((row) => row.sessionId === 'remote-row') === true,
