@@ -142,15 +142,14 @@ export const MultipleFolders: Story = {
   },
   play: async ({ canvas }) => {
     await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'orchard');
-    await expect(await canvas.findByRole('heading', { name: 'catalogue-notes' })).toBeVisible();
+    await expect(await canvas.findByRole('heading', { name: /catalogue-notes/ })).toBeVisible();
   },
 };
 export const CollapsedMatches: Story = {
   play: async ({ canvas }) => {
     await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'orchard');
-    await userEvent.click(await canvas.findByRole('button', { name: /catalogue\.md/ }));
-    await expect(
-      canvas.queryByText('The orchard catalogue groups varieties by region.'),
-    ).not.toBeInTheDocument();
+    await expect(await canvas.findByTitle('Open catalogue.md:12')).toBeVisible();
+    await userEvent.click(canvas.getByTitle('catalogue.md'));
+    await expect(canvas.queryByTitle('Open catalogue.md:12')).not.toBeInTheDocument();
   },
 };
