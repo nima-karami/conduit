@@ -41,6 +41,7 @@ export const Grouped = screenStory('sidebar-agents/grouped', {
       const ui = within(page);
       await userEvent.click(await ui.findByRole('button', { name: 'Agents view options' }));
       await userEvent.click(await ui.findByRole('menuitemradio', { name: 'By machine' }));
+      await userEvent.keyboard('{Escape}');
     },
   ],
   settled: '[data-agent-group="machine:build-bench"]',
