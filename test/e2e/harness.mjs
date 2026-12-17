@@ -11,15 +11,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +25,7 @@ import {
   teardownScenarioServer,
 } from './harness-server-teardown.mjs';
 import { onPath, resolveHcBinary } from './hc-binary.mjs';
+import { loadPlaywright } from './load-playwright.mjs';
 import { acquireE2eLock, setBelowNormal } from './local-guard.mjs';
 import {
   defaultShellAgent,
@@ -47,7 +40,13 @@ import { EXIT_WATCHDOG, profilePrefix, RUN_MARKER, watchdogDelayMs } from './smo
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 export const REPO = join(here, '..', '..');
-export { defaultShellAgent, e2ePlatformSupported, parseSttySize, shellPromptPattern };
+export {
+  defaultShellAgent,
+  e2ePlatformSupported,
+  loadPlaywright,
+  parseSttySize,
+  shellPromptPattern,
+};
 
 const require = createRequire(import.meta.url);
 
@@ -63,33 +62,6 @@ export function makeLog(tag) {
   return (...a) => console.log(`[${tag}]`, ...a);
 }
 export const log = makeLog('harness');
-
-// ──────────────────────────────────────────────────────────────────────────────
-// Playwright resolution (path-based, never bare require('playwright'))
-// ──────────────────────────────────────────────────────────────────────────────
-
-/**
- * Resolve Playwright from the npx cache or node_modules. Never uses a bare
- * specifier — Playwright is intentionally absent from package.json so dead-code
- * gates (Fallow) don't flag it as an unlisted dependency.
- */
-export function loadPlaywright() {
-  const candidates = [join(REPO, 'node_modules', 'playwright', 'index.js')];
-  for (const root of [
-    join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx'),
-    join(homedir(), '.npm', '_npx'),
-  ].filter(Boolean)) {
-    try {
-      for (const d of readdirSync(root)) {
-        candidates.push(join(root, d, 'node_modules', 'playwright', 'index.js'));
-      }
-    } catch {
-      /* cache dir absent */
-    }
-  }
-  for (const p of candidates) if (existsSync(p)) return require(p);
-  throw new Error('Playwright not found — run `npx playwright` once to populate the npx cache.');
-}
 
 // ──────────────────────────────────────────────────────────────────────────────
 // App launch / cleanup
