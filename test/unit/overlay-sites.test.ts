@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -128,15 +129,25 @@ describe('overlay migration static guard', () => {
  */
 describe('portaled menu classes keep a positioning scheme', () => {
   const CSS = readFileSync(join(ROOT, '..', 'styles.css'), 'utf8');
-  const ruleBody = (selector: string) => {
-    const at = CSS.search(new RegExp(`^\\${selector} \\{`, 'm'));
-    return at < 0 ? '' : CSS.slice(at, CSS.indexOf('}', at));
-  };
 
-  it.each(['.ctxmenu', '.popover'])('%s declares position: fixed and a z-index', (selector) => {
-    const body = ruleBody(selector);
-    expect(body).toMatch(/position:\s*fixed/);
-    expect(body).toMatch(/z-index:/);
+  it.each(['ctxmenu', 'popover'])('.%s declares position: fixed and a z-index', (className) => {
+    const { window } = new JSDOM();
+    try {
+      const { document } = window;
+      const stylesheet = document.createElement('style');
+      stylesheet.textContent = CSS;
+      document.head.append(stylesheet);
+
+      const menu = document.createElement('div');
+      menu.className = className;
+      document.body.append(menu);
+
+      const style = window.getComputedStyle(menu);
+      expect(style.position).toBe('fixed');
+      expect(style.zIndex).not.toMatch(/^(?:auto)?$/);
+    } finally {
+      window.close();
+    }
   });
 
   it.each(['commit-picker-menu', 'repo-picker-menu'])(
