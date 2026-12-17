@@ -201,14 +201,21 @@ export function createPolicySync(deps: PolicySyncDeps): PolicySync {
     });
   };
 
+  const controllerFor = (machineId: string, channel: LinkChannel | null) => {
+    const link = deps.linkOf(machineId);
+    return channel === 'accepted' && isInboundSsh(link) && live(deps.servedState(machineId))
+      ? link
+      : null;
+  };
+
   const onPush = (
     machineId: string,
     frame: Extract<LinkFrame, { t: 'policy.push' }>,
     channel: LinkChannel | null,
   ): void => {
-    const link = deps.linkOf(machineId);
+    const link = controllerFor(machineId, channel);
     // Rules are changed only by the owner's controller link, so a peer that is not one is refused.
-    if (channel !== 'accepted' || !isInboundSsh(link) || !live(deps.servedState(machineId))) {
+    if (link === null) {
       notController(machineId, frame.id, 'policy.push');
       return;
     }
@@ -239,8 +246,8 @@ export function createPolicySync(deps: PolicySyncDeps): PolicySync {
     frame: Extract<LinkFrame, { t: 'policy.revoke' }>,
     channel: LinkChannel | null,
   ): void => {
-    const link = deps.linkOf(machineId);
-    if (channel !== 'accepted' || !isInboundSsh(link) || !live(deps.servedState(machineId))) {
+    const link = controllerFor(machineId, channel);
+    if (link === null) {
       notController(machineId, frame.id, 'policy.revoke');
       return;
     }
