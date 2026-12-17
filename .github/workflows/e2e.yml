@@ -64,6 +64,10 @@ on:
         description: Repeat named scenarios N times (2–50). Each shard runs ceil(N/shards) times.
         type: string
         default: '1'
+      rerun:
+        description: Run id this names run repeats (e2e:remote --rerun); links it as release scope evidence
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -86,6 +90,7 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       state-id: ${{ steps.state.outputs.id }}
       reused: ${{ steps.proof.outputs.reused }}
+      affected: ${{ steps.affected.outputs.json }}
     steps:
       # Full history: `--affected` diffs against the merge-base with main.
       - uses: actions/checkout@v5
@@ -146,10 +151,13 @@ jobs:
           retention-days: 1
       # Spec §B2: changed lines against the credited function spans of the latest main nightly.
       - name: Affected scenarios
+        id: affected
         if: inputs.selection == 'affected'
         env:
           BASE: ${{ inputs.base }}
-        run: node test/e2e/ci-affected.mjs "$BASE" state/coverage-map.json affected.json
+        run: |
+          node test/e2e/ci-affected.mjs "$BASE" state/coverage-map.json affected.json
+          echo "json=$(cat affected.json)" >> "$GITHUB_OUTPUT"
       - id: plan
         if: steps.proof.outputs.reused != 'true'
         env:
@@ -401,6 +409,9 @@ jobs:
           VERIFY_RESULT: ${{ needs.verify.result }}
           SELECTION: ${{ inputs.selection || 'full' }}
           NONCE: ${{ inputs.nonce }}
+          BASE: ${{ inputs.base }}
+          RERUN: ${{ inputs.rerun }}
+          AFFECTED: ${{ needs.prepare.outputs.affected }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > run.json
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
@@ -436,6 +447,9 @@ jobs:
               finishedAt: new Date().toISOString(), verify: process.env.VERIFY_RESULT,
               prepare: process.env.PREPARE_RESULT,
               artifactUrls, excluded: process.env.EXCLUDED ? JSON.parse(process.env.EXCLUDED) : {},
+              ...(process.env.BASE ? { base: process.env.BASE } : {}),
+              ...(Number(process.env.RERUN) ? { rerunOf: Number(process.env.RERUN) } : {}),
+              ...(process.env.AFFECTED ? { affected: JSON.parse(process.env.AFFECTED) } : {}),
             });
             writeFileSync("out/result.json", JSON.stringify(result, null, 2) + "\n");
             appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(result));
@@ -468,6 +482,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.release-proof.outputs.artifact }}
+          path: out/result.json
+          if-no-files-found: error
+          retention-days: 90
+      # Release proof by scope (ci-full-proof.mjs scopeProof): whatever the verdict, since a rerun
+      # can make a failed run's set clean. The tagger reads only first attempts on this tree.
+      - id: scope-proof
+        if: always() && github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && ((inputs.selection == 'affected' && inputs.base != '') || inputs.rerun != '')
+        run: |
+          [ -f out/result.json ] || exit 0
+          echo "artifact=e2e-tree-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.scope-proof.outputs.artifact != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.scope-proof.outputs.artifact }}
           path: out/result.json
           if-no-files-found: error
           retention-days: 90

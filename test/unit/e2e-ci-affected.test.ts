@@ -83,11 +83,54 @@ describe('selectAffected: rule order', () => {
     'package.json',
     'package-lock.json',
     '.github/workflows/e2e.yml',
+    // Cross-cutting: shared shapes, host routes, the app↔server channel, launch and quit.
+    'src/contracts/server-protocol.ts',
+    'src/contracts/frames.ts',
+    'src/protocol.ts',
+    'webview/bridge.ts',
+    'electron/server-client.ts',
+    'electron/server-calls.ts',
+    'electron/server-events.ts',
+    'electron/server-lifecycle.ts',
+    'electron/quit-stop.ts',
+    'electron/relaunch.ts',
+    'electron/window-session-close.ts',
+    'electron/runtime-layout.ts',
+    'server/main.ts',
+    'server/compose.ts',
+    'server/services.ts',
+    'server/supervise.ts',
+    'server/domain/index.ts',
+    'server/transport/pipe.ts',
+    'server/lifecycle/stop-all.ts',
   ])('%s → full, even beside irrelevant changes', (path) => {
     const r = selectAffected([m('docs/a.md'), m(path)], ctx);
     expect(r.kind).toBe('full');
     expect(r.names).toEqual([...all].sort());
     expect(r.reasons.join('\n')).toContain(path);
+  });
+
+  it('a covered edit to a route table still runs the full suite (CON-25: removed routes broke unselected scenarios)', () => {
+    const covered = {
+      ...map,
+      scenarios: {
+        ...map.scenarios,
+        cwd: { builtFrom: 'nightly', files: { 'server/services.ts': [[1, 900]] } },
+      },
+    };
+    const r = selectAffected([m('server/services.ts', 'M', [lines(480)])], {
+      ...ctx,
+      map: covered,
+    });
+    expect(r.kind).toBe('full');
+  });
+
+  it('a sibling of a widened file is still selected by coverage', () => {
+    const r = selectAffected([m('src/pty.ts', 'M', [lines(10)])], ctx);
+    expect(r.kind).toBe('names');
+    expect(selectAffected([m('electron/server-clientx.ts')], ctx).reasons.join()).not.toContain(
+      'always runs the full suite',
+    );
   });
 
   it('a Markdown file the app ships (resources/skills/*/SKILL.md) is not irrelevant → full', () => {

@@ -14,6 +14,7 @@ spec/ADR/test, not here.
   Inner loop: `npm run verify:quick`. CI runs on **ubuntu** — never rely on win32 behaviour
   (`path`, `\`, drive-letter casing, `process.platform`) in a unit test; normalise in the code.
 - **E2E runs remotely**: `npm run e2e:remote` (`--affected` default, `-- --full`, or `-- <names>`).
+  `-- --rerun <runId>` reruns only that run's failures on its tree; a release tags on `--release` plus reruns, or `--full`.
   On Windows or Linux, build first and run ONE exact name with `npm run e2e -- <name>`.
   Launch only via `launchElectron` and exit only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/<name>.e2e.mjs`, not a
   "needs human smoke". Quarantine only by a reviewed edit to `test/e2e/quarantine.json`.

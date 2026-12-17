@@ -35,3 +35,35 @@ export function findReleaseTreeProof(
   gh?: (args: string[]) => string,
   inventory?: Inventory,
 ): (ReleaseRun & { html_url: string }) | null;
+
+export function scopeArtifactName(tree: string): string;
+export function previousReleaseArgs(tag: string): string[];
+export function previousReleaseBase(tag: string, cwd?: string): string | null;
+export function boundToTree(
+  run: ReleaseRun,
+  result: unknown,
+  scope: { repo: string; tree: string },
+): boolean;
+export function scopeProof<R extends { id: number }>(
+  evidence: { run: R; result: unknown }[],
+  scope: { base: string },
+  inventory?: Inventory,
+): { run: R; reruns: R[] } | null;
+export function findReleaseScopeProof(
+  repo: string,
+  tree: string,
+  base: string,
+  gh?: (args: string[]) => string,
+  inventory?: Inventory,
+): { run: ReleaseRun & { html_url: string }; reruns: (ReleaseRun & { html_url: string })[] } | null;
+export function findReleaseProof(
+  repo: string,
+  tree: string,
+  base: string | null,
+  gh?: (args: string[]) => string,
+  inventory?: Inventory,
+): {
+  kind: 'full' | 'scope';
+  run: ReleaseRun & { html_url: string };
+  reruns: (ReleaseRun & { html_url: string })[];
+} | null;

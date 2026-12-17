@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { repeatRates } from '../test/e2e/ci-merge-results.mjs';
 
 export const USAGE =
-  'usage: npm run e2e:remote -- [--affected (default) | --full | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify | --no-verify] [--out <dir>] [--timeout <min>]';
+  'usage: npm run e2e:remote -- [--affected (default) | --release | --full | --rerun <runId> | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify | --no-verify] [--out <dir>] [--timeout <min>]';
 
 const IN_FLIGHT = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 
@@ -21,6 +21,8 @@ export function parseArgs(argv) {
     out: null,
     timeoutMin: 60,
     repeat: 1,
+    rerun: null,
+    release: false,
   };
   const num = (flag, v) => {
     const n = Number(v);
@@ -30,7 +32,12 @@ export function parseArgs(argv) {
     const a = argv[i];
     if (a === '--full') o.full = true;
     else if (a === '--affected') o.affected = true;
-    else if (a === '--no-wait') o.wait = false;
+    else if (a === '--release') o.release = true;
+    else if (a === '--rerun') {
+      const id = argv[++i];
+      if (!/^[1-9]\d*$/.test(id ?? '')) return { error: '--rerun needs a run id' };
+      o.rerun = Number(id);
+    } else if (a === '--no-wait') o.wait = false;
     else if (a === '--verify') o.verify = true;
     else if (a === '--no-verify') o.verify = false;
     else if (a === '--repeat') {
@@ -50,22 +57,43 @@ export function parseArgs(argv) {
     } else if (a.startsWith('--')) return { error: `unknown flag ${a}` };
     else o.names.push(a);
   }
-  if ([o.full, o.affected, o.names.length > 0].filter(Boolean).length > 1) {
-    return { error: 'pass one of --affected, --full or names' };
+  const modes = [o.full, o.affected, o.release, o.rerun !== null, o.names.length > 0];
+  if (modes.filter(Boolean).length > 1) {
+    return { error: 'pass one of --affected, --release, --full, --rerun or names' };
   }
-  if (!o.full && !o.names.length) o.affected = true;
-  if (o.repeat > 1 && (o.full || o.affected)) {
+  if (o.repeat > 1 && !o.names.length) {
     return { error: '--repeat only works with named scenarios' };
   }
+  if (o.release) o.affected = true;
+  else if (!o.full && o.rerun === null && !o.names.length) o.affected = true;
   o.names = [...new Set(o.names)].sort();
   o.verify ??= o.full || o.affected;
   return o;
 }
 
+/** Rows a rerun repeats: every scenario that did not finish clean (a quarantined failure did). */
+const RERUN = new Set(['FAIL', 'FLAKY', 'TIMEOUT', 'INFRA']);
+
+/** The scenarios `--rerun` runs again: those FAIL, FLAKY, TIMEOUT or INFRA in `result`. */
+export function rerunNames(result) {
+  const rows = Array.isArray(result?.results) ? result.results : [];
+  return [...new Set(rows.filter((r) => RERUN.has(r?.status)).map((r) => r.name))].sort();
+}
+
+/** Why `--rerun` must refuse, or null: the run's tree must be the tree HEAD has. */
+export function rerunRefusal({ runTree, headTree, runId }) {
+  if (!runTree) return `run ${runId}: could not resolve the tree it tested`;
+  if (runTree !== headTree) {
+    return `run ${runId} tested tree ${runTree.slice(0, 7)}, but HEAD's tree is ${headTree.slice(0, 7)}; check out that tree to rerun it`;
+  }
+  return null;
+}
+
 /** `base` is the diff base of an `--affected` selection: the same HEAD and base select the same. */
-export function selectionKey({ full, affected, names, verify, base, repeat }) {
+export function selectionKey({ full, affected, names, verify, base, repeat, rerun }) {
   let key;
   if (full) key = 'full';
+  else if (rerun) key = `r-${rerun}`;
   else if (affected) key = `a-${base.slice(0, 7)}`;
   else key = `n-${createHash('sha256').update(names.join(' ')).digest('hex').slice(0, 8)}`;
   if ((repeat ?? 1) > 1) key = `${key}-r${repeat}`;

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -133,6 +133,127 @@ export function findReleaseTreeProof(repo, tree, gh = runGh, inventory = release
     }
   }
   return null;
+}
+
+/** The `e2e-tree-<tree>` artifact: an affected run's or a rerun's result, kept as scope evidence. */
+export const scopeArtifactName = (tree) => `e2e-tree-${tree}`;
+
+/** `git describe` args naming the release before `tag` (which may not exist yet). */
+export const previousReleaseArgs = (tag) => [
+  'describe',
+  '--tags',
+  '--abbrev=0',
+  '--match',
+  'v[0-9]*',
+  '--exclude',
+  tag,
+  'HEAD',
+];
+
+/**
+ * The previous release's commit, or null when no earlier `v*` tag exists (a first release: only a
+ * full run proves it). Any other git failure throws.
+ */
+export function previousReleaseBase(tag, cwd = process.cwd()) {
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+  const r = spawnSync('git', previousReleaseArgs(tag), { cwd, env, encoding: 'utf8' });
+  if (r.status !== 0) {
+    if (/No names found|No tags can describe|cannot describe/i.test(r.stderr)) return null;
+    throw new Error(`git describe failed: ${r.stderr.trim()}`);
+  }
+  const name = r.stdout.trim();
+  return execFileSync('git', ['rev-parse', `${name}^{commit}`], {
+    cwd,
+    env,
+    encoding: 'utf8',
+  }).trim();
+}
+
+/** A first-attempt e2e.yml dispatch on this tree whose result is that run's own. */
+export function boundToTree(run, result, { repo, tree }) {
+  return (
+    run.path === '.github/workflows/e2e.yml' &&
+    run.head_repository?.full_name === repo &&
+    run.head_commit?.tree_id === tree &&
+    run.run_attempt === 1 &&
+    run.event === 'workflow_dispatch' &&
+    result?.runId === run.id &&
+    result.sha === run.head_sha
+  );
+}
+
+/**
+ * Release proof by scope: an `--affected` run on the release tree diffed from the previous release
+ * (`base`), where every scenario it selected has a clean first-attempt row in that run or in a chain
+ * of `--rerun`s from it. A FLAKY or retried row is never clean; rows outside the set don't count.
+ *
+ * @param {{ run: { id: number }, result: any }[]} evidence already `boundToTree`
+ * @returns {{ run: object, reruns: object[] } | null}
+ */
+export function scopeProof(evidence, { base }, inventory = releaseInventory()) {
+  for (const scope of evidence) {
+    const { result } = scope;
+    if (result.selection !== 'affected' || !base || result.base !== base) continue;
+    if (!Array.isArray(result.affected?.names)) continue;
+    const chain = [scope];
+    for (let i = 0; i < chain.length; i++) {
+      for (const e of evidence) {
+        if (e.result.rerunOf === chain[i].run.id && !chain.includes(e)) chain.push(e);
+      }
+    }
+    const clean = new Set();
+    for (const { result: r } of chain) {
+      if (!Array.isArray(r.results)) continue;
+      for (const row of r.results) {
+        const kind = inventory.get(row?.name);
+        if (kind && eligibleRow(row, kind)) clean.add(row.name);
+      }
+    }
+    if (result.affected.names.every((name) => clean.has(name))) {
+      return { run: scope.run, reruns: chain.slice(1).map((e) => e.run) };
+    }
+  }
+  return null;
+}
+
+export function findReleaseScopeProof(
+  repo,
+  tree,
+  base,
+  gh = runGh,
+  inventory = releaseInventory(),
+) {
+  if (!/^[0-9a-f]{40}$/.test(tree)) throw new Error('Expected a Git tree SHA');
+  const name = scopeArtifactName(tree);
+  const pages = JSON.parse(
+    gh([
+      'api',
+      '--paginate',
+      '--slurp',
+      `repos/${repo}/actions/artifacts?name=${name}&per_page=100`,
+    ]),
+  );
+  const evidence = [];
+  for (const artifact of pages.flatMap((page) => page.artifacts)) {
+    if (artifact.expired || artifact.name !== name || !artifact.workflow_run) continue;
+    try {
+      const run = actionsApi(repo, `actions/runs/${artifact.workflow_run.id}`, gh);
+      if (run.id !== artifact.workflow_run.id) continue;
+      const result = downloadResult(repo, run.id, name, gh);
+      if (boundToTree(run, result, { repo, tree })) evidence.push({ run, result });
+    } catch (error) {
+      console.warn(`Could not read release scope artifact ${artifact.id}: ${error.message}`);
+    }
+  }
+  return scopeProof(evidence, { base }, inventory);
+}
+
+/** Either proof the release tree may carry: today's full run, else the scope proof from `base`. */
+export function findReleaseProof(repo, tree, base, gh = runGh, inventory = releaseInventory()) {
+  const full = findReleaseTreeProof(repo, tree, gh, inventory);
+  if (full) return { kind: 'full', run: full, reruns: [] };
+  const scope = base ? findReleaseScopeProof(repo, tree, base, gh, inventory) : null;
+  return scope ? { kind: 'scope', ...scope } : null;
 }
 
 export function findFullTreeProof(repo, tree) {

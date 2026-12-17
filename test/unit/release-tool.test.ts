@@ -78,6 +78,26 @@ describe('Release workflow', () => {
   });
 });
 
+describe('release proof wiring', () => {
+  it('release.yml skips its full e2e on the same proof the tag check accepts', () => {
+    const release = readFileSync(resolve('.github/workflows/release.yml'), 'utf8');
+    const tool = readFileSync(resolve('tools/release.mjs'), 'utf8');
+    for (const text of [release, tool]) {
+      expect(text).toContain('findReleaseProof(');
+      expect(text).toContain('previousReleaseBase(');
+    }
+  });
+
+  it('e2e.yml declares the rerun dispatch input the client probes for, and keeps scope evidence', () => {
+    const text = readFileSync(resolve('.github/workflows/e2e.yml'), 'utf8');
+    const workflow = parse(text);
+    expect(workflow.on.workflow_dispatch.inputs.rerun).toMatchObject({ type: 'string' });
+    expect(text).toMatch(/^ {6}rerun:\s*$/m);
+    const steps = workflow.jobs.report.steps as { id?: string; run?: string }[];
+    expect(steps.find((step) => step.id === 'scope-proof')?.run).toContain('e2e-tree-');
+  });
+});
+
 describe('release command guards', () => {
   const cli = resolve('tools/release.mjs');
 

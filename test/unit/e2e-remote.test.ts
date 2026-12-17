@@ -10,6 +10,8 @@ import {
   matchInFlight,
   parseArgs,
   parseTitle,
+  rerunNames,
+  rerunRefusal,
   runState,
   selectionKey,
   supersededRuns,
@@ -80,6 +82,70 @@ describe('parseArgs', () => {
     expect(parseArgs(['--repeat', '20', '--full'])).toHaveProperty('error');
     expect(parseArgs(['--repeat', '1'])).toHaveProperty('error');
     expect(parseArgs(['--repeat', '51'])).toHaveProperty('error');
+  });
+});
+
+describe('--rerun and --release', () => {
+  it('--rerun takes a run id and nothing else as its selection', () => {
+    expect(parseArgs(['--rerun', '50169735293'])).toMatchObject({
+      rerun: 50169735293,
+      affected: false,
+      full: false,
+      names: [],
+      verify: false,
+    });
+    for (const argv of [
+      ['--rerun'],
+      ['--rerun', 'abc'],
+      ['--rerun', '0'],
+      ['--rerun', '1', 'cwd'],
+      ['--rerun', '1', '--full'],
+      ['--rerun', '1', '--affected'],
+      ['--rerun', '1', '--release'],
+      ['--rerun', '1', '--repeat', '3'],
+    ]) {
+      expect(parseArgs(argv)).toHaveProperty('error');
+    }
+  });
+
+  it('--release is an affected selection with verify', () => {
+    expect(parseArgs(['--release'])).toMatchObject({ release: true, affected: true, verify: true });
+    expect(parseArgs(['--release', '--full'])).toHaveProperty('error');
+    expect(parseArgs(['--release', 'cwd'])).toHaveProperty('error');
+  });
+
+  it('a rerun has its own selection key per run it repeats', () => {
+    const o = { full: false, names: ['a'], rerun: 7, verify: false };
+    expect(selectionKey(o)).toBe('r-7-nv');
+    expect(selectionKey({ ...o, rerun: 8 })).not.toBe(selectionKey(o));
+  });
+
+  it('selects exactly the FAIL, FLAKY, TIMEOUT and INFRA scenarios of the result', () => {
+    const result = {
+      results: [
+        { name: 'theme-first-paint', status: 'FLAKY' },
+        { name: 'cwd', status: 'PASS' },
+        { name: 'go-lsp', status: 'SKIP' },
+        { name: 'tray', status: 'EXCLUDED' },
+        { name: 'scrollback-inrun', status: 'QUARANTINED-FAIL' },
+        { name: 'quit-guard', status: 'FAIL' },
+        { name: 'net-c2', status: 'TIMEOUT' },
+        { name: 'mf-files', status: 'INFRA' },
+        { name: 'quit-guard', status: 'FAIL' },
+      ],
+    };
+    expect(rerunNames(result)).toEqual(['mf-files', 'net-c2', 'quit-guard', 'theme-first-paint']);
+    expect(rerunNames({ results: [{ name: 'cwd', status: 'PASS' }] })).toEqual([]);
+    expect(rerunNames(null)).toEqual([]);
+  });
+
+  it("refuses a run whose tree is not HEAD's", () => {
+    const tree = 'a'.repeat(40);
+    expect(rerunRefusal({ runTree: tree, headTree: tree, runId: 1 })).toBeNull();
+    expect(rerunRefusal({ runTree: 'b'.repeat(40), headTree: tree, runId: 1 })).toMatch(
+      /tested tree bbbbbbb, but HEAD's tree is aaaaaaa/,
+    );
+    expect(rerunRefusal({ runTree: null, headTree: tree, runId: 1 })).toMatch(/could not resolve/);
   });
 });
 

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { findReleaseTreeProof } from '../test/e2e/ci-full-proof.mjs';
+import { findReleaseProof, previousReleaseBase } from '../test/e2e/ci-full-proof.mjs';
 
 const UNRELEASED = /^## \[Unreleased\][^\S\r\n]*\r?\n/m;
 const SECTION = /^## \[/m;
@@ -112,7 +112,7 @@ function prepareRelease(pkg, bump, allowNonMain) {
   git('add', '--', ...Object.keys(updates));
   git('commit', '-m', `release: v${next}`);
   console.log(
-    `Prepared ${branch} at ${git('rev-parse', '--short', 'HEAD')}. Run npm run e2e:remote -- --full on this tree.`,
+    `Prepared ${branch} at ${git('rev-parse', '--short', 'HEAD')}. Run npm run e2e:remote -- --release on this tree (rerun what fails with --rerun <runId>), or --full.`,
   );
 }
 
@@ -136,13 +136,14 @@ function tagRelease(version) {
       encoding: 'utf8',
     },
   ).trim();
-  const proof = findReleaseTreeProof(repo, tree);
+  const proof = findReleaseProof(repo, tree, previousReleaseBase(tag));
   if (!proof)
     throw new Error(
-      `No passing full e2e proof for tree ${tree}. Run npm run e2e:remote -- --full before tagging.`,
+      `No e2e proof for tree ${tree}: run npm run e2e:remote -- --release and rerun its failures with --rerun <runId>, or --full, before tagging.`,
     );
   git('tag', '-a', tag, sha, '-m', `Conduit ${tag}`);
-  console.log(`Created local tag ${tag} at ${sha} using ${proof.html_url}`);
+  const evidence = [proof.run, ...proof.reruns].map((run) => run.html_url).join(', ');
+  console.log(`Created local tag ${tag} at ${sha} using the ${proof.kind} proof ${evidence}`);
 }
 
 function main([action = 'patch', ...extra]) {

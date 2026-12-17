@@ -10,11 +10,20 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } 
 import { join, posix, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// Cross-cutting code: every scenario depends on it whether or not the coverage map credits it, and a
+// removed route or reshaped message breaks scenarios that never ran the changed lines (CON-25,
+// 2026-11-18). Shared shapes, host route tables, the app↔server channel, and launch/quit.
 const FULL = [
   /^electron\/main\.ts$/,
   /^(server|src)\/network\//,
-  /^src\/contracts\/(link-protocol|ssh-link)\.ts$/,
+  /^src\/contracts\//,
+  /^src\/protocol\.ts$/,
+  /^webview\/bridge\.ts$/,
   /^electron\/preload\.ts$/,
+  /^electron\/(server-(calls|client|events|lifecycle)|quit-stop|relaunch|window-session-close|runtime-layout)\.ts$/,
+  /^server\/(main|compose|services|supervise)\.ts$/,
+  /^server\/domain\/index\.ts$/,
+  /^server\/(transport|lifecycle)\//,
   /^esbuild\.mjs$/,
   /^package(-lock)?\.json$/,
   /^\.github\/workflows\/e2e\.yml$/,

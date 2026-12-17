@@ -9,6 +9,8 @@ export interface RemoteArgs {
   out: string | null;
   timeoutMin: number;
   repeat: number;
+  rerun: number | null;
+  release: boolean;
 }
 export interface RunListItem {
   databaseId: number;
@@ -27,7 +29,16 @@ export function selectionKey(o: {
   verify: boolean;
   base?: string;
   repeat?: number;
+  rerun?: number | null;
 }): string;
+export function rerunNames(
+  result: { results?: { name: string; status: string }[] } | null,
+): string[];
+export function rerunRefusal(o: {
+  runTree: string | null;
+  headTree: string;
+  runId: number;
+}): string | null;
 export function makeNonce(selKey: string, rand: string, lane: string): string;
 export function parseTitle(
   title: string,
