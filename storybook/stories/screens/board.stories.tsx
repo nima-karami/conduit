@@ -33,7 +33,12 @@ export const CardOpen = screenStory('board/drawer-open', {
     openBoard,
     async (page) => {
       const ui = within(page);
-      await userEvent.click(await ui.findByRole('button', { name: 'Edit spec' }));
+      await userEvent.pointer({
+        target: await ui.findByText('Preview catalogue'),
+        keys: '[MouseRight]',
+      });
+      const menu = await ui.findByRole('menu');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'Edit spec…' }));
       await ui.findByRole('dialog', { name: 'Spec for Preview catalogue' });
     },
   ],
