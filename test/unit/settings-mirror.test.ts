@@ -27,6 +27,13 @@ describe('settings-mirror (D7)', () => {
     expect(Object.keys(stripped).sort()).toEqual(Object.keys(ui).sort());
   });
 
+  it('keeps the app default agent when an older server omits it', () => {
+    const ui = { ...DEFAULT_SETTINGS, defaultAgentId: 'claude' };
+    const { defaultAgentId: _, ...older } = serverOf(DEFAULT_SETTINGS);
+    expect(mirrorServerKeys(ui, older).defaultAgentId).toBe('claude');
+    expect(mirrorServerKeys(ui, { ...older, defaultAgentId: '' }).defaultAgentId).toBe('');
+  });
+
   it('uiOnly keeps current server keys', () => {
     const current: AppSettings = { ...DEFAULT_SETTINGS, trackCwd: true, conduitMcp: true };
     const staleWindow: AppSettings = {
