@@ -1,12 +1,8 @@
 {
   "notYet": [
-    "webview/components/conflict-dialog.tsx#ConflictDialog",
-    "webview/components/dirty-close-dialog.tsx#DirtyCloseDialog",
     "webview/components/markdown-toc.tsx#MarkdownToc",
     "webview/components/md-find-bar.tsx#MdFindBar",
-    "webview/components/mermaid-zoom-overlay.tsx#MermaidZoomOverlay",
-    "webview/components/path-candidate-picker.tsx#PathCandidatePicker",
-    "webview/components/web-prompt-modal.tsx#WebPromptModal"
+    "webview/components/mermaid-zoom-overlay.tsx#MermaidZoomOverlay"
   ],
   "exempt": []
 }
