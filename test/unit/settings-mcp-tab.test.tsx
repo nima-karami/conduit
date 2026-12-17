@@ -660,19 +660,34 @@ it('labels the default role control on the selected machine’s MCP Agents page'
     expect(role?.disabled).toBe(false);
     if (!role) throw new Error('Missing default-role select');
     remoteEdit.mockResolvedValue({ ok: true });
+    role.focus();
     await act(async () => {
       role.value = 'worker';
       role.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(role.value).toBe('worker');
     expect(remoteEdit).not.toHaveBeenCalled();
-    for (const label of ['Review changes', 'Confirm and save']) {
-      const button = [...host.querySelectorAll('button')].find(
-        (item) => item.textContent === label,
-      );
-      expect(button).toBeDefined();
-      await act(async () => button?.click());
-    }
+    const button = (label: string) =>
+      [...host.querySelectorAll('button')].find((item) => item.textContent === label);
+    const review = button('Review changes');
+    expect(review).toBeDefined();
+    review?.focus();
+    await act(async () => review?.click());
+    const heading = [...host.querySelectorAll('h3')].find((item) =>
+      item.textContent?.startsWith('Review assignment'),
+    );
+    expect(heading).toBeDefined();
+    expect(document.activeElement).toBe(heading);
+    await act(async () => button('Back')?.click());
+    expect(document.activeElement).toBe(button('Review changes'));
+    await act(async () => button('Cancel')?.click());
+    expect(document.activeElement).toBe(role);
+    await act(async () => {
+      role.value = 'worker';
+      role.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => button('Review changes')?.click());
+    await act(async () => button('Confirm and save')?.click());
     expect(remoteEdit).toHaveBeenCalledWith(
       'studio',
       'v1',

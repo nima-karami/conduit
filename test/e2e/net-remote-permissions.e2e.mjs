@@ -59,15 +59,17 @@ async function saveRule(page, select, profile, keyboard = false) {
   );
   if (keyboard) {
     await eventually('Confirm and save becomes enabled', () => confirm.isEnabled());
-    const focus = () => confirm.evaluate((element) => document.activeElement === element);
+    const isFocused = (element) => document.activeElement === element;
+    const heading = settings(page).getByRole('heading', { name: /^Review assignment/ });
+    assert(await heading.evaluate(isFocused), 'Opening Review did not focus its heading');
     await page.keyboard.press('Tab');
-    assert(await focus(), 'Tab from Review did not focus Confirm and save');
-    await page.keyboard.press('Enter');
-    const latest = await page.evaluate(() => window.__remotePermissionsKeyEvents.slice(-3));
     assert(
-      latest.some(({ text }) => text === 'Confirm and save'),
-      `Enter did not activate the focused Confirm button: ${JSON.stringify(latest)}`,
+      await settings(page).getByRole('button', { name: 'Back', exact: true }).evaluate(isFocused),
+      'Tab from the review heading did not focus Back',
     );
+    await page.keyboard.press('Tab');
+    assert(await confirm.evaluate(isFocused), 'Tab from Back did not focus Confirm and save');
+    await page.keyboard.press('Enter');
   } else {
     await confirm.click();
   }
@@ -179,23 +181,6 @@ export async function runRemotePermissions({
     await prepare(own);
     const page = own.page;
     await tapMcp(page);
-    await page.evaluate(() => {
-      window.__remotePermissionsKeyEvents = [];
-      document.addEventListener(
-        'click',
-        (event) => {
-          const button = event.target.closest('button');
-          if (button?.closest('.permissions-drawer')) {
-            window.__remotePermissionsKeyEvents.push({
-              text: button.textContent.trim(),
-              keyboard: event.detail === 0,
-              focused: button === document.activeElement,
-            });
-          }
-        },
-        true,
-      );
-    });
 
     phase('2. Links and the machine page lead to the selected machine’s MCP settings');
     await openSettings(page);
@@ -360,18 +345,6 @@ export async function runRemotePermissions({
       '[net-remote-permissions] controller policy wire:',
       JSON.stringify(policyFrames()),
     );
-    if (own) {
-      const state = await own.page
-        .evaluate(() => ({
-          focused: document.activeElement?.textContent?.trim().slice(0, 120),
-          clicks: window.__remotePermissionsKeyEvents?.slice(-10),
-          errors: [...document.querySelectorAll('.settings-machine-page [role="alert"]')].map(
-            (alert) => alert.textContent.trim(),
-          ),
-        }))
-        .catch(() => null);
-      console.error('[net-remote-permissions] controller review:', JSON.stringify(state));
-    }
     throw error;
   } finally {
     await Promise.allSettled([own?.cleanup(), peer?.cleanup()]);

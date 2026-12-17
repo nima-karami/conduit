@@ -459,9 +459,13 @@ export function PermissionsAssignments({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addingChange, setAddingChange] = useState(false);
-  const reviewBack = useRef<HTMLButtonElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
-  const wasReview = useRef(false);
+  const drawer = useRef<HTMLDivElement>(null);
+  const focusedReview = useRef<Review | null>(null);
+  const editOpener = useRef<HTMLElement | null>(null);
+  const restoreEditFocus = useRef(false);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const listReadOnly = policy.readOnly || !serverConnected;
@@ -620,6 +624,7 @@ export function PermissionsAssignments({
         return true;
       }
       if (editing) {
+        restoreEditFocus.current = true;
         setEditing(null);
         setError(null);
         return true;
@@ -633,15 +638,34 @@ export function PermissionsAssignments({
     return () => registerBack(null);
   }, [registerBack, pending, review, editing, selectedRow, closeWorkspace]);
   useLayoutEffect(() => {
-    if (review) reviewBack.current?.focus();
-    else if (wasReview.current) reviewButton.current?.focus();
-    wasReview.current = review !== null;
-  }, [review]);
+    const previous = focusedReview.current;
+    focusedReview.current = review;
+    // A heading is focusable even if the review request is still settling and its actions are disabled.
+    if (review && review !== previous) reviewHeading.current?.focus();
+    else if (!review && previous && editing) {
+      const button = reviewButton.current;
+      (button && !button.disabled ? button : editorHeading.current)?.focus();
+    }
+    if (!editing && restoreEditFocus.current) {
+      restoreEditFocus.current = false;
+      const opener = editOpener.current;
+      (opener?.isConnected && !opener.matches(':disabled')
+        ? opener
+        : drawer.current?.querySelector<HTMLElement>('.permissions-drawer__title')
+      )?.focus();
+      editOpener.current = null;
+    }
+  }, [editing, review]);
   const checkSessions = sessions
     .filter((session) => policy.sessions[session.id])
     .map((session) => ({ id: session.id, label: session.name }));
 
   const start = (target: AssignmentPoint, profileId?: ProfileId, inline = false): Edit => {
+    if (!editing || pointKey(editing.point) !== pointKey(target)) {
+      const active = document.activeElement;
+      editOpener.current =
+        active instanceof HTMLElement && active !== document.body ? active : null;
+    }
     const current = assignmentAt(policy, target) ?? inherited(target);
     const edit: Edit = {
       point: target,
@@ -714,6 +738,7 @@ export function PermissionsAssignments({
       );
       if (!result?.ok) setError(`Could not save permissions (${result?.error ?? 'timeout'}).`);
       else {
+        if (!workspace) restoreEditFocus.current = true;
         setReview(null);
         setEditing(null);
         if (relaunch && restart && onRelaunch) {
@@ -760,7 +785,9 @@ export function PermissionsAssignments({
   );
   const reviewing = review ? (
     <section className="permissions-stack">
-      <h3>Review assignment · {label(review.point)}</h3>
+      <h3 ref={reviewHeading} tabIndex={-1}>
+        Review assignment · {label(review.point)}
+      </h3>
       <h3>Before</h3>
       {facts(policy, review.before, spaceName)}
       <h3>After</h3>
@@ -797,7 +824,6 @@ export function PermissionsAssignments({
   const reviewActions = (
     <>
       <button
-        ref={reviewBack}
         type="button"
         className="btn"
         disabled={pending}
@@ -840,7 +866,9 @@ export function PermissionsAssignments({
     const update = (draft: Assignment) => setEditing({ ...editing, draft });
     return (
       <section className="permissions-stack">
-        <h3>Edit assignment · {label(editing.point)}</h3>
+        <h3 ref={editorHeading} tabIndex={-1}>
+          Edit assignment · {label(editing.point)}
+        </h3>
         {conflict ||
           (stale && <p role="alert">Permissions changed. Cancel and reopen this assignment.</p>)}
         {error && <p role="alert">{error}</p>}
@@ -936,6 +964,7 @@ export function PermissionsAssignments({
         className="btn"
         disabled={pending}
         onClick={() => {
+          restoreEditFocus.current = true;
           setEditing(null);
           setError(null);
         }}
@@ -1077,7 +1106,10 @@ export function PermissionsAssignments({
           />
         )}
         {openRow && (
-          <div className={workspace ? 'workspace-permissions__side' : 'permissions-roles__side'}>
+          <div
+            ref={drawer}
+            className={workspace ? 'workspace-permissions__side' : 'permissions-roles__side'}
+          >
             <AgentDrawer
               key={openRow.key}
               title={openRow.title}
