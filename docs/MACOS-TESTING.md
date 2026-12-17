@@ -48,6 +48,22 @@ the core UI. Its background terminal engine appears as `conduit-hc` in the proce
 On upgrade, an existing compatible core keeps its live terminals until it next stops; the
 renamed engine starts after that.
 
+## Link a Mac over SSH
+
+On the Mac, enable **Remote Login** in **System Settings → General → Sharing** for the
+account you want to link. Enter that account’s SSH target in **Add machine** on the Linux
+or Windows computer.
+
+If the account already uses Conduit.app, open Conduit on the Mac before linking. The
+controller joins the app’s running server and leaves its installed version in place.
+Conduit also refuses a fresh install if the app was deleted and its desktop profile remains,
+if Conduit.app is installed but the SSH account has never opened it, or if another product
+named Conduit.app is in the system or account Applications folder.
+
+macOS may restrict access to protected folders such as Desktop, Documents, and Downloads
+from processes started over SSH. A sleeping Mac appears offline until it wakes and SSH is
+reachable again.
+
 ## Limitations (by design, until a future signing spec)
 
 - **arm64 only** — no Intel/universal build.

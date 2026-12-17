@@ -16,16 +16,17 @@ const RUN_DENY: readonly (readonly string[])[] = [
   ['appdata', 'local', 'microsoft', 'credentials'],
 ];
 
-/** Windows spellings are case-insensitive and use backslashes; POSIX paths are compared as given. */
+/** Windows spellings are case-insensitive and can use backslashes. */
 const isWindowsStyle = (p: string): boolean => /^[a-zA-Z]:/.test(p) || p.includes('\\');
 
 const startsWithRun = (segs: readonly string[], i: number, run: readonly string[]): boolean =>
   run.every((s, k) => segs[i + k] === s);
 
 /** True when an absolute path names a deny-listed entry, lexically. The caller checks the real path too. */
-export function isDenied(absPath: string): boolean {
+export function isDenied(absPath: string, foldCase = process.platform === 'darwin'): boolean {
   const windows = isWindowsStyle(absPath);
-  const normal = windows ? absPath.replace(/\\/g, '/').toLowerCase() : absPath;
+  const separators = windows ? absPath.replace(/\\/g, '/') : absPath;
+  const normal = windows || foldCase ? separators.toUpperCase().toLowerCase() : separators;
   const segs = normal.split('/').filter((s) => s !== '');
   if (segs.length === 0) return false;
   const basename = segs[segs.length - 1];

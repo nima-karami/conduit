@@ -731,7 +731,8 @@ describe('hello platform and version (protocol 1.1)', () => {
     expect(helloPlatform('linux', 'x64')).toEqual({ os: 'linux', arch: 'x64' });
     expect(helloPlatform('win32', 'x64')).toEqual({ os: 'windows', arch: 'x64' });
     expect(helloPlatform('linux', 'arm64')).toEqual({ os: 'linux', arch: 'arm64' });
-    expect(helloPlatform('darwin', 'x64')).toEqual({ os: 'other', arch: 'x64' });
+    expect(helloPlatform('darwin', 'x64')).toEqual({ os: 'macos', arch: 'x64' });
+    expect(helloPlatform('darwin', 'arm64')).toEqual({ os: 'macos', arch: 'arm64' });
     expect(helloPlatform('linux', 'ia32')).toEqual({ os: 'linux', arch: 'other' });
   });
 });

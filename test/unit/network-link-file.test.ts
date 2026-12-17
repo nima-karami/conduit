@@ -159,6 +159,29 @@ describe('links file', () => {
     expect(parseLinksFile(serializeLinksFile(f), NOW, 'own')).toEqual({ kind: 'ok', file: f });
   });
 
+  it('macos arm64 round-trips and is written as version 4', () => {
+    const f: LinksFile = {
+      ...sample,
+      links: [{ ...sshLink, machine: { ...meta, os: 'macos', arch: 'arm64' } }],
+    };
+    const serialized = serializeLinksFile(f);
+    expect(JSON.parse(serialized).version).toBe(4);
+    expect(parseLinksFile(serialized, NOW, 'own')).toEqual({ kind: 'ok', file: f });
+    expect(parseLinksFile(serialized, NOW, 'guest')).toEqual({ kind: 'newer' });
+  });
+
+  it('a file with no Mac is still written as version 3', () => {
+    expect(JSON.parse(serializeLinksFile({ ...sample, links: [sshLink] })).version).toBe(3);
+  });
+
+  it.each([
+    ['macos', 'x64'],
+    ['linux', 'arm64'],
+  ])('%s %s is not a supported saved pair', (os, arch) => {
+    const f = { ...sample, links: [{ ...sshLink, machine: { ...meta, os, arch } }] };
+    expect(parseLinksFile(JSON.stringify(f), NOW, 'own')).toEqual({ kind: 'corrupt' });
+  });
+
   it('machine metadata with survivesLogout null (never bootstrapped by us) round-trips', () => {
     const unknown = { ...sshLink, machine: { ...meta, survivesLogout: null } };
     const f: LinksFile = { version: 3, links: [unknown], tombstones: [] };
@@ -224,7 +247,7 @@ describe('links file', () => {
   });
 
   it('a newer version is newer', () => {
-    expect(parseLinksFile(JSON.stringify({ ...sample, version: 4 }), NOW, 'own')).toEqual({
+    expect(parseLinksFile(JSON.stringify({ ...sample, version: 5 }), NOW, 'own')).toEqual({
       kind: 'newer',
     });
   });

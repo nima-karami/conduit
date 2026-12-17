@@ -17,80 +17,16 @@ const WAIT = 20_000;
 const MAIN = join(REPO, 'out', 'server', 'main.js');
 const VERSION = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
 
-// Emulate discovery of preinstalled profiles. Only the SSH transport is substituted.
-const SSH = `
-const { spawn } = require('node:child_process');
-const { existsSync, readFileSync, watchFile, unwatchFile } = require('node:fs');
-const [map, main, version, ...args] = process.argv.slice(2);
-const [target, command] = args.slice(args.indexOf('--') + 1);
-const peer = JSON.parse(readFileSync(map, 'utf8'))[target];
-const result = (value) => console.log('CONDUIT_RESULT ' + JSON.stringify(value));
-if (!peer) {
-  process.stderr.write('Unknown fixture target: ' + target);
-  process.exit(1);
-}
-if (command.includes('CONDUIT_FAMILY_')) console.log('CONDUIT_FAMILY_2_%OS%_');
-else if (command.includes('--ensure-server')) result({ ok: true, version, survivesLogout: false });
-else if (!command.includes('--link-stdio')) {
-  result({
-    ok: true, os: 'linux', arch: 'x64', home: peer.userData, userData: peer.userData,
-    freeBytes: 1e9, kup: null, linger: null, systemdRun: false,
-    installed: [version], recorded: { version, linkMajor: 1 }, agents: [],
-  });
-} else {
-  const child = spawn(process.execPath, [main, '--link-stdio', '--user-data', peer.userData], {
-    stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
-  });
-  const encode = (value) => {
-    const body = Buffer.from(JSON.stringify(value));
-    const size = Buffer.alloc(4);
-    size.writeUInt32BE(body.length);
-    return Buffer.concat([size, body]);
-  };
-  process.stdin.pipe(child.stdin);
-  if (peer.old) {
-    let buffered = Buffer.alloc(0);
-    child.stdout.on('data', function hello(chunk) {
-      buffered = Buffer.concat([buffered, chunk]);
-      if (buffered.length < 4) return;
-      const size = buffered.readUInt32BE();
-      if (buffered.length < size + 4) return;
-      const first = JSON.parse(buffered.subarray(4, size + 4));
-      first.protocol.minor = 12;
-      process.stdout.write(Buffer.concat([encode(first), buffered.subarray(size + 4)]));
-      child.stdout.off('data', hello);
-      child.stdout.pipe(process.stdout);
-    });
-  } else child.stdout.pipe(process.stdout);
-
-  if (peer.inject) watchFile(peer.inject, { interval: 25 }, () => {
-    if (!existsSync(peer.inject)) return;
-    const sessionId = readFileSync(peer.inject, 'utf8').trim();
-    process.stdout.write(encode({ t: 'fs.req', id: 'direction-check', op: 'stat', sessionId, path: '/fixture/absent' }));
-    unwatchFile(peer.inject);
-  });
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => child.kill());
-  child.stdin.on('error', (error) => {
-    if (error.code !== 'EPIPE') throw error;
-  });
-  child.on('error', (error) => {
-    process.stderr.write(String(error));
-    process.exit(1);
-  });
-  child.on('exit', (code) => process.exit(code ?? 1));
-}
-`;
+const SSH = join(REPO, 'test/e2e/fixtures/fake-mutual-ssh.cjs');
 
 function sshFixture() {
   const dir = mkdtempSync(join(tmpdir(), 'conduit-mutual-'));
-  const script = join(dir, 'ssh.cjs');
   const map = join(dir, 'targets.json');
-  writeFileSync(script, SSH);
   return {
     env: {
       CONDUIT_E2E: '1',
       CONDUIT_SSH_PATH: process.execPath,
-      CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([script, map, MAIN, VERSION]),
+      CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([SSH, map, MAIN, VERSION]),
     },
     inject: join(dir, 'wrong-direction'),
     targets: (value) => writeFileSync(map, JSON.stringify(value)),
@@ -120,6 +56,14 @@ async function enterTarget(page, target) {
   return dialog;
 }
 
+async function addMachine(page, target) {
+  const addDialog = await enterTarget(page, target);
+  await addDialog.waitFor({ state: 'hidden', timeout: WAIT });
+  const setupDialog = page.getByRole('dialog', { name: `Set up agents on ${target}`, exact: true });
+  await setupDialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: WAIT });
+  await setupDialog.waitFor({ state: 'hidden', timeout: WAIT });
+}
+
 async function launchPair({ theme, old = false } = {}) {
   const ssh = sshFixture();
   let a;
@@ -135,7 +79,7 @@ async function launchPair({ theme, old = false } = {}) {
     }
   };
   try {
-    const options = { electronProfile: true, serverEnv: ssh.env };
+    const options = { electronProfile: true, restartByApp: true, serverEnv: ssh.env };
     a = await startServer('mutual-a', options);
     b = await startServer('mutual-b', options);
     await Promise.all([
@@ -204,7 +148,7 @@ async function typeInRemote(page, peerId, sessionId, marker) {
   const match = page
     .getByRole('tree', { name: 'Agents' })
     .locator(`[data-remote-id="remote:${peerId}:${sessionId}"]`);
-  await match.getByRole('button').first().click({ timeout: WAIT });
+  await match.locator('[data-agent-action="select"]').click({ timeout: WAIT });
   const terminal = page.locator('.remote-pane .xterm');
   await terminal.waitFor({ timeout: WAIT });
   const box = await terminal.boundingBox();
@@ -212,9 +156,15 @@ async function typeInRemote(page, peerId, sessionId, marker) {
   await terminal.click();
   await page.keyboard.type(marker);
   await page.keyboard.press('Enter');
-  await eventually('remote input was not echoed', async () =>
-    (await logicalLines(page, `remote:${peerId}:${sessionId}`))?.join('').includes(marker),
-  );
+  await eventually('remote input was not echoed', async () => {
+    const lines = await logicalLines(page, `remote:${peerId}:${sessionId}`);
+    // The raw PTY fixture emits an ECHO line per input chunk.
+    return lines
+      ?.filter((line) => line.startsWith('ECHO:'))
+      .map((line) => line.slice('ECHO:'.length))
+      .join('')
+      .includes(marker);
+  });
 }
 
 async function bothOnline(a, b, aId, bId, aSession, bSession) {
@@ -244,11 +194,8 @@ async function run() {
     ]);
     const [aSession, bSession] = await Promise.all([echoSession(a), echoSession(b)]);
     phase('Add each machine from its own dialog');
-    await (await enterTarget(local.page, 'archive-workstation')).waitFor({
-      state: 'hidden',
-      timeout: WAIT,
-    });
-    await (await enterTarget(remote.page, 'studio')).waitFor({ state: 'hidden', timeout: WAIT });
+    await addMachine(local.page, 'archive-workstation');
+    await addMachine(remote.page, 'studio');
     await bothOnline(a, b, aId, bId, aSession, bSession);
     await typeInRemote(local.page, bId, bSession, 'studio-to-archive');
     await typeInRemote(remote.page, aId, aSession, 'archive-to-studio');
@@ -302,11 +249,10 @@ async function run() {
       networkState(a),
       networkState(b),
     ]);
-    const dialogs = await Promise.all([
-      enterTarget(local.page, 'archive-workstation'),
-      enterTarget(remote.page, 'studio'),
+    await Promise.all([
+      addMachine(local.page, 'archive-workstation'),
+      addMachine(remote.page, 'studio'),
     ]);
-    await Promise.all(dialogs.map((dialog) => dialog.waitFor({ state: 'hidden', timeout: WAIT })));
     await bothOnline(a, b, aId, bId);
   } finally {
     await second.cleanup();

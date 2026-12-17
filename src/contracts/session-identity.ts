@@ -208,7 +208,7 @@ export const SERVER_FILE_VERSION = {
   'scrollback-<id>.json': 2,
   'server-exhausted.json': 1,
   'network/identity.json': 1,
-  'network/links.json': 3,
+  'network/links.json': 4,
   'network/guest-links.json': 3,
   'network/outbox.json': 2,
 } as const;

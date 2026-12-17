@@ -32,6 +32,21 @@ it('App rows select without activating a document; explicit Go to and attention 
   expect(app).toContain('focusSession: goToTerminal');
 });
 
+it('a remote notification explicitly activates and focuses its terminal while a missing session opens its machine', () => {
+  const app = readFileSync(join(__dirname, '../../webview/app.tsx'), 'utf8');
+  const notification = app
+    .slice(app.indexOf("if (msg.type !== 'activateRemote')"))
+    .split('}),', 1)[0];
+  expect(notification).toContain('goToRemoteTerminal(match.key)');
+  expect(notification).toContain('openConnection(machine, docOwnerId)');
+  const activation = app
+    .slice(app.indexOf('const goToRemoteTerminal ='))
+    .split('  useEffect(', 1)[0];
+  expect(activation).toContain('activateSessionTerminal(remoteKeyId(key), {');
+  expect(activation).toContain('...terminalActivation');
+  expect(activation).toContain('focus: (id) => requestDocFocus(terminalFocusKey(id))');
+});
+
 it('a bare session switch restores both groups and the focused group, including a re-selection', () => {
   let docs = docsReducer(initialDocs, {
     type: 'open',

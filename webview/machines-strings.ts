@@ -21,6 +21,7 @@ const ERROR: Record<MachineErrorCode, string> = {
   ssh_unreachable: 'Couldn’t reach it over ssh.',
   ssh_auth_failed: 'ssh refused the login.',
   remote_unsupported: 'Conduit can’t run on that system yet.',
+  remote_app_closed: 'Open or update Conduit on that Mac, then try again.',
   install_failed: 'Installing Conduit there failed.',
   identity_changed: 'Its Conduit identity changed since you added it.',
   identity_conflict: 'That computer is already added under another name.',

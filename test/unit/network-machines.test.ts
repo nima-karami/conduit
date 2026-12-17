@@ -8,7 +8,12 @@ import { createMachines, type MachinesManager } from '../../server/network/machi
 import { RpcFault } from '../../server/transport/pipe';
 import type { LinkState } from '../../src/contracts/link-protocol';
 import type { MachineMeta } from '../../src/contracts/machines';
-import type { BootstrapResult, SshDial, SshFailure } from '../../src/contracts/ssh-link';
+import type {
+  BootstrapResult,
+  SshDial,
+  SshEndpoint,
+  SshFailure,
+} from '../../src/contracts/ssh-link';
 
 const quiet = { error: () => undefined };
 const META: MachineMeta = {
@@ -93,6 +98,9 @@ function fakeManager(store: ReturnType<typeof openLinkStore>) {
       calls.push(`forget dialed ${machineId}`);
       return store.update(machineId, { ssh: null, machine: null }) !== null;
     },
+    addSshPeer: async () => {
+      throw new Error('unexpected runtime refresh');
+    },
     waitUp: async (machineId) =>
       states.get(machineId) === 'up' && waitFailure === null
         ? { up: true }
@@ -166,6 +174,7 @@ function bootstrapPins(
 function setup(
   entries: Array<{ machineId: string }> = [],
   pinAs = { id: 'm-0000000a', name: 'new-box' },
+  refreshRuntime: (ssh: SshEndpoint) => Promise<SshEndpoint | null> = async () => null,
 ) {
   const store = openLinkStore('/net/links.json', { now: Date.now, log: quiet, io: memIo() });
   const fake = fakeManager(store);
@@ -173,6 +182,7 @@ function setup(
   const events: string[] = [];
   const probes = { calls: [] as string[], result: { ok: true, agents: ['claude'] } as AgentProbe };
   const machines = createMachines({
+    refreshRuntime,
     manager: fake.manager,
     store,
     bootstrap: async (target) => {
@@ -270,6 +280,84 @@ describe('machines: connect', () => {
     expect(r).toMatchObject({ ok: true, value: { machine_id: 'm-00000001', reused: false } });
   });
 
+  it('reconnects through the recorded runtime after the saved runtime was collected', async () => {
+    const store = openLinkStore('/net/links.json', { now: Date.now, log: quiet, io: memIo() });
+    const fake = fakeManager(store);
+    const machineId = 'm-00000001';
+    const target = 'mac.example';
+    pin(store, fake, { id: machineId, name: 'Mac', target, n: 1 });
+    const userData = '/Users/u/Library/Application Support/conduit';
+    const endpoint = (version: string) => ({
+      target,
+      userData,
+      node: `${userData}/runtime/${version}/node`,
+      mainJs: `${userData}/runtime/${version}/server/main.js`,
+    });
+    const stale = endpoint('0.9.0');
+    const current = endpoint('1.2.3');
+    store.update(machineId, { ssh: stale });
+    store.setMachine(machineId, { ...META, os: 'macos', arch: 'arm64', mode: 'light' });
+    fake.setDialWorks(false);
+    fake.setWaitFailure({ code: 'ssh_failed', detail: 'missing node' });
+    const probed: SshEndpoint[] = [];
+    const dials: SshEndpoint[] = [];
+    const machines = createMachines({
+      manager: {
+        ...fake.manager,
+        addSshPeer: async (ssh, expected) => {
+          expect(expected?.machineId).toBe(machineId);
+          dials.push(ssh);
+          store.update(machineId, { ssh });
+          store.setMachine(machineId, {
+            ...META,
+            os: 'macos',
+            arch: 'arm64',
+            mode: 'light',
+            version: '1.2.3',
+          });
+          fake.states.set(machineId, 'up');
+          fake.setWaitFailure(null);
+          return { ok: true, machineId };
+        },
+      },
+      store,
+      bootstrap: async () => {
+        throw new Error('reconnect must not install a runtime');
+      },
+      directory: { entries: () => [] },
+      probe: async () => ({ ok: true, agents: [] }),
+      refreshRuntime: async (ssh) => {
+        probed.push(ssh);
+        return current;
+      },
+      changed: () => undefined,
+    });
+    expect(await machines.connect(machineId, LIVE)).toMatchObject({
+      ok: true,
+      value: { machine_id: machineId, conduit_version: '1.2.3', mode: 'light', installed: false },
+    });
+    expect(probed).toEqual([stale]);
+    expect(dials).toEqual([current]);
+    expect(store.get(machineId)?.ssh).toEqual(current);
+  });
+
+  it('does not probe runtime paths after an SSH authentication failure', async () => {
+    const probed: SshEndpoint[] = [];
+    const { store, fake, machines } = setup([], undefined, async (ssh) => {
+      probed.push(ssh);
+      return null;
+    });
+    const id = 'm-00000001';
+    pin(store, fake, { id, name: 'vm-a', target: 'a.example', n: 1 });
+    fake.setWaitFailure({ code: 'ssh_auth_failed' });
+
+    expect(await machines.connect(id, LIVE)).toEqual({
+      ok: false,
+      error: { code: 'ssh_auth_failed', detail: {} },
+    });
+    expect(probed).toEqual([]);
+  });
+
   it('a known machine that stays down past its wait is ssh_unreachable with detail timeout', async () => {
     const { store, fake, machines } = setup();
     fake.setDialWorks(false);
@@ -348,6 +436,7 @@ describe('machines: connect', () => {
     const fake = fakeManager(store);
     const failure: SshFailure = { code: 'ssh_needs_person', reason: 'host_key_unknown' };
     const machines = createMachines({
+      refreshRuntime: async () => null,
       manager: fake.manager,
       store,
       bootstrap: async () => ({ ok: false, error: failure }),
@@ -379,6 +468,7 @@ describe('machines: connect', () => {
     let finish: (r: BootstrapResult) => void = () => undefined;
     let starts = 0;
     const machines = createMachines({
+      refreshRuntime: async () => null,
       manager: fake.manager,
       store,
       bootstrap: () => {
@@ -639,6 +729,7 @@ async function connectWhileDialFails(failure: SshFailure) {
   store.setMachine('m-00000001', { ...META, enabled: false });
   manager.start();
   const machines = createMachines({
+    refreshRuntime: async () => null,
     manager,
     store,
     bootstrap: async () => ({ ok: false, error: { code: 'ssh_failed', detail: 'unused' } }),
@@ -690,6 +781,7 @@ describe('machines: a target that claims a machine already added under another n
     const store = openLinkStore('/net/links.json', { now: Date.now, log: quiet, io: memIo() });
     const fake = fakeManager(store);
     const machines = createMachines({
+      refreshRuntime: async () => null,
       manager: fake.manager,
       store,
       bootstrap: async () => ({
@@ -826,6 +918,7 @@ describe('machines: mode', () => {
     if (!ssh) throw new Error('expected the pinned record');
     const tls = { ...ssh, transport: 'tls' as const, ssh: null };
     const tlsOnly = createMachines({
+      refreshRuntime: async () => null,
       manager: fake.manager,
       store: { links: () => [tls], update: () => null, setMachine: () => null },
       bootstrap: async () => {

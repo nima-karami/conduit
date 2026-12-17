@@ -52,7 +52,13 @@ describe('machineToolError', () => {
       error: { code: 'remote_unsupported', detail: { os: 'darwin', arch: 'arm64' } },
       code: 'remote_unsupported',
       retryable: false,
-      hint: 'Conduit has no build for that platform yet; it runs on linux x64 and windows x64',
+      hint: 'Conduit has no build for that platform yet; it runs on linux x64, windows x64 and macOS on Apple silicon',
+    },
+    {
+      error: { code: 'remote_app_closed', detail: {} },
+      code: 'remote_app_closed',
+      retryable: false,
+      hint: `ask the human to open or update Conduit on ${MACHINE}, then try again`,
     },
     {
       error: { code: 'install_failed', detail: { step: 'checksum', detail: 'mismatch' } },
@@ -95,12 +101,26 @@ describe('machineToolError', () => {
       'ssh_unreachable',
       'ssh_auth_failed',
       'remote_unsupported',
+      'remote_app_closed',
       'install_failed',
       'identity_changed',
       'identity_conflict',
       'peer_incompatible',
     ];
     expect(new Set(rows.map((r) => r.error.code))).toEqual(new Set(all));
+  });
+
+  it('the unsupported hint names macOS', () => {
+    const out = machineToolError(
+      { code: 'remote_unsupported', detail: { os: 'macos', arch: 'x64' } },
+      MACHINE,
+    );
+    expect(out.hint).toContain('macOS on Apple silicon');
+  });
+
+  it('remote_app_closed directs the human to open or update Conduit', () => {
+    const out = machineToolError({ code: 'remote_app_closed', detail: {} }, 'office-mac');
+    expect(out.message).toBe('Open or update Conduit on office-mac, then try again.');
   });
 
   it('an ambiguous name lists its candidate ids in valid, capped as tool errors are', () => {

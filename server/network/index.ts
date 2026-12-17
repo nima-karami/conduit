@@ -64,6 +64,7 @@ import {
   type BootstrapperOptions,
   createAgentProbe,
   createBootstrapper,
+  createRuntimeEndpointProbe,
   machineMetaOf,
 } from './bootstrap';
 import { handleNetworkCall } from './c2';
@@ -215,6 +216,7 @@ export interface NetworkService {
   setLibrary(server: LibraryServer): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
+  monitorChanged(): void;
   projectMoveRefusal(
     sessionId: string | null,
     spaceId: string,
@@ -702,21 +704,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       };
     },
   });
-  const probeAgents = createAgentProbe({
+  const probeOptions = {
     ssh: {
       sshPath: process.env.CONDUIT_SSH_PATH || 'ssh',
       sshArgsPrefix: deps.sshArgsPrefix,
       controlDir: sshControlDir,
     },
     exec: sshExec,
-  });
+  };
 
   const machines: Machines = createMachines({
     manager,
     store,
     bootstrap: bootstrapAndLink,
     directory,
-    probe: probeAgents,
+    probe: createAgentProbe(probeOptions),
+    refreshRuntime: createRuntimeEndpointProbe(probeOptions),
     changed,
   });
 
@@ -1484,6 +1487,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       library = server;
     },
     localChanged,
+    monitorChanged: publisher.changed,
     projectMoveRefusal: guestAccess.projectMoveRefusal,
     answerRemoteRequest: (machineId, requestId, answer) =>
       requests.answerRemote(machineId, requestId, answer),

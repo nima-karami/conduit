@@ -14,7 +14,11 @@ import { activeCwd, gitRootForSession } from '../src/active-cwd';
 import { repoForPath } from '../src/active-repo';
 import type { AttentionEntry } from '../src/attention';
 import { needYouEntries, presentationSessions, visibleSessionIds } from '../src/attention';
-import { activateSessionTerminal, routeAttention } from '../src/attention-route';
+import {
+  activateSessionTerminal,
+  routeAttention,
+  type TerminalActivation,
+} from '../src/attention-route';
 import type { BoardCard } from '../src/board';
 import { cardSessionPrefill } from '../src/board-linkage';
 import { canonicalPath, pathBelow, renamedPath } from '../src/canonical-path';
@@ -2439,20 +2443,26 @@ export function App() {
     }
   }, [requestFilter, sidebarCollapsed]);
 
+  const terminalActivation = useMemo<Omit<TerminalActivation, 'select' | 'focus'>>(
+    () => ({
+      showWorkspace: () => setCenterView('editor'),
+      activateTerminal: (id) =>
+        dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
+      afterVisible: (focus) => {
+        requestAnimationFrame(focus);
+      },
+    }),
+    [],
+  );
   const goToTerminal = useCallback(
     (sessionId: string) => {
       activateSessionTerminal(sessionId, {
         select: selectAgent,
-        showWorkspace: () => setCenterView('editor'),
-        activateTerminal: (id) =>
-          dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
-        afterVisible: (focus) => {
-          requestAnimationFrame(focus);
-        },
+        ...terminalActivation,
         focus: requestTerminalFocus,
       });
     },
-    [selectAgent],
+    [selectAgent, terminalActivation],
   );
   // Any route to a local session (palette, notifications, goToTerminal) leaves the remote pane.
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only the trigger
@@ -2534,6 +2544,16 @@ export function App() {
     setActiveRemote(key);
     setCenterView('editor');
   }, []);
+  const goToRemoteTerminal = useCallback(
+    (key: RemoteKey) => {
+      activateSessionTerminal(remoteKeyId(key), {
+        select: () => setActiveRemote(key),
+        ...terminalActivation,
+        focus: (id) => requestDocFocus(terminalFocusKey(id)),
+      });
+    },
+    [terminalActivation],
+  );
   useEffect(
     () =>
       subscribe((msg) => {
@@ -2542,7 +2562,7 @@ export function App() {
           ({ key }) => key.machineId === msg.machineId && key.sessionId === msg.sessionId,
         );
         if (match) {
-          selectRemote(match.key);
+          goToRemoteTerminal(match.key);
         } else {
           const machine = connections.find(
             ({ id, kind }) => kind === 'machine' && id === msg.machineId,
@@ -2550,7 +2570,7 @@ export function App() {
           if (machine) openConnection(machine, docOwnerId);
         }
       }),
-    [connections, docOwnerId, openConnection, selectRemote],
+    [connections, docOwnerId, goToRemoteTerminal, openConnection],
   );
   const projectsList = state?.projects;
   const sidebarAgents = useMemo(
