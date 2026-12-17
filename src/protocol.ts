@@ -42,7 +42,7 @@ import type { SearchFileResult, SearchQuery, TruncatedBy } from './content-searc
 import type { ResolveConversationResume } from './contracts/agent-identity';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
-import type { AgentOp, GitOp, GitReqArgs, GitResult } from './contracts/link-protocol';
+import type { AgentOp, GitOp, GitReqArgs, GitResult, LinkFrame } from './contracts/link-protocol';
 import type { AgentSetupStep, MachineActionResult, MachineMode } from './contracts/machines';
 import type { CodexPostureView } from './contracts/native-launch';
 import type { NetworkState } from './contracts/network-state';
@@ -553,6 +553,7 @@ export type HostToWebview =
       /** Registry members joined with launchers.json usage, in `agents` order (mf-new-session §3.2). */
       launchers: LauncherDTO[];
       settings: AppSettings;
+      missingServerKeys?: (keyof ServerSettings)[];
       about: AboutInfo;
       // The id of the window receiving this state (multi-window Slice B). The renderer
       // uses it to exclude itself from the "Move to window…" picker (win:list).
@@ -713,6 +714,18 @@ export type HostToWebview =
   | { type: 'network:alertsMutedResult'; requestId: number; ok: boolean }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).
+  | {
+      type: 'remote:configResult';
+      requestId: number;
+      result: ServerMethods['remote.config']['result'];
+    }
+  | {
+      type: 'remote:configChanged';
+      requestId?: number;
+      machineId: string;
+      revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'];
+    }
+  | { type: 'remote:updateResult'; requestId: number; error: string | null }
   | { type: 'remote:managed'; requestId: number; reply: RemoteAgentReply }
   | { type: 'remote:attached'; requestId: number; result: RemoteAttachResult }
   | { type: 'remote:owner'; viewId: string; owner: SizeOwnerState }
@@ -1633,6 +1646,8 @@ export type WebviewToHost =
       on: boolean;
       expectedToken: string;
     }
+  | ({ type: 'remote:config'; requestId: number } & ServerMethods['remote.config']['params'])
+  | { type: 'remote:update'; requestId: number; machineId: string }
   | { type: 'remote:manage'; requestId: number; attempt: string; machineId: string; op: AgentOp }
   | { type: 'remote:attach'; requestId: number; machineId: string; sessionId: string }
   | { type: 'remote:detach'; viewId: string }

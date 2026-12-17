@@ -1803,15 +1803,22 @@ async function captureLinkedAgents(theme, names, fixture) {
 
 // ── main ─────────────────────────────────────────────────────────────────────
 
+const remoteSettings = await import('../net-remote-settings.e2e.mjs');
+const machineSettingsScenes = wanted.filter((name) =>
+  remoteSettings.REMOTE_SETTINGS_SCENES.includes(name),
+);
+const otherScenes = wanted.filter((name) => !machineSettingsScenes.includes(name));
 const {
   scenes,
   links: requestedLinks,
   withOffline,
-} = process.platform === 'linux' &&
-wanted.length &&
-wanted.every((name) => isLibraryScene(name) && Object.hasOwn(SCENES, name))
-  ? { scenes: wanted, links: [], withOffline: false }
-  : selectScenes(wanted, process.platform, ['empty', ...Object.keys(SCENES)]);
+} = machineSettingsScenes.length && !otherScenes.length
+  ? { scenes: [], links: [], withOffline: false }
+  : process.platform === 'linux' &&
+      otherScenes.length &&
+      otherScenes.every((name) => isLibraryScene(name) && Object.hasOwn(SCENES, name))
+    ? { scenes: otherScenes, links: [], withOffline: false }
+    : selectScenes(otherScenes, process.platform, ['empty', ...Object.keys(SCENES)]);
 const [
   { isolatedHome, until },
   { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
@@ -1852,7 +1859,7 @@ const {
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];
 
 console.log(
-  `[shoot] ${scenes.length + requestedLinks.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
+  `[shoot] ${scenes.length + requestedLinks.length + machineSettingsScenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
 );
 let linksShots = 0;
 if (requestedLinks.length) {
@@ -1939,6 +1946,26 @@ if (requestedLinks.length) {
   }
   if (errors.length) throw new AggregateError(errors, 'One or more Links capture runs failed');
 }
+if (machineSettingsScenes.length) {
+  for (const theme of themes) {
+    const dest = join(outDir, theme || 'default');
+    mkdirSync(dest, { recursive: true });
+    const captured = new Set();
+    await remoteSettings.runRemoteSettings({
+      theme,
+      scenes: machineSettingsScenes,
+      prepare: ({ app }) => setHiddenSceneSize(app),
+      capture: async (name, launched) => {
+        linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
+        captured.add(name);
+      },
+    });
+    assert(
+      machineSettingsScenes.every((name) => captured.has(name)),
+      'A linked Settings scene was not reached',
+    );
+  }
+}
 if (scenes.length) {
   const repo = scenes.every(
     (scene) => scene === 'sidebar-session-tree' || scene === 'image-diff' || isLibraryScene(scene),
@@ -1954,6 +1981,7 @@ assert(
 );
 console.log('[shoot] done');
 if (
+  machineSettingsScenes.length ||
   scenes.some(isLibraryScene) ||
   requestedLinks.some(
     (name) =>

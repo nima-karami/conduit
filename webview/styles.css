@@ -8520,6 +8520,93 @@ body.gh-resizing {
   flex-direction: column;
   gap: 2px;
 }
+.settings-machine-picker {
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+.settings-machine-options .ctxmenu__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-machine-page {
+  max-width: 880px;
+  min-width: 0;
+}
+.settings-machine-page h1 {
+  margin: 0 0 20px;
+  font-size: calc(20px * var(--font-scale));
+  overflow-wrap: anywhere;
+}
+.settings-machine-state,
+.settings-conflict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--text-dim);
+}
+.settings-machine-state p {
+  margin: 0;
+}
+.settings-machine-state--loading {
+  align-items: stretch;
+  flex-direction: column;
+}
+.settings-machine-placeholder {
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--panel);
+}
+.settings-remote-control {
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-conflict {
+  justify-content: flex-end;
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+  overflow-wrap: anywhere;
+}
+.settings-machine-input,
+.config-file-editor textarea {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  padding: 7px 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.config-file-editor {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.config-file-editor textarea {
+  min-height: clamp(220px, 46vh, 520px);
+  resize: vertical;
+  font-family: var(--font-mono);
+  line-height: 1.45;
+}
+.config-file-editor__actions,
+.settings-launcher-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.config-file-editor .settings-conflict {
+  justify-content: flex-start;
+}
 .settings__navitem {
   text-align: left;
   background: transparent;

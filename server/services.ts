@@ -50,6 +50,7 @@ import type { AgentDefinition, SessionCommand } from '../src/types';
 import { createDomain, type DomainLog } from './domain';
 import { createClaudeHookFeed } from './domain/agent-identity';
 import { createCodexRolloutWatch } from './domain/codex-rollout-watch';
+import { createConfigFiles } from './domain/config-files';
 import { isLibraryConfig } from './library/config-store';
 import { createLibraryServer } from './library/service';
 import type { ShellCore } from './lifecycle/shell';
@@ -252,6 +253,7 @@ export function createServices(o: ServicesOptions) {
   const emit: ServerEventSink = (type, data) => {
     if (type === 'sessions.changed') {
       network?.localChanged();
+      network?.configChanged('sessionRules');
       invalidateSessions();
       return;
     }
@@ -260,6 +262,11 @@ export function createServices(o: ServicesOptions) {
     if (type === 'serverSettings.changed') {
       mcp?.refresh();
       void network?.settingsChanged();
+      network?.configChanged('settings');
+    }
+    if (type === 'data.changed' && 'store' in data) {
+      if (data.store === 'launchers') network?.configChanged('launchers');
+      if (data.store === 'projects') network?.configChanged('sessionRules');
     }
     // A peer's monitor view follows local sessions, asks and unread counts.
     if (
@@ -351,6 +358,7 @@ export function createServices(o: ServicesOptions) {
     new Set(confirmed).size === actual.length &&
     actual.every((key) => confirmed.includes(key));
   const domain = createDomain({
+    onConfigChanged: (area) => network?.configChanged(area),
     userData: o.userData,
     homeDir: o.homeDir,
     platform: o.platform,
@@ -487,6 +495,10 @@ export function createServices(o: ServicesOptions) {
   // it through `mcp`, and mirror changes are bridged to the network once the host exists.
   const mirrorListeners = new Set<() => void>();
   const policyListeners = new Set<() => void>();
+  function configHost(): ServerMcp {
+    if (!mcp) throw new RpcFault('unavailable', 'Configuration service is starting');
+    return mcp;
+  }
   network =
     loaded.kind === 'newer'
       ? null
@@ -515,6 +527,36 @@ export function createServices(o: ServicesOptions) {
           },
           emit: (state) => o.emit('network.changed', state),
           emitAttention: (event) => o.emit('remote.attention', event),
+          emitConfigChanged: (event) => o.emit('remote.configChanged', event),
+          config: {
+            ...domain.config,
+            files: createConfigFiles(o.userData),
+            reloadAgents: () => domain.reloadAgents(),
+            setup: {
+              status: () => configHost().setup.status(null),
+              plan: (request) => configHost().setup.plan(request),
+              apply: (id) => configHost().setup.apply(id),
+            },
+            rules: {
+              view: () => {
+                const state = mcp?.configPort().sessionRules();
+                if (!state) return null;
+                return {
+                  op: 'sessionRules',
+                  ...state,
+                  spaces: domain
+                    .snapshot()
+                    .stores.projects.map(({ id, name }) => ({ projectId: id, name })),
+                  controllers: network?.configControllers() ?? [],
+                };
+              },
+              review: (sessionId, assignment, rev) =>
+                configHost().configPort().reviewSessionRule(sessionId, assignment, rev),
+              saveAssignment: (point, assignment, rev, review) =>
+                configHost().configPort().saveSessionRule(point, assignment, rev, review),
+            },
+            activity: (query) => configHost().configPort().activity(query),
+          },
           emitTo: o.emitTo,
           sizeOwner: {
             ...sizeOwner,
@@ -747,6 +789,7 @@ export function createServices(o: ServicesOptions) {
 
   mcp = createMcp({
     library: libraryPort,
+    onConfigRulesChange: () => network?.configChanged('sessionRules'),
     machineId,
     network: network?.port(),
     sessions: domain.sessions,
@@ -1011,10 +1054,16 @@ export function createServices(o: ServicesOptions) {
         return { result: server.setup.status(null) };
       case 'mcp.setupPlan':
         return { result: server.setup.plan(p.request) };
-      case 'mcp.setupApply':
-        return { result: server.setup.apply(p.id) };
-      case 'mcp.installAct':
-        return { result: server.installAct(p.request) };
+      case 'mcp.setupApply': {
+        const result = server.setup.apply(p.id);
+        network?.configChanged('setup');
+        return { result };
+      }
+      case 'mcp.installAct': {
+        const result = server.installAct(p.request);
+        if (result.ok) network?.configChanged('setup');
+        return { result };
+      }
       default:
         throw new RpcProtocolFault(-32601, 'Method not found');
     }

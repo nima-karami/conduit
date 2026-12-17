@@ -976,7 +976,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     // Frames from a connection that lost a duplicate race, or arrive after revoke, are dropped.
     const current = p.channels[direction];
     if (current.conn !== conn || retired(p) || terminal(p, current)) return;
-    if (isMutual(p) && !admits(frameLane(f.t), direction)) {
+    if (f.t !== 'config.req' && isMutual(p) && !admits(frameLane(f.t), direction)) {
       const now = deps.now();
       if (p.directionRefusedAt === undefined || now - p.directionRefusedAt >= 60_000) {
         p.directionRefusedAt = now;
@@ -1026,7 +1026,12 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
         return;
       default:
         // Their receivers audit these trust and version refusals.
-        if (f.t !== 'space.sync' && f.t !== 'agent.req' && !linkPolicy(p.record).admits(f.t))
+        if (
+          f.t !== 'space.sync' &&
+          f.t !== 'agent.req' &&
+          f.t !== 'config.req' &&
+          !linkPolicy(p.record).admits(f.t)
+        )
           return;
         deps.onFrame(p.record.machineId, f, p.record.transport === 'ssh' ? direction : null);
     }

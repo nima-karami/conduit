@@ -124,6 +124,9 @@ const GRANT_VIEW: RemoteGrantView = {
 
 /** One valid sample per frame `t`; the mapped type fails to compile if a frame is missing. */
 const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
+  'config.req': { t: 'config.req', id: 'id', op: { op: 'settings.get' } },
+  'config.res': { t: 'config.res', id: 'id', ok: false, error: 'refused', message: 'Refused' },
+  'config.changed': { t: 'config.changed', revs: { settings: 'rev' } },
   'space.sync': { t: 'space.sync', first: true, records: [] },
   'agent.req': { t: 'agent.req', id: 'agent-1', op: { op: 'folders', path: null } },
   'agent.res': { t: 'agent.res', id: 'agent-1', ok: true, result: { op: 'rename' } },
@@ -297,7 +300,8 @@ describe('parseLinkFrame', () => {
     const sample = SAMPLES[t] as Record<string, unknown>;
     for (const key of Object.keys(sample)) {
       if (key === 't') continue;
-      expect(parseLinkFrame({ ...sample, [key]: {} }), `${t}.${key}={}`).toBeNull();
+      const wrong = t === 'config.changed' ? null : {};
+      expect(parseLinkFrame({ ...sample, [key]: wrong }), `${t}.${key}`).toBeNull();
     }
   });
 
@@ -1285,6 +1289,83 @@ it('parses only complete space-sync frames with a valid D1 body', () => {
   expect(parseLinkFrame(frame)).toEqual(frame);
   expect(parseLinkFrame({ ...frame, extra: true })).toBeNull();
   expect(parseLinkFrame({ ...frame, records: [{ ...frame.records[0], ids: [] }] })).toBeNull();
+});
+
+it('validates each configuration operation', () => {
+  const request = (op: unknown) => ({ t: 'config.req', id: 'config-1', op });
+  const settings = {
+    op: 'settings.set',
+    baseRev: 'rev',
+    patch: { trackCwd: true, autoResume: 'ask' },
+    confirmed: [],
+  };
+  for (const op of [
+    { op: 'settings.get' },
+    settings,
+    { op: 'file.get', file: 'limits' },
+    { op: 'file.set', file: 'agents', baseRev: 'rev', text: '{}' },
+    { op: 'launchers.get' },
+    { op: 'launchers.rescan' },
+    { op: 'launchers.remove', id: 'launcher-1' },
+    { op: 'launchers.add', commandLine: 'bash', label: null },
+    { op: 'setup.get' },
+    { op: 'setup.plan', request: { action: 'remove', cli: 'codex', item: 'skill' } },
+    { op: 'setup.apply', planId: 'plan-1' },
+    { op: 'sessionRules.get' },
+    {
+      op: 'sessionRules.set',
+      baseRev: 'rev',
+      sessionId: 'session-1',
+      assignment: null,
+      confirmed: [],
+    },
+    { op: 'activity.get', query: { limit: 100 } },
+  ]) {
+    expect(parseLinkFrame(request(op)), op.op).toEqual(request(op));
+  }
+  expect(parseLinkFrame(request({ op: 'settings.reset' }))).toBeNull();
+  expect(parseLinkFrame(request({ op: 'settings.get', extra: true }))).toBeNull();
+  expect(parseLinkFrame(request({ op: 'file.get', file: 'library' }))).toBeNull();
+  expect(parseLinkFrame(request({ op: 'activity.get', query: { limit: 101 } }))).toBeNull();
+  expect(
+    parseLinkFrame(
+      request({
+        op: 'file.set',
+        file: 'agents',
+        baseRev: 'rev',
+        text: 'é'.repeat(128 * 1024 + 1),
+      }),
+    ),
+  ).toBeNull();
+});
+
+it.each(['networkPort', '__proto__'])(
+  'rejects the boolean setting key %s outside the allowlist',
+  (key) => {
+    expect(
+      parseLinkFrame({
+        t: 'config.req',
+        id: 'config-1',
+        op: { op: 'settings.set', baseRev: 'rev', patch: { [key]: true }, confirmed: [] },
+      }),
+    ).toBeNull();
+  },
+);
+
+it('validates configuration result and revision payloads', () => {
+  const reply = (result: unknown) => ({ t: 'config.res', id: 'config-1', ok: true, result });
+  const file = { op: 'file', file: 'agents', rev: 'rev', text: '{}' };
+  expect(parseLinkFrame(reply(file))).toEqual(reply(file));
+  expect(parseLinkFrame(reply({ ...file, extra: true }))).toBeNull();
+  expect(
+    parseLinkFrame(
+      reply({
+        op: 'activity',
+        page: { rows: Array(101).fill(null), next: null, writable: true, error: null },
+      }),
+    ),
+  ).toBeNull();
+  expect(parseLinkFrame({ t: 'config.changed', revs: { library: 'rev' } })).toBeNull();
 });
 
 describe('remote agent frames', () => {
