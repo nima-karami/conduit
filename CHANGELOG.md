@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Long names and paths wrap inside confirmation dialogs.
+- Settings dropdowns fit narrow rows. Long dropdown options and standalone menu labels wrap.
+
 ## [0.80.3] — 2026-12-17
 
 ### Fixed
