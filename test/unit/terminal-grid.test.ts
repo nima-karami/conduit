@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { applyTerminalGrid, finishTerminalReplay } from '../../webview/components/terminal-pane';
 import { createGridView, legacyOwner, mirrorLayout } from '../../webview/terminal-grid';
 
 const OWN = { cols: 120, rows: 40 };
@@ -130,4 +131,16 @@ it('reads a legacy peer as yours only while the grid matches the last claim', ()
   expect(legacyOwner(OWN, { ...OWN }, 'Mac')).toEqual(YOU);
   expect(legacyOwner(GRID, OWN, 'Mac')).toEqual(OTHER);
   expect(legacyOwner(GRID, null, 'Mac')).toEqual(OTHER);
+});
+
+it('a size that arrives during a replay is applied when the replay ends', () => {
+  const { view, term } = rig(YOU);
+  const replay = { active: true, resyncDue: false };
+  term.resize(80, 24);
+  applyTerminalGrid(replay, { type: 'term:size', sessionId: 's', size: OWN, owner: OTHER }, view);
+  applyTerminalGrid(replay, { type: 'term:size', sessionId: 's', size: GRID, owner: OTHER }, view);
+  expect([term.cols, term.rows]).toEqual([80, 24]);
+  expect(finishTerminalReplay(replay, view)).toBe(true);
+  expect([term.cols, term.rows]).toEqual([GRID.cols, GRID.rows]);
+  expect(finishTerminalReplay(replay, view)).toBe(false);
 });
