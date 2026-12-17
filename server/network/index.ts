@@ -136,7 +136,10 @@ export interface NetworkDeps {
   identity: Identity;
   settings(): NetworkSettings;
   emit(state: NetworkState): void;
-  config?: Omit<ConfigServeDeps, 'controller' | 'controllers' | 'send' | 'audit' | 'setTimer'>;
+  config?: Omit<
+    ConfigServeDeps,
+    'controller' | 'controllers' | 'send' | 'audit' | 'log' | 'setTimer'
+  >;
   emitConfigChanged?(event: ServerEvents['remote.configChanged']): void;
   emitAttention(event: ServerEvents['remote.attention']): void;
   log: NetLog & {
@@ -984,6 +987,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
           manager.send(machineId, frame);
       },
       audit: (event) => audit.record(event),
+      log: (area) => deps.log.warn('Could not read a configuration revision', { area }),
       setTimer: after,
     });
   const fsServe = createFsServe({

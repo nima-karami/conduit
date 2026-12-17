@@ -30,6 +30,8 @@ const ops: ConfigOp[] = [
 function harness() {
   const send = vi.fn();
   const audit = vi.fn();
+  const log = vi.fn();
+  const applySetup = vi.fn(() => []);
   const settings = {
     remoteView: vi.fn(() => ({ rev: 'start', values: DEFAULT_SETTINGS })),
     setChecked: vi.fn(() => ({ ok: true as const, rev: 'next' })),
@@ -63,7 +65,10 @@ function harness() {
   };
   const home = { path: '/home/test', prefix: '~' as const };
   const serve = createConfigServe({
-    controller: (id) => (id === 'owner' ? { name: 'Laptop' } : null),
+    controller: (id) =>
+      id === 'owner' || id === 'another-owner'
+        ? { name: id === 'owner' ? 'Laptop' : 'Desktop' }
+        : null,
     controllers: () => ['owner'],
     settings,
     files,
@@ -77,17 +82,30 @@ function harness() {
     setup: {
       status: () => ({ home, clis: [], attention: [] }),
       plan: () => ({ id: 'plan', home, permissions: [], entries: [] }),
-      apply: () => [],
+      apply: applySetup,
     },
     rules,
     activity: vi.fn(() => ({ rows: [], next: null, writable: true, error: null })),
     send,
     audit,
+    log,
     setTimer: schedule,
   });
   const request = (op: ConfigOp, machineId = 'owner') =>
     serve.request(machineId, { t: 'config.req', id: 'request', op }, 'accepted');
-  return { serve, send, audit, settings, files, reloadAgents, schedule, request, rules };
+  return {
+    serve,
+    send,
+    audit,
+    log,
+    settings,
+    files,
+    reloadAgents,
+    schedule,
+    request,
+    rules,
+    applySetup,
+  };
 }
 
 describe('serving linked-machine configuration', () => {
@@ -244,6 +262,54 @@ describe('serving linked-machine configuration', () => {
       target: 'agents.json',
     });
     expect(JSON.stringify(h.audit.mock.calls)).not.toContain('private');
+  });
+
+  it('refuses stale session-rule edits at the serving layer before planning the write', async () => {
+    const h = harness();
+    await h.request({
+      op: 'sessionRules.set',
+      baseRev: 'old',
+      sessionId: 'session',
+      assignment: null,
+      confirmed: [],
+    });
+    expect(h.send).toHaveBeenLastCalledWith(
+      'owner',
+      expect.objectContaining({
+        error: 'stale',
+        current: expect.objectContaining({ op: 'sessionRules', rev: 'start' }),
+      }),
+    );
+    expect(h.rules.review).not.toHaveBeenCalled();
+    expect(h.rules.saveAssignment).not.toHaveBeenCalled();
+  });
+
+  it('binds a setup plan to the link that requested it', async () => {
+    const h = harness();
+    await h.request({ op: 'setup.plan', request: { action: 'setup' } });
+    await h.request({ op: 'setup.apply', planId: 'plan' }, 'another-owner');
+    expect(h.send).toHaveBeenLastCalledWith(
+      'another-owner',
+      expect.objectContaining({ error: 'not_found' }),
+    );
+    expect(h.applySetup).not.toHaveBeenCalled();
+    await h.request({ op: 'setup.apply', planId: 'plan' }, 'owner');
+    expect(h.applySetup).toHaveBeenCalledExactlyOnceWith('plan');
+  });
+
+  it('logs a failing revision port and still sends revisions from the remaining ports', () => {
+    const h = harness();
+    h.settings.remoteView.mockImplementationOnce(() => {
+      throw new Error('private data');
+    });
+    h.serve.changed('settings');
+    h.serve.changed('agents');
+    expect(() => h.schedule.mock.calls[0]?.[0]()).not.toThrow();
+    expect(h.log).toHaveBeenCalledExactlyOnceWith('settings');
+    expect(h.send).toHaveBeenCalledExactlyOnceWith('owner', {
+      t: 'config.changed',
+      revs: { agents: 'start' },
+    });
   });
 
   it('batches dirty revisions into one notification to eligible controllers', () => {

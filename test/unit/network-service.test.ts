@@ -1014,27 +1014,80 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     );
   });
 
-  it('audits an authenticated guest configuration request without accessing its ports', async () => {
+  it('refuses configuration arriving on a real own link’s dialed channel', async () => {
     const config = configPorts();
-    const a = server('owner', undefined, { seedOwner: true, config });
+    const { local, id, dialed, accepted } = await mutualViewPeer({ config });
+    const audit: AuditEvent[] = [];
+    local.net.setAuditTap({ record: (event) => audit.push(event) });
+    const req = {
+      t: 'config.req' as const,
+      id: 'wrong-channel',
+      op: { op: 'activity.get' as const, query: {} },
+    };
+    dialed.connection.send(req);
+    await until(() =>
+      accepted.frames.some((frame) => frame.t === 'config.res' && frame.id === req.id),
+    );
+    expect(accepted.frames).toContainEqual(
+      expect.objectContaining({
+        t: 'config.res',
+        id: req.id,
+        ok: false,
+        error: 'refused',
+      }),
+    );
+    expect(config.activity).not.toHaveBeenCalled();
+    expect(audit).toContainEqual(expect.objectContaining({ kind: 'config.refused', peer: id }));
+    accepted.connection.send({ ...req, id: 'right-channel' });
+    await until(() =>
+      accepted.frames.some((frame) => frame.t === 'config.res' && frame.id === 'right-channel'),
+    );
+    expect(config.activity).toHaveBeenCalledExactlyOnceWith({ limit: 100 });
+  });
+
+  it('audits authenticated guest requests and sends change notifications only to the own controller', async () => {
+    const config = configPorts();
+    const recorded: { machineId: string; frame: LinkFrame }[] = [];
+    const createManager = linkManager.createLinkManager;
+    const managers: Parameters<typeof createManager>[0][] = [];
+    let guestId: string;
+    const managerSpy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+      managers.push(deps);
+      const manager = createManager(deps);
+      return {
+        ...manager,
+        channelState: (id, channel) =>
+          id === guestId && channel === 'accepted' ? 'up' : manager.channelState(id, channel),
+        peerMinor: (id, channel) =>
+          id === guestId && channel === 'accepted'
+            ? LINK_PROTOCOL.minor
+            : manager.peerMinor(id, channel),
+        send: (machineId, frame) => {
+          recorded.push({ machineId, frame });
+          return manager.send(machineId, frame);
+        },
+      };
+    });
+    cleanup.push(() => managerSpy.mockRestore());
+    const fixture = await mutualViewPeer({ config, seedOwner: true });
+    const a = fixture.local;
     const b = server('guest', undefined, { seedOwner: true });
-    const guestId = b.net.state().machineId;
+    guestId = b.net.state().machineId;
     const open = linkConnections.openConnection;
     const guestConnections: Array<Exclude<Awaited<ReturnType<typeof open>>, { error: unknown }>> =
       [];
-    const spy = vi
+    const wireSpy = vi
       .spyOn(linkConnections, 'openConnection')
       .mockImplementation(async (stream, opts) => {
         const result = await open(stream, opts);
-        if (!('error' in result) && opts.guest && opts.hello.machineId === guestId) {
+        if (!('error' in result) && opts.guest && opts.hello.machineId === guestId)
           guestConnections.push(result);
-        }
         return result;
       });
-    cleanup.push(() => spy.mockRestore());
+    cleanup.push(() => wireSpy.mockRestore());
     const audit: AuditEvent[] = [];
     a.net.setAuditTap({ record: (event) => audit.push(event) });
-    await Promise.all([a.net.start(), b.net.start()]);
+    await b.net.start();
     const invite = await call<{
       code: string[];
       pairingId: string;
@@ -1048,15 +1101,40 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await until(() => [a, b].every(({ net }) => net.state().pairing?.state === 'confirm'));
     await call(a.net, 'pairing.confirm', { pairingId: invite.pairingId, peerName: 'Sam' });
     await call(b.net, 'pairing.confirm', { pairingId: joined.pairingId, peerName: 'Ann' });
-    await until(() => [a, b].every(({ net }) => net.state().links[0]?.state === 'up'));
+    await until(
+      () =>
+        a.net.state().links.some((link) => link.machineId === guestId && link.state === 'up') &&
+        b.net.state().links.some((link) => link.state === 'up'),
+    );
     const wire = guestConnections.at(-1);
     if (!wire) throw new Error('Missing guest link');
-    wire.send({ t: 'config.req', id: 'request', op: { op: 'activity.get', query: {} } });
+    const req = {
+      t: 'config.req' as const,
+      id: 'guest-wire',
+      op: { op: 'activity.get' as const, query: {} },
+    };
+    wire.send(req);
     await until(() =>
       audit.some((event) => event.kind === 'config.refused' && event.peer === guestId),
     );
+
+    // Keep accepted-channel eligibility true at dispatch to test trust independently of direction.
+    managers[0].onFrame(guestId, { ...req, id: 'guest-accepted' }, 'accepted');
+    expect(recorded).toContainEqual({
+      machineId: guestId,
+      frame: expect.objectContaining({ t: 'config.res', id: 'guest-accepted', error: 'refused' }),
+    });
     expect(config.activity).not.toHaveBeenCalled();
     expect(config.rules.view).not.toHaveBeenCalled();
+    expect(
+      audit.filter((event) => event.kind === 'config.refused' && event.peer === guestId),
+    ).toHaveLength(1);
+
+    a.net.configChanged('launchers');
+    await until(() => fixture.accepted.frames.some((frame) => frame.t === 'config.changed'));
+    expect(recorded.filter(({ frame }) => frame.t === 'config.changed')).toEqual([
+      { machineId: fixture.id, frame: expect.objectContaining({ t: 'config.changed' }) },
+    ]);
   });
 
   it('sends agent management only over the C2 control path and matches its reply', async () => {

@@ -9,6 +9,8 @@ import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import { createShimEndpoint } from '../../server/mcp/endpoint';
 import { type Identity, loadIdentity } from '../../server/network/identity';
 import { createNetwork, type NetworkService } from '../../server/network/index';
+import * as linkManager from '../../server/network/link-manager';
+import { openLinkStore } from '../../server/network/link-store';
 import { createSessionScreens, type SessionScreens } from '../../server/runtime/session-screens';
 import { createTokenStore } from '../../server/runtime/testing/token-store';
 import { AgentRegistry } from '../../src/agent-registry';
@@ -72,9 +74,12 @@ import {
   type SearchResult,
 } from '../../src/contracts/library';
 import {
+  LINK_PROTOCOL,
+  type LinkFrame,
   type MonitorSession,
   parseLinkFrame,
   type RequestMirror,
+  ROUTED_TOOLS,
 } from '../../src/contracts/link-protocol';
 import type {
   ConnectMachineOk,
@@ -119,6 +124,7 @@ afterEach(async () => {
 
 /** What a test server's ports answer with: its ssh config, its sessions, and its observer and events. */
 interface ServerOpts {
+  beforeCreate?(dir: string): void;
   identity?: Identity;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
@@ -136,6 +142,7 @@ function grantNetworkServer(
   const dir = join(root, 'network');
   const loaded = loadIdentity(dir);
   if (loaded.kind === 'newer') throw new Error('unexpected');
+  opts.beforeCreate?.(dir);
   const secret = writeServerSecret(root);
   const states: NetworkState[] = [];
   const opened: Array<{ command: SessionCommand; folder: string }> = [];
@@ -5355,79 +5362,115 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
     });
   });
 
-  it('keeps owner answers, policy writes, and configuration off the agent tool surface', async () => {
-    const principal: RemoteCaller = {
-      kind: 'remote',
-      handle: 'remote-agent',
-      machineId: 'm-0123abcd',
-      trust: 'own',
-      controller: true,
-      capabilities: { messaging: true, monitor: true, drive: false },
-    };
-    const answerRemoteRequest = vi.fn<NetworkPort['answerRemoteRequest']>(async () => ({
-      ok: true,
-      value: null,
-    }));
-    const pushPolicy = vi.fn<NetworkPort['pushPolicy']>();
-    const config = vi.fn();
-    const network = { ...inboundNetwork(() => principal), answerRemoteRequest, pushPolicy, config };
-    const { h, c } = await asking({ manualTimers: true, network });
-    const configPort = vi.spyOn(h.host, 'configPort');
+  it('keeps owner answers, policy writes, and configuration off the agent tool wire', async () => {
+    const machineId = 'm-0123abcd';
+    const frames: LinkFrame[] = [];
+    const createManager = linkManager.createLinkManager;
+    let receive!: Parameters<typeof createManager>[0]['onFrame'];
+    const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+      receive = deps.onFrame;
+      return {
+        ...createManager(deps),
+        channelState: () => 'up',
+        peerMinor: () => LINK_PROTOCOL.minor,
+        send: (_machineId, frame) => {
+          frames.push(frame);
+          return true;
+        },
+      };
+    });
+    grantNetworkCleanup.push(() => spy.mockRestore());
+    const { net: network } = grantNetworkServer('tool-wire', undefined, {
+      beforeCreate(dir) {
+        const links = openLinkStore(join(dir, 'links.json'), { now: Date.now, log: quiet });
+        links.addSsh({
+          machineId,
+          serverKey: 'fixture-key',
+          ownerKey: null,
+          name: 'Controller',
+          ssh: { target: 'controller', node: 'node', mainJs: 'main', userData: 'data' },
+        });
+        links.update(machineId, { controller: true });
+      },
+    });
+    // The same recorder must see a real owner request before it can prove absence on the tool path.
+    const owner = network.handle('remote.config', { machineId, op: { op: 'settings.get' } });
+    const sent = frames.pop();
+    expect(sent?.t).toBe('config.req');
+    if (sent?.t !== 'config.req') throw new Error('The recorder missed the configuration request');
+    receive(
+      machineId,
+      {
+        t: 'config.res',
+        id: sent.id,
+        ok: false,
+        error: 'refused',
+        message: 'Fixture reply',
+      },
+      'dialed',
+    );
+    await expect(owner).resolves.toMatchObject({ error: 'refused' });
 
+    const { h, c } = await asking({ manualTimers: true, network: network.port() });
+    const port = h.host.networkPort();
+    network.setMcp(port);
     const otherLaunch = await launch(h, 's2');
     const other = await rawClient(h.ep, otherLaunch.token);
     c.call(1, 'open_session', OPEN);
     const [permission] = await waitForAsks(h);
     c.call(2, 'request_input', { kind: 'confirm', title: 'Continue?', wait_s: 0 });
     expect(c.errorOf(await c.reply(2))).toBe('ok');
-    const port = h.host.networkPort();
-    const question = port.mirrorOf().find((r) => r.kind === 'confirm');
-    if (!question) throw new Error('question was not raised');
+    const question = port.mirrorOf().find((row) => row.kind === 'confirm');
+    if (!question) throw new Error('Question was not raised');
 
-    let callId = 10;
-    const localCalls: number[] = [];
     const schemas = toolSchemas();
+    const argsFor = (tool: ToolName, requestId: string) =>
+      Object.fromEntries(
+        Object.entries(
+          schemas.find((schema) => schema.name === tool)?.inputSchema.properties ?? {},
+        ).map(([key, schema]) => {
+          const type =
+            typeof schema === 'object' && schema !== null && 'type' in schema ? schema.type : null;
+          return [key, type === 'array' ? [requestId] : type === 'integer' ? 0 : requestId];
+        }),
+      );
+
+    let sequence = 10;
+    const localCalls: number[] = [];
     for (const row of [permission, question]) {
       for (const tool of TOOL_NAMES) {
-        const input = schemas.find((schema) => schema.name === tool)?.inputSchema.properties;
-        const args = Object.fromEntries(
-          Object.entries(input ?? {}).map(([key, schema]) => {
-            const type =
-              typeof schema === 'object' && schema !== null && 'type' in schema
-                ? schema.type
-                : null;
-            const value = type === 'array' ? [row.id] : type === 'integer' ? 0 : row.id;
-            return [key, value];
-          }),
-        );
-        const id = ++callId;
-        other.call(id, tool, args);
+        const id = ++sequence;
+        other.call(id, tool, argsFor(tool, row.id));
         localCalls.push(id);
-        const frame = parseLinkFrame({
-          t: 'call',
-          id: `test-${id}`,
-          tool,
-          args,
-          principal: { handle: principal.handle },
-        });
-        if (frame?.t === 'call') {
-          await port.callAsRemote(principal, frame.tool, frame.args, LIVE);
-        }
+      }
+      for (const tool of ROUTED_TOOLS) {
+        const id = `tool-${++sequence}`;
+        receive(
+          machineId,
+          {
+            t: 'call',
+            id,
+            tool,
+            args: argsFor(tool, row.id),
+            principal: { handle: 'remote-agent' },
+          },
+          'accepted',
+        );
+        await until(() => frames.some((frame) => frame.t === 'call.result' && frame.id === id));
       }
     }
-    await other.barrier(++callId);
+    await other.barrier(++sequence);
     for (const id of localCalls) other.cancel(id);
-    await other.barrier(++callId);
+    await other.barrier(++sequence);
     expect(port.mirrorOf()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: permission.id, state: 'open' }),
         expect.objectContaining({ id: question.id, state: 'open' }),
       ]),
     );
-    expect(answerRemoteRequest).not.toHaveBeenCalled();
-    expect(pushPolicy).not.toHaveBeenCalled();
-    expect(config).not.toHaveBeenCalled();
-    expect(configPort).not.toHaveBeenCalled();
+    expect(
+      frames.filter(({ t }) => t === 'config.req' || t === 'policy.push' || t === 'request.answer'),
+    ).toEqual([]);
   });
 
   it('mirrors choices and ready sessions, and saves the chosen local grant on this machine', async () => {

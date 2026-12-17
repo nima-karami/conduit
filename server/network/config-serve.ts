@@ -75,6 +75,7 @@ export interface ConfigServeDeps {
   activity(query: ActivityQuery): ActivityPage;
   send(machineId: string, frame: ConfigResponse): void;
   audit(event: AuditEvent): void;
+  log(area: ConfigArea): void;
   setTimer(callback: () => void, delayMs: number): () => void;
 }
 
@@ -182,8 +183,12 @@ export function createConfigServe(d: ConfigServeDeps) {
     if (controllers.length === 0) return;
     const revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'] = {};
     for (const area of areas) {
-      const current = read(area);
-      if (current.ok && 'rev' in current.result) revs[area] = current.result.rev;
+      try {
+        const current = read(area);
+        if (current.ok && 'rev' in current.result) revs[area] = current.result.rev;
+      } catch {
+        d.log(area);
+      }
     }
     if (Object.keys(revs).length === 0) return;
     for (const machineId of controllers) d.send(machineId, { t: 'config.changed', revs });

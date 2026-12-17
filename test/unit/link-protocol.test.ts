@@ -1324,7 +1324,6 @@ it('validates each configuration operation', () => {
     expect(parseLinkFrame(request(op)), op.op).toEqual(request(op));
   }
   expect(parseLinkFrame(request({ op: 'settings.reset' }))).toBeNull();
-  expect(parseLinkFrame(request({ ...settings, patch: { networkPort: 5 } }))).toBeNull();
   expect(parseLinkFrame(request({ op: 'settings.get', extra: true }))).toBeNull();
   expect(parseLinkFrame(request({ op: 'file.get', file: 'library' }))).toBeNull();
   expect(parseLinkFrame(request({ op: 'activity.get', query: { limit: 101 } }))).toBeNull();
@@ -1339,6 +1338,19 @@ it('validates each configuration operation', () => {
     ),
   ).toBeNull();
 });
+
+it.each(['networkPort', '__proto__'])(
+  'rejects the boolean setting key %s outside the allowlist',
+  (key) => {
+    expect(
+      parseLinkFrame({
+        t: 'config.req',
+        id: 'config-1',
+        op: { op: 'settings.set', baseRev: 'rev', patch: { [key]: true }, confirmed: [] },
+      }),
+    ).toBeNull();
+  },
+);
 
 it('validates configuration result and revision payloads', () => {
   const reply = (result: unknown) => ({ t: 'config.res', id: 'config-1', ok: true, result });
