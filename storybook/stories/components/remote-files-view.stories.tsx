@@ -43,7 +43,6 @@ export const ReadError: Story = {
     expect(await canvas.findByRole('button', { name: 'Retry' })).toBeVisible(),
 };
 export const Offline: Story = { args: { row: { ...remoteRow, machineState: 'down' } } };
-export const BrowseOnly: Story = { args: { onOpenFile: undefined }, parameters: { host: ready } };
 export const KeyboardFocus: Story = {
   parameters: { host: ready },
   play: async ({ canvas }) => {

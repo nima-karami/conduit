@@ -49,11 +49,14 @@ export const Local: Story = {};
 export const Remote: Story = {
   args: { machineId: workshop.machineId },
   parameters: {
-    host: settingsMachineHost(workshop, { ok: true, result: workshopSnapshot }),
+    host: settingsMachineHost(workshop, {
+      ok: true,
+      result: { ...workshopSnapshot, values: { ...workshopSnapshot.values, trackCwd: false } },
+    }),
   },
   play: async ({ canvas }) => {
     const toggle = await canvas.findByRole('switch', { name: 'Track working directory' });
-    await waitFor(() => expect(toggle).toBeChecked());
+    await waitFor(() => expect(toggle).not.toBeChecked());
   },
 };
 export const Loading: Story = {

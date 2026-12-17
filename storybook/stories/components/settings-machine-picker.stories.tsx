@@ -15,14 +15,18 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 export const ThisComputer: Story = {};
-export const LocalOnly: Story = { args: { machines: [] } };
+export const LocalOnly: Story = {
+  args: { machines: [] },
+  play: async ({ canvas }) =>
+    expect(canvas.queryByRole('combobox', { name: 'Settings machine' })).not.toBeInTheDocument(),
+};
 export const RemoteSelected: Story = { args: { value: workshop.machineId } };
 export const LongMachineName: Story = {
   args: { machines: [{ ...workshop, name: LONG_TEXT }], value: workshop.machineId },
 };
 export const OpenFromKeyboard: Story = {
   play: async ({ canvas, canvasElement }) => {
-    const picker = canvas.getByRole('combobox');
+    const picker = await canvas.findByRole('combobox', { name: 'Settings machine' });
     await userEvent.tab();
     await expect(picker).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}');

@@ -56,9 +56,10 @@ export const SearchNoResults: Story = {
 export const MachinesOnly: Story = { args: { view: { ...DEFAULT_LINKS_VIEW, show: 'machines' } } };
 export const KeyboardFocus: Story = {
   play: async ({ canvas }) => {
-    const first = canvas.getAllByRole('treeitem')[0];
-    first.focus();
+    const guest = await canvas.findByRole('treeitem', { name: /Juniper studio/ });
+    guest.focus();
+    await expect(guest).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}');
-    await expect(canvas.getAllByRole('treeitem')[1]).toHaveFocus();
+    await expect(await canvas.findByRole('treeitem', { name: /Orchard workshop/ })).toHaveFocus();
   },
 };

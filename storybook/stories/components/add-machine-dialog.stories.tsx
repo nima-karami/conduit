@@ -46,7 +46,11 @@ const startConnection: NonNullable<Story['play']> = async ({ canvasElement }) =>
 
 export const Connecting: Story = {
   args: { onSubmit: fn<() => Promise<MachineActionResult>>(() => new Promise(() => {})) },
-  play: startConnection,
+  play: async (context) => {
+    await startConnection(context);
+    const page = within(context.canvasElement.ownerDocument.body);
+    await expect(await page.findByText(`Connecting to ${hostname}…`)).toBeVisible();
+  },
 };
 export const Unreachable: Story = {
   args: {

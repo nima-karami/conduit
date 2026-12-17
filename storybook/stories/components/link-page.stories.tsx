@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { DEFAULT_SPACES_VIEW } from '../../../src/sidebar-view';
 import { LinkPage } from '../../../webview/components/link-page';
 import { demoProjects, demoSessions, LONG_TEXT } from '../../fixtures/base';
@@ -113,5 +113,9 @@ export const LongGuestName: Story = {
 };
 export const Renaming: Story = { args: { ...Guest.args, renaming: true } };
 export const ActionsOpen: Story = {
-  play: async ({ canvas }) => userEvent.click(canvas.getByRole('button', { name: /Actions for/ })),
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /Actions for/ }));
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(await page.findByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  },
 };
