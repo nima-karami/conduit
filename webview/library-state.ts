@@ -5,7 +5,7 @@ import type {
   LibraryUiState,
   SourceCheck,
 } from '../src/contracts/library';
-import { libraryBridge, subscribe } from './bridge';
+import { getLibraryBridge, subscribe } from './bridge';
 import { LIBRARY_STR as S } from './library-strings';
 import { pushToast } from './toast-store';
 
@@ -16,7 +16,7 @@ export function libraryError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function useLibraryState(api = libraryBridge) {
+export function useLibraryState(api = getLibraryBridge()) {
   const latest = useRef<LibraryUiState | null>(null);
   const broadcasts = useRef(0);
   const pending = useRef(false);

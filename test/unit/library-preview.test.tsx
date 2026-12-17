@@ -5,8 +5,11 @@ import { expect, it, vi } from 'vitest';
 import { LIBRARY_LIMITS, type LibraryCollection } from '../../src/contracts/library';
 import { LibraryPreview, LibraryTree } from '../../webview/components/library-preview';
 
-const preview = vi.hoisted(() => vi.fn());
-vi.mock('../../webview/bridge', () => ({ libraryBridge: { preview } }));
+const { preview, library } = vi.hoisted(() => {
+  const preview = vi.fn();
+  return { preview, library: { preview } };
+});
+vi.mock('../../webview/bridge', () => ({ getLibraryBridge: () => library }));
 
 const collection: LibraryCollection = {
   id: 'c-12345678',
