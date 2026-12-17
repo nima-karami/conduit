@@ -81,6 +81,8 @@ Spaces sync, rename, move, relaunch and start on a remote (M2). Settings picker,
 The lead commits each block **before** opening that slice's lanes: C1 is Task 1.1, C2 is Task 2.1, C3 is Task 4.1, C4 is Task 5.1. Nothing is added to them by a lane.
 
 ### C1 — terminal size (link minor 12)
+
+Minor 12 does not receive the monitor request priority added with minor 13.
 ```ts
 // src/contracts/terminal-size.ts  (new)
 import type { TermGeometry } from '../protocol';
@@ -111,6 +113,8 @@ export const SIZE_OWNER_MIN_MINOR = 12;
 Validation: `drive.size` takes the checks of `drive.resize` plus a string `viewId` and boolean `claim`. `view.owner.name` is null or printable and at most `MAX_NAME_CHARS`. A `remote.resize` without `viewId` comes from an app older than this server and counts as a claim.
 
 ### C2 — remote rows (link minor 13)
+
+Monitor requests carry optional `priority: RequestPriority` from minor 13. Missing priority is normal. The strict snapshot parser rejects invalid priority values.
 ```ts
 // src/contracts/link-protocol.ts
 export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
