@@ -19,7 +19,14 @@ export interface Size {
   height: number;
 }
 
-export function clampMenuPosition(requested: Point, menu: Size, viewport: Size, margin = 8): Point {
+export const MENU_VIEWPORT_MARGIN = 8;
+
+export function clampMenuPosition(
+  requested: Point,
+  menu: Size,
+  viewport: Size,
+  margin = MENU_VIEWPORT_MARGIN,
+): Point {
   const maxX = viewport.width - menu.width - margin;
   const maxY = viewport.height - menu.height - margin;
   const x = Math.max(margin, Math.min(requested.x, maxX));
@@ -59,7 +66,7 @@ export function besidePopover(
   menu: Size,
   viewport: Size,
   gap: number,
-  margin = 8,
+  margin = MENU_VIEWPORT_MARGIN,
 ): Point {
   const roomRight = viewport.width - rect.right - gap - margin;
   const roomLeft = rect.left - gap - margin;

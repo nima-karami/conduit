@@ -18,6 +18,8 @@ interface MenuRow {
   /** Dim secondary text after the label (a repo name): kept in its own case under an
    *  uppercasing theme, and the part that ellipsizes when the menu is narrower than the row. */
   detail?: string;
+  /** Select options can use label text from data instead of fixed action names. */
+  wrapLabel?: boolean;
   /** Row identity when labels can repeat (two folders of the same name). Defaults to the label. */
   key?: string;
   icon?: ReactNode;
@@ -349,7 +351,9 @@ export function ContextMenu({
             )}
           >
             {it.icon && <span className="ctxmenu__icon">{it.icon}</span>}
-            <span className="ctxmenu__label">{it.label}</span>
+            <span className="ctxmenu__label" data-wrap={it.wrapLabel || undefined}>
+              {it.label}
+            </span>
             {it.detail !== undefined && <span className="ctxmenu__detail">{it.detail}</span>}
             {it.submenu ? (
               <span className="ctxmenu__hint" aria-hidden="true">
