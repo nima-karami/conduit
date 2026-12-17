@@ -321,7 +321,7 @@ One task, because the return type changes through all of these at once. Three co
 **Files:** Create `webview/machine-mcp-api.ts`. Test `test/unit/machine-mcp-api.test.ts`.
 **Produces:** `machineMcpApi(base: ConduitMcpApi, machine: MachineRef, config: SettingsTarget['config']): ConduitMcpApi`.
 - [ ] 'roles, default, cli and peer edits go to remoteEdit; one session's to sessionRules.set; grants to revokeGrant with the machine; activity to activity.get'. 'a rule's space shows its name from `spaces`, or "a space on {machine}"'.
-- [ ] 'preview, replay, allow once and activity lookup answer null for a machine', and the pages hide those controls; they need that machine's own window.
+- [ ] 'preview, replay and activity lookup answer null for a machine' and the remote adapter omits Allow once. Hide these controls because they need that machine's own window.
 #### Task 5.3: The two questions (serial)
 **Files:** Modify `webview/components/permissions-assignments.tsx`, `webview/components/mcp-section.tsx`, `webview/components/agent-setup-group.tsx`, `webview/settings-target.tsx`, `webview/conduit-mcp-strings.ts`. Test `test/unit/settings-mcp-tab.test.tsx`.
 - [ ] 'two groups with the machine's names; one row per controller; on This computer too'. 'a rule conflict shows ConflictLine', in place of the old panel's two buttons and words. 'offline: a drafted rule says Waiting for {machine}, and nothing else offline can be edited'.
