@@ -1,0 +1,61 @@
+import { expect, it } from 'vitest';
+import type { LinkFrame } from '../../src/contracts/link-protocol';
+import { admits, frameLane, sendChannel } from '../../src/network/link-channel';
+
+const control = [
+  'call',
+  'drive.input',
+  'drive.resize',
+  'drive.size',
+  'drive.open',
+  'drive.close',
+  'drive.stage',
+  'drive.discard',
+  'fs.req',
+  'fs.write',
+  'fs.watch',
+  'fs.unwatch',
+  'git.req',
+  'request.answer',
+  'policy.push',
+  'policy.revoke',
+  'library.result',
+] satisfies LinkFrame['t'][];
+
+const served = [
+  'call.result',
+  'drive.result',
+  'drive.staged',
+  'fs.res',
+  'fs.changed',
+  'git.res',
+  'request.mirror',
+  'request.answered',
+  'policy.changed',
+  'policy.pushed',
+  'library.call',
+] satisfies LinkFrame['t'][];
+
+it('every control frame is admitted only from a connection the peer opened', () => {
+  for (const frame of control) {
+    expect(admits(frameLane(frame), 'accepted'), frame).toBe(true);
+    expect(admits(frameLane(frame), 'dialed'), frame).toBe(false);
+  }
+});
+
+it('a served frame is admitted only from a connection I opened', () => {
+  for (const frame of served) {
+    expect(admits(frameLane(frame), 'dialed'), frame).toBe(true);
+    expect(admits(frameLane(frame), 'accepted'), frame).toBe(false);
+  }
+});
+
+it('sendChannel gives null when the lane’s own connection is down, even if the other is up', () => {
+  expect(sendChannel('control', { dialed: false, accepted: true })).toBeNull();
+  expect(sendChannel('served', { dialed: true, accepted: false })).toBeNull();
+  expect(sendChannel('control', { dialed: true, accepted: true })).toBe('dialed');
+  expect(sendChannel('served', { dialed: true, accepted: true })).toBe('accepted');
+  expect(sendChannel('either', { dialed: true, accepted: true })).toBe('dialed');
+  expect(sendChannel('either', { dialed: false, accepted: true })).toBe('accepted');
+  expect(sendChannel('either', { dialed: false, accepted: false })).toBeNull();
+});
