@@ -54,7 +54,7 @@ import type {
 } from '../types';
 import type { ConversationRecoveryMethods } from './agent-identity';
 import type { DisplayFacts } from './frames';
-import type { Capability, GitOp, GitReqArgs, GitResult } from './link-protocol';
+import type { AgentOp, Capability, GitOp, GitReqArgs, GitResult, LinkFrame } from './link-protocol';
 import type {
   AgentSetupStep,
   ConnectMachineResult,
@@ -657,6 +657,10 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     params: { machineId: string; sessionId: string; batchId: string };
     result: Empty;
   };
+  'remote.agent': {
+    params: { machineId: string; requestId: string; op: AgentOp };
+    result: RemoteAgentReply;
+  };
   'remote.input': { params: { machineId: string; sessionId: string; data: string }; result: Empty };
   'remote.resize': {
     params: {
@@ -847,12 +851,24 @@ export interface ServerEventEnvelope<E extends ServerEvent = ServerEvent> {
  * SessionStartResult instead, MCP opens in their tool result (C7 DomainOpenOutcome). A stale
  * `term.input` generation is dropped silently, so no error kind exists for it.
  */
+type RemoteAgentSuccess = Omit<Extract<LinkFrame, { t: 'agent.res'; ok: true }>, 't' | 'id'>;
+type RemoteAgentRefusal = Omit<Extract<LinkFrame, { t: 'agent.res'; ok: false }>, 't' | 'id'>;
+export type RemoteAgentReply =
+  | RemoteAgentSuccess
+  | RemoteAgentRefusal
+  | {
+      ok: false;
+      error: 'peer_unreachable' | 'peer_incompatible' | 'peer_revoked' | 'no_answer';
+      message: string;
+    };
+
 export type ServerErrorKind =
   | 'not_found'
   | 'conflict'
   | 'refused'
   | 'unavailable'
   | 'invalid'
+  | 'invalid_value'
   | 'server_stopping'
   | 'peer_unreachable'
   | 'peer_revoked'

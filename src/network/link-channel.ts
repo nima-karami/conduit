@@ -18,6 +18,8 @@ const LANES: Record<LinkFrame['t'], FrameLane> = {
   receipt: 'either',
   snapshot: 'served',
   'space.sync': 'either',
+  'agent.req': 'control',
+  'agent.res': 'served',
   'guest.directory': 'either',
   'view.open': 'control',
   'view.opened': 'served',

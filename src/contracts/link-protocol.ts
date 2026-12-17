@@ -7,8 +7,10 @@ import {
   type GrantChoice,
 } from '../conduit-mcp/grant-store';
 import type { RequestPriority } from '../conduit-mcp/request-types';
+import { isToolName } from '../conduit-mcp/tool-policy';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
 import { MAX_NAME_CHARS } from '../network/addresses';
+import type { PlacementConfirm, SpaceRuleChange } from '../placement';
 import type {
   CommitNode,
   DirEntryDTO,
@@ -18,6 +20,7 @@ import type {
   HistoryState,
   RepoSnapshot,
 } from '../protocol';
+import { BRIEF_MAX_BYTES } from '../role-brief';
 import { isSpaceSyncBody, type SpaceRecord } from '../space-sync';
 import type { TerminalImageWire } from '../terminal-attachments';
 import type { AgentStatusText, SessionAttentionFacts, SessionIconKind } from '../types';
@@ -48,10 +51,14 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 11 added `library.call` / `library.result`, sent by an ssh remote to its controller (CON-129).
 // minor 12 added size ownership; minor 13 added the session detail fields
 // (docs/plans/2026-12-16-linked-machines-as-one.plan.md, C1 and C2).
-// Minor 14 adds shared-space sync (shared-spaces plan D3).
+// Minor 14 adds shared-space sync and agent management (shared-spaces plan D3 and D4).
 // Minor 15 adds owner answers and their permission descriptions (remote-settings plan, E2).
 export const LINK_PROTOCOL = { major: 1, minor: 15 } as const;
 export const SPACE_SYNC_MIN_MINOR = 14;
+export const AGENT_MANAGE_MIN_MINOR = 14;
+export const AGENT_OP_MS = 15_000;
+export const AGENT_START_MS = 30_000;
+export const FOLDER_NAMES_MAX = 1000;
 export const OWNER_ANSWER_MIN_MINOR = 15;
 /** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
 export const SESSION_DETAIL_MIN_MINOR = 13;
@@ -253,8 +260,56 @@ export function helloPlatform(platform: string, arch: string): HelloPlatform {
   return { os, arch: cpu };
 }
 
+export type AgentOp =
+  | { op: 'rename'; sessionId: string; name: string }
+  | { op: 'move'; sessionId: string; space: string | null; confirm: PlacementConfirm }
+  | { op: 'relaunch' | 'remove'; sessionId: string }
+  | {
+      op: 'start';
+      agentId: string;
+      folder: string;
+      roots: string[];
+      name: string | null;
+      space: string | null;
+      brief: { kind: 'agent' } | { kind: 'none' } | { kind: 'text'; text: string };
+      confirm: PlacementConfirm;
+    }
+  | { op: 'folders'; path: string | null };
+
+export type AgentOpResult =
+  | { op: 'rename' | 'move' | 'relaunch' | 'remove' }
+  | { op: 'start'; sessionId: string; droppedRoots: string[] }
+  | { op: 'folders'; path: string; parent: string | null; names: string[]; truncated: boolean };
+
+const AGENT_OP_ERRORS = [
+  'not_found',
+  'invalid_value',
+  'space_missing',
+  'folder_missing',
+  'unknown_agent',
+  'launch_failed',
+  'launch_unconfirmed',
+  'still_running',
+  'needs_confirmation',
+  'links_unavailable',
+  'capability_off',
+  'unavailable',
+] as const;
+export type AgentOpError = (typeof AGENT_OP_ERRORS)[number];
+
+type AgentOpReply =
+  | { ok: true; result: AgentOpResult }
+  | {
+      ok: false;
+      error: AgentOpError;
+      message: string;
+      confirm?: { guests: string[]; rules: SpaceRuleChange[]; guestIds: string[] };
+    };
+
 export type LinkFrame =
   | { t: 'space.sync'; first: boolean; records: SpaceRecord[] }
+  | { t: 'agent.req'; id: string; op: AgentOp }
+  | ({ t: 'agent.res'; id: string } & AgentOpReply)
   | HelloFrame
   /** An ssh peer's signature over our nonce, bound to both machine ids; see server/network/identity.ts. */
   | { t: 'hello.proof'; sig: string }
@@ -565,6 +620,12 @@ export function isTerminalAttachmentPath(value: unknown): value is string {
 export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | null {
   if (!isRec(raw) || typeof raw.t !== 'string') return null;
   switch (raw.t) {
+    case 'agent.req':
+      return frame(raw, 'agent.req', ['id', 'op'], (r) => isCallId(r.id) && isAgentOp(r.op))
+        ? raw
+        : null;
+    case 'agent.res':
+      return parseAgentReply(raw);
     case 'space.sync':
       return frame(raw, 'space.sync', ['first', 'records'], ({ first, records }) =>
         isSpaceSyncBody({ first, records }),
@@ -1027,6 +1088,139 @@ function isGitResult(v: unknown): boolean {
 
 type Rec = Record<string, unknown>;
 type FrameOf<T extends LinkFrame['t']> = Extract<LinkFrame, { t: T }>;
+
+const isAgentId = (v: unknown): boolean => isPrintableCapped(v, 128);
+const isAgentName = (v: unknown): boolean => isPrintableCapped(v, MAX_NAME_CHARS);
+const isAgentPath = (v: unknown): boolean =>
+  str(v) && isFsPath(v) && /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/u.test(v);
+const isAgentSpaceId = (v: unknown): boolean => isPrintableCapped(v, 64);
+const isPlacementList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= 256 && v.every((id) => isPrintableCapped(id, 512));
+
+function isAgentBrief(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  if (v.kind === 'agent' || v.kind === 'none') return hasKeys(v, ['kind']);
+  return (
+    v.kind === 'text' &&
+    hasKeys(v, ['kind', 'text']) &&
+    str(v.text) &&
+    v.text.length <= BRIEF_MAX_BYTES &&
+    new TextEncoder().encode(v.text).length <= BRIEF_MAX_BYTES
+  );
+}
+
+export function isAgentOp(v: unknown): v is AgentOp {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'rename':
+      return (
+        hasKeys(v, ['op', 'sessionId', 'name']) && isAgentId(v.sessionId) && isAgentName(v.name)
+      );
+    case 'move':
+      return (
+        hasKeys(v, ['op', 'sessionId', 'space', 'confirm']) &&
+        isAgentId(v.sessionId) &&
+        nullable(v.space, isAgentSpaceId) &&
+        isPlacementConfirm(v.confirm)
+      );
+    case 'relaunch':
+    case 'remove':
+      return hasKeys(v, ['op', 'sessionId']) && isAgentId(v.sessionId);
+    case 'start':
+      return (
+        hasKeys(v, ['op', 'agentId', 'folder', 'roots', 'name', 'space', 'brief', 'confirm']) &&
+        isAgentId(v.agentId) &&
+        isAgentPath(v.folder) &&
+        Array.isArray(v.roots) &&
+        v.roots.length <= 32 &&
+        v.roots.every(isAgentPath) &&
+        nullable(v.name, isAgentName) &&
+        nullable(v.space, isAgentSpaceId) &&
+        isAgentBrief(v.brief) &&
+        isPlacementConfirm(v.confirm)
+      );
+    case 'folders':
+      return hasKeys(v, ['op', 'path']) && nullable(v.path, isAgentPath);
+    default:
+      return false;
+  }
+}
+
+function isPlacementConfirm(v: unknown): boolean {
+  return hasKeys(v, ['guests', 'rules']) && isPlacementList(v.guests) && isPlacementList(v.rules);
+}
+
+function isAgentOpResult(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'rename':
+    case 'move':
+    case 'relaunch':
+    case 'remove':
+      return hasKeys(v, ['op']);
+    case 'start':
+      return (
+        hasKeys(v, ['op', 'sessionId', 'droppedRoots']) &&
+        isAgentId(v.sessionId) &&
+        Array.isArray(v.droppedRoots) &&
+        v.droppedRoots.length <= 32 &&
+        v.droppedRoots.every(isAgentPath)
+      );
+    case 'folders':
+      return (
+        hasKeys(v, ['op', 'path', 'parent', 'names', 'truncated']) &&
+        isAgentPath(v.path) &&
+        nullable(v.parent, isAgentPath) &&
+        bool(v.truncated) &&
+        Array.isArray(v.names) &&
+        v.names.length <= FOLDER_NAMES_MAX &&
+        v.names.every(
+          (name) =>
+            isPrintableCapped(name, FS_NAME_MAX) &&
+            !/[\\/]/u.test(name) &&
+            name !== '.' &&
+            name !== '..',
+        )
+      );
+    default:
+      return false;
+  }
+}
+
+function isAgentOpConfirmation(v: unknown): boolean {
+  return (
+    hasKeys(v, ['guests', 'guestIds', 'rules']) &&
+    isPlacementList(v.guests) &&
+    isPlacementList(v.guestIds) &&
+    v.guests.length === v.guestIds.length &&
+    Array.isArray(v.rules) &&
+    v.rules.length <= 256 &&
+    v.rules.every(
+      (rule) =>
+        hasKeys(rule, ['key', 'tool', 'effect']) &&
+        isPrintableCapped(rule.key, 512) &&
+        isToolName(rule.tool) &&
+        oneOf(rule.effect, ['allow_starts', 'limit_stops']),
+    )
+  );
+}
+
+function parseAgentReply(r: Rec): LinkFrame | null {
+  if (!isCallId(r.id) || !bool(r.ok)) return null;
+  if (r.ok)
+    return frame(r, 'agent.res', ['id', 'ok', 'result'], (v) => isAgentOpResult(v.result))
+      ? r
+      : null;
+  if (!oneOf(r.error, AGENT_OP_ERRORS) || !str(r.message) || r.message.length > ERROR_MESSAGE_MAX)
+    return null;
+  if (r.error === 'needs_confirmation')
+    return frame(r, 'agent.res', ['id', 'ok', 'error', 'message', 'confirm'], (v) =>
+      isAgentOpConfirmation(v.confirm),
+    )
+      ? r
+      : null;
+  return frame(r, 'agent.res', ['id', 'ok', 'error', 'message'], () => true) ? r : null;
+}
 
 const BYE_REASONS = [
   'duplicate',

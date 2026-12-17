@@ -75,3 +75,8 @@ it('admits space sync on both linked channels', () => {
   expect(admits(frameLane('space.sync'), 'dialed')).toBe(true);
   expect(admits(frameLane('space.sync'), 'accepted')).toBe(true);
 });
+
+it('sends agent requests on the control lane and responses on the served lane', () => {
+  expect(frameLane('agent.req')).toBe('control');
+  expect(frameLane('agent.res')).toBe('served');
+});
