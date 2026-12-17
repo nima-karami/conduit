@@ -485,10 +485,17 @@ export async function runRemoteSettings({
 
     const agents = JSON.parse(original);
     const label = 'Linked echo';
+    if (scenes.includes('settings-machine-agents-file')) {
+      await editor.fill(JSON.stringify([{ id: 'linked-echo', label, command: '' }], null, 2));
+      await settings(page).getByRole('button', { name: 'Save', exact: true }).click();
+      await settings(page)
+        .getByText(/linked-echo: command must be a non-empty string/)
+        .waitFor();
+      await show('settings-machine-agents-file', own);
+    }
     await editor.fill(
       JSON.stringify([...agents, { ...agents[0], id: 'remote-settings-echo', label }], null, 2),
     );
-    await show('settings-machine-agents-file', own);
     await settings(page).getByRole('button', { name: 'Save', exact: true }).click();
     assert(
       await until(async () => {

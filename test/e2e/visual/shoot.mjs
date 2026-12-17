@@ -1724,8 +1724,15 @@ async function captureSharedSize(theme, names) {
       await capture(remote, 'links-size-scaled');
     }
     if (names.includes('links-size-scroll')) {
-      await sizeWindow(remote.app, 740, 580);
-      await remotePane.locator('.terminal-grid-scroll--wide').waitFor({ state: 'visible' });
+      await sizeWindow(remote.app, Math.min(width, 1130), Math.min(height, 690));
+      const scroll = remotePane.locator('.terminal-grid-scroll--wide');
+      await scroll.waitFor({ state: 'visible' });
+      await remotePane.getByRole('button', { name: 'Use this size' }).focus();
+      await remote.page.keyboard.press('Tab');
+      assert(
+        await scroll.evaluate((node) => node === document.activeElement),
+        'Tab focuses the mirror scrollbar',
+      );
       await capture(remote, 'links-size-scroll');
     }
     if (names.includes('links-size-letterbox')) {
