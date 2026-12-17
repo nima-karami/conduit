@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { c2AuthIfRunning } from './c2-auth.mjs';
@@ -139,6 +139,39 @@ async function run() {
       `second run summary: ${JSON.stringify(second.summary)}`,
     );
     assert(second.machineId === first.machineId, 'second bootstrap linked a different machine');
+
+    phase('3. reconnect after the saved runtime is collected');
+    const collected = join(remoteUserData, 'runtime', '0.0.0-collected');
+    const stale = {
+      ...first.ssh,
+      node: join(collected, 'node'),
+      mainJs: join(collected, 'server', 'main.js'),
+    };
+    mkdirSync(collected);
+    symlinkSync(first.ssh.node, stale.node);
+    symlinkSync(join(appDir, 'server'), join(collected, 'server'), 'dir');
+    const repinned = await a.c2.call('link.sshAdd', { ssh: stale });
+    assert(
+      repinned?.ok === true && repinned.machineId === first.machineId,
+      'could not pin the old runtime',
+    );
+    const disconnected = await a.c2.call('machines.disconnect', { machine: first.machineId });
+    assert(disconnected?.ok === true, `disconnect: ${JSON.stringify(disconnected)}`);
+    rmSync(collected, { recursive: true });
+
+    const reconnected = await a.c2.call('machines.connect', { machine: first.machineId });
+    assert(
+      reconnected?.ok === true &&
+        reconnected.value.installed === false &&
+        reconnected.value.upgraded === false,
+      `reconnect: ${JSON.stringify(reconnected)}`,
+    );
+    const links = JSON.parse(readFileSync(join(a.userData, 'network', 'links.json'), 'utf8')).links;
+    const savedLink = links.find((entry) => entry.machineId === first.machineId);
+    assert(
+      savedLink?.ssh?.mainJs === first.ssh.mainJs,
+      'reconnect did not persist the live runtime',
+    );
   } catch (error) {
     scenarioFailed = true;
     if (a) {

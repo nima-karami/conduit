@@ -7,6 +7,7 @@ import pins from '../../build/runtime-pins.json';
 import {
   createAgentProbe,
   createBootstrapper,
+  createRuntimeEndpointProbe,
   machineMetaOf,
 } from '../../server/network/bootstrap';
 import type { SshExecOptions, SshExecResult } from '../../server/network/ssh-exec';
@@ -376,6 +377,56 @@ describe('macOS bootstrap', () => {
       expect(r.calls.map((c) => c.kind)).toEqual(['family', 'probe']);
     },
   );
+});
+
+describe('reconnect runtime probe', () => {
+  const userData = '/Users/u/Library/Application Support/conduit';
+  const stale = {
+    target: 'mac',
+    userData,
+    node: `${userData}/runtime/1.2.1/node`,
+    mainJs: `${userData}/runtime/1.2.1/server/main.js`,
+  };
+  const probe: Probe = {
+    os: 'macos',
+    arch: 'arm64',
+    userData,
+    mac: { desktopProfile: true, guiLogin: true },
+    installed: ['1.2.3'],
+    recorded: { version: '1.2.3', linkMajor: LINK_PROTOCOL.major },
+  };
+  const check = (over: Probe = {}, endpoint = stale) => {
+    const r = remote({ ...happy, probe: { ...probe, ...over } });
+    const run = createRuntimeEndpointProbe({
+      ssh: { sshPath: 'ssh', controlDir: '/tmp' },
+      exec: r.exec,
+    });
+    return { value: run(endpoint), calls: r.calls };
+  };
+
+  it('finds the recorded, installed runtime after the saved version directory is removed', async () => {
+    const { value, calls } = check();
+    expect(await value).toEqual({
+      ...stale,
+      node: `${userData}/runtime/1.2.3/node`,
+      mainJs: `${userData}/runtime/1.2.3/server/main.js`,
+    });
+    expect(calls.map((c) => c.kind)).toEqual(['family', 'probe']);
+  });
+
+  it.each([
+    { installed: ['1.2.1', '1.2.3'] },
+    { installed: [] },
+    { recorded: null },
+    { recorded: { version: '1.2.3', linkMajor: LINK_PROTOCOL.major + 1 } },
+    { userData: '/Users/other/Library/Application Support/conduit' },
+  ])('does not infer a replacement from %j', async (over) => {
+    expect(await check(over).value).toBeNull();
+  });
+
+  it('does not replace a path outside the managed runtime layout', async () => {
+    expect(await check({}, { ...stale, node: '/usr/local/bin/node' }).value).toBeNull();
+  });
 });
 
 describe('bootstrap: the agent re-probe', () => {

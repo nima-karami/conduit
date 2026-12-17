@@ -1348,6 +1348,7 @@ describe('ssh links', { timeout: 60_000 }, () => {
     });
     expect(b.manager.send(a.id.machineId, { t: 'snapshot', snapshot })).toBe(true);
     const machines = createMachines({
+      refreshRuntime: async () => null,
       manager: a.manager,
       store: a.store,
       bootstrap: () => Promise.reject(new Error('not used: the machine is pinned')),
@@ -1981,6 +1982,31 @@ describe('ssh hello identity and per-host pinning', { timeout: 60_000 }, () => {
     expect(a.store.get(b.id.machineId)?.ssh).toEqual(moved);
     expect(a.store.get(b.id.machineId)).not.toHaveProperty('controller');
     expect(a.manager.isSshController(b.id.machineId)).toBe(false);
+  });
+
+  it('refreshes a pinned endpoint once and refuses a superseded runtime snapshot', async () => {
+    const { a, b, ssh } = await sshPair();
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: b.id.machineId });
+    const old = a.store.get(b.id.machineId);
+    if (old === null) throw new Error('missing machine pin');
+    a.store.setMachine(b.id.machineId, {
+      os: 'macos',
+      arch: 'arm64',
+      version: '1.2.3',
+      mode: 'light',
+      agents: ['claude'],
+      enabled: true,
+      survivesLogout: false,
+    });
+    const moved = { ...ENDPOINT, mainJs: '/opt/conduit-new/main.js' };
+    expect(await a.manager.addSshPeer(moved, old)).toEqual({ ok: true, machineId: b.id.machineId });
+    expect(a.store.get(b.id.machineId)?.machine?.mode).toBe('light');
+    expect(await a.manager.addSshPeer(ENDPOINT, old)).toEqual({
+      ok: false,
+      error: { code: 'ssh_failed', detail: 'not_adopted' },
+    });
+    expect(ssh.args).toHaveLength(2);
+    expect(a.store.get(b.id.machineId)?.ssh).toEqual(moved);
   });
 
   it('a dial to another target for a known machine is identity-conflict, and the endpoint stays', async () => {

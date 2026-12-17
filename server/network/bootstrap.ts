@@ -3,6 +3,7 @@ import path from 'node:path';
 import pinsJson from '../../build/runtime-pins.json';
 import { SHIM_LEAF } from '../../src/conduit-mcp/install-entries';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
+import { LINK_PROTOCOL } from '../../src/contracts/link-protocol';
 import type { MachineMeta } from '../../src/contracts/machines';
 import type { BootstrapResult, BootstrapSummary, SshEndpoint } from '../../src/contracts/ssh-link';
 import { planInstall } from '../../src/network/install-plan';
@@ -395,6 +396,55 @@ export function createAgentProbe(
   };
 }
 
+function runtimeEndpoint(
+  target: string,
+  userData: string,
+  platform: MachinePlatform,
+  version: string,
+): SshEndpoint {
+  const rp = platform.os === 'windows' ? path.win32 : path.posix;
+  const appDir = rp.join(userData, 'runtime', version);
+  return {
+    target,
+    userData,
+    node: rp.join(appDir, runtimeBinaryName('node', platform.node)),
+    mainJs: rp.join(appDir, 'server', 'main.js'),
+  };
+}
+
+export function createRuntimeEndpointProbe(
+  o: Pick<BootstrapperOptions, 'ssh' | 'exec'>,
+): (stale: SshEndpoint) => Promise<SshEndpoint | null> {
+  return async (stale) => {
+    const probing = await probeRemote(runOn(o, stale.target));
+    if (!probing.ok) return null;
+    const { os, arch, userData, installed, recorded } = probing.probed;
+    const platform = machinePlatformOf(os, arch);
+    if (
+      platform === null ||
+      userData !== stale.userData ||
+      recorded === null ||
+      recorded.linkMajor !== LINK_PROTOCOL.major ||
+      !/^[0-9][0-9A-Za-z.+-]*$/.test(recorded.version) ||
+      !installed.includes(recorded.version)
+    )
+      return null;
+
+    const rp = platform.os === 'windows' ? path.win32 : path.posix;
+    const oldVersion = rp.basename(rp.dirname(rp.dirname(stale.mainJs)));
+    const old = runtimeEndpoint(stale.target, userData, platform, oldVersion);
+    // Only a collected version directory justifies replacing a saved entry point.
+    if (
+      !/^[0-9][0-9A-Za-z.+-]*$/.test(oldVersion) ||
+      stale.node !== old.node ||
+      stale.mainJs !== old.mainJs ||
+      installed.includes(oldVersion)
+    )
+      return null;
+    return runtimeEndpoint(stale.target, userData, platform, recorded.version);
+  };
+}
+
 async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<BootstrapOutcome> {
   const run = runOn(o, target);
 
@@ -448,13 +498,11 @@ async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<Bo
 
   // 4. Ensure: the installed node starts the server under the probe's start method.
   const start = startMethodOf(probed);
-  const appDir = rp.join(runtimeRoot, version);
-  const mainJs = rp.join(appDir, 'server', 'main.js');
-  const node = rp.join(appDir, nodeName);
+  const ssh = runtimeEndpoint(target, probed.userData, platform, version);
   const ensure = await run(
     ensureCommand(family, {
-      node,
-      mainJs,
+      node: ssh.node,
+      mainJs: ssh.mainJs,
       userData: probed.userData,
       method: start.method,
       survivesLogout: start.survivesLogout,
@@ -477,7 +525,7 @@ async function bootstrapOnce(o: BootstrapperOptions, target: string): Promise<Bo
 
   return {
     ok: true,
-    ssh: { target, node, mainJs, userData: probed.userData },
+    ssh,
     summary: {
       os: platform.os,
       arch: platform.arch,
