@@ -119,6 +119,7 @@ export function SpaceRow({
 export function AgentGroupHeader({
   group,
   spaceName,
+  machine,
   roots,
   folded,
   tabbable,
@@ -128,6 +129,7 @@ export function AgentGroupHeader({
   group: AgentGroupKey;
   /** The Space a By space group is for; see SIDEBAR_STR.group. */
   spaceName?: string;
+  machine?: { name: string; offline: boolean };
   roots: number;
   folded: boolean;
   tabbable: boolean;
@@ -142,7 +144,7 @@ export function AgentGroupHeader({
       aria-level={1}
       data-agent-group={group}
       aria-expanded={!folded}
-      aria-label={SIDEBAR_STR.groupLabel(group, roots, { spaceName })}
+      aria-label={SIDEBAR_STR.groupLabel(group, roots, { spaceName, machine })}
       tabIndex={tabbable ? 0 : -1}
       onClick={onToggle}
       onFocus={onFocus}
@@ -150,7 +152,7 @@ export function AgentGroupHeader({
       <span className="proj__chevron" aria-hidden>
         {folded ? <IconChevron size={9} /> : <IconChevronDown size={9} />}
       </span>
-      <span className="proj__name">{SIDEBAR_STR.group(group, { spaceName })}</span>
+      <span className="proj__name">{SIDEBAR_STR.group(group, { spaceName, machine })}</span>
       <span className="proj__count">{roots}</span>
     </button>
   );

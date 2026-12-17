@@ -9,6 +9,7 @@ import {
   type AgentsView,
   DEFAULT_AGENTS_VIEW,
   DEFAULT_SPACES_VIEW,
+  effectiveAgentsView,
   isDefaultAgentsView,
   isDefaultSpacesView,
   LOCAL_MACHINE,
@@ -84,13 +85,14 @@ export function agentViewCounts(
 const countHint = (n: number): string | undefined => (n > 0 ? String(n) : undefined);
 
 export function buildAgentsViewMenu(
-  view: AgentsView,
+  saved: AgentsView,
   counts: { running: number; needsYou: number },
   machines: readonly { id: string; name: string }[],
   onChange: (next: AgentsView) => void,
 ): ViewMenuModel {
   const V = SIDEBAR_STR.viewMenu;
-  const set = (patch: Partial<AgentsView>) => () => onChange({ ...view, ...patch });
+  const view = effectiveAgentsView(saved, new Set(machines.map(({ id }) => id)));
+  const set = (patch: Partial<AgentsView>) => () => onChange({ ...saved, ...patch });
   const agentChips = {
     label: V.agentType,
     items: AGENT_KINDS.map((id) => ({
@@ -115,8 +117,8 @@ export function buildAgentsViewMenu(
                 checked: view.machines.includes(id),
                 onSelect: set({
                   machines: view.machines.includes(id)
-                    ? view.machines.filter((m) => m !== id)
-                    : [...view.machines, id].sort(),
+                    ? saved.machines.filter((m) => m !== id)
+                    : [...new Set([...saved.machines, id])].sort(),
                 }),
               }),
             ),

@@ -2785,18 +2785,17 @@ body.resizing .panel__resize::after {
   align-items: center;
   gap: 2px;
 }
-/* ---------- remote sessions and the Machines band (CON-41, spec §9) ----------
-   A remote session row has the local row's geometry, so the two read as one list. Its machine
-   is a neutral text badge: the accent stays on selection. */
+/* ---------- linked agents in the Agents tree ---------- */
 .remote-session {
   position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: var(--density-agent-child-h);
+  height: var(--density-agent-row-h);
   box-sizing: border-box;
   padding: 0 8px 0 0;
   --notch-line: transparent;
+  --session-status-color: var(--text-dim);
   border: 1px solid var(--notch-line);
   border-radius: var(--r-md);
   background: transparent;
@@ -2813,6 +2812,40 @@ body.resizing .panel__resize::after {
 .remote-session--active {
   --notch-line: var(--accent);
   background: var(--state-sel-bg);
+}
+.remote-session--child {
+  height: var(--density-agent-child-h);
+  color: var(--text-dim);
+}
+.remote-session--offline {
+  color: var(--text-dim);
+}
+.remote-session--offline .agent-mark {
+  opacity: var(--state-disabled-o);
+}
+.remote-session--attention {
+  background: var(--state-hover-bg);
+  --notch-line: var(--amber);
+}
+.remote-machine-icon {
+  flex: 0 0 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+.remote-machine-tooltip {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+  padding: 4px 8px;
+  max-width: min(260px, 90vw);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.agents--windowed .proj__label {
+  height: var(--density-agent-row-h);
 }
 .remote-session__presence {
   margin-inline-start: 6px;

@@ -298,3 +298,26 @@ describe('agentOwnState — stuck screens (CON-151)', () => {
 it('preserves a saved machine fold', () => {
   expect(parseSidebarUi({ foldedGroups: ['machine:m-1'] }).foldedGroups).toEqual(['machine:m-1']);
 });
+
+it('keeps the state age of a working agent through a link drop and return', () => {
+  const remote = { machineId: 'm-1', machineName: 'One', offline: false };
+  const online = { ...S('remote', { busy: true, lastActiveAt: 100 }), remote };
+  const offline = { ...online, remote: { ...remote, offline: true } };
+  const base = step(null, [], [online], {}, 1_000);
+  const lost = step(base, [online], [offline], {}, 2_000);
+  const back = step(lost, [offline], [online], {}, 3_000);
+  expect(lost.stateSince.remote).toBe(100);
+  expect(back.stateSince.remote).toBe(100);
+});
+
+it('omits age for an older peer until its first observed state change', () => {
+  const remote = { machineId: 'm-1', machineName: 'One', offline: false };
+  const idle = { ...S('remote'), remote };
+  const busy = { ...idle, busy: true };
+  expect(formatStateAge(0, Date.now(), true)).toBe('');
+  const base = step(null, [], [idle]);
+  const changed = step(base, [idle], [busy], {}, 2_000);
+  expect(base.stateSince.remote).toBe(0);
+  expect(changed.stateSince.remote).toBe(2_000);
+  expect(formatStateAge(changed.stateSince.remote, 3_000, true)).toBe('<1m');
+});

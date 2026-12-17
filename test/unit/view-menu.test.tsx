@@ -375,7 +375,7 @@ it('excludes offline agents from Running only while keeping offline asks', () =>
   ).toEqual({ running: 0, needsYou: 1 });
 });
 
-it('navigates across chip rows, toggles a machine with Space, and closes with Escape', async () => {
+it('navigates across chip rows and closes with Escape after a chip click', async () => {
   const seen = await renderAgents({}, [{ id: 'm-one', name: 'Awby' }]);
   await open();
   item('Other')?.focus();
@@ -383,9 +383,36 @@ it('navigates across chip rows, toggles a machine with Space, and closes with Es
   expect(document.activeElement).toBe(item('This computer'));
   await key('ArrowDown');
   expect(document.activeElement).toBe(item('Awby'));
-  await key(' ');
   await click(document.activeElement);
   expect(seen.at(-1)?.machines).toEqual(['m-one']);
   await key('Escape');
   expect(document.activeElement).toBe(trigger());
+});
+
+it('shows effective grouping and preserves inactive machine picks when changing the sort', () => {
+  const saved = { ...DEFAULT_AGENTS_VIEW, group: 'machine' as const, machines: ['missing'] };
+  const onChange = vi.fn();
+  const model = buildAgentsViewMenu(saved, COUNTS, [], onChange);
+  expect(model.sections[1].options.find((option) => option.checked)?.id).toBe('status');
+  expect(model.reset).toBeNull();
+  model.sections[0].options.find((option) => option.id === 'name')?.onSelect();
+  expect(onChange).toHaveBeenCalledWith({ ...saved, sort: 'name' });
+});
+
+it('unticks a selected machine chip', () => {
+  const saved = { ...DEFAULT_AGENTS_VIEW, machines: ['m-one', 'm-two'] };
+  const onChange = vi.fn();
+  const model = buildAgentsViewMenu(
+    saved,
+    COUNTS,
+    [
+      { id: 'm-one', name: 'One' },
+      { id: 'm-two', name: 'Two' },
+    ],
+    onChange,
+  );
+  const chip = model.sections[2].chips?.[1].items.find((item) => item.id === 'm-one');
+  expect(chip?.checked).toBe(true);
+  chip?.onSelect();
+  expect(onChange).toHaveBeenCalledWith({ ...saved, machines: ['m-two'] });
 });

@@ -458,3 +458,40 @@ describe('linked machines', () => {
     expect(effectiveAgentsView(saved, new Set(['m-one']))).toBe(saved);
   });
 });
+
+it('ignores a removed machine filter while preserving the saved preference', () => {
+  const saved = { ...DEFAULT_AGENTS_VIEW, group: 'machine' as const, machines: ['m-two'] };
+  expect(effectiveAgentsView(saved, new Set(['m-one', 'm-two']))).toBe(saved);
+  expect(effectiveAgentsView(saved, new Set(['m-one']))).toMatchObject({
+    group: 'machine',
+    machines: [],
+  });
+  expect(saved.machines).toEqual(['m-two']);
+  expect(
+    effectiveAgentsView({ ...saved, machines: ['local', 'm-two'] }, new Set(['m-one'])).machines,
+  ).toEqual(['local']);
+});
+
+it('groups a remote node whose machine is missing from the supplied order', () => {
+  const node = {
+    ...S('a'),
+    remote: { machineId: 'm-missing', machineName: 'Missing', offline: false },
+  };
+  const result = buildAgentTree({
+    sessions: [node],
+    machines: [{ id: 'm-one' }],
+    runtime: RUNTIME,
+    ui,
+    matchingIds: new Set(['a']),
+    askSessionIds: new Set(),
+    view: { ...DEFAULT_AGENTS_VIEW, group: 'machine' },
+  });
+  expect(groupsOf(result)).toEqual([['machine:m-missing', ['a']]]);
+});
+
+it('counts machine picks as filters and drops non-string persisted ids', () => {
+  expect(hasAgentFilters({ ...DEFAULT_AGENTS_VIEW, machines: ['m-one'] })).toBe(true);
+  expect(coerceAgentsView({ machines: ['m-one', 1, null, '', 'local', 'm-one'] }).machines).toEqual(
+    ['local', 'm-one'],
+  );
+});

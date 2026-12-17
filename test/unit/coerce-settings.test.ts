@@ -652,6 +652,23 @@ describe('coerceSettings — sidebar panel views', () => {
     expect(r.sidebarLinksView).toEqual({ sort: 'online', show: 'everyone' });
   });
 
+  it('restores a saved Agents view from before machine filters', () => {
+    const sidebarAgentsView = {
+      sort: 'created',
+      group: 'space',
+      runningOnly: true,
+      needsYou: true,
+      kinds: ['codex'],
+    };
+    expect(
+      restoreSettings(JSON.stringify({ version: 1, settings: { sidebarAgentsView } }))
+        .sidebarAgentsView,
+    ).toEqual({
+      ...sidebarAgentsView,
+      machines: [],
+    });
+  });
+
   it('survive a restart: serialize then restore', () => {
     const blob = serializeSettings({
       ...DEFAULT_SETTINGS,

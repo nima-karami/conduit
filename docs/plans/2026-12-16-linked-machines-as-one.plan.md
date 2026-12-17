@@ -217,7 +217,7 @@ The table applies only while a record has both directions (`ssh !== null && isCo
 | `src/agent-node.ts` | create | Neutral node type |
 | `src/agent-tree.ts`, `src/sidebar-state.ts`, `src/sidebar-view.ts`, `src/session-groups.ts` | modify | Tree, state, view and search over `AgentNode` |
 | `webview/remote-sessions.ts`, `webview/use-agent-runtime.ts`, `webview/sidebar-view-menu.ts`, `webview/components/view-menu.tsx` | modify | Remote nodes; runtime; machine group and filter |
-| `webview/components/sidebar.tsx`, `webview/components/session-card.tsx`, `webview/components/remote-session-row.tsx`, `webview/components/center-pane.tsx` | modify | Remote rows in the tree |
+| `webview/components/sidebar.tsx`, `webview/components/session-card.tsx`, `webview/components/remote-session-row.tsx`, `webview/components/center-pane.tsx`, `webview/components/project-group-header.tsx` | modify | Remote rows and machine headings in the tree |
 | `webview/machines-strings.ts`, `webview/sidebar-strings.ts`, `webview/icons.tsx`, `webview/styles.css`, `webview/app.tsx` | modify | Strings, link icon, styles, app wiring |
 | `server/network/remote-attention.ts` | create | Baseline and edges for linked machines |
 | `src/os-attention.ts`, `src/tray-counts.ts`, `server/tray-channel.ts` | modify | Notification text; tray counts with remotes |
@@ -580,8 +580,9 @@ where `RemoteSessionRowModel` is the type `RemoteSessionRow` from `webview/remot
 - [ ] 'the icon comes from the snapshot, then from the agent id for an older machine'.
 
 #### Task 3.2: The tree (G1)
+T3.1 and T3.2 land in one commit because the row's tree model is first available here.
 **Files:**
-- Modify: `webview/components/sidebar.tsx` (`flattenGroup` :110, `remoteByLead` :551, `onTreeKey` :839, `liveCount` :1180, empty states :1194-1221), `src/agent-tree.ts`, `webview/components/session-card.tsx` (remove `remoteChildren` and `remoteChildCount` when the sidebar feeds remote nodes into the tree)
+- Modify: `webview/components/sidebar.tsx` (`flattenGroup` :110, `remoteByLead` :551, `onTreeKey` :839, `liveCount` :1180, empty states :1194-1221), `src/agent-tree.ts`, `webview/components/project-group-header.tsx`, `webview/components/session-card.tsx` (remove `remoteChildren` and `remoteChildCount` when the sidebar feeds remote nodes into the tree)
 - Test: `test/unit/agent-tree.test.ts`, `test/unit/session-card.test.ts`
 - Test: `test/unit/sidebar-tree-ui.test.ts`
 
@@ -597,6 +598,9 @@ where `RemoteSessionRowModel` is the type `RemoteSessionRow` from `webview/remot
 - [ ] 'the menu on a remote row has Open and Close only; a stopped one has Open only', by right-click and by the keyboard menu key. Drag, pin and F2 do nothing on a remote row.
 - [ ] 'when the focused row vanishes, the next row takes focus'.
 - [ ] Each row stays a direct keyed child. 150 remote rows render only the visible window.
+- [ ] A saved machine filter ignores removed ids; if no selected id remains it shows every linked machine. Preserve the saved filter.
+- [ ] Older peers with unknown timestamps show no age until the first observed state change.
+- [ ] Link drops and reconnects do not reset age. Compare runtime state independent of offline display grouping.
 
 #### Task 3.3: Pane states (G2)
 **Files:**

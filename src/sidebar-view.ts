@@ -158,13 +158,16 @@ export function effectiveAgentsView(
   view: AgentsView,
   linkedMachineIds: ReadonlySet<string>,
 ): AgentsView {
-  if (linkedMachineIds.size > 0 || (view.group !== 'machine' && view.machines.length === 0))
-    return view;
-  return {
-    ...view,
-    group: view.group === 'machine' ? DEFAULT_AGENTS_VIEW.group : view.group,
-    machines: [],
-  };
+  const group =
+    linkedMachineIds.size === 0 && view.group === 'machine'
+      ? DEFAULT_AGENTS_VIEW.group
+      : view.group;
+  const machines =
+    linkedMachineIds.size > 0
+      ? view.machines.filter((id) => id === LOCAL_MACHINE || linkedMachineIds.has(id))
+      : [];
+  if (group === view.group && machines.length === view.machines.length) return view;
+  return { ...view, group, machines };
 }
 
 export const kindGroupKey = (kind: AgentKind) => `type:${kind}` as const;

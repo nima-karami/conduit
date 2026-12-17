@@ -57,8 +57,6 @@ export interface AgentTreeRow {
   childIds: string[];
   descendantCount: number;
   childState: AgentState | null;
-  /** Remote sessions this lead opened: rows the sidebar draws under it, not tree rows here. */
-  remoteChildCount: number;
   folded: boolean;
 }
 export interface AgentTreeGroup {
@@ -159,15 +157,8 @@ export function buildAgentTree(input: {
   /** The Spaces in panel order: the By space groups follow it. */
   spaces?: readonly { id: string }[];
   machines?: readonly { id: string }[];
-  /**
-   * Lead session id to the count of remote sessions it opened (docs/plans/2026-11-16-remote-ssh-
-   * machines-ui.plan.md decision 8). They count toward the fold and the descendant count, and make
-   * a lead foldable; they create no rows here, the sidebar draws them.
-   */
-  remoteChildren?: ReadonlyMap<string, number>;
 }): AgentTreeModel {
   const { runtime, ui } = input;
-  const remoteOf = (id: string) => input.remoteChildren?.get(id) ?? 0;
   const machines = input.machines ?? [];
   const view = effectiveAgentsView(
     input.view ?? DEFAULT_AGENTS_VIEW,
@@ -218,7 +209,7 @@ export function buildAgentTree(input: {
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i];
     let best: AgentState | null = null;
-    let count = remoteOf(id);
+    let count = 0;
     for (const c of children.get(id) ?? []) {
       const m = subtreeMax.get(c) ?? 'stopped';
       best = best === null ? m : maxState(best, m);
@@ -239,7 +230,6 @@ export function buildAgentTree(input: {
     const state = d === 0 ? mine : discount(mine);
     const below = descMax.get(id) ?? null;
     const kids = children.get(id) ?? [];
-    const remote = remoteOf(id);
     const requested = sessionTreeParent(s);
     rows[id] = {
       sessionId: id,
@@ -252,8 +242,7 @@ export function buildAgentTree(input: {
       childIds: kids,
       descendantCount: descCount.get(id) ?? 0,
       childState: below,
-      remoteChildCount: remote,
-      folded: (kids.length > 0 || remote > 0) && ui.foldedSessions.includes(id),
+      folded: kids.length > 0 && ui.foldedSessions.includes(id),
     };
   }
 
@@ -305,10 +294,18 @@ export function buildAgentTree(input: {
         unpinned.filter((id) => placed(id) === key),
       );
   } else if (view.group === 'machine') {
-    for (const key of [
+    const listed = new Set([
       machineGroupKey(undefined),
       ...machines.map(({ id }) => machineGroupKey(id)),
-    ])
+    ]);
+    const missing = new Map<ReturnType<typeof machineGroupKey>, string>();
+    for (const node of included) {
+      if (!node.remote) continue;
+      const key = machineGroupKey(node.remote.machineId);
+      if (!listed.has(key)) missing.set(key, node.remote.machineName);
+    }
+    const extras = [...missing].sort((a, b) => a[1].localeCompare(b[1])).map(([key]) => key);
+    for (const key of [...listed, ...extras])
       push(
         key,
         unpinned.filter((id) => machineGroupKey(byKey.get(id)?.remote?.machineId) === key),

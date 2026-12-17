@@ -107,9 +107,18 @@ function reasonOf(s: Pick<AgentNode, 'attentionReason'>): AttentionReason {
 
 /** Spec §4 "Own row status"; legacy needsAttention/completedRun and repo dirtiness play no part. */
 export function agentOwnState(session: AgentNode, seen: number, hasAsk: boolean): AgentState {
+  return stateFromFacts(session, seen, hasAsk, session.remote?.offline === true);
+}
+
+function stateFromFacts(
+  session: AgentNode,
+  seen: number,
+  hasAsk: boolean,
+  offline: boolean,
+): AgentState {
   if (session.status !== 'running') return 'stopped';
   if (reasonOf(session) !== null || hasAsk) return 'blocked';
-  if (session.busy) return session.remote?.offline ? 'idle' : 'working';
+  if (session.busy) return offline ? 'idle' : 'working';
   if (completionsOf(session) > seen) return 'done';
   return 'idle';
 }
@@ -165,8 +174,8 @@ export function advanceAgentRuntime(input: {
       stateSince[s.id] = prevSince ?? initialSince(s, now);
       continue;
     }
-    const before = agentOwnState(was, prevSeen, input.previousAskSessionIds.has(s.id));
-    const after = agentOwnState(s, next, input.askSessionIds.has(s.id));
+    const before = stateFromFacts(was, prevSeen, input.previousAskSessionIds.has(s.id), false);
+    const after = stateFromFacts(s, next, input.askSessionIds.has(s.id), false);
     stateSince[s.id] = before === after ? prevSince : now;
   }
   if (previous && sameRecord(previous.seen, seen) && sameRecord(previous.stateSince, stateSince))
@@ -175,7 +184,8 @@ export function advanceAgentRuntime(input: {
 }
 
 /** Spec §4 "Age"; a future instant clamps to zero. */
-export function formatStateAge(stateSince: number, now: number): string {
+export function formatStateAge(stateSince: number, now: number, zeroIsUnknown = false): string {
+  if (zeroIsUnknown && stateSince === 0) return '';
   const ms = Math.max(0, now - stateSince);
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return '<1m';

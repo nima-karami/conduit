@@ -34,11 +34,16 @@ const KIND_TITLE: Record<AgentKind, string> = {
 interface GroupTitleOpts {
   /** The Space's name for a By space group; absent = the group of agents without a Space. */
   spaceName?: string;
+  machine?: { name: string; offline: boolean };
 }
 
 /** A group header's title: status groups keep their state words, the others name their bucket. */
 function groupTitle(key: AgentGroupKey, o: GroupTitleOpts): string {
   if (key.startsWith('space:')) return o.spaceName ?? SPACELESS;
+  if (key.startsWith('machine:')) {
+    if (!o.machine) return 'This computer';
+    return o.machine.offline ? `${o.machine.name}, offline` : o.machine.name;
+  }
   if (key.startsWith('type:')) return KIND_TITLE[key.slice(5) as AgentKind] ?? key.slice(5);
   return GROUP[key as AgentGroup];
 }
@@ -144,6 +149,8 @@ export const SIDEBAR_STR = {
     spacesSorts: { manual: 'Manual', name: 'Name', recent: 'Recent' },
     hideEmpty: 'Hide empty spaces',
     noAgentsMatch: 'No agents match',
+    clearFilters: 'Clear filters',
+    openRemote: 'Open',
   },
   // Pane menu.
   closeAll: 'Close all sessions',

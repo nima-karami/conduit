@@ -211,3 +211,38 @@ it('the row label names the machine and announces Offline', () => {
   expect(MACHINES_STR.remoteRowLabel({ ...row, offline: false })).toBe('build, Working, on Awby');
   expect(MACHINES_STR.remoteRowLabel({ ...row, offline: true })).toBe('build, Offline, on Awby');
 });
+
+it('maps remote activity, status text, parent and details to an agent node', () => {
+  const statusText = { text: 'Waiting on approval' };
+  const session = monitorSession('task', {
+    label: 'Build',
+    createdAt: 1234,
+    roots: ['/root'],
+    statusText,
+    attention: { attentionReason: 'blocked', stuckReason: 'Waiting', completions: 2 },
+    completions: 2,
+    openedBy: { handle: lead.mcpHandle, machineId: LOCAL },
+  });
+  const [row] = remoteSessionRows(
+    state([link(B, 'bee', { snapshot: snapshot([session]) })], [machine(B, 'bee')]),
+    [lead],
+  );
+  expect(remoteNode(row)).toEqual({
+    id: `remote:${B}:task`,
+    name: 'Build',
+    home: '/w',
+    roots: ['/root'],
+    status: 'running',
+    createdAt: 1234,
+    lastActiveAt: 1234,
+    busy: true,
+    attentionReason: 'blocked',
+    stuckReason: 'Waiting',
+    completions: 2,
+    statusText,
+    blockedStatusText: statusText,
+    finishedMessage: statusText,
+    treeParentId: lead.id,
+    remote: { machineId: B, machineName: 'bee', offline: false },
+  });
+});

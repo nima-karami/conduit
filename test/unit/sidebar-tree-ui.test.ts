@@ -37,6 +37,14 @@ vi.mock('../../webview/bridge', async (orig) => ({
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
 });
 
 let root: Root | null = null;
@@ -99,6 +107,7 @@ interface Setup {
   remote?: RemoteSessionRow[];
   activeRemoteId?: string | null;
   onSelectRemote?: (key: RemoteKey) => void;
+  onCloseRemote?: (key: RemoteKey) => void;
 }
 
 const spies = {
@@ -178,6 +187,7 @@ async function render(s: Setup) {
           projectAnnouncer.moveSession(id, projectId, text, () => {}),
         activeRemoteId: s.activeRemoteId ?? null,
         onSelectRemote: s.onSelectRemote ?? (() => {}),
+        onCloseRemote: s.onCloseRemote,
       }),
     );
   }
@@ -680,7 +690,7 @@ describe('search', () => {
     expect(document.activeElement).toBe(q('input.sessbar__filter'));
   });
 
-  it('matching filters before ancestry, and a miss offers Clear filter', async () => {
+  it('matching filters before ancestry, and a miss offers Clear filters', async () => {
     await render({ sessions: family() });
     await click(q('button[aria-label="Search agents"]'));
     const input = q<HTMLInputElement>('input.sessbar__filter');
@@ -696,8 +706,8 @@ describe('search', () => {
       set?.call(input, 'zzz');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(document.body.textContent).toContain('No sessions match “zzz”');
-    await click(qa('button').find((b) => b.textContent === 'Clear filter') ?? null);
+    expect(document.body.textContent).toContain('No agents match');
+    await click(qa('button').find((b) => b.textContent === 'Clear filters') ?? null);
     expect(rowIds()).toEqual(['p', 'c', 'g', 'l']);
   });
 });
@@ -844,14 +854,14 @@ describe('panel ⋯ view menus', () => {
     expect(rowIds()).toEqual(['on']);
   });
 
-  it('a filter that hides everything leaves one No agents match row, and Reset brings them back', async () => {
+  it('a filter that hides everything leaves one No agents match row, and Clear filters brings them back', async () => {
     stubResizeObserver();
     await render({ sessions: [session('a', { appIcon: 'claude' })] });
     await agentsMenu();
     await pick('Codex');
     expect(rowIds()).toEqual([]);
     const row = q('.agents__nomatch');
-    expect(row.textContent).toBe('No agents matchReset');
+    expect(row.textContent).toBe('No agents matchClear filters');
     await click(row.querySelector('button'));
     expect(rowIds()).toEqual(['a']);
     expect(q('.agents__nomatch')).toBeNull();
@@ -906,10 +916,18 @@ const treeOrder = () =>
   );
 
 describe('remote rows in the Agents tree', () => {
-  it("remote rows render after the lead's local subtree at depth+1 and hide when folded", async () => {
+  it('remote rows share state ordering at the child depth and hide when folded', async () => {
     await render({ sessions: family(), remote: [remoteRow('r1', 'p')] });
     const r = q(`[data-remote-id="remote:m1:r1"]`);
-    expect(treeOrder()).toEqual(['group:idle', 'p', 'c', 'g', 'remote:m1:r1', 'l']);
+    expect(treeOrder()).toEqual([
+      'group:working',
+      'p',
+      'remote:m1:r1',
+      'c',
+      'g',
+      'group:idle',
+      'l',
+    ]);
     expect(r.getAttribute('aria-level')).toBe('3');
     expect(rowEl('p').getAttribute('aria-expanded')).toBe('true');
     await click(rowEl('p').querySelector('[data-agent-action="fold"]'));
@@ -923,7 +941,7 @@ describe('remote rows in the Agents tree', () => {
       sessions: [session('p', { createdAt: 1 })],
       remote: [remoteRow('r1', 'p'), remoteRow('r2', 'p')],
     });
-    expect(treeOrder()).toEqual(['group:idle', 'p', 'remote:m1:r1', 'remote:m1:r2']);
+    expect(treeOrder()).toEqual(['group:working', 'p', 'remote:m1:r1', 'remote:m1:r2']);
     expect(rowEl('p').getAttribute('aria-expanded')).toBe('true');
     await click(rowEl('p').querySelector('[data-agent-action="fold"]'));
     expect(q('[data-remote-id="remote:m1:r1"]')).toBeNull();
@@ -939,9 +957,9 @@ describe('remote rows in the Agents tree', () => {
     expect(rowIds()).toEqual(['p', 'c', 'g', 'l']);
   });
 
-  it('a remote row with no local lead is not in the Agents tree', async () => {
+  it('a remote agent with no lead is a row', async () => {
     await render({ sessions: family(), remote: [remoteRow('r9', null)] });
-    expect(q('[data-remote-id="remote:m1:r9"]')).toBeNull();
+    expect(q('[data-remote-id="remote:m1:r9"]')).not.toBeNull();
   });
 
   it('Enter on a remote row selects it by its machine key; ArrowLeft goes to the lead', async () => {
@@ -974,5 +992,75 @@ describe('remote rows in the Agents tree', () => {
     await act(async () => setRemote([]));
     expect(q('[data-remote-id="remote:m1:r1"]')).toBeNull();
     expect(document.activeElement).toBe(rowEl('p'));
+  });
+});
+
+describe('linked agent rows', () => {
+  it('keeps the machine name in the accessible label and link icon tooltip', async () => {
+    await render({ sessions: [session('p')], remote: [remoteRow('r1', 'p')] });
+    const row = q('[data-remote-id="remote:m1:r1"]');
+    expect(row.textContent).not.toContain('win-box');
+    expect(row.getAttribute('aria-label')).toContain('on win-box');
+    const icon = row.querySelector('.remote-machine-icon');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(icon?.getAttribute('data-tooltip')).toBe('On win-box');
+    await act(async () => row.focus());
+    expect(row.matches(':focus')).toBe(true);
+  });
+
+  it('shows Offline and uses the snapshot icon', async () => {
+    const remote = remoteRow('r1', 'p');
+    await render({
+      sessions: [session('p')],
+      remote: [
+        {
+          ...remote,
+          machineState: 'down',
+          session: {
+            ...remote.session,
+            icon: { kind: 'codex', override: null },
+            statusText: { text: 'Compiling' },
+          },
+        },
+      ],
+    });
+    const row = q('[data-remote-id="remote:m1:r1"]');
+    expect(row.textContent).toContain('Offline');
+    expect(row.textContent).not.toContain('Compiling');
+    expect(row.getAttribute('aria-label')).toContain('Offline, on win-box');
+    expect(row.querySelector('.agent-mark--codex')).not.toBeNull();
+  });
+
+  it('searches by machine name and shows a remote-only list', async () => {
+    await render({ sessions: [], remote: [remoteRow('r1', null)] });
+    expect(treeOrder()).toEqual(['group:working', 'remote:m1:r1']);
+    await click(q('[aria-label="Search agents"]'));
+    const input = q<HTMLInputElement>('input');
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setValue?.call(input, 'win-box');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(q('[data-remote-id="remote:m1:r1"]')).not.toBeNull();
+  });
+
+  it('offers Open and Close in the remote keyboard menu', async () => {
+    const onCloseRemote = vi.fn();
+    await render({ sessions: [session('p')], remote: [remoteRow('r1', 'p')], onCloseRemote });
+    const row = q('[data-remote-id="remote:m1:r1"]');
+    await act(async () => row.focus());
+    await key(row, 'ContextMenu');
+    expect(qa('[role="menuitem"]').map((item) => item.textContent)).toEqual(['Open', 'Close']);
+    await click(qa('[role="menuitem"]')[1]);
+    expect(onCloseRemote).toHaveBeenCalledWith({ machineId: 'm1', sessionId: 'r1' });
+  });
+
+  it('windows a large remote tree', async () => {
+    await render({
+      sessions: [],
+      remote: Array.from({ length: 150 }, (_, i) => remoteRow(`r${i}`, null)),
+    });
+    expect(qa('[data-remote-id]').length).toBeGreaterThan(0);
+    expect(qa('[data-remote-id]').length).toBeLessThan(150);
   });
 });
