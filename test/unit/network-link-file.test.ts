@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isController,
   type LinkRecord,
   type LinksFile,
   parseLinksFile,
@@ -265,4 +266,15 @@ describe('links file', () => {
     if (parsed.kind !== 'ok') return;
     expect(parsed.file.tombstones.map((t) => t.linkId)).toEqual(['l-recent']);
   });
+});
+
+it('a version-3 record with no endpoint and no key is a controller; a dialed one is not', () => {
+  const inbound = { ...sshLink, ssh: null };
+  const parsed = parseLinksFile(
+    serializeLinksFile({ ...sample, links: [inbound, sshLink, link] }),
+    NOW,
+    'own',
+  );
+  if (parsed.kind !== 'ok') throw new Error('invalid fixture');
+  expect(parsed.file.links.map((row) => isController(row))).toEqual([true, false, false]);
 });

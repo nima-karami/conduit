@@ -81,7 +81,10 @@ export interface LinkStore {
   update(
     machineId: string,
     patch: Partial<
-      Pick<LinkRecord, 'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh'>
+      Pick<
+        OwnLinkRecord,
+        'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh' | 'controller' | 'machine'
+      >
     > & { alertsMuted?: boolean },
   ): LinkRecord | null;
   /** Removes the live record and keeps a tombstone for TOMBSTONE_TTL_MS. */
@@ -397,7 +400,11 @@ export function openLinkStore(
     update(machineId, patch) {
       const found = state.links.find((l) => l.machineId === machineId);
       if (!found) return null;
-      if (patch.ssh !== undefined && found.transport !== 'ssh') return null;
+      if (
+        found.transport !== 'ssh' &&
+        (patch.ssh !== undefined || patch.machine !== undefined || patch.controller !== undefined)
+      )
+        return null;
       if (
         found.trust === 'guest' &&
         (patch.capabilities !== undefined ||

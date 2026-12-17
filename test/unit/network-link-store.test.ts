@@ -530,3 +530,42 @@ it.each([
     });
   },
 );
+
+it('an older build’s rewrite that drops the key loses nothing but the key', () => {
+  const { io, files } = memoryIo();
+  const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const store = open();
+  const ssh = { target: 'vm', node: '/usr/bin/node', mainJs: '/m.js', userData: '/u' };
+  const machineId = 'm-aaaaaaaa';
+  store.put(rec(machineId, { transport: 'ssh', ssh }));
+  store.update(machineId, { controller: true });
+  const current = open().get(machineId);
+  expect(current).toHaveProperty('controller', true);
+  const saved = files.get(FILE);
+  if (!saved) throw new Error('missing link file');
+  const { controller: _controller, ...olderRow } = JSON.parse(saved).links[0];
+  files.set(FILE, JSON.stringify({ version: 3, links: [olderRow], tombstones: [] }));
+  expect(open().get(machineId)).toEqual(olderRow);
+});
+
+it('an explicit null clears the SSH endpoint and the machine metadata', () => {
+  const { io } = memoryIo();
+  const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const store = open();
+  const ssh = { target: 'vm', node: '/usr/bin/node', mainJs: '/m.js', userData: '/u' };
+  const machine = {
+    os: 'linux',
+    arch: 'x64',
+    version: '1',
+    mode: 'light',
+    agents: [],
+    enabled: true,
+    survivesLogout: true,
+  } as const;
+  const id = 'm-aaaaaaaa';
+  store.put(rec(id, { transport: 'ssh', ssh }));
+  store.update(id, { machine: { ...machine, agents: [] } });
+  expect(open().get(id)?.machine).toEqual(machine);
+  store.update(id, { ssh: null, machine: null });
+  expect(open().get(id)).toMatchObject({ ssh: null, machine: null });
+});
