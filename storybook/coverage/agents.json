@@ -2,13 +2,6 @@
   "notYet": [
     "webview/components/agent-setup-dialog.tsx#AgentSetupDialog",
     "webview/components/agent-setup-group.tsx#AgentSetupGroup",
-    "webview/components/icon-picker-modal.tsx#IconPickerModal",
-    "webview/components/new-session-folders.tsx#NewSessionFolders",
-    "webview/components/new-session-launch-row.tsx#NewSessionLaunchRow",
-    "webview/components/new-session-modal.tsx#NewSessionModal",
-    "webview/components/new-session-preview.tsx#NewSessionPreview",
-    "webview/components/new-session-project-chip.tsx#NewSessionProjectChip",
-    "webview/components/new-session-role-brief.tsx#NewSessionRoleBrief",
     "webview/components/project-group-header.tsx#AgentGroupHeader",
     "webview/components/project-group-header.tsx#SpaceRow",
     "webview/components/project-picker.tsx#ProjectPicker",
