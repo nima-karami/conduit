@@ -1,9 +1,10 @@
+import { demoHome } from '../fixtures/base';
 import type { StoryHandlers } from './story-host';
 
 const terminalCapture =
-  '\x1b[36mcompass\x1b[0m  \x1b[2mmain\x1b[0m\r\n$ ls -1\r\nREADME.md\r\npackage.json\r\nsrc\r\n\r\n$ ';
+  '\x1b[36mcompass\x1b[0m  \x1b[2mmain\x1b[0m\r\n$ ls -1\r\nREADME.md\r\npackage.json\r\nsrc\r\ntest\r\n\r\n$ ';
 
-export const baseHandlers: StoryHandlers = {
+const oneWayHandlers = {
   log() {},
   visible() {},
   'term:facts'() {},
@@ -14,6 +15,12 @@ export const baseHandlers: StoryHandlers = {
   watchFiles() {},
   requestProject() {},
   'changes:subscribe'() {},
+} satisfies StoryHandlers;
+
+export const messagesWithoutReplies = new Set(Object.keys(oneWayHandlers));
+
+export const baseHandlers: StoryHandlers = {
+  ...oneWayHandlers,
   'mcp:ownerPermissions:get'({ requestId }, emit) {
     emit({ type: 'mcp:ownerPermissions', requestId, page: { permissions: [], nextCursor: null } });
   },
@@ -38,11 +45,22 @@ export const baseHandlers: StoryHandlers = {
     emit({
       type: 'dirEntries',
       path,
-      entries: [
-        { name: 'src', kind: 'dir' },
-        { name: 'README.md', kind: 'file' },
-        { name: 'package.json', kind: 'file' },
-      ],
+      entries:
+        path === demoHome
+          ? [
+              { name: 'src', kind: 'dir' },
+              { name: 'test', kind: 'dir' },
+              { name: 'README.md', kind: 'file' },
+              { name: 'package.json', kind: 'file' },
+            ]
+          : path === `${demoHome}/src`
+            ? [
+                { name: 'auth.ts', kind: 'file' },
+                { name: 'routes.ts', kind: 'file' },
+              ]
+            : path === `${demoHome}/test`
+              ? [{ name: 'auth.test.ts', kind: 'file' }]
+              : [],
     });
   },
   'review:loadNotes'({ root }, emit) {

@@ -3,49 +3,126 @@ import type { AgentDefinition, Project, Session } from '../../src/types';
 import { storySettings } from '../host/story-host';
 
 export type StateMessage = Extract<HostToWebview, { type: 'state' }>;
-const createdAt = 1768471200000;
-const home = '/demo/compass';
+const now = Date.parse('2026-01-15T10:00:00Z');
+
+export const demoHome = '/demo/compass';
+const releaseHome = '/demo/launch';
+const sandboxHome = '/demo/sandbox';
+export const demoActiveSessionId = 'login-redirect';
 
 export const demoAgents: AgentDefinition[] = [
   {
-    id: 'demo-agent',
-    label: 'Demo agent',
-    command: 'demo',
+    id: 'claude',
+    label: 'Claude Code',
+    command: 'claude',
     args: [],
     icon: 'terminal',
-    color: 'charts.blue',
+    color: 'terminal.ansiMagenta',
+    cwdStrategy: 'workspaceFolder',
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    command: 'codex',
+    args: [],
+    icon: 'terminal',
+    color: 'terminal.ansiCyan',
+    cwdStrategy: 'workspaceFolder',
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini CLI',
+    command: 'gemini',
+    args: [],
+    icon: 'terminal',
+    color: 'terminal.ansiBlue',
     cwdStrategy: 'workspaceFolder',
   },
 ];
-export const demoProjects: Project[] = [{ id: 'compass', name: 'Compass', order: 0 }];
+export const demoProjects: Project[] = [
+  { id: 'compass', name: 'Compass', order: 0 },
+  { id: 'launch', name: 'Launch', order: 1 },
+];
 
 export const demoSessions: Session[] = [
   {
-    id: 'alex',
-    name: 'Alex',
-    agentId: 'demo-agent',
-    home,
+    id: demoActiveSessionId,
+    name: 'Fix login redirect',
+    agentId: 'claude',
+    home: demoHome,
     roots: [],
     projectId: 'compass',
     status: 'running',
-    createdAt,
-    lastActiveAt: createdAt,
+    createdAt: now - 5 * 60_000,
+    lastActiveAt: now - 12_000,
+    busy: true,
+    statusText: { text: 'Tracing the redirect after sign-in' },
   },
   {
-    id: 'sam',
-    name: 'Sam',
-    agentId: 'demo-agent',
-    home,
+    id: 'auth-checks',
+    name: 'Check auth regressions',
+    agentId: 'codex',
+    home: demoHome,
     roots: [],
     projectId: 'compass',
+    status: 'running',
+    createdAt: now - 7 * 60_000,
+    lastActiveAt: now - 38_000,
+    openedBy: { handle: 'claude-1', sessionId: demoActiveSessionId },
+    statusText: { text: 'Ready for the redirect patch' },
+  },
+  {
+    id: 'filter-design',
+    name: 'Confirm search filters',
+    agentId: 'gemini',
+    home: demoHome,
+    roots: [],
+    projectId: 'compass',
+    status: 'running',
+    createdAt: now - 12 * 60_000,
+    lastActiveAt: now - 2 * 60_000,
+    attentionReason: 'blocked',
+    blockedStatusText: { text: 'Which filters should remain visible on mobile?' },
+  },
+  {
+    id: 'release-notes',
+    name: 'Release notes',
+    agentId: 'codex',
+    home: releaseHome,
+    roots: [],
+    projectId: 'launch',
+    status: 'running',
+    createdAt: now - 30 * 60_000,
+    lastActiveAt: now - 4 * 60_000,
+    completions: 1,
+    finishedMessage: { text: 'Drafted notes for the next release' },
+  },
+  {
+    id: 'sandbox',
+    name: 'Try the new search index',
+    agentId: 'gemini',
+    home: sandboxHome,
+    roots: [],
+    status: 'running',
+    createdAt: now - 20 * 60_000,
+    lastActiveAt: now - 9 * 60_000,
+  },
+  {
+    id: 'prune-previews',
+    name: 'Prune old previews',
+    agentId: 'claude',
+    home: releaseHome,
+    roots: [],
+    projectId: 'launch',
     status: 'exited',
-    createdAt,
-    lastActiveAt: createdAt,
+    createdAt: now - 60 * 60_000,
+    lastActiveAt: now - 23 * 60_000,
   },
 ];
 
 export const demoRepos: RepoDTO[] = [
-  { path: home, name: 'Compass', lastAgentId: 'demo-agent', lastOpened: createdAt },
+  { path: demoHome, name: 'Compass', lastAgentId: 'claude', lastOpened: now },
+  { path: releaseHome, name: 'Launch', lastAgentId: 'codex', lastOpened: now - 4 * 60_000 },
 ];
 
 export function stateMessage(patch?: Partial<StateMessage>): StateMessage {

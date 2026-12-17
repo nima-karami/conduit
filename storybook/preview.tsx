@@ -5,10 +5,11 @@ import '../webview/styles.css';
 import type { Preview } from '@storybook/react-vite';
 import { STORY_ERRORED, STORY_THREW_EXCEPTION } from 'storybook/internal/core-events';
 import { addons } from 'storybook/preview-api';
+import { loadBootFonts } from '../webview/terminal-fonts';
 import { THEMES } from '../webview/themes';
 import { DocsPage } from './docs/docs-page';
 import { setStoryHost } from './host/story-host';
-import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals } from './lib/globals';
+import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals, settingsFor } from './lib/globals';
 import { markStoryError, markStoryReady, StoryFrame } from './lib/story-frame';
 
 const channel = addons.getChannel();
@@ -73,7 +74,7 @@ const preview: Preview = {
       },
     },
   },
-  async beforeEach({ id, parameters }) {
+  async beforeEach({ id, parameters, globals }) {
     if (shown && shown !== id) {
       location.reload();
       await new Promise<never>(() => {});
@@ -82,10 +83,12 @@ const preview: Preview = {
     setStoryHost(parameters.host ?? {});
     delete document.documentElement.dataset.storyReady;
     delete document.documentElement.dataset.storyError;
+    // Match webview/index.tsx so xterm measures the selected fonts at construction.
+    await loadBootFonts(settingsFor(parseGlobals(globals)));
   },
-  async afterEach({ abortSignal, globals }) {
+  async afterEach({ abortSignal }) {
     try {
-      await markStoryReady(abortSignal, parseGlobals(globals));
+      await markStoryReady(abortSignal);
     } catch (error) {
       markStoryError(error);
       throw error;

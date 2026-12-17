@@ -1,6 +1,6 @@
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
-import { baseHandlers } from './base-handlers';
+import { baseHandlers, messagesWithoutReplies } from './base-handlers';
 
 export type HostBridge = NonNullable<Window['agentDeck']>;
 export type StoryEmit = (msg: HostToWebview) => void;
@@ -62,6 +62,26 @@ function recordFault(kind: HostFault['kind'], name: string): string {
   return text;
 }
 
+const requiredReplies: Partial<Record<WebviewToHost['type'], HostToWebview['type']>> = {
+  ready: 'state',
+  readDir: 'dirEntries',
+  getReleaseNotes: 'releaseNotes',
+  'network:get': 'network:state',
+  'review:loadNotes': 'review:notes',
+  indexProject: 'projectFiles',
+  'term:start': 'term:data',
+};
+
+function matchesReply(message: WebviewToHost, reply: HostToWebview) {
+  const expected = requiredReplies[message.type];
+  if (expected && reply.type !== expected) return false;
+  if ('requestId' in message && message.requestId !== undefined) {
+    return 'requestId' in reply && message.requestId === reply.requestId;
+  }
+  if (message.type === 'readDir' && reply.type === 'dirEntries') return message.path === reply.path;
+  return true;
+}
+
 function post(message: WebviewToHost) {
   // The discriminant selects a handler for exactly this member of the union.
   const handler = (spec.on?.[message.type] ?? baseHandlers[message.type]) as
@@ -72,7 +92,17 @@ function post(message: WebviewToHost) {
     return;
   }
   if (message.type === 'updateSettings') settings = message.settings;
-  handler(message, emit);
+  // IPC replies arrive after the current renderer turn, including effects that subscribe after posting.
+  queueMicrotask(() => {
+    let replied = false;
+    handler(message, (response) => {
+      replied ||= matchesReply(message, response);
+      emit(response);
+    });
+    if (!replied && !messagesWithoutReplies.has(message.type)) {
+      recordFault('message', `${message.type} (no reply)`);
+    }
+  });
 }
 
 function installStorage() {

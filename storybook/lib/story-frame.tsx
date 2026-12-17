@@ -6,9 +6,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { SettingsProvider, useSettings } from '../../webview/settings';
-import { loadBootFonts } from '../../webview/terminal-fonts';
 import { emitStoryMessages, hostFaults, onHostFault } from '../host/story-host';
-import { displayPatch, type StoryGlobals, settingsFor } from './globals';
+import { displayPatch, type StoryGlobals } from './globals';
 
 function ApplyDisplay({ globals }: { globals: StoryGlobals }) {
   const { update } = useSettings();
@@ -35,8 +34,7 @@ export function StoryFrame(p: { globals: StoryGlobals; children: ReactNode }): R
   );
 }
 
-export async function markStoryReady(signal: AbortSignal, globals: StoryGlobals) {
-  await loadBootFonts(settingsFor(globals));
+export async function markStoryReady(signal: AbortSignal) {
   await new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
