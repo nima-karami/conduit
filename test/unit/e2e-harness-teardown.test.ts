@@ -239,6 +239,29 @@ describe('teardownScenarioServer', () => {
   });
 });
 
+it('scans macOS processes for a profile path containing spaces', () => {
+  const profile = '/tmp/cdt-fixture/Library/Application Support/conduit';
+  const names = { hcSession: 'conduit-fixture' };
+  const parent = process.pid + 1000;
+  const child = parent + 1;
+  const run = (_command: string, args: string[]) => {
+    expect(args.join(' ')).toContain('command=');
+    return {
+      status: 0,
+      stdout: [
+        ` ${parent} 1 conduit-hc serve`,
+        ` ${child} ${parent} node /net/main.js --user-data ${profile}`,
+        ` ${child + 1} 1 unrelated`,
+      ].join('\n'),
+    };
+  };
+  const rows = td.listProfileProcs(profile, names, { platform: 'darwin', run });
+  expect(rows.map((row: { ProcessId: number }) => row.ProcessId)).toEqual([parent, child]);
+  expect(td.profileLeftovers(rows, profile, names)).toEqual([
+    expect.objectContaining({ ProcessId: child }),
+  ]);
+});
+
 describe('stopAllViaServer', () => {
   let server: Server | undefined;
   afterEach(

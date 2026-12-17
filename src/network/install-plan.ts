@@ -1,4 +1,5 @@
 import { versionOrder } from '../contracts/server-protocol';
+import { machinePlatformOf } from './machine-platform';
 import type { ProbeResult } from './remote-scripts';
 
 export type InstallPlan =
@@ -6,13 +7,8 @@ export type InstallPlan =
   | { kind: 'install'; version: string }
   | { kind: 'upgrade'; version: string; from: string }
   | { kind: 'unsupported'; os: string; arch: string }
-  | { kind: 'incompatible'; remote: string };
-
-/** RS-D9: win-x64 and linux-x64 remotes only. */
-const SUPPORTED: readonly (readonly [string, string])[] = [
-  ['linux', 'x64'],
-  ['windows', 'x64'],
-];
+  | { kind: 'incompatible'; remote: string }
+  | { kind: 'desktop-closed' };
 
 /**
  * What to do on the remote, from the probe. `recorded` is a hint from the remote's own server
@@ -23,14 +19,20 @@ export function planInstall(
   local: { version: string; linkMajor: number },
   p: ProbeResult,
 ): InstallPlan {
-  if (!SUPPORTED.some(([os, arch]) => p.os === os && p.arch === arch)) {
+  if (machinePlatformOf(p.os, p.arch) === null) {
     return { kind: 'unsupported', os: p.os, arch: p.arch };
   }
   const recorded = p.recorded;
-  if (recorded === null) return { kind: 'install', version: local.version };
-  if (recorded.linkMajor !== local.linkMajor) {
+  if (recorded !== null && recorded.linkMajor !== local.linkMajor) {
     return { kind: 'incompatible', remote: recorded.version };
   }
+  if (p.os === 'macos' && p.mac?.desktopProfile === true) {
+    // See the macOS linked-machine plan, Settled decision 3.
+    return recorded !== null && p.installed.includes(recorded.version)
+      ? { kind: 'attach', version: recorded.version }
+      : { kind: 'desktop-closed' };
+  }
+  if (recorded === null) return { kind: 'install', version: local.version };
   // Both sides carry the same link major, so versionOrder compares only the semver parts.
   const order = versionOrder(
     { generation: local.linkMajor, version: local.version },

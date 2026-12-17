@@ -287,7 +287,7 @@ describe('link store', () => {
   });
 
   it('a newer file is read-only: put works in memory and nothing is written', () => {
-    const newer = JSON.stringify({ version: 4, links: [], tombstones: [] });
+    const newer = JSON.stringify({ version: 5, links: [], tombstones: [] });
     const { io, files, writes } = memoryIo({ [FILE]: newer });
     const log = logSpy();
     const store = openLinkStore(FILE, { now: () => T0, log, io });

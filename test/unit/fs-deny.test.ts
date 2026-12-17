@@ -40,7 +40,31 @@ describe('isDenied', () => {
     expect(isDenied('C:/Users/u/.SSH/id')).toBe(true);
   });
 
+  it('folds case when asked', () => {
+    expect(isDenied('/Users/u/p/.ENV', true)).toBe(true);
+    expect(isDenied('/Users/u/p/.SSH/id', true)).toBe(true);
+  });
+
+  it.each([
+    ['darwin', '/Users/u/.ssh', true],
+    ['linux', '/home/u/.ssh', false],
+    ['win32', 'C:/Users/u/.ssh', true],
+    ['win32', '/home/u/.ssh', false],
+  ])('uses the filesystem default on %s', (platform, path, denied) => {
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+    if (descriptor === undefined) throw new Error('process.platform has no descriptor');
+    Object.defineProperty(process, 'platform', { value: platform });
+    try {
+      expect(isDenied(path.replace('.ssh', '.SSH'))).toBe(denied);
+      expect(isDenied(path.replace('.ssh', '.ſsh'))).toBe(denied);
+      expect(isDenied(path.replace('.ssh', '.ßh'))).toBe(denied);
+      expect(isDenied(path)).toBe(true);
+    } finally {
+      Object.defineProperty(process, 'platform', descriptor);
+    }
+  });
+
   it('matches POSIX names exactly', () => {
-    expect(isDenied('/home/u/proj/.SSH/id')).toBe(false);
+    expect(isDenied('/home/u/proj/.SSH/id', false)).toBe(false);
   });
 });

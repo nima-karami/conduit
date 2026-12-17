@@ -1,9 +1,11 @@
 import type { LinkState } from './link-protocol';
 
 export type MachineMode = 'full' | 'light';
+export type MachineOs = 'linux' | 'windows' | 'macos';
+export type MachineArch = 'x64' | 'arm64';
 export interface MachineMeta {
-  os: 'linux' | 'windows';
-  arch: 'x64';
+  os: MachineOs;
+  arch: MachineArch;
   version: string;
   mode: MachineMode;
   agents: string[];
@@ -48,6 +50,7 @@ export type MachineErrorCode =
   | 'ssh_unreachable'
   | 'ssh_auth_failed'
   | 'remote_unsupported'
+  | 'remote_app_closed'
   | 'install_failed'
   | 'identity_changed'
   | 'identity_conflict'

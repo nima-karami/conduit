@@ -62,6 +62,7 @@ import {
   type BootstrapperOptions,
   createAgentProbe,
   createBootstrapper,
+  createRuntimeEndpointProbe,
   machineMetaOf,
 } from './bootstrap';
 import { handleNetworkCall } from './c2';
@@ -660,21 +661,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       };
     },
   });
-  const probeAgents = createAgentProbe({
+  const probeOptions = {
     ssh: {
       sshPath: process.env.CONDUIT_SSH_PATH || 'ssh',
       sshArgsPrefix: deps.sshArgsPrefix,
       controlDir: sshControlDir,
     },
     exec: sshExec,
-  });
+  };
 
   const machines: Machines = createMachines({
     manager,
     store,
     bootstrap: bootstrapAndLink,
     directory,
-    probe: probeAgents,
+    probe: createAgentProbe(probeOptions),
+    refreshRuntime: createRuntimeEndpointProbe(probeOptions),
     changed,
   });
 

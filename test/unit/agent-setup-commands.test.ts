@@ -45,6 +45,24 @@ describe('setupCommand', () => {
     expect(setupCommand('opencode', 'linux', 'login')).toBe(`${P}opencode auth login${DONE}`);
   });
 
+  it('macos codex install uses the standalone installer', () => {
+    const command = setupCommand('codex', 'macos', 'install');
+    expect(command).toContain('https://chatgpt.com/codex/install.sh | sh');
+    expect(command).not.toContain('npm');
+  });
+
+  it('every macos command ends with the done line and has Homebrew on PATH', () => {
+    for (const cli of AGENT_CLIS) {
+      for (const step of STEPS) {
+        const command = setupCommand(cli, 'macos', step);
+        expect(command).toContain(
+          'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; ',
+        );
+        expect(command.endsWith(DONE)).toBe(true);
+      }
+    }
+  });
+
   it('runs every Windows row through PowerShell itself and waits before closing', () => {
     const wrap = (script: string) =>
       `powershell -NoProfile -ExecutionPolicy Bypass -Command "${script}; Read-Host '[done - press Enter to close]'"`;

@@ -11,7 +11,7 @@ import type {
   GuestSpaceGrant,
 } from '../contracts/network-state';
 import type { Capabilities, LinkTrust } from '../contracts/remote-principal';
-import { judgePersistedVersion } from '../contracts/session-identity';
+import { judgePersistedVersion, SERVER_FILE_VERSION } from '../contracts/session-identity';
 import type { SshEndpoint } from '../contracts/ssh-link';
 
 import { printableName } from './addresses';
@@ -20,6 +20,7 @@ import {
   GUEST_SESSION_FILE_MAX,
   GUEST_SPACE_GRANT_MAX,
 } from './guest-access';
+import { machinePlatformOf } from './machine-platform';
 
 interface LinkRecordBase {
   linkId: string;
@@ -107,9 +108,9 @@ const stringsOf = (v: unknown): string[] | null => {
 const parseMachine = (v: unknown): MachineMeta | undefined => {
   if (!isObj(v)) return undefined;
   const agents = stringsOf(v.agents);
+  const platform = machinePlatformOf(v.os, v.arch);
   if (
-    (v.os !== 'linux' && v.os !== 'windows') ||
-    v.arch !== 'x64' ||
+    platform === null ||
     !isStr(v.version) ||
     (v.mode !== 'full' && v.mode !== 'light') ||
     agents === null ||
@@ -118,8 +119,8 @@ const parseMachine = (v: unknown): MachineMeta | undefined => {
   )
     return undefined;
   return {
-    os: v.os,
-    arch: v.arch,
+    os: platform.os,
+    arch: platform.arch,
     version: v.version,
     mode: v.mode,
     agents,
@@ -379,5 +380,9 @@ export function serializeLinksFile(f: LinksFile): string {
     if (link.guestEffectiveSessionIds.length > GUEST_EFFECTIVE_SESSION_MAX)
       throw new Error('Guest effective access exceeds the saved session limit');
   }
-  return `${JSON.stringify(f)}\n`;
+  // Older readers must preserve Mac records instead of treating the file as corrupt.
+  const version = f.links.some((link) => link.machine?.os === 'macos')
+    ? SERVER_FILE_VERSION['network/links.json']
+    : f.version;
+  return `${JSON.stringify({ ...f, version })}\n`;
 }

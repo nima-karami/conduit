@@ -57,11 +57,20 @@ export function machineToolError(e: MachineError, machine: string): ToolError {
       const os = text(e.detail.os) ?? 'this OS';
       const arch = text(e.detail.arch) ?? 'this CPU';
       return toolError('remote_unsupported', `Conduit has no build for ${os} ${arch}`, undefined, {
-        hint: 'Conduit has no build for that platform yet; it runs on linux x64 and windows x64',
+        hint: 'Conduit has no build for that platform yet; it runs on linux x64, windows x64 and macOS on Apple silicon',
         os,
         arch,
       });
     }
+    case 'remote_app_closed':
+      return toolError(
+        'remote_app_closed',
+        `Open or update Conduit on ${machine}, then try again.`,
+        undefined,
+        {
+          hint: `ask the human to open or update Conduit on ${machine}, then try again`,
+        },
+      );
     case 'install_failed': {
       const step = text(e.detail.step) ?? 'unknown';
       return toolError(

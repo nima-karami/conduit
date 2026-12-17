@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
@@ -148,6 +148,17 @@ describe('parseProbe', () => {
     });
   });
 
+  it.each([undefined, null, {}, { desktopProfile: true, guiLogin: 'false' }])(
+    'rejects macos without valid mac facts (%j) while accepting valid facts',
+    (mac) => {
+      const valid = { desktopProfile: true, guiLogin: false };
+      const line = (facts: unknown) =>
+        `CONDUIT_RESULT ${JSON.stringify({ ...good, os: 'macos', mac: facts })}`;
+      expect(parseProbe(line(mac))).toMatchObject({ error: 'bad_probe' });
+      expect(parseProbe(line(valid))).toMatchObject({ os: 'macos', mac: valid });
+    },
+  );
+
   it('returns bad_probe for ok:false or a field of the wrong type', () => {
     expect(parseProbe('CONDUIT_RESULT {"ok":false,"error":"probe","detail":"x"}')).toMatchObject({
       error: 'bad_probe',
@@ -163,6 +174,13 @@ describe('parseProbe', () => {
 });
 
 describe.skipIf(!posix || !hasSh())('sh probe on this host', () => {
+  function linuxPath() {
+    return [
+      fakeBin('uname', 'if [ "$1" = -s ]; then echo Linux; else /usr/bin/uname "$@"; fi'),
+      process.env.PATH,
+    ].join(':');
+  }
+
   function plant(home: string): string {
     const ud = join(home, '.config', 'conduit');
     mkdirSync(join(ud, 'runtime', '1.0.0'), { recursive: true });
@@ -176,7 +194,7 @@ describe.skipIf(!posix || !hasSh())('sh probe on this host', () => {
     const home = join(dir, 'home');
     mkdirSync(home);
     const ud = plant(home);
-    const r = runSh(probeCommand('sh'), { env: { PATH: process.env.PATH, HOME: home } });
+    const r = runSh(probeCommand('sh'), { env: { PATH: linuxPath(), HOME: home } });
     const p = parseProbe(r.stdout);
     expect(p).not.toHaveProperty('error');
     if ('error' in p) return;
@@ -193,7 +211,7 @@ describe.skipIf(!posix || !hasSh())('sh probe on this host', () => {
     const home = join(dir, 'home');
     mkdirSync(home);
     const p = parseProbe(
-      runSh(probeCommand('sh'), { env: { PATH: process.env.PATH, HOME: home } }).stdout,
+      runSh(probeCommand('sh'), { env: { PATH: linuxPath(), HOME: home } }).stdout,
     );
     expect(p).toMatchObject({ arch: 'x64' });
   });
@@ -203,7 +221,7 @@ describe.skipIf(!posix || !hasSh())('sh probe on this host', () => {
     mkdirSync(home);
     plant(home);
     const p = parseProbe(
-      runSh(probeCommand('sh'), { env: { PATH: process.env.PATH, HOME: home } }).stdout,
+      runSh(probeCommand('sh'), { env: { PATH: linuxPath(), HOME: home } }).stdout,
     );
     expect(p).toMatchObject({ installed: ['1.0.0'] });
   });
@@ -213,7 +231,7 @@ describe.skipIf(!posix || !hasSh())('sh probe on this host', () => {
     mkdirSync(home);
     plant(home);
     const p = parseProbe(
-      runSh(probeCommand('sh'), { env: { PATH: process.env.PATH, HOME: home } }).stdout,
+      runSh(probeCommand('sh'), { env: { PATH: linuxPath(), HOME: home } }).stdout,
     );
     expect(p).toMatchObject({ recorded: { version: '1.0.0', linkMajor: 1 } });
   });
@@ -222,7 +240,7 @@ describe.skipIf(!posix || !hasSh())('sh probe on this host', () => {
     const home = join(dir, 'empty');
     mkdirSync(home);
     const p = parseProbe(
-      runSh(probeCommand('sh'), { env: { PATH: process.env.PATH, HOME: home } }).stdout,
+      runSh(probeCommand('sh'), { env: { PATH: linuxPath(), HOME: home } }).stdout,
     );
     expect(p).toMatchObject({ recorded: null, installed: [] });
   });
@@ -237,12 +255,94 @@ function fakeBin(name: string, body: string): string {
   return bin;
 }
 
+describe.skipIf(!posix || !hasSh())('Darwin probe', () => {
+  const home = () => join(dir, 'home');
+  const profile = () => join(home(), 'Library', 'Application Support', 'conduit');
+
+  const systemApps = () => join(dir, 'system', 'Applications');
+  const homebrew = () => join(dir, 'homebrew', 'bin');
+  const localBin = () => join(dir, 'local', 'bin');
+
+  function probe(arch = 'arm64', launchctl = 'exit 0') {
+    const path = [
+      fakeBin('uname', `case "$1" in -s) echo Darwin ;; -m) echo "${arch}" ;; esac`),
+      fakeBin('sysctl', '[ "$*" = "-n hw.optional.arm64" ] && echo 1'),
+      fakeBin('launchctl', `[ "$*" = "print gui/$(id -u)" ] || exit 1; ${launchctl}`),
+      '/usr/bin:/bin',
+    ].join(':');
+    const command = probeCommand('sh');
+    // Map the fixture's system directories without creating anything in the host's directories.
+    const mapped = {
+      ...command,
+      command: command.command
+        .replaceAll('"/Applications/Conduit.app"', `"${join(systemApps(), 'Conduit.app')}"`)
+        .replaceAll('/opt/homebrew/bin', homebrew())
+        .replaceAll('/usr/local/bin', localBin()),
+    };
+    return parseProbe(
+      runSh(mapped, {
+        env: { PATH: path, HOME: home(), XDG_CONFIG_HOME: join(dir, 'xdg') },
+      }).stdout,
+    );
+  }
+
+  it('a Darwin remote reports macos, arm64 and the app profile', () => {
+    expect(probe()).toMatchObject({ os: 'macos', arch: 'arm64', userData: profile() });
+  });
+
+  it('an x86_64 uname under Rosetta is arm64', () => {
+    expect(probe('x86_64')).toMatchObject({ arch: 'arm64' });
+  });
+
+  it.each([
+    ['system Conduit.app', () => join(systemApps(), 'Conduit.app'), 'directory'],
+    ['user Conduit.app', () => join(home(), 'Applications', 'Conduit.app'), 'directory'],
+    ['Local State', () => join(profile(), 'Local State'), 'file'],
+    ['windows.json', () => join(profile(), 'windows.json'), 'file'],
+    ['dangling SingletonLock', () => join(profile(), 'SingletonLock'), 'symlink'],
+  ] as const)('recognizes the desktop app from %s alone', (_name, marker, kind) => {
+    const file = marker();
+    mkdirSync(dirname(file), { recursive: true });
+    if (kind === 'directory') mkdirSync(file);
+    else if (kind === 'symlink') symlinkSync(join(dir, 'missing'), file);
+    else writeFileSync(file, '{}');
+    expect(probe()).toMatchObject({ mac: { desktopProfile: true } });
+  });
+
+  it('leaves desktopProfile false for a server installed over SSH', () => {
+    mkdirSync(join(profile(), 'runtime', '1.0.0'), { recursive: true });
+    writeFileSync(join(profile(), 'server-version'), '{"version":"1.0.0","linkMajor":1}');
+    writeFileSync(join(profile(), 'agents.json'), '[]');
+    expect(probe()).toMatchObject({
+      installed: ['1.0.0'],
+      recorded: { version: '1.0.0', linkMajor: 1 },
+      mac: { desktopProfile: false },
+    });
+  });
+
+  it.each([homebrew, localBin])('discovers a CLI in the added macOS search path (%#)', (bin) => {
+    mkdirSync(bin(), { recursive: true });
+    writeFileSync(join(bin(), 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    expect(probe()).toMatchObject({ agents: ['codex'] });
+  });
+
+  it('guiLogin is false when launchctl fails', () => {
+    expect(probe()).toMatchObject({ mac: { guiLogin: true } });
+    expect(probe('arm64', 'exit 1')).toMatchObject({ mac: { guiLogin: false } });
+  });
+
+  it('installed versions are read from a profile path with a space', () => {
+    mkdirSync(join(profile(), 'runtime', '1.0.0'), { recursive: true });
+    expect(probe()).toMatchObject({ installed: ['1.0.0'] });
+  });
+});
+
 describe.skipIf(!posix || !hasSh())(
   'sh probe: musl, kup/linger, free space, .gc (fakes on PATH)',
   () => {
     function probeWith(home: string, fakes: string[]): ReturnType<typeof parseProbe> {
       mkdirSync(home, { recursive: true });
-      const path = [...fakes, process.env.PATH ?? ''].join(':');
+      const path = [...fakes, fakeBin('uname', 'echo Linux'), process.env.PATH ?? ''].join(':');
       return parseProbe(runSh(probeCommand('sh'), { env: { PATH: path, HOME: home } }).stdout);
     }
 
@@ -781,6 +881,35 @@ describe('copyNodeIntoShimCommand (PowerShell output)', () => {
 });
 
 describe.skipIf(!posix || !hasSh())('ensure and value passing (sh)', () => {
+  function ensurePath(os: string) {
+    const nodeScript = join(dir, 'main.js');
+    const home = join(dir, 'home');
+    const initial = [fakeBin('uname', `echo ${os}`), process.env.PATH].join(':');
+    writeFileSync(nodeScript, 'console.log(process.env.PATH)');
+    const result = runSh(
+      ensureCommand('sh', {
+        node: process.execPath,
+        mainJs: nodeScript,
+        userData: home,
+        method: 'plain',
+        survivesLogout: false,
+      }),
+      { env: { PATH: initial, HOME: home } },
+    );
+    expect(result.code, result.stderr).toBe(0);
+    return { path: result.stdout.trim(), home, initial };
+  }
+
+  it('ensure on Darwin starts node with Homebrew on PATH', () => {
+    const { path, home, initial } = ensurePath('Darwin');
+    expect(path).toBe(`${home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${initial}`);
+  });
+
+  it('ensure on Linux leaves PATH alone', () => {
+    const { path, initial } = ensurePath('Linux');
+    expect(path).toBe(initial);
+  });
+
   it('passes --survives-logout and --shim-dir together, in the shim-dir branch', () => {
     const main = join(dir, 'echo-args.mjs');
     writeFileSync(main, 'console.log(JSON.stringify(process.argv.slice(2)));');
