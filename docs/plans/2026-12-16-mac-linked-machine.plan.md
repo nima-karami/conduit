@@ -135,7 +135,6 @@ No `StartMethod` is added: attach runs the *installed* version's `main.js`, and 
 | `src/contracts/link-protocol.ts` | modify: `HelloOs` | **Slices 2, 4, 5** |
 | `server/network/link-manager.ts` | modify: `recordPlatform` | **Slices 4, 5** |
 | `test/e2e/net-ssh-bootstrap.e2e.mjs` | modify: run on macOS | none |
-| `test/e2e/fixtures/real-ssh-home.cjs`, `tools/smoke-mac-remote.mjs` | create: real-Mac check | none |
 | `.github/workflows/mac-remote.yml` | create: macOS runner job | none |
 | `CHANGELOG.md`, `docs/MACOS-TESTING.md` | modify | **CHANGELOG: every slice** |
 | Unit tests named below | modify or create | `network-link-*` and `link-protocol` tests: **2, 4, 5** |
@@ -192,20 +191,19 @@ No `StartMethod` is added: attach runs the *installed* version's `main.js`, and 
 - [ ] New assert on darwin: `xattr` on the installed `node` and `conduit-hc` lists no `com.apple.quarantine`.
 - [ ] First run doubles as the proof that `startServer` works on macOS `[A]`. If it doesn't, that is the fix to make, not a skip.
 
-### Slice 3: The real Mac
-**Check:** `node tools/smoke-mac-remote.mjs --target <ssh target>` prints PASS, and the app's own server has the same pid before and after.
+### Slice 3: Clean install and desktop attach smoke checks
+**Check:** the `mac-remote` job passes on the clean macOS runner. On the real Mac, a stopped desktop server gives `remote_app_closed` and a running one links with the same server PID before and after.
 **Parallel groups:** none; serial.
 
-**T3.1 Tool.** Files: `test/e2e/fixtures/real-ssh-home.cjs`, `tools/smoke-mac-remote.mjs`. The fixture runs the real `ssh` with its last argument prefixed by `HOME='<dir>' `, so the remote uses a temporary home. The tool makes that home with `mktemp -d /tmp/cdt-XXXXXX` on the Mac, starts a throwaway controller with `startServer`, bootstraps, checks the link and one echo session, runs `main.js --stop-all` for that profile, then deletes that exact directory. No window opens on either side. On failure it still stops and deletes, and prints the path if deletion fails.
-- [ ] It refuses a home that doesn't match `/tmp/cdt-` plus six characters, before any remote write (`test/unit/smoke-mac-remote.test.ts`).
+**T3.1 Clean install on the macOS runner.** The lead dispatches `mac-remote` for the candidate ref. The runner has no system-wide Conduit.app. The T2.4 scenario uses its disposable home, downloads and verifies the actual pins, links the newly installed server, and confirms reuse on a second bootstrap. The teardown checks shutdown and remaining profile processes. A temporary HOME on a Mac with `/Applications/Conduit.app` still sees that bundle and therefore follows desktop protection.
 
-**T3.2 Measure the Keychain question** (needs the owner's go-ahead: it writes to the Mac). In one session of the temporary server, run `security show-keychain-info "/Users/<user>/Library/Keychains/login.keychain-db"`. Repeat with `SSH_CONNECTION`, `SSH_CLIENT` and `SSH_TTY` unset at start, which should make hc use launchd `[A]`. Record both exit codes and whether each server outlives its SSH connection.
+**T3.2 Measure the Keychain question.** Obtain explicit approval before work on a real Mac. Use a disposable test server in an approved environment with a login Keychain, separate from any app profile. In one session of that server, run `security show-keychain-info "/Users/<user>/Library/Keychains/login.keychain-db"`. Repeat with `SSH_CONNECTION`, `SSH_CLIENT` and `SSH_TTY` unset at start, which should make hc use launchd [A]. Record both exit codes and whether each server outlives its SSH connection.
 
 **T3.3 Start in the login session — only if T3.2 fails directly and passes through launchd.** Files: `src/network/remote-scripts.ts`, `server/network/bootstrap.ts` and their tests. `loginSession: true` makes `SH_ENSURE` unset those three variables before `exec`; the bootstrap passes `probed.mac?.guiLogin === true`.
 - [ ] Failing: 'loginSession drops the SSH variables'; 'a Mac with nobody logged in keeps the direct start'.
 - If both fail: ship without it and say in the docs that such CLIs need Conduit open on the Mac.
 
-**T3.4 Join the real app.** After Slice 5 and with a minor-13 build installed on the Mac: add it from this computer. Expect `reused`, no new folder under `runtime/`, the app still connected, and its agents listed here.
+**T3.4 Desktop protection and attach on the real Mac.** Obtain explicit approval and arrange both app states with the owner. Use `/Applications/Conduit.app` and the SSH account's real profile. With the desktop server deliberately stopped, Add machine returns `remote_app_closed` and creates no runtime. With a compatible desktop server running, retry and expect `reused`, a live link with agents listed, and the same desktop server PID and runtime directory contents before and after. Run the attach check with a minor-13 or newer build after Slice 5.
 
 ## What Intel needs
 One row in `MachinePlatform` (`macos`/`x64`/`darwin-x64`) and one `darwin-x64` entry in `build/runtime-pins.json`. Both downloads exist `[M]`: Node `dfd0dbd3e721503434df7b7205e719f61b3a3a31b2bcf9729b8b91fea240f080`, hc `herdr-core-macos-x86_64.tar.gz` `e0fb56a1ed6209bfff082ad78344e2b5847fbe3122db55df355d5bbb4c2a8e33`. About two tasks, plus an Intel machine or runner to prove it. Packaging the desktop app for Intel is separate (`build/check-runtime.mjs:11`).
@@ -221,7 +219,7 @@ If a task's assumption is wrong, the task stops and fixing the misaligned piece 
 
 ## Decisions
 1. A controller never replaces the server of a Mac that has Conduit.app; it joins the older one. Default taken, open to the owner.
-2. Testing on the real Mac is approved, with a temporary home that is removed afterwards. No window may appear there.
+2. Clean-install smoke uses the macOS runner. A real Mac check needs explicit approval and covers desktop refusal and attach.
 3. The macOS runner job runs on pull requests that touch the listed paths.
 4. Intel comes later, when there is a machine to test on.
 
@@ -229,4 +227,4 @@ If a task's assumption is wrong, the task stops and fixing the misaligned piece 
 `src/network/machine-platform.ts` and its test are split out of T1.5 and come first, with T2.1 as the first caller. The rest of T1.5, and T1.6, wait for Slice 5 of the linked-machines plan. This branch doesn't merge before they are done: an unfinished links file would treat a Mac record as corrupt.
 
 ## Self-review and handoff
-Coverage, placeholders, signatures, placement, callers, producer/consumer: checked. `machinePlatformOf` has its first caller in its own task (T1.5). SLICES 3 · TASKS 14 (T3.3 conditional) · SCRIPTS 1 · SURFACES 0 new screens · CLAIMS `link-protocol.ts`, `link-file.ts`, `link-manager.ts`, `CHANGELOG.md`
+Coverage, placeholders, signatures, placement, callers, producer/consumer: checked. `machinePlatformOf` has its first caller in its own task (T1.5). SLICES 3 · TASKS 14 (T3.3 conditional) · SURFACES 0 new screens · CLAIMS `link-protocol.ts`, `link-file.ts`, `link-manager.ts`, `CHANGELOG.md`
