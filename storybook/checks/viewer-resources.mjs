@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 
 const stories = [
   { id: 'components-review-diffviewer--inline', ready: '.viewer__monaco .view-lines' },
+  { id: 'components-review-imagediff--side-by-side', ready: '.imgdiff img' },
+  { id: 'components-review-imageviewer--loaded', ready: '.imgstage__img--ready' },
   { id: 'surfaces-pdf-viewer--report', ready: '.pdfview canvas', workers: 1 },
   { id: 'surfaces-plan-editor--code-fence', ready: '.plan__code .view-lines' },
   { id: 'surfaces-mermaid-diagram--flowchart', ready: '.mermaid-diagram__svg svg' },

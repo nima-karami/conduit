@@ -1,10 +1,6 @@
 {
   "notYet": [
-    "webview/components/change-peek.tsx#ChangePeek",
     "webview/components/changes-view.tsx#ChangesView",
-    "webview/components/image-diff.tsx#ImageDiff",
-    "webview/components/image-stage.tsx#ImageStage",
-    "webview/components/image-viewer.tsx#ImageViewer",
     "webview/components/repo-head.tsx#RepoHead",
     "webview/components/repo-picker-menu.tsx#RepoPickerMenu",
     "webview/components/review-file-nav.tsx#ReviewFileNav",
