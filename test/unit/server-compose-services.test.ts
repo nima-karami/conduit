@@ -11,6 +11,7 @@ import { openLinkStore } from '../../server/network/link-store';
 import { createServices, type Services, type ServicesOptions } from '../../server/services';
 import { type Peer, PipeTransport, type RpcAnswer } from '../../server/transport/pipe';
 import * as atomicWrite from '../../src/atomic-write';
+import { CONTROL_CHANNEL, FrameKind } from '../../src/contracts/frames';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   type InviteAddress,
@@ -1032,8 +1033,12 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     );
   });
 
-  it('a plain term.resize from the app does not change a size a link owns', async () => {
-    const app = await harness({}, dirFor());
+  async function linkedSizeOwner(
+    agentId = SHELL.id,
+    options: Partial<ServicesOptions> = {},
+    startTarget?: (app: Awaited<ReturnType<typeof harness>>) => Promise<string>,
+  ) {
+    const app = await harness(options, dirFor());
     const controller = await harness({}, dirFor());
     await app.services.core.start();
     await controller.services.core.start();
@@ -1072,7 +1077,9 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
           (l) => l.machineId === appId && l.peerCapabilities?.drive,
         ) === true,
     );
-    const sessionId = await app.services.openSession(SHELL.id, app.userData);
+    const sessionId = startTarget
+      ? await startTarget(app)
+      : await app.services.openSession(agentId, app.userData);
     const { viewId } = await rpcResult<{ viewId: string }>(controller.services, 'remote.attach', {
       machineId: appId,
       sessionId,
@@ -1086,14 +1093,172 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
       claim: true,
     });
     await eventually(() => app.services.runtime.lastSizeOf(sessionId)?.cols === large.cols);
+    const expected = { sessionId, size: large, owner: { owner: 'other', name: link.name } };
+    expect(of(app.sent, 'term.size').at(-1)).toEqual(expected);
+    const checkSizeOwner = async () => {
+      expect(app.services.runtime.get(sessionId)?.size).toEqual(large);
+      expect(app.services.runtime.lastSizeOf(sessionId)).toEqual(large);
+      await answer(app.services, 'term.resize', { sessionId, cols: 80, rows: 24 });
+      expect(of(app.sent, 'term.size').at(-1)).toEqual(expected);
+      expect(app.services.runtime.get(sessionId)?.size).toEqual(large);
+      expect(app.services.runtime.lastSizeOf(sessionId)).toEqual(large);
+    };
+    const writes = () =>
+      app.fake.frames
+        .filter((frame) => frame.channel !== CONTROL_CHANNEL && frame.kind === FrameKind.Data)
+        .map((frame) => Buffer.from(frame.payload).toString('utf8'));
+    const resizeCount = () =>
+      app.fake.frames.filter((frame) => frame.kind === FrameKind.Resize).length;
     app.sent.length = 0;
+    return { app, sessionId, checkSizeOwner, writes, resizeCount };
+  }
 
-    await answer(app.services, 'term.resize', { sessionId, cols: 80, rows: 24 });
-    expect(app.services.runtime.lastSizeOf(sessionId)).toEqual(large);
-    expect(app.sent).toContainEqual({
-      type: 'term.size',
-      data: { sessionId, size: large, owner: { owner: 'other', name: link.name } },
+  it('a plain term.resize from the app does not change a size a link owns', async () => {
+    const h = await linkedSizeOwner();
+    await h.checkSizeOwner();
+  });
+
+  it('MCP send_input delivers bytes without claiming a linked terminal size', async () => {
+    const agent = { ...SHELL, id: 'e2e-fake-mcp', label: 'Fake MCP' };
+    let callerId = '';
+    let token = '';
+    const { app, sessionId, checkSizeOwner, writes, resizeCount } = await linkedSizeOwner(
+      agent.id,
+      {
+        host: {},
+        detectClis: () => [agent],
+      },
+      async (h) => {
+        callerId = await h.services.openSession(agent.id, h.userData);
+        const launch = h.fake.calls.findLast((call) => call.method === 'terminal.run');
+        const env: unknown = launch?.params.env;
+        if (
+          typeof env !== 'object' ||
+          env === null ||
+          !('CONDUIT_SESSION_TOKEN' in env) ||
+          typeof env.CONDUIT_SESSION_TOKEN !== 'string'
+        )
+          throw new Error('fake agent launch did not receive an MCP token');
+        token = env.CONDUIT_SESSION_TOKEN;
+        const handle = h.services.domain.sessions.list().find((s) => s.id === callerId)?.mcpHandle;
+        if (!handle) throw new Error('fake agent has no MCP handle');
+        const target = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+          agentId: agent.id,
+          home: h.userData,
+          openedBy: { sessionId: callerId, handle },
+        });
+        await answer(h.services, 'sessions.start', { sessionId: target.sessionId });
+        return target.sessionId;
+      },
+    );
+    const peer = { subscribed: true };
+    const windows = [
+      {
+        windowId: 1,
+        focused: true,
+        ready: true,
+        visibleSessionIds: [callerId, sessionId],
+        ownedSessionIds: [callerId, sessionId],
+      },
+    ];
+    await answer(app.services, 'ui.presence', { windows }, peer);
+    const socket = allowPeerReset(createConnection(app.names.mcpEndpoint));
+    cleanups.push(() => {
+      socket.destroy();
     });
+    const replies: Record<string, unknown>[] = [];
+    onLines(socket, (line) => replies.push(JSON.parse(line)));
+    writeJsonLine(socket, { conduit: 2, token, shim: 'test', resume: null });
+    await vi.waitFor(() => expect(replies[0]).toEqual({ conduit: 2, ok: true }));
+    writeJsonLine(socket, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'fake', version: '1' },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(replies.find((entry) => entry.id === 1)).toHaveProperty('result'),
+    );
+    writeJsonLine(socket, { jsonrpc: '2.0', method: 'notifications/initialized' });
+    app.sent.length = 0;
+    const before = resizeCount();
+    writeJsonLine(socket, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'send_input',
+        arguments: { session: sessionId, text: 'agent input', submit: false },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(
+        app.services.mcp.pendingAsks()[0] ?? replies.find((entry) => entry.id === 2),
+      ).toBeDefined(),
+    );
+    const ask = app.services.mcp.pendingAsks()[0];
+    if (ask)
+      await answer(
+        app.services,
+        'mcp.fromRenderer',
+        {
+          windowId: 1,
+          message: { type: 'mcp:askAnswer', askId: ask.askId, answer: 'approve' },
+        },
+        peer,
+      );
+    await vi.waitFor(
+      () => {
+        const reply = replies.find((entry) => entry.id === 2);
+        expect(reply).toHaveProperty('result');
+        expect(reply?.result, JSON.stringify(reply)).not.toMatchObject({ isError: true });
+      },
+      { timeout: 5000 },
+    );
+    expect(writes()).toContain('agent input');
+    expect(resizeCount()).toBe(before);
+    expect(of(app.sent, 'term.size')).toEqual([]);
+    await checkSizeOwner();
+  });
+
+  it('auto-resume delivers bytes without claiming a linked terminal size', async () => {
+    const claude = { ...SHELL, id: 'claude', label: 'Claude' };
+    const { app, sessionId, checkSizeOwner, writes, resizeCount } = await linkedSizeOwner(
+      claude.id,
+      {
+        detectClis: () => [claude],
+      },
+    );
+    const reset = Math.floor(Date.now() / 1000) + 60;
+    app.services.domain.hookPost(sessionId, {
+      conduitHook: 1,
+      token: 'fixture',
+      event: 'StatusLine',
+      payload: { rate_limits: { five_hour: { used_percentage: 100, resets_at: reset } } },
+    });
+    app.services.domain.hookPost(sessionId, {
+      conduitHook: 1,
+      token: 'fixture',
+      event: 'StopFailure',
+      payload: { hook_event_name: 'StopFailure', error: 'rate_limit' },
+    });
+    expect(app.services.domain.snapshot().timers.jobs).toContainEqual(
+      expect.objectContaining({
+        sessionId,
+        trigger: expect.objectContaining({ kind: 'limit-reset' }),
+      }),
+    );
+    const before = resizeCount();
+    await answer(app.services, 'timers.test', { op: 'advance', ms: 200_000 });
+    await vi.waitFor(() => expect(writes()).toContain('Continue'), { timeout: 5000 });
+    await vi.waitFor(() => expect(of(app.sent, 'timers.fired')).toHaveLength(1), { timeout: 5000 });
+    expect(resizeCount()).toBe(before);
+    expect(of(app.sent, 'term.size')).toEqual([]);
+    await checkSizeOwner();
   });
 
   it('a link revoke on this server reaches the MCP side with the peer machine', async () => {
