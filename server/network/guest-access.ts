@@ -319,7 +319,7 @@ export function createGuestAccess(deps: {
       const accepted = new Set(confirmed);
       return gains.length > 0 &&
         (accepted.size !== gains.length || gains.some(({ linkId }) => !accepted.has(linkId)))
-        ? { reason: 'needs_confirmation', gains }
+        ? { reason: 'needs_confirmation', gains, rules: [] }
         : null;
     },
     directory(link: GuestLinkRecord) {

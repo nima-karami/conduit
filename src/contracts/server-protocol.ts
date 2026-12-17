@@ -29,6 +29,7 @@ import type { SetupPlan, SetupResult, SetupStatus } from '../conduit-mcp/setup-t
 import type { McpUiState } from '../conduit-mcp/ui-types';
 import type { DroppedRoot } from '../folder-validation';
 import type { LauncherDTO } from '../launchers';
+import type { PlacementConfirm } from '../placement';
 import type {
   DirEntryDTO,
   FileContentDTO,
@@ -256,7 +257,12 @@ export type SessionMutation =
   | { op: 'addRoot'; path: string }
   | { op: 'removeRoot'; path: string }
   | { op: 'replaceRoot'; from: string; to: string }
-  | { op: 'setProject'; projectId: string | null; confirmedGains: string[] };
+  | {
+      op: 'setProject';
+      projectId: string | null;
+      confirmedGains: string[];
+      confirmedRules?: string[];
+    };
 
 export interface ServerSnapshot {
   seq: number;
@@ -455,6 +461,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
    */
   'sessions.create': {
     params: {
+      confirm?: PlacementConfirm;
       agentId: string;
       home: string;
       name?: string;
