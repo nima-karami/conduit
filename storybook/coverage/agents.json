@@ -1,32 +1,4 @@
 {
-  "notYet": [
-    "webview/components/agent-scope-banner.tsx#AgentScopeBanner",
-    "webview/components/agent-setup-dialog.tsx#AgentSetupDialog",
-    "webview/components/agent-setup-group.tsx#AgentSetupGroup",
-    "webview/components/away-banner.tsx#AwayBanner",
-    "webview/components/away-menu.tsx#AwayMenu",
-    "webview/components/icon-picker-modal.tsx#IconPickerModal",
-    "webview/components/missing-folder.tsx#MissingFolder",
-    "webview/components/missing-home-state.tsx#MissingHomeState",
-    "webview/components/missing-home-state.tsx#StartRefusedState",
-    "webview/components/new-session-folders.tsx#NewSessionFolders",
-    "webview/components/new-session-launch-row.tsx#NewSessionLaunchRow",
-    "webview/components/new-session-modal.tsx#NewSessionModal",
-    "webview/components/new-session-preview.tsx#NewSessionPreview",
-    "webview/components/new-session-project-chip.tsx#NewSessionProjectChip",
-    "webview/components/new-session-role-brief.tsx#NewSessionRoleBrief",
-    "webview/components/project-group-header.tsx#AgentGroupHeader",
-    "webview/components/project-group-header.tsx#SpaceRow",
-    "webview/components/project-picker.tsx#ProjectPicker",
-    "webview/components/session-bar.tsx#SessionBar",
-    "webview/components/session-card.tsx#AgentRow",
-    "webview/components/session-card.tsx#AgentRowPreview",
-    "webview/components/session-pill.tsx#LiveSessionPill",
-    "webview/components/sidebar.tsx#Sidebar",
-    "webview/components/term-search-bar.tsx#TermSearchBar",
-    "webview/components/terminal-pane.tsx#TerminalPane",
-    "webview/components/timed-message-dialog.tsx#TimedMessageDialog",
-    "webview/components/view-menu.tsx#ViewMenu"
-  ],
+  "notYet": [],
   "exempt": []
 }

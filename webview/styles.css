@@ -18350,6 +18350,7 @@ button.toggle--on .toggle__knob {
 
 .permissions-drawer__subtitle {
   margin: 4px 0 0;
+  overflow-wrap: anywhere;
   color: var(--text-dim);
 }
 
