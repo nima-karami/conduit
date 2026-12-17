@@ -836,7 +836,23 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
         'sessions.create',
         { agentId: SHELL.id, home: dir, projectId: id },
       );
-      fs.writeFileSync(projectsFile, serializeProjects([{ id, name: 'Work', order: 0 }]));
+      fs.writeFileSync(
+        projectsFile,
+        serializeProjects({
+          spaces: [
+            {
+              id,
+              name: 'Work',
+              order: 0,
+              sharedIds: ['shared'],
+              stamp: { n: 0, by: 'fixture' },
+              fresh: true,
+            },
+          ],
+          tombstones: [],
+          peers: [],
+        }),
+      );
       fs.writeFileSync(sessionsFile, serializeSessions(h.services.core.snapshot().sessions));
       const realWrite = atomicWrite.atomicWriteFileSync;
       let projectWriteFailed = false;
@@ -939,7 +955,20 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
       const sessionsFile = path.join(dir, 'sessions.json');
       const linksFile = path.join(dir, 'network', 'links.json');
       const guestFile = path.join(dir, 'network', 'guest-links.json');
-      const preDeleteProjects = serializeProjects([{ id, name: 'Work', order: 0 }]);
+      const preDeleteProjects = serializeProjects({
+        spaces: [
+          {
+            id,
+            name: 'Work',
+            order: 0,
+            sharedIds: ['shared'],
+            stamp: { n: 0, by: 'fixture' },
+            fresh: true,
+          },
+        ],
+        tombstones: [],
+        peers: [],
+      });
       fs.writeFileSync(projectFile, preDeleteProjects);
       const staleSessions = serializeSessions([
         {
