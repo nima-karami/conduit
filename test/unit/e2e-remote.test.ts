@@ -120,23 +120,51 @@ describe('--rerun and --release', () => {
     expect(selectionKey({ ...o, rerun: 8 })).not.toBe(selectionKey(o));
   });
 
-  it('selects exactly the FAIL, FLAKY, TIMEOUT and INFRA scenarios of the result', () => {
+  it('reruns every scenario that did not finish clean', () => {
     const result = {
       results: [
-        { name: 'theme-first-paint', status: 'FLAKY' },
-        { name: 'cwd', status: 'PASS' },
-        { name: 'go-lsp', status: 'SKIP' },
-        { name: 'tray', status: 'EXCLUDED' },
-        { name: 'scrollback-inrun', status: 'QUARANTINED-FAIL' },
-        { name: 'quit-guard', status: 'FAIL' },
-        { name: 'net-c2', status: 'TIMEOUT' },
-        { name: 'mf-files', status: 'INFRA' },
-        { name: 'quit-guard', status: 'FAIL' },
+        { name: 'theme-first-paint', status: 'FLAKY', attempts: 2 },
+        { name: 'cwd', status: 'PASS', attempts: 1 },
+        { name: 'go-lsp', status: 'SKIP', attempts: 1 },
+        { name: 'tray', status: 'EXCLUDED', attempts: 0 },
+        { name: 'scrollback-inrun', status: 'QUARANTINED-FAIL', attempts: 1 },
+        { name: 'quit-guard', status: 'FAIL', attempts: 2 },
+        { name: 'net-c2', status: 'TIMEOUT', attempts: 1 },
+        { name: 'mf-files', status: 'INFRA', attempts: 0 },
+        { name: 'quit-guard', status: 'FAIL', attempts: 2 },
       ],
     };
-    expect(rerunNames(result)).toEqual(['mf-files', 'net-c2', 'quit-guard', 'theme-first-paint']);
-    expect(rerunNames({ results: [{ name: 'cwd', status: 'PASS' }] })).toEqual([]);
-    expect(rerunNames(null)).toEqual([]);
+    expect(rerunNames(result)).toEqual({
+      names: ['mf-files', 'net-c2', 'quit-guard', 'theme-first-paint'],
+    });
+    expect(rerunNames({ results: [{ name: 'cwd', status: 'PASS', attempts: 1 }] })).toEqual({
+      names: [],
+    });
+  });
+
+  it('for an affected run, reruns its set minus the clean rows, including scenarios with no row', () => {
+    const result = {
+      affected: { kind: 'names', names: ['cwd', 'quit-guard', 'theme-first-paint'] },
+      results: [
+        { name: 'cwd', status: 'PASS', attempts: 1 },
+        { name: 'quit-guard', status: 'FLAKY', attempts: 2 },
+      ],
+    };
+    expect(rerunNames(result)).toEqual({ names: ['quit-guard', 'theme-first-paint'] });
+    expect(rerunNames({ ...result, results: [] })).toEqual({
+      names: ['cwd', 'quit-guard', 'theme-first-paint'],
+    });
+  });
+
+  it('refuses a run with no usable result instead of reporting nothing to rerun', () => {
+    for (const bad of [
+      null,
+      {},
+      { results: [] },
+      { results: [{ name: 'cwd', status: 'PASS', attempts: 1 }], prepare: 'failure' },
+    ]) {
+      expect(rerunNames(bad)).toHaveProperty('error');
+    }
   });
 
   it("refuses a run whose tree is not HEAD's", () => {

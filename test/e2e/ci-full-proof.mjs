@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -138,35 +138,27 @@ export function findReleaseTreeProof(repo, tree, gh = runGh, inventory = release
 /** The `e2e-tree-<tree>` artifact: an affected run's or a rerun's result, kept as scope evidence. */
 export const scopeArtifactName = (tree) => `e2e-tree-${tree}`;
 
-/** `git describe` args naming the release before `tag` (which may not exist yet). */
-export const previousReleaseArgs = (tag) => [
-  'describe',
-  '--tags',
-  '--abbrev=0',
-  '--match',
-  'v[0-9]*',
-  '--exclude',
-  tag,
-  'HEAD',
-];
+const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+/** Newest first, by version, not by tag date. */
+function byVersionDesc(a, b) {
+  const [x, y] = [a, b].map((tag) => STABLE_TAG.exec(tag).slice(1).map(BigInt));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? -1 : 1;
+  return 0;
+}
 
 /**
- * The previous release's commit, or null when no earlier `v*` tag exists (a first release: only a
- * full run proves it). Any other git failure throws.
+ * The commit of the newest stable `vX.Y.Z` tag reachable from HEAD other than `tag` (which may not
+ * exist yet), or null for a first release: then only a full run proves it. Prereleases never count.
  */
 export function previousReleaseBase(tag, cwd = process.cwd()) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
-  const r = spawnSync('git', previousReleaseArgs(tag), { cwd, env, encoding: 'utf8' });
-  if (r.status !== 0) {
-    if (/No names found|No tags can describe|cannot describe/i.test(r.stderr)) return null;
-    throw new Error(`git describe failed: ${r.stderr.trim()}`);
-  }
-  const name = r.stdout.trim();
-  return execFileSync('git', ['rev-parse', `${name}^{commit}`], {
-    cwd,
-    env,
-    encoding: 'utf8',
-  }).trim();
+  const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  const [previous] = git('tag', '--merged', 'HEAD', '--list', 'v*')
+    .split('\n')
+    .filter((name) => STABLE_TAG.test(name) && name !== tag)
+    .sort(byVersionDesc);
+  return previous ? git('rev-parse', `${previous}^{commit}`) : null;
 }
 
 /** A first-attempt e2e.yml dispatch on this tree whose result is that run's own. */
@@ -184,36 +176,62 @@ export function boundToTree(run, result, { repo, tree }) {
 
 /**
  * Release proof by scope: an `--affected` run on the release tree diffed from the previous release
- * (`base`), where every scenario it selected has a clean first-attempt row in that run or in a chain
- * of `--rerun`s from it. A FLAKY or retried row is never clean; rows outside the set don't count.
+ * (`base`), where every scenario it selected has a clean first-attempt row. A scenario not clean in
+ * that run may be cleared once, by the first rerun in its `rerunOf` chain that ran it; a later rerun
+ * of the same scenario does not count. Cleared names are returned as flaky on this release. An
+ * empty set proves nothing.
  *
  * @param {{ run: { id: number }, result: any }[]} evidence already `boundToTree`
- * @returns {{ run: object, reruns: object[] } | null}
+ * @returns {{ run: object, reruns: object[], rerunCleared: string[] } | null}
  */
 export function scopeProof(evidence, { base }, inventory = releaseInventory()) {
+  const cleanIn = (result) => {
+    const clean = new Set();
+    for (const row of Array.isArray(result.results) ? result.results : []) {
+      const kind = inventory.get(row?.name);
+      if (kind && eligibleRow(row, kind)) clean.add(row.name);
+    }
+    return clean;
+  };
+  const ranIn = (result) =>
+    new Set((Array.isArray(result.results) ? result.results : []).map((row) => row?.name));
   for (const scope of evidence) {
     const { result } = scope;
     if (result.selection !== 'affected' || !base || result.base !== base) continue;
-    if (!Array.isArray(result.affected?.names)) continue;
+    const names = result.affected?.names;
+    if (result.affected?.kind === 'none' || !Array.isArray(names) || !names.length) continue;
     const chain = [scope];
     for (let i = 0; i < chain.length; i++) {
       for (const e of evidence) {
         if (e.result.rerunOf === chain[i].run.id && !chain.includes(e)) chain.push(e);
       }
     }
-    const clean = new Set();
-    for (const { result: r } of chain) {
-      if (!Array.isArray(r.results)) continue;
-      for (const row of r.results) {
-        const kind = inventory.get(row?.name);
-        if (kind && eligibleRow(row, kind)) clean.add(row.name);
-      }
-    }
-    if (result.affected.names.every((name) => clean.has(name))) {
-      return { run: scope.run, reruns: chain.slice(1).map((e) => e.run) };
+    const reruns = chain.slice(1).sort((a, b) => a.run.id - b.run.id);
+    const first = cleanIn(result);
+    const rerunCleared = [];
+    const proven = names.every((name) => {
+      if (first.has(name)) return true;
+      const once = reruns.find((e) => ranIn(e.result).has(name));
+      if (!once || !cleanIn(once.result).has(name)) return false;
+      rerunCleared.push(name);
+      return true;
+    });
+    if (proven) {
+      return {
+        run: scope.run,
+        reruns: reruns.map((e) => e.run),
+        rerunCleared: rerunCleared.sort(),
+      };
     }
   }
   return null;
+}
+
+/** The line `release -- tag` and release.yml print for scenarios a rerun had to clear. */
+export function flakyReleaseLine(proof) {
+  return proof.rerunCleared.length
+    ? `flaky on this release, needs a fix: ${proof.rerunCleared.join(', ')}`
+    : null;
 }
 
 export function findReleaseScopeProof(
@@ -251,7 +269,7 @@ export function findReleaseScopeProof(
 /** Either proof the release tree may carry: today's full run, else the scope proof from `base`. */
 export function findReleaseProof(repo, tree, base, gh = runGh, inventory = releaseInventory()) {
   const full = findReleaseTreeProof(repo, tree, gh, inventory);
-  if (full) return { kind: 'full', run: full, reruns: [] };
+  if (full) return { kind: 'full', run: full, reruns: [], rerunCleared: [] };
   const scope = base ? findReleaseScopeProof(repo, tree, base, gh, inventory) : null;
   return scope ? { kind: 'scope', ...scope } : null;
 }

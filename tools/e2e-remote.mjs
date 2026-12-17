@@ -16,7 +16,8 @@
  *
  * `--release` is `--affected` from the previous release tag, always dispatched: its result is the
  * release proof by scope (test/e2e/ci-full-proof.mjs scopeProof). `--rerun <runId>` runs again only
- * that run's FAIL, FLAKY, TIMEOUT and INFRA scenarios, and only on the tree that run tested.
+ * what that run did not finish clean (for an affected run, out of the set it selected), and only on
+ * the tree that run tested.
  *
  * Read-only gh calls (run list/view/download) retry transient GitHub failures (5xx, 429, network);
  * the ref push and the dispatch do not, so either failing stays fatal.
@@ -145,9 +146,11 @@ async function rerunSelection(runId) {
     runId,
   });
   if (refusal) fail(refusal);
-  const names = rerunNames(result);
+  const selection = rerunNames(result);
+  if ('error' in selection) fail(`run ${runId}: ${selection.error}`);
+  const { names } = selection;
   if (!names.length) {
-    say(`nothing to rerun: run ${runId} has no FAIL, FLAKY, TIMEOUT or INFRA scenario`);
+    say(`nothing to rerun: every scenario of run ${runId} finished clean`);
     process.exit(0);
   }
   say(`rerun of ${runId}: ${names.join(' ')}`);

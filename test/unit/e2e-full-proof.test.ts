@@ -9,6 +9,7 @@ import {
   findReleaseProof,
   findReleaseScopeProof,
   findReleaseTreeProof,
+  flakyReleaseLine,
   previousReleaseBase,
   provesFullTree,
   provesReleaseTree,
@@ -269,7 +270,7 @@ describe('release proof by scope', () => {
   const flaky = { name: 'cwd', status: 'FLAKY', attempts: 2 };
 
   it('accepts a set whose every scenario passed clean on the first run', () => {
-    expect(proof([scope(fullRows)])).toEqual({ run: scopeRun, reruns: [] });
+    expect(proof([scope(fullRows)])).toEqual({ run: scopeRun, reruns: [], rerunCleared: [] });
   });
 
   it('rejects a FLAKY or failed scenario in the set', () => {
@@ -283,19 +284,37 @@ describe('release proof by scope', () => {
     expect(proof([scope(fullRows.slice(1))])).toBeNull();
   });
 
-  it('accepts once a rerun on the same tree passes the flaky scenario clean, also through a chain', () => {
+  it('accepts once the first rerun on the same tree passes the flaky scenario clean, and names it', () => {
     const first = scope([flaky, ...fullRows.slice(1)]);
     const clean = { name: 'cwd', status: 'PASS', attempts: 1 };
-    expect(proof([first, rerun(101, 100, [clean])])).toEqual({
-      run: scopeRun,
-      reruns: [{ id: 101 }],
-    });
-    const again = rerun(101, 100, [flaky]);
-    expect(proof([first, again])).toBeNull();
-    expect(proof([first, again, rerun(102, 101, [clean])])).toEqual({
-      run: scopeRun,
-      reruns: [{ id: 101 }, { id: 102 }],
-    });
+    const found = proof([first, rerun(101, 100, [clean])]);
+    expect(found).toEqual({ run: scopeRun, reruns: [{ id: 101 }], rerunCleared: ['cwd'] });
+    expect(found && flakyReleaseLine(found)).toBe('flaky on this release, needs a fix: cwd');
+    expect(flakyReleaseLine({ rerunCleared: [] })).toBeNull();
+  });
+
+  it('ignores a second rerun of the same scenario, in the chain or beside it', () => {
+    const first = scope([flaky, ...fullRows.slice(1)]);
+    const clean = { name: 'cwd', status: 'PASS', attempts: 1 };
+    expect(proof([first, rerun(101, 100, [flaky]), rerun(102, 101, [clean])])).toBeNull();
+    expect(proof([first, rerun(102, 100, [clean]), rerun(101, 100, [flaky])])).toBeNull();
+  });
+
+  it('clears different scenarios in different reruns, once each', () => {
+    const platformFlaky = { name: 'platform', status: 'FLAKY', attempts: 2 };
+    const first = scope([flaky, platformFlaky, ...fullRows.slice(2)]);
+    const found = proof([
+      first,
+      rerun(101, 100, [{ name: 'cwd', status: 'PASS', attempts: 1 }, platformFlaky]),
+      rerun(102, 101, [{ name: 'platform', status: 'PASS', attempts: 1 }]),
+    ]);
+    expect(found).toBeNull();
+    const split = proof([
+      first,
+      rerun(101, 100, [{ name: 'cwd', status: 'PASS', attempts: 1 }]),
+      rerun(102, 101, [{ name: 'platform', status: 'SKIP', attempts: 1 }]),
+    ]);
+    expect(split?.rerunCleared).toEqual(['cwd', 'platform']);
   });
 
   it('ignores a rerun of some other run, and a repeat run row', () => {
@@ -326,8 +345,12 @@ describe('release proof by scope', () => {
     expect(scopeProof([scope(fullRows)], { base: '' }, inventory)).toBeNull();
   });
 
-  it('accepts an empty set: nothing since the previous release can affect a scenario', () => {
-    expect(proof([scope([], [])])).not.toBeNull();
+  it('an empty set proves nothing: the release needs a full run', () => {
+    expect(proof([scope([], [])])).toBeNull();
+    const none = scope(fullRows, ['cwd']);
+    expect(
+      proof([{ ...none, result: { ...none.result, affected: { kind: 'none', names: ['cwd'] } } }]),
+    ).toBeNull();
   });
 
   describe('tree binding', () => {
@@ -468,7 +491,7 @@ describe('release proof by scope', () => {
 });
 
 describe('previous release base', () => {
-  it('is the newest earlier v* tag, excluding the one being cut, or null before any', () => {
+  it('is the newest earlier stable vX.Y.Z tag by version, never a prerelease or the one being cut', () => {
     const repo = mkdtempSync(join(tmpdir(), 'conduit-prev-tag-'));
     const env = {
       ...process.env,
@@ -492,6 +515,12 @@ describe('previous release base', () => {
       expect(previousReleaseBase('v1.0.0', repo)).toBe(first);
       git('tag', '-a', 'v1.0.0', '-m', 'v1.0.0');
       expect(previousReleaseBase('v1.0.0', repo)).toBe(first);
+      git('commit', '-q', '--allow-empty', '-m', 'three');
+      git('tag', '-a', 'v1.1.0-rc.1', '-m', 'prerelease');
+      git('tag', 'v1.0.10');
+      expect(previousReleaseBase('v1.1.0', repo)).toBe(git('rev-parse', 'HEAD'));
+      git('tag', '-d', 'v1.0.10');
+      expect(previousReleaseBase('v1.1.0', repo)).toBe(git('rev-parse', 'v1.0.0^{commit}'));
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

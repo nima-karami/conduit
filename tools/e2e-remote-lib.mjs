@@ -71,13 +71,30 @@ export function parseArgs(argv) {
   return o;
 }
 
-/** Rows a rerun repeats: every scenario that did not finish clean (a quarantined failure did). */
-const RERUN = new Set(['FAIL', 'FLAKY', 'TIMEOUT', 'INFRA']);
+/** Rows that finished clean: nothing to rerun (a quarantined failure is clean by declaration). */
+const CLEAN = new Set(['PASS', 'SKIP', 'EXCLUDED', 'QUARANTINED-FAIL']);
 
-/** The scenarios `--rerun` runs again: those FAIL, FLAKY, TIMEOUT or INFRA in `result`. */
+/**
+ * The scenarios `--rerun` runs again, or `{ error }` when the run left no usable result. An affected
+ * run's set is what it should have proven, so a scenario it selected but never reported is rerun
+ * too; any other run is judged by its rows.
+ * @returns {{ names: string[] } | { error: string }}
+ */
 export function rerunNames(result) {
-  const rows = Array.isArray(result?.results) ? result.results : [];
-  return [...new Set(rows.filter((r) => RERUN.has(r?.status)).map((r) => r.name))].sort();
+  const rows = Array.isArray(result?.results) ? result.results : null;
+  const planned = Array.isArray(result?.affected?.names) ? result.affected.names : null;
+  if (!rows || result.prepare === 'failure' || (!rows.length && !planned)) {
+    return {
+      error: 'the run has no usable result (its prepare or plan failed): run it again whole',
+    };
+  }
+  const clean = new Set(
+    rows
+      .filter((r) => CLEAN.has(r?.status) && (r.attempts ?? 1) <= 1 && r.attempt == null)
+      .map((r) => r.name),
+  );
+  const wanted = planned ?? rows.map((r) => r?.name);
+  return { names: [...new Set(wanted.filter((n) => n && !clean.has(n)))].sort() };
 }
 
 /** Why `--rerun` must refuse, or null: the run's tree must be the tree HEAD has. */

@@ -32,8 +32,12 @@ export function selectionKey(o: {
   rerun?: number | null;
 }): string;
 export function rerunNames(
-  result: { results?: { name: string; status: string }[] } | null,
-): string[];
+  result: {
+    results?: { name: string; status: string; attempts?: number; attempt?: number }[];
+    affected?: { names: string[] };
+    prepare?: string;
+  } | null,
+): { names: string[] } | { error: string };
 export function rerunRefusal(o: {
   runTree: string | null;
   headTree: string;

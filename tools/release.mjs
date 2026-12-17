@@ -1,7 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { findReleaseProof, previousReleaseBase } from '../test/e2e/ci-full-proof.mjs';
+import {
+  findReleaseProof,
+  flakyReleaseLine,
+  previousReleaseBase,
+} from '../test/e2e/ci-full-proof.mjs';
 
 const UNRELEASED = /^## \[Unreleased\][^\S\r\n]*\r?\n/m;
 const SECTION = /^## \[/m;
@@ -144,6 +148,8 @@ function tagRelease(version) {
   git('tag', '-a', tag, sha, '-m', `Conduit ${tag}`);
   const evidence = [proof.run, ...proof.reruns].map((run) => run.html_url).join(', ');
   console.log(`Created local tag ${tag} at ${sha} using the ${proof.kind} proof ${evidence}`);
+  const flaky = flakyReleaseLine(proof);
+  if (flaky) console.warn(`[release] ${flaky}`);
 }
 
 function main([action = 'patch', ...extra]) {

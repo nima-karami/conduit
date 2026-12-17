@@ -35,7 +35,7 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           node --input-type=module - "$tree" <<'JS'
           import { appendFileSync } from 'node:fs';
-          import { findReleaseProof, previousReleaseBase } from './test/e2e/ci-full-proof.mjs';
+          import { findReleaseProof, flakyReleaseLine, previousReleaseBase } from './test/e2e/ci-full-proof.mjs';
           // Mirrors tools/release.mjs tagRelease: the full proof, else the scope proof since the previous tag.
           try {
             const base = previousReleaseBase(process.env.GITHUB_REF_NAME);
@@ -44,6 +44,11 @@ jobs:
               const runs = [proof.run, ...proof.reruns].map((run) => run.html_url).join(', ');
               appendFileSync(process.env.GITHUB_OUTPUT, 'reused=true\n');
               appendFileSync(process.env.GITHUB_STEP_SUMMARY, `e2e ${proof.kind} proof for this tree: ${runs}\n`);
+              const flaky = flakyReleaseLine(proof);
+              if (flaky) {
+                console.log(`::warning::${flaky}`);
+                appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${flaky}\n`);
+              }
             }
           } catch (error) {
             console.warn(`Could not verify prior full run. Running the release suite. ${error.message}`);
