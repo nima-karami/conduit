@@ -600,6 +600,18 @@ describe('RemotePane', () => {
     expect(h.terms[0].written.at(-1)).toContain(MACHINES_STR.processExited);
   });
 
+  it('does not reattach when the pane has ended without a relay exit', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await updatePane({ ended: true });
+    await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    await emit({ type: 'server:state', state: { state: 'connected' } });
+    await emit({ type: 'network:state', state: online });
+    expect(sent('remote:attach')).toHaveLength(1);
+    expect(h.terms[0].disposed).toBe(false);
+    expect(h.terms[0].written).toContain('HELLO');
+  });
+
   it('a first writable view refits when the serving server grants the grid', async () => {
     await renderPane();
     await emit(attached(true));
