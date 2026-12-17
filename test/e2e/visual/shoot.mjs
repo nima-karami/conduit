@@ -1167,26 +1167,11 @@ async function captureMachine(page, host, visual, sshFault) {
       'NX2_1_7-machine-online',
     );
     await visual(page, machine.getByRole('switch', { name: 'Mute alerts' }), 'machine-mute');
-    const sshDrive = machine.getByRole('switch', { name: 'Type into its sessions' });
+    await machine.getByRole('button', { name: 'Permissions', exact: true }).waitFor();
     assert(
-      (await sshDrive.isChecked()) && (await sshDrive.isDisabled()),
-      'SSH drive must read the peer grant and be read-only',
+      (await machine.getByRole('switch', { name: /message|watch|type into/i }).count()) === 0,
+      'The machine page contains a permissions switch',
     );
-    const disabledStyle = await sshDrive.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return {
-        cursor: style.cursor,
-        opacity: style.opacity,
-        disabledOpacity: style.getPropertyValue('--state-disabled-o').trim(),
-      };
-    });
-    assert(
-      disabledStyle.cursor === 'default' &&
-        Number(disabledStyle.opacity) === Number(disabledStyle.disabledOpacity) &&
-        Number(disabledStyle.opacity) < 1,
-      `disabled Switch must use the shared disabled style: ${JSON.stringify(disabledStyle)}`,
-    );
-    await visual(page, sshDrive, 'machine-disabled-toggle');
 
     const remoteAgent = await startAgent(peer);
     peer.c2.notify('term.input', {
@@ -1202,12 +1187,13 @@ async function captureMachine(page, host, visual, sshFault) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Settings' });
     await settings.getByRole('button', { name: 'Links', exact: true }).click();
-    const drive = settings.getByRole('button', { name: 'drive for Studio PC', exact: true });
+    await settings.getByRole('button', { name: `${name}, connected`, exact: true }).waitFor();
     assert(
-      (await drive.getAttribute('aria-pressed')) === 'true' && (await drive.isDisabled()),
-      'Settings must show the same read-only SSH drive grant as the machine page',
+      (await settings
+        .locator('.settings-links [role="switch"], .settings-links select')
+        .count()) === 0,
+      'Links contains a permissions control',
     );
-    await settings.getByText('Fake MCP', { exact: true }).waitFor({ state: 'visible' });
     await visual(page, settings.locator('.settings-links'), 'settings-links');
     await settings.locator('.settings-page__back').click();
     await row.click();
@@ -1536,7 +1522,6 @@ async function captureLinks(theme, sceneNames, withOffline) {
       'links-machine-rules-badge',
       'links-settings-links',
       'links-NX2_1_7-machine-online',
-      'links-machine-disabled-toggle',
       'links-machine-mute',
       'links-NXS3_03-machine-offline',
       'links-panel-machine-needs-you',

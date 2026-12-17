@@ -18604,6 +18604,12 @@ button.toggle--on .toggle__knob {
   margin: 0 0 16px;
   font-size: calc(16px * var(--font-scale));
 }
+.library-role-access {
+  display: grid;
+  gap: 8px;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--border);
+}
 .link-page__rules-actions {
   display: flex;
   justify-content: flex-end;
