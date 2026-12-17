@@ -60,8 +60,9 @@ export function sshArgv(o: SshArgvInput): string[] | { error: 'bad_target' | 'ba
     'ServerAliveCountMax=3',
     '-o',
     'ControlMaster=auto',
-    '-o',
-    `ControlPath=${o.controlPath}`,
+    // -S, not -o ControlPath=: ssh splits an -o value on whitespace, and the dir may hold a space.
+    '-S',
+    o.controlPath,
     '-o',
     'ControlPersist=60',
     '--',
@@ -87,8 +88,9 @@ function personOptions(controlPath: string): string[] {
   return [
     '-o',
     'ControlMaster=yes',
-    '-o',
-    `ControlPath=${controlPath}`,
+    // -S for the same reason as sshArgv's.
+    '-S',
+    controlPath,
     '-o',
     'ControlPersist=8h',
     '-o',
@@ -116,27 +118,52 @@ export function setupSshArgv(o: {
 
 // OpenSSH's mux listener binds `<ControlPath>.<16 random chars>` and renames it into place, so the
 // bound path is 17 bytes longer than the expanded ControlPath. Measured on the Linux VM: a 49-byte
-// dir binds, a 50-byte one fails with "unix_listener: path … too long" (plan decision 8).
-const SOCKET_PATH_MAX_BYTES = 107;
+// dir binds, a 50-byte one fails with "unix_listener: path … too long" (plan decision 8). Linux and
+// Windows hold 107 bytes before the NUL; macOS and the BSDs hold 103, and so does any platform we
+// have not measured (hc's own sockets use the same 103/107 split, instance-names.ts). Windows has no
+// /tmp fallback, so it must keep the full 107.
 const MUX_BIND_SUFFIX_BYTES = 17;
-const EXPANDED_CONTROL_PATH_MAX_BYTES = SOCKET_PATH_MAX_BYTES - MUX_BIND_SUFFIX_BYTES;
 // '/' plus the 40-hex hash that %C expands to.
 const CONTROL_HASH_SUFFIX_BYTES = 41;
 
-function fitsControlPath(dir: string): boolean {
+/** The longest control dir that binds on a platform: 49 bytes on Linux and Windows, else 45. */
+export function controlDirMaxBytes(platform: NodeJS.Platform): number {
+  const socketPathMax = platform === 'linux' || platform === 'win32' ? 107 : 103;
+  return socketPathMax - MUX_BIND_SUFFIX_BYTES - CONTROL_HASH_SUFFIX_BYTES;
+}
+
+function isAbsoluteFor(dir: string, platform: NodeJS.Platform): boolean {
+  return platform === 'win32' ? /^([A-Za-z]:[\\/]|\\\\)/.test(dir) : dir.startsWith('/');
+}
+
+/**
+ * A dir ssh will read back as itself, short enough to bind. ssh expands ${ENV} in a ControlPath
+ * with no escape for it, and a relative dir (or a leading ~) names a different place for ssh than
+ * for our mkdir, so those candidates are skipped rather than escaped.
+ */
+function usableControlDir(dir: string, platform: NodeJS.Platform): boolean {
+  if (!isAbsoluteFor(dir, platform) || dir.includes('${')) return false;
   // Bytes, not characters: the kernel measures a socket path in bytes.
-  return (
-    new TextEncoder().encode(dir).length + CONTROL_HASH_SUFFIX_BYTES <=
-    EXPANDED_CONTROL_PATH_MAX_BYTES
-  );
+  return new TextEncoder().encode(dir).length <= controlDirMaxBytes(platform);
+}
+
+/**
+ * The ControlPath for a control dir. ssh expands %-tokens in the path, so a literal % in the dir
+ * is doubled; the expanded path is then exactly as long as fitsControlPath measured.
+ */
+export function controlPathIn(dir: string, join: (...p: string[]) => string): string {
+  return join(dir.replaceAll('%', '%%'), '%C');
 }
 
 /**
  * The first candidate directory whose ControlPath fits, or null. Candidates are ordered so the
- * per-user location wins: userData, then XDG_RUNTIME_DIR (per-user and 0700), then tmpdir, where
- * the uid keeps another local user from pre-creating our name.
+ * per-user location wins: userData, then XDG_RUNTIME_DIR (per-user and 0700), then tmpdir, then
+ * /tmp on posix, where a Mac's per-user TMPDIR is already too long. /tmp always fits: with a
+ * 10-digit uid and the 16-hex instance it is 44 bytes, under every platform's limit. The shared dirs are named by uid, and the
+ * dialer's owner check refuses one another local user created (prepareControlDir).
  */
 export function controlDir(o: {
+  platform: NodeJS.Platform;
   userData: string;
   tmpdir: string;
   xdgRuntimeDir: string | undefined;
@@ -144,12 +171,17 @@ export function controlDir(o: {
   instance: string;
   join: (...p: string[]) => string;
 }): string | null {
+  const shared = `conduit-ssh-${o.uid}-${o.instance}`;
   const candidates: (string | null)[] = [
     o.join(o.userData, 'ssh'),
-    o.xdgRuntimeDir?.startsWith('/') ? o.join(o.xdgRuntimeDir, `conduit-ssh-${o.instance}`) : null,
-    o.join(o.tmpdir, `conduit-ssh-${o.uid}-${o.instance}`),
+    o.xdgRuntimeDir ? o.join(o.xdgRuntimeDir, `conduit-ssh-${o.instance}`) : null,
+    o.join(o.tmpdir, shared),
+    o.platform === 'win32' ? null : `/tmp/${shared}`,
   ];
-  return candidates.find((dir): dir is string => dir !== null && fitsControlPath(dir)) ?? null;
+  return (
+    candidates.find((dir): dir is string => dir !== null && usableControlDir(dir, o.platform)) ??
+    null
+  );
 }
 
 export type E2eSshArgsPrefix =

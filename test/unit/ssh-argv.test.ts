@@ -1,8 +1,13 @@
+import { spawnSync } from 'node:child_process';
+import { devNull } from 'node:os';
+import { win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { remoteForTest } from '../../src/network/remote-scripts';
 import {
   classifySshFailure,
   controlDir,
+  controlDirMaxBytes,
+  controlPathIn,
   personSshArgv,
   posixQuote,
   readE2eSshArgsPrefix,
@@ -11,6 +16,59 @@ import {
 } from '../../src/network/ssh-argv';
 
 const join = (...p: string[]) => p.join('/');
+
+describe('control paths that ssh must read whole', () => {
+  // ssh -G resolves its config without connecting, so these run the real ssh on our argv; -F
+  // devNull keeps the machine's own ssh config out of it. A
+  // Windows profile or "Application Support" puts a space in the dir; ssh splits an -o value on
+  // whitespace, and it expands %-tokens in a ControlPath.
+  const resolved = (argv: string[]) => {
+    const options = argv.slice(0, argv.indexOf('--'));
+    const r = spawnSync('ssh', ['-F', devNull, '-G', ...options, 'example.invalid'], {
+      encoding: 'utf8',
+    });
+    return {
+      status: r.status,
+      controlPath: /^controlpath (.*)$/m.exec(r.stdout)?.[1],
+      stderr: r.stderr,
+    };
+  };
+  const dirs = [
+    '/Users/First Last/Library/Application Support/Conduit/ssh',
+    '/tmp/a  two spaces/ssh',
+    '/tmp/100%/ssh',
+    '/tmp/%C %d %%/ssh',
+    '/tmp/quote\'and"tab\tdir',
+  ];
+
+  for (const dir of dirs) {
+    const controlPath = controlPathIn(dir, join);
+    const whole = new RegExp(`^${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/[0-9a-f]{40}$`);
+
+    it(`batch argv keeps ${JSON.stringify(dir)}`, () => {
+      const r = resolved(sshArgv({ target: 'vm', controlPath, remote: ['true'] }) as string[]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.controlPath).toMatch(whole);
+    });
+
+    it(`needs-person argv keeps ${JSON.stringify(dir)}`, () => {
+      const r = resolved(personSshArgv({ target: 'vm', controlPath }) as string[]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.controlPath).toMatch(whole);
+    });
+  }
+
+  it('doubles % so ssh expands only the hash token', () => {
+    expect(controlPathIn('/tmp/100%', join)).toBe('/tmp/100%%/%C');
+  });
+
+  it('cannot keep an env reference literal, which is why controlDir skips such a dir', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal ${ in a path is the input under test
+    const controlPath = controlPathIn('/tmp/x${HOME}', join);
+    const r = resolved(sshArgv({ target: 'vm', controlPath, remote: ['true'] }) as string[]);
+    expect(r.controlPath ?? r.stderr).not.toMatch(/^\/tmp\/x\$\{HOME\}\//);
+  });
+});
 
 describe('posixQuote', () => {
   it('wraps each argument in single quotes and joins them with spaces', () => {
@@ -108,8 +166,8 @@ describe('sshArgv', () => {
       'ServerAliveCountMax=3',
       '-o',
       'ControlMaster=auto',
-      '-o',
-      'ControlPath=/d/%C',
+      '-S',
+      '/d/%C',
       '-o',
       'ControlPersist=60',
       '--',
@@ -170,63 +228,159 @@ describe('sshArgv', () => {
 });
 
 describe('controlDir', () => {
-  // The expanded ControlPath (dir + '/' + 40-hex hash) must be at most 90 bytes, so the dir at most
-  // 49. Measured on the Linux VM: 49 binds, 50 fails with "unix_listener: path … too long".
+  // The bound socket is dir + '/' + 40-hex hash + 17-byte mux suffix, at most 103 bytes: the
+  // dir is at most 45 on every platform.
   const base = {
+    platform: 'linux' as NodeJS.Platform,
     tmpdir: '/tmp',
     xdgRuntimeDir: undefined,
     uid: 1000,
     instance: 'abc',
   };
-  const at = (length: number) => 'u'.repeat(length - '/ssh'.length);
+  const at = (length: number) => `/${'u'.repeat(length - '/ssh'.length - 1)}`;
 
-  it('uses <userData>/ssh at exactly 49 bytes', () => {
-    const userData = at(49);
-    expect(controlDir({ ...base, userData, join })).toBe(`${userData}/ssh`);
+  it('allows 49-byte dirs on Linux and Windows and 45 on macOS, the BSDs and anything else', () => {
+    expect(controlDirMaxBytes('linux')).toBe(49);
+    expect(controlDirMaxBytes('win32')).toBe(49);
+    expect(controlDirMaxBytes('darwin')).toBe(45);
+    expect(controlDirMaxBytes('freebsd')).toBe(45);
+    expect(controlDirMaxBytes('aix')).toBe(45);
   });
 
-  it('moves on at 50 bytes, the first length that fails to bind', () => {
-    const userData = at(50);
-    expect(controlDir({ ...base, userData, join })).toBe('/tmp/conduit-ssh-1000-abc');
+  for (const [platform, max] of [
+    ['linux', 49],
+    ['darwin', 45],
+    ['freebsd', 45],
+  ] as const) {
+    it(`on ${platform}, uses <userData>/ssh at ${max} bytes and moves on at ${max + 1}`, () => {
+      expect(controlDir({ ...base, platform, userData: at(max), join })).toBe(`${at(max)}/ssh`);
+      expect(controlDir({ ...base, platform, userData: at(max + 1), join })).toBe(
+        '/tmp/conduit-ssh-1000-abc',
+      );
+    });
+  }
+
+  it('on Windows, keeps a 49-byte <userData>\\ssh, since it has no /tmp fallback', () => {
+    const userData = `C:\\${'u'.repeat(49 - 'C:\\'.length - '\\ssh'.length)}`;
+    const win = {
+      ...base,
+      platform: 'win32' as const,
+      tmpdir: 'C:\\T'.repeat(20),
+      join: win32.join,
+    };
+    expect(controlDir({ ...win, userData })).toBe(`${userData}\\ssh`);
+    expect(controlDir({ ...win, userData: `${userData}u` })).toBeNull();
+  });
+
+  it('keeps a userData with a space when it fits', () => {
+    expect(controlDir({ ...base, userData: '/home/First Last/.c', join })).toBe(
+      '/home/First Last/.c/ssh',
+    );
   });
 
   it('prefers XDG_RUNTIME_DIR over tmpdir when userData is too long', () => {
-    expect(
-      controlDir({
-        ...base,
-        userData: at(60),
-        xdgRuntimeDir: '/run/user/1000',
-        join,
-      }),
-    ).toBe('/run/user/1000/conduit-ssh-abc');
+    expect(controlDir({ ...base, userData: at(60), xdgRuntimeDir: '/run/user/1000', join })).toBe(
+      '/run/user/1000/conduit-ssh-abc',
+    );
+  });
+
+  it('skips a dir with ${ in it, which ssh would expand', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal ${ in a path is the input under test
+    expect(controlDir({ ...base, userData: '/home/a${b}', join })).toBe(
+      '/tmp/conduit-ssh-1000-abc',
+    );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal ${ in a path is the input under test
+    expect(controlDir({ ...base, userData: at(60), xdgRuntimeDir: '/run/${X}', join })).toBe(
+      '/tmp/conduit-ssh-1000-abc',
+    );
+  });
+
+  it('skips a relative or ~ TMPDIR, which ssh and mkdir would resolve differently', () => {
+    for (const tmpdir of ['tmp', '~/t', './t']) {
+      expect(controlDir({ ...base, tmpdir, userData: at(60), join })).toBe(
+        '/tmp/conduit-ssh-1000-abc',
+      );
+    }
+  });
+
+  it('accepts a Windows drive or UNC userData with a space', () => {
+    const win = { ...base, platform: 'win32' as const, join: win32.join };
+    expect(controlDir({ ...win, userData: 'C:\\Users\\First Last\\Conduit' })).toBe(
+      'C:\\Users\\First Last\\Conduit\\ssh',
+    );
+    expect(controlDir({ ...win, userData: '\\\\srv\\home\\c' })).toBe('\\\\srv\\home\\c\\ssh');
+    expect(controlDir({ ...win, userData: 'Users\\c', tmpdir: 'T' })).toBeNull();
   });
 
   it('ignores a relative XDG_RUNTIME_DIR', () => {
-    expect(
-      controlDir({
-        ...base,
-        userData: at(60),
-        xdgRuntimeDir: 'run/user',
-        join,
-      }),
-    ).toBe('/tmp/conduit-ssh-1000-abc');
+    expect(controlDir({ ...base, userData: at(60), xdgRuntimeDir: 'run/user', join })).toBe(
+      '/tmp/conduit-ssh-1000-abc',
+    );
   });
 
-  it('names the tmpdir fallback with the uid, so another user cannot pre-create it', () => {
+  it('names the shared fallbacks with the uid', () => {
     expect(controlDir({ ...base, uid: 4242, userData: at(60), join })).toBe(
       '/tmp/conduit-ssh-4242-abc',
     );
   });
 
-  it('returns null when no candidate fits', () => {
-    expect(controlDir({ ...base, tmpdir: 'T'.repeat(30), userData: at(60), join })).toBeNull();
+  it('falls back to /tmp when TMPDIR is too long', () => {
+    expect(controlDir({ ...base, tmpdir: 'T'.repeat(30), userData: at(60), join })).toBe(
+      '/tmp/conduit-ssh-1000-abc',
+    );
+  });
+
+  it('always has a /tmp fallback that fits on posix, even for the largest uid', () => {
+    // The real instance is a 16-hex digest (instance-digest.ts); 2^32 - 1 is the largest uid.
+    const dir = controlDir({
+      ...base,
+      platform: 'darwin',
+      uid: 4294967295,
+      instance: 'f'.repeat(16),
+      userData: at(60),
+      tmpdir: 'T'.repeat(60),
+      join,
+    });
+    expect(dir).toBe(`/tmp/conduit-ssh-4294967295-${'f'.repeat(16)}`);
+    expect(new TextEncoder().encode(dir ?? '').length).toBeLessThanOrEqual(
+      controlDirMaxBytes('darwin'),
+    );
+  });
+
+  it('returns null on Windows when no candidate fits, since it has no /tmp fallback', () => {
+    expect(
+      controlDir({ ...base, platform: 'win32', tmpdir: 'T'.repeat(30), userData: at(60), join }),
+    ).toBeNull();
+  });
+
+  describe('on a Mac', () => {
+    // userData and TMPDIR shaped like a real Mac's; both are too long.
+    const mac = {
+      ...base,
+      platform: 'darwin' as const,
+      uid: 501,
+      instance: '0123456789abcdef',
+      userData: '/Users/someone/Library/Application Support/Conduit',
+      tmpdir: '/var/folders/5k/9j8x3zwd1bq1w0x0q3k8l2hw0000gn/T',
+      join,
+    };
+
+    it('falls back to a per-user dir under /tmp', () => {
+      expect(controlDir(mac)).toBe('/tmp/conduit-ssh-501-0123456789abcdef');
+    });
+
+    it('still prefers XDG_RUNTIME_DIR when it is set and fits', () => {
+      expect(controlDir({ ...mac, xdgRuntimeDir: '/tmp/cx' })).toBe(
+        '/tmp/cx/conduit-ssh-0123456789abcdef',
+      );
+    });
   });
 
   it('counts bytes, not characters', () => {
-    // 23 characters but 46 bytes: the dir is 50 bytes once '/ssh' is added, one past the limit.
-    const userData = 'é'.repeat(23);
+    // 24 characters but 46 bytes: the dir is 50 bytes once '/ssh' is added, one past Linux's 49.
+    const userData = `/${'é'.repeat(22)}x`;
     expect(userData.length + '/ssh'.length).toBeLessThanOrEqual(49);
-    expect(new TextEncoder().encode(userData).length + '/ssh'.length).toBeGreaterThan(49);
+    expect(new TextEncoder().encode(userData).length + '/ssh'.length).toBe(50);
     expect(controlDir({ ...base, userData, join })).toBe('/tmp/conduit-ssh-1000-abc');
   });
 });
@@ -410,8 +564,8 @@ describe('personSshArgv', () => {
     expect(personSshArgv({ target: 'vm', controlPath: '/d/%C' })).toEqual([
       '-o',
       'ControlMaster=yes',
-      '-o',
-      'ControlPath=/d/%C',
+      '-S',
+      '/d/%C',
       '-o',
       'ControlPersist=8h',
       '-o',
@@ -459,8 +613,8 @@ describe('setupSshArgv', () => {
     ).toEqual([
       '-o',
       'ControlMaster=yes',
-      '-o',
-      'ControlPath=/u/ssh/%C',
+      '-S',
+      '/u/ssh/%C',
       '-o',
       'ControlPersist=8h',
       '-o',
