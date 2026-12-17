@@ -393,6 +393,18 @@ describe('compose: dispatch routing', () => {
     expect(termInput).not.toHaveBeenCalled();
   });
 
+  it('a scheduler delivery leaves terminal size ownership alone', async () => {
+    const h = await harness();
+    await h.services.core.start();
+    const sessionId = await h.services.openSession(SHELL.id, h.userData);
+    await answer(h.services, 'timers.set', {
+      schedule: { sessionId, message: 'scheduled input', trigger: { kind: 'in', delayMs: 1 } },
+    });
+    await answer(h.services, 'timers.test', { op: 'advance', ms: 10_000 });
+    await vi.waitFor(() => expect(of(h.sent, 'timers.fired')).toHaveLength(1), { timeout: 5000 });
+    expect(of(h.sent, 'term.size')).toEqual([]);
+  });
+
   it('routes term, ui and mcp traffic to the right service, and refuses the rest', async () => {
     const h = await harness();
     const { runtime, domain, mcp } = h.services;
@@ -1018,6 +1030,70 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     await eventually(() =>
       activityLines(h.userData).some((r) => r.lane === 'note' && r.action === 'pairing.failed'),
     );
+  });
+
+  it('a plain term.resize from the app does not change a size a link owns', async () => {
+    const app = await harness({}, dirFor());
+    const controller = await harness({}, dirFor());
+    await app.services.core.start();
+    await controller.services.core.start();
+    const invitation = await rpcResult<{
+      pairingId: string;
+      code: string[];
+      inviteAddresses: InviteAddress[];
+    }>(app.services, 'pairing.start', {});
+    const joined = await rpcResult<{ pairingId: string }>(controller.services, 'pairing.join', {
+      code: invitation.code.join(' '),
+      addresses: invitation.inviteAddresses,
+    });
+    const state = (h: typeof app) => rpcResult<NetworkState>(h.services, 'link.list', {});
+    await eventually(() => lastNetState(app.sent)?.pairing?.state === 'confirm');
+    await rpcResult(app.services, 'pairing.confirm', { pairingId: invitation.pairingId });
+    await rpcResult(controller.services, 'pairing.confirm', { pairingId: joined.pairingId });
+    const appId = (await state(app)).machineId;
+    const controllerId = (await state(controller)).machineId;
+    await eventually(
+      () =>
+        lastNetState(app.sent)?.links.some(
+          (l) => l.machineId === controllerId && l.state === 'up',
+        ) === true,
+    );
+    const link = (await state(app)).links.find((l) => l.machineId === controllerId);
+    if (!link) throw new Error('paired controller missing');
+    await rpcResult(app.services, 'link.setCapability', {
+      machineId: controllerId,
+      capability: 'drive',
+      on: true,
+      expectedToken: link.editToken,
+    });
+    await eventually(
+      () =>
+        lastNetState(controller.sent)?.links.some(
+          (l) => l.machineId === appId && l.peerCapabilities?.drive,
+        ) === true,
+    );
+    const sessionId = await app.services.openSession(SHELL.id, app.userData);
+    const { viewId } = await rpcResult<{ viewId: string }>(controller.services, 'remote.attach', {
+      machineId: appId,
+      sessionId,
+    });
+    const large = { cols: 120, rows: 40 };
+    await answer(controller.services, 'remote.resize', {
+      machineId: appId,
+      sessionId,
+      viewId,
+      ...large,
+      claim: true,
+    });
+    await eventually(() => app.services.runtime.lastSizeOf(sessionId)?.cols === large.cols);
+    app.sent.length = 0;
+
+    await answer(app.services, 'term.resize', { sessionId, cols: 80, rows: 24 });
+    expect(app.services.runtime.lastSizeOf(sessionId)).toEqual(large);
+    expect(app.sent).toContainEqual({
+      type: 'term.size',
+      data: { sessionId, size: large, owner: { owner: 'other', name: link.name } },
+    });
   });
 
   it('a link revoke on this server reaches the MCP side with the peer machine', async () => {

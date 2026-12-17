@@ -188,7 +188,13 @@ export function handleNetworkCall(
       const rows = p.rows;
       if (!isDimension(cols) || !isDimension(rows))
         throw new RpcFault('invalid', 'Expected cols and rows');
-      d.drive.resize(str(p, 'machineId'), str(p, 'sessionId'), cols, rows);
+      const viewId = p.viewId === undefined ? null : str(p, 'viewId');
+      if (p.claim !== undefined && typeof p.claim !== 'boolean')
+        throw new RpcFault('invalid', 'Expected claim');
+      d.drive.size(str(p, 'machineId'), str(p, 'sessionId'), viewId, {
+        size: { cols, rows },
+        claim: viewId === null || p.claim === true,
+      });
       return Promise.resolve({});
     }
     case 'remote.open':

@@ -423,9 +423,15 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
       runtime: { nodeExe: null, serverDir: root, hcExe: root, shimFile: root },
       noDownload: false,
     },
+    sizeOwner: {
+      viewing: () => {},
+      left: () => {},
+      leftEverywhere: () => {},
+      ownerOf: () => null,
+    },
     drive: {
       applyHumanInput: () => false,
-      resize: () => {},
+      reportSize: () => {},
       liveSession: () => false,
       agentExists: () => false,
       isDirectory: async () => false,

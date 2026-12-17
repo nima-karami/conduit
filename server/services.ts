@@ -32,6 +32,7 @@ import type {
 import type { RuntimeHealth, SessionView, WindowPresence } from '../src/contracts/server-protocol';
 import type { InstanceNames } from '../src/contracts/session-identity';
 import type { AdoptedTerminal } from '../src/contracts/terminal-runtime';
+import type { SizeOwnerState } from '../src/contracts/terminal-size';
 import { folderKey } from '../src/folder-key';
 import { HcDisconnectedError } from '../src/hc-client';
 import type { HostPlatform } from '../src/lsp-binary';
@@ -60,6 +61,7 @@ import { createNetwork, type NetworkBootstrapDeps, type NetworkService } from '.
 import { loadIdentity, readOnlyMachineId } from './network/identity';
 import { monitorRows } from './network/monitor-publisher';
 import { createRuntimeServices } from './runtime';
+import { createSizeArbiter } from './runtime/size-owner';
 import { RpcFault, type RpcHandler, RpcProtocolFault } from './transport/pipe';
 
 /** C2 `sessions.changed` is coalesced to at most one per this (server-protocol.ts). */
@@ -305,6 +307,28 @@ export function createServices(o: ServicesOptions) {
     }
     machineId = loaded.identity.machineId;
   }
+  const appViewer = { kind: 'app' } as const;
+  const apps = new Set<object>();
+  const sizeOwner = createSizeArbiter({
+    announce(sessionId, size, owner) {
+      const appOwner: SizeOwnerState =
+        owner?.kind === 'link'
+          ? { owner: 'other', name: network?.sizeOwnerName(owner) ?? null }
+          : { owner: owner ? 'you' : 'none', name: null };
+      o.emit('term.size', { sessionId, size, owner: appOwner });
+      network?.sizeAnnounced(sessionId, size);
+    },
+    apply(sessionId, size) {
+      runtime.resize(sessionId, size);
+      domain.resized(sessionId, size);
+    },
+    currentSize: (sessionId) => runtime.lastSizeOf(sessionId) ?? runtime.get(sessionId)?.size,
+    now: Date.now,
+    after(fn, ms) {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  });
   const claudeHookFeed = createClaudeHookFeed();
   const domain = createDomain({
     userData: o.userData,
@@ -324,6 +348,7 @@ export function createServices(o: ServicesOptions) {
         m().launch.prepareLaunch(sessionId, def, spec, ids),
       async onSessionDeleted(sessionId) {
         await m().launch.onSessionDeleted(sessionId);
+        sizeOwner.forget(sessionId);
         runtime.forgetSession(sessionId);
         attention.forgetSession(sessionId);
       },
@@ -432,6 +457,7 @@ export function createServices(o: ServicesOptions) {
           },
           emit: (state) => o.emit('network.changed', state),
           emitTo: o.emitTo,
+          sizeOwner,
           observe: (sessionId, events) => runtime.observe(sessionId, events),
           log: {
             debug: (msg, data) => log.debug('network', msg, data),
@@ -441,10 +467,8 @@ export function createServices(o: ServicesOptions) {
           },
           drive: {
             applyHumanInput: (sessionId, data) => applyHumanInput(sessionId, data, null),
-            resize: (sessionId, size) => {
-              runtime.resize(sessionId, size);
-              domain.resized(sessionId, size);
-            },
+            reportSize: (sessionId, viewer, report) =>
+              sizeOwner.report(sessionId, { kind: 'link', ...viewer }, report),
             liveSession: (sessionId) => runtime.get(sessionId)?.state === 'live',
             agentExists: (agentId) =>
               domain.snapshot().stores.agents.some((agent) => agent.id === agentId),
@@ -845,8 +869,10 @@ export function createServices(o: ServicesOptions) {
       case 'term.resize': {
         const sessionId = str(p, 'sessionId');
         const size = { cols: int(p, 'cols'), rows: int(p, 'rows') };
-        runtime.resize(sessionId, size);
-        domain.resized(sessionId, size);
+        if (p.claim !== undefined && typeof p.claim !== 'boolean')
+          throw new RpcFault('invalid', 'Expected claim');
+        apps.add(peer);
+        sizeOwner.report(sessionId, appViewer, { size, claim: p.claim === true });
         return { result: {} };
       }
       case 'term.facts': {
@@ -916,6 +942,8 @@ export function createServices(o: ServicesOptions) {
     closeSession,
     connected: () => domain.reloadAgents(),
     disconnected: (peer: object) => {
+      if (apps.delete(peer) && !apps.size)
+        sizeOwner.leftEverywhere((viewer) => viewer.kind === 'app');
       network?.disconnected(peer);
       server.appDisconnected(peer);
     },
@@ -923,6 +951,7 @@ export function createServices(o: ServicesOptions) {
     close(): Promise<void> {
       closing ??= (async () => {
         clearTimeout(resendTimer);
+        sizeOwner.stop();
         offChange();
         offEdge();
         offHealth();

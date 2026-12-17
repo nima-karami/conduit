@@ -31,6 +31,7 @@ import type { ServerEventSink } from '../../src/contracts/server-ports';
 import type { ServerSettings } from '../../src/contracts/server-protocol';
 import type { AddSshPeerResult, BootstrapResult, SshEndpoint } from '../../src/contracts/ssh-link';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
+import type { SizeOwnerState, SizeViewer } from '../../src/contracts/terminal-size';
 import { readDir, readFile } from '../../src/file-service';
 import { bindableAddresses } from '../../src/network/bind-addresses';
 import type { GuestLinkRecord } from '../../src/network/link-file';
@@ -41,7 +42,7 @@ import { selfSignedCert } from '../../src/network/self-signed-cert';
 import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
 import { ensurePrivateSocketDirectory } from '../../src/private-socket-directory';
-import type { ProjectMoveRefusal } from '../../src/protocol';
+import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
 import {
   createTerminalAttachmentStore,
   terminalAttachmentRoot,
@@ -135,13 +136,19 @@ export interface NetworkDeps {
   drive: Pick<
     DriveDeps,
     | 'applyHumanInput'
-    | 'resize'
+    | 'reportSize'
     | 'liveSession'
     | 'agentExists'
     | 'isDirectory'
     | 'openSession'
     | 'closeSession'
   >;
+  sizeOwner: {
+    viewing(sessionId: string, viewer: SizeViewer): void;
+    left(sessionId: string, viewer: SizeViewer): void;
+    leftEverywhere(match: (viewer: SizeViewer) => boolean): void;
+    ownerOf(sessionId: string): SizeViewer | null;
+  };
   emitTo(peer: object, ...event: Parameters<ServerEventSink>): void;
   /** Opens a visible command session (the needs-person pane); resolves with its id. */
   openCommandSession(command: SessionCommand, folder: string): Promise<string>;
@@ -180,6 +187,8 @@ export interface NetworkService {
   /** A C2 call for pairing.* / link.*, or null when the method isn't the network's. */
   handle(method: string, params: unknown, peer?: object): Promise<unknown> | null;
   disconnected(peer: object): void;
+  sizeAnnounced(sessionId: string, size: TermGeometry): void;
+  sizeOwnerName(owner: SizeViewer): string | null;
   /** Server settings changed: re-bind the listener if its host or port changed. */
   settingsChanged(): Promise<void>;
   state(): NetworkState;
@@ -316,7 +325,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       drive.linkChanged(v.machineId);
       calls.linkChanged(v.machineId);
       libraryLink.linkChanged(v.machineId, live(v.state));
-      if (!live(v.state)) fsServe.linkDown(v.machineId);
+      if (!live(v.state)) {
+        fsServe.linkDown(v.machineId);
+        deps.sizeOwner.leftEverywhere(
+          (viewer) => viewer.kind === 'link' && viewer.machineId === v.machineId,
+        );
+      }
     }
     // A forgotten link has no view left, so the hooks run for the id it had and its maps are cleared.
     const linkedNow = new Set(views.map((v) => v.machineId));
@@ -327,6 +341,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       capsSeen.delete(machineId);
       if (live(before)) messaging.linkDown(machineId);
       relay.linkChanged(machineId);
+      deps.sizeOwner.leftEverywhere(
+        (viewer) => viewer.kind === 'link' && viewer.machineId === machineId,
+      );
       drive.linkChanged(machineId);
       fsServe.linkDown(machineId);
       libraryLink.linkChanged(machineId, false);
@@ -445,6 +462,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       else if (
         f.t === 'drive.input' ||
         f.t === 'drive.resize' ||
+        f.t === 'drive.size' ||
         f.t === 'drive.open' ||
         f.t === 'drive.close' ||
         f.t === 'drive.result' ||
@@ -490,6 +508,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'view.opened' ||
         f.t === 'view.data' ||
         f.t === 'view.size' ||
+        f.t === 'view.owner' ||
         f.t === 'view.end' ||
         f.t === 'view.close'
       )
@@ -575,7 +594,23 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       name: v.name,
       linkId: v.linkId,
     }));
+  const sizeOwnerName = (owner: SizeViewer) =>
+    owner.kind === 'app' ? selfName() : (store.get(owner.machineId)?.name ?? null);
   const relay = createViewRelay({
+    peerMinor: (machineId) => manager.peerMinor(machineId),
+    viewing: (sessionId, viewer) => deps.sizeOwner.viewing(sessionId, { kind: 'link', ...viewer }),
+    left: (sessionId, viewer) => deps.sizeOwner.left(sessionId, { kind: 'link', ...viewer }),
+    ownerFor(sessionId, viewer): SizeOwnerState {
+      const owner = deps.sizeOwner.ownerOf(sessionId);
+      if (!owner) return { owner: 'none', name: null };
+      if (
+        owner.kind === 'link' &&
+        owner.machineId === viewer.machineId &&
+        owner.viewId === viewer.viewId
+      )
+        return { owner: 'you', name: null };
+      return { owner: 'other', name: sizeOwnerName(owner) };
+    },
     links: linkInfo,
     sessions: deps.monitor.sessions,
     observe: deps.observe,
@@ -592,6 +627,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   );
   const drive: Drive = createDrive({
     ...deps.drive,
+    peerMinor: (machineId) => manager.peerMinor(machineId),
     attachmentMinor: (machineId) =>
       store.get(machineId)?.trust === 'own' ? manager.peerMinor(machineId) : null,
     stageAttachments: terminalAttachments.stage,
@@ -1093,6 +1129,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
 
   return {
+    sizeAnnounced: relay.sizeAnnounced,
+    sizeOwnerName,
     async start() {
       guestAccess.reconcile();
       messaging.start();
