@@ -28,7 +28,7 @@ export default meta;
 
 type Story = StoryObj<Args>;
 
-export const SessionDetails: Story = { parameters: { host: sessionDetailsHost } };
+export const SessionDetails: Story = {};
 export const NoGrantOrRecentActivity: Story = {
   args: { policy: { ...cataloguePolicy, grants: [] } },
   parameters: {
@@ -43,5 +43,4 @@ export const NoGrantOrRecentActivity: Story = {
 };
 export const ReadOnly: Story = {
   args: { policy: { ...cataloguePolicy, readOnly: true } },
-  parameters: { host: sessionDetailsHost },
 };

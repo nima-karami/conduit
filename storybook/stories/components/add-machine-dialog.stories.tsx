@@ -91,6 +91,8 @@ export const MutualLinkRefused: Story = {
   play: async (context) => {
     await startConnection(context);
     const page = within(context.canvasElement.ownerDocument.body);
-    await waitFor(() => expect(page.getByRole('alert')).toBeVisible());
+    await waitFor(() =>
+      expect(page.getByText(`Update Conduit on ${workshop.name} to link both ways.`)).toBeVisible(),
+    );
   },
 };

@@ -39,7 +39,11 @@ export const InvalidInvite: Story = {
     const page = within(canvasElement.ownerDocument.body);
     await userEvent.type(page.getByRole('textbox'), 'Orchard workshop');
     await userEvent.click(page.getByRole('button', { name: 'Join' }));
-    await waitFor(() => expect(page.getByRole('alert')).toBeVisible());
+    await waitFor(() =>
+      expect(
+        page.getByText('That doesn’t look like a Conduit invite. Paste the whole message.'),
+      ).toBeVisible(),
+    );
   },
 };
 const exchanged = {

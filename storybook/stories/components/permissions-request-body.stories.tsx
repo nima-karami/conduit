@@ -89,6 +89,6 @@ export const AnswerFailed: Story = {
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button', { name: /Allow once/i }));
-    await expect(await canvas.findByRole('alert')).toBeVisible();
+    await expect(await canvas.findByText('The permission is no longer available.')).toBeVisible();
   },
 };

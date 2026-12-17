@@ -13,7 +13,7 @@ const prompt: LspTrustPrompt = {
   parent: demoHome,
   languageId: 'go',
   displayName: 'Go',
-  runsTools: ['gopls, go list'],
+  runsTools: ['gopls', 'go list'],
 };
 function trustHost(value: LspTrustPrompt): StoryHostSpec {
   const lsp: HostBridge['lsp'] = (message) => {

@@ -61,7 +61,8 @@ export const ReadFailure: Story = {
       message: 'The machine could not read agents.json.',
     })),
   },
-  play: async ({ canvas }) => expect(await canvas.findByRole('status')).toBeVisible(),
+  play: async ({ canvas }) =>
+    expect(await canvas.findByText('The machine could not read agents.json.')).toBeVisible(),
 };
 
 const editFile: NonNullable<Story['play']> = async ({ canvas }) => {

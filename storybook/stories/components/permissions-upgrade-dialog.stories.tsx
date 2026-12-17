@@ -54,6 +54,10 @@ export const SaveFailed: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
     await userEvent.click(page.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(page.getByRole('alert')).toBeVisible());
+    await waitFor(() =>
+      expect(
+        page.getByText('Could not save your acknowledgement. Please try again.'),
+      ).toBeVisible(),
+    );
   },
 };

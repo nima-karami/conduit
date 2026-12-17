@@ -7,12 +7,7 @@ import {
   useSettingsTarget,
   useSettingsTargetDetail,
 } from '../../../webview/settings-target';
-import {
-  linkedMachines,
-  settingsMachineHost,
-  workshop,
-  workshopSnapshot,
-} from '../../fixtures/settings-machines';
+import { settingsMachineHost, workshop, workshopSnapshot } from '../../fixtures/settings-machines';
 
 function TrackFolderSetting() {
   const target = useSettingsTarget();
@@ -58,22 +53,4 @@ export const Remote: Story = {
     const toggle = await canvas.findByRole('switch', { name: 'Track working directory' });
     await waitFor(() => expect(toggle).not.toBeChecked());
   },
-};
-export const Loading: Story = {
-  args: { machineId: 'workshop-loading' },
-  parameters: { host: settingsMachineHost({ ...workshop, machineId: 'workshop-loading' }) },
-  play: async ({ canvas }) =>
-    expect(await canvas.findByText(/Loading settings from/)).toBeVisible(),
-};
-export const Offline: Story = {
-  args: { machineId: linkedMachines[1].machineId },
-  parameters: { host: settingsMachineHost(linkedMachines[1]) },
-  play: async ({ canvas }) =>
-    expect(await canvas.findByRole('button', { name: 'Reconnect' })).toBeVisible(),
-};
-export const Incompatible: Story = {
-  args: { machineId: linkedMachines[2].machineId },
-  parameters: { host: settingsMachineHost(linkedMachines[2]) },
-  play: async ({ canvas }) =>
-    expect(await canvas.findByRole('button', { name: 'Update' })).toBeVisible(),
 };

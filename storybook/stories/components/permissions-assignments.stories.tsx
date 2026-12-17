@@ -1,11 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps } from 'react';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import { pointKey } from '../../../src/conduit-mcp/policy-profiles';
 import { PermissionsAssignments } from '../../../webview/components/permissions-assignments';
 import { useConduitMcp } from '../../../webview/use-conduit-mcp';
 import { demoActiveSessionId, demoSessions } from '../../fixtures/base';
-import { cataloguePolicy, permissionHost, sessionDetailsHost } from '../../fixtures/permissions';
+import {
+  cataloguePolicy,
+  permissionHost,
+  sessionDetailsHost,
+  workshopPolicy,
+} from '../../fixtures/permissions';
 import { workshop } from '../../fixtures/settings-machines';
 
 type Args = Omit<ComponentProps<typeof PermissionsAssignments>, 'mcp'>;
@@ -38,17 +43,47 @@ export const SessionDetails: Story = {
   args: { focusAgentKey: pointKey({ kind: 'session', sessionId: demoActiveSessionId }) },
   parameters: { host: sessionDetailsHost },
 };
+const remoteSessionId = 'workshop-catalogue';
+const remoteSessionName = 'Workshop catalogue';
+const remotePolicy = {
+  ...workshopPolicy,
+  policy: {
+    ...workshopPolicy.policy,
+    sessions: {
+      [remoteSessionId]: {
+        ...cataloguePolicy.sessions[demoActiveSessionId],
+        label: remoteSessionName,
+      },
+    },
+  },
+};
+const remoteHost = permissionHost({ ...cataloguePolicy, machines: [remotePolicy] });
+
 export const RemoteControllers: Story = {
+  parameters: { host: remoteHost },
   args: {
     machineName: workshop.name,
+    policy: remotePolicy.policy,
+    sessionLabels: { [remoteSessionId]: remoteSessionName },
     controllers: [{ machineId: 'orchard-desk', name: 'Orchard desk' }],
     sessionRulesWritable: true,
   },
+  play: async ({ canvas }) =>
+    expect(
+      await canvas.findByRole('combobox', { name: 'Role for Workshop catalogue' }),
+    ).toBeEnabled(),
 };
 export const RemoteOlderPeer: Story = {
+  parameters: { host: remoteHost },
   args: {
     machineName: workshop.name,
+    policy: remotePolicy.policy,
+    sessionLabels: { [remoteSessionId]: remoteSessionName },
     controllers: [{ machineId: 'orchard-desk', name: 'Orchard desk' }],
     sessionRulesWritable: false,
   },
+  play: async ({ canvas }) =>
+    expect(
+      await canvas.findByRole('combobox', { name: 'Role for Workshop catalogue' }),
+    ).toBeDisabled(),
 };

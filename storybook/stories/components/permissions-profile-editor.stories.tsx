@@ -36,6 +36,10 @@ export const StalePolicy: Story = {
   args: { onReviewAndSave: fn<Save>(async () => ({ ok: false, error: 'conflict' })) },
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: 'Review and save' }));
-    await expect(await canvas.findByRole('alert')).toBeVisible();
+    await expect(
+      await canvas.findByText(
+        'Permissions changed while you were editing. Reopen this role and try again.',
+      ),
+    ).toBeVisible();
   },
 };

@@ -60,6 +60,8 @@ export const LinkFailed: Story = {
   play: async ({ canvas }) => {
     await userEvent.type(canvas.getByRole('textbox'), '1a5aaabd-0cd5-4de1-8f42-266cf72150c1');
     await userEvent.click(canvas.getByRole('button', { name: 'Link thread' }));
-    await expect(await canvas.findByRole('alert')).toBeVisible();
+    await expect(
+      await canvas.findByText('Could not link the thread. Check the UUID and try again.'),
+    ).toBeVisible();
   },
 };

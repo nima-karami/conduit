@@ -43,12 +43,16 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const AgentsAndDefaults: Story = {};
+export const AgentsAndDefaults: Story = {
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('combobox', { name: 'Role for Orchard desk' })).toBeDisabled(),
+};
 export const NoAgents: Story = { args: { rows: [] } };
 export const Selected: Story = { args: { selectedKey: agent.key } };
 export const RemoteController: Story = {
   args: { machineName: workshop.name, showControllers: true, sessionRulesWritable: true },
-  play: async ({ canvas }) => expect(canvas.getByText(controller.title)).toBeVisible(),
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('combobox', { name: 'Role for Orchard desk' })).toBeEnabled(),
 };
 export const OlderPeer: Story = {
   args: { machineName: workshop.name, showControllers: true, sessionRulesWritable: false },
