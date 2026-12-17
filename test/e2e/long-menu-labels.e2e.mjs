@@ -163,8 +163,10 @@ try {
         show: false,
       });
       await fixtureWindow.loadFile(path);
+      fixtureWindow.setContentSize(600, 560);
     }, fixture),
   ]);
+  await page.waitForFunction(() => innerWidth === 600 && innerHeight === 560);
   const trigger = page.getByRole('button', { name: 'Workspace font' });
   await trigger.waitFor();
   assert(
