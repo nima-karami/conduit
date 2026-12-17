@@ -93,22 +93,6 @@ const NEON_GEOMETRY: Record<string, React.ReactNode> = {
       <path d="M6.6 3.3L6.7 1.5L9.3 1.5L9.4 3.3L10.3 3.7L11.6 2.5L13.5 4.4L12.3 5.7L12.7 6.6L14.5 6.7L14.5 9.3L12.7 9.4L12.3 10.3L13.5 11.6L11.6 13.5L10.3 12.3L9.4 12.7L9.3 14.5L6.7 14.5L6.6 12.7L5.7 12.3L4.4 13.5L2.5 11.6L3.7 10.3L3.3 9.4L1.5 9.3L1.5 6.7L3.3 6.6L3.7 5.7L2.5 4.4L4.4 2.5L5.7 3.7z" />
     </>
   ),
-  agent: (
-    <>
-      <rect x="3" y="5" width="10" height="7" />
-      <path d="M8 5V3" />
-      <rect x="5.4" y="7.9" width="1.2" height="1.2" fill="currentColor" stroke="none" />
-      <rect x="9.4" y="7.9" width="1.2" height="1.2" fill="currentColor" stroke="none" />
-    </>
-  ),
-  server: (
-    <>
-      <rect x="3" y="3" width="10" height="4" />
-      <rect x="3" y="9" width="10" height="4" />
-      <rect x="4.9" y="4.4" width="1.2" height="1.2" fill="currentColor" stroke="none" />
-      <rect x="4.9" y="10.4" width="1.2" height="1.2" fill="currentColor" stroke="none" />
-    </>
-  ),
   clock: (
     <>
       <path d="M4.6 2.4h6.8l2.2 2.2v6.8l-2.2 2.2H4.6l-2.2-2.2V4.6z" />
@@ -407,37 +391,11 @@ export const IconWarning = glyph(
   </>,
 );
 
-const IconTypeAgent = glyph(
-  'agent',
-  <>
-    <rect x="3" y="5" width="10" height="7" rx="2" />
-    <path d="M8 5V3M6 8.5h.01M10 8.5h.01" />
-  </>,
-);
-const IconSkill = glyph(
-  'skill',
-  <path d="M8 2.5l1.5 3.1 3.4.5-2.45 2.4.58 3.4L8 9.8 4.97 11.9l.58-3.4L3.1 6.1l3.4-.5z" />,
-);
 export const IconDoc = glyph(
   'doc',
   <>
     <path d="M4 2.5h5L12 5.5V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z" />
     <path d="M9 2.5V6h3" />
-  </>,
-);
-const IconHook = glyph(
-  'hook',
-  <>
-    <path d="M8 3v5a2.5 2.5 0 11-2.5 2.5" />
-    <path d="M6 3h4" />
-  </>,
-);
-const IconServer = glyph(
-  'server',
-  <>
-    <rect x="3" y="3" width="10" height="4" rx="1" />
-    <rect x="3" y="9" width="10" height="4" rx="1" />
-    <path d="M5.5 5h.01M5.5 11h.01" />
   </>,
 );
 
@@ -662,14 +620,6 @@ const IconPowerShell = mark(
     <line x1="12.5" y1="16.5" x2="17" y2="16.5" stroke="var(--mark-pwsh-ink)" strokeWidth="2" />
   </>,
 );
-
-const _customIcon: Record<string, (p: P) => ReactJSX.Element> = {
-  agent: IconTypeAgent,
-  skill: IconSkill,
-  doc: IconDoc,
-  hook: IconHook,
-  server: IconServer,
-};
 
 /** Icon for a launchable shell/agent, keyed by its AgentDefinition.icon. */
 const _agentIcon: Record<string, (p: P) => ReactJSX.Element> = {
