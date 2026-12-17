@@ -17,11 +17,9 @@ export const Populated = screenStory('dialog-confirm/populated', {
     openSchedule,
     async (page) => {
       const ui = within(page);
-      await userEvent.type(
-        await ui.findByRole('textbox', { name: 'Message' }),
-        'Review the preview',
+      await userEvent.click(
+        await ui.findByRole('button', { name: 'Cancel Check the preview build' }),
       );
-      await userEvent.click(await ui.findByRole('button', { name: /^Cancel$/ }));
     },
   ],
   settled: '[role="alertdialog"]',
