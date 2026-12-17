@@ -5133,10 +5133,79 @@ body.gh-resizing {
    disturbing the xterm fit math (the .termpane below still fills the wrapper). */
 .termpane-wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   /* A flex child of .termhost__body, so the scope banner above it takes its height first. */
   flex: 1;
   min-height: 0;
+}
+
+.terminal-size-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 28px;
+  padding-inline: 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  background: var(--panel);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.terminal-size-hint > [role="status"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-size-hint > .btn {
+  flex: none;
+}
+
+.terminal-grid-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.terminal-grid-scroll > .remote-pane-body {
+  height: 100%;
+}
+
+.terminal-grid-scroll--wide {
+  overflow-x: auto;
+}
+
+.terminal-grid-scroll--wide:focus-visible {
+  box-shadow: var(--focus-ring-inset);
+}
+
+.terminal-size-hint + .terminal-grid-scroll,
+.terminal-grid-scroll--wide {
+  background: var(--panel);
+}
+
+:is(.terminal-size-hint + .terminal-grid-scroll, .terminal-grid-scroll--wide)
+  > :is(.termpane, .remote-pane-body) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* The auto margin absorbs spare height and lets an oversized grid keep its bottom in view. */
+:is(.terminal-size-hint + .terminal-grid-scroll, .terminal-grid-scroll--wide)
+  > :is(.termpane, .remote-pane-body)
+  > .xterm {
+  flex: none;
+  align-self: flex-start;
+  width: max-content;
+  height: auto;
+  margin-bottom: auto;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 /* Over the whole terminal while C2 is down: keys are dropped host-side (D29), so say so. Above

@@ -397,6 +397,7 @@ import {
   subscribeTerminalBus,
 } from './terminal-bus';
 import { applyTerminalFontChange } from './terminal-fonts';
+import { gridViewOf } from './terminal-grid';
 import { THEMES } from './themes';
 import {
   cancelTimedMessage,
@@ -5120,6 +5121,9 @@ export function App() {
   const activeHasTerminal = useSyncExternalStore(subscribeTerminalBus, () =>
     activeId ? hasRegisteredTerminal(activeId) : false,
   );
+  const activeGridKey = activeRemote ? remoteKeyId(activeRemote) : activeId;
+  const activeGrid = activeGridKey ? gridViewOf(activeGridKey) : undefined;
+  const canClaimGrid = activeGrid !== undefined && activeGrid.owner.owner !== 'you';
   const commandItems: PaletteEntry[] = useMemo(() => {
     // Show each command's bound key combo for discoverability, resolved through the same
     // (rebindable) registry the global handler uses. Absent for commands with no binding.
@@ -5334,6 +5338,19 @@ export function App() {
         },
       },
     ];
+    if (activeGridKey && canClaimGrid) {
+      cmds.push({
+        id: 'cmd:terminal-use-this-size',
+        title: 'Use this size for the terminal',
+        keywords: ['claim', 'terminal', 'resize'],
+        group: 'Commands',
+        icon: <IconCommand size={14} />,
+        run: () => {
+          gridViewOf(activeGridKey)?.claim();
+          requestDocFocus(terminalFocusKey(activeGridKey));
+        },
+      });
+    }
     if (active) {
       cmds.push(
         {
@@ -5720,6 +5737,8 @@ export function App() {
     focusGroupByCommand,
     active,
     activeHasTerminal,
+    activeGridKey,
+    canClaimGrid,
     sessions,
     agents,
     settings,

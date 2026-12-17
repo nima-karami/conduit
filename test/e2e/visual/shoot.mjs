@@ -1547,6 +1547,68 @@ async function captureLinks(theme, sceneNames, withOffline) {
   return shots;
 }
 
+const SHARED_SIZE_SCENES = ['links-size-letterbox', 'links-size-scaled', 'links-size-scroll'];
+
+async function captureSharedSize(theme, names) {
+  const { launchSharedSize, sizeWindow } = await import('../net-shared-size.e2e.mjs');
+  const fixture = await launchSharedSize({
+    theme,
+    localSize: [Math.max(width, 1400), Math.max(height, 790)],
+    remoteSize: [Math.min(width, 1130), Math.min(height, 690)],
+  });
+  const { local, remote, localPane, remotePane } = fixture;
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  let shots = 0;
+  const capture = async (surface, name) => {
+    const file = join(dest, `${name}.png`);
+    if (argv.includes('--skip-existing') && existsSync(file)) return;
+    await waitForOpenAnimations(surface.page);
+    const png = await captureHiddenWindow(surface.app);
+    assert(png, `hidden window returned no pixels for ${name}`);
+    writeFileSync(file, Buffer.from(png, 'base64'));
+    shots++;
+    console.log(`  ${theme}/${name}.png`);
+  };
+  try {
+    if (names.includes('links-size-scaled')) {
+      await remotePane.locator('.terminal-size-hint').waitFor({ state: 'visible' });
+      assert(
+        await until(
+          async () =>
+            remotePane.evaluate((node) => {
+              const screen = node.querySelector('.xterm-screen');
+              const scroller = node.querySelector('.terminal-grid-scroll');
+              return (
+                screen &&
+                scroller &&
+                screen.clientWidth > 0 &&
+                !scroller.classList.contains('terminal-grid-scroll--wide')
+              );
+            }),
+          5000,
+        ),
+        'the scaled grid fits the remote pane',
+      );
+      await capture(remote, 'links-size-scaled');
+    }
+    if (names.includes('links-size-scroll')) {
+      await sizeWindow(remote.app, 740, 580);
+      await remotePane.locator('.terminal-grid-scroll--wide').waitFor({ state: 'visible' });
+      await capture(remote, 'links-size-scroll');
+    }
+    if (names.includes('links-size-letterbox')) {
+      await sizeWindow(remote.app, 930, 620);
+      await remotePane.getByRole('button', { name: 'Use this size' }).click();
+      await localPane.locator('.terminal-size-hint').waitFor({ state: 'visible' });
+      await capture(local, 'links-size-letterbox');
+    }
+  } finally {
+    await fixture.cleanup();
+  }
+  return shots;
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 
 const {
@@ -1595,7 +1657,13 @@ if (requestedLinks.length) {
   const errors = [];
   for (const theme of themes) {
     try {
-      linksShots += await captureLinks(theme, requestedLinks, withOffline);
+      const allLinks = requestedLinks.includes('links-all');
+      const sharedSize = allLinks
+        ? SHARED_SIZE_SCENES
+        : requestedLinks.filter((name) => SHARED_SIZE_SCENES.includes(name));
+      const otherLinks = requestedLinks.filter((name) => !SHARED_SIZE_SCENES.includes(name));
+      if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
+      if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
     } catch (error) {
       errors.push(error);
       console.error(`[shoot] ${theme || 'default'} Links failed`, error);

@@ -116,7 +116,14 @@ async function run() {
     // The PTY's own size is the observable: lastSize only moves on an hc size event, and Node on
     // Windows fires no stdout 'resize' for a line-mode reader under ConPTY, so the program reports
     // its console size when asked.
-    await a.c2.call('remote.resize', { machineId: bId, sessionId: echo, cols: 120, rows: 40 });
+    await a.c2.call('remote.resize', {
+      machineId: bId,
+      sessionId: echo,
+      viewId: view.viewId,
+      cols: 120,
+      rows: 40,
+      claim: true,
+    });
     let askedAt = 0;
     await eventually('B PTY resized to 120x40', async () => {
       if (echoed(a, view.viewId, 'SIZE:120x40')) return true;
