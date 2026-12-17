@@ -12454,7 +12454,7 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
     h.host
       .networkPort()
       .remoteRequests()
-      .apply(M, 1, [mirror({ id: 'r1' })], WIN);
+      .apply(M, 1, [mirror({ id: 'r1' })], WIN, 15);
     setup(h);
     const replies: HostToWebview[] = [];
     await h.host.handleRenderer(
@@ -12475,7 +12475,7 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
       h.host
         .networkPort()
         .remoteRequests()
-        .apply(M, 1, [mirror({ id: 'r1' })], WIN);
+        .apply(M, 1, [mirror({ id: 'r1' })], WIN, 15);
       const replies: HostToWebview[] = [];
       await h.host.handleRenderer(
         {
@@ -12953,7 +12953,7 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
   }
 
   const feed = (h: Harness, seq: number, requests: RequestMirror[]) =>
-    h.host.networkPort().remoteRequests().apply(M, seq, requests, WIN);
+    h.host.networkPort().remoteRequests().apply(M, seq, requests, WIN, 15);
 
   async function answerFrom(h: Harness, requestId: string, answer: AnswerInput) {
     const replies: HostToWebview[] = [];

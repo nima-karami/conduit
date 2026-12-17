@@ -5078,6 +5078,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 expiresAt: r.expiresAt,
                 endedAt: r.endedAt,
                 withdrawReason: r.withdrawReason,
+                ...(r.answer?.answeredBy.kind === 'remote'
+                  ? { answeredOn: machineName(r.answer.answeredBy.machineId) }
+                  : {}),
                 grantable,
                 answerable: live || (late && choices.length > 0),
                 nextTimeGrantSaved: r.permission.lateGrant !== null,

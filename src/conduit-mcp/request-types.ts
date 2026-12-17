@@ -122,6 +122,7 @@ export interface RemoteRequestFacts {
   machineName: string;
   stale: boolean;
   permission: RequestMirror['permission'];
+  ownerAnswerSupported?: boolean;
   sessionId?: string;
   by?: NonNullable<RequestMirror['answer']>['by'];
   byName?: string;
@@ -136,6 +137,7 @@ export interface RequestView extends Omit<VisibleRequestRecord, 'remote'> {
   waitingUntil: string | null;
   /** Set only on a request mirrored from another machine. */
   remote?: RemoteRequestFacts;
+  answeredOn?: string;
 }
 
 export interface OwnerPermissionView {
@@ -155,6 +157,7 @@ export interface OwnerPermissionView {
   withdrawReason: string | null;
   grantable: boolean;
   answerable: boolean;
+  answeredOn?: string;
   nextTimeGrantSaved?: boolean;
   choices: GrantChoice[];
 }

@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react';
 import type { RequestView } from '../../src/conduit-mcp/request-types';
-import { openRequest, openSessionTerminal, requestPopup, usePopupRequest } from '../request-open';
+import { openRequest, openRequestTerminal, requestPopup, usePopupRequest } from '../request-open';
 import { openAsOf } from '../request-view-model';
 import { useConduitMcp } from '../use-conduit-mcp';
 import { soonestOpen, useNow } from './request-tab';
@@ -113,9 +113,10 @@ export function RequestPopup({ sessions }: RequestPopupProps) {
             openRequest(current.id, { asTab: true });
           }}
           onOpenTerminal={() => {
-            returnTo.current = null;
-            requestPopup.close();
-            if (current.session !== null) openSessionTerminal(current.session);
+            if (openRequestTerminal(current)) {
+              returnTo.current = null;
+              requestPopup.close();
+            }
           }}
           onClose={() => requestPopup.close()}
         />

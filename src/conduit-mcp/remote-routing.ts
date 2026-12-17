@@ -177,7 +177,13 @@ export interface NetworkPort {
  * decides whether it is newer); `setLinkState` marks it stale on down and drops it on gone.
  */
 export interface RemoteRequestSink {
-  apply(machineId: string, seq: number, requests: RequestMirror[], machineName: string): boolean;
+  apply(
+    machineId: string,
+    seq: number,
+    requests: RequestMirror[],
+    machineName: string,
+    minor: number | null,
+  ): boolean;
   setLinkState(machineId: string, state: 'up' | 'down' | 'gone'): void;
 }
 

@@ -43,14 +43,41 @@ function view(over: Partial<RequestView> & Pick<RequestView, 'id'>): RequestView
 function harness(kinds: Record<string, OpenAs>, requests: RequestView[]) {
   const openTab = vi.fn();
   const openTerminal = vi.fn();
+  const openRemote = vi.fn(() => true);
   const closeTab = vi.fn();
   const openAs = vi.fn((r: RequestView) => kinds[r.id] ?? 'popup');
   const api = createRequestOpen({ openAs, requests: () => requests });
-  api.setRequestOpeners({ openTab, openTerminal, closeTab });
-  return { ...api, openTab, openTerminal, closeTab, openAs };
+  api.setRequestOpeners({ openTab, openTerminal, openRemote, closeTab });
+  return { ...api, openTab, openTerminal, openRemote, closeTab, openAs };
 }
 
 describe('openRequest', () => {
+  it('opens the mirrored session only on the machine that owns the request', () => {
+    const row = view({
+      id: 'remote-request',
+      machine: 'awby',
+      session: null,
+      remote: {
+        machineName: 'Awby',
+        sessionId: 'sess-1',
+        ownerAnswerSupported: true,
+        stale: false,
+        permission: null,
+      },
+    });
+    const h = harness({}, [row]);
+    expect(h.openRequestTerminal(row)).toBe(true);
+    expect(h.openRemote).toHaveBeenCalledExactlyOnceWith('awby', 'sess-1');
+    expect(h.openTerminal).not.toHaveBeenCalled();
+    expect(
+      h.openRequestTerminal({
+        ...row,
+        remote: { machineName: 'Awby', stale: false, permission: null },
+      }),
+    ).toBe(false);
+    expect(h.openRemote).toHaveBeenCalledOnce();
+  });
+
   it('a light request opens the pop-up', () => {
     const h = harness({ light: 'popup' }, [view({ id: 'light' })]);
     expect(h.openRequest('light')).toBe(true);

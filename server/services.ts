@@ -539,8 +539,11 @@ export function createServices(o: ServicesOptions) {
               },
             },
             a: {
-              apply: (machineId, seq, requests, machineName) => {
-                mcp?.networkPort().remoteRequests().apply(machineId, seq, requests, machineName);
+              apply: (machineId, seq, requests, machineName, minor) => {
+                mcp
+                  ?.networkPort()
+                  .remoteRequests()
+                  .apply(machineId, seq, requests, machineName, minor);
               },
               setLinkState: (machineId, state) =>
                 mcp?.networkPort().remoteRequests().setLinkState(machineId, state),

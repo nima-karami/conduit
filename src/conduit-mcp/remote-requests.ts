@@ -2,7 +2,11 @@
 // only writer; nothing here reaches disk. Node-free: the renderer reads the views through McpUiState.
 
 import { cleanStatusText, STATUS_TEXT_LIMIT } from '../agent-status-text';
-import type { RequestAnswerBody, RequestMirror } from '../contracts/link-protocol';
+import {
+  OWNER_ANSWER_MIN_MINOR,
+  type RequestAnswerBody,
+  type RequestMirror,
+} from '../contracts/link-protocol';
 import type { RemoteRequestSink } from './remote-routing';
 import type {
   ListRequestsOutput,
@@ -32,6 +36,7 @@ interface MachineSet {
   seq: number | null;
   name: string;
   stale: boolean;
+  ownerAnswerSupported: boolean;
   requests: RequestMirror[];
 }
 
@@ -49,6 +54,13 @@ const splitId = (id: string): { requestId: string; machineId: string } | null =>
 // shape typeOf already reads as 'approve'). Its tool and grant detail stay in the mirror.
 function viewOf(machineId: string, set: MachineSet, m: RequestMirror): RemoteRequestView {
   const permission = m.permission !== null;
+  const by = set.ownerAnswerSupported ? m.answer?.by : undefined;
+  const byName = by === 'machine' ? m.answer?.byName : undefined;
+  const answeredOn = by === 'you' ? set.name : byName;
+  const visiblePermission =
+    m.permission === null || set.ownerAnswerSupported
+      ? m.permission
+      : { tool: m.permission.tool, why: m.permission.why, grantable: false };
   return {
     id: remoteRequestId(m.id, machineId),
     origin: machineId,
@@ -83,10 +95,15 @@ function viewOf(machineId: string, set: MachineSet, m: RequestMirror): RemoteReq
     permission: null,
     waiting: false,
     waitingUntil: null,
+    ...(answeredOn === undefined ? {} : { answeredOn }),
     remote: {
       machineName: set.name,
       stale: set.stale,
-      permission: m.permission,
+      permission: visiblePermission,
+      ownerAnswerSupported: set.ownerAnswerSupported,
+      ...(set.ownerAnswerSupported && m.sessionId ? { sessionId: m.sessionId } : {}),
+      ...(by === undefined ? {} : { by }),
+      ...(byName === undefined ? {} : { byName }),
     },
   };
 }
@@ -98,13 +115,19 @@ export function createRemoteRequests(deps: { onChanged(): void }): RemoteRequest
     [...machines].flatMap(([machineId, set]) => set.requests.map((m) => viewOf(machineId, set, m)));
 
   return {
-    apply(machineId, seq, requests, machineName) {
+    apply(machineId, seq, requests, machineName, minor) {
       const current = machines.get(machineId);
       if (current !== undefined && current.seq !== null && seq <= current.seq) return false;
       const cleaned = requests.map((r) =>
         r.kind === 'attend' ? { ...r, body: cleanStatusText(r.body, STATUS_TEXT_LIMIT) ?? '' } : r,
       );
-      machines.set(machineId, { seq, name: machineName, stale: false, requests: cleaned });
+      machines.set(machineId, {
+        seq,
+        name: machineName,
+        stale: false,
+        ownerAnswerSupported: (minor ?? 0) >= OWNER_ANSWER_MIN_MINOR,
+        requests: cleaned,
+      });
       deps.onChanged();
       return true;
     },
@@ -206,29 +229,56 @@ export function checkRemoteAnswer(ref: RemoteRequestRef, answer: unknown): Remot
       reason: 'already_ended',
       message: `request ${ref.requestId} already ${ref.mirror.state}`,
     };
-  // The renderer's grant is a scope (who, on, for) that B re-derives; the wire carries only that one
-  // is asked for.
-  const grant = answer.grant !== undefined;
   const isPermission = ref.mirror.kind === 'permission';
-  const grantable = ref.mirror.permission?.grantable === true;
+  const permission = ref.view.remote.permission;
+  const visible = ref.view.remote.ownerAnswerSupported === true && permission?.detail !== undefined;
   const isPermissionOutcome = answer.outcome === 'allowed' || answer.outcome === 'denied';
   if (!isPermission && isPermissionOutcome)
     return { ok: false, reason: 'invalid_answer', message: 'not an answer to a permission' };
   if (isPermission && !isPermissionOutcome)
     return { ok: false, reason: 'invalid_answer', message: 'a permission is allowed or denied' };
-  if (grant && (!isPermission || answer.outcome !== 'allowed' || !grantable))
+  if (answer.outcome === 'allowed' && !visible)
     return {
       ok: false,
       reason: 'invalid_answer',
-      message: 'only an allow of a grantable permission can grant',
+      message: 'the full permission must be shown to allow it',
     };
+
+  const grant = answer.grant;
+  const grantChoice =
+    answer.outcome === 'allowed' && permission?.grantable && isRecord(grant)
+      ? permission.choices?.find(
+          (choice) =>
+            choice.who === grant.who && choice.on === grant.on && choice.for === grant.for,
+        )
+      : undefined;
+  if (grant !== undefined && grantChoice === undefined)
+    return {
+      ok: false,
+      reason: 'invalid_answer',
+      message: 'the requested grant choice is unavailable',
+    };
+  if (
+    answer.scope !== undefined &&
+    (answer.scope !== 'session' ||
+      answer.outcome !== 'denied' ||
+      !visible ||
+      !permission?.canDenySession)
+  ) {
+    return {
+      ok: false,
+      reason: 'invalid_answer',
+      message: 'this permission has no session denial',
+    };
+  }
   const body: RequestAnswerBody = { outcome: answer.outcome };
   if (typeof answer.text === 'string') body.text = answer.text;
   const values = answer.values;
   if (Array.isArray(values) && values.every((v): v is string => typeof v === 'string'))
     body.values = values;
   if (typeof answer.reason === 'string') body.reason = answer.reason;
-  if (grant) body.grant = true;
+  if (grantChoice) body.grantChoice = grantChoice;
+  if (answer.scope === 'session') body.scope = 'session';
   return { ok: true, body };
 }
 

@@ -2667,11 +2667,20 @@ export function App() {
         dispatchDocs({ type: 'open', kind: 'request', path, sessionId, shown: sessionId || shown });
       },
       openTerminal: goToTerminal,
+      openRemote: (machineId, sessionId) => {
+        const row = remoteRowsRef.current.find(
+          ({ key }) => key.machineId === machineId && key.sessionId === sessionId,
+        );
+        if (!row) return false;
+        selectRemote(row.key);
+        requestAnimationFrame(() => requestTerminalFocus(row.id));
+        return true;
+      },
       closeTab: (requestId) =>
         dispatchDocs({ type: 'close', id: `request:${requestDocPath(requestId)}` }),
     });
     return () => setRequestOpeners(null);
-  }, [goToTerminal, recordNav]);
+  }, [goToTerminal, recordNav, selectRemote]);
   const focusAttention = useCallback(
     (entry: AttentionEntry) =>
       routeAttention(entry, {

@@ -365,6 +365,9 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       ...visible,
       waiting: until !== null,
       waitingUntil: until === null ? null : new Date(until).toISOString(),
+      ...(r.answer?.answeredBy.kind === 'remote'
+        ? { answeredOn: deps.machineName(r.answer.answeredBy.machineId) }
+        : {}),
     };
   };
 

@@ -470,7 +470,7 @@ describe('A: mirrors are accepted only from machines I dialed', () => {
     w.put(dialed(DIALED), 'up', 3);
     const rows = [mirror({ id: 'r-5' })];
     w.req.onFrame(DIALED, mirrorFrame(7, rows));
-    expect(w.a.apply).toHaveBeenCalledWith(DIALED, 7, rows, `box-${DIALED}`);
+    expect(w.a.apply).toHaveBeenCalledWith(DIALED, 7, rows, `box-${DIALED}`, 3);
   });
 
   it('ignores and audits a mirror from a controller or a TLS peer', () => {

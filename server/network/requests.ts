@@ -47,7 +47,13 @@ export type MirrorLinkState = 'up' | 'down' | 'gone';
 
 /** A's side: the mirror store, fed per machine. */
 export interface RequestMirrorSink {
-  apply(machineId: string, seq: number, requests: RequestMirror[], machineName: string): void;
+  apply(
+    machineId: string,
+    seq: number,
+    requests: RequestMirror[],
+    machineName: string,
+    minor: number | null,
+  ): void;
   setLinkState(machineId: string, state: MirrorLinkState): void;
 }
 
@@ -75,7 +81,7 @@ export interface RequestsDeps {
   linkOf(machineId: string): LinkRecord | null;
   servedState(machineId: string): LinkState | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
-  peerMinor(machineId: string, direction?: 'accepted'): number | null;
+  peerMinor(machineId: string, direction?: LinkChannel): number | null;
   send(machineId: string, frame: LinkFrame): boolean | null;
   audit: AuditSink;
   now(): number;
@@ -212,7 +218,13 @@ export function createRequests(deps: RequestsDeps): Requests {
       refuse('not_dialed', machineId);
       return;
     }
-    deps.a.apply(machineId, frame.seq, frame.requests, record.name);
+    deps.a.apply(
+      machineId,
+      frame.seq,
+      frame.requests,
+      record.name,
+      deps.peerMinor(machineId, 'dialed'),
+    );
   };
 
   const answeredFrame = (

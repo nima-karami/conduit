@@ -27,7 +27,7 @@ const mirror = (over: Partial<RequestMirror> & { id: string }): RequestMirror =>
   ...over,
 });
 
-const perm = (grantable: boolean): RequestMirror['permission'] => ({
+const perm = (grantable: boolean): NonNullable<RequestMirror['permission']> => ({
   tool: 'open_session',
   why: 'a routed open',
   grantable,
@@ -41,8 +41,8 @@ function store() {
 describe('remote request mirror: apply and seq', () => {
   it('replaces a machine set wholesale when the seq is newer', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'r1' }), mirror({ id: 'r2' })], 'win-box');
-    s.apply('m-aaaa1111', 2, [mirror({ id: 'r3' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'r1' }), mirror({ id: 'r2' })], 'win-box', 15);
+    s.apply('m-aaaa1111', 2, [mirror({ id: 'r3' })], 'win-box', 15);
     expect(s.views().map((v) => v.id)).toEqual(['r3@m-aaaa1111']);
   });
 
@@ -57,6 +57,7 @@ describe('remote request mirror: apply and seq', () => {
         mirror({ id: 'other', body: 'Second\nline' }),
       ],
       'win-box',
+      15,
     );
     expect(s.views().map((v) => v.body)).toEqual(['<b>Prompt</b> next', '', 'Second\nline']);
     expect(s.resolve('attend@m-aaaa1111')?.mirror.body).toBe('<b>Prompt</b> next');
@@ -64,25 +65,25 @@ describe('remote request mirror: apply and seq', () => {
 
   it('ignores an older seq and an equal seq', () => {
     const { s, onChanged } = store();
-    s.apply('m-aaaa1111', 5, [mirror({ id: 'new' })], 'win-box');
+    s.apply('m-aaaa1111', 5, [mirror({ id: 'new' })], 'win-box', 15);
     onChanged.mockClear();
-    expect(s.apply('m-aaaa1111', 4, [mirror({ id: 'old' })], 'win-box')).toBe(false);
-    expect(s.apply('m-aaaa1111', 5, [mirror({ id: 'same' })], 'win-box')).toBe(false);
+    expect(s.apply('m-aaaa1111', 4, [mirror({ id: 'old' })], 'win-box', 15)).toBe(false);
+    expect(s.apply('m-aaaa1111', 5, [mirror({ id: 'same' })], 'win-box', 15)).toBe(false);
     expect(s.views().map((v) => v.id)).toEqual(['new@m-aaaa1111']);
     expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('keeps machines apart: one machine never replaces another', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box');
-    s.apply('m-bbbb2222', 1, [mirror({ id: 'b' })], 'mac');
-    s.apply('m-aaaa1111', 2, [], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box', 15);
+    s.apply('m-bbbb2222', 1, [mirror({ id: 'b' })], 'mac', 15);
+    s.apply('m-aaaa1111', 2, [], 'win-box', 15);
     expect(s.views().map((v) => v.id)).toEqual(['b@m-bbbb2222']);
   });
 
   it('notifies once per accepted snapshot', () => {
     const { s, onChanged } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box', 15);
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 });
@@ -90,40 +91,40 @@ describe('remote request mirror: apply and seq', () => {
 describe('remote request mirror: link state', () => {
   it('down marks the machine requests stale and keeps them', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box', 15);
     s.setLinkState('m-aaaa1111', 'down');
     expect(s.views()).toMatchObject([{ id: 'a@m-aaaa1111', remote: { stale: true } }]);
   });
 
   it('a fresh snapshot clears stale', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box', 15);
     s.setLinkState('m-aaaa1111', 'down');
-    s.apply('m-aaaa1111', 2, [mirror({ id: 'b' })], 'win-box');
+    s.apply('m-aaaa1111', 2, [mirror({ id: 'b' })], 'win-box', 15);
     expect(s.views()).toMatchObject([{ id: 'b@m-aaaa1111', remote: { stale: false } }]);
   });
 
   it('up after a drop accepts the next link snapshot even when its seq restarts', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 7, [mirror({ id: 'a' })], 'win-box');
+    s.apply('m-aaaa1111', 7, [mirror({ id: 'a' })], 'win-box', 15);
     s.setLinkState('m-aaaa1111', 'down');
     s.setLinkState('m-aaaa1111', 'up');
-    expect(s.apply('m-aaaa1111', 1, [mirror({ id: 'b' })], 'win-box')).toBe(true);
+    expect(s.apply('m-aaaa1111', 1, [mirror({ id: 'b' })], 'win-box', 15)).toBe(true);
     expect(s.views()).toMatchObject([{ id: 'b@m-aaaa1111', remote: { stale: false } }]);
   });
 
   it('gone clears the machine and a later snapshot is accepted from seq 1', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 9, [mirror({ id: 'a' })], 'win-box');
+    s.apply('m-aaaa1111', 9, [mirror({ id: 'a' })], 'win-box', 15);
     s.setLinkState('m-aaaa1111', 'gone');
     expect(s.views()).toEqual([]);
     expect(s.resolve('a@m-aaaa1111')).toBeNull();
-    expect(s.apply('m-aaaa1111', 1, [mirror({ id: 'b' })], 'win-box')).toBe(true);
+    expect(s.apply('m-aaaa1111', 1, [mirror({ id: 'b' })], 'win-box', 15)).toBe(true);
   });
 
   it('notifies on a link state change', () => {
     const { s, onChanged } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'a' })], 'win-box', 15);
     onChanged.mockClear();
     s.setLinkState('m-aaaa1111', 'down');
     expect(onChanged).toHaveBeenCalledTimes(1);
@@ -133,7 +134,7 @@ describe('remote request mirror: link state', () => {
 describe('remote request mirror: ids and views', () => {
   it('ids are <requestId>@<machineId> and resolve back to the machine and request', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'req-1' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'req-1' })], 'win-box', 15);
     const [view] = s.views();
     expect(view?.id).toBe('req-1@m-aaaa1111');
     expect(s.resolve(view?.id ?? '')).toMatchObject({
@@ -145,7 +146,7 @@ describe('remote request mirror: ids and views', () => {
 
   it('resolves nothing for an id of another machine or an unknown request', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'req-1' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'req-1' })], 'win-box', 15);
     expect(s.resolve('req-1@m-bbbb2222')).toBeNull();
     expect(s.resolve('req-9@m-aaaa1111')).toBeNull();
     expect(s.resolve('req-1')).toBeNull();
@@ -158,6 +159,7 @@ describe('remote request mirror: ids and views', () => {
       1,
       [mirror({ id: 'open' }), mirror({ id: 'done', state: 'answered' })],
       'win-box',
+      15,
     );
     const [open, done] = s.views();
     expect(open).toMatchObject({ machine: 'm-aaaa1111', origin: 'm-aaaa1111', state: 'open' });
@@ -171,6 +173,7 @@ describe('remote request mirror: ids and views', () => {
       1,
       [mirror({ id: 'p', kind: 'permission', permission: perm(true) })],
       'win-box',
+      15,
     );
     expect(s.views()[0]).toMatchObject({ kind: 'attend', blocked: 'permission', permission: null });
   });
@@ -182,10 +185,12 @@ describe('remote request mirror: ids and views', () => {
       1,
       [mirror({ id: 'p', kind: 'permission', permission: perm(false) })],
       'win-box',
+      15,
     );
     expect(s.views()[0]?.remote).toEqual({
       machineName: 'win-box',
       stale: false,
+      ownerAnswerSupported: true,
       permission: { tool: 'open_session', why: 'a routed open', grantable: false },
     });
     s.setLinkState('m-aaaa1111', 'down');
@@ -194,7 +199,7 @@ describe('remote request mirror: ids and views', () => {
 
   it('a question carries no permission facts in remote', () => {
     const { s } = store();
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'q' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'q' })], 'win-box', 15);
     expect(s.views()[0]?.remote?.permission).toBeNull();
   });
 });
@@ -213,6 +218,7 @@ describe('mergeRemoteRequests', () => {
       1,
       [mirror({ id: 'o' }), mirror({ id: 'e', state: 'expired' })],
       'win-box',
+      15,
     );
     const merged = mergeRemoteRequests(local, s.views());
     expect(merged.open.map((r) => r.id)).toEqual(['o@m-aaaa1111']);
@@ -222,7 +228,7 @@ describe('mergeRemoteRequests', () => {
 
   it('keeps stale rows, marked stale', () => {
     const s = createRemoteRequests({ onChanged: () => {} });
-    s.apply('m-aaaa1111', 1, [mirror({ id: 'o' })], 'win-box');
+    s.apply('m-aaaa1111', 1, [mirror({ id: 'o' })], 'win-box', 15);
     s.setLinkState('m-aaaa1111', 'down');
     const [row] = mergeRemoteRequests(local, s.views()).open as RemoteRequestView[];
     expect(row?.remote.stale).toBe(true);
@@ -253,6 +259,7 @@ describe('mergeListRequests', () => {
     1,
     [mirror({ id: 'open' }), mirror({ id: 'done', state: 'answered' })],
     'win-box',
+    15,
   );
 
   it('adds remote rows in the @machine form with a machine name, after the local rows', () => {
@@ -293,19 +300,23 @@ describe('mergeListRequests', () => {
 });
 
 describe('checkRemoteAnswer', () => {
-  // The renderer's grant is a scope; the wire body carries only that a grant is asked for.
-  const GRANT = { who: 'session', on: 'target', for: '1h' };
+  const GRANT = { who: 'session', on: 'target', for: '1h' } as const;
   const s = createRemoteRequests({ onChanged: () => {} });
   s.apply(
     'm-aaaa1111',
     1,
     [
       mirror({ id: 'choice', kind: 'choose', options: [{ label: 'A' }] }),
-      mirror({ id: 'grantable', kind: 'permission', permission: perm(true) }),
+      mirror({
+        id: 'grantable',
+        kind: 'permission',
+        permission: { ...perm(true), detail: 'whole call', choices: [GRANT] },
+      }),
       mirror({ id: 'once', kind: 'permission', permission: perm(false) }),
       mirror({ id: 'ended', state: 'answered' }),
     ],
     'win-box',
+    15,
   );
   const ref = (id: string) => {
     const r = s.resolve(`${id}@m-aaaa1111`);
@@ -330,7 +341,7 @@ describe('checkRemoteAnswer', () => {
   it('allows a permission with grant only when the mirror says grantable', () => {
     expect(checkRemoteAnswer(ref('grantable'), { outcome: 'allowed', grant: GRANT })).toEqual({
       ok: true,
-      body: { outcome: 'allowed', grant: true },
+      body: { outcome: 'allowed', grantChoice: GRANT },
     });
   });
 
@@ -341,11 +352,41 @@ describe('checkRemoteAnswer', () => {
     });
   });
 
-  it('allows a plain allow or deny on a permission that is not grantable', () => {
+  it('allows denial even when the detail is unavailable', () => {
     expect(checkRemoteAnswer(ref('once'), { outcome: 'denied', reason: 'no' })).toEqual({
       ok: true,
       body: { outcome: 'denied', reason: 'no' },
     });
+  });
+
+  it('refuses to Allow a permission whose full detail was not sent', () => {
+    expect(checkRemoteAnswer(ref('once'), { outcome: 'allowed' })).toMatchObject({
+      ok: false,
+      reason: 'invalid_answer',
+    });
+  });
+
+  it('treats the negotiated older minor as authoritative about owner answers', () => {
+    const { s } = store();
+    s.apply(
+      'old',
+      1,
+      [
+        mirror({
+          id: 'p',
+          kind: 'permission',
+          sessionId: 's1',
+          permission: { tool: 'open_session', why: 'test', grantable: true, detail: 'whole' },
+        }),
+      ],
+      'Old machine',
+      14,
+    );
+    const old = s.resolve('p@old');
+    if (!old) throw new Error('missing older permission');
+    expect(old.view.remote.ownerAnswerSupported).toBe(false);
+    expect(old.view.remote).not.toHaveProperty('sessionId');
+    expect(checkRemoteAnswer(old, { outcome: 'allowed' }).ok).toBe(false);
   });
 
   it('refuses allowed or denied on a request that is not a permission', () => {

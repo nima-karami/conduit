@@ -109,7 +109,10 @@ function endedLine(r: RequestView, handle: string): string | null {
     case 'open':
       return null;
     case 'answered':
-      return r.answer?.answeredBy.kind === 'default' ? REQ_STR.wentWithDefault : REQ_STR.answered;
+      if (r.answeredOn) return `Answered on ${r.answeredOn}`;
+      return r.answer?.answeredBy.kind === 'default' || r.remote?.by === 'default'
+        ? REQ_STR.wentWithDefault
+        : REQ_STR.answered;
     case 'expired':
       return REQ_STR.expired;
     case 'withdrawn':
@@ -477,7 +480,10 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
             permission={remotePerm}
             machineName={r.remote?.machineName ?? ''}
             stale={stale}
-            answerable={!ended && !guarded}
+            answerable={!ended}
+            guarded={guarded}
+            ownerAnswerSupported={r.remote?.ownerAnswerSupported === true}
+            onOpenTerminal={r.remote?.sessionId ? p.onOpenTerminal : undefined}
             answer={async (_id, answer) => {
               if (guardedNow() || inFlight.current || sent || locked) {
                 return {

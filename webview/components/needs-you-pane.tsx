@@ -122,7 +122,10 @@ function filterNames(
 function endedWord(r: RequestView): string {
   switch (r.state) {
     case 'answered':
-      return r.answer?.answeredBy.kind === 'default' ? REQ_STR.wentWithDefault : REQ_STR.answered;
+      if (r.answeredOn) return `Answered on ${r.answeredOn}`;
+      return r.answer?.answeredBy.kind === 'default' || r.remote?.by === 'default'
+        ? REQ_STR.wentWithDefault
+        : REQ_STR.answered;
     case 'expired':
       return REQ_STR.expired;
     case 'withdrawn':
