@@ -153,6 +153,7 @@ function grantNetworkServer(
     emit: (s) => states.push(s),
     log: { ...quiet, info: () => undefined },
     observe: opts.observe ?? (async () => null),
+    emitAttention: () => {},
     emitTo: opts.emitTo ?? (() => {}),
     openCommandSession: async (command, folder) => {
       opened.push({ command, folder });

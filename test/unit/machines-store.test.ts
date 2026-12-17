@@ -380,7 +380,7 @@ describe('machine alerts switch', () => {
         transport: 'tls',
         access: null,
         guestDirectory: [],
-        fingerprintWords: [],
+        fingerprintWords: ['alpha', 'bravo', 'charlie'],
       },
     };
     await act(async () => root?.render(createElement(LinkPage, { ...props, connection: guest })));

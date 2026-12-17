@@ -29,7 +29,7 @@ import type {
 import type { RemotePolicyDoc } from '../../src/contracts/remote-policy';
 import type { LinkTrust } from '../../src/contracts/remote-principal';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
-import type { ServerSettings } from '../../src/contracts/server-protocol';
+import type { ServerEvents, ServerSettings } from '../../src/contracts/server-protocol';
 import type { AddSshPeerResult, BootstrapResult, SshEndpoint } from '../../src/contracts/ssh-link';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
 import type { SizeOwnerState, SizeViewer } from '../../src/contracts/terminal-size';
@@ -84,6 +84,7 @@ import { createNeedsPerson, createSetupPane } from './needs-person';
 import { createPairingPort } from './pairing-port';
 import { createPairingService, type PairingService } from './pairing-service';
 import { createPolicySync, type PolicyDocSource } from './policy';
+import { createRemoteAttention } from './remote-attention';
 import {
   createRequests,
   type RemoteAnswerResult,
@@ -123,6 +124,7 @@ export interface NetworkDeps {
   identity: Identity;
   settings(): NetworkSettings;
   emit(state: NetworkState): void;
+  emitAttention(event: ServerEvents['remote.attention']): void;
   log: NetLog & {
     info(msg: string, data?: Record<string, unknown>): void;
     error(msg: string, data?: Record<string, unknown>): void;
@@ -279,11 +281,21 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
   const directory = createRemoteDirectory(() => identity.machineId);
   /** The last state each link was seen in, to act once on up and down. */
-  const seen = new Map<string, LinkState>();
+  const seen = new Map<string, { state: LinkState; muted: boolean }>();
   const snapshotGenerations = new Map<string, symbol>();
+  const remoteAttention = createRemoteAttention({
+    machine(machineId) {
+      const record = store.get(machineId);
+      if (!record || record.trust !== 'own' || !isDialedSsh(record)) return null;
+      return { name: record.name, muted: record.alertsMuted === true };
+    },
+    emit: deps.emitAttention,
+    now,
+  });
   const resetSnapshotConnection = (machineId: string) => {
     snapshotGenerations.set(machineId, Symbol());
     directory.resetSnapshotSequence(machineId);
+    remoteAttention.linkChanged(machineId);
   };
   /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
   const capsSeen = new Map<string, string>();
@@ -305,8 +317,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     if (eligibilityChanged) for (const listener of grantEligibilityListeners) listener();
     directory.setLinks(views, selfName());
     for (const v of views) {
-      const before = seen.get(v.machineId);
-      seen.set(v.machineId, v.state);
+      const previous = seen.get(v.machineId);
+      const before = previous?.state;
+      const muted = v.trust === 'own' && v.alertsMuted === true;
+      seen.set(v.machineId, { state: v.state, muted });
+      if (muted && !previous?.muted && live(before) && live(v.state)) {
+        const current = directory.snapshotOf(v.machineId);
+        if (current) remoteAttention.snapshot(v.machineId, current);
+      }
       if (v.trust === 'guest' && v.state === 'identity-changed' && before !== v.state) {
         try {
           const link = store.get(v.machineId);
@@ -326,6 +344,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         publisher.pushTo(v.machineId);
       } else if (!live(v.state) && live(before)) {
         snapshotGenerations.delete(v.machineId);
+        remoteAttention.linkChanged(v.machineId);
         messaging.linkDown(v.machineId);
       }
       // What the peer sees depends on these, so a change is pushed at once, not only on up.
@@ -349,8 +368,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       pruneLibrarySessions(machineId);
       seen.delete(machineId);
       snapshotGenerations.delete(machineId);
+      remoteAttention.forget(machineId);
       capsSeen.delete(machineId);
-      if (live(before)) messaging.linkDown(machineId);
+      if (live(before.state)) messaging.linkDown(machineId);
       relay.linkChanged(machineId);
       deps.sizeOwner.leftEverywhere(
         (viewer) => viewer.kind === 'link' && viewer.machineId === machineId,
@@ -385,8 +405,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const previous = directory.snapshotOf(machineId);
       directory.apply(machineId, snapshot);
       const current = directory.snapshotOf(machineId);
-      if (current && current !== previous && isDialedSsh(store.get(machineId)))
+      if (current && current !== previous && isDialedSsh(store.get(machineId))) {
+        remoteAttention.snapshot(machineId, current);
         pruneLibrarySessions(machineId, new Set(current.sessions.map((s) => s.sessionId)));
+      }
       for (const l of portListeners) l();
       changed();
     },
@@ -1226,6 +1248,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       }
       pairing.stop();
       snapshots.stop();
+      for (const machineId of snapshotGenerations.keys()) remoteAttention.forget(machineId);
       guestDirectories.stop(true);
       cancelGuestDirectoryFlush?.();
       cancelGuestDirectoryFlush = undefined;

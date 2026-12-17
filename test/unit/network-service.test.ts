@@ -48,6 +48,7 @@ import {
 } from '../../src/contracts/link-protocol';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
+import type { ServerEvents } from '../../src/contracts/server-protocol';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
 import { controlDir, controlPathIn, personSshArgv } from '../../src/network/ssh-argv';
 import {
@@ -80,6 +81,7 @@ interface ServerOpts {
   log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
+  emitAttention?: (event: ServerEvents['remote.attention']) => void;
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
 
@@ -483,6 +485,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     emit: (s) => states.push(s),
     log: opts.log ?? { ...quiet, info: () => undefined },
     observe: opts.observe ?? (async () => null),
+    emitAttention: opts.emitAttention ?? (() => {}),
     emitTo: opts.emitTo ?? (() => {}),
     openCommandSession: async (command, folder) => {
       opened.push({ command, folder });
@@ -1473,6 +1476,52 @@ describe('machines C2 methods', () => {
 });
 
 describe('a linked machine seen from the owner side', () => {
+  it.skipIf(process.platform === 'win32')(
+    'publishes a dialed peer completion and tracks later completions while muted',
+    async () => {
+      const emitAttention = vi.fn();
+      const session = monitoredSession('remote-build', '/work');
+      session.completions = 3;
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: { emitAttention },
+        b: { sessions: [session] },
+      });
+      const remoteSession = () =>
+        a.net.state().links.find((link) => link.machineId === bId)?.snapshot?.sessions[0];
+      await until(() => remoteSession()?.completions === 3);
+      expect(emitAttention).not.toHaveBeenCalled();
+
+      session.completions = 4;
+      b.net.localChanged();
+      await until(() => remoteSession()?.completions === 4);
+      expect(emitAttention).toHaveBeenCalledExactlyOnceWith({
+        machineId: bId,
+        sessionId: session.sessionId,
+        machineName: 'fake-target',
+        label: session.label,
+        kind: 'run-end',
+      });
+      await call(a.net, 'link.setAlertsMuted', { machineId: bId, muted: true });
+      session.completions = 5;
+      b.net.localChanged();
+      await until(() => remoteSession()?.completions === 5);
+      await call(a.net, 'link.setAlertsMuted', { machineId: bId, muted: false });
+      const beforeReplay = a.net.state().links[0]?.snapshot?.seq ?? 0;
+      b.net.localChanged();
+      await until(() => (a.net.state().links[0]?.snapshot?.seq ?? 0) > beforeReplay);
+      expect(emitAttention).toHaveBeenCalledTimes(1);
+      await expect(
+        call(a.net, 'link.setAlertsMuted', { machineId: 'm-00000000', muted: true }),
+      ).rejects.toMatchObject({ kind: 'not_found' });
+      await expect(
+        call(a.net, 'link.setAlertsMuted', { machineId: bId, muted: 'yes' }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+      await expect(
+        call(b.net, 'link.setAlertsMuted', { machineId: a.net.state().machineId, muted: true }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+    },
+  );
+
   it.skipIf(process.platform === 'win32')(
     "a linked machine's sessions all reach the network state, opened by an agent or not",
     async () => {

@@ -688,8 +688,8 @@ export function createRemoteAttention(deps: {
 
 #### Task 4.3: Tray (G2)
 **Files:**
-- Modify: `src/tray-counts.ts`, `server/tray-channel.ts`
-- Test: `test/unit/tray-counts.test.ts`, `test/unit/server-tray-channel.test.ts`
+- Modify: `src/tray-counts.ts`, `server/tray-channel.ts`, `src/tray-view.ts` (show while the needs-you count is positive).
+- Test: `test/unit/tray-counts.test.ts`, `test/unit/server-tray-channel.test.ts`, `test/unit/tray-view.test.ts`.
 
 **Interfaces:**
 ```ts
@@ -711,7 +711,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 **Steps:**
 - [ ] 'a remote agent that asked and is blocked counts once'. 'a remote request open at connect counts'.
 - [ ] 'muted and offline machines add nothing' — a mirrored request with `remote.stale`, or from a muted machine, is left out.
-- [ ] 'running counts only local sessions', as today.
+- [ ] 'running counts only local sessions', as today. The tray appears for a remote request even with zero local agents.
 
 #### Task 4.4: The switch (G3)
 **Files:**
@@ -727,7 +727,8 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 #### Task 4.5: Wiring, e2e, scene (lead, serial)
 **Files:**
 - Create: `test/e2e/net-remote-alerts.e2e.mjs`
-- Modify: `server/network/index.ts` (the snapshot coalescer's `apply` :355, link changes, forget), `test/e2e/visual/shoot.mjs`, `CHANGELOG.md`
+- Modify: `server/network/index.ts` (the snapshot coalescer's `apply` :355, link changes, forget), `test/e2e/visual/shoot.mjs`, `CHANGELOG.md`, `server/services.ts` (pass the named `NetworkDeps.emitAttention` broadcast callback), and network fixtures that construct `NetworkDeps`.
+- Separate prerequisite: reset the remote directory's snapshot sequence guard on a new connection while retaining its rows. `server/network/index.ts` rejects coalesced snapshots from old connection generations.
 
 **Steps:**
 - [ ] The e2e replaces `Notification` in the main process with a recorder, so no OS notification is shown. A finish on B records one with "on {bName}" in its body.
