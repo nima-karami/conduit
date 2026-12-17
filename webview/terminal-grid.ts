@@ -4,6 +4,7 @@ import { isCountedInput } from '../src/conduit-mcp/draft-input';
 import type { SizeOwnerState } from '../src/contracts/terminal-size';
 import type { TermGeometry } from '../src/protocol';
 import { sizeDiffers } from './terminal-conpty';
+import { isViewportAtBottom, wheelScrollLines } from './terminal-scroll';
 
 const CLAIM_TIMEOUT_MS = 1_500;
 const MIN_MIRROR_SCALE = 0.7;
@@ -177,6 +178,53 @@ export function createGridView(o: {
   };
 }
 
+export function followGridBottom(
+  viewport: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>,
+): () => void {
+  let previousBottom = 0;
+  return () => {
+    const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    // The previous extent distinguishes following output from reading an older row.
+    if (isViewportAtBottom(Math.ceil(viewport.scrollTop), previousBottom))
+      viewport.scrollTop = bottom;
+    previousBottom = bottom;
+  };
+}
+
+function bindGridScroll(host: HTMLElement, term: Pick<Terminal, 'element' | 'modes' | 'rows'>) {
+  const viewport = host.closest<HTMLElement>('.terminal-grid-scroll');
+  const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
+  if (!viewport || !screen) return;
+  const follow = followGridBottom(viewport);
+  const observer = new ResizeObserver(follow);
+  observer.observe(viewport);
+  observer.observe(screen);
+  follow();
+  const wheel = (event: WheelEvent) => {
+    if (
+      !viewport.classList.contains('terminal-grid-scroll--mirror') ||
+      event.shiftKey ||
+      Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
+      (term.modes?.mouseTrackingMode ?? 'none') !== 'none'
+    )
+      return;
+    const height = screen.clientHeight;
+    const rowHeight = height / term.rows;
+    if (rowHeight <= 0) return;
+    const bottom = viewport.scrollHeight - viewport.clientHeight;
+    if (event.deltaY < 0 ? viewport.scrollTop <= 0 : viewport.scrollTop >= bottom) return;
+    const { lines } = wheelScrollLines(event.deltaY, event.deltaMode, rowHeight, term.rows, 0);
+    viewport.scrollTop += event.deltaMode === 0 ? event.deltaY : lines * rowHeight;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  viewport.addEventListener('wheel', wheel, { capture: true, passive: false });
+  return () => {
+    observer.disconnect();
+    viewport.removeEventListener('wheel', wheel, true);
+  };
+}
+
 export function proposeInOwnerLayout(
   host: HTMLElement,
   fit: Pick<FitAddon, 'proposeDimensions'>,
@@ -185,22 +233,30 @@ export function proposeInOwnerLayout(
   const hint = scroller?.parentElement?.querySelector<HTMLElement>(':scope > .terminal-size-hint');
   const display = hint?.style.display ?? '';
   const overflowX = scroller?.style.overflowX ?? '';
+  const overflowY = scroller?.style.overflowY ?? '';
   // Measure the grid the new owner will have, before the server accepts the claim and React clears the hint.
   if (hint) hint.style.display = 'none';
-  if (scroller) scroller.style.overflowX = 'hidden';
+  if (scroller) {
+    scroller.style.overflowX = 'hidden';
+    scroller.style.overflowY = 'hidden';
+  }
   try {
     return fit.proposeDimensions();
   } finally {
     if (hint) hint.style.display = display;
-    if (scroller) scroller.style.overflowX = overflowX;
+    if (scroller) {
+      scroller.style.overflowX = overflowX;
+      scroller.style.overflowY = overflowY;
+    }
   }
 }
 
 export function bindGridInput(
   host: HTMLElement,
-  term: Pick<Terminal, 'onData'>,
+  term: Pick<Terminal, 'onData' | 'element' | 'modes' | 'rows'>,
   input: GridView['input'],
 ): () => void {
+  const disposeScroll = bindGridScroll(host, term);
   let pointerEvent: Event | undefined;
   let pointerDown = false;
   const markPointer = (event: Event) => {
@@ -224,6 +280,7 @@ export function bindGridInput(
   );
   return () => {
     subscription.dispose();
+    disposeScroll?.();
     host.removeEventListener('wheel', markPointer, true);
     host.removeEventListener('mousedown', down, true);
     doc.removeEventListener('mouseup', up, true);

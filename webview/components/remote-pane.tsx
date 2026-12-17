@@ -158,8 +158,9 @@ export function RemotePane({
     const returned = wasOffline.current && !suspended;
     wasOffline.current = suspended;
     // A live relay restores its own view. A pane opened offline still needs its first attach.
-    if (!ended && !peerExited && returned && viewRef.current === null) setAttempt((n) => n + 1);
-  }, [suspended, ended, peerExited]);
+    if (!ended && !peerExited && returned && !attaching && viewRef.current === null)
+      setAttempt((n) => n + 1);
+  }, [suspended, ended, peerExited, attaching]);
 
   // A restarted controller needs a new relay view for the same session.
   useEffect(() => {
@@ -302,6 +303,7 @@ export function RemotePane({
         }
         if (reconnecting && localServerUp && linkUp) {
           reconnecting = false;
+          setAttaching(true);
           setAttempt((n) => n + 1);
         }
         return;
@@ -564,8 +566,8 @@ export function RemotePane({
         />
       )}
       <div
-        className={`terminal-grid-scroll${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
-        tabIndex={gridState.scrollX ? 0 : undefined}
+        className={`terminal-grid-scroll${gridState.owner.owner !== 'you' ? ' terminal-grid-scroll--mirror' : ''}${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
+        tabIndex={gridState.owner.owner !== 'you' ? 0 : undefined}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget || !gridState.scrollX) return;
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

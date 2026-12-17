@@ -465,7 +465,11 @@ describe('RemotePane', () => {
     const scroller = host.querySelector<HTMLElement>('.terminal-grid-scroll');
     if (!hint || !scroller) throw new Error('missing mirror chrome');
     h.measuredRows = () =>
-      hint.style.display === 'none' && scroller.style.overflowX === 'hidden' ? 40 : 38;
+      hint.style.display === 'none' &&
+      scroller.style.overflowX === 'hidden' &&
+      scroller.style.overflowY === 'hidden'
+        ? 40
+        : 38;
     await act(async () => hint.querySelector('button')?.click());
     expect(sent('remote:resize')).toEqual([
       {
@@ -480,6 +484,7 @@ describe('RemotePane', () => {
     ]);
     expect(hint.style.display).toBe('');
     expect(scroller.style.overflowX).toBe('');
+    expect(scroller.style.overflowY).toBe('');
   });
 
   it('Ctrl+C reaches the PTY during view resync without a size claim', async () => {
@@ -568,6 +573,18 @@ describe('RemotePane', () => {
     await emit({ type: 'network:state', state: online });
     expect(sent('remote:attach')).toHaveLength(2);
     expect(h.terms[0].disposed).toBe(true);
+  });
+
+  it('does not start a second attach when the monitor snapshot follows the recovered pipe', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    await updatePane({ offline: true });
+    await emit({ type: 'server:state', state: { state: 'connected' } });
+    await emit({ type: 'network:state', state: online });
+    expect(sent('remote:attach')).toHaveLength(2);
+    await updatePane({ offline: false });
+    expect(sent('remote:attach')).toHaveLength(2);
   });
 
   it('preserves the last screen of an ended pane after its server reconnects', async () => {
