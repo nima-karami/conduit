@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent } from 'storybook/test';
+import { PlanDocContext } from '../../../webview/components/plan-code-block';
 import { PlanEditor } from '../../../webview/components/plan-editor';
 import { PlanFlowBlock } from '../../../webview/components/plan-flow-block';
 import { LONG_TEXT } from '../../fixtures/base';
@@ -9,16 +10,18 @@ function FlowFence({ source, readOnly = false }: { source: string; readOnly?: bo
   return (
     <div className="plan" style={{ height: '100vh' }}>
       <div className="plan__body">
-        <PlanEditor
-          body={`\`\`\`mermaid\n${source}\n\`\`\``}
-          agentChanged={new Set<string>()}
-          readOnly={readOnly}
-          fileReadOnly={readOnly}
-          onBody={fn()}
-          onBodyRefused={fn()}
-          onDirty={fn()}
-          onBlockFocus={fn()}
-        />
+        <PlanDocContext.Provider value={{ root: '/demo/orchard', slug: 'catalogue', readOnly }}>
+          <PlanEditor
+            body={`\`\`\`mermaid\n${source}\n\`\`\``}
+            agentChanged={new Set<string>()}
+            readOnly={readOnly}
+            fileReadOnly={readOnly}
+            onBody={fn()}
+            onBodyRefused={fn()}
+            onDirty={fn()}
+            onBlockFocus={fn()}
+          />
+        </PlanDocContext.Provider>
       </div>
     </div>
   );
@@ -49,3 +52,5 @@ export const TextEditor: Story = {
 export const LongLabel: Story = {
   render: () => <FlowFence source={`flowchart LR\nA["${LONG_TEXT}"] --> B[Publish preview]`} />,
 };
+
+export const Empty: Story = { render: () => <FlowFence source="" /> };

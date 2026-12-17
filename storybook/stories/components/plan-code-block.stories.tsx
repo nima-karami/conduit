@@ -1,22 +1,25 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor } from 'storybook/test';
-import { PlanCodeBlock } from '../../../webview/components/plan-code-block';
+import { PlanCodeBlock, PlanDocContext } from '../../../webview/components/plan-code-block';
 import { PlanEditor } from '../../../webview/components/plan-editor';
+import { LONG_TEXT } from '../../fixtures/base';
 
 function CodeFence({ source, readOnly = false }: { source: string; readOnly?: boolean }) {
   return (
     <div className="plan" style={{ height: '100vh' }}>
       <div className="plan__body">
-        <PlanEditor
-          body={source}
-          agentChanged={new Set<string>()}
-          readOnly={readOnly}
-          fileReadOnly={readOnly}
-          onBody={fn()}
-          onBodyRefused={fn()}
-          onDirty={fn()}
-          onBlockFocus={fn()}
-        />
+        <PlanDocContext.Provider value={{ root: '/demo/orchard', slug: 'catalogue', readOnly }}>
+          <PlanEditor
+            body={source}
+            agentChanged={new Set<string>()}
+            readOnly={readOnly}
+            fileReadOnly={readOnly}
+            onBody={fn()}
+            onBodyRefused={fn()}
+            onDirty={fn()}
+            onBlockFocus={fn()}
+          />
+        </PlanDocContext.Provider>
       </div>
     </div>
   );
@@ -46,3 +49,9 @@ export const PlainText: Story = {
 };
 export const ReadOnly: Story = { render: () => <CodeFence source={fence} readOnly /> };
 export const Empty: Story = { render: () => <CodeFence source={'```javascript\n```'} /> };
+
+export const LongLine: Story = {
+  render: () => (
+    <CodeFence source={`\`\`\`javascript\nconst releaseSummary = '${LONG_TEXT}';\n\`\`\``} />
+  ),
+};
