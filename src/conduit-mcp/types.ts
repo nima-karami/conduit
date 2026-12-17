@@ -73,6 +73,7 @@ const TOOL_ERROR_CODES = [
   'identity_conflict',
   'policy_conflict',
   'policy_unavailable',
+  'already_ended',
   'not_controller',
 ] as const;
 export type ToolErrorCode = (typeof TOOL_ERROR_CODES)[number];

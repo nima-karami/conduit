@@ -60,7 +60,7 @@ import {
   type ToolName,
   type ToolPolicyPatch,
 } from '../../src/conduit-mcp/tool-policy';
-import { CONDUIT_INSTRUCTIONS } from '../../src/conduit-mcp/tool-schemas';
+import { CONDUIT_INSTRUCTIONS, toolSchemas } from '../../src/conduit-mcp/tool-schemas';
 import { RATE_LIMIT_PER_MIN } from '../../src/conduit-mcp/tools';
 import { type MessageRecord, THREAD_AGENT_LIMIT, toolError } from '../../src/conduit-mcp/types';
 import {
@@ -71,7 +71,11 @@ import {
   type ReadResult,
   type SearchResult,
 } from '../../src/contracts/library';
-import type { MonitorSession, RequestMirror } from '../../src/contracts/link-protocol';
+import {
+  type MonitorSession,
+  parseLinkFrame,
+  type RequestMirror,
+} from '../../src/contracts/link-protocol';
 import type {
   ConnectMachineOk,
   ConnectMachineResult,
@@ -5351,6 +5355,76 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
     });
   });
 
+  it('does not let any local or routed tool answer a pending request', async () => {
+    const principal: RemoteCaller = {
+      kind: 'remote',
+      handle: 'remote-agent',
+      machineId: 'm-0123abcd',
+      trust: 'own',
+      controller: true,
+      capabilities: { messaging: true, monitor: true, drive: false },
+    };
+    const answerRemoteRequest = vi.fn<NetworkPort['answerRemoteRequest']>(async () => ({
+      ok: true,
+      value: null,
+    }));
+    const { h, c } = await asking({
+      manualTimers: true,
+      network: { ...inboundNetwork(() => principal), answerRemoteRequest },
+    });
+    const otherLaunch = await launch(h, 's2');
+    const other = await rawClient(h.ep, otherLaunch.token);
+    c.call(1, 'open_session', OPEN);
+    const [permission] = await waitForAsks(h);
+    c.call(2, 'request_input', { kind: 'confirm', title: 'Continue?', wait_s: 0 });
+    expect(c.errorOf(await c.reply(2))).toBe('ok');
+    const port = h.host.networkPort();
+    const question = port.mirrorOf().find((r) => r.kind === 'confirm');
+    if (!question) throw new Error('question was not raised');
+
+    let callId = 10;
+    const localCalls: number[] = [];
+    const schemas = toolSchemas();
+    for (const row of [permission, question]) {
+      for (const tool of TOOL_NAMES) {
+        const input = schemas.find((schema) => schema.name === tool)?.inputSchema.properties;
+        const args = Object.fromEntries(
+          Object.entries(input ?? {}).map(([key, schema]) => {
+            const type =
+              typeof schema === 'object' && schema !== null && 'type' in schema
+                ? schema.type
+                : null;
+            const value = type === 'array' ? [row.id] : type === 'integer' ? 0 : row.id;
+            return [key, value];
+          }),
+        );
+        const id = ++callId;
+        other.call(id, tool, args);
+        localCalls.push(id);
+        const frame = parseLinkFrame({
+          t: 'call',
+          id: `test-${id}`,
+          tool,
+          args,
+          principal: { handle: principal.handle },
+        });
+        if (frame?.t === 'call') {
+          await port.callAsRemote(principal, frame.tool, frame.args, LIVE);
+        }
+      }
+    }
+    await other.barrier(++callId);
+    for (const id of localCalls) other.cancel(id);
+    await other.barrier(++callId);
+    expect(port.mirrorOf()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: permission.id, state: 'open' }),
+        expect.objectContaining({ id: question.id, state: 'open' }),
+      ]),
+    );
+    expect(answerRemoteRequest).not.toHaveBeenCalled();
+  });
+
   it('mirrors choices and ready sessions, and saves the chosen local grant on this machine', async () => {
     const { h, c } = await asking({ manualTimers: true });
     await setPolicy(h, { open_session: { access: 'ask', when: 'always' } });
@@ -9460,29 +9534,44 @@ describe('createConduitMcpHost — requests', () => {
     expect(h.host.uiState().attention.filter((a) => a.reason === 'message-to-you')).toEqual([]);
   });
 
-  it('answering the question request posts a thread reply and marks it read', async () => {
-    const h = harness();
-    const ca = await pairForRequests(h);
-    const sent = await ca.call('send_message', {
-      to: ['you'],
-      body: 'Which branch?',
-      kind: 'question',
-    });
-    await expect.poll(() => openIds(h).length).toBe(1);
-    const [requestId] = openIds(h);
-    const replies = await answerFrom(h, requestId, { outcome: 'answered', text: 'main, please' });
-    expect(replies).toEqual([
-      { type: 'mcp:requestResult', requestId, result: expect.objectContaining({ ok: true }) },
-    ]);
-    const inbox = await ca.call('read_inbox', {});
-    expect(inbox.body.messages[0]).toMatchObject({
-      thread_id: sent.body.thread_id,
-      from: 'you',
-      body: expect.stringContaining('main, please'),
-    });
-    expect(h.host.uiState().youUnread).toBe(0);
-    expect(openIds(h)).toEqual([]);
-  });
+  it.each(['window', 'owner link'])(
+    '%s answers a question with one thread reply and marks it read',
+    async (from) => {
+      const h = harness();
+      const ca = await pairForRequests(h);
+      const sent = await ca.call('send_message', {
+        to: ['you'],
+        body: 'Which branch?',
+        kind: 'question',
+      });
+      await expect.poll(() => openIds(h).length).toBe(1);
+      const [requestId] = openIds(h);
+      const answer = { outcome: 'answered', text: 'main, please' } as const;
+      if (from === 'window') {
+        const replies = await answerFrom(h, requestId, answer);
+        expect(replies).toEqual([
+          { type: 'mcp:requestResult', requestId, result: expect.objectContaining({ ok: true }) },
+        ]);
+      } else {
+        const port = h.host.networkPort();
+        expect(await port.applyRemoteAnswer(requestId, answer, 'first', 'controller', 15)).toEqual({
+          ok: true,
+        });
+        expect(
+          await port.applyRemoteAnswer(requestId, answer, 'second', 'controller', 15),
+        ).toMatchObject({ ok: false, reason: 'already_ended' });
+      }
+      const inbox = await ca.call('read_inbox', {});
+      expect(inbox.body.messages).toHaveLength(1);
+      expect(inbox.body.messages[0]).toMatchObject({
+        thread_id: sent.body.thread_id,
+        from: 'you',
+        body: expect.stringContaining('main, please'),
+      });
+      expect(h.host.uiState().youUnread).toBe(0);
+      expect(openIds(h)).toEqual([]);
+    },
+  );
 
   it('a blocked hidden session from needsYouFacts appears as an attend request', async () => {
     const h = harness();
@@ -12416,6 +12505,7 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
     ['peer_incompatible', 'peer_incompatible'],
     ['peer_revoked', 'peer_revoked'],
     ['peer_unsupported', 'not_answerable'],
+    ['already_ended', 'already_ended'],
     ['policy_unavailable', 'not_answerable'],
   ] as const)('a %s from the link reaches the renderer as %s', async (code, reason) => {
     const network = remoteNet(async () => ({

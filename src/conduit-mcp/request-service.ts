@@ -749,6 +749,95 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     }
   };
 
+  const finishVisibleAnswer = (
+    requestId: string,
+    answer: unknown,
+    by: AnsweredBy,
+  ): RequestAnswerResult => {
+    const result = queue.answer(requestId, answer, by);
+    if (!result.ok) {
+      const after = queue.get(requestId);
+      return {
+        ok: false,
+        reason: result.reason,
+        message: result.message,
+        request: after === undefined ? null : viewOf(after),
+      };
+    }
+    const answered = result.record;
+    if (!isVisibleRequest(answered)) {
+      return {
+        ok: false,
+        reason: 'not_answerable',
+        message: 'permission requests are answered through the policy',
+        request: null,
+      };
+    }
+    if (answered.source === 'scheduler' && answered.session !== null) {
+      // Acting can re-enter onAttention synchronously while its issue persists.
+      handledIssues.set(answered.session, answered.body);
+      actOnScheduler(answered, answered.session);
+    }
+    return { ok: true, request: view(answered) };
+  };
+
+  const answerVisible = async (
+    requestId: string,
+    answer: unknown,
+    by: AnsweredBy,
+  ): Promise<RequestAnswerResult> => {
+    const record = queue.get(requestId);
+    if (record !== undefined && !isVisibleRequest(record)) {
+      return {
+        ok: false,
+        reason: 'not_answerable',
+        message: 'permission requests are answered through the policy',
+        request: null,
+      };
+    }
+    if (record?.source !== 'message' || record.state !== 'open') {
+      return finishVisibleAnswer(requestId, answer, by);
+    }
+
+    const key = record.messageId ?? record.id;
+    if (replying.has(key)) {
+      return {
+        ok: false,
+        reason: 'already_ended',
+        message: 'the reply is already being sent',
+        request: view(record),
+      };
+    }
+    const checked = validateAnswer(record, answer);
+    if (!checked.ok) {
+      return {
+        ok: false,
+        reason: 'invalid_answer',
+        message: checked.error.message,
+        request: view(record),
+      };
+    }
+    const { outcome, text } = checked.value;
+    if (outcome !== 'answered' || text === undefined) {
+      return finishVisibleAnswer(requestId, checked.value, by);
+    }
+
+    replying.add(key);
+    try {
+      if (await deps.replyToQuestion(record, text)) {
+        return finishVisibleAnswer(requestId, checked.value, by);
+      }
+      return {
+        ok: false,
+        reason: 'not_answerable',
+        message: 'the reply could not be sent; try again',
+        request: view(record),
+      };
+    } finally {
+      replying.delete(key);
+    }
+  };
+
   const describedPermissions = (open: readonly RequestRecord[]): Map<string, string> => {
     const result = new Map<string, string>();
     const encoder = new TextEncoder();
@@ -781,11 +870,6 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     if (r.remote && r.remote.machineId !== machineId) {
       return refuse('invalid_args', 'answered on the machine that asked');
     }
-    // Message questions and scheduler/observed requests carry side effects only the local path runs.
-    if (r.permission === null && r.source !== 'agent') {
-      return refuse('invalid_args', `${r.source} requests are answered on ${deps.machineId}`);
-    }
-
     const { grant: legacyGrant, grantChoice, ...rest } = answer;
     const ownerAnswer = (minor ?? 0) >= OWNER_ANSWER_MIN_MINOR;
     if (legacyGrant === true || (!ownerAnswer && (grantChoice !== undefined || rest.scope))) {
@@ -817,37 +901,37 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       return refuse('invalid_args', 'session scope requires a local permission');
     }
     const input = grantChoice === undefined ? rest : { ...rest, grant: grantChoice };
+    const by: AnsweredBy = { kind: 'remote', machineId };
+    const remoteResult = (result: PermissionAnswerResult): RemoteAnswerResult => {
+      if (result.ok) return { ok: true };
+      if (result.reason === 'already_ended' || result.reason === 'not_found')
+        return refuse(result.reason, result.message);
+      return refuse(
+        result.reason === 'invalid_answer' ? 'invalid_args' : 'policy_unavailable',
+        result.message,
+      );
+    };
+    if (r.permission === null) return answerVisible(requestId, input, by).then(remoteResult);
+
     const checked = validateAnswer(r, input);
     if (!checked.ok) return refuse('invalid_args', checked.error.message);
-    const by: AnsweredBy = { kind: 'remote', machineId };
-    if (r.permission !== null && r.remote == null) {
+    if (r.remote == null) {
       const permission = toPermissionAnswer(checked.value);
       if (!permission) return refuse('invalid_args', 'not an answer to a permission');
-      return deps.onPermissionAnswer(r, permission, by).then((result) => {
-        if (result.ok) return result;
-        if (result.reason === 'already_ended' || result.reason === 'not_found')
-          return refuse(result.reason, result.message);
-        return refuse(
-          result.reason === 'invalid_answer' ? 'invalid_args' : 'policy_unavailable',
-          result.message,
-        );
-      });
+      return deps.onPermissionAnswer(r, permission, by).then(remoteResult);
     }
-    let createdGrantIds: readonly string[] = [];
-    if (r.remote && r.permission) {
-      let preflight: RemotePermissionPreflightResult;
-      try {
-        preflight = deps.onRemotePermissionAnswer(r, checked.value);
-      } catch (error) {
-        deps.warn('remote permission preflight failed', { requestId, stage: 'preflight', error });
-        return refuse(
-          'policy_unavailable',
-          'Permissions could not be saved; no answer was committed',
-        );
-      }
-      if (!preflight.ok) return preflight;
-      createdGrantIds = preflight.createdGrantIds;
+    let preflight: RemotePermissionPreflightResult;
+    try {
+      preflight = deps.onRemotePermissionAnswer(r, checked.value);
+    } catch (error) {
+      deps.warn('remote permission preflight failed', { requestId, stage: 'preflight', error });
+      return refuse(
+        'policy_unavailable',
+        'Permissions could not be saved; no answer was committed',
+      );
     }
+    if (!preflight.ok) return preflight;
+    const { createdGrantIds } = preflight;
     const res = queue.answer(requestId, checked.value, by);
     if (res.ok) return { ok: true };
     if (createdGrantIds.length > 0) {
@@ -947,79 +1031,8 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       listRequests,
     },
 
-    async answerFromRenderer(requestId, answer, windowId) {
-      const record = queue.get(requestId);
-      if (record !== undefined && !isVisibleRequest(record)) {
-        return {
-          ok: false,
-          reason: 'not_answerable',
-          message: 'permission requests are answered through the policy',
-          request: null,
-        };
-      }
-      if (record !== undefined && record.source === 'message' && record.state === 'open') {
-        const checked = validateAnswer(record, answer);
-        if (!checked.ok) {
-          return {
-            ok: false,
-            reason: 'invalid_answer',
-            message: checked.error.message,
-            request: viewOf(record),
-          };
-        }
-        const { outcome, text } = checked.value;
-        if (outcome === 'answered' && text !== undefined) {
-          if (record.messageId !== null && replying.has(record.messageId)) {
-            return {
-              ok: false,
-              reason: 'not_answerable',
-              message: 'the reply is already being sent',
-              request: viewOf(record),
-            };
-          }
-          if (record.messageId !== null) replying.add(record.messageId);
-          let sent: boolean;
-          try {
-            sent = await deps.replyToQuestion(record, text);
-          } finally {
-            if (record.messageId !== null) replying.delete(record.messageId);
-          }
-          if (!sent) {
-            return {
-              ok: false,
-              reason: 'not_answerable',
-              message: 'the reply could not be sent; try again',
-              request: viewOf(record),
-            };
-          }
-        }
-      }
-
-      const result = queue.answer(requestId, answer, { kind: 'you', windowId });
-      if (!result.ok) {
-        const after = queue.get(requestId);
-        return {
-          ok: false,
-          reason: result.reason,
-          message: result.message,
-          request: after === undefined ? null : viewOf(after),
-        };
-      }
-      const answered = result.record;
-      if (!isVisibleRequest(answered)) {
-        return {
-          ok: false,
-          reason: 'not_answerable',
-          message: 'permission requests are answered through the policy',
-          request: null,
-        };
-      }
-      if (answered.source === 'scheduler' && answered.session !== null) {
-        // Before acting: acting can re-enter onAttention synchronously while the issue persists.
-        handledIssues.set(answered.session, answered.body);
-        actOnScheduler(answered, answered.session);
-      }
-      return { ok: true, request: view(answered) };
+    answerFromRenderer(requestId, answer, windowId) {
+      return answerVisible(requestId, answer, { kind: 'you', windowId });
     },
 
     setAway,

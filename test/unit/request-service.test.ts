@@ -714,7 +714,7 @@ describe('request service: needs-you sources', () => {
       { outcome: 'answered', text: 'b' },
       2,
     );
-    expect(second).toMatchObject({ ok: false, reason: 'not_answerable' });
+    expect(second).toMatchObject({ ok: false, reason: 'already_ended' });
     release(true);
     expect(await first).toMatchObject({ ok: true, request: { state: 'answered' } });
     expect(h.reply).toHaveBeenCalledTimes(1);

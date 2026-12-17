@@ -411,33 +411,79 @@ describe('applyRemoteAnswer', () => {
     );
   });
 
-  it('refuses answers to message questions', async () => {
+  it('sends one message reply when two owners answer at once', async () => {
     const h = harness();
-    h.service.onQuestions([
-      {
-        messageId: 'msg-1',
-        threadId: 't',
-        from: 'carol',
-        fromSession: null,
-        subject: 'Question',
-        body: 'ok?',
-        sentAt: iso(T0),
-      },
-    ]);
-    await flush();
+    const question = {
+      messageId: 'msg-1',
+      threadId: 't',
+      from: 'carol',
+      fromSession: null,
+      subject: 'Question',
+      body: 'ok?',
+      sentAt: iso(T0),
+    };
+    h.service.onQuestions([question]);
     const [q] = h.service.mirrorOf();
+    let finishReply: (sent: boolean) => void = () => {};
+    h.deps.replyToQuestion = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishReply = resolve;
+        }),
+    );
+    const first = h.service.applyRemoteAnswer(
+      q.id,
+      { outcome: 'answered', text: 'yes' },
+      'a1',
+      'm-2',
+      15,
+    );
+    await flush();
+    expect(h.deps.replyToQuestion).toHaveBeenCalledOnce();
     expect(
-      await h.service.applyRemoteAnswer(
-        q.id,
-        { outcome: 'answered', text: 'yes' },
-        'a1',
-        'm-2',
-        15,
-      ),
+      await h.service.applyRemoteAnswer(q.id, { outcome: 'answered', text: 'no' }, 'a2', 'm-3', 15),
     ).toMatchObject({
       ok: false,
-      reason: 'invalid_args',
+      reason: 'already_ended',
     });
+    expect(await h.service.answerFromRenderer(q.id, { outcome: 'dismissed' }, 1)).toMatchObject({
+      ok: false,
+      reason: 'already_ended',
+    });
+    h.service.onQuestions([]);
+    finishReply(true);
+    expect(await first).toEqual({ ok: true });
+    expect(h.service.mirrorOf()[0]).toMatchObject({
+      state: 'answered',
+      answer: { outcome: 'answered', by: 'machine', byName: 'm-2', text: 'yes' },
+    });
+    expect(h.deps.replyToQuestion).toHaveBeenCalledOnce();
+  });
+
+  it('runs a scheduler action once when owners answer from two machines', async () => {
+    const h = harness();
+    const resume = vi.fn(async () => true);
+    h.deps.scheduler.resumeNow = resume;
+    h.service.onAttention([
+      {
+        sessionId: 's-alice',
+        blocked: false,
+        visible: false,
+        resumeIssue: 'usage limit',
+        handle: 'alice',
+      },
+    ]);
+    const [request] = h.service.mirrorOf();
+    const answer = { outcome: 'chosen', values: ['Resume now'] };
+    const replies = await Promise.all([
+      h.service.applyRemoteAnswer(request.id, answer, 'a1', 'm-2', 15),
+      h.service.applyRemoteAnswer(request.id, answer, 'a2', 'm-3', 15),
+    ]);
+    expect(replies).toEqual([
+      { ok: true },
+      expect.objectContaining({ ok: false, reason: 'already_ended' }),
+    ]);
+    expect(resume).toHaveBeenCalledExactlyOnceWith('s-alice');
   });
 });
 

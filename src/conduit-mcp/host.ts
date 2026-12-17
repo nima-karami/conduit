@@ -521,7 +521,10 @@ const ownerOutcomeOf = (r: RequestRecord, withdrawalError?: ToolError): Result<A
 
 /** The peer refusal a failed remote answer carries to the renderer; other failures stay not_answerable. */
 const peerRefusalOf = (code: string): AnswerRefusal =>
-  code === 'peer_unreachable' || code === 'peer_incompatible' || code === 'peer_revoked'
+  code === 'peer_unreachable' ||
+  code === 'peer_incompatible' ||
+  code === 'peer_revoked' ||
+  code === 'already_ended'
     ? code
     : 'not_answerable';
 
