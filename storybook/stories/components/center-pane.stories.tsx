@@ -6,6 +6,7 @@ import { CenterPane } from '../../../webview/components/center-pane';
 import { SessionBar } from '../../../webview/components/session-bar';
 import type { OpenDoc } from '../../../webview/docs';
 import { IconDoc } from '../../../webview/icons';
+import { MACHINES_STR } from '../../../webview/machines-strings';
 import { demoAgents, demoRepos, demoSessions, LONG_TEXT } from '../../fixtures/base';
 import { offlineRemoteSession } from '../../fixtures/shell';
 
@@ -292,5 +293,7 @@ export const RemoteSessionOffline: Story = {
     } satisfies StoryHostSpec,
   },
   play: async ({ canvas }) =>
-    expect(await canvas.findByText('Something went wrong talking to that machine.')).toBeVisible(),
+    expect(
+      await canvas.findByText(MACHINES_STR.paneOffline(offlineRemoteSession.machineName)),
+    ).toBeVisible(),
 };
