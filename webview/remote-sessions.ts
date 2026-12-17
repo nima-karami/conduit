@@ -23,6 +23,7 @@ export interface RemoteSessionRow {
   id: string;
   machineName: string;
   machineState: MachineState;
+  protocolMinor?: number;
   session: MonitorSession;
   parentId: string | null;
 }
@@ -70,6 +71,7 @@ export function remoteSessionRows(
         id,
         machineName: machine.machine,
         machineState: machine.state,
+        protocolMinor: link.trust === 'own' ? link.protocolMinor : undefined,
         session,
         parentId: null,
       });

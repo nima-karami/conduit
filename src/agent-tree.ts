@@ -395,6 +395,7 @@ function hueOf(projectId: string): SpaceHue {
 
 export function buildSpaceRows(input: {
   projects: readonly Project[];
+  showEmptyLoose?: boolean;
   sessions: readonly AgentNode[];
   runtime: AgentRuntime;
   askSessionIds: ReadonlySet<string>;
@@ -443,7 +444,7 @@ export function buildSpaceRows(input: {
     });
   }
   const loose = sessions.filter((s) => s.projectId === undefined);
-  if (loose.length > 0)
+  if (loose.length > 0 || input.showEmptyLoose)
     rows.push({
       key: 'no-space',
       projectId: null,

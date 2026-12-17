@@ -1852,6 +1852,79 @@ body.resizing .panel__resize::after {
   gap: 6px;
 }
 
+.ns__placement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ns-machine {
+  max-inline-size: 200px;
+  padding: 4px 8px;
+  text-overflow: ellipsis;
+}
+.ns-machine option {
+  background: var(--panel);
+  color: var(--text);
+}
+.ns-remote-name input,
+.ns-remote-folders__path input {
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-ctl);
+  font: inherit;
+}
+.ns-remote-folders {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+}
+.ns-remote-folders__path,
+.ns-remote-folders__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ns-remote-folders__path input {
+  flex: 1 1 160px;
+}
+.ns-remote-folders [role="listbox"] {
+  display: grid;
+  max-block-size: 132px;
+  overflow: auto;
+}
+.ns-remote-folders [role="option"] {
+  overflow: hidden;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+}
+.ns-remote-folders [role="option"]:hover,
+.ns-remote-folders [aria-selected="true"] {
+  background: var(--state-sel-bg);
+}
+.ns-remote-folders__state {
+  color: var(--text-dim);
+}
+.ns-remote-folders__error {
+  color: var(--danger);
+}
+.remote-session__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .ns-chiprow {
   display: flex;
   align-items: center;

@@ -86,6 +86,12 @@ const PANE_ERROR: Record<string, string> = {
 };
 
 export const MACHINES_STR = {
+  moveRemoteSpace: 'Move to space',
+  newAgentRemote: 'New agent here',
+  remoteUpdateAction: 'How to update',
+  remoteUpdateSteps: (machine: string) =>
+    `Install the latest Conduit on ${machine}, then disconnect and reconnect this link.`,
+  remoteManageOld: (machine: string) => `Update Conduit on ${machine} to manage it here`,
   alerts: 'Alerts',
   muteAlerts: 'Mute alerts',
   muteFailed: "Couldn't change alerts. Try again.",

@@ -111,6 +111,7 @@ interface Setup {
   activeRemoteId?: string | null;
   onSelectRemote?: (key: RemoteKey) => void;
   onCloseRemote?: (key: RemoteKey) => void;
+  onManageRemote?: import('../../webview/remote-manage').RemoteManage['run'];
 }
 
 const spies = {
@@ -195,6 +196,7 @@ async function render(s: Setup) {
         activeRemoteId: s.activeRemoteId ?? null,
         onSelectRemote: s.onSelectRemote ?? (() => {}),
         onCloseRemote: s.onCloseRemote,
+        onManageRemote: s.onManageRemote,
       }),
     );
   }
@@ -1178,7 +1180,26 @@ it('hands focus to the next linked row when its predecessor disappears', async (
   expect(document.activeElement).toBe(q(`[data-remote-id="${two.id}"]`));
 });
 
-it('offers a disabled Close offline and no Close on a stopped row, and excludes both from live count', async () => {
+it('renames a supported remote row with F2 and offers only Open offline', async () => {
+  const online = { ...remoteRow('a', null), protocolMinor: 14 };
+  const offline = { ...remoteRow('b', null), protocolMinor: 14, machineState: 'down' as const };
+  const manage = vi.fn(async () => true);
+  await render({ sessions: [], remote: [online, offline], onManageRemote: manage });
+  await key(q(`[data-remote-id="${online.id}"]`), 'F2');
+  const input = q<HTMLInputElement>('.remote-session input');
+  expect(input).not.toBeNull();
+  input.value = 'Renamed';
+  await key(input, 'Enter');
+  expect(manage).toHaveBeenCalledWith(online.key, {
+    op: 'rename',
+    sessionId: online.key.sessionId,
+    name: 'Renamed',
+  });
+  await key(q(`[data-remote-id="${offline.id}"]`), 'ContextMenu');
+  expect(qa('[role=menuitem]').map((item) => item.textContent)).toEqual(['Open']);
+});
+
+it('offers only Open offline and on a stopped row without management, and excludes both from live count', async () => {
   const online = remoteRow('a', null);
   const offline = { ...remoteRow('b', null), machineState: 'down' as const };
   const sessionRow = remoteRow('c', null);
@@ -1191,10 +1212,7 @@ it('offers a disabled Close offline and no Close on a stopped row, and excludes 
   });
   expect(q('.sidebar__live').textContent).toBe('1 live');
   await key(q(`[data-remote-id="${offline.id}"]`), 'ContextMenu');
-  const close = qa<HTMLButtonElement>('[role=menuitem]').find(
-    (item) => item.textContent === 'Close',
-  );
-  expect(close?.disabled || close?.getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(qa('[role=menuitem]').map((item) => item.textContent)).toEqual(['Open']);
   await key(q(`[data-remote-id="${stopped.id}"]`), 'ContextMenu');
   expect(qa('[role=menuitem]').map((item) => item.textContent)).toEqual(['Open']);
 });
