@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, waitFor } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ReviewView } from '../../../webview/components/review-view';
 import type { ReviewSource } from '../../../webview/docs';
 import { getReviewNav } from '../../../webview/review-nav-store';
@@ -110,5 +110,44 @@ export const NoFilterMatches: Story = {
     });
     navigator.onFilter('catalogue');
     await expect(await canvas.findByText('No files match the filter')).toBeVisible();
+  },
+};
+
+const worktreeContext = Array.from(
+  { length: 20 },
+  (_, index) => `// Redirect rule ${index + 1}\n`,
+).join('');
+
+export const GroupedWithFold: Story = {
+  args: {
+    reviewRepos: [
+      reviewRepo,
+      {
+        ...reviewRepo,
+        root: `${demoHome}/packing`,
+        folder: `${demoHome}/packing`,
+        name: 'Packing',
+      },
+    ],
+    diffs: new Map([
+      [
+        reviewDiff.path,
+        {
+          ...reviewDiff,
+          head: worktreeContext + reviewDiff.head,
+          work: worktreeContext + reviewDiff.work,
+        },
+      ],
+    ]),
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(await canvas.findByRole('heading', { level: 3, name: /Compass/ })).toBeVisible();
+    await expect(await canvas.findByTitle('Show all')).toBeVisible();
+    await userEvent.click(await canvas.findByRole('button', { name: 'More review actions' }));
+    const preview = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await preview.findByRole('menuitem', { name: /Keyboard shortcuts/ }));
+    await expect(
+      await canvas.findByRole('dialog', { name: 'Review keyboard shortcuts' }),
+    ).toBeVisible();
   },
 };

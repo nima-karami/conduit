@@ -27,3 +27,13 @@ export const OpenMenu: Story = {
     await waitFor(() => expect(menu).toBeVisible());
   },
 };
+
+export const CreateSpace: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Space:/ }));
+    const preview = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await preview.findByRole('menuitem', { name: /New space/ }));
+    const input = await preview.findByRole('textbox', { name: 'Space name' });
+    await waitFor(() => expect(input).toBeVisible());
+  },
+};

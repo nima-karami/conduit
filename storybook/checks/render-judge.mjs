@@ -69,3 +69,9 @@ export function unseenPrivateComponents(components, visits) {
   }
   return components.filter(({ id, exported }) => !exported && !seen.has(id)).map(({ id }) => id);
 }
+
+export function motionSettings(motion) {
+  return motion === 'allowed'
+    ? { media: 'no-preference', global: 'off' }
+    : { media: 'reduce', global: 'on' };
+}

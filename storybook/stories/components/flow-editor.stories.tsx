@@ -68,3 +68,10 @@ export const ConnectNodePicker: Story = {
     await waitFor(() => expect(picker).toBeVisible());
   },
 };
+
+export const EditNodeLabel: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.dblClick(await canvas.findByText('Validate varieties'));
+    await expect(await canvas.findByDisplayValue('Validate varieties')).toBeVisible();
+  },
+};

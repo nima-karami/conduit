@@ -297,3 +297,36 @@ export const RemoteSessionOffline: Story = {
       await canvas.findByText(MACHINES_STR.paneOffline(offlineRemoteSession.machineName)),
     ).toBeVisible(),
 };
+
+export const WaitingTimedMessage: Story = {
+  args: { ...MissingWorkingFolder.args, onOpenTimedMessages: fn() },
+  parameters: {
+    host: {
+      messages: [
+        {
+          type: 'timer:state',
+          offer: null,
+          schedules: [
+            {
+              id: 'catalogue-retry',
+              sessionId: session.id,
+              message: 'Check the catalogue after relaunch',
+              kind: 'once',
+              nextAt: Date.parse('2026-01-15T10:10:00Z'),
+              maxRepeats: 1,
+              firedCount: 0,
+              state: 'waiting',
+              origin: 'manual',
+              createdAt: Date.parse('2026-01-15T09:55:00Z'),
+            },
+          ],
+        },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole('button', { name: /1 timed message waiting/ }),
+    ).toBeVisible();
+  },
+};

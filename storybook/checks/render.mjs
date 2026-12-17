@@ -12,6 +12,7 @@ import { catalogue } from './components.mjs';
 import {
   indexedStoryIds,
   judgeVisit,
+  motionSettings,
   storiesToVisit,
   unseenPrivateComponents,
   visitProblemDetail,
@@ -141,16 +142,53 @@ function createVisitor(page, origin, session, all) {
     const render = async () => {
       await Promise.all([requests, routes]);
       await page.context().clearCookies();
-      const params = new URLSearchParams({
-        id,
-        viewMode: 'story',
-        globals: `theme:${theme};reduceMotion:on`,
-      });
-      await page.goto(`${origin}/iframe.html?${params}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => {
-        const { storyReady, storyError } = document.documentElement.dataset;
-        return storyReady === 'true' || storyError !== undefined;
-      });
+      const clearOrigin = async () => {
+        await page.goto('about:blank', { timeout: deadline });
+        await session.send('Storage.clearDataForOrigin', {
+          origin,
+          storageTypes: 'indexeddb,cache_storage',
+        });
+      };
+      const load = async (motion) => {
+        const settings = motionSettings(motion);
+        await page.emulateMedia({ reducedMotion: settings.media });
+        const params = new URLSearchParams({
+          id,
+          viewMode: 'story',
+          globals: `theme:${theme};reduceMotion:${settings.global}`,
+        });
+        await page.goto(`${origin}/iframe.html?${params}`, { waitUntil: 'domcontentloaded' });
+        const ready = await page.waitForFunction(
+          ({ id, motion }) => {
+            const { storyReady, storyError } = document.documentElement.dataset;
+            const story = globalThis.__STORYBOOK_PREVIEW__?.storyRenders.find(
+              (item) => item.id === id,
+            )?.story;
+            if (motion !== 'allowed' && story?.parameters.motion === 'allowed') return 'animate';
+            return storyReady === 'true' || storyError !== undefined;
+          },
+          { id, motion },
+        );
+        try {
+          return (await ready.jsonValue()) === 'animate';
+        } finally {
+          await ready.dispose();
+        }
+      };
+
+      // The prepared story supplies the opt-in before its reduced-motion render can be judged.
+      if (await load()) {
+        await clearOrigin();
+        await page.context().clearCookies();
+        for (const evidence of [
+          visitResult.consoleErrors,
+          visitResult.pageErrors,
+          visitResult.foreignRequests,
+          visitResult.faults,
+        ])
+          evidence.length = 0;
+        await load('allowed');
+      }
       await delay(300);
       const state = await page.evaluate((id) => {
         const { storyReady, storyError } = document.documentElement.dataset;
@@ -170,11 +208,7 @@ function createVisitor(page, origin, session, all) {
         );
       }
       const findings = visitResult.ready ? await auditTextFit(page) : [];
-      await page.goto('about:blank', { timeout: deadline });
-      await session.send('Storage.clearDataForOrigin', {
-        origin,
-        storageTypes: 'indexeddb,cache_storage',
-      });
+      await clearOrigin();
       return findings;
     };
 

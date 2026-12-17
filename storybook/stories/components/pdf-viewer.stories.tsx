@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, spyOn, waitFor } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
 import { PdfViewer } from '../../../webview/components/pdf-viewer';
 import { PdfDocument } from '../../../webview/pdf-document';
 import { ViewerLifecycle } from '../../fixtures/viewer-lifecycle';
@@ -84,5 +84,27 @@ export const Corrupt: StoryObj<typeof meta> = {
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(/could not be opened/)).toBeVisible();
+  },
+};
+
+export const FindInReport: StoryObj<typeof meta> = {
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Find$/ }));
+    await expect(await canvas.findByRole('textbox', { name: 'Find in document' })).toBeVisible();
+  },
+};
+
+export const ReportOutline: StoryObj<typeof meta> = {
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Toggle sidebar' }));
+    await expect(await canvas.findByRole('button', { name: 'Harvest report' })).toBeVisible();
+  },
+};
+
+export const PageThumbnails: StoryObj<typeof meta> = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Toggle sidebar' }));
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Thumbnails' }));
+    await waitFor(() => expect(canvasElement.querySelector('.pdfview__thumb')).toBeVisible());
   },
 };

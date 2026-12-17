@@ -41,3 +41,22 @@ export const MissingSource: Story = {
   args: { statuses: { 's-14b956af': { state: 'missing', files: 0, capped: false } } },
 };
 export const RoleView: Story = { args: { view: { role: 'Worker', readable: true } } };
+
+export const EmptySource: Story = {
+  parameters: {
+    host: {
+      ...libraryHost(),
+      bridge: {
+        library: {
+          ...libraryHost().bridge?.library,
+          async preview() {
+            return { ok: true as const, value: [] };
+          },
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('No files to show.')).toBeVisible();
+  },
+};

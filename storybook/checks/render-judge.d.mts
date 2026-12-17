@@ -33,3 +33,8 @@ export function unseenPrivateComponents(
   components: readonly { id: string; exported: boolean }[],
   visits: readonly (readonly string[])[],
 ): string[];
+
+export function motionSettings(motion: unknown): {
+  media: 'reduce' | 'no-preference';
+  global: 'on' | 'off';
+};
