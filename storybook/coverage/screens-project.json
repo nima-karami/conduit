@@ -1,4 +1,4 @@
 {
-  "notYet": ["screen:canvas/empty", "screen:canvas/populated", "screen:canvas/proposal-waiting"],
+  "notYet": [],
   "exempt": []
 }
