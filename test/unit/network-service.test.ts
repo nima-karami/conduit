@@ -31,6 +31,7 @@ import * as linkManager from '../../server/network/link-manager';
 import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
 import type { LocalMonitorSession } from '../../server/network/monitor-publisher';
+import * as remoteAttention from '../../server/network/remote-attention';
 import * as sshDialer from '../../server/network/ssh-dialer';
 import { RpcFault } from '../../server/transport/pipe';
 import { CONNECT_BUDGET_MS } from '../../src/conduit-mcp/machine-tools';
@@ -329,6 +330,84 @@ it('discards a queued snapshot from a closed connection and accepts the restarte
   } finally {
     vi.useRealTimers();
     spy.mockRestore();
+  }
+});
+
+it('resets attention on down, up and replacement, cancels mute work, and forgets removed peers', async () => {
+  const create = linkManager.createLinkManager;
+  const machineId = 'm-00000001';
+  const attention = { snapshot: vi.fn(), linkChanged: vi.fn(), forget: vi.fn(), muted: vi.fn() };
+  const attentionSpy = vi
+    .spyOn(remoteAttention, 'createRemoteAttention')
+    .mockReturnValue(attention);
+  let wire: Parameters<typeof create>[0] | undefined;
+  let state: LinkState = 'up';
+  let muted = false;
+  let linked = true;
+  const managerSpy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+    wire = deps;
+    return {
+      ...create(deps),
+      views: () =>
+        linked
+          ? [
+              {
+                machineId,
+                linkId: 'link',
+                trust: 'own',
+                transport: 'ssh',
+                state,
+                name: 'Peer',
+                since: '',
+                revokedBy: null,
+                editToken: '',
+                addresses: [],
+                capabilities: OWN_DEFAULT_CAPABILITIES,
+                peerCapabilities: OWN_DEFAULT_CAPABILITIES,
+                unsupported: [],
+                fingerprint: '',
+                lastActivity: null,
+                ...(muted ? { alertsMuted: true as const } : {}),
+              },
+            ]
+          : [],
+    };
+  });
+  try {
+    const { net } = server('Local');
+    if (!wire) throw new Error('Network did not create a link manager');
+    wire.changed();
+    expect(attention.linkChanged).toHaveBeenCalledExactlyOnceWith(machineId);
+    wire.onFrame(machineId, {
+      t: 'snapshot',
+      snapshot: {
+        seq: 20,
+        sessions: [],
+        requests: [],
+        agents: [],
+        ownerPresence: 'here',
+        youUnread: 0,
+      },
+    });
+    state = 'down';
+    wire.changed();
+    expect(attention.linkChanged).toHaveBeenCalledTimes(2);
+    state = 'up';
+    wire.changed();
+    expect(attention.linkChanged).toHaveBeenCalledTimes(3);
+    expect(net.state().links[0]?.snapshot?.seq).toBe(20);
+    wire.connectionReplaced(machineId);
+    expect(attention.linkChanged).toHaveBeenCalledTimes(4);
+    muted = true;
+    wire.changed();
+    expect(attention.muted).toHaveBeenCalledExactlyOnceWith(machineId);
+    expect(attention.snapshot).not.toHaveBeenCalled();
+    linked = false;
+    wire.changed();
+    expect(attention.forget).toHaveBeenCalledExactlyOnceWith(machineId);
+  } finally {
+    managerSpy.mockRestore();
+    attentionSpy.mockRestore();
   }
 });
 
@@ -1476,6 +1555,51 @@ describe('machines C2 methods', () => {
 });
 
 describe('a linked machine seen from the owner side', () => {
+  it.skipIf(process.platform === 'win32')(
+    'baselines completions after a disconnected interval and when monitoring resumes',
+    async () => {
+      const emitAttention = vi.fn();
+      const session = monitoredSession('remote-build', '/work');
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: { emitAttention },
+        b: { sessions: [session] },
+      });
+      const aId = a.net.state().machineId;
+      const current = () => a.net.state().links.find((link) => link.machineId === bId);
+      const completions = () => current()?.snapshot?.sessions[0]?.completions;
+      await until(() => completions() === 0);
+
+      expect(await call(a.net, 'machines.disconnect', { machine: bId })).toMatchObject({
+        ok: true,
+      });
+      await until(() => current()?.state === 'down');
+      session.completions = 3;
+      b.net.localChanged();
+      expect(await call(a.net, 'machines.connect', { machine: bId })).toMatchObject({ ok: true });
+      await until(() => completions() === 3);
+      expect(emitAttention).not.toHaveBeenCalled();
+
+      const monitor = (on: boolean) =>
+        call(b.net, 'link.setCapability', {
+          machineId: aId,
+          capability: 'monitor',
+          on,
+          expectedToken: b.net.state().links.find((link) => link.machineId === aId)?.editToken,
+        });
+      await monitor(false);
+      await until(() => current()?.peerCapabilities?.monitor === false && completions() === 0);
+      session.completions = 7;
+      b.net.localChanged();
+      await monitor(true);
+      await until(() => completions() === 7);
+      expect(emitAttention).not.toHaveBeenCalled();
+      session.completions = 8;
+      b.net.localChanged();
+      await until(() => completions() === 8);
+      expect(emitAttention).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.skipIf(process.platform === 'win32')(
     'publishes a dialed peer completion and tracks later completions while muted',
     async () => {

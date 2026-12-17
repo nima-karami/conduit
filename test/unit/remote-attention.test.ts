@@ -3,6 +3,7 @@ import {
   createRemoteAttention,
   REMOTE_ATTENTION_MERGE_MS,
 } from '../../server/network/remote-attention';
+import { REQUEST_NOTICE_WINDOW_MS } from '../../src/conduit-mcp/request-notices';
 import type { MonitorSession, MonitorSnapshot } from '../../src/contracts/link-protocol';
 import type { ServerEvents } from '../../src/contracts/server-protocol';
 
@@ -35,8 +36,10 @@ const request = (requestId = 'one', sessionHandle: string | null = 'build-handle
 function setup() {
   const events: ServerEvents['remote.attention'][] = [];
   const machine = { name: 'Awby', muted: false };
+  const presence = { away: false };
   const attention = createRemoteAttention({
     now: Date.now,
+    away: () => presence.away,
     machine: (id) => (id === machineId ? machine : null),
     emit: (e) => events.push(e),
   });
@@ -46,7 +49,7 @@ function setup() {
     id = machineId,
   ) => attention.snapshot(id, { sessions: [agent], requests });
   snapshot();
-  return { attention, snapshot, machine, events };
+  return { attention, snapshot, machine, events, presence };
 }
 
 describe('remote attention edges', () => {
@@ -96,6 +99,8 @@ describe('remote attention edges', () => {
       },
     ]);
     snapshot(session(0, true), [request('two')]);
+    expect(events).toHaveLength(1);
+    vi.advanceTimersByTime(REQUEST_NOTICE_WINDOW_MS);
     expect(events).toHaveLength(2);
   });
 
@@ -118,6 +123,78 @@ describe('remote attention edges', () => {
     snapshot(session(), [request()]);
     expect(events).toHaveLength(1);
   });
+
+  it('keeps a late blocked edge silent while its request is open', () => {
+    const { snapshot, events } = setup();
+    snapshot(session(), [request()]);
+    vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS + 1);
+    snapshot(session(0, true), [request()]);
+    vi.advanceTimersByTime(REQUEST_NOTICE_WINDOW_MS);
+    expect(events).toHaveLength(1);
+  });
+
+  it('groups a request burst per machine and lets urgent requests through Away', () => {
+    const { snapshot, events, presence } = setup();
+    presence.away = true;
+    snapshot(session(), [request('default-priority')]);
+    expect(events).toEqual([]);
+    const urgent = Array.from({ length: 500 }, (_, index) => ({
+      ...request(`urgent-${index}`),
+      priority: 'urgent' as const,
+    }));
+    snapshot(session(), urgent);
+    expect(events).toHaveLength(1);
+    vi.advanceTimersByTime(REQUEST_NOTICE_WINDOW_MS);
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({ kind: 'needs-you', count: 499 });
+  });
+
+  it('raises a usage-limit request with a session handle', () => {
+    const { snapshot, events } = setup();
+    const stuck = session();
+    stuck.attention.attentionReason = 'stuck';
+    snapshot(stuck, [{ ...request(), type: 'choose', summary: 'agent text' }]);
+    expect(events).toEqual([
+      {
+        machineId,
+        sessionId: 'build-id',
+        machineName: 'Awby',
+        label: 'build',
+        kind: 'needs-you',
+        requestKind: 'choose',
+      },
+    ]);
+  });
+
+  it('raises a generic needs-you alert if a usage-limited session has no handle', () => {
+    const { snapshot, events } = setup();
+    const stuck = { ...session(), handle: null };
+    stuck.attention.attentionReason = 'stuck';
+    snapshot(stuck, [{ ...request('old-peer', null), type: 'choose' }]);
+    vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS);
+    expect(events).toEqual([
+      { machineId, sessionId: 'build-id', machineName: 'Awby', label: 'build', kind: 'needs-you' },
+    ]);
+  });
+
+  it.each(['unblock', 'mute', 'forget'] as const)(
+    'cancels pending block timers on %s',
+    (action) => {
+      const { attention, machine, snapshot, events } = setup();
+      snapshot(session(0, true));
+      expect(vi.getTimerCount()).toBe(1);
+      if (action === 'forget') attention.forget(machineId);
+      else if (action === 'mute') {
+        machine.muted = true;
+        expect(attention).toHaveProperty('muted', expect.any(Function));
+        attention.muted(machineId);
+        machine.muted = false;
+      } else snapshot();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS);
+      expect(events).toEqual([]);
+    },
+  );
 
   it('tracks muted transitions without replaying them when unmuted', () => {
     const { machine, snapshot, events } = setup();

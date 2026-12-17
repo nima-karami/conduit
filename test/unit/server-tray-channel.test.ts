@@ -14,7 +14,9 @@ import {
   type TraySeed,
 } from '../../server/tray-channel';
 import type { NetworkState } from '../../src/contracts/network-state';
-import { TRAY_LIMITS, type TrayCounts } from '../../src/contracts/tray-protocol';
+import { TRAY_LIMITS } from '../../src/contracts/tray-protocol';
+
+import { remoteTrayNeeds } from '../../src/tray-counts';
 
 type Sent = { type: string; [key: string]: unknown };
 type SendCallback = (error: Error | null) => void;
@@ -92,6 +94,95 @@ const mcpState = (
 
 const WINDOW = TRAY_LIMITS.countsCoalesceMs;
 
+function remoteNetwork(alertsMuted?: true): NetworkState {
+  return {
+    machineId: 'local',
+    selfName: 'Local',
+    listening: [],
+    pairing: null,
+    pendingInvite: null,
+    machines: [
+      {
+        machine: 'Awby',
+        machine_id: 'awby',
+        state: 'up',
+        target: 'awby',
+        mode: 'full',
+        os: null,
+        arch: null,
+        conduit_version: null,
+        agents: [],
+        sessions: 1,
+        last_seen: null,
+        survives_logout: null,
+      },
+    ],
+    links: [
+      {
+        machineId: 'awby',
+        linkId: 'awby-link',
+        trust: 'own',
+        transport: 'ssh',
+        name: 'Awby',
+        state: 'up',
+        ...(alertsMuted ? { alertsMuted } : {}),
+        since: '',
+        lastActivity: null,
+        revokedBy: null,
+        editToken: '',
+        addresses: [],
+        capabilities: { drive: true, messaging: true, monitor: true },
+        peerCapabilities: null,
+        unsupported: [],
+        fingerprint: '',
+        snapshot: {
+          seq: 1,
+          ownerPresence: 'here',
+          youUnread: 0,
+          agents: [],
+          requests: [
+            { requestId: 'r1', type: 'confirm', summary: '', sessionHandle: 'h1', createdAt: '' },
+          ],
+          sessions: [
+            {
+              sessionId: 'remote-id',
+              handle: 'h1',
+              label: 'build',
+              agent: 'codex',
+              presence: 'idle',
+              messaging: 'connected',
+              messageable: true,
+              notices: 'typed',
+              home: '/repo',
+              roots: [],
+              status: 'running',
+              attention: { attentionReason: 'blocked', completions: 0 },
+              completions: 0,
+              limit: null,
+            },
+            {
+              sessionId: 'other-id',
+              handle: 'h2',
+              label: 'test',
+              agent: 'codex',
+              presence: 'idle',
+              messaging: 'connected',
+              messageable: true,
+              notices: 'typed',
+              home: '/repo',
+              roots: [],
+              status: 'running',
+              attention: { attentionReason: 'blocked', completions: 0 },
+              completions: 0,
+              limit: null,
+            },
+          ],
+        },
+      },
+    ],
+  };
+}
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
@@ -140,109 +231,57 @@ describe('tray channel', () => {
 
   it('counts a remote request open at connect once and removes muted or stale requests', () => {
     const x = harness();
-    const network = (alertsMuted?: true): NetworkState => ({
-      machineId: 'local',
-      selfName: 'Local',
-      listening: [],
-      pairing: null,
-      pendingInvite: null,
-      machines: [
-        {
-          machine: 'Awby',
-          machine_id: 'awby',
-          state: 'up',
-          target: 'awby',
-          mode: 'full',
-          os: null,
-          arch: null,
-          conduit_version: null,
-          agents: [],
-          sessions: 1,
-          last_seen: null,
-          survives_logout: null,
-        },
-      ],
-      links: [
-        {
-          machineId: 'awby',
-          linkId: 'awby-link',
-          trust: 'own',
-          transport: 'ssh',
-          name: 'Awby',
-          state: 'up',
-          ...(alertsMuted ? { alertsMuted } : {}),
-          since: '',
-          lastActivity: null,
-          revokedBy: null,
-          editToken: '',
-          addresses: [],
-          capabilities: { drive: true, messaging: true, monitor: true },
-          peerCapabilities: null,
-          unsupported: [],
-          fingerprint: '',
-          snapshot: {
-            seq: 1,
-            ownerPresence: 'here',
-            youUnread: 0,
-            agents: [],
-            requests: [
-              { requestId: 'r1', type: 'confirm', summary: '', sessionHandle: 'h1', createdAt: '' },
-            ],
-            sessions: [
-              {
-                sessionId: 'remote-id',
-                handle: 'h1',
-                label: 'build',
-                agent: 'codex',
-                presence: 'idle',
-                messaging: 'connected',
-                messageable: true,
-                notices: 'typed',
-                home: '/repo',
-                roots: [],
-                status: 'running',
-                attention: { attentionReason: 'blocked', completions: 0 },
-                completions: 0,
-                limit: null,
-              },
-              {
-                sessionId: 'other-id',
-                handle: 'h2',
-                label: 'test',
-                agent: 'codex',
-                presence: 'idle',
-                messaging: 'connected',
-                messageable: true,
-                notices: 'typed',
-                home: '/repo',
-                roots: [],
-                status: 'running',
-                attention: { attentionReason: 'blocked', completions: 0 },
-                completions: 0,
-                limit: null,
-              },
-            ],
-          },
-        },
-      ],
-    });
     const request = { session: null, source: 'agent', machine: 'awby', remote: { stale: false } };
-    x.emit('network.changed', network());
+    x.emit('network.changed', remoteNetwork());
     x.emit(...mcpState([request], 0));
     x.channel.ready();
     expect(x.sent.at(-1)).toMatchObject({ counts: { running: 1, needsYou: 2 } });
 
-    x.emit('network.changed', network(true));
+    x.emit('network.changed', remoteNetwork(true));
     vi.advanceTimersByTime(WINDOW);
     expect(x.sent.at(-1)).toMatchObject({ counts: { running: 1, needsYou: 0 } });
 
-    const offline = network();
+    const offline = remoteNetwork();
     offline.machines[0].state = 'down';
     offline.links[0].state = 'down';
     x.emit('network.changed', offline);
     x.emit(...mcpState([{ ...request, remote: { stale: true } }], 0));
     vi.advanceTimersByTime(WINDOW);
     expect(x.sent.at(-1)).toMatchObject({ counts: { running: 1, needsYou: 0 } });
+  });
+
+  it('offsets legacy and truly handleless requests against unmatched waiting agents', () => {
+    const state = remoteNetwork();
+    const snapshot = state.links[0].snapshot;
+    if (!snapshot) throw new Error('missing remote snapshot');
+    snapshot.requests[0].sessionHandle = null;
+    expect(remoteTrayNeeds(state).waitingAgents).toBe(1);
+    snapshot.sessions[0].handle = null;
+    expect(remoteTrayNeeds(state).waitingAgents).toBe(1);
+    snapshot.requests.push({ ...snapshot.requests[0], requestId: 'r2' });
+    expect(remoteTrayNeeds(state).waitingAgents).toBe(0);
+  });
+
+  it('only counts waiting running agents on dialed own SSH links', () => {
+    const state = remoteNetwork();
+    const [link] = state.links;
+    if (!link.snapshot) throw new Error('missing remote snapshot');
+    const [, other] = link.snapshot.sessions;
+    other.status = 'exited';
+    expect(remoteTrayNeeds(state).waitingAgents).toBe(0);
+    other.status = 'running';
+    expect(remoteTrayNeeds(state).waitingAgents).toBe(1);
+    link.transport = 'tls';
+    expect(remoteTrayNeeds(state).waitingAgents).toBe(0);
+    link.transport = 'ssh';
+    state.links[0] = {
+      ...link,
+      trust: 'guest',
+      access: null,
+      guestDirectory: [],
+      fingerprintWords: ['first', 'second', 'third'],
+    };
+    expect(remoteTrayNeeds(state).waitingAgents).toBe(0);
   });
 
   it('flushes a stopping reason at once because the server exits right after', () => {

@@ -65,6 +65,7 @@ await runScenario(
   async ({ app, page, userDataDir }) => {
     const a = await appServerClient(userDataDir);
     let b;
+    let barrier;
     try {
       await recordNotifications(app);
       b = await startServer('alerts');
@@ -199,7 +200,34 @@ await runScenario(
       await eventually('the remote row still needs you', async () =>
         /needs you/i.test(`${await row.getAttribute('aria-label')} ${await row.textContent()}`),
       );
-      assert((await bodies(app)).length === notificationCount, 'a muted machine raised an alert');
+      // A separate completion crosses the delayed block window while the first machine stays muted.
+      const barrierName = 'fake-alert-barrier';
+      barrier = await startServer('alerts-barrier');
+      const addedBarrier = await a.call('link.sshAdd', {
+        ssh: {
+          target: barrierName,
+          node: process.execPath,
+          mainJs: join(REPO, 'out', 'server', 'main.js'),
+          userData: barrier.userData,
+        },
+      });
+      assert(addedBarrier.ok, `barrier link failed: ${JSON.stringify(addedBarrier)}`);
+      const quietAgent = await startAgent(barrier);
+      await eventually('the barrier session snapshot', async () =>
+        (await linkView(a, addedBarrier.machineId))?.snapshot?.sessions.some(
+          ({ sessionId }) => sessionId === quietAgent.sessionId,
+        ),
+      );
+      barrier.c2.notify('term.input', {
+        sessionId: quietAgent.sessionId,
+        generation: quietAgent.generation,
+        data: 'busy 9000\r',
+      });
+      await eventually('a later notification from the unmuted machine', async () =>
+        (await bodies(app)).some((body) => body.endsWith(` finished on ${barrierName}`)),
+      );
+      const noticesOnB = (await bodies(app)).filter((body) => body.endsWith(` on ${bName}`));
+      assert(noticesOnB.length === notificationCount, 'a muted machine raised a delayed alert');
       const trayLog = await readFile(seamOut(userDataDir), 'utf8');
       const alertsWhileMuted = trayLog
         .split(/\r?\n/)
@@ -213,9 +241,29 @@ await runScenario(
           ),
         );
       assert(!alertsWhileMuted, 'a muted request raised the tray count');
+
+      phase('A notification for a removed session opens its machine page');
+      await b.c2.call('sessions.remove', { sessionId: remote.sessionId });
+      await row.waitFor({ state: 'detached', timeout: WAIT_MS });
+      const barrierRow = page.locator(
+        `[data-remote-id="remote:${addedBarrier.machineId}:${quietAgent.sessionId}"]`,
+      );
+      await barrierRow.click();
+      await pane.locator('.xterm').waitFor({ state: 'visible', timeout: WAIT_MS });
+      await app.evaluate((_, body) => {
+        globalThis.__remoteAlerts.find((entry) => entry.options.body === body).click();
+      }, finished);
+      await page
+        .locator('.link-page')
+        .getByRole('heading', { name: bName, exact: true })
+        .waitFor({ timeout: WAIT_MS });
+      assert(
+        (await barrierRow.getAttribute('aria-selected')) === 'true',
+        'the current session selection changed',
+      );
     } finally {
       a.close();
-      await b?.stop();
+      await Promise.all([b?.stop(), barrier?.stop()]);
     }
   },
   {

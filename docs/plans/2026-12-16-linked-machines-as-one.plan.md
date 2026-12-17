@@ -156,13 +156,13 @@ A `Session` is assignable to `AgentNode`; an `AgentNode` is not assignable to `S
 // src/network/link-file.ts   OwnLinkRecord gains:  alertsMuted?: true;
 // src/contracts/server-protocol.ts
 'link.setAlertsMuted': { params: { machineId: string; muted: boolean }; result: Record<string, never> };
-'remote.attention': { machineId: string; sessionId: string; machineName: string; label: string; kind: 'run-end' | 'needs-you'; requestKind?: RequestKind };  // event
+'remote.attention': { machineId: string; sessionId: string; machineName: string; label: string; kind: 'run-end' | 'needs-you'; requestKind?: RequestKind; count?: number };  // event
 // src/protocol.ts
   | { type: 'activateRemote'; machineId: string; sessionId: string }                                    // host → webview
   | { type: 'network:alertsMutedResult'; requestId: number; ok: boolean }                               // host → webview
   | { type: 'network:setAlertsMuted'; requestId: number; machineId: string; muted: boolean }            // webview → host
 ```
-`link.setAlertsMuted` throws `RpcFault('not_found')` for an unknown machine and `RpcFault('invalid')` for a guest or TLS link, or a non-boolean `muted`. `MachineView` is not changed: it is the shape the MCP tool `list_machines` returns.
+`link.setAlertsMuted` throws `RpcFault('not_found')` for an unknown machine and `RpcFault('invalid')` for a guest or TLS link, or a non-boolean `muted`. `MachineView` is not changed: it is the shape the MCP tool `list_machines` returns. Grouped remote request alerts use the local request notice window per machine and this computer’s Away setting.
 
 ### C4 — two connections
 ```ts

@@ -368,6 +368,42 @@ describe('machine alerts switch', () => {
     expect(toggle()?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('settles on the next stored update even if another window changed it back', async () => {
+    const render = (ownLink: typeof link) =>
+      act(async () =>
+        root?.render(createElement(LinkPage, { ...props, connection: machine, ownLink })),
+      );
+    await render(link);
+    await act(async () => toggle()?.click());
+    expect(toggle()?.disabled).toBe(true);
+    await act(async () =>
+      emit({ type: 'network:alertsMutedResult', requestId: lastRequestId(), ok: true }),
+    );
+    expect(toggle()?.disabled).toBe(true);
+    await render({ ...link });
+    expect(toggle()?.disabled).toBe(false);
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('asks for the canonical value after success when a state update came before the reply', async () => {
+    const render = (ownLink: typeof link) =>
+      act(async () =>
+        root?.render(createElement(LinkPage, { ...props, connection: machine, ownLink })),
+      );
+    await render(link);
+    await act(async () => toggle()?.click());
+    const requestId = lastRequestId();
+    const { alertsMuted: _muted, ...unmuted } = link;
+    await render(unmuted);
+    expect(toggle()?.disabled).toBe(true);
+    await act(async () => emit({ type: 'network:alertsMutedResult', requestId, ok: true }));
+    expect(h.posted.at(-1)).toEqual({ type: 'network:get' });
+    expect(toggle()?.disabled).toBe(true);
+    await render({ ...link });
+    expect(toggle()?.disabled).toBe(false);
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+  });
+
   it('omits the switch for a guest page and when there is no dialed machine link', async () => {
     const { alertsMuted: _muted, ...base } = link;
     const guest: Props['connection'] = {

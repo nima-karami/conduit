@@ -228,6 +228,27 @@ describe('server-events router', () => {
     ]);
   });
 
+  it('routes remote attention through the OS focus and setting gate', () => {
+    let focused = false;
+    const r = rig({ anyWindowFocused: () => focused });
+    const edge = ev('remote.attention', {
+      machineId: 'awby',
+      machineName: 'Awby',
+      sessionId: 's1',
+      label: 'Build',
+      kind: 'needs-you',
+    });
+    r.setOsAttention(false);
+    r.router.event(edge);
+    r.setOsAttention(true);
+    focused = true;
+    r.router.event(edge);
+    expect(r.trace).toEqual([]);
+    focused = false;
+    r.router.event(edge);
+    expect(r.trace).toEqual(['remote:s1:needs-you']);
+  });
+
   it('a snapshot re-posts pending asks to their owners', () => {
     const r = rig();
     r.owners.set('caller', 4);

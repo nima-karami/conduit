@@ -281,7 +281,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
   const directory = createRemoteDirectory(() => identity.machineId);
   /** The last state each link was seen in, to act once on up and down. */
-  const seen = new Map<string, { state: LinkState; muted: boolean }>();
+  const seen = new Map<string, { state: LinkState; muted: boolean; monitoring: boolean }>();
   const snapshotGenerations = new Map<string, symbol>();
   const remoteAttention = createRemoteAttention({
     machine(machineId) {
@@ -291,6 +291,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     emit: deps.emitAttention,
     now,
+    away: () => deps.monitor.ownerPresence() === 'away',
   });
   const resetSnapshotConnection = (machineId: string) => {
     snapshotGenerations.set(machineId, Symbol());
@@ -320,11 +321,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const previous = seen.get(v.machineId);
       const before = previous?.state;
       const muted = v.trust === 'own' && v.alertsMuted === true;
-      seen.set(v.machineId, { state: v.state, muted });
-      if (muted && !previous?.muted && live(before) && live(v.state)) {
-        const current = directory.snapshotOf(v.machineId);
-        if (current) remoteAttention.snapshot(v.machineId, current);
-      }
+      const monitoring = v.peerCapabilities?.monitor === true;
+      seen.set(v.machineId, { state: v.state, muted, monitoring });
+      if (muted && !previous?.muted) remoteAttention.muted(v.machineId);
       if (v.trust === 'guest' && v.state === 'identity-changed' && before !== v.state) {
         try {
           const link = store.get(v.machineId);
@@ -334,6 +333,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
             message: String(error),
           });
         }
+      }
+      if (previous && live(before) && live(v.state) && monitoring !== previous.monitoring) {
+        snapshotGenerations.set(v.machineId, Symbol());
+        remoteAttention.linkChanged(v.machineId);
       }
       const capsBefore = capsSeen.get(v.machineId);
       const capsNow = capsKey(v.capabilities);
@@ -406,7 +409,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       directory.apply(machineId, snapshot);
       const current = directory.snapshotOf(machineId);
       if (current && current !== previous && isDialedSsh(store.get(machineId))) {
-        remoteAttention.snapshot(machineId, current);
+        if (seen.get(machineId)?.monitoring) remoteAttention.snapshot(machineId, current);
         pruneLibrarySessions(machineId, new Set(current.sessions.map((s) => s.sessionId)));
       }
       for (const l of portListeners) l();

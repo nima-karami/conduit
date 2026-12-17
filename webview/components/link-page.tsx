@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView } from '../../src/contracts/network-state';
 import type { Capability } from '../../src/contracts/remote-principal';
@@ -6,6 +6,7 @@ import { triggerMenu } from '../../src/menu-position';
 import type { GuestNetworkRequest, GuestNetworkResult } from '../../src/protocol';
 import type { SpacesView } from '../../src/sidebar-view';
 import type { Project, Session } from '../../src/types';
+import { post } from '../bridge';
 import { IconMore } from '../icons';
 import { ownCapabilityValue, sshDriveHint } from '../link-capabilities';
 import { setAlertsMuted } from '../machines-store';
@@ -102,16 +103,24 @@ export function MachineCapabilities({ link }: { link: NetworkLinkView }) {
 
 function MachineAlerts({ link }: { link: Extract<NetworkLinkView, { trust: 'own' }> }) {
   const stored = link.alertsMuted === true;
-  const [pending, setPending] = useState<boolean | null>(null);
+  const linkRef = useRef(link);
+  linkRef.current = link;
+  const [pending, setPending] = useState<{
+    muted: boolean;
+    acknowledgedWith: typeof link | null;
+  } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (pending === stored) setPending(null);
-  }, [pending, stored]);
+    if (pending?.acknowledgedWith && pending.acknowledgedWith !== link) setPending(null);
+  }, [link, pending]);
 
   const change = async (muted: boolean) => {
-    setPending(muted);
+    setPending({ muted, acknowledgedWith: null });
     setFailed(false);
-    if (!(await setAlertsMuted(link.machineId, muted))) {
+    if (await setAlertsMuted(link.machineId, muted)) {
+      setPending({ muted, acknowledgedWith: linkRef.current });
+      post({ type: 'network:get' });
+    } else {
       setPending(null);
       setFailed(true);
     }
@@ -124,7 +133,7 @@ function MachineAlerts({ link }: { link: Extract<NetworkLinkView, { trust: 'own'
         <span>{MACHINES_STR.muteAlerts}</span>
         <Toggle
           ariaLabel={MACHINES_STR.muteAlerts}
-          value={pending ?? stored}
+          value={pending?.muted ?? stored}
           onChange={(muted) => void change(muted)}
           disabled={pending !== null}
         />

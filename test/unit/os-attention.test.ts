@@ -117,3 +117,15 @@ it('remote notification bodies use the local phrasing and name the machine', () 
     }),
   ).toBe('build needs your approval on Awby');
 });
+
+it('flattens and limits the remote label and names the machine in grouped notices', () => {
+  const common = { machineName: 'Awby', kind: 'needs-you' as const };
+  expect(osAttention.remoteAttentionBody({ ...common, label: '  build\n  nightly\t' })).toBe(
+    'build nightly is waiting on Awby',
+  );
+  const long = 'x'.repeat(1000);
+  expect(osAttention.remoteAttentionBody({ ...common, label: long }).length).toBeLessThan(120);
+  expect(osAttention.remoteAttentionBody({ ...common, label: 'build', count: 12 })).toBe(
+    '12 new requests need you on Awby',
+  );
+});

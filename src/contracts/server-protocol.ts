@@ -805,6 +805,7 @@ export interface ServerEvents {
     label: string;
     kind: 'run-end' | 'needs-you';
     requestKind?: RequestKind;
+    count?: number;
   };
   'remote.data': { viewId: string; data: string };
   'remote.owner': { viewId: string; owner: SizeOwnerState };

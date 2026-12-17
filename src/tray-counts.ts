@@ -29,12 +29,17 @@ export function remoteTrayNeeds(state: NetworkState): RemoteTrayNeeds {
     }
     if ((status !== 'up' && status !== 'degraded') || !link.snapshot) continue;
     const requests = new Set(link.snapshot.requests.map((request) => request.sessionHandle));
-    waitingAgents += link.snapshot.sessions.filter(
+    const unmatched = link.snapshot.sessions.filter(
       (session) =>
         session.status === 'running' &&
         session.attention.attentionReason !== null &&
         (session.handle === null || !requests.has(session.handle)),
     ).length;
+    const handleless = link.snapshot.requests.filter(
+      (request) => request.sessionHandle === null,
+    ).length;
+    // Older snapshots and sessions without handles give us only a machine-level match.
+    waitingAgents += Math.max(0, unmatched - handleless);
   }
   return { muted, waitingAgents };
 }

@@ -9420,6 +9420,21 @@ describe('createConduitMcpHost — requests', () => {
     expect(openIds(h)).toEqual([]);
   });
 
+  it('publishes the target handle for a scheduler request created by Conduit', async () => {
+    const h = harness();
+    await pairForRequests(h);
+    h.setNeedsYouFacts([
+      { sessionId: 's1', blocked: false, visible: false, resumeIssue: 'Usage limit' },
+      { sessionId: 'shell', blocked: 'permission', visible: false, resumeIssue: null },
+    ]);
+    expect(h.host.networkPort().requestsSummary()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'choose', sessionHandle: 'fake-1', priority: 'normal' }),
+        expect.objectContaining({ type: 'attend', sessionHandle: null, priority: 'normal' }),
+      ]),
+    );
+  });
+
   it('list_sessions shows human presence', async () => {
     const h = harness();
     const ca = await pairForRequests(h);
