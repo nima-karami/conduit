@@ -36,7 +36,8 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 9 added the hello's `nonce` and the `hello.proof` frame (plan 2026-11-16-remote-ssh-followups, F1).
 // minor 10 acknowledges image staging separately from terminal input.
 // minor 11 added `library.call` / `library.result`, sent by an ssh remote to its controller (CON-129).
-export const LINK_PROTOCOL = { major: 1, minor: 11 } as const;
+export const LINK_PROTOCOL = { major: 1, minor: 12 } as const;
+export const SIZE_OWNER_MIN_MINOR = 12;
 /** The lowest peer minor that serves library calls; below it the caller gets `not_supported`. */
 export const LIBRARY_MIN_MINOR = 11;
 export const DRIVE_ATTACHMENTS_MIN_MINOR = 10;
@@ -253,6 +254,7 @@ export type LinkFrame =
     }
   /** base64 */
   | { t: 'view.data'; viewId: string; data: string }
+  | { t: 'view.owner'; viewId: string; owner: 'you' | 'other' | 'none'; name: string | null }
   | { t: 'view.size'; viewId: string; size: { cols: number; rows: number } }
   | {
       t: 'view.end';
@@ -262,6 +264,14 @@ export type LinkFrame =
     }
   | { t: 'view.close'; viewId: string }
   | { t: 'drive.input'; sessionId: string; data: string }
+  | {
+      t: 'drive.size';
+      viewId: string;
+      sessionId: string;
+      cols: number;
+      rows: number;
+      claim: boolean;
+    }
   | { t: 'drive.resize'; sessionId: string; cols: number; rows: number }
   | { t: 'drive.open'; requestId: string; agentId: string; folder: string }
   | { t: 'drive.close'; requestId: string; sessionId: string }
@@ -598,6 +608,21 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
       return frame(raw, 'view.data', ['viewId', 'data'], (r) => str(r.viewId) && str(r.data))
         ? raw
         : null;
+    case 'view.owner':
+      return frame(
+        raw,
+        'view.owner',
+        ['viewId', 'owner', 'name'],
+        (r) =>
+          str(r.viewId) &&
+          oneOf(r.owner, ['you', 'other', 'none']) &&
+          nullable(
+            r.name,
+            (name) => str(name) && name.length <= MAX_NAME_CHARS && !/\p{Cc}/u.test(name),
+          ),
+      )
+        ? raw
+        : null;
     case 'view.size':
       return frame(raw, 'view.size', ['viewId', 'size'], (r) => str(r.viewId) && isSize(r.size))
         ? raw
@@ -619,6 +644,20 @@ export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | nu
         'drive.input',
         ['sessionId', 'data'],
         (r) => str(r.sessionId) && str(r.data),
+      )
+        ? raw
+        : null;
+    case 'drive.size':
+      return frame(
+        raw,
+        'drive.size',
+        ['viewId', 'sessionId', 'cols', 'rows', 'claim'],
+        (r) =>
+          str(r.viewId) &&
+          str(r.sessionId) &&
+          dim(r.cols) &&
+          dim(r.rows) &&
+          typeof r.claim === 'boolean',
       )
         ? raw
         : null;

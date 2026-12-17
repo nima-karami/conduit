@@ -232,6 +232,8 @@ describe('RemotePane', () => {
     expect(h.posted.slice(-2)).toEqual([
       {
         type: 'remote:resize',
+        viewId: 'v1',
+        claim: true,
         machineId: REMOTE.machineId,
         sessionId: REMOTE.sessionId,
         cols: 120,

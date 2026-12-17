@@ -124,6 +124,8 @@ export function createRemotePanes(d: RemotePanesDeps) {
       sessionId: m.sessionId,
       cols: m.cols,
       rows: m.rows,
+      viewId: m.viewId,
+      claim: m.claim,
     }).catch(logFailure('remote resize', m));
   };
 
@@ -148,6 +150,8 @@ export function createRemotePanes(d: RemotePanesDeps) {
     close,
     data: (e: ServerEvents['remote.data']): void =>
       routeToOwner(e.viewId, { type: 'remote:data', ...e }),
+    owner: (e: ServerEvents['remote.owner']): void =>
+      routeToOwner(e.viewId, { type: 'remote:owner', ...e }),
     state: (e: ServerEvents['remote.state']): void => {
       if (e.state === 'exited') targets.delete(e.viewId);
       routeToOwner(e.viewId, { type: 'remote:state', ...e });

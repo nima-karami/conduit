@@ -157,10 +157,12 @@ const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
     windowsPty: { backend: 'conpty', buildNumber: 22631 },
   },
   'view.data': { t: 'view.data', viewId: 'v-1', data: 'aGk=' },
+  'view.owner': { t: 'view.owner', viewId: 'v-1', owner: 'other', name: 'Mac' },
   'view.size': { t: 'view.size', viewId: 'v-1', size: SIZE },
   'view.end': { t: 'view.end', viewId: 'v-1', reason: 'exited', exitCode: 0 },
   'view.close': { t: 'view.close', viewId: 'v-1' },
   'drive.input': { t: 'drive.input', sessionId: 's-1', data: 'ls\r' },
+  'drive.size': { t: 'drive.size', viewId: 'v-1', sessionId: 's-1', ...SIZE, claim: true },
   'drive.resize': { t: 'drive.resize', sessionId: 's-1', cols: 120, rows: 40 },
   'drive.open': { t: 'drive.open', requestId: 'q-1', agentId: 'cli:claude', folder: '/home/me/p' },
   'drive.close': { t: 'drive.close', requestId: 'q-1', sessionId: 's-1' },
@@ -257,6 +259,17 @@ const SWEPT_TYPES = FRAME_TYPES.filter(
 );
 
 describe('parseLinkFrame', () => {
+  it('accepts the shared size frames', () => {
+    const size = { t: 'drive.size', viewId: 'v-1', sessionId: 's-1', ...SIZE, claim: true };
+    const owner = { t: 'view.owner', viewId: 'v-1', owner: 'other', name: 'Mac' };
+    expect(parseLinkFrame(size)).toEqual(size);
+    expect(parseLinkFrame(owner)).toEqual(owner);
+    expect(parseLinkFrame({ ...size, cols: 80.5 })).toBeNull();
+    expect(parseLinkFrame({ ...size, claim: 1 })).toBeNull();
+    expect(parseLinkFrame({ ...size, extra: true })).toBeNull();
+    expect(parseLinkFrame({ ...owner, name: 'Mac\n' })).toBeNull();
+  });
+
   it.each(FRAME_TYPES)('accepts a valid %s frame unchanged', (t) => {
     const sample = SAMPLES[t];
     expect(parseLinkFrame(structuredClone(sample))).toEqual(sample);
@@ -463,7 +476,7 @@ describe('call and call.result frames (protocol 1.2)', () => {
   });
 
   it('exposes the minor version and the seven routed tools', () => {
-    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 11 });
+    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 12 });
     expect([...ROUTED_TOOLS]).toEqual([
       'list_agents',
       'open_session',

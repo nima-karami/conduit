@@ -358,6 +358,38 @@ describe('terminal-host', () => {
     expect(r.attaches).toHaveLength(1);
   });
 
+  const announceSize = (host: ReturnType<typeof createTerminalHost>, owner: 'you' | 'other') => {
+    const event = {
+      sessionId: START.sessionId,
+      size: { cols: 120, rows: 40 },
+      owner: { owner, name: owner === 'other' ? 'Mac' : null },
+    };
+    host.sized(event);
+    return event;
+  };
+
+  it('tells the window when the session takes another size', async () => {
+    const r = rig([live()]);
+    await r.host.start(START);
+    const event = announceSize(r.host, 'other');
+    expect(r.sent).toContainEqual({ type: 'term:size', ...event });
+  });
+
+  it.each(['other', 'you'] as const)(
+    're-sends size on reconnect only as owner (%s)',
+    async (owner) => {
+      const r = rig([live()]);
+      await r.host.start(START);
+      r.host.facts(START.sessionId, { fg: '#fff', bg: '#000' });
+      announceSize(r.host, owner);
+      r.trace.length = 0;
+      r.host.serverConnected();
+      expect(r.trace).toEqual(
+        owner === 'you' ? ['notify:term.resize', 'notify:term.facts'] : ['notify:term.facts'],
+      );
+    },
+  );
+
   it('server reconnect does not restart a generation that already ended', async () => {
     const r = rig([live()]);
     await r.host.start(START);

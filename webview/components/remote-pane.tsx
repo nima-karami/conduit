@@ -231,7 +231,15 @@ export function RemotePane({
         if (!driveOn || ended) return;
         if (staleRef.current && fitIfVisible(fit)) {
           staleRef.current = false;
-          post({ type: 'remote:resize', machineId, sessionId, cols: t.cols, rows: t.rows });
+          post({
+            type: 'remote:resize',
+            viewId: result.viewId,
+            claim: true,
+            machineId,
+            sessionId,
+            cols: t.cols,
+            rows: t.rows,
+          });
         }
         post({ type: 'remote:input', machineId, sessionId, data });
       });

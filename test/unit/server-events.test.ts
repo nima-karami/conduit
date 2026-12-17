@@ -38,8 +38,8 @@ function rig(over: Partial<ServerEventRouterDeps> = {}) {
   let osAttention = true;
   const deps: ServerEventRouterDeps = {
     store,
-    terminals: { sessionsChanged: () => {}, show: () => {} },
-    remotePanes: { data: () => {}, state: () => {} },
+    terminals: { sessionsChanged: () => {}, show: () => {}, sized: () => {} },
+    remotePanes: { data: () => {}, state: () => {}, owner: () => {} },
     remoteFiles: { changed: () => {} },
     broadcastState: () => {
       const ids = store.list().map((s) => s.id);

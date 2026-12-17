@@ -92,6 +92,9 @@ const PANE_ERROR: Record<string, string> = {
 };
 
 export const MACHINES_STR = {
+  sizedFor: (name: string) => `Sized for ${name}`,
+  sizedForOther: 'Sized for another window',
+  useThisSize: 'Use this size',
   needsYou: (name: string, reason: string) =>
     `${name} needs you: ${isNeedsReason(reason) ? NEEDS[reason] : 'answer an ssh prompt'}`,
   error: (code: MachineErrorCode) => ERROR[code],

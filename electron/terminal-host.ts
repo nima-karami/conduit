@@ -1,6 +1,6 @@
 import type { ResolveConversationResume } from '../src/contracts/agent-identity';
 import type { DisplayFacts } from '../src/contracts/frames';
-import type { AppSessionView, ServerMethods } from '../src/contracts/server-protocol';
+import type { AppSessionView, ServerEvents, ServerMethods } from '../src/contracts/server-protocol';
 import {
   APP_ATTACH_HISTORY_LINES,
   type AttachTarget,
@@ -8,6 +8,7 @@ import {
   type TerminalLink,
   type TerminalLinkFactory,
 } from '../src/contracts/terminal-link';
+import type { SizeOwnerState } from '../src/contracts/terminal-size';
 import type { HostToWebview, TermGeometry, TermStartMode, WebviewToHost } from '../src/protocol';
 import type { AppSessionStore } from './app-session-store';
 import type { AppLog, ServerClient } from './server-client';
@@ -17,6 +18,7 @@ type StartResult = ServerMethods['sessions.start']['result'];
 /** A mounted renderer pane: everything the host keeps to show one session's terminal in it. */
 interface Pane {
   size: TermGeometry;
+  owner: SizeOwnerState['owner'];
   link: TerminalLink | undefined;
   target: AttachTarget | undefined;
   generation: number | null;
@@ -146,7 +148,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
     pane.heldShow = [];
     try {
       // One ordered pipe: these shape the server's first attach (term.facts doc, C2).
-      c.notify('term.resize', { sessionId, ...pane.size });
+      if (pane.owner === 'you') c.notify('term.resize', { sessionId, ...pane.size });
       const f = facts.get(sessionId);
       if (f) c.notify('term.facts', { sessionId, facts: f });
       let r: StartResult;
@@ -213,6 +215,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
       panes.get(m.sessionId)?.link?.close();
       const pane: Pane = {
         size: { cols: m.cols, rows: m.rows },
+        owner: 'you',
         link: undefined,
         target: undefined,
         generation: null,
@@ -269,10 +272,25 @@ export function createTerminalHost(d: TerminalHostDeps) {
       d.client()?.notify('term.input', { sessionId, generation: Math.max(...known), data });
     },
 
-    resize(sessionId: string, g: TermGeometry): void {
+    sized(e: ServerEvents['term.size']): void {
+      const pane = panes.get(e.sessionId);
+      if (pane) {
+        pane.size = e.size;
+        pane.owner = e.owner.owner;
+      }
+      d.sendToOwner(e.sessionId, { type: 'term:size', ...e });
+    },
+
+    resize(sessionId: string, g: TermGeometry & { claim?: boolean }): void {
       const pane = panes.get(sessionId);
       if (pane) pane.size = { cols: g.cols, rows: g.rows };
-      d.client()?.notify('term.resize', { sessionId, cols: g.cols, rows: g.rows });
+      const { cols, rows, claim } = g;
+      d.client()?.notify('term.resize', {
+        sessionId,
+        cols,
+        rows,
+        ...(claim === undefined ? {} : { claim }),
+      });
     },
 
     facts(sessionId: string, f: DisplayFacts): void {
@@ -331,7 +349,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
           void run(sessionId, pane);
           continue;
         }
-        c.notify('term.resize', { sessionId, ...pane.size });
+        if (pane.owner === 'you') c.notify('term.resize', { sessionId, ...pane.size });
         const f = facts.get(sessionId);
         if (f) c.notify('term.facts', { sessionId, facts: f });
       }

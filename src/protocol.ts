@@ -48,6 +48,7 @@ import type { CodexPostureView } from './contracts/native-launch';
 import type { NetworkState } from './contracts/network-state';
 import type { Job, LimitEpisode } from './contracts/scheduler';
 import type { RuntimeHealth, ServerMethods, ServerSettings } from './contracts/server-protocol';
+import type { SizeOwnerState } from './contracts/terminal-size';
 import type { DroppedRoot, SessionOpReason as FolderSessionOpReason } from './folder-validation';
 import type { GitFailure } from './git-exec';
 import type { RefEndpoint } from './git-range';
@@ -563,6 +564,7 @@ export type HostToWebview =
   // Terminal output streamed from the PTY in the extension host. `replay` is set only on a cold
   // replay of persisted history: ConPTY addresses the screen absolutely, so each run of `data` is
   // written at the size it was recorded at, then the terminal is fit back to its pane.
+  | { type: 'term:size'; sessionId: string; size: TermGeometry; owner: SizeOwnerState }
   | { type: 'term:data'; sessionId: string; data: string; replay?: ReplayRun[] }
   | { type: 'term:exit'; sessionId: string; code: number }
   | { type: 'dirEntries'; path: string; entries: DirEntryDTO[] }
@@ -705,6 +707,7 @@ export type HostToWebview =
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).
   | { type: 'remote:attached'; requestId: number; result: RemoteAttachResult }
+  | { type: 'remote:owner'; viewId: string; owner: SizeOwnerState }
   | { type: 'remote:data'; viewId: string; data: string }
   | {
       type: 'remote:state';
@@ -1588,7 +1591,7 @@ export type WebviewToHost =
   // The pane's colours and cell size, sent before term:start and on a theme or font change: the
   // server passes them to hc on every attach so it can answer a program's display queries.
   | { type: 'term:facts'; sessionId: string; facts: DisplayFacts }
-  | { type: 'term:resize'; sessionId: string; cols: number; rows: number }
+  | { type: 'term:resize'; sessionId: string; cols: number; rows: number; claim?: boolean }
   | { type: 'term:dispose'; sessionId: string }
   | (GuestNetworkRequest & { type: 'network:guest'; requestId: number })
   | { type: 'mcp:attachments:pick'; requestId: number; keep: string[]; remote: boolean }
@@ -1605,7 +1608,15 @@ export type WebviewToHost =
   | { type: 'remote:attach'; requestId: number; machineId: string; sessionId: string }
   | { type: 'remote:detach'; viewId: string }
   | { type: 'remote:input'; machineId: string; sessionId: string; data: string }
-  | { type: 'remote:resize'; machineId: string; sessionId: string; cols: number; rows: number }
+  | {
+      type: 'remote:resize';
+      viewId: string;
+      machineId: string;
+      sessionId: string;
+      cols: number;
+      rows: number;
+      claim: boolean;
+    }
   | { type: 'remote:close'; requestId: number; machineId: string; sessionId: string }
   | { type: 'machines:connect'; requestId: number; machine: string }
   | { type: 'machines:disconnect'; requestId: number; machine: string }

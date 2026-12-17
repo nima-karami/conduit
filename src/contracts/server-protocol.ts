@@ -76,6 +76,7 @@ import {
   type SpawnFinished,
   type SpawnUnconfirmed,
 } from './terminal-runtime';
+import type { SizeOwnerState } from './terminal-size';
 
 export const SERVER_PROTOCOL_GENERATION = 1;
 
@@ -645,7 +646,14 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   };
   'remote.input': { params: { machineId: string; sessionId: string; data: string }; result: Empty };
   'remote.resize': {
-    params: { machineId: string; sessionId: string; cols: number; rows: number };
+    params: {
+      machineId: string;
+      sessionId: string;
+      cols: number;
+      rows: number;
+      viewId?: string;
+      claim?: boolean;
+    };
     result: Empty;
   };
   'remote.open': {
@@ -723,7 +731,7 @@ export interface ServerNotifications {
    * a prompt (D29).
    */
   'term.input': { sessionId: string; generation: number; data: string };
-  'term.resize': { sessionId: string } & TermGeometry;
+  'term.resize': { sessionId: string; claim?: boolean } & TermGeometry;
   /**
    * From the renderer's `term:facts` (lead-owned, W7 implements). The server keeps the last per
    * session and passes it as `display` on every attach, so hc answers display queries.
@@ -760,6 +768,7 @@ export interface ServerEvents {
    * them into the xterm the way it writes `prelude`; mid-stream ones come framed ESC7…ESC8.
    */
   'term.show': { sessionId: string; data: string };
+  'term.size': { sessionId: string; size: TermGeometry; owner: SizeOwnerState };
   /**
    * A message for a renderer: mcp:state/ask/askClosed/ui/thread, openFileInEditor, activateSession.
    * `raise` brings the routed window to the front: today's focus_session raises only when the target
@@ -789,6 +798,7 @@ export interface ServerEvents {
   'library.changed': LibraryUiState;
   'network.changed': NetworkState;
   'remote.data': { viewId: string; data: string };
+  'remote.owner': { viewId: string; owner: SizeOwnerState };
   'remote.fs.changed': { watchId: string; paths: string[] };
   'remote.state': {
     viewId: string;

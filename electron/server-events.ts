@@ -19,8 +19,8 @@ type OpenFileInEditor = Extract<HostToWebview, { type: 'openFileInEditor' }>;
 
 export interface ServerEventRouterDeps {
   store: Pick<AppSessionStore, 'applyServer' | 'list'>;
-  terminals: Pick<TerminalHost, 'sessionsChanged' | 'show'>;
-  remotePanes: Pick<RemotePanes, 'data' | 'state'>;
+  terminals: Pick<TerminalHost, 'sessionsChanged' | 'show' | 'sized'>;
+  remotePanes: Pick<RemotePanes, 'data' | 'state' | 'owner'>;
   remoteFiles: Pick<RemoteFiles, 'changed'>;
   broadcastState(): void;
   broadcast(m: HostToWebview): void;
@@ -159,6 +159,7 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
       d.broadcastState();
     },
     'sessions.opened': (data) => d.place(data),
+    'term.size': (data) => d.terminals.sized(data),
     'term.show': (data) => d.terminals.show(data.sessionId, data.data),
     'ui.post': (data) => post(data.route, data.message, data.raise),
     'approvals.changed': (data) => syncApprovals(data.pending),
@@ -184,6 +185,7 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
     // Consumed by the Machines UI (CON-28).
     'library.changed': (state) => d.broadcast({ type: 'library:state', state }),
     'network.changed': (state) => d.broadcast({ type: 'network:state', state }),
+    'remote.owner': (data) => d.remotePanes.owner(data),
     'remote.data': (data) => d.remotePanes.data(data),
     'remote.fs.changed': (data) => d.remoteFiles.changed(data),
     'remote.state': (data) => d.remotePanes.state(data),

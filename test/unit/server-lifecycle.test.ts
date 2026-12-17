@@ -215,8 +215,8 @@ async function harness(
   lifecycle.onState((s) => states.push(s));
   const router = createServerEventRouter({
     store: new AppSessionStore(),
-    terminals: { sessionsChanged() {}, show() {} },
-    remotePanes: { data() {}, state() {} },
+    terminals: { sessionsChanged() {}, show() {}, sized() {} },
+    remotePanes: { data() {}, state() {}, owner() {} },
     remoteFiles: { changed() {} },
     broadcastState() {},
     broadcast() {},
