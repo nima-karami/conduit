@@ -269,8 +269,8 @@ Reference for every row: `no reference: the owner delegated design choices (LM-D
 **Files:** Create `server/network/space-sync.ts`. Test `test/unit/network-space-sync.test.ts`.
 **Produces:**
 ```ts
-export function createSpaceSync(deps: { spaces: SpacePort; peers(): { machineId: string; own: boolean; ssh: boolean; minor: number | null; up: boolean }[];
-  send(machineId: string, f: LinkFrame): boolean; audit: AuditSink; setTimer(cb: () => void, ms: number): Timer; warn(m: string): void }):
+export function createSpaceSync(deps: { spaces: SpacePort; machineId(): string; now(): number; peers(): { machineId: string; own: boolean; ssh: boolean; minor: number | null; up: boolean }[];
+  send(machineId: string, f: LinkFrame): boolean; audit: AuditSink; setTimer(cb: () => void, ms: number): () => void; warn(m: string): void }):
   { linkUp(machineId: string): void; frame(machineId: string, f: Extract<LinkFrame, { t: 'space.sync' }>): void; forget(machineId: string): void; close(): void };
 export const SPACE_SEND_MS = 100;
 ```
