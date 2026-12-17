@@ -1,0 +1,166 @@
+import type { McpThreadView, McpUiState } from '../../src/conduit-mcp/ui-types';
+import type { LibraryCollection, LibraryUiState } from '../../src/contracts/library';
+import type { StoryHostSpec } from '../host/story-host';
+import { demoHome } from './base';
+import { orchardRequest, orchardThread, workMcpState } from './screens-work';
+
+export const messageClock = Date.parse('2026-01-15T10:00:00Z');
+export const attachmentText = 'Orchard inventory\nHoneycrisp: 24 crates\nNorthern Spy: 16 crates\n';
+export const catalogueAttachment = {
+  attachmentId: 'catalogue-inventory',
+  name: 'inventory.txt',
+  mime: 'text/plain',
+  bytes: attachmentText.length,
+  sha256: '80cd035c7e515a573ca05adab31d614c5cf0dc0a69396443fc7cea1aec62dc911',
+};
+export const catalogueThread: McpThreadView = {
+  threadId: orchardThread.threadId,
+  guest: false,
+  paused: false,
+  messages: [
+    {
+      messageId: 'catalogue-ready',
+      threadId: orchardThread.threadId,
+      from: 'orchard-1',
+      to: ['you'],
+      subject: orchardThread.subject,
+      kind: 'inform',
+      priority: 'normal',
+      sentAt: '2026-01-15T09:55:00Z',
+      body: 'The catalogue preview reflects the latest inventory.',
+      attachments: [catalogueAttachment],
+      recipients: { you: { status: 'read', noticeCount: 1, updatedAt: '2026-01-15T09:55:00Z' } },
+      expired: false,
+      attachmentsExpired: false,
+    },
+  ],
+};
+export const endedRequest: typeof orchardRequest = {
+  ...orchardRequest,
+  state: 'withdrawn',
+  withdrawnBy: 'requester',
+  withdrawReason: 'The catalogue was superseded.',
+  endedAt: '2026-01-15T09:59:00Z',
+  waiting: false,
+  waitingUntil: null,
+};
+export const linkedRequest: typeof orchardRequest = {
+  ...orchardRequest,
+  id: 'preview-review',
+  origin: 'orchard-preview',
+  machine: 'orchard-preview',
+  title: 'Review the packing report',
+  remote: { machineName: 'Orchard preview', stale: true, permission: null },
+};
+export const requestList: McpUiState['requests'] = {
+  ...workMcpState.requests,
+  open: [orchardRequest, linkedRequest],
+  ended: [endedRequest],
+};
+export function messagesHost(
+  state: 'populated' | 'empty' | 'loading' | 'error' | 'disabled' | 'ended' = 'populated',
+  attachment: 'text' | 'missing' | 'loading' = 'text',
+): StoryHostSpec {
+  const enabled = state !== 'disabled';
+  return {
+    messages: [
+      {
+        type: 'mcp:state',
+        state: {
+          ...workMcpState,
+          enabled,
+          storeError: state === 'error' ? 'Could not open the message store.' : null,
+          loading: state === 'loading',
+          threads: state === 'populated' ? [orchardThread] : [],
+          requests:
+            state === 'populated'
+              ? requestList
+              : {
+                  ...workMcpState.requests,
+                  open: [],
+                  ended: state === 'ended' ? [endedRequest] : [],
+                },
+        },
+      },
+    ],
+    on: {
+      'mcp:thread:get'({ requestId }, emit) {
+        if (state === 'loading') return;
+        emit({
+          type: 'mcp:thread',
+          requestId,
+          thread: state === 'populated' ? catalogueThread : null,
+        });
+      },
+      'mcp:attachment:get'({ requestId }, emit) {
+        if (attachment === 'loading') return;
+        emit({
+          type: 'mcp:attachment',
+          requestId,
+          result:
+            attachment === 'text'
+              ? {
+                  ok: true,
+                  value: { ...catalogueAttachment, guest: false, base64: btoa(attachmentText) },
+                }
+              : { ok: false, error: 'not_found' },
+        });
+      },
+    },
+  };
+}
+
+export const catalogueLibrary: LibraryCollection = {
+  id: 'c-7491acbd',
+  name: 'Orchard handbook',
+  sources: [
+    {
+      id: 's-14b956af',
+      name: 'Release guides',
+      kind: 'folder',
+      path: `${demoHome}/orchard/docs`,
+      exclude: [],
+    },
+  ],
+};
+const libraryState: LibraryUiState = {
+  config: {
+    rev: 1,
+    collections: [catalogueLibrary],
+    roleCollections: { worker: [catalogueLibrary.id] },
+  },
+  sources: { 's-14b956af': { state: 'ok', files: 2, capped: false } },
+};
+
+export function libraryHost(
+  state: 'ready' | 'empty' | 'loading' | 'error' = 'ready',
+): StoryHostSpec {
+  return {
+    bridge: {
+      library: {
+        async get() {
+          if (state === 'loading') return new Promise<never>(() => {});
+          if (state === 'error') throw new Error('Could not open the library catalogue.');
+          return state === 'empty'
+            ? { config: { rev: 1, collections: [], roleCollections: {} }, sources: {} }
+            : libraryState;
+        },
+        async preview() {
+          return {
+            ok: true,
+            value: [
+              { rel: 'release-checklist.md', kind: 'doc' },
+              { rel: 'archive.md', kind: 'doc', excluded: 'excluded' },
+            ],
+          };
+        },
+        async save(next) {
+          return { ok: true, rev: next.rev + 1 };
+        },
+        async checkSource() {
+          return { verdict: 'ok', kind: 'folder', files: 2 };
+        },
+      },
+    },
+  };
+}

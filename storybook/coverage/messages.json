@@ -1,6 +1,5 @@
 {
   "notYet": [
-    "webview/components/attachment-view-modal.tsx#AttachmentViewModal",
     "webview/components/library-preview.tsx#LibraryPreview",
     "webview/components/library-preview.tsx#LibraryTree",
     "webview/components/library-role-access.tsx#LibraryRoleAccess",
@@ -9,9 +8,6 @@
     "webview/components/mcp-project-entries.tsx#McpProjectEntries",
     "webview/components/mcp-section.tsx#McpSection",
     "webview/components/mcp-setup-banner.tsx#McpSetupBanner",
-    "webview/components/message-compose.tsx#MessageCompose",
-    "webview/components/message-thread.tsx#MessageThread",
-    "webview/components/messages-pane.tsx#MessagesPane",
     "webview/components/needs-you-digest.tsx#NeedsYouDigest",
     "webview/components/needs-you-menu.tsx#NeedsYouMenu",
     "webview/components/needs-you-pane.tsx#NeedsYouPane",
