@@ -5426,7 +5426,10 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
   });
 
   it('mirrors choices and ready sessions, and saves the chosen local grant on this machine', async () => {
-    const { h, c } = await asking({ manualTimers: true });
+    const { h, c } = await asking({
+      manualTimers: true,
+      network: { ...inboundNetwork(() => null), ownLinkName: () => 'Controller laptop' },
+    });
     await setPolicy(h, { open_session: { access: 'ask', when: 'always' } });
     c.call(1, 'open_session', OPEN);
     const port = h.host.networkPort();
@@ -5470,6 +5473,15 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
     expect(c.errorOf(await c.reply(1))).toBe('ok');
     expect(h.host.uiState().policy.grants).toMatchObject([
       { who: { kind: 'session', sessionId: 's1' }, on: { kind: 'path', path: '/w' }, for: '1h' },
+    ]);
+    const history: HostToWebview[] = [];
+    await h.host.handleRenderer(
+      { type: 'mcp:ownerPermissions:get', requestId: 42, state: 'closed' },
+      (message) => history.push(message),
+      1,
+    );
+    expect(history).toMatchObject([
+      { page: { permissions: [{ id: request.id, answeredOn: 'Controller laptop' }] } },
     ]);
     c.call(2, 'open_session', OPEN);
     expect(c.errorOf(await c.reply(2))).toBe('ok');
@@ -9029,6 +9041,7 @@ describe('createConduitMcpHost — wait_sessions', () => {
         ok: false,
         error: { code: 'machine_unknown', detail: {} },
       }),
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
       nativeSupport: () => false,
@@ -10999,6 +11012,7 @@ describe('machine tools at the host (spec 4.6, 5.1, RS-D6)', () => {
       disconnectMachine:
         over.disconnectMachine ??
         (async () => ({ ok: true, value: { machine: 'win-box', state: 'down' } })),
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
       nativeSupport: () => false,
@@ -11269,6 +11283,7 @@ function inboundNetwork(principal: () => RemoteCaller | null): NetworkPort {
     answerRemoteRequest: unused,
     nativeSupport: () => false,
     pushPolicy: unused,
+    ownLinkName: () => undefined,
     selfName: () => 'this machine',
     revokeRemoteGrant: unused,
   };
@@ -12439,6 +12454,7 @@ describe('createConduitMcpHost — a remote answer that does not reach its machi
       listMachines: () => [],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: vi.fn(answer),
       nativeSupport: () => false,
@@ -12590,6 +12606,7 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
       listMachines: () => over.machines ?? [WIN],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
       nativeSupport: () => false,
@@ -12937,6 +12954,7 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
       listMachines: () => [],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest,
       nativeSupport: () => false,
@@ -13213,6 +13231,7 @@ describe('remote policy edits from this machine (CON-46 L4)', () => {
       listMachines: () => [VIEW_M1],
       connectMachine: unused,
       disconnectMachine: unused,
+      ownLinkName: () => undefined,
       selfName: () => 'this-machine',
       answerRemoteRequest: unused,
       nativeSupport: () => false,

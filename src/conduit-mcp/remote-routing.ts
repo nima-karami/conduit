@@ -150,6 +150,7 @@ export interface NetworkPort {
   disconnectMachine(machine: string): Promise<DisconnectMachineResult>;
   /** This machine's name, shown to a remote lead that must be answered here (remote_ask). */
   selfName(): string;
+  ownLinkName(machineId: string): string | undefined;
   /**
    * Sends the owner's answer to a request on a controlled machine (request.answer, CON-42). Resolves
    * when that machine acknowledges it; a drop is peer_unreachable and the answer is not replayed.

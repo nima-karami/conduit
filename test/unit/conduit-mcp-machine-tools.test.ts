@@ -99,6 +99,7 @@ function portWith(over: Partial<NetworkPort>): NetworkPort {
     listMachines: () => [],
     connectMachine: async () => ({ ok: true, value: OK }),
     disconnectMachine: async () => ({ ok: true, value: { machine: 'win-box', state: 'down' } }),
+    ownLinkName: () => undefined,
     selfName: () => 'this-machine',
     answerRemoteRequest: () => Promise.reject(new Error('not used by this test')),
     nativeSupport: () => false,

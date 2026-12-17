@@ -2272,7 +2272,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     };
   };
   const knownMachineName = (machineId: string): string | undefined =>
-    deps.network?.listMachines().find((m) => m.machine_id === machineId)?.machine;
+    deps.network?.ownLinkName(machineId);
   const machineName = (machineId: string): string => knownMachineName(machineId) ?? machineId;
   const policyService = createPolicyService({
     policyIo: deps.policyIo ?? createPolicyIo(path.join(deps.dir, 'policy.json')),

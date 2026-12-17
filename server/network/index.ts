@@ -1040,6 +1040,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     pushPolicy: (machineId: string, baseRev: number, doc: RemotePolicyDoc) =>
       policy.push(machineId, baseRev, doc),
     revokeRemoteGrant: (machineId: string, grantId: string) => policy.revoke(machineId, grantId),
+    ownLinkName: (machineId) => {
+      const record = store.get(machineId);
+      return record?.trust === 'own' ? record.name : undefined;
+    },
     selfName,
   };
 
