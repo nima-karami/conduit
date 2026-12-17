@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Add an Apple silicon Mac over SSH from Linux or Windows. If the Mac already runs Conduit, the link uses the desktop app’s existing server.
+
 ### Fixed
 
 - A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.

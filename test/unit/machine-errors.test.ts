@@ -52,7 +52,7 @@ describe('machineToolError', () => {
       error: { code: 'remote_unsupported', detail: { os: 'darwin', arch: 'arm64' } },
       code: 'remote_unsupported',
       retryable: false,
-      hint: 'Conduit has no build for that platform yet; it runs on linux x64 and windows x64',
+      hint: 'Conduit has no build for that platform yet; it runs on linux x64, windows x64 and macOS on Apple silicon',
     },
     {
       error: { code: 'remote_app_closed', detail: {} },
@@ -108,6 +108,14 @@ describe('machineToolError', () => {
       'peer_incompatible',
     ];
     expect(new Set(rows.map((r) => r.error.code))).toEqual(new Set(all));
+  });
+
+  it('the unsupported hint names macOS', () => {
+    const out = machineToolError(
+      { code: 'remote_unsupported', detail: { os: 'macos', arch: 'x64' } },
+      MACHINE,
+    );
+    expect(out.hint).toContain('macOS on Apple silicon');
   });
 
   it('remote_app_closed names the Mac the human needs to open', () => {
