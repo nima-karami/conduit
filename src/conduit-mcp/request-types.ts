@@ -1,4 +1,5 @@
 // Node-free: the renderer imports these wire types. See docs/specs/archive/2026-11-14-user-input-requests.md §4.1-4.2.
+import type { RequestMirror } from '../contracts/link-protocol';
 import type { GrantChoice } from './grant-store';
 import type { Grant, PolicyTarget } from './policy-types';
 import type { ToolName } from './tool-policy';
@@ -120,7 +121,10 @@ export const isVisibleRequest = (r: RequestRecord): r is VisibleRequestRecord =>
 export interface RemoteRequestFacts {
   machineName: string;
   stale: boolean;
-  permission: { tool: string; why: string; grantable: boolean } | null;
+  permission: RequestMirror['permission'];
+  sessionId?: string;
+  by?: NonNullable<RequestMirror['answer']>['by'];
+  byName?: string;
 }
 
 // `remote` on a record names the peer that asked for a permission (never a visible row), so a visible

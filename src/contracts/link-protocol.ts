@@ -1,4 +1,11 @@
 import { STATUS_TEXT_LIMIT } from '../agent-status-text';
+import { isAskDetail } from '../conduit-mcp/ask-detail';
+import {
+  GRANT_CHOICE_ON,
+  GRANT_FORS,
+  GRANT_WHO_KINDS,
+  type GrantChoice,
+} from '../conduit-mcp/grant-store';
 import type { RequestPriority } from '../conduit-mcp/request-types';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
 import { MAX_NAME_CHARS } from '../network/addresses';
@@ -40,7 +47,9 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 11 added `library.call` / `library.result`, sent by an ssh remote to its controller (CON-129).
 // minor 12 added size ownership; minor 13 added the session detail fields
 // (docs/plans/2026-12-16-linked-machines-as-one.plan.md, C1 and C2).
-export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
+// Minor 15 adds owner answers and their permission descriptions (remote-settings plan, E2).
+export const LINK_PROTOCOL = { major: 1, minor: 15 } as const;
+export const OWNER_ANSWER_MIN_MINOR = 15;
 /** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
 export const SESSION_DETAIL_MIN_MINOR = 13;
 export const MUTUAL_LINK_MIN_MINOR = 13;
@@ -400,10 +409,7 @@ export const REQUEST_MIRROR_STATES = [
 ] as const;
 export type RequestMirrorState = (typeof REQUEST_MIRROR_STATES)[number];
 
-/**
- * A request as A renders and answers it. Plain wire types, not B's RequestView: targets, args and
- * session ids are B's private detail and never cross the link.
- */
+/** See the remote-settings plan, E2, for the owner-only fields. */
 export interface RequestMirror {
   id: string;
   kind: RequestMirrorKind;
@@ -418,8 +424,24 @@ export interface RequestMirror {
   /** A display string, e.g. `handle@machine`; never parsed back into an identity. */
   requester: string;
   state: RequestMirrorState;
-  answer: { outcome: string; text?: string; values?: string[]; reason?: string; at: string } | null;
-  permission: { tool: string; why: string; grantable: boolean } | null;
+  sessionId?: string;
+  answer: {
+    outcome: string;
+    text?: string;
+    values?: string[];
+    reason?: string;
+    at: string;
+    by?: 'you' | 'machine' | 'default';
+    byName?: string;
+  } | null;
+  permission: {
+    tool: string;
+    why: string;
+    grantable: boolean;
+    detail?: string;
+    choices?: GrantChoice[];
+    canDenySession?: boolean;
+  } | null;
 }
 
 export interface RequestAnswerBody {
@@ -428,6 +450,8 @@ export interface RequestAnswerBody {
   values?: string[];
   reason?: string;
   grant?: boolean;
+  grantChoice?: GrantChoice;
+  scope?: 'session';
 }
 
 export interface WireMessage {
@@ -1538,22 +1562,27 @@ function isRequestList(v: unknown): boolean {
 
 function isRequestMirror(v: unknown): boolean {
   return (
-    hasKeys(v, [
-      'id',
-      'kind',
-      'title',
-      'body',
-      'options',
-      'multi',
-      'draft',
-      'priority',
-      'createdAt',
-      'expiresAt',
-      'requester',
-      'state',
-      'answer',
-      'permission',
-    ]) &&
+    hasKeys(
+      v,
+      [
+        'id',
+        'kind',
+        'title',
+        'body',
+        'options',
+        'multi',
+        'draft',
+        'priority',
+        'createdAt',
+        'expiresAt',
+        'requester',
+        'state',
+        'answer',
+        'permission',
+      ],
+      ['sessionId'],
+    ) &&
+    (v.sessionId === undefined || isWireSessionId(v.sessionId)) &&
     isPrintableCapped(v.id, REQUEST_ID_MAX) &&
     oneOf(v.kind, REQUEST_MIRROR_KINDS) &&
     isPrintableCapped(v.title, REQUEST_TITLE_MAX) &&
@@ -1593,28 +1622,47 @@ function isAnswerFields(v: Rec): boolean {
   );
 }
 
+function isWireGrantChoice(v: unknown): boolean {
+  return (
+    hasKeys(v, ['who', 'on', 'for']) &&
+    oneOf(v.who, GRANT_WHO_KINDS) &&
+    oneOf(v.on, GRANT_CHOICE_ON) &&
+    oneOf(v.for, GRANT_FORS)
+  );
+}
+
 function isRequestAnswerBody(v: unknown): boolean {
   return (
-    hasKeys(v, ['outcome'], ['text', 'values', 'reason', 'grant']) &&
+    hasKeys(v, ['outcome'], ['text', 'values', 'reason', 'grant', 'grantChoice', 'scope']) &&
     isAnswerFields(v) &&
-    (v.grant === undefined || bool(v.grant))
+    (v.grant === undefined || bool(v.grant)) &&
+    (v.grantChoice === undefined || isWireGrantChoice(v.grantChoice)) &&
+    (v.scope === undefined || v.scope === 'session')
   );
 }
 
 function isRequestMirrorAnswer(v: unknown): boolean {
   return (
-    hasKeys(v, ['outcome', 'at'], ['text', 'values', 'reason']) &&
+    hasKeys(v, ['outcome', 'at'], ['text', 'values', 'reason', 'by', 'byName']) &&
     isAnswerFields(v) &&
-    isPrintableCapped(v.at, REQUEST_TIMESTAMP_MAX)
+    isPrintableCapped(v.at, REQUEST_TIMESTAMP_MAX) &&
+    (v.by === undefined || oneOf(v.by, ['you', 'machine', 'default'])) &&
+    (v.byName === undefined || isPrintableCapped(v.byName, MAX_NAME_CHARS))
   );
 }
 
 function isRequestMirrorPermission(v: unknown): boolean {
   return (
-    hasKeys(v, ['tool', 'why', 'grantable']) &&
+    hasKeys(v, ['tool', 'why', 'grantable'], ['detail', 'choices', 'canDenySession']) &&
     isPrintableCapped(v.tool, PERMISSION_TOOL_MAX) &&
     isPrintableCapped(v.why, PERMISSION_WHY_MAX) &&
-    bool(v.grantable)
+    bool(v.grantable) &&
+    (v.detail === undefined || isAskDetail(v.detail)) &&
+    (v.choices === undefined ||
+      (Array.isArray(v.choices) &&
+        v.choices.length <= GRANT_WHO_KINDS.length * GRANT_CHOICE_ON.length * GRANT_FORS.length &&
+        v.choices.every(isWireGrantChoice))) &&
+    (v.canDenySession === undefined || bool(v.canDenySession))
   );
 }
 
