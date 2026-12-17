@@ -231,6 +231,8 @@ export function installStoryHost(initialSettings: AppSettings): void {
     },
     // The app's own answer on macOS, so Settings opens without the Linux and Windows row.
     fileManagerIntegration: async () => null,
+    // Logging off is the app's answer when no log file exists, so About renders without a fixture.
+    readLogTail: async () => ({ off: true, tail: '' }),
     subscribe(listener) {
       listeners.add(listener);
       return () => {
