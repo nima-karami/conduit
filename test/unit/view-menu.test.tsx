@@ -2,6 +2,7 @@
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { AgentNode } from '../../src/agent-node';
 import {
   type AgentsView,
   DEFAULT_AGENTS_VIEW,
@@ -49,13 +50,16 @@ async function key(k: string, el: Element = document.activeElement ?? document.b
 const COUNTS = { running: 3, needsYou: 1 };
 
 /** The Agents menu on its own state, the way the sidebar drives it. */
-async function renderAgents(initial: Partial<AgentsView> = {}) {
+async function renderAgents(
+  initial: Partial<AgentsView> = {},
+  machines: { id: string; name: string }[] = [],
+) {
   const seen: AgentsView[] = [];
   function Harness() {
     const [view, setView] = useState<AgentsView>({ ...DEFAULT_AGENTS_VIEW, ...initial });
     return createElement(ViewMenu, {
       label: 'Agents view options',
-      model: buildAgentsViewMenu(view, COUNTS, (next) => {
+      model: buildAgentsViewMenu(view, COUNTS, machines, (next) => {
         seen.push(next);
         setView(next);
       }),
@@ -76,7 +80,7 @@ const item = (label: string) =>
 
 describe('buildAgentsViewMenu', () => {
   const build = (v: Partial<AgentsView> = {}) =>
-    buildAgentsViewMenu({ ...DEFAULT_AGENTS_VIEW, ...v }, COUNTS, () => {});
+    buildAgentsViewMenu({ ...DEFAULT_AGENTS_VIEW, ...v }, COUNTS, [], () => {});
 
   it('has Sort, Group and Filter with the lead decisions options', () => {
     const m = build();
@@ -85,7 +89,7 @@ describe('buildAgentsViewMenu', () => {
       ['Group', 'radio', ['By status', 'By space', 'By agent type', 'None']],
       ['Filter', 'check', ['Running only', 'Needs you']],
     ]);
-    expect(m.sections[2].chips?.items.map((c) => c.label)).toEqual([
+    expect(m.sections[2].chips?.[0].items.map((c) => c.label)).toEqual([
       'Claude',
       'Codex',
       'Cursor',
@@ -105,6 +109,7 @@ describe('buildAgentsViewMenu', () => {
     const m = buildAgentsViewMenu(
       { ...DEFAULT_AGENTS_VIEW, group: 'type', kinds: ['codex'] },
       COUNTS,
+      [],
       onChange,
     );
     m.reset?.();
@@ -113,7 +118,12 @@ describe('buildAgentsViewMenu', () => {
 
   it('shows what each filter would keep, and nothing when it keeps none', () => {
     expect(build().sections[2].options.map((o) => o.hint)).toEqual(['3', '1']);
-    const none = buildAgentsViewMenu(DEFAULT_AGENTS_VIEW, { running: 0, needsYou: 0 }, () => {});
+    const none = buildAgentsViewMenu(
+      DEFAULT_AGENTS_VIEW,
+      { running: 0, needsYou: 0 },
+      [],
+      () => {},
+    );
     expect(none.sections[2].options.map((o) => o.hint)).toEqual([undefined, undefined]);
   });
 });
@@ -226,6 +236,7 @@ describe('ViewMenu', () => {
       runningOnly: true,
       needsYou: false,
       kinds: ['codex'],
+      machines: [],
     });
     expect(q('[role="menu"]')).not.toBeNull();
     expect(item('Name')?.getAttribute('aria-checked')).toBe('true');
@@ -323,4 +334,58 @@ describe('ViewMenu', () => {
     await click(trigger());
     expect(q('[role="menu"]')).toBeNull();
   });
+});
+
+it('hides the machine option and chips without linked machines', () => {
+  const model = buildAgentsViewMenu(DEFAULT_AGENTS_VIEW, COUNTS, [], vi.fn());
+  expect(model.sections[1].options.map((o) => o.id)).not.toContain('machine');
+  expect(model.sections[2].chips?.map((row) => row.label)).toEqual(['Agent type']);
+});
+
+it('Reset clears the machine filter', () => {
+  const onChange = vi.fn();
+  const model = buildAgentsViewMenu(
+    { ...DEFAULT_AGENTS_VIEW, machines: ['m-one'] },
+    COUNTS,
+    [{ id: 'm-one', name: 'Awby' }],
+    onChange,
+  );
+  expect(model.sections[1].options.map((o) => o.label)).toContain('By machine');
+  model.reset?.();
+  expect(onChange).toHaveBeenCalledWith(DEFAULT_AGENTS_VIEW);
+});
+
+it('excludes offline agents from Running only while keeping offline asks', () => {
+  const session: AgentNode = {
+    id: 'remote',
+    name: 'Remote',
+    home: '/w',
+    roots: [],
+    status: 'running',
+    createdAt: 0,
+    lastActiveAt: 0,
+    attentionReason: 'blocked',
+    remote: { machineId: 'm-one', machineName: 'Awby', offline: true },
+  };
+  expect(
+    agentViewCounts([session], { seen: {}, stateSince: {} }, new Set(), {
+      selection: { kind: 'all' },
+      matchingIds: new Set([session.id]),
+    }),
+  ).toEqual({ running: 0, needsYou: 1 });
+});
+
+it('navigates across chip rows, toggles a machine with Space, and closes with Escape', async () => {
+  const seen = await renderAgents({}, [{ id: 'm-one', name: 'Awby' }]);
+  await open();
+  item('Other')?.focus();
+  await key('ArrowDown');
+  expect(document.activeElement).toBe(item('This computer'));
+  await key('ArrowDown');
+  expect(document.activeElement).toBe(item('Awby'));
+  await key(' ');
+  await click(document.activeElement);
+  expect(seen.at(-1)?.machines).toEqual(['m-one']);
+  await key('Escape');
+  expect(document.activeElement).toBe(trigger());
 });

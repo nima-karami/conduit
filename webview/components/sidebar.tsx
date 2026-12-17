@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { resolveAgentIcon } from '../../src/agent-icon';
 import { sessionAgentLabel } from '../../src/agent-label';
+import type { AgentNode } from '../../src/agent-node';
 import {
   type AgentTreeGroup,
   type AgentTreeModel,
@@ -531,16 +532,19 @@ export function Sidebar({
     [sessions, filter, projectName, labelFor],
   );
   const kindOf = useCallback(
-    (s: Session) =>
-      agentKindOf(
+    (node: AgentNode) => {
+      const s = sessionsById.get(node.id);
+      if (!s) return 'other';
+      return agentKindOf(
         resolveAgentIcon({
           session: s,
           agents,
           boundCli: bindings[s.id]?.cli,
           handle: bindings[s.id]?.handle,
         }),
-      ),
-    [agents, bindings],
+      );
+    },
+    [agents, bindings, sessionsById],
   );
   // The By space groups follow the order the Spaces panel shows.
   const groupSpaces = useMemo(
@@ -1184,6 +1188,7 @@ export function Sidebar({
       selection: ui.selection,
       matchingIds,
     }),
+    [],
     setAgentsView,
   );
   const selected = selectionKey(ui.selection);

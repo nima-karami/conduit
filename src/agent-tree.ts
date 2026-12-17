@@ -1,3 +1,4 @@
+import type { AgentNode } from './agent-node';
 import {
   type AgentGroupKey,
   type AgentRuntime,
@@ -11,7 +12,10 @@ import {
   type AgentKind,
   type AgentsView,
   DEFAULT_AGENTS_VIEW,
+  effectiveAgentsView,
   kindGroupKey,
+  LOCAL_MACHINE,
+  machineGroupKey,
   spaceGroupKey,
 } from './sidebar-view';
 import type { Project, Session } from './types';
@@ -21,7 +25,7 @@ import type { Project, Session } from './types';
  * Pure and iterative throughout: ancestry comes from persisted, possibly malformed records.
  */
 
-export function sessionTreeParent(session: Session): string | null {
+export function sessionTreeParent(session: AgentNode): string | null {
   return session.treeParentId === undefined
     ? (session.openedBy?.sessionId ?? null)
     : session.treeParentId;
@@ -86,32 +90,34 @@ const maxState = (a: AgentState, b: AgentState): AgentState => (RANK[a] >= RANK[
 const discount = (s: AgentState): AgentState => (s === 'done' ? 'idle' : s);
 const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function inSelection(s: Session, selection: SpaceSelection): boolean {
+export function inSelection(s: AgentNode, selection: SpaceSelection): boolean {
   if (selection.kind === 'all') return true;
   if (selection.kind === 'none') return s.projectId === undefined;
   return s.projectId === selection.projectId;
 }
 
 /** A row the runtime has not seen yet ages from lastActiveAt, never from the future. */
-function sinceFallback(s: Session): number {
+function sinceFallback(s: AgentNode): number {
   const now = Date.now();
   return Number.isFinite(s.lastActiveAt) ? Math.min(s.lastActiveAt, now) : now;
 }
 
 /** Without a seen entry the id is baselined, so it can never read as Done. */
-function ownState(s: Session, runtime: AgentRuntime, asks: ReadonlySet<string>): AgentState {
+function ownState(s: AgentNode, runtime: AgentRuntime, asks: ReadonlySet<string>): AgentState {
   return agentOwnState(s, runtime.seen[s.id] ?? Number.POSITIVE_INFINITY, asks.has(s.id));
 }
 
 /** Running only, Needs you (own state, so a lead is never kept for its helper) and the kinds. */
 function passesFilters(
-  s: Session,
+  s: AgentNode,
   view: AgentsView,
   runtime: AgentRuntime,
   asks: ReadonlySet<string>,
-  kindOf: (s: Session) => AgentKind,
+  kindOf: (s: AgentNode) => AgentKind,
 ): boolean {
-  if (view.runningOnly && s.status !== 'running') return false;
+  if (view.runningOnly && (s.status !== 'running' || s.remote?.offline)) return false;
+  if (view.machines.length > 0 && !view.machines.includes(s.remote?.machineId ?? LOCAL_MACHINE))
+    return false;
   if (view.needsYou && ownState(s, runtime, asks) !== 'blocked') return false;
   return view.kinds.length === 0 || view.kinds.includes(kindOf(s));
 }
@@ -136,11 +142,11 @@ function breakCycles(parent: Map<string, string | null>): void {
   }
 }
 
-const byName = (a: Session | undefined, b: Session | undefined) =>
+const byName = (a: AgentNode | undefined, b: AgentNode | undefined) =>
   (a?.name ?? '').localeCompare(b?.name ?? '', undefined, { sensitivity: 'base', numeric: true });
 
 export function buildAgentTree(input: {
-  sessions: readonly Session[];
+  sessions: readonly AgentNode[];
   knownSessionIds?: ReadonlySet<string>;
   runtime: AgentRuntime;
   ui: SidebarUiState;
@@ -149,9 +155,10 @@ export function buildAgentTree(input: {
   /** The ⋯ menu's options; absent = the defaults, which are the sidebar as it was. */
   view?: AgentsView;
   /** Which agent family a session belongs to (the kind filter and By agent type). */
-  kindOf?: (s: Session) => AgentKind;
+  kindOf?: (s: AgentNode) => AgentKind;
   /** The Spaces in panel order: the By space groups follow it. */
   spaces?: readonly { id: string }[];
+  machines?: readonly { id: string }[];
   /**
    * Lead session id to the count of remote sessions it opened (docs/plans/2026-11-16-remote-ssh-
    * machines-ui.plan.md decision 8). They count toward the fold and the descendant count, and make
@@ -161,7 +168,11 @@ export function buildAgentTree(input: {
 }): AgentTreeModel {
   const { runtime, ui } = input;
   const remoteOf = (id: string) => input.remoteChildren?.get(id) ?? 0;
-  const view = input.view ?? DEFAULT_AGENTS_VIEW;
+  const machines = input.machines ?? [];
+  const view = effectiveAgentsView(
+    input.view ?? DEFAULT_AGENTS_VIEW,
+    new Set(machines.map((m) => m.id)),
+  );
   const kindOf = input.kindOf ?? (() => 'other' as const);
   const included = input.sessions.filter(
     (s) =>
@@ -177,7 +188,9 @@ export function buildAgentTree(input: {
   const parent = new Map<string, string | null>();
   for (const s of included) {
     const p = sessionTreeParent(s);
-    parent.set(s.id, p && p !== s.id && byKey.has(p) && !pinnedSet.has(s.id) ? p : null);
+    const lead = p === null ? undefined : byKey.get(p);
+    const sameMachine = view.group !== 'machine' || lead?.remote?.machineId === s.remote?.machineId;
+    parent.set(s.id, lead && p !== s.id && sameMachine && !pinnedSet.has(s.id) ? p : null);
   }
   breakCycles(parent);
 
@@ -291,6 +304,15 @@ export function buildAgentTree(input: {
         key,
         unpinned.filter((id) => placed(id) === key),
       );
+  } else if (view.group === 'machine') {
+    for (const key of [
+      machineGroupKey(undefined),
+      ...machines.map(({ id }) => machineGroupKey(id)),
+    ])
+      push(
+        key,
+        unpinned.filter((id) => machineGroupKey(byKey.get(id)?.remote?.machineId) === key),
+      );
   } else if (view.group === 'type') {
     for (const kind of AGENT_KINDS)
       push(
@@ -375,12 +397,12 @@ function hueOf(projectId: string): SpaceHue {
 
 export function buildSpaceRows(input: {
   projects: readonly Project[];
-  sessions: readonly Session[];
+  sessions: readonly AgentNode[];
   runtime: AgentRuntime;
   askSessionIds: ReadonlySet<string>;
 }): SpaceRowModel[] {
   const { sessions, runtime, askSessionIds } = input;
-  const stateOf = (members: readonly Session[]): AgentState | null => {
+  const stateOf = (members: readonly AgentNode[]): AgentState | null => {
     let best: AgentState | null = null;
     for (const s of members) {
       const st = ownState(s, runtime, askSessionIds);

@@ -1,3 +1,4 @@
+import type { AgentNode } from '../src/agent-node';
 import { inSelection } from '../src/agent-tree';
 import { type AgentRuntime, agentOwnState, type SpaceSelection } from '../src/sidebar-state';
 import {
@@ -10,11 +11,11 @@ import {
   DEFAULT_SPACES_VIEW,
   isDefaultAgentsView,
   isDefaultSpacesView,
+  LOCAL_MACHINE,
   SPACES_SORTS,
   type SpacesView,
   toggleKind,
 } from '../src/sidebar-view';
-import type { Session } from '../src/types';
 import { SIDEBAR_STR } from './sidebar-strings';
 
 /**
@@ -33,7 +34,8 @@ export interface ViewMenuOption {
 }
 
 export interface ViewMenuChip {
-  id: AgentKind;
+  id: string;
+  glyph?: AgentKind;
   label: string;
   checked: boolean;
   onSelect: () => void;
@@ -46,7 +48,7 @@ export interface ViewMenuSection {
   kind: 'radio' | 'check';
   options: ViewMenuOption[];
   /** A multi-select row of chips under the options (agent type). */
-  chips?: { label: string; items: ViewMenuChip[] };
+  chips?: { label: string; items: ViewMenuChip[] }[];
 }
 
 export interface ViewMenuModel {
@@ -57,7 +59,7 @@ export interface ViewMenuModel {
 
 /** How many agents each Filter option would keep, so the menu says what a switch is worth. */
 export function agentViewCounts(
-  sessions: readonly Session[],
+  sessions: readonly AgentNode[],
   runtime: AgentRuntime,
   askSessionIds: ReadonlySet<string>,
   /** The Space and search the list is already narrowed by: a hint counts what the switch would show. */
@@ -68,7 +70,7 @@ export function agentViewCounts(
   for (const s of sessions) {
     if (!inSelection(s, scope.selection) || !scope.matchingIds.has(s.id)) continue;
     if (s.status !== 'running') continue;
-    running++;
+    if (!s.remote?.offline) running++;
     // An unseen id is baselined, as in the tree, so it can never read as Done here either.
     if (
       agentOwnState(s, runtime.seen[s.id] ?? Number.POSITIVE_INFINITY, askSessionIds.has(s.id)) ===
@@ -84,12 +86,46 @@ const countHint = (n: number): string | undefined => (n > 0 ? String(n) : undefi
 export function buildAgentsViewMenu(
   view: AgentsView,
   counts: { running: number; needsYou: number },
+  machines: readonly { id: string; name: string }[],
   onChange: (next: AgentsView) => void,
 ): ViewMenuModel {
   const V = SIDEBAR_STR.viewMenu;
   const set = (patch: Partial<AgentsView>) => () => onChange({ ...view, ...patch });
+  const agentChips = {
+    label: V.agentType,
+    items: AGENT_KINDS.map((id) => ({
+      id,
+      glyph: id,
+      label: V.kinds[id],
+      checked: view.kinds.includes(id),
+      onSelect: set({ kinds: toggleKind(view.kinds, id) }),
+    })),
+  };
+  const chips =
+    machines.length === 0
+      ? [agentChips]
+      : [
+          agentChips,
+          {
+            label: V.machine,
+            items: [{ id: LOCAL_MACHINE, name: V.thisComputer }, ...machines].map(
+              ({ id, name }) => ({
+                id,
+                label: name,
+                checked: view.machines.includes(id),
+                onSelect: set({
+                  machines: view.machines.includes(id)
+                    ? view.machines.filter((m) => m !== id)
+                    : [...view.machines, id].sort(),
+                }),
+              }),
+            ),
+          },
+        ];
   return {
-    reset: isDefaultAgentsView(view) ? null : () => onChange({ ...DEFAULT_AGENTS_VIEW, kinds: [] }),
+    reset: isDefaultAgentsView(view)
+      ? null
+      : () => onChange({ ...DEFAULT_AGENTS_VIEW, kinds: [], machines: [] }),
     sections: [
       {
         id: 'sort',
@@ -106,12 +142,14 @@ export function buildAgentsViewMenu(
         id: 'group',
         label: V.group,
         kind: 'radio',
-        options: AGENT_GROUPINGS.map((id) => ({
-          id,
-          label: V.groups[id],
-          checked: view.group === id,
-          onSelect: set({ group: id }),
-        })),
+        options: AGENT_GROUPINGS.filter((id) => id !== 'machine' || machines.length > 0).map(
+          (id) => ({
+            id,
+            label: V.groups[id],
+            checked: view.group === id,
+            onSelect: set({ group: id }),
+          }),
+        ),
       },
       {
         id: 'filter',
@@ -133,15 +171,7 @@ export function buildAgentsViewMenu(
             onSelect: set({ needsYou: !view.needsYou }),
           },
         ],
-        chips: {
-          label: V.agentType,
-          items: AGENT_KINDS.map((id) => ({
-            id,
-            label: V.kinds[id],
-            checked: view.kinds.includes(id),
-            onSelect: set({ kinds: toggleKind(view.kinds, id) }),
-          })),
-        },
+        chips,
       },
     ],
   };

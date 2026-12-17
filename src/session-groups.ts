@@ -14,7 +14,7 @@ export function groupKeyOf(s: Pick<Session, 'projectId'>, projects: readonly Pro
 export function sessionMatchesFilter(
   s: Pick<Session, 'name' | 'home' | 'roots'>,
   q: string,
-  ctx: { projectName: string | undefined; agentLabel: string },
+  ctx: { projectName: string | undefined; agentLabel: string; machineName?: string },
 ): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
@@ -24,6 +24,7 @@ export function sessionMatchesFilter(
     baseName(s.home),
     ...s.roots.map(baseName),
     ctx.agentLabel,
+    ctx.machineName ?? '',
   ];
   return fields.some((f) => f.toLowerCase().includes(needle));
 }

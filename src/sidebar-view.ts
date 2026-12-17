@@ -8,7 +8,7 @@ import type { Session } from './types';
  */
 
 export type AgentSort = 'recent' | 'name' | 'status' | 'created';
-export type AgentGrouping = 'status' | 'space' | 'type' | 'none';
+export type AgentGrouping = 'status' | 'space' | 'type' | 'machine' | 'none';
 /** The agent family a row's icon belongs to; `other` is every glyph without its own entry. */
 export type AgentKind = 'claude' | 'codex' | 'cursor' | 'other';
 
@@ -19,10 +19,18 @@ export interface AgentsView {
   needsYou: boolean;
   /** Empty = every kind. */
   kinds: AgentKind[];
+  /** Machine ids, or LOCAL_MACHINE. Empty = every machine. */
+  machines: string[];
 }
 
 export const AGENT_SORTS: readonly AgentSort[] = ['recent', 'name', 'status', 'created'];
-export const AGENT_GROUPINGS: readonly AgentGrouping[] = ['status', 'space', 'type', 'none'];
+export const AGENT_GROUPINGS: readonly AgentGrouping[] = [
+  'status',
+  'space',
+  'type',
+  'machine',
+  'none',
+];
 export const AGENT_KINDS: readonly AgentKind[] = ['claude', 'codex', 'cursor', 'other'];
 
 export const DEFAULT_AGENTS_VIEW: AgentsView = {
@@ -31,6 +39,7 @@ export const DEFAULT_AGENTS_VIEW: AgentsView = {
   runningOnly: false,
   needsYou: false,
   kinds: [],
+  machines: [],
 };
 
 export type SpacesSort = 'manual' | 'name' | 'recent';
@@ -63,7 +72,7 @@ const flag = (v: unknown, def: boolean): boolean => (typeof v === 'boolean' ? v 
 /** Tolerant per field: a bad field takes its default, the rest survive. */
 export function coerceAgentsView(value: unknown): AgentsView {
   const d = DEFAULT_AGENTS_VIEW;
-  if (!isRecord(value)) return { ...d, kinds: [] };
+  if (!isRecord(value)) return { ...d, kinds: [], machines: [] };
   const picked = new Set(
     Array.isArray(value.kinds) ? value.kinds.filter((k) => AGENT_KINDS.includes(k)) : [],
   );
@@ -74,6 +83,13 @@ export function coerceAgentsView(value: unknown): AgentsView {
     needsYou: flag(value.needsYou, d.needsYou),
     // Canonical order, so two equal selections serialise equal.
     kinds: AGENT_KINDS.filter((k) => picked.has(k)),
+    machines: Array.isArray(value.machines)
+      ? [
+          ...new Set(
+            value.machines.filter((id): id is string => typeof id === 'string' && id !== ''),
+          ),
+        ].sort()
+      : [],
   };
 }
 
@@ -102,7 +118,8 @@ export function isDefaultAgentsView(v: AgentsView): boolean {
     v.group === d.group &&
     v.runningOnly === d.runningOnly &&
     v.needsYou === d.needsYou &&
-    v.kinds.length === 0
+    v.kinds.length === 0 &&
+    v.machines.length === 0
   );
 }
 
@@ -112,7 +129,7 @@ export function isDefaultSpacesView(v: SpacesView): boolean {
 
 /** The options that can hide an agent; sort and group never do. */
 export function hasAgentFilters(v: AgentsView): boolean {
-  return v.runningOnly || v.needsYou || v.kinds.length > 0;
+  return v.runningOnly || v.needsYou || v.kinds.length > 0 || v.machines.length > 0;
 }
 
 /** Claude, Codex and Cursor have their own chips; a custom icon or any other mark is Other. */
@@ -131,6 +148,25 @@ export function toggleKind(kinds: readonly AgentKind[], kind: AgentKind): AgentK
 
 /** The Space group keys use the project id; sessions without a Space share the empty id. */
 export const spaceGroupKey = (projectId: string | undefined) => `space:${projectId ?? ''}` as const;
+export const LOCAL_MACHINE = 'local';
+
+export const machineGroupKey = (machineId: string | undefined) =>
+  `machine:${machineId ?? LOCAL_MACHINE}` as const;
+
+/** A saved machine group or filter has no effect while no machine is linked. */
+export function effectiveAgentsView(
+  view: AgentsView,
+  linkedMachineIds: ReadonlySet<string>,
+): AgentsView {
+  if (linkedMachineIds.size > 0 || (view.group !== 'machine' && view.machines.length === 0))
+    return view;
+  return {
+    ...view,
+    group: view.group === 'machine' ? DEFAULT_AGENTS_VIEW.group : view.group,
+    machines: [],
+  };
+}
+
 export const kindGroupKey = (kind: AgentKind) => `type:${kind}` as const;
 
 /**

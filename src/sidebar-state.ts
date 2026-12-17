@@ -1,3 +1,4 @@
+import type { AgentNode } from './agent-node';
 import { AGENT_KINDS } from './sidebar-view';
 import type { AgentStatusText, AttentionReason, Session } from './types';
 
@@ -13,7 +14,12 @@ export type AgentGroup = 'pinned' | AgentState;
  * A group's identity for folding. The Space and type groups of the ⋯ menu's Group option join the
  * status ones; `flat` (Group: None) has no header, so it never folds and is never stored (parse drops it).
  */
-export type AgentGroupKey = AgentGroup | 'flat' | `space:${string}` | `type:${string}`;
+export type AgentGroupKey =
+  | AgentGroup
+  | 'flat'
+  | `space:${string}`
+  | `type:${string}`
+  | `machine:${string}`;
 export type SpaceSelection =
   | { kind: 'all' }
   | { kind: 'none' }
@@ -69,6 +75,7 @@ const isGroup = (x: unknown): x is AgentGroupKey =>
   GROUPS.includes(x as AgentGroup) ||
   (typeof x === 'string' &&
     (x.startsWith('space:') ||
+      (x.startsWith('machine:') && x.length > 'machine:'.length) ||
       (x.startsWith('type:') && AGENT_KINDS.includes(x.slice(5) as never))));
 
 /** Tolerant per field: a bad field takes its default, the rest survive. */
@@ -88,27 +95,27 @@ export function parseSidebarUi(value: unknown): SidebarUiState {
 }
 
 /** The app compatibility boundary for the server facts: an old or odd value reads as null/0. */
-function completionsOf(s: Pick<Session, 'completions'>): number {
+function completionsOf(s: Pick<AgentNode, 'completions'>): number {
   const c = s.completions;
   return typeof c === 'number' && Number.isInteger(c) && c >= 0 ? c : 0;
 }
 
-function reasonOf(s: Pick<Session, 'attentionReason'>): AttentionReason {
+function reasonOf(s: Pick<AgentNode, 'attentionReason'>): AttentionReason {
   const r = s.attentionReason;
   return r === 'blocked' || r === 'bell' || r === 'stuck' ? r : null;
 }
 
 /** Spec §4 "Own row status"; legacy needsAttention/completedRun and repo dirtiness play no part. */
-export function agentOwnState(session: Session, seen: number, hasAsk: boolean): AgentState {
+export function agentOwnState(session: AgentNode, seen: number, hasAsk: boolean): AgentState {
   if (session.status !== 'running') return 'stopped';
   if (reasonOf(session) !== null || hasAsk) return 'blocked';
-  if (session.busy) return 'working';
+  if (session.busy) return session.remote?.offline ? 'idle' : 'working';
   if (completionsOf(session) > seen) return 'done';
   return 'idle';
 }
 
 export function agentRowStatusText(
-  session: Session,
+  session: AgentNode,
   state: AgentState,
   hasAsk: boolean,
 ): AgentStatusText | undefined {
@@ -119,7 +126,7 @@ export function agentRowStatusText(
   return undefined;
 }
 
-function initialSince(s: Session, now: number): number {
+function initialSince(s: AgentNode, now: number): number {
   return Number.isFinite(s.lastActiveAt) ? Math.min(s.lastActiveAt, now) : now;
 }
 
@@ -135,8 +142,8 @@ function sameRecord(a: Readonly<Record<string, number>>, b: Record<string, numbe
  */
 export function advanceAgentRuntime(input: {
   previous: AgentRuntime | null;
-  before: readonly Session[];
-  sessions: readonly Session[];
+  before: readonly AgentNode[];
+  sessions: readonly AgentNode[];
   previousAskSessionIds: ReadonlySet<string>;
   askSessionIds: ReadonlySet<string>;
   viewedTerminalIds: ReadonlySet<string>;

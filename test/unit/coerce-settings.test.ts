@@ -646,6 +646,7 @@ describe('coerceSettings — sidebar panel views', () => {
       runningOnly: false,
       needsYou: false,
       kinds: [],
+      machines: [],
     });
     expect(r.sidebarSpacesView).toEqual({ sort: 'manual', hideEmpty: false });
     expect(r.sidebarLinksView).toEqual({ sort: 'online', show: 'everyone' });
@@ -670,6 +671,7 @@ describe('coerceSettings — sidebar panel views', () => {
         group: 'type',
         runningOnly: true,
         kinds: ['claude', 'cursor'],
+        machines: [],
       },
       sidebarSpacesView: { sort: 'recent', hideEmpty: true },
       sidebarLinksView: { sort: 'name', show: 'machines' },

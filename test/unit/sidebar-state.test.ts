@@ -294,3 +294,7 @@ describe('agentOwnState — stuck screens (CON-151)', () => {
     expect(agentOwnState(S('a', { attentionReason: 'stuck' }), 0, false)).toBe('blocked');
   });
 });
+
+it('preserves a saved machine fold', () => {
+  expect(parseSidebarUi({ foldedGroups: ['machine:m-1'] }).foldedGroups).toEqual(['machine:m-1']);
+});
