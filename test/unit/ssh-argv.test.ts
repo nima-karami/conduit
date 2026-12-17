@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { devNull } from 'node:os';
+import { win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { remoteForTest } from '../../src/network/remote-scripts';
 import {
@@ -16,12 +18,15 @@ import {
 const join = (...p: string[]) => p.join('/');
 
 describe('control paths that ssh must read whole', () => {
-  // ssh -G resolves its config without connecting, so these run the real ssh on our argv. A
+  // ssh -G resolves its config without connecting, so these run the real ssh on our argv; -F
+  // devNull keeps the machine's own ssh config out of it. A
   // Windows profile or "Application Support" puts a space in the dir; ssh splits an -o value on
   // whitespace, and it expands %-tokens in a ControlPath.
   const resolved = (argv: string[]) => {
     const options = argv.slice(0, argv.indexOf('--'));
-    const r = spawnSync('ssh', ['-G', ...options, 'example.invalid'], { encoding: 'utf8' });
+    const r = spawnSync('ssh', ['-F', devNull, '-G', ...options, 'example.invalid'], {
+      encoding: 'utf8',
+    });
     return {
       status: r.status,
       controlPath: /^controlpath (.*)$/m.exec(r.stdout)?.[1],
@@ -55,6 +60,13 @@ describe('control paths that ssh must read whole', () => {
 
   it('doubles % so ssh expands only the hash token', () => {
     expect(controlPathIn('/tmp/100%', join)).toBe('/tmp/100%%/%C');
+  });
+
+  it('cannot keep an env reference literal, which is why controlDir skips such a dir', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal ${ in a path is the input under test
+    const controlPath = controlPathIn('/tmp/x${HOME}', join);
+    const r = resolved(sshArgv({ target: 'vm', controlPath, remote: ['true'] }) as string[]);
+    expect(r.controlPath ?? r.stderr).not.toMatch(/^\/tmp\/x\$\{HOME\}\//);
   });
 });
 
@@ -225,7 +237,7 @@ describe('controlDir', () => {
     uid: 1000,
     instance: 'abc',
   };
-  const at = (length: number) => 'u'.repeat(length - '/ssh'.length);
+  const at = (length: number) => `/${'u'.repeat(length - '/ssh'.length - 1)}`;
 
   it('allows 45-byte dirs', () => {
     expect(CONTROL_DIR_MAX_BYTES).toBe(45);
@@ -250,6 +262,34 @@ describe('controlDir', () => {
     expect(controlDir({ ...base, userData: at(60), xdgRuntimeDir: '/run/user/1000', join })).toBe(
       '/run/user/1000/conduit-ssh-abc',
     );
+  });
+
+  it('skips a dir with ${ in it, which ssh would expand', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal ${ in a path is the input under test
+    expect(controlDir({ ...base, userData: '/home/a${b}', join })).toBe(
+      '/tmp/conduit-ssh-1000-abc',
+    );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal ${ in a path is the input under test
+    expect(controlDir({ ...base, userData: at(60), xdgRuntimeDir: '/run/${X}', join })).toBe(
+      '/tmp/conduit-ssh-1000-abc',
+    );
+  });
+
+  it('skips a relative or ~ TMPDIR, which ssh and mkdir would resolve differently', () => {
+    for (const tmpdir of ['tmp', '~/t', './t']) {
+      expect(controlDir({ ...base, tmpdir, userData: at(60), join })).toBe(
+        '/tmp/conduit-ssh-1000-abc',
+      );
+    }
+  });
+
+  it('accepts a Windows drive or UNC userData with a space', () => {
+    const win = { ...base, platform: 'win32' as const, join: win32.join };
+    expect(controlDir({ ...win, userData: 'C:\\Users\\First Last\\Conduit' })).toBe(
+      'C:\\Users\\First Last\\Conduit\\ssh',
+    );
+    expect(controlDir({ ...win, userData: '\\\\srv\\home\\c' })).toBe('\\\\srv\\home\\c\\ssh');
+    expect(controlDir({ ...win, userData: 'Users\\c', tmpdir: 'T' })).toBeNull();
   });
 
   it('ignores a relative XDG_RUNTIME_DIR', () => {
@@ -315,8 +355,8 @@ describe('controlDir', () => {
   });
 
   it('counts bytes, not characters', () => {
-    // 21 characters but 42 bytes: the dir is 46 bytes once '/ssh' is added, one past the limit.
-    const userData = 'é'.repeat(21);
+    // 22 characters but 42 bytes: the dir is 46 bytes once '/ssh' is added, one past the limit.
+    const userData = `/${'é'.repeat(20)}x`;
     expect(userData.length + '/ssh'.length).toBeLessThanOrEqual(45);
     expect(new TextEncoder().encode(userData).length + '/ssh'.length).toBe(46);
     expect(controlDir({ ...base, userData, join })).toBe('/tmp/conduit-ssh-1000-abc');

@@ -48,7 +48,7 @@ import {
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
 import type { TerminalRuntime } from '../../src/contracts/terminal-runtime';
-import { personSshArgv } from '../../src/network/ssh-argv';
+import { controlDir, controlPathIn, personSshArgv } from '../../src/network/ssh-argv';
 import {
   LINK_ENDPOINT_FILE,
   readServerVersion,
@@ -356,6 +356,24 @@ it('restores a sleeping guest’s last directory on server startup', async () =>
     entry: { label: 'Image maker', link: 'down' },
   });
 });
+
+/**
+ * The control dir the service picks for a test server, from the same inputs index.ts passes. On a
+ * Mac the test's tmpdir userData is too long, so it is a /tmp fallback, not <userData>/ssh.
+ */
+function serviceControlDir(userData: string): string {
+  const dir = controlDir({
+    platform: process.platform,
+    userData,
+    tmpdir: tmpdir(),
+    xdgRuntimeDir: process.env.XDG_RUNTIME_DIR,
+    uid: process.getuid?.() ?? 0,
+    instance: 'service-test',
+    join,
+  });
+  if (dir === null) throw new Error(`no control dir fits for ${userData}`);
+  return dir;
+}
 
 function server(name: string, endpointIn?: (root: string) => string, opts: ServerOpts = {}) {
   const root = testTempDir('conduit-net-');
@@ -1031,8 +1049,8 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(answer).toEqual({ sessionId: 'sess-needs-person' });
     expect(a.opened).toHaveLength(1);
     const [{ command, folder }] = a.opened;
-    // The dialer's controlDir is <userData>/ssh; the pane must share it or its master is not reused.
-    const controlPath = join(dirname(a.dir), 'ssh', '%C');
+    // The pane must share the dialer's control dir, or its master is not reused.
+    const controlPath = controlPathIn(serviceControlDir(dirname(a.dir)), join);
     const argv = personSshArgv({ target: 'fake', controlPath });
     if (!Array.isArray(argv)) throw new Error('expected an argv');
     expect(command).toEqual({ command: process.env.CONDUIT_SSH_PATH || 'ssh', args: argv });
@@ -1136,8 +1154,8 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       userData,
     });
     expect(result).toEqual({ ok: false, error: { code: 'bridge_no_server' } });
-    // The control dir is the one controlDir() chose under userData, created by the dial.
-    expect(existsSync(join(userData, 'ssh'))).toBe(true);
+    // The dial created the control dir controlDir() chose.
+    expect(existsSync(serviceControlDir(userData))).toBe(true);
   });
 
   it('a stale record from a crashed run is dropped before the endpoint listens', async () => {

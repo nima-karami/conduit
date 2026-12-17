@@ -129,7 +129,17 @@ const CONTROL_HASH_SUFFIX_BYTES = 41;
 export const CONTROL_DIR_MAX_BYTES =
   SOCKET_PATH_MAX_BYTES - MUX_BIND_SUFFIX_BYTES - CONTROL_HASH_SUFFIX_BYTES;
 
-function fitsControlPath(dir: string): boolean {
+function isAbsoluteFor(dir: string, platform: NodeJS.Platform): boolean {
+  return platform === 'win32' ? /^([A-Za-z]:[\\/]|\\\\)/.test(dir) : dir.startsWith('/');
+}
+
+/**
+ * A dir ssh will read back as itself, short enough to bind. ssh expands ${ENV} in a ControlPath
+ * with no escape for it, and a relative dir (or a leading ~) names a different place for ssh than
+ * for our mkdir, so those candidates are skipped rather than escaped.
+ */
+function usableControlDir(dir: string, platform: NodeJS.Platform): boolean {
+  if (!isAbsoluteFor(dir, platform) || dir.includes('${')) return false;
   // Bytes, not characters: the kernel measures a socket path in bytes.
   return new TextEncoder().encode(dir).length <= CONTROL_DIR_MAX_BYTES;
 }
@@ -161,11 +171,14 @@ export function controlDir(o: {
   const shared = `conduit-ssh-${o.uid}-${o.instance}`;
   const candidates: (string | null)[] = [
     o.join(o.userData, 'ssh'),
-    o.xdgRuntimeDir?.startsWith('/') ? o.join(o.xdgRuntimeDir, `conduit-ssh-${o.instance}`) : null,
+    o.xdgRuntimeDir ? o.join(o.xdgRuntimeDir, `conduit-ssh-${o.instance}`) : null,
     o.join(o.tmpdir, shared),
     o.platform === 'win32' ? null : `/tmp/${shared}`,
   ];
-  return candidates.find((dir): dir is string => dir !== null && fitsControlPath(dir)) ?? null;
+  return (
+    candidates.find((dir): dir is string => dir !== null && usableControlDir(dir, o.platform)) ??
+    null
+  );
 }
 
 export type E2eSshArgsPrefix =
