@@ -14,6 +14,8 @@ All notable user-facing changes to Conduit. Format follows
 - Agents from linked machines appear in the Agents tree and search. Group or filter them by machine, and open their terminals from the same list. Offline agents stay visible with their last known information.
 - Answer questions and permission requests from your linked machines in **Needs you**. Review the full action before allowing it, and see which machine answered.
 
+- Pick a linked machine in **Settings** to change its defaults, agents, launchers, and usage-limit rules. When a link drops, Settings keeps its last values visible until you reconnect.
+
 ### Fixed
 
 - Reconnect finds a linked machine’s running server after the old runtime folder has been cleaned up.
