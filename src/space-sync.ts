@@ -37,6 +37,7 @@ export const SPACE_RECORDS_MAX = 500,
   SPACE_IDS_MAX = 16,
   SPACE_ID_CHARS = 64,
   SPACE_STAMP_JUMP_MAX = 1_000_000;
+// UTF-16 units, as normalizeProjectName counts.
 export const SPACE_NAME_UNITS = 80;
 export type SpaceChange = {
   kind: 'added' | 'renamed' | 'deleted' | 'matched' | 'held';
@@ -46,7 +47,7 @@ export type SpaceChange = {
 export interface MergeResult {
   book: SpaceBook;
   changes: SpaceChange[];
-  refused: { name: string; reason: 'stamp' | 'name' }[];
+  refused: { name: string; reason: 'stamp' | 'name' | 'capacity' }[];
 }
 export interface MergeOptions {
   newLocalId(): string;
@@ -56,8 +57,10 @@ export interface MergeOptions {
 
 const control = /\p{Cc}/u;
 
+/** The name on a link: NFC, no controls, collapsed spaces and at most 80 units without splitting a pair. */
 export function wireName(name: string): string {
   const collapsed = name
+    .normalize('NFC')
     .trim()
     .replace(/\s+/g, ' ')
     .replace(/\p{Cc}/gu, '');
@@ -186,6 +189,48 @@ function unionIds(ids: readonly string[], others: readonly string[]): string[] {
   return [...new Set([...ids, ...others])].sort().slice(0, SPACE_IDS_MAX);
 }
 
+function compareRecord(a: SpaceRecord, b: SpaceRecord): number {
+  return compareStamp(a.stamp, b.stamp) || compareText(wireName(a.name), wireName(b.name));
+}
+
+function groupLive(records: SpaceRecord[], spaces: StoredSpace[]): SpaceRecord[] {
+  const parent = new Map<string, string>();
+  const root = (id: string): string => {
+    const next = parent.get(id);
+    if (next === undefined || next === id) return id;
+    const key = root(next);
+    parent.set(id, key);
+    return key;
+  };
+  const connect = ([first, ...rest]: string[]) => {
+    if (first === undefined) return;
+    const key = root(first);
+    for (const id of rest) parent.set(root(id), key);
+  };
+  for (const record of records) connect(record.ids);
+  for (const space of spaces) connect(space.sharedIds);
+
+  const groups = new Map<string, { winner: SpaceRecord; ids: Set<string>; fresh: boolean }>();
+  for (const record of records) {
+    const [first] = record.ids;
+    if (first === undefined) continue;
+    const key = root(first);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { winner: record, ids: new Set(record.ids), fresh: record.fresh });
+      continue;
+    }
+    for (const id of record.ids) group.ids.add(id);
+    if (compareRecord(record, group.winner) > 0) group.winner = record;
+    group.fresh ||= record.fresh;
+  }
+  return [...groups.values()].map(({ winner, ids, fresh }) => ({
+    ...winner,
+    ids: [...ids].sort(),
+    fresh,
+  }));
+}
+
 function settle(book: SpaceBook, options: MergeOptions, changes: SpaceChange[]): void {
   for (const space of [...book.spaces]) {
     const covering = book.tombstones.filter((tombstone) =>
@@ -205,14 +250,13 @@ function settle(book: SpaceBook, options: MergeOptions, changes: SpaceChange[]):
         changes.push({ kind: 'held', localId: space.id, name: space.name });
       }
     }
-    for (const tombstone of book.tombstones) {
-      if (!covering.includes(tombstone)) {
-        tombstone.ids = tombstone.ids.filter((id) => !space.sharedIds.includes(id));
-      }
-    }
   }
+  // A peer cannot restore a tombstone trimmed using a space it never sees.
+  const sent = book.spaces.filter((space) => !space.held).slice(0, SPACE_RECORDS_MAX);
+  const advertisedIds = new Set(sent.flatMap((space) => space.sharedIds));
   const distinct = new Map<string, SpaceTombstone>();
   for (const tombstone of book.tombstones) {
+    tombstone.ids = tombstone.ids.filter((id) => !advertisedIds.has(id));
     if (!tombstone.ids.length) continue;
     const key = tombstone.ids.join('\n');
     const previous = distinct.get(key);
@@ -265,18 +309,24 @@ export function mergeSpaces(
   const live: SpaceRecord[] = [];
   const clock = clockOf(book);
   for (const record of frame.records) {
-    if (record.stamp.n - clock > SPACE_STAMP_JUMP_MAX)
+    if (
+      record.stamp.n - clock > SPACE_STAMP_JUMP_MAX ||
+      record.stamp.n >= Number.MAX_SAFE_INTEGER - SPACE_STAMP_JUMP_MAX
+    ) {
       refused.push({ name: record.name, reason: 'stamp' });
-    else if (record.deleted) incoming.push({ ids: [...record.ids].sort(), stamp: record.stamp });
-    else if (!normalizeProjectName(record.name))
-      refused.push({ name: record.name, reason: 'name' });
-    else live.push(record);
+    } else if (record.deleted) {
+      incoming.push({ ids: [...record.ids].sort(), stamp: record.stamp });
+    } else {
+      const name = normalizeProjectName(record.name);
+      if (name === null) refused.push({ name: record.name, reason: 'name' });
+      else live.push({ ...record, name: wireName(name) });
+    }
   }
 
   const touched = new Set<string>();
   const pending: SpaceRecord[] = [];
   const knownDeletes = [...next.tombstones, ...incoming];
-  for (const record of live) {
+  for (const record of groupLive(live, next.spaces)) {
     const hits = next.spaces.filter(
       (space) =>
         sharesId(space.sharedIds, record.ids) &&
@@ -292,7 +342,9 @@ export function mergeSpaces(
     combine(winner, { ...record, ids }, changes, false);
     for (const [i, space] of split.entries()) {
       const key = ids.join('\n');
-      space.sharedIds = [o.hash(i === 0 ? key : `${key}\n${i}`)];
+      const sharedId = o.hash(i === 0 ? key : `${key}\n${i}`);
+      if (!boundedString(sharedId, SPACE_ID_CHARS)) throw new Error('Invalid space split hash');
+      space.sharedIds = [sharedId];
       space.fresh = false;
     }
     for (const hit of hits) touched.add(hit.id);
@@ -310,6 +362,7 @@ export function mergeSpaces(
   settle(next, o, changes);
 
   let order = book.spaces.reduce((highest, space) => Math.max(highest, space.order), -1);
+  let capacityReported = false;
   for (const record of pending) {
     if (next.tombstones.some((tombstone) => covers(tombstone, record.ids, record.stamp))) continue;
     const name = wireName(record.name).toLowerCase();
@@ -324,18 +377,21 @@ export function mergeSpaces(
     if (match) {
       combine(match, record, changes, true);
       touched.add(match.id);
-    } else {
+    } else if (next.spaces.length < SPACE_RECORDS_MAX) {
       const id = o.newLocalId();
       next.spaces.push({
         id,
         order: ++order,
         name: record.name,
-        sharedIds: [...record.ids].sort(),
+        sharedIds: record.ids.slice(0, SPACE_IDS_MAX),
         stamp: record.stamp,
-        fresh: record.fresh,
+        fresh: false,
       });
       touched.add(id);
       changes.push({ kind: 'added', localId: id, name: record.name });
+    } else if (!capacityReported) {
+      refused.push({ name: record.name, reason: 'capacity' });
+      capacityReported = true;
     }
   }
   settle(next, o, changes);

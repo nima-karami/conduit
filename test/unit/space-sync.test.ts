@@ -145,6 +145,165 @@ describe('mergeSpaces', () => {
     apply(b, body(...recordsOf(a))).book,
   ];
 
+  it('applies linked incoming records as a unit before splitting local hits', () => {
+    const start = book(
+      space('L7', 'work', ['s3'], 4, 'm2'),
+      space('L9', 'Old', ['s1', 's2'], 3, 'm2'),
+    );
+    const frame = body(
+      { ...live, ids: ['s1'], name: 'xxx', stamp: { n: 5, by: 'm2' } },
+      { ...live, ids: ['s2', 's3'], name: 'work', stamp: { n: 4, by: 'm2' } },
+    );
+    const first = apply(start, frame);
+    expect(first.book.spaces.map(({ id, name }) => [id, name])).toEqual([
+      ['L7', 'xxx'],
+      ['L9', 'Old'],
+    ]);
+    expect(first.changes).toEqual([{ kind: 'renamed', localId: 'L7', name: 'xxx' }]);
+    const repeat = apply(first.book, frame);
+    expect(repeat.book).toEqual(first.book);
+    expect(repeat.changes).toEqual([]);
+  });
+
+  it('groups incoming records with the same ID without adding overlapping spaces', () => {
+    const result = apply(
+      book(),
+      body(
+        { ...live, ids: ['p', 'q'] },
+        { ...live, ids: ['p'], name: 'New', stamp: { n: 2, by: 'peer' } },
+      ),
+    );
+    expect(result.book.spaces.map(({ name, sharedIds }) => [name, sharedIds])).toEqual([
+      ['New', ['p', 'q']],
+    ]);
+  });
+
+  it('never trims a tombstone using a held or unsent space', () => {
+    const held = { ...space('held', 'Work', ['x', 'y']), held: { by: 'peer' } };
+    const spaces = Array.from({ length: 500 }, (_, i) => space(`visible-${i}`, 'Other'));
+    const extra = space('extra', 'Private', ['z', 'w']);
+    const full = { ids: ['x', 'y'], stamp: { n: 3, by: 'peer' } };
+    const partial = { ids: ['x', 'z'], stamp: { n: 2, by: 'peer' } };
+    const local = { ...book(held, ...spaces, extra), tombstones: [full] };
+    const frame = body({ ...dead, ...partial });
+    const merged = apply(local, frame, (id) => id === 'held').book;
+    expect(merged.tombstones).toEqual([full, partial]);
+    expect(apply(merged, frame, (id) => id === 'held').book).toEqual(merged);
+  });
+
+  it('preserves separate same-name spaces unless either is fresh or the peer is new', () => {
+    const established = { ...space('local', 'Work'), fresh: false };
+    const frame = { first: false, records: [{ ...live, ids: ['other'], fresh: false }] };
+    const result = apply({ ...book(established), peers: ['peer'] }, frame);
+    expect(result.book.spaces).toHaveLength(2);
+    const first = apply(book(established), frame);
+    expect(first.book.spaces.map((s) => s.sharedIds)).toEqual([['local', 'other']]);
+    expect(first.changes).toEqual([{ kind: 'matched', localId: 'local', name: 'Work' }]);
+  });
+
+  it.each([
+    [true, false, false],
+    [false, true, false],
+    [false, false, true],
+  ])(
+    'matches an established peer with first=%s, sender fresh=%s, local fresh=%s',
+    (first, remoteFresh, localFresh) => {
+      const local = { ...book({ ...space('local', 'Work'), fresh: localFresh }), peers: ['peer'] };
+      const result = apply(local, {
+        first,
+        records: [{ ...live, ids: ['remote'], fresh: remoteFresh }],
+      });
+      expect(result.book.spaces.map(({ sharedIds }) => sharedIds)).toEqual([['local', 'remote']]);
+    },
+  );
+
+  it('only revives a held space by an ID hit that beats its covering tombstone', () => {
+    const held = { ...space('local', 'Work', ['x']), held: { by: 'peer' }, fresh: false };
+    const tombstone = { ids: ['x'], stamp: { n: 2, by: 'peer' } };
+    const local = { ...book(held), tombstones: [tombstone] };
+    const obsolete = apply(
+      local,
+      body({ ...live, name: 'Older', stamp: { n: 1, by: 'peer' } }),
+      () => true,
+    );
+    expect(obsolete.book.spaces).toEqual([held]);
+    expect(obsolete.changes).toEqual([]);
+    const replacement = apply(local, body({ ...live, ids: ['replacement'] }), () => true);
+    expect(replacement.book.spaces).toHaveLength(2);
+    const revived = apply(
+      local,
+      body({ ...live, name: 'Newer', stamp: { n: 3, by: 'peer' } }),
+      () => true,
+    );
+    expect(revived.book.spaces[0]).toMatchObject({ id: 'local', name: 'Newer' });
+    expect(revived.book.spaces[0]?.held).toBeUndefined();
+  });
+
+  it('ignores covered pending records and keeps the higher exact tombstone', () => {
+    const strongest = { ids: ['x'], stamp: { n: 3, by: 'peer' } };
+    const local = { ...book(), tombstones: [strongest] };
+    const outcome = apply(
+      local,
+      body(
+        { ...dead, ids: ['x'], stamp: { n: 2, by: 'peer' } },
+        { ...live, name: 'Old', stamp: { n: 1, by: 'peer' } },
+      ),
+    );
+    expect(outcome.book.spaces).toEqual([]);
+    expect(outcome.changes).toEqual([]);
+    expect(outcome.book.tombstones).toEqual([strongest]);
+    const equal = apply(local, body({ ...live, stamp: strongest.stamp }));
+    expect(equal.book.spaces).toHaveLength(1);
+  });
+
+  it('settles before name matching to free room, with a single refusal for excess spaces', () => {
+    const spaces = Array.from({ length: 500 }, (_, i) => space(`original-${i}`, 'Other'));
+    const outcome = apply(
+      book(...spaces),
+      body(
+        { ...dead, ids: ['original-0'], stamp: { n: 1, by: 'peer' } },
+        { ...live, ids: ['first'], name: 'First' },
+        { ...live, ids: ['second'], name: 'Second' },
+        { ...live, ids: ['third'], name: 'Third' },
+      ),
+    );
+    expect(outcome.book.spaces).toHaveLength(500);
+    expect(outcome.book.spaces.at(-1)?.name).toBe('First');
+    expect(outcome.refused).toEqual([{ name: 'Second', reason: 'capacity' }]);
+  });
+
+  it('uses distinct checked hash inputs for later split spaces', () => {
+    const start = book(space('a', 'A'), space('b', 'B'), space('c', 'C'));
+    const frame = body({ ...live, ids: ['a', 'b', 'c'] });
+    const options = {
+      newLocalId: () => 'added',
+      mustKeep: () => false,
+      hash: (input: string) => createHash('sha256').update(input).digest('hex'),
+    };
+    const first = mergeSpaces(start, 'peer', frame, options).book;
+    expect(first.spaces.map(({ sharedIds }) => sharedIds)).toEqual([
+      ['a', 'b', 'c'],
+      [options.hash('a\nb\nc')],
+      [options.hash('a\nb\nc\n1')],
+    ]);
+    expect(() =>
+      mergeSpaces(start, 'peer', frame, { ...options, hash: () => 'x'.repeat(65) }),
+    ).toThrow(/hash/i);
+  });
+
+  it('accepts the exact stamp jump, rejects clock exhaustion and stores normalized names', () => {
+    const outcome = apply(
+      book(),
+      body({ ...live, name: '  Cafe\u0301   work ', stamp: { n: 1_000_000, by: 'peer' } }),
+    );
+    expect(outcome.book.spaces[0]?.name).toBe('Café work');
+    expect(wireName('Cafe\u0301')).toBe('Café');
+    const nearLimit = Number.MAX_SAFE_INTEGER - 1_000_000;
+    const local = book(space('local', 'Work', ['x'], nearLimit - 1, 'peer'));
+    const exhausted = apply(local, body({ ...live, stamp: { n: nearLimit, by: 'peer' } }));
+    expect(exhausted.refused).toEqual([{ name: 'Work', reason: 'stamp' }]);
+  });
+
   it('matches first links without case and retains local ids and order', () => {
     const a = book(space('a1', 'Conduit'), space('a2', 'Home'));
     const b = book(space('b1', 'conduit'), space('b2', 'Work'));
@@ -330,13 +489,15 @@ describe('mergeSpaces', () => {
         }
         return result.book;
       }, a);
-      return { digest: spaceDigest(recordsOf(final)), session };
+      return { digest: spaceDigest(recordsOf(final)), session, spaceId: final.spaces[0]?.id };
     };
     const deleteFirst = run([del, joined]);
     const joinFirst = run([joined, del]);
     expect(deleteFirst.digest).toBe(joinFirst.digest);
     expect(deleteFirst.session).toEqual({ id: 'session', projectId: null });
     expect(joinFirst.session).toEqual({ id: 'session', projectId: 'local' });
+    expect(deleteFirst.spaceId).toBe('added-0');
+    expect(joinFirst.spaceId).toBe('local');
   });
 });
 
@@ -384,7 +545,7 @@ function replayHistory(
   let nextId = 0;
   const options = {
     newLocalId: () => `local-${++nextId}`,
-    mustKeep: () => false,
+    mustKeep: (id: string) => /^shared-[0-9]*[27]$/.test(id),
     hash: (input: string) => createHash('sha256').update(input).digest('hex'),
   };
   const machineBook = (machine: number): SpaceBook => {
@@ -411,6 +572,19 @@ function replayHistory(
     const originalFrame = JSON.stringify(frame);
     const result = mergeSpaces(before, String(from), frame, options);
     if (JSON.stringify(frame) !== originalFrame) return failure('frame changed', originalFrame);
+    const repeated = mergeSpaces(result.book, String(from), frame, options);
+    if (
+      JSON.stringify(repeated.book) !== JSON.stringify(result.book) ||
+      repeated.changes.length > 0
+    ) {
+      return failure(
+        'frame replay changed book',
+        JSON.stringify({ before, frame, first: result, again: repeated }),
+      );
+    }
+    const ids = result.book.spaces.flatMap((space) => space.sharedIds);
+    if (new Set(ids).size !== ids.length)
+      return failure('local spaces share an ID', JSON.stringify(result.book.spaces));
 
     const sessions = placements[to];
     if (!sessions) throw new Error(`unknown placement machine ${to}`);
@@ -435,10 +609,17 @@ function replayHistory(
       }
     }
 
-    const available = [...recordsOf(before), ...frame.records];
+    const localLive = before.spaces.map((space) => ({
+      ids: space.sharedIds,
+      name: wireName(space.name),
+      stamp: space.stamp,
+      fresh: space.fresh,
+      deleted: false,
+    }));
+    const available = [...localLive, ...frame.records];
     for (const current of result.book.spaces) {
-      const old = before.spaces.find((space) => space.id === current.id);
-      const oldRecord = old && recordsOf({ spaces: [old], peers: [], tombstones: [] })[0];
+      if (current.held) continue;
+      const oldRecord = localLive[before.spaces.findIndex((space) => space.id === current.id)];
       const newer = frame.records.filter(
         (record) => !record.deleted && record.ids.some((id) => current.sharedIds.includes(id)),
       );
@@ -496,15 +677,19 @@ function replayHistory(
     books[step.machine] = { ...current, spaces, tombstones };
     const direction = directions[step.edge];
     if (!direction) throw new Error(`unknown edge ${step.edge}`);
-    if (step.capture) pending.push(snapshot(...direction));
+    const separated = (from: number, to: number) =>
+      step.id >= 10 && step.id < 30 && from < Math.ceil(count / 2) !== to < Math.ceil(count / 2);
+    if (step.capture && !separated(...direction)) pending.push(snapshot(...direction));
     if (pending.length && step.deliver !== null) {
       const [delivery] = pending.splice(Math.floor(step.deliver * pending.length), 1);
       if (!delivery) throw new Error('missing queued frame');
-      trace.push(
-        `${delivery.from} sends saved records to ${delivery.to}: ${spaceDigest(delivery.frame.records)}`,
-      );
-      const failed = apply(delivery);
-      if (failed) return failed;
+      if (!separated(delivery.from, delivery.to)) {
+        trace.push(
+          `${delivery.from} sends saved records to ${delivery.to}: ${spaceDigest(delivery.frame.records)}`,
+        );
+        const failed = apply(delivery);
+        if (failed) return failed;
+      }
     }
   }
 
@@ -544,8 +729,8 @@ function minimizeHistory(
 }
 
 it('converges after seeded offline edits and reordered deliveries', () => {
-  for (let seed = 1; seed <= 200; seed++) {
-    const count = 3 + (seed % 2);
+  for (const seed of [...Array.from({ length: 200 }, (_, i) => i + 1), 7013]) {
+    const count = 3 + (Math.floor(seed / 3) % 3);
     const shape = seed % 3;
     const edges = Array.from(
       { length: count - 1 },
@@ -596,6 +781,6 @@ it('splits later local hits without changing their placement or name', () => {
     result.book.spaces.map(({ id, name, sharedIds, stamp: value }) => [id, name, sharedIds, value]),
   ).toEqual([
     ['local-first', 'New', ['x', 'y', 'z'], { n: 2, by: 'peer' }],
-    ['local-second', 'Old', [options.hash('x\ny')], stamp],
+    ['local-second', 'Old', [options.hash('x\ny\nz')], stamp],
   ]);
 });
