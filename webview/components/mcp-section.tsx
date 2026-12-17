@@ -69,8 +69,26 @@ export function McpSection({
   const policy = mcp.state?.policy;
   const remote = machineName ? policy?.machines[0] : undefined;
   const [nativeReviewToken, setNativeReviewToken] = useState<string | null>(null);
-  const action = (kind: 'discard' | 'reapply', consent = false) => {
-    if (remote) void mcp.remotePolicy(remote.machineId, kind, remote.policy.editToken, consent);
+  const [failure, setFailure] = useState<string | null>(null);
+  const resolving = useRef(false);
+  const action = async (kind: 'discard' | 'reapply' | 'retry-save', consent = false) => {
+    if (!remote || resolving.current) return;
+    resolving.current = true;
+    setFailure(null);
+    try {
+      const result = await mcp.remotePolicy(
+        remote.machineId,
+        kind,
+        remote.policy.editToken,
+        consent || undefined,
+      );
+      if (!result) setFailure('The machine did not confirm the change.');
+      else if (!result.ok) setFailure(`The change could not be saved (${result.error}).`);
+    } catch {
+      setFailure('The machine did not confirm the change.');
+    } finally {
+      resolving.current = false;
+    }
   };
   const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const tabsId = useId();
@@ -128,6 +146,21 @@ export function McpSection({
       >
         {remote && machineName && (
           <>
+            {remote.policy.saveError && (
+              <div className="settings-conflict">
+                <p role="alert">{remote.policy.saveError}</p>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => void action('retry-save')}
+                >
+                  Retry saving
+                </button>
+              </div>
+            )}
+            {failure && <p role="alert">{failure}</p>}
+            {remote.policy.backupWarning && <p role="status">{remote.policy.backupWarning}</p>}
+            {remote.status === 'applied' && <p role="status">Rules applied</p>}
             {remote.status === 'waiting' && <p role="status">Waiting for {machineName}</p>}
             {remote.status === 'pushing' && <p role="status">Saving on {machineName}…</p>}
             {remote.status === 'conflict' && (
@@ -138,9 +171,9 @@ export function McpSection({
                   current: null,
                   onApplyMine: () => {
                     if (remote.nativeReviewRequired) setNativeReviewToken(remote.policy.editToken);
-                    else action('reapply');
+                    else void action('reapply');
                   },
-                  onUseTheirs: () => action('discard'),
+                  onUseTheirs: () => void action('discard'),
                 }}
               />
             )}
@@ -150,7 +183,7 @@ export function McpSection({
                 state={{
                   kind: 'unsaved',
                   message: remote.refusal ?? `${machineName} refused the change.`,
-                  onTryAgain: () => action('reapply'),
+                  onTryAgain: () => void action('reapply'),
                 }}
               />
             )}
@@ -161,7 +194,7 @@ export function McpSection({
                   message: `These rules can change the native approval mode when agents launch on ${machineName}.`,
                   confirmLabel: 'Apply changes',
                   focusCancel: true,
-                  onConfirm: () => action('reapply', true),
+                  onConfirm: () => void action('reapply', true),
                 }}
                 onClose={() => setNativeReviewToken(null)}
               />

@@ -3,7 +3,6 @@
 
 import { useSyncExternalStore } from 'react';
 import type { NetworkState } from '../src/contracts/network-state';
-import type { Capability } from '../src/contracts/remote-principal';
 import type { GuestNetworkRequest, GuestNetworkResult } from '../src/protocol';
 import { post, subscribe as subscribeHost } from './bridge';
 import { requestHost } from './host-request';
@@ -72,28 +71,6 @@ export const getNetworkState = (): NetworkState | null => state;
 
 export function useNetworkState(): NetworkState | null {
   return useSyncExternalStore(subscribeNetworkState, getNetworkState, getNetworkState);
-}
-
-export async function setLinkCapability(
-  machineId: string,
-  capability: Capability,
-  on: boolean,
-  expectedToken: string,
-): Promise<'ok' | 'conflict' | 'failed'> {
-  const reply = await requestHost(
-    (requestId) => ({
-      type: 'network:setCapability',
-      requestId,
-      machineId,
-      capability,
-      on,
-      expectedToken,
-    }),
-    ['network:capabilityResult'],
-    15_000,
-  );
-  if (reply?.result === 'conflict') post({ type: 'network:get' });
-  return reply?.result ?? 'failed';
 }
 
 export async function guestNetworkCall(request: GuestNetworkRequest): Promise<GuestNetworkResult> {

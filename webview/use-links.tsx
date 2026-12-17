@@ -107,8 +107,39 @@ export function useLinks({
           error: machineErrors.get(machine.machine),
         }),
       ),
+      ...(network?.links ?? []).flatMap((link): Connection[] => {
+        if (
+          link.trust !== 'own' ||
+          !visibleLink(link) ||
+          !link.controller ||
+          machines.some((machine) => machine.machine_id === link.machineId)
+        )
+          return [];
+        return [
+          {
+            kind: 'machine',
+            id: link.machineId,
+            name: link.name,
+            controllerOnly: true,
+            machine: {
+              machine_id: link.machineId,
+              machine: link.name,
+              target: '',
+              state: link.state,
+              mode: null,
+              os: null,
+              arch: null,
+              conduit_version: null,
+              sessions: 0,
+              agents: [],
+              last_seen: link.since,
+              survives_logout: null,
+            },
+          },
+        ];
+      }),
     ],
-    [guestLinks, machines, machineErrors],
+    [guestLinks, machines, machineErrors, network],
   );
   const openLinkTab = useCallback(
     (path: string, sessionId?: string) => {
@@ -218,6 +249,7 @@ export function useLinks({
     const items: MenuItem[] = includeOpen
       ? [{ label: 'Open', onClick: () => openConnection(connection) }]
       : [];
+    if (kind === 'machine' && connection.controllerOnly) return items;
     const rename = {
       label: 'Rename',
       disabled: accessPending.has(connection.id),

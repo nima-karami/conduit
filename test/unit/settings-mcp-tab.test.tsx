@@ -467,7 +467,7 @@ describe('Settings → MCP tab', () => {
   });
 });
 
-it('selects rules for a different own link without leaving Settings', async () => {
+it('lists connections and opens the selected connection', async () => {
   const onOpenConnection = vi.fn();
   const own = (name: string): NetworkLinkView => ({
     machineId: name,
@@ -498,11 +498,12 @@ it('selects rules for a different own link without leaving Settings', async () =
   };
   try {
     await mount({ page: { initialTab: 'links', onOpenConnection } });
-    const second = host.querySelector<HTMLButtonElement>('button[aria-label="Rules for Second"]');
+    const second = host.querySelector<HTMLButtonElement>('button[aria-label="Second, connected"]');
     expect(second).toBeDefined();
     await act(async () => second?.click());
-    expect(host.querySelector('[aria-label="Second permissions"]')).not.toBeNull();
-    expect(onOpenConnection).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain('Rules');
+    expect(host.querySelector('select, [role="switch"]')).toBeNull();
+    expect(onOpenConnection).toHaveBeenCalledWith('Second');
   } finally {
     linksState.current = null;
   }

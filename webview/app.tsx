@@ -615,7 +615,7 @@ export function App() {
   // Assigned once the sidebar state exists, below.
   const newAgentRef = useRef<() => void>(() => openNewSession());
 
-  const [settingsLinkId, setSettingsLinkId] = useState<string | undefined>();
+  const [settingsMachineId, setSettingsMachineId] = useState<string | undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityExceptionSeed, setActivityExceptionSeed] =
     useState<AssignmentExceptionSeed | null>(null);
@@ -1171,7 +1171,7 @@ export function App() {
         releaseNotes?: boolean;
         mcpTab?: McpTabId;
         agentKey?: string;
-        linkId?: string;
+        machineId?: string;
       },
     ) => {
       setSettingsTab(tab);
@@ -1179,7 +1179,7 @@ export function App() {
       setSettingsAboutReleaseNotes(!!opts?.releaseNotes);
       setSettingsMcpTab(opts?.mcpTab ?? 'settings');
       setSettingsAgentKey(opts?.agentKey);
-      setSettingsLinkId(opts?.linkId);
+      setSettingsMachineId(opts?.machineId);
       setSettingsSeq((n) => n + 1);
       if (
         settingsOpenerRef.current === null &&
@@ -6179,7 +6179,15 @@ export function App() {
                       );
                       if (request) openRequest(request.id);
                     }}
-                    onRules={() => openSettingsAt('links', undefined, { linkId: ownLink?.linkId })}
+                    onPermissions={() => {
+                      if (connection.kind !== 'machine') return;
+                      openSettingsAt('mcp', undefined, {
+                        mcpTab: 'agents',
+                        ...(connection.controllerOnly
+                          ? { agentKey: pointKey({ kind: 'peer', machineId: connection.id }) }
+                          : { machineId: connection.id }),
+                      });
+                    }}
                     onRemove={() => removeConnection(connection)}
                     renaming={renameConnectionId === connection.id}
                     onRename={(draft) => void renameConnection(connection, draft)}
@@ -6648,7 +6656,6 @@ export function App() {
               permissionSessions={hostSessions}
               activityExceptionSeed={activityExceptionSeed}
               onActivityExceptionSeedConsumed={() => setActivityExceptionSeed(null)}
-              onOpenActivity={openActivity}
               activityScope={activityScope}
               activityMachines={activityMachines}
               onAddActivityException={({ row, tool, scope }) => {
@@ -6671,16 +6678,12 @@ export function App() {
                 closeSettings();
                 openConnection(connection);
               }}
-              onOpenRequest={(id) => {
-                closeSettings();
-                openRequest(id);
-              }}
               initialTab={settingsTab}
               initialAboutReleaseNotes={settingsAboutReleaseNotes}
               initialCli={settingsFocusCli}
               initialMcpTab={settingsMcpTab}
               initialAgentKey={settingsAgentKey}
-              initialLinkId={settingsLinkId}
+              initialMachineId={settingsMachineId}
               onOpenSessionActivity={openSessionActivity}
               onRelaunchPermissionSession={relaunchPermissionSession}
               navSeq={settingsSeq}

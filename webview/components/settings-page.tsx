@@ -62,7 +62,6 @@ import {
 import { DEFAULT_CUSTOM, validateShader } from '../shader-source';
 import { MONO_FONTS, THEMES, type ThemeDef, UI_FONTS } from '../themes';
 import { useAgentSetup } from '../use-agent-setup';
-import { useConduitMcp } from '../use-conduit-mcp';
 import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
 import { AgentSetupGroup, RemoteAgentSetup } from './agent-setup-group';
@@ -74,7 +73,6 @@ import { LibrarySettings, RemoteLibrarySettings } from './library-settings';
 import { ConnectionTile, linkStatus } from './links-panel';
 import { McpProjectEntries } from './mcp-project-entries';
 import { type BackHandler, McpSection } from './mcp-section';
-import { OwnMachinePermissions } from './own-machine-permissions';
 import type { ActivityScope } from './permissions-activity';
 import type { ActivityExceptionSource } from './permissions-activity-why';
 import type { AssignmentExceptionSeed } from './permissions-assignments';
@@ -111,10 +109,10 @@ const BG_OPTS: { id: Background; label: string }[] = [
 ];
 
 const MACHINE_TABS: { id: Tab; label: string }[] = [
-  { id: 'mcp', label: MCP_STR.install.tab },
   { id: 'general', label: 'General' },
   { id: 'agents', label: 'Agents and launchers' },
   { id: 'limits', label: 'Usage limits' },
+  { id: 'mcp', label: MCP_STR.install.tab },
   { id: 'library', label: LIBRARY_STR.title },
 ];
 
@@ -127,7 +125,7 @@ export function SettingsPage({
   initialCli,
   initialMcpTab = 'settings',
   initialAgentKey,
-  initialLinkId,
+  initialMachineId,
   onOpenConnection,
   onOpenSessionActivity,
   onRelaunchPermissionSession,
@@ -135,7 +133,6 @@ export function SettingsPage({
   activityScope = {},
   activityMachines = [],
   onAddActivityException,
-  onOpenActivity,
   onClose,
   onCheckUpdate,
   onRelaunch,
@@ -146,12 +143,10 @@ export function SettingsPage({
   permissionSessions,
   activityExceptionSeed,
   onActivityExceptionSeedConsumed,
-  onOpenRequest,
 }: {
   agents: AgentDefinition[];
-  initialLinkId?: string;
+  initialMachineId?: string;
   onOpenConnection: (id: string) => void;
-  onOpenRequest?: (id: string) => void;
   initialTab?: Tab;
   /** Opens About with the release-notes sub-page (What's new, status bar, About button). */
   initialAboutReleaseNotes?: boolean;
@@ -171,7 +166,6 @@ export function SettingsPage({
   activityScope?: ActivityScope;
   activityMachines?: readonly { id: string; name: string }[];
   onAddActivityException?: (source: ActivityExceptionSource) => void;
-  onOpenActivity?: (scope: ActivityScope) => void;
   onClose: () => void;
   /** The same path as the Changes header toggle, so switching to All unpins (spec D15). */
   onSetChangesView: (view: ChangesViewMode) => void;
@@ -192,7 +186,7 @@ export function SettingsPage({
     name: machine.machine,
     state: machine.state,
   }));
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(initialMachineId ?? null);
   const picked = machines.find(({ machineId }) => machineId === pickedId);
   const tab = picked
     ? MACHINE_TABS.some(({ id }) => id === requestedTab)
@@ -258,6 +252,7 @@ export function SettingsPage({
   }, []);
   const target = {
     initialTab,
+    initialMachineId,
     initialMcpTab,
     initialAgentKey,
     initialCli,
@@ -271,7 +266,7 @@ export function SettingsPage({
     seenNavSeq.current = navSeq;
     const next = targetRef.current;
     navigate(() => {
-      setPickedId(null);
+      setPickedId(next.initialMachineId ?? null);
       setTab(next.initialAboutReleaseNotes ? 'about' : next.initialTab);
       setAboutReleaseNotes(next.initialAboutReleaseNotes);
       setMcpTab(next.initialMcpTab);
@@ -413,8 +408,9 @@ export function SettingsPage({
                     )}
                     <McpSection
                       tab={mcpTab}
+                      onTabChange={setMcpTab}
                       controllers={
-                        network?.links.flatMap((link) =>
+                        network?.links?.flatMap((link) =>
                           link.trust === 'own' && link.controller && link.state !== 'revoked'
                             ? [{ machineId: link.machineId, name: link.name }]
                             : [],
@@ -444,17 +440,7 @@ export function SettingsPage({
                     />
                   </LibraryNavigation.Provider>
                 )}
-                {tab === 'links' && (
-                  <LinksTab
-                    key={navSeq}
-                    initialLinkId={initialLinkId}
-                    onOpenConnection={onOpenConnection}
-                    onOpenRequest={onOpenRequest}
-                    onOpenActivity={
-                      onOpenActivity ? (machineId) => onOpenActivity({ machineId }) : undefined
-                    }
-                  />
-                )}
+                {tab === 'links' && <LinksTab onOpenConnection={onOpenConnection} />}
                 {tab === 'library' && (
                   <LibrarySettings
                     initialId={librarySelection}
@@ -682,7 +668,7 @@ function RemoteSettingsPage({
           sessions={[]}
           sessionLabels={Object.fromEntries(
             (
-              network?.links.find(({ machineId }) => machineId === machine.machineId)?.snapshot
+              network?.links?.find(({ machineId }) => machineId === machine.machineId)?.snapshot
                 ?.sessions ?? []
             ).map(({ sessionId, label }) => [sessionId, label]),
           )}
@@ -948,24 +934,9 @@ function SettingFeedback({ field, current }: { field: RemoteKey; current: string
   );
 }
 
-function LinksTab({
-  initialLinkId,
-  onOpenConnection,
-  onOpenRequest,
-  onOpenActivity,
-}: {
-  initialLinkId?: string;
-  onOpenConnection: (id: string) => void;
-  onOpenRequest?: (id: string) => void;
-  onOpenActivity?: (machineId: string) => void;
-}) {
+function LinksTab({ onOpenConnection }: { onOpenConnection(id: string): void }) {
   const network = useNetworkState();
-  const mcp = useConduitMcp();
-  const links = network?.links.filter(visibleLink) ?? [];
-  const [selectedLinkId, setSelectedLinkId] = useState(initialLinkId);
-  const link =
-    links.find((item) => item.linkId === selectedLinkId && item.trust === 'own') ??
-    links.find((item) => item.trust === 'own');
+  const links = network?.links?.filter(visibleLink) ?? [];
   return (
     <section className="settings-links">
       <h2>Links</h2>
@@ -986,26 +957,13 @@ function LinksTab({
                 type="button"
                 className="settings-links__row"
                 aria-label={status.label}
-                onClick={() => {
-                  if (item.trust === 'guest') onOpenConnection(item.linkId);
-                  else if (machine) onOpenConnection(item.machineId);
-                  else setSelectedLinkId(item.linkId);
-                }}
+                onClick={() =>
+                  onOpenConnection(item.trust === 'guest' ? item.linkId : item.machineId)
+                }
               >
                 <ConnectionTile kind={item.trust === 'guest' ? 'person' : 'machine'} name={name} />
                 <bdi className="connection-row__name">{name}</bdi>
               </button>
-              {item.trust === 'own' && (
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  aria-pressed={item.linkId === link?.linkId}
-                  aria-label={`Rules for ${name}`}
-                  onClick={() => setSelectedLinkId(item.linkId)}
-                >
-                  Rules
-                </button>
-              )}
               <span className="connection-status" data-tone={status.tone}>
                 {status.word || 'online'}
               </span>
@@ -1014,23 +972,6 @@ function LinksTab({
         })}
       </ul>
       {links.length === 0 && <p>{network ? 'No connections yet.' : 'Loading links…'}</p>}
-      {network && link && (
-        <OwnMachinePermissions
-          key={link.machineId}
-          link={link}
-          remote={
-            mcp.state?.policy.machines.find((machine) => machine.machineId === link.machineId) ??
-            null
-          }
-          mcp={mcp}
-          onOpenRequest={onOpenRequest}
-          onOpenActivity={onOpenActivity ? () => onOpenActivity(link.machineId) : undefined}
-          sshController={
-            link.transport === 'ssh' &&
-            network.machines.some((machine) => machine.machine_id === link.machineId)
-          }
-        />
-      )}
     </section>
   );
 }

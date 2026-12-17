@@ -66,7 +66,11 @@ afterEach(async () => {
   old.current = false;
 });
 
-async function mount(onClose: () => void, missingServerKeys?: 'defaultAgentId'[]) {
+async function mount(
+  onClose: () => void,
+  missingServerKeys?: 'defaultAgentId'[],
+  initialMachineId?: string,
+) {
   if (!root) {
     const host = document.createElement('div');
     document.body.append(host);
@@ -78,6 +82,9 @@ async function mount(onClose: () => void, missingServerKeys?: 'defaultAgentId'[]
         <SettingsPage
           onOpenConnection={() => {}}
           agents={[]}
+          initialMachineId={initialMachineId}
+          initialTab={initialMachineId ? 'mcp' : undefined}
+          initialMcpTab={initialMachineId ? 'agents' : undefined}
           missingServerKeys={missingServerKeys}
           onClose={onClose}
           onSetChangesView={() => {}}
@@ -157,7 +164,7 @@ describe('SettingsPage shell', () => {
     expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
     expect(
       [...document.querySelectorAll('.settings__navitem')].map((item) => item.textContent),
-    ).toEqual(['General', 'Agents and launchers', 'Usage limits', 'Library']);
+    ).toEqual(['General', 'Agents and launchers', 'Usage limits', 'MCP', 'Library']);
     expect(document.body.textContent).not.toContain('Reset all');
     rows.length = 0;
     await mount(() => {});
@@ -279,4 +286,11 @@ describe('workbench behind Settings', () => {
     expect(closes).toHaveLength(1);
     expect(app).toMatch(/const closeSettings = useCallback\([\s\S]*?setSettingsOpen\(false\);/);
   });
+});
+
+it('opens MCP Agents for the machine supplied by the Permissions button', async () => {
+  rows.push({ machine_id: 'laptop', machine: 'Laptop', state: 'up' });
+  await mount(vi.fn(), undefined, 'laptop');
+  expect(document.querySelector('h1')?.textContent).toBe('MCP on Laptop');
+  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Agents');
 });
