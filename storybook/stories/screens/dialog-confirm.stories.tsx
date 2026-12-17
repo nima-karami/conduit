@@ -1,6 +1,7 @@
 import type { Meta } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { App } from '../../../webview/app';
+import { demoActiveSessionId } from '../../fixtures/base';
 import { openSchedule, scheduleHost } from '../../fixtures/screens-people';
 import { screenStory } from '../../lib/screen-story';
 
@@ -16,10 +17,24 @@ export const Populated = screenStory('dialog-confirm/populated', {
   open: [
     openSchedule,
     async (page) => {
-      const ui = within(page);
-      await userEvent.click(
-        await ui.findByRole('button', { name: 'Cancel Check the preview build' }),
+      await waitFor(
+        () => {
+          const term = window.__terms?.[demoActiveSessionId];
+          expect(term?.buffer.active.getLine(2)?.translateToString(true)).toBe('README.md');
+        },
+        { timeout: 10_000 },
       );
+      const ui = within(page);
+      const input = await ui.findByRole('textbox', { name: 'Message' });
+      await userEvent.click(input);
+      await expect(input).toHaveFocus();
+      await userEvent.clear(input);
+      await userEvent.keyboard('Review the preview');
+      await expect(input).toHaveValue('Review the preview');
+      await userEvent.click(await ui.findByRole('button', { name: /^Cancel$/ }));
+      await expect(
+        await ui.findByRole('alertdialog', { name: 'Discard this message' }),
+      ).toBeVisible();
     },
   ],
   settled: '[role="alertdialog"]',
