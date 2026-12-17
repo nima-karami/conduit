@@ -46,6 +46,7 @@
     "storybook": "node storybook/run.mjs dev",
     "storybook:build": "node storybook/run.mjs build",
     "storybook:coverage": "node storybook/checks/coverage.mjs",
+    "storybook:check": "node storybook/checks/render.mjs",
     "storybook:viewers": "node storybook/checks/viewer-resources.mjs"
   },
   "build": {

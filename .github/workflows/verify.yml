@@ -79,3 +79,58 @@ jobs:
       - name: Complexity hotspots (Fallow health, advisory)
         continue-on-error: true
         run: npx fallow health
+
+  storybook:
+    runs-on: ubuntu-latest
+    env:
+      # Keep in sync with e2e.yml.
+      PLAYWRIGHT_VERSION: 1.63.0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            storybook/package-lock.json
+
+      - run: npm ci
+      - run: npm ci --prefix storybook
+      - run: npm run build
+      - run: npm run storybook:build
+      - run: npm run storybook:coverage
+
+      - name: Install Playwright and Chromium headless shell
+        run: |
+          npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+          node node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
+      - name: Storybook behavior
+        run: node storybook/checks/behavior.mjs
+
+      - name: Storybook viewer resources
+        run: |
+          origin=http://127.0.0.1:6006
+          python3 -m http.server 6006 --bind 127.0.0.1 --directory storybook/out/site &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 "$origin/index.json" >/dev/null
+          npm run storybook:viewers -- "$origin" playwright
+
+      - name: Render stories in all three themes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            npm run storybook:check -- --all
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            npm run storybook:check -- --base "origin/$GITHUB_BASE_REF"
+          elif [[ "$GITHUB_EVENT_NAME" == push && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            npm run storybook:check -- --base "$BEFORE"
+          else
+            npm run storybook:check -- --all
+          fi
