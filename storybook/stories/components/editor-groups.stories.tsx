@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 import { useArgs } from 'storybook/preview-api';
 import { fn, userEvent } from 'storybook/test';
 import { DocTabs } from '../../../webview/components/doc-tabs';
@@ -14,6 +15,8 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   render: function GroupsExample(args) {
     const [, updateArgs] = useArgs<typeof args>();
+    const [resize, setResize] = useState<{ base: number; ratio: number } | null>(null);
+    const ratio = resize?.base === args.ratio ? resize.ratio : args.ratio;
     const focusGroup: typeof args.onFocusGroup = (group) => {
       if (group !== args.layout.activeGroup)
         updateArgs({ layout: { ...args.layout, activeGroup: group } });
@@ -23,8 +26,9 @@ const meta = {
       <div className="docpanel__body" style={{ height: '100vh' }}>
         <EditorGroups
           {...args}
+          ratio={ratio}
           onRatioCommit={(ratio) => {
-            updateArgs({ ratio });
+            setResize({ base: args.ratio, ratio });
             args.onRatioCommit(ratio);
           }}
           onFocusGroup={focusGroup}
