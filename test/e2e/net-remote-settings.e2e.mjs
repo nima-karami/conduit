@@ -12,19 +12,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Transform } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { until } from './conduit-mcp-helpers.mjs';
-import {
-  assert,
-  captureHiddenWindow,
-  closeApp,
-  finishScenario,
-  launchApp,
-  phase,
-  REPO,
-} from './harness.mjs';
-import { networkState, startServerPair } from './net-helpers.mjs';
-import { linkRequestPair } from './net-requests.e2e.mjs';
-
 export const REMOTE_SETTINGS_SCENES = [
   'settings-picker',
   'settings-picker-open',
@@ -41,9 +28,19 @@ export const REMOTE_SETTINGS_SCENES = [
 ];
 
 const SCENARIO_PATH = fileURLToPath(import.meta.url);
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const FAKE_SSH = join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
 const PROXY = '--remote-settings-ssh-fixture';
+const main = process.argv[1] && resolve(process.argv[1]) === SCENARIO_PATH;
+const proxy = main && process.argv[2] === PROXY;
 const WAIT_MS = 25_000;
+
+const { assert, captureHiddenWindow, closeApp, finishScenario, launchApp, phase } = proxy
+  ? {}
+  : await import('./harness.mjs');
+const { until } = proxy ? {} : await import('./conduit-mcp-helpers.mjs');
+const { networkState, startServerPair } = proxy ? {} : await import('./net-helpers.mjs');
+const { linkRequestPair } = proxy ? {} : await import('./net-requests.e2e.mjs');
 
 function encode(frame) {
   const body = Buffer.from(JSON.stringify(frame));
@@ -421,8 +418,8 @@ export async function runRemoteSettings({
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === SCENARIO_PATH) {
-  if (process.argv[2] === PROXY) {
+if (main) {
+  if (proxy) {
     settingsLinkFixture(process.argv[3], process.argv[4], process.argv.slice(5));
   } else {
     const shots = process.env.CONDUIT_E2E_SHOTS;
