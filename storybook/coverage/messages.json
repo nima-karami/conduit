@@ -7,14 +7,7 @@
     "webview/components/mcp-install-row.tsx#McpInstallRow",
     "webview/components/mcp-project-entries.tsx#McpProjectEntries",
     "webview/components/mcp-section.tsx#McpSection",
-    "webview/components/mcp-setup-banner.tsx#McpSetupBanner",
-    "webview/components/needs-you-digest.tsx#NeedsYouDigest",
-    "webview/components/needs-you-menu.tsx#NeedsYouMenu",
-    "webview/components/needs-you-pane.tsx#NeedsYouPane",
-    "webview/components/needs-you-panel.tsx#NeedsYouPanel",
-    "webview/components/request-popup.tsx#RequestPopup",
-    "webview/components/request-tab.tsx#RequestTab",
-    "webview/components/request-template.tsx#RequestTemplate"
+    "webview/components/mcp-setup-banner.tsx#McpSetupBanner"
   ],
   "exempt": []
 }
