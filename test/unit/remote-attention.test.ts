@@ -198,16 +198,25 @@ describe('remote attention edges', () => {
     expect(events[0]).toMatchObject({ kind: 'run-end', label: 'codex' });
   });
 
-  it('raises a generic needs-you alert if a usage-limited session has no handle', () => {
-    const { snapshot, events } = setup(SESSION_DETAIL_MIN_MINOR - 1);
-    const stuck = { ...session(), handle: null };
-    stuck.attention.attentionReason = 'stuck';
-    snapshot(stuck, [{ ...request('old-peer', null), type: 'choose' }]);
-    vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS);
-    expect(events).toEqual([
-      { machineId, sessionId: 'build-id', machineName: 'Awby', label: 'build', kind: 'needs-you' },
-    ]);
-  });
+  it.each([SESSION_DETAIL_MIN_MINOR - 1, SESSION_DETAIL_MIN_MINOR, SESSION_DETAIL_MIN_MINOR + 1])(
+    'raises a generic needs-you alert for a usage-limited session without a handle on minor %s',
+    (peerMinor) => {
+      const { snapshot, events } = setup(peerMinor);
+      const stuck = { ...session(), handle: null };
+      stuck.attention.attentionReason = 'stuck';
+      snapshot(stuck, [{ ...request('usage-limit', null), type: 'choose' }]);
+      vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS);
+      expect(events).toEqual([
+        {
+          machineId,
+          sessionId: 'build-id',
+          machineName: 'Awby',
+          label: 'build',
+          kind: 'needs-you',
+        },
+      ]);
+    },
+  );
 
   it.each(['unblock', 'mute', 'forget'] as const)(
     'cancels pending block timers on %s',

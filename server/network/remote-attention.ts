@@ -40,9 +40,16 @@ function knownKind(type: string): RequestKind | undefined {
   }
 }
 
-function needsPerson(session: MonitorSession | undefined, hasHandlelessRequest: boolean): boolean {
+function needsPerson(
+  session: MonitorSession | undefined,
+  hasHandlelessRequest: boolean,
+  legacyPeer: boolean,
+): boolean {
   const reason = session?.attention.attentionReason;
-  return reason === 'blocked' || (reason === 'stuck' && hasHandlelessRequest);
+  return (
+    reason === 'blocked' ||
+    (reason === 'stuck' && hasHandlelessRequest && (legacyPeer || session?.handle === null))
+  );
 }
 
 function cancelBlock(state: Baseline, sessionId: string): void {
@@ -132,8 +139,8 @@ export function createRemoteAttention(deps: {
       const requests = new Set(snapshot.requests.map((request) => request.requestId));
       const openHandles = new Set(snapshot.requests.map((request) => request.sessionHandle));
       const peerMinor = deps.peerMinor(machineId);
-      const hasHandlelessRequest =
-        peerMinor !== null && peerMinor < SESSION_DETAIL_MIN_MINOR && openHandles.has(null);
+      const legacyPeer = peerMinor !== null && peerMinor < SESSION_DETAIL_MIN_MINOR;
+      const hasHandlelessRequest = peerMinor !== null && openHandles.has(null);
       const state = baselines.get(machineId);
       if (!state) {
         baselines.set(machineId, {
@@ -160,7 +167,8 @@ export function createRemoteAttention(deps: {
           state.recentRequests.delete(id);
       }
       for (const id of state.pendingBlocks.keys()) {
-        if (!needsPerson(sessions.get(id), hasHandlelessRequest)) cancelBlock(state, id);
+        if (!needsPerson(sessions.get(id), hasHandlelessRequest, legacyPeer))
+          cancelBlock(state, id);
       }
       const byHandle = new Map(
         snapshot.sessions.flatMap((session) =>
@@ -188,8 +196,8 @@ export function createRemoteAttention(deps: {
           emit(machineId, session, 'run-end');
         if (
           machine.muted ||
-          !needsPerson(session, hasHandlelessRequest) ||
-          needsPerson(previous, hadHandlelessRequest) ||
+          !needsPerson(session, hasHandlelessRequest, legacyPeer) ||
+          needsPerson(previous, hadHandlelessRequest, legacyPeer) ||
           state.recentRequests.has(id) ||
           (session.handle !== null && openHandles.has(session.handle))
         )
