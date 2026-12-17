@@ -88,6 +88,8 @@ async function run() {
     launched = await launchApp({ userDataDir, env, openFolder: false });
     const { page } = launched;
     a = { label: 'A', userData: userDataDir, c2: await appServerClient(userDataDir) };
+    // Terminal events are scoped to the subscribed connection that owns the remote view.
+    await a.c2.call('events.subscribe');
     phase('a saved OS open choice still asks about access before starting');
     const file = join(userDataDir, 'open-from-os.txt');
     writeFileSync(file, 'OS placement prompt');

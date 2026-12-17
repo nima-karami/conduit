@@ -580,6 +580,28 @@ describe.sequential('compose: per-peer events', () => {
     );
     // Which socket became peers[0] is arrival order, so check the split, not the names.
     expect([aGot, bGot].sort((x, y) => x.length - y.length)).toEqual([['all'], ['s', 'all']]);
+    const observer = client(transport.endpoint);
+    cleanups.push(() => {
+      observer.socket.destroy();
+    });
+    observer.send(1, 'hello', { appVersion: '9.9.9', generation: 1, auth: SECRET });
+    observer.send(2, 'ping');
+    await vi.waitFor(() => expect(peers).toHaveLength(3));
+    transport.emitTo(peers[2], 'remote.data', { viewId: 'view', data: 'before' });
+    observer.send(3, 'ping');
+    await vi.waitFor(() => expect(peers).toHaveLength(4));
+    expect(events(observer)).toEqual([]);
+    observer.send(4, 'events.subscribe');
+    observer.send(5, 'ping');
+    await vi.waitFor(() => expect(peers).toHaveLength(5));
+    transport.emitTo(peers[2], 'remote.data', { viewId: 'view', data: 'after' });
+    await vi.waitFor(() =>
+      expect(events(observer)).toMatchObject([
+        { type: 'remote.data', data: { viewId: 'view', data: 'after' } },
+      ]),
+    );
+    expect(events(a)).not.toContainEqual(expect.objectContaining({ type: 'remote.data' }));
+    expect(events(b)).not.toContainEqual(expect.objectContaining({ type: 'remote.data' }));
     a.socket.destroy();
     await vi.waitFor(() => expect(gone).toHaveLength(1));
     expect(peers).toContain(gone[0]);
