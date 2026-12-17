@@ -278,3 +278,15 @@ it('a version-3 record with no endpoint and no key is a controller; a dialed one
   if (parsed.kind !== 'ok') throw new Error('invalid fixture');
   expect(parsed.file.links.map((row) => isController(row))).toEqual([true, false, false]);
 });
+
+it('drops a stored controller key from a TLS record', () => {
+  const parsed = parseLinksFile(
+    serializeLinksFile({ ...sample, links: [{ ...link, controller: true }] }),
+    NOW,
+    'own',
+  );
+  expect(parsed.kind).toBe('ok');
+  if (parsed.kind !== 'ok') throw new Error('invalid TLS fixture');
+  expect(parsed.file.links[0]).not.toHaveProperty('controller');
+  expect(parsed.file.links).toEqual([link]);
+});

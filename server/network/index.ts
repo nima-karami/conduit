@@ -284,9 +284,18 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const waitingForSnapshot = new Set<string>();
   const capsSeen = new Map<string, string>();
   const live = (st: LinkState | undefined) => st === 'up' || st === 'degraded';
-  const snapshotChannel = (machineId: string) => {
+  const mutualSsh = (machineId: string) => {
     const record = store.get(machineId);
-    return isDialedSsh(record) && isInboundSsh(record) ? 'accepted' : undefined;
+    return isDialedSsh(record) && isInboundSsh(record);
+  };
+  const snapshotChannel = (machineId: string) => (mutualSsh(machineId) ? 'accepted' : undefined);
+  const viewServingChannel = (machineId: string) =>
+    isInboundSsh(store.get(machineId)) ? 'accepted' : undefined;
+  const viewServingState = (machineId: string) => {
+    const channel = viewServingChannel(machineId);
+    return channel
+      ? manager.channelState(machineId, channel)
+      : (manager.view(machineId)?.state ?? null);
   };
   const capsKey = (c: Capabilities): string => `${c.messaging}/${c.monitor}/${c.drive}`;
 
@@ -348,7 +357,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       );
       if (!live(manager.channelState(v.machineId, 'accepted') ?? undefined))
         fsServe.linkDown(v.machineId);
-      if (!live(v.state)) {
+      if (!live(viewServingState(v.machineId) ?? undefined)) {
         deps.sizeOwner.leftEverywhere(
           (viewer) => viewer.kind === 'link' && viewer.machineId === v.machineId,
         );
@@ -546,13 +555,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'view.close'
       )
         void relay
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('view frame failed', { message: String(err) }));
     },
     changed,
     onOwnerKey: (pair) => onOwnerKey(pair),
     connectionReplaced: (machineId, channel, cause) => {
-      if (cause === 'replacement') policy.connectionReplaced(machineId, channel);
+      if (cause !== 'replacement') return;
+      policy.connectionReplaced(machineId, channel);
+      if (mutualSsh(machineId)) {
+        relay.connectionReplaced(machineId, channel);
+        if (channel === 'accepted') {
+          deps.sizeOwner.leftEverywhere(
+            (viewer) => viewer.kind === 'link' && viewer.machineId === machineId,
+          );
+        }
+      }
     },
     reconnected: (machineId, channel, cause) => {
       messaging.reconnected(machineId);
@@ -636,10 +654,20 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const sizeOwnerName = (owner: SizeViewer) =>
     owner.kind === 'app' ? selfName() : (store.get(owner.machineId)?.name ?? null);
   const relay = createViewRelay({
-    peerMinor: (machineId) => manager.peerMinor(machineId),
-    canDrive: (machineId) =>
-      !isDialedSsh(store.get(machineId)) &&
-      driveAllowed(linkInfo().find((link) => link.machineId === machineId)),
+    mutual: mutualSsh,
+    servedState: viewServingState,
+    servedMinor: (machineId) => manager.peerMinor(machineId, viewServingChannel(machineId)),
+    canDrive: (machineId) => {
+      const record = store.get(machineId);
+      const view = manager.view(machineId);
+      const state = viewServingState(machineId);
+      return (
+        view !== null &&
+        state !== null &&
+        (!isDialedSsh(record) || isInboundSsh(record)) &&
+        driveAllowed({ ...view, state })
+      );
+    },
     viewing: (sessionId, viewer, size) =>
       deps.sizeOwner.viewing(sessionId, { kind: 'link', ...viewer }, size),
     left: (sessionId, viewer) => deps.sizeOwner.left(sessionId, { kind: 'link', ...viewer }),

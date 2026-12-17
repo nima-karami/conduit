@@ -718,3 +718,16 @@ it('when only my dialed connection is up, no requests are served', async () => {
   });
   expect(w.b.applyRemoteAnswer).not.toHaveBeenCalled();
 });
+
+it.each(['dialed', null] as const)(
+  'refuses a mutual controller answer received on %s',
+  async (channel) => {
+    const w = setup({ accepted: 'up' });
+    w.put(dialed(DIALED, true), 'up', 13);
+    await w.req.onFrame(DIALED, answerFrame(), channel);
+    expect(w.b.applyRemoteAnswer).not.toHaveBeenCalled();
+    expect(w.frames('request.answered', DIALED)).toEqual([
+      expect.objectContaining({ ok: false, error: expect.objectContaining({ code: 'refused' }) }),
+    ]);
+  },
+);

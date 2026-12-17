@@ -578,3 +578,17 @@ it('refuses a controller flag on a TLS record', () => {
   expect(store.update(id, { controller: true })).toBeNull();
   expect(store.get(id)).not.toHaveProperty('controller');
 });
+
+it('moving an existing dialed endpoint never stores an inbound controller grant', () => {
+  const { io } = memoryIo();
+  const open = () => openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const store = open();
+  const ssh = { target: 'dialed', node: 'node', mainJs: 'main', userData: 'data' };
+  const id = 'm-aaaaaaaa';
+  store.put(rec(id, { transport: 'ssh', ssh }));
+  const moved = { ...ssh, mainJs: '/new/main' };
+  const updated = store.update(id, { ssh: moved });
+  expect(updated?.ssh).toEqual(moved);
+  expect(updated).not.toHaveProperty('controller');
+  expect(open().get(id)).toEqual(updated);
+});

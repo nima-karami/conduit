@@ -180,9 +180,9 @@ Lanes, as an exhaustive `Record<LinkFrame['t'], FrameLane>` so a new frame can't
 
 | Lane | Frames | Sent on | Accepted from |
 |---|---|---|---|
-| control | `call`, `drive.input`, `drive.resize`, `drive.size`, `drive.open`, `drive.close`, `drive.stage`, `drive.discard`, `fs.req`, `fs.write`, `fs.watch`, `fs.unwatch`, `git.req`, `request.answer`, `policy.push`, `policy.revoke`, `library.result` | dialed | accepted |
-| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call`, `snapshot` | accepted | dialed |
-| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `guest.directory`, `view.*` | dialed if up, else accepted | both |
+| control | `call`, `drive.input`, `drive.resize`, `drive.size`, `drive.open`, `drive.close`, `drive.stage`, `drive.discard`, `fs.req`, `fs.write`, `fs.watch`, `fs.unwatch`, `git.req`, `request.answer`, `policy.push`, `policy.revoke`, `library.result`, `view.open`, `view.close` | dialed | accepted |
+| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call`, `snapshot`, `view.opened`, `view.data`, `view.size`, `view.owner`, `view.end` | accepted | dialed |
+| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `guest.directory` | dialed if up, else accepted | both |
 
 A mutual peer publishes its session snapshot on the connection its controller opened.
 

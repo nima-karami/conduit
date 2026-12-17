@@ -60,3 +60,12 @@ it('sendChannel gives null when the lane’s own connection is down, even if the
   expect(sendChannel('either', { dialed: false, accepted: true })).toBe('accepted');
   expect(sendChannel('either', { dialed: false, accepted: false })).toBeNull();
 });
+
+it('routes view controls and terminal size claims from the controller and output back to it', () => {
+  for (const type of ['view.open', 'view.close', 'drive.size'] as const) {
+    expect(frameLane(type), type).toBe('control');
+  }
+  for (const type of ['view.opened', 'view.data', 'view.size', 'view.owner', 'view.end'] as const) {
+    expect(frameLane(type), type).toBe('served');
+  }
+});

@@ -82,6 +82,8 @@ interface ServerOpts {
   spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
   sizeViewing?: NetworkDeps['sizeOwner']['viewing'];
+  sizeLeft?: NetworkDeps['sizeOwner']['left'];
+  sizeLeftEverywhere?: NetworkDeps['sizeOwner']['leftEverywhere'];
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
 
@@ -428,8 +430,8 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     },
     sizeOwner: {
       viewing: opts.sizeViewing ?? (() => {}),
-      left: () => {},
-      leftEverywhere: () => {},
+      left: opts.sizeLeft ?? (() => {}),
+      leftEverywhere: opts.sizeLeftEverywhere ?? (() => {}),
       ownerOf: () => null,
     },
     drive: {
@@ -1526,6 +1528,13 @@ describe('a linked machine seen from the owner side', () => {
     'removing the dialed channel hides its rows and keeps inbound terminal drive',
     async () => {
       const messages: string[] = [];
+      const viewer = {};
+      const geometry = { cols: 80, rows: 24 };
+      const sizeViewing = vi.fn();
+      const sizeLeft = vi.fn();
+      const sizeLeftEverywhere = vi.fn();
+      const close = vi.fn();
+      const observe = vi.fn(async () => ({ firstPaint: 'studio terminal', size: geometry, close }));
       const pidLog = join(testTempDir('mutual-bridge-pids-'), 'pids.log');
       vi.stubEnv('FAKE_SSH_STDERR_LOG', pidLog);
       const session: LocalMonitorSession = {
@@ -1549,6 +1558,10 @@ describe('a linked machine seen from the owner side', () => {
       const { a, b, bId, bridge } = await linkedOverSsh([], cleanup, {
         a: {
           sessions: aSessions,
+          observe,
+          sizeViewing,
+          sizeLeft,
+          sizeLeftEverywhere,
           applyHumanInput: (_sessionId, data) => {
             messages.push(data);
             return true;
@@ -1581,9 +1594,12 @@ describe('a linked machine seen from the owner side', () => {
       await until(
         () => aView()?.snapshot?.sessions.some((row) => row.sessionId === 'remote-row') === true,
       );
-      const bridgePid = /fake-ssh: pid (\d+)/.exec(readFileSync(pidLog, 'utf8'))?.[1];
-      if (!bridgePid) throw new Error('missing dialed fixture bridge PID');
-      process.kill(Number(bridgePid), 'SIGKILL');
+      const [forwardBridge, reverseBridge] = [
+        ...readFileSync(pidLog, 'utf8').matchAll(/fake-ssh: pid (\d+)/g),
+      ].map((entry) => Number(entry[1]));
+      if (!forwardBridge || !reverseBridge) throw new Error('missing fixture bridge PIDs');
+      sizeLeftEverywhere.mockClear();
+      process.kill(forwardBridge, 'SIGKILL');
       await until(() => aView()?.state === 'down');
       expect(a.net.state().machines.find((machine) => machine.machine_id === bId)?.state).toBe(
         'down',
@@ -1597,6 +1613,19 @@ describe('a linked machine seen from the owner side', () => {
         data: 'during-outage',
       });
       await until(() => messages.includes('during-outage'));
+      const attached = await b.net.handle(
+        'remote.attach',
+        { machineId: aId, sessionId: 'studio-session' },
+        viewer,
+      );
+      expect(attached).toMatchObject({ firstPaint: 'studio terminal', drive: true });
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(sizeViewing).toHaveBeenCalledWith(
+        'studio-session',
+        expect.objectContaining({ kind: 'link', machineId: bId }),
+        geometry,
+      );
+      expect(sizeLeftEverywhere).not.toHaveBeenCalled();
       expect(aView()?.state).toBe('down');
       const offlineSeq = aView()?.snapshot?.seq ?? 0;
       await until(
@@ -1604,6 +1633,15 @@ describe('a linked machine seen from the owner side', () => {
           (aView()?.snapshot?.seq ?? 0) > offlineSeq &&
           a.net.state().machines.find((machine) => machine.machine_id === bId)?.state === 'up',
       );
+      process.kill(reverseBridge, 'SIGKILL');
+      await until(() => close.mock.calls.length === 1);
+      expect(sizeLeft).toHaveBeenCalledWith(
+        'studio-session',
+        expect.objectContaining({ machineId: bId }),
+      );
+      expect(sizeLeftEverywhere).toHaveBeenCalled();
+      expect(aView()?.state).toBe('up');
+      await until(() => observe.mock.calls.length === 2 && sizeViewing.mock.calls.length === 2);
       await expect(
         call(a.net, 'link.setCapability', { machineId: bId, capability: 'drive', on: false }),
       ).rejects.toThrow();
@@ -1683,9 +1721,10 @@ describe('a linked machine seen from the owner side', () => {
   );
 
   it.skipIf(process.platform === 'win32')(
-    'a dialed SSH peer may view but never contends for the local size',
+    'a dialed SSH peer gets no drive with the toggle on and viewing never contends for size',
     async () => {
       const sizeViewing = vi.fn();
+      const applyHumanInput = vi.fn(() => true);
       const session: LocalMonitorSession = {
         spaceId: null,
         sessionId: 'local-session',
@@ -1707,6 +1746,7 @@ describe('a linked machine seen from the owner side', () => {
         a: {
           sessions: [session],
           sizeViewing,
+          applyHumanInput,
           observe: async () => ({
             firstPaint: 'local paint',
             size: { cols: 80, rows: 24 },
@@ -1719,7 +1759,12 @@ describe('a linked machine seen from the owner side', () => {
       await until(() =>
         b.net
           .state()
-          .links.some((link) => link.machineId === aId && link.peerCapabilities?.drive === true),
+          .links.some(
+            (link) =>
+              link.machineId === aId &&
+              link.state === 'up' &&
+              link.peerCapabilities?.drive === false,
+          ),
       );
       const attached = b.net.handle(
         'remote.attach',
@@ -1727,7 +1772,15 @@ describe('a linked machine seen from the owner side', () => {
         {},
       );
       if (!attached) throw new Error('remote.attach missing');
-      await expect(attached).resolves.toMatchObject({ firstPaint: 'local paint' });
+      await expect(attached).resolves.toMatchObject({ firstPaint: 'local paint', drive: false });
+      await expect(
+        call(b.net, 'remote.input', {
+          machineId: aId,
+          sessionId: session.sessionId,
+          data: 'blocked',
+        }),
+      ).rejects.toMatchObject({ kind: 'capability_off' });
+      expect(applyHumanInput).not.toHaveBeenCalled();
       expect(sizeViewing).not.toHaveBeenCalled();
     },
   );

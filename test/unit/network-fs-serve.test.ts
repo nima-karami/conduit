@@ -662,3 +662,13 @@ describe('fs-serve writes', () => {
     expect(text(path.join(proj, 'a.txt'))).toBe('hello');
   });
 });
+
+it.each(['dialed', null] as const)(
+  'refuses a controller file request received on %s',
+  async (channel) => {
+    const h = harness();
+    const frame = req('read', path.join(proj, 'a.txt'));
+    await h.serve.onFrame(CONTROLLER, frame, channel);
+    expect(resOf(h.sent, frame.id)).toMatchObject({ ok: false, error: { code: 'refused' } });
+  },
+);

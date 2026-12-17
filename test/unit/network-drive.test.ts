@@ -662,3 +662,34 @@ it('allows drive for a mutual controller only on its accepted connection', async
   await s.drive.onFrame(machine, input('s1', 'right'), 'accepted');
   expect(s.typed).toEqual([{ sessionId: 's1', data: 'right' }]);
 });
+
+it.each(['dialed', null] as const)(
+  'refuses staging or discarding images received on %s',
+  async (channel) => {
+    const t = setup({ accepted: 'up' });
+    await t.drive.onFrame(
+      machine,
+      {
+        t: 'drive.stage',
+        requestId: 'stage-direction',
+        sessionId: 's1',
+        images: [
+          { extension: '.png', base64: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') },
+        ],
+      },
+      channel,
+    );
+    await t.drive.onFrame(
+      machine,
+      {
+        t: 'drive.discard',
+        sessionId: 's1',
+        batchId: 'batch-1',
+      },
+      channel,
+    );
+    expect(t.deps.stageAttachments).not.toHaveBeenCalled();
+    expect(t.deps.discardAttachments).not.toHaveBeenCalled();
+    expect(t.frames).toEqual([{ t: 'drive.staged', requestId: 'stage-direction', result: null }]);
+  },
+);
