@@ -5,10 +5,7 @@
     "screen:board/populated",
     "screen:canvas/empty",
     "screen:canvas/populated",
-    "screen:canvas/proposal-waiting",
-    "screen:history/loading",
-    "screen:history/nothing-to-review",
-    "screen:history/populated"
+    "screen:canvas/proposal-waiting"
   ],
   "exempt": []
 }
