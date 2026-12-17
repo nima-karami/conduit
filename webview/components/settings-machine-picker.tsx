@@ -137,7 +137,7 @@ export function SettingsMachinePicker({
         <Popover
           anchor={anchor}
           align="start"
-          width={Math.max(anchor.width, 160)}
+          width={Math.max(anchor.right - anchor.left, 160)}
           triggerRef={trigger}
           onClose={close}
           className="ctxmenu settings-machine-options"

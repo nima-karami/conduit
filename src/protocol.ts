@@ -725,6 +725,7 @@ export type HostToWebview =
       machineId: string;
       revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'];
     }
+  | { type: 'remote:updateResult'; requestId: number; error: string | null }
   | { type: 'remote:managed'; requestId: number; reply: RemoteAgentReply }
   | { type: 'remote:attached'; requestId: number; result: RemoteAttachResult }
   | { type: 'remote:owner'; viewId: string; owner: SizeOwnerState }
@@ -1639,6 +1640,7 @@ export type WebviewToHost =
       expectedToken: string;
     }
   | ({ type: 'remote:config'; requestId: number } & ServerMethods['remote.config']['params'])
+  | { type: 'remote:update'; requestId: number; machineId: string }
   | { type: 'remote:manage'; requestId: number; attempt: string; machineId: string; op: AgentOp }
   | { type: 'remote:attach'; requestId: number; machineId: string; sessionId: string }
   | { type: 'remote:detach'; viewId: string }

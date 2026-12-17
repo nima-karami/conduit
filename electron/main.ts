@@ -4523,6 +4523,35 @@ app.whenReady().then(() => {
           replyHere({ type: 'remote:configResult', requestId: m.requestId, result });
           break;
         }
+        case 'remote:update': {
+          if (
+            e.senderFrame !== e.sender.mainFrame ||
+            windows.get(senderId) !== senderWin ||
+            !presence.isReady(senderId) ||
+            !Number.isSafeInteger(m.requestId) ||
+            m.requestId <= 0
+          )
+            break;
+          let error: string | null = 'This linked machine could not be updated.';
+          try {
+            const network = await callServer('link.list', {});
+            const machine = network.machines.find(({ machine_id }) => machine_id === m.machineId);
+            if (machine) {
+              const result = await callServer(
+                'link.sshBootstrap',
+                { target: machine.target },
+                {
+                  timeoutMs: MACHINES_CONNECT_TIMEOUT_MS,
+                },
+              );
+              if (result.ok) error = null;
+            }
+          } catch (failure) {
+            log.warn('network', 'linked machine update failed', { error: String(failure) });
+          }
+          replyHere({ type: 'remote:updateResult', requestId: m.requestId, error });
+          break;
+        }
         case 'remote:manage': {
           try {
             const reply = await callServer('remote.agent', {

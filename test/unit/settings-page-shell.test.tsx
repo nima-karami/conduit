@@ -7,6 +7,23 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SettingsPage } from '../../webview/components/settings-page';
 import { SettingsProvider } from '../../webview/settings';
 
+const { rows } = vi.hoisted(() => ({
+  rows: [] as { machine_id: string; machine: string; state: string }[],
+}));
+vi.mock('../../webview/network-store', () => ({ useNetworkState: () => ({ machines: rows }) }));
+vi.mock('../../webview/host-request', () => ({
+  requestHost: async (send: (id: number) => { op: { op: string } }) => {
+    const op = send(1).op.op;
+    const result =
+      op === 'settings.get'
+        ? { op: 'settings', rev: 'one', values: { autoResume: 'on' } }
+        : op === 'file.get'
+          ? { op: 'file', file: 'agents', rev: 'one', text: '{}' }
+          : { op: 'launchers', rev: 'one', agents: [], launchers: [] };
+    return { type: 'remote:configResult', requestId: 1, result: { ok: true, result } };
+  },
+}));
+
 vi.mock('../../webview/bridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../webview/bridge')>()),
   readLogTail: () => Promise.resolve({ off: true, tail: '' }),
@@ -14,6 +31,13 @@ vi.mock('../../webview/bridge', async (importOriginal) => ({
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
 });
 let root: Root | null = null;
 afterEach(async () => {
@@ -21,6 +45,7 @@ afterEach(async () => {
   root = null;
   if (current) await act(async () => current.unmount());
   document.body.innerHTML = '';
+  rows.length = 0;
 });
 
 async function mount(onClose: () => void, missingServerKeys?: 'defaultAgentId'[]) {
@@ -86,6 +111,74 @@ describe('SettingsPage shell', () => {
     expect(
       document.querySelector<HTMLButtonElement>('[aria-label="Default terminal"]')?.disabled,
     ).toBe(false);
+  });
+
+  it('shows machine pages and returns to this computer when the machine is removed', async () => {
+    rows.push({ machine_id: 'laptop', machine: 'Laptop', state: 'up' });
+    await mount(() => {});
+    const picker = document.querySelector<HTMLButtonElement>('[role="combobox"]');
+    await act(async () => picker?.click());
+    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+      (item) => item.textContent?.includes('Laptop'),
+    );
+    await act(async () => option?.click());
+    expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
+    expect(
+      [...document.querySelectorAll('.settings__navitem')].map((item) => item.textContent),
+    ).toEqual(['General', 'Agents and launchers', 'Usage limits', 'Library']);
+    expect(document.body.textContent).not.toContain('Reset all');
+    rows.length = 0;
+    await mount(() => {});
+    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    expect(document.body.textContent).toContain('Reset all');
+  });
+
+  it('asks before leaving an edited machine file and preserves it on Cancel', async () => {
+    rows.push({ machine_id: 'laptop', machine: 'Laptop', state: 'up' });
+    await mount(() => {});
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="combobox"]')?.click());
+    await act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+        .find((item) => item.textContent?.includes('Laptop'))
+        ?.click(),
+    );
+    const tab = (name: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('.settings__navitem')].find(
+        (item) => item.textContent === name,
+      );
+    await act(async () => tab('Agents and launchers')?.click());
+    const editor = document.querySelector<HTMLTextAreaElement>('textarea');
+    if (!editor) throw new Error('Expected the agents.json editor');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+        editor,
+        'edited',
+      );
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => tab('Usage limits')?.click());
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'Discard unsaved changes?',
+    );
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((item) => item.textContent === 'Cancel')
+        ?.click(),
+    );
+    expect(editor.value).toBe('edited');
+    await act(async () => tab('Library')?.click());
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((item) => item.textContent === 'Discard changes')
+        ?.click(),
+    );
+    expect(document.querySelector('h1')?.textContent).toBe('Library on Laptop');
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((item) => item.textContent === 'Show this computer’s library')
+        ?.click(),
+    );
+    expect(document.querySelector('h1')?.textContent).not.toBe('Library on Laptop');
   });
 
   it('focus is on Back after open', async () => {

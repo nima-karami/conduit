@@ -56,6 +56,17 @@ function focusTreeRow(tree: HTMLDivElement | null, rowId: string) {
   )?.focus();
 }
 
+export function RemoteLibrarySettings({ onShowLocal }: { onShowLocal(): void }) {
+  return (
+    <div className="settings-machine-state">
+      <p>Conduit keeps each machine’s library on that machine.</p>
+      <button type="button" className="btn" onClick={onShowLocal}>
+        Show this computer’s library
+      </button>
+    </div>
+  );
+}
+
 export function LibrarySettings({
   initialId,
   onManageAccess,
