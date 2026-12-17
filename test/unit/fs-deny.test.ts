@@ -40,7 +40,12 @@ describe('isDenied', () => {
     expect(isDenied('C:/Users/u/.SSH/id')).toBe(true);
   });
 
+  it('folds case when asked', () => {
+    expect(isDenied('/Users/u/p/.ENV', true)).toBe(true);
+    expect(isDenied('/Users/u/p/.SSH/id', true)).toBe(true);
+  });
+
   it('matches POSIX names exactly', () => {
-    expect(isDenied('/home/u/proj/.SSH/id')).toBe(false);
+    expect(isDenied('/home/u/proj/.SSH/id', false)).toBe(false);
   });
 });
