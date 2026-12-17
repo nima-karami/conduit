@@ -62,6 +62,10 @@ export function machineToolError(e: MachineError, machine: string): ToolError {
         arch,
       });
     }
+    case 'remote_app_closed':
+      return toolError('remote_app_closed', `Conduit isn't open on ${machine}`, undefined, {
+        hint: `ask the human to open Conduit on ${machine}, then try again`,
+      });
     case 'install_failed': {
       const step = text(e.detail.step) ?? 'unknown';
       return toolError(

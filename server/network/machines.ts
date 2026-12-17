@@ -132,6 +132,8 @@ function machineErrorOf(e: BootstrapFailure): MachineError {
       return { code: 'ssh_unreachable', detail: { detail: e.code } };
     case 'remote_unsupported':
       return { code: 'remote_unsupported', detail: { os: e.os, arch: e.arch } };
+    case 'remote_app_closed':
+      return { code: 'remote_app_closed', detail: {} };
     case 'install_failed':
       return { code: 'install_failed', detail: { step: e.step, detail: e.detail } };
     case 'peer_incompatible':

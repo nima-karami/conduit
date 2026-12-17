@@ -84,6 +84,7 @@ export type BootstrapResult =
       error:
         | SshFailure
         | { code: 'remote_unsupported'; os: string; arch: string }
+        | { code: 'remote_app_closed' }
         | {
             code: 'install_failed';
             step: 'download' | 'checksum' | 'disk' | 'start' | 'unpack';

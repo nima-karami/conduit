@@ -137,7 +137,8 @@ const sshFail: SshExecResult = {
 };
 
 interface Probe {
-  os?: 'linux' | 'windows' | 'other';
+  os?: 'linux' | 'windows' | 'macos' | 'other';
+  mac?: { desktopProfile: boolean; guiLogin: boolean };
   arch?: 'x64' | 'arm64' | 'other';
   installed?: string[];
   agents?: string[];
@@ -151,6 +152,7 @@ function probeLine(p: Probe = {}): SshExecResult {
   return result({
     ok: true,
     os: p.os ?? 'linux',
+    mac: p.mac,
     arch: p.arch ?? 'x64',
     home: '/home/u',
     userData: p.userData ?? '/home/u/.config/conduit',
@@ -241,7 +243,7 @@ function fixturePins(f: Fixture, over: { noNodeBinSha?: boolean; noHcBinSha?: bo
     node: binary('node', over.noNodeBinSha ? undefined : sha256(node)),
     hc: binary('conduit-hc', over.noHcBinSha ? undefined : sha256(hc)),
   };
-  return { 'linux-x64': linux, 'win32-x64': linux };
+  return { 'linux-x64': linux, 'win32-x64': linux, 'darwin-arm64': pins['darwin-arm64'] };
 }
 
 function bootstrapper(
@@ -289,6 +291,92 @@ const happy: Script = {
     return result({ ok: true });
   },
 };
+
+describe('macOS bootstrap', () => {
+  const profile = '/Users/u/Library/Application Support/conduit';
+  const mac: Probe = {
+    os: 'macos',
+    arch: 'arm64',
+    userData: profile,
+    mac: { desktopProfile: false, guiLogin: false },
+  };
+  const desktop: Probe = { ...mac, mac: { desktopProfile: true, guiLogin: true } };
+  const older = { version: '1.2.2', linkMajor: LINK_PROTOCOL.major };
+
+  it('a Mac downloads the darwin-arm64 pins', async () => {
+    const r = remote({ ...happy, probe: mac });
+    const outcome = await bootstrapper(fixture(), r.exec)(TARGET);
+    expect(outcome).toMatchObject({
+      ok: true,
+      summary: { os: 'macos', arch: 'arm64', installed: true },
+    });
+    const urls = r.calls
+      .filter((c) => c.kind === 'download')
+      .map((c) => c.d.values[2]?.split('\n')[0]);
+    expect(urls).toEqual([
+      expect.stringMatching(/herdr-core-macos-aarch64\.tar\.gz$/),
+      expect.stringMatching(/darwin-arm64\.tar\.gz$/),
+    ]);
+  });
+
+  it('paths with a space reach ensure and the endpoint whole', async () => {
+    const r = remote({ ...happy, probe: mac });
+    const outcome = await bootstrapper(fixture(), r.exec)(TARGET);
+    const mainJs = `${profile}/runtime/1.2.3/server/main.js`;
+    expect(outcome).toMatchObject({ ok: true, ssh: { userData: profile, mainJs } });
+    expect(r.calls.find((c) => c.kind === 'ensure')?.d.values.slice(1, 3)).toEqual([
+      mainJs,
+      profile,
+    ]);
+  });
+
+  it.each(['1.2.2', '1.2.3'])('a Mac whose app is running %s copies nothing', async (version) => {
+    const r = remote({
+      probe: {
+        ...desktop,
+        recorded: { version, linkMajor: LINK_PROTOCOL.major },
+        installed: [version],
+      },
+      answer: () => result({ ok: true, version }),
+    });
+    const outcome = await bootstrapper(fixture(), r.exec)(TARGET);
+    expect(outcome).toMatchObject({
+      ok: true,
+      summary: { reused: true, upgraded: false, version },
+      ssh: { mainJs: `${profile}/runtime/${version}/server/main.js` },
+    });
+    expect(r.calls.map((c) => c.kind)).toEqual(['family', 'probe', 'ensure']);
+  });
+
+  it('a failed download on a Mac is install_failed download and nothing is pushed', async () => {
+    const r = remote({
+      probe: mac,
+      answer: () => result({ ok: false, step: 'download', detail: 'unavailable' }),
+    });
+    const outcome = await bootstrapper(fixture(), r.exec)(TARGET);
+    expect(outcome).toEqual({
+      ok: false,
+      error: {
+        code: 'install_failed',
+        step: 'download',
+        detail:
+          'unavailable; the pin has no binSha256, so this controller will not push the binary (fail closed)',
+      },
+    });
+    expect(r.calls.map((c) => c.kind)).toEqual(['family', 'probe', 'download']);
+  });
+
+  it.each([null, older])(
+    'refuses all install steps for a desktop without the recorded runtime (%j)',
+    async (recorded) => {
+      const installed = recorded === null ? [older.version] : ['1.2.3'];
+      const r = remote({ ...happy, probe: { ...desktop, installed, recorded } });
+      const outcome = await bootstrapper(fixture(), r.exec)(TARGET);
+      expect(outcome).toEqual({ ok: false, error: { code: 'remote_app_closed' } });
+      expect(r.calls.map((c) => c.kind)).toEqual(['family', 'probe']);
+    },
+  );
+});
 
 describe('bootstrap: the agent re-probe', () => {
   const SSH = { sshPath: 'ssh', controlDir: '/home/u/.config/conduit/ssh' };

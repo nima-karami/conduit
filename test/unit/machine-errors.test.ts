@@ -55,6 +55,12 @@ describe('machineToolError', () => {
       hint: 'Conduit has no build for that platform yet; it runs on linux x64 and windows x64',
     },
     {
+      error: { code: 'remote_app_closed', detail: {} },
+      code: 'remote_app_closed',
+      retryable: false,
+      hint: `ask the human to open Conduit on ${MACHINE}, then try again`,
+    },
+    {
       error: { code: 'install_failed', detail: { step: 'checksum', detail: 'mismatch' } },
       code: 'install_failed',
       retryable: true,
@@ -95,12 +101,18 @@ describe('machineToolError', () => {
       'ssh_unreachable',
       'ssh_auth_failed',
       'remote_unsupported',
+      'remote_app_closed',
       'install_failed',
       'identity_changed',
       'identity_conflict',
       'peer_incompatible',
     ];
     expect(new Set(rows.map((r) => r.error.code))).toEqual(new Set(all));
+  });
+
+  it('remote_app_closed names the Mac the human needs to open', () => {
+    const out = machineToolError({ code: 'remote_app_closed', detail: {} }, 'office-mac');
+    expect(out.message).toBe("Conduit isn't open on office-mac");
   });
 
   it('an ambiguous name lists its candidate ids in valid, capped as tool errors are', () => {

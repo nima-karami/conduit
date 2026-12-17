@@ -50,6 +50,7 @@ export type MachineErrorCode =
   | 'ssh_unreachable'
   | 'ssh_auth_failed'
   | 'remote_unsupported'
+  | 'remote_app_closed'
   | 'install_failed'
   | 'identity_changed'
   | 'identity_conflict'
