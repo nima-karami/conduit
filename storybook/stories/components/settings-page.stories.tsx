@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import { SettingsPage } from '../../../webview/components/settings-page';
 import { demoAgents, stateMessage } from '../../fixtures/base';
 import { shellChangelog } from '../../fixtures/shell';
@@ -34,6 +34,8 @@ export const Shortcuts: Story = { args: { initialTab: 'shortcuts' } };
 export const About: Story = {
   args: { initialTab: 'about' },
   parameters: { host: aboutHost },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('button', { name: 'Check now' })).toBeVisible(),
 };
 export const UpdateAvailable: Story = {
   parameters: { host: aboutHost },
@@ -41,6 +43,7 @@ export const UpdateAvailable: Story = {
     initialTab: 'about',
     updateStatus: { type: 'updateStatus', status: 'available', version: '1.4.0' },
   },
+  play: async ({ canvas }) => expect(await canvas.findByText('Update available')).toBeVisible(),
 };
 export const ReleaseNotes: Story = {
   args: { initialAboutReleaseNotes: true },
@@ -59,6 +62,7 @@ export const AboutCheckFailed: Story = {
     },
   },
   parameters: { host: aboutHost },
+  play: async ({ canvas }) => expect(await canvas.findByText('Check failed')).toBeVisible(),
 };
 export const AboutDownloadingUpdate: Story = {
   args: {
@@ -66,6 +70,7 @@ export const AboutDownloadingUpdate: Story = {
     updateStatus: { type: 'updateStatus', status: 'downloading', version: '1.4.0', percent: 54 },
   },
   parameters: { host: aboutHost },
+  play: async ({ canvas }) => expect(await canvas.findByText('Downloading… 54%')).toBeVisible(),
 };
 export const AboutReadyUpdate: Story = {
   args: {
@@ -73,6 +78,8 @@ export const AboutReadyUpdate: Story = {
     updateStatus: { type: 'updateStatus', status: 'ready', version: '1.4.0' },
   },
   parameters: { host: aboutHost },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('button', { name: 'Relaunch' })).toBeVisible(),
 };
 export const Links: Story = { args: { initialTab: 'links' } };
 

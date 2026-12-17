@@ -35,6 +35,7 @@ const docFile = new Map([
   ],
 ]);
 
+// The app’s session list normally marks the session exited after the host reports a terminal exit.
 function SessionLifecycle(args: React.ComponentProps<typeof CenterPane>) {
   const [sessions, setSessions] = useState(args.sessions);
   useEffect(
@@ -290,4 +291,6 @@ export const RemoteSessionOffline: Story = {
       },
     } satisfies StoryHostSpec,
   },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByText('Something went wrong talking to that machine.')).toBeVisible(),
 };
