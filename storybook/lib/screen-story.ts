@@ -9,6 +9,8 @@ export interface ScreenSpec {
   host: StoryHostSpec;
   open?: readonly ScreenStep[];
   settled: string;
+  /** Only for a state the product reaches through its own timer: that timer plus margin, never a guess. */
+  settleMs?: number;
 }
 
 function waitForScreen(
@@ -16,6 +18,7 @@ function waitForScreen(
   selector: string,
   id: ScreenStateId,
   signal: AbortSignal,
+  settleMs: number,
 ) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
@@ -41,7 +44,7 @@ function waitForScreen(
     const timeout = setTimeout(() => {
       finish();
       reject(new Error(`screen ${id} never showed ${selector}`));
-    }, 10_000);
+    }, settleMs);
     signal.addEventListener('abort', abort, { once: true });
     observer.observe(page, { childList: true, subtree: true, attributes: true });
   });
@@ -57,7 +60,7 @@ export function screenStory(id: ScreenStateId, spec: ScreenSpec): StoryObj<typeo
           abortSignal.throwIfAborted();
           await step(page);
         }
-        await waitForScreen(page, spec.settled, id, abortSignal);
+        await waitForScreen(page, spec.settled, id, abortSignal, spec.settleMs ?? 10_000);
       } catch (error) {
         if (!abortSignal.aborted) markStoryError(error);
         throw error;
