@@ -77,8 +77,14 @@ runScenario(
       terminalInput: window.__startFocusInput.join(''),
     }));
     const value = await input.inputValue();
+    // xterm's _reportFocus answers DECSET 1004 with the terminal's current focus state.
+    const reportedFocusIn = received.terminalInput.includes('\x1b[I');
+    const remainingInput = received.terminalInput.replaceAll('\x1b[O', '');
     assert(
-      received.focus === 'tmdlg__input' && value === `${initial}abcdef` && !received.terminalInput,
+      received.focus === 'tmdlg__input' &&
+        value === `${initial}abcdef` &&
+        !reportedFocusIn &&
+        remainingInput === '',
       `Expected dialog focus, full text, and zero terminal input. Observed ${JSON.stringify({
         ...received,
         value,
