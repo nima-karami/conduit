@@ -11,6 +11,7 @@ const oneWayHandlers = {
   'term:dispose'() {},
   persistDocs() {},
   watchFiles() {},
+  'repo:context'() {},
 } satisfies StoryHandlers;
 
 export const messagesWithoutReplies = new Set(Object.keys(oneWayHandlers));
