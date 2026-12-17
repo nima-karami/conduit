@@ -21,7 +21,7 @@ export function ConfigFileEditor({
   onDirtyChange,
 }: {
   file: ConfigFile;
-  target: SettingsTarget;
+  target: Pick<SettingsTarget, 'machine' | 'state' | 'config'>;
   onDirtyChange?(dirty: boolean): void;
 }) {
   const machineId = target.machine?.machineId;

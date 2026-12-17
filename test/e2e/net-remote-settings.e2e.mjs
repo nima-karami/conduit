@@ -144,6 +144,35 @@ const tab = (page, name) =>
   settings(page).getByRole('navigation').getByRole('button', { name, exact: true });
 const openSettings = (page) => page.locator('.footbtn[title^="Settings"]').click();
 
+async function visibleInsideViewport(page, locator, label) {
+  await locator.waitFor({ state: 'visible' });
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  const viewport = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  assert(
+    box &&
+      box.width > 0 &&
+      box.height > 0 &&
+      box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.width <= viewport.width &&
+      box.y + box.height <= viewport.height,
+    `${label} is off-screen: ${JSON.stringify(box)} within ${JSON.stringify(viewport)}`,
+  );
+  assert(
+    await locator.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(
+        document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+      );
+    }),
+    `${label} is covered`,
+  );
+}
+
 async function selectMachine(page, name, keyboard = false) {
   await picker(page).waitFor();
   if (keyboard) {
@@ -164,6 +193,16 @@ async function waitForAutoResume(page, label, enabled = true) {
   assert(
     await until(async () => (await autoResume(page).isEnabled()) === enabled, WAIT_MS),
     `Expected ${label} to be ${enabled ? 'enabled' : 'disabled'}`,
+  );
+}
+
+async function waitForStoredMode(server, mode) {
+  assert(
+    await until(
+      async () => (await server.c2.call('events.subscribe')).settings.autoResume === mode,
+      WAIT_MS,
+    ),
+    `The served settings did not reach ${mode}`,
   );
 }
 
@@ -261,10 +300,14 @@ export async function runRemoteSettings({
     await prepare(own);
     const page = own.page;
     await openSettings(page);
-    await picker(page).waitFor();
+    await visibleInsideViewport(page, picker(page), 'machine picker');
     await show('settings-picker', own);
     await picker(page).click();
-    await page.getByRole('listbox', { name: 'Settings machine' }).waitFor();
+    await visibleInsideViewport(
+      page,
+      page.getByRole('listbox', { name: 'Settings machine' }),
+      'machine listbox',
+    );
     await show('settings-picker-open', own);
     await page.keyboard.press('Escape');
 
@@ -314,8 +357,13 @@ export async function runRemoteSettings({
     setMode('hold-changes');
     await changeAutoResume(peer.page, 'Ask me');
     await waitForAutoResume(peer.page, 'Ask me');
+    await waitForStoredMode(b, 'ask');
     await changeAutoResume(page, 'Arm it');
-    await settings(page).getByText(`Changed on ${bName}: Ask me`).waitFor();
+    await visibleInsideViewport(
+      page,
+      settings(page).locator('.settings-conflict', { hasText: `Changed on ${bName}: Ask me` }),
+      'settings conflict',
+    );
     await show('settings-machine-stale', own);
     await settings(page)
       .getByRole('button', { name: `Use ${bName}’s` })
@@ -323,6 +371,7 @@ export async function runRemoteSettings({
     await waitForAutoResume(page, 'Ask me');
     await changeAutoResume(peer.page, 'Off');
     await waitForAutoResume(peer.page, 'Off');
+    await waitForStoredMode(b, 'off');
     await changeAutoResume(page, 'Arm it');
     await settings(page).getByText(`Changed on ${bName}: Off`).waitFor();
     await settings(page).getByRole('button', { name: 'Apply mine' }).click();
@@ -342,7 +391,7 @@ export async function runRemoteSettings({
     });
     await master.click();
     const confirm = page.getByRole('alertdialog', { name: 'Turn off Conduit MCP?' });
-    await confirm.waitFor();
+    await visibleInsideViewport(page, confirm, 'master switch confirmation');
     await show('settings-machine-confirm', own);
     await confirm.getByRole('button', { name: 'Turn off', exact: true }).click();
     assert(
@@ -354,7 +403,29 @@ export async function runRemoteSettings({
     await tab(page, 'Agents and launchers').click();
     const editor = settings(page).getByRole('textbox', { name: 'agents.json' });
     assert(await until(() => editor.isEnabled(), WAIT_MS), 'B’s agents.json did not load');
-    const agents = JSON.parse(await editor.inputValue());
+    const original = await editor.inputValue();
+    await editor.fill(`${original}
+ `);
+    await tab(page, 'Usage limits').click();
+    const discard = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await visibleInsideViewport(page, discard, 'file discard confirmation');
+    await page.keyboard.press('Escape');
+    assert(
+      (await editor.inputValue()) ===
+        `${original}
+ `,
+      'Cancel lost the typed file text',
+    );
+    await tab(page, 'Usage limits').click();
+    await discard.getByRole('button', { name: 'Cancel' }).waitFor();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await settings(page).getByRole('textbox', { name: 'limit-rules.json' }).waitFor();
+    await tab(page, 'Agents and launchers').click();
+    assert(await until(() => editor.isEnabled(), WAIT_MS), 'B’s agents.json did not reload');
+    assert((await editor.inputValue()) === original, 'Discard kept the edited file text');
+
+    const agents = JSON.parse(original);
     const label = 'Linked echo';
     await editor.fill(
       JSON.stringify([...agents, { ...agents[0], id: 'remote-settings-echo', label }], null, 2),
@@ -385,7 +456,12 @@ export async function runRemoteSettings({
         .waitFor({ timeout: WAIT_MS });
       await waitForAutoResume(page, 'Off', false);
       await show('settings-machine-offline', own);
+      await picker(page).click();
+      await page.getByRole('option', { name: 'This computer', exact: true }).click();
+      await picker(page).waitFor({ state: 'detached' });
     });
+    await visibleInsideViewport(page, picker(page), 'picker after reconnect');
+    await selectMachine(page, bName);
     await waitForAutoResume(page, 'Off');
 
     phase('5. A prompts to update a connected minor-14 peer before sending configuration');

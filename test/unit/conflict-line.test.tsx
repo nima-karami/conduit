@@ -2,6 +2,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
+import type { ConfigOp, ConfigReply, ConfigResult } from '../../src/contracts/machine-config';
+import { ConfigFileEditor } from '../../webview/components/config-file-editor';
 import { ConflictLine } from '../../webview/components/conflict-line';
 
 it('offers both ways to resolve a conflict and retries an unsaved value', async () => {
@@ -49,6 +51,76 @@ it('offers both ways to resolve a conflict and retries an unsaved value', async 
     expect(host.textContent).toContain('Timed out');
     await click('Try again');
     expect(retry).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('keeps file edits across a stale response and supports using either version', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const file = (rev: string, text: string): ConfigResult => ({
+    op: 'file',
+    file: 'agents',
+    rev,
+    text,
+  });
+  const conflict = (rev: string, text: string): ConfigReply => ({
+    ok: false,
+    error: 'stale',
+    message: 'Changed',
+    current: file(rev, text),
+  });
+  const config = vi
+    .fn<(op: ConfigOp) => Promise<ConfigReply>>()
+    .mockResolvedValueOnce({ ok: true, result: file('one', 'before') })
+    .mockResolvedValueOnce(conflict('two', 'First server edit'))
+    .mockResolvedValueOnce(conflict('three', 'Second server edit'))
+    .mockResolvedValueOnce({ ok: true, result: file('four', 'my second edit') });
+  const target = {
+    machine: { machineId: 'file-laptop', name: 'Laptop', state: 'up' as const },
+    state: { kind: 'ready' as const },
+    config,
+  };
+  const click = (text: string) =>
+    act(async () => {
+      [...host.querySelectorAll('button')].find((button) => button.textContent === text)?.click();
+    });
+  try {
+    await act(async () => root.render(<ConfigFileEditor file="agents" target={target} />));
+    const editor = host.querySelector('textarea');
+    if (!editor) throw new Error('Expected the agents.json editor');
+    const type = (text: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+          editor,
+          text,
+        );
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await type('my edit');
+    await click('Save');
+    expect(host.textContent).toContain('Changed on Laptop');
+    expect(editor.value).toBe('my edit');
+    await click('Use Laptop’s');
+    expect(editor.value).toBe('First server edit');
+    expect(config).toHaveBeenCalledTimes(2);
+
+    await type('my second edit');
+    await click('Save');
+    expect(editor.value).toBe('my second edit');
+    await click('Apply mine');
+    expect(config).toHaveBeenLastCalledWith({
+      op: 'file.set',
+      file: 'agents',
+      baseRev: 'three',
+      text: 'my second edit',
+    });
+    expect(host.textContent).not.toContain('Changed on Laptop');
+    expect(
+      host.querySelector<HTMLButtonElement>('.config-file-editor__actions button')?.disabled,
+    ).toBe(true);
   } finally {
     await act(async () => root.unmount());
     host.remove();

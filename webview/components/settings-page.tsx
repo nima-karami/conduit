@@ -516,7 +516,7 @@ function RemoteSettingsPage({
   const [launcherLabel, setLauncherLabel] = useState('');
   const [connectError, setConnectError] = useState('');
   const [connecting, setConnecting] = useState(false);
-  const [machineName, setMachineName] = useState<string | null>(null);
+  const [updateReview, setUpdateReview] = useState(false);
   const mounted = useRef(false);
   const launcherRequest = useRef(0);
   const load = useCallback(async (op: ConfigOp) => {
@@ -626,7 +626,7 @@ function RemoteSettingsPage({
           target={target}
           hasValues={hasValues}
           onConnect={() => void reconnect(false)}
-          onUpdate={() => void reconnect(true)}
+          onUpdate={() => setUpdateReview(true)}
         />
       ) : null}
       {connecting && (
@@ -638,6 +638,18 @@ function RemoteSettingsPage({
         <p role="status" className="settools__hint">
           {connectError}
         </p>
+      )}
+      {updateReview && (
+        <ConfirmDialog
+          state={{
+            title: `Update Conduit on ${machine.name}?`,
+            message: `Installs the current version of Conduit on ${machine.name} over SSH and reconnects it here.`,
+            confirmLabel: `Update ${machine.name}`,
+            focusCancel: true,
+            onConfirm: () => void reconnect(true),
+          }}
+          onClose={() => setUpdateReview(false)}
+        />
       )}
       {state.kind !== 'old' && tab === 'library' && (
         <RemoteLibrarySettings onShowLocal={onShowLocal} />
@@ -681,28 +693,7 @@ function RemoteSettingsPage({
               {toggle('trackCwd', 'Track live working directory')}
             </Section>
             <Section title="Machine name">
-              <div className="settings-remote-control">
-                <input
-                  aria-label="Machine name"
-                  className="settings-machine-input"
-                  value={machineName ?? values.networkSelfName}
-                  placeholder={machine.name}
-                  disabled={disabled('networkSelfName')}
-                  onChange={(event) => setMachineName(event.currentTarget.value)}
-                  onBlur={() => {
-                    if (machineName !== null && machineName !== values.networkSelfName)
-                      target.set('networkSelfName', machineName);
-                    setMachineName(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') event.currentTarget.blur();
-                  }}
-                />
-                <SettingFeedback
-                  field="networkSelfName"
-                  current={values.networkSelfName || machine.name}
-                />
-              </div>
+              <RemoteMachineName onDirtyChange={onFileDirty} />
             </Section>
           </SetGroup>
           <SetGroup title="Usage limits">
@@ -820,6 +811,44 @@ function RemoteSettingsPage({
           }}
         />
       )}
+    </div>
+  );
+}
+
+function RemoteMachineName({ onDirtyChange }: { onDirtyChange(dirty: boolean): void }) {
+  const target = useSettingsTarget();
+  const value = target.values.networkSelfName;
+  const [draft, setDraft] = useState<string | null>(null);
+  const dirty = draft !== null && draft !== value;
+  const disabled = target.state.kind !== 'ready' || target.status('networkSelfName') === 'saving';
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
+  return (
+    <div className="settings-remote-control">
+      <form
+        className="settings-launcher-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (draft === null || !dirty || disabled) return;
+          target.set('networkSelfName', draft);
+          setDraft(null);
+        }}
+      >
+        <input
+          aria-label="Machine name"
+          className="settings-machine-input"
+          value={draft ?? value}
+          placeholder={target.machine?.name}
+          disabled={disabled}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+        />
+        <button type="submit" className="btn btn--sm" disabled={!dirty || disabled}>
+          Save name
+        </button>
+      </form>
+      <SettingFeedback field="networkSelfName" current={value || target.machine?.name || ''} />
     </div>
   );
 }
