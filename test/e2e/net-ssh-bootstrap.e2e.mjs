@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,11 +7,11 @@ import { C2 } from './c2-peer.mjs';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase, REPO } from './harness.mjs';
 import { stopAllViaServer, teardownNames } from './harness-server-teardown.mjs';
+import { HC_VERSION } from './hc-pins.mjs';
 import { linkView, startServer } from './net-helpers.mjs';
 
-// A bootstraps a fresh remote B over fake-ssh: the push path (CONDUIT_E2E_NO_DOWNLOAD) lays out B's
-// runtime, ensure starts B's server, and A links it. A second bootstrap attaches to it. B is then
-// stopped with its own auth. The remote is this host, so this is the POSIX path only.
+// B is this host. Linux tests the pinned push path and macOS tests real downloads, since a Mac
+// controller cannot push its re-signed binaries (macOS linked-machine plan, Settled decision 5).
 // Windows is skipped: fake-ssh runs the sh scripts through the local shell, and under cmd.exe they
 // hit its 8191-character limit (remote-scripts.ts, measured). Pending a Windows box.
 
@@ -23,6 +24,8 @@ const ENV_KEYS = [
   'CONDUIT_E2E_SSH_ARGS_PREFIX',
   'CONDUIT_E2E_NO_DOWNLOAD',
   'CONDUIT_NODE_BINARY',
+  'FAKE_SSH_HOME',
+  'SSH_CONNECTION',
   'XDG_CONFIG_HOME',
 ];
 
@@ -47,22 +50,35 @@ async function helloAnswers(endpoint, userData) {
 }
 
 async function run() {
-  // The remote's userData is the probe's default: $XDG_CONFIG_HOME/conduit. Pointing it at a temp
-  // dir keeps the desktop app's own config out of the scenario.
-  const xdg = mkdtempSync(join(tmpdir(), 'bootstrap-xdg-'));
-  const remoteUserData = join(xdg, 'conduit');
+  const mac = process.platform === 'darwin';
+  // A short home covers the /tmp symlink and leaves room for the Unix socket names.
+  const root = mkdtempSync(mac ? '/tmp/cdt-' : join(tmpdir(), 'bootstrap-xdg-'));
+  const remoteUserData = mac
+    ? join(root, 'Library', 'Application Support', 'conduit')
+    : join(root, 'conduit');
   const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   let a;
   try {
     process.env.CONDUIT_SSH_PATH = process.execPath;
     process.env.CONDUIT_E2E_SSH_ARGS_PREFIX = JSON.stringify([FAKE_SSH]);
-    // Forces the push path, and only under --e2e (services.ts). A's own node is the one pushed.
-    process.env.CONDUIT_E2E_NO_DOWNLOAD = '1';
-    // A's node is the pinned vendored one: the push is checked against its binSha256 (runtime-pins.json).
-    process.env.CONDUIT_NODE_BINARY = join(REPO, 'build', 'vendor', 'node', 'node');
-    process.env.XDG_CONFIG_HOME = xdg;
+    if (mac) {
+      delete process.env.CONDUIT_E2E_NO_DOWNLOAD;
+      process.env.FAKE_SSH_HOME = root;
+      // hc should start directly as it would in an SSH session.
+      process.env.SSH_CONNECTION = '127.0.0.1 12345 127.0.0.1 22';
+    } else {
+      process.env.CONDUIT_E2E_NO_DOWNLOAD = '1';
+      // The push must match the pin's binSha256.
+      process.env.CONDUIT_NODE_BINARY = join(REPO, 'build', 'vendor', 'node', 'node');
+      process.env.XDG_CONFIG_HOME = root;
+    }
     a = await startServer('a');
-    const remote = teardownNames(remoteUserData, process.platform, tmpdir());
+    const remote = teardownNames(
+      remoteUserData,
+      process.platform,
+      tmpdir(),
+      mac ? { home: root } : undefined,
+    );
     try {
       phase('1. a fresh remote: bootstrap installs, starts, and links');
       const first = await a.c2.call('link.sshBootstrap', { target: 'fake' });
@@ -74,6 +90,13 @@ async function run() {
       const appDir = join(remoteUserData, 'runtime', APP_VERSION);
       assert(existsSync(join(appDir, 'node')), 'B has no node under runtime/<version>');
       assert(existsSync(join(appDir, 'server', 'main.js')), 'B has no server main.js');
+      if (mac) {
+        const hcRoot = join(remoteUserData, 'runtime', 'conduit-hc');
+        for (const binary of [join(appDir, 'node'), join(hcRoot, HC_VERSION, 'conduit-hc')]) {
+          const attrs = execFileSync('xattr', [binary], { encoding: 'utf8' }).split(/\r?\n/);
+          assert(!attrs.includes('com.apple.quarantine'), `B's ${binary} is quarantined`);
+        }
+      }
       await eventually('B server answers hello with its secret', () =>
         helloAnswers(remote.serverEndpoint, remoteUserData),
       );
@@ -110,7 +133,7 @@ async function run() {
       else process.env[key] = saved[key];
     }
     await a?.stop();
-    rmSync(xdg, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 }
 

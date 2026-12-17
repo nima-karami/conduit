@@ -1,0 +1,42 @@
+name: Mac linked machine
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/network/**'
+      - 'server/network/**'
+      - 'server/lifecycle/**'
+      - 'build/runtime-pins.json'
+      - 'test/e2e/net-ssh-bootstrap.e2e.mjs'
+      - '.github/workflows/mac-remote.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  mac-remote:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node build/fetch-runtime.mjs
+      - name: Test linked-machine contracts
+        run: >-
+          npx vitest run
+          test/unit/machine-platform.test.ts
+          test/unit/remote-scripts.test.ts
+          test/unit/agent-setup-commands.test.ts
+          test/unit/fs-deny.test.ts
+          test/unit/network-link-file.test.ts
+          test/unit/link-protocol.test.ts
+          test/unit/network-link-manager.test.ts
+          test/unit/install-plan.test.ts
+          test/unit/bootstrap.test.ts
+          test/unit/machine-errors.test.ts
+      - run: node test/e2e/net-ssh-bootstrap.e2e.mjs
