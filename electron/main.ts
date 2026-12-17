@@ -5761,14 +5761,17 @@ app.whenReady().then(() => {
         window,
         selectedSessionId: osOpenSelection(osOpenChoice, options.matching),
       };
-      if (settings.askOsOpen || unavailable || !stores.agents.length) {
-        job.picker = picker;
+      const presentPicker = (offer: OsOpenPicker) => {
+        job.picker = offer;
         if (process.env.CONDUIT_E2E !== '1') {
           if (target.isMinimized()) target.restore();
           target.show();
           target.focus();
         }
-        sendToWindow(target.id, { type: 'osOpen:picker', picker });
+        sendToWindow(target.id, { type: 'osOpen:picker', picker: offer });
+      };
+      if (settings.askOsOpen || unavailable || !stores.agents.length) {
+        presentPicker(picker);
         return;
       }
       const existing = osOpenChoice
@@ -5804,13 +5807,13 @@ app.whenReady().then(() => {
       if (!seed.home) return;
       const result = await openRepo(seed.home, agentId, destination, {
         roots: seed.roots,
+        confirm: { guests: [], rules: [] },
         projectId: osOpenChoice ? (seed.projectId ?? undefined) : undefined,
       });
       if (result.refusal) {
         if (spawned && !spawned.isDestroyed()) spawned.close();
-        if (result.refusal.reason === 'links-unavailable')
-          throw new ServerCallError('unavailable', result.refusal.message);
-        throw new ServerCallError('needs_confirmation', 'Confirm the change in space access first');
+        presentPicker({ ...picker, selectedSessionId: null, placementRefusal: result.refusal });
+        return;
       }
       completeOsOpen(job, result.sessionId);
     } catch (err) {

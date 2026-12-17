@@ -166,6 +166,16 @@ describe('reduceNewSession', () => {
     expect(run(s, { type: 'start' })).toBe(s);
   });
 
+  it('cancels placement confirmation without losing the choice or showing an error', () => {
+    const editing = initialNewSessionState(seed({ home: '/w/a', projectId: 'p1' }));
+    const starting = run(editing, { type: 'start' });
+    expect(run(starting, { type: 'startCancelled' })).toEqual({
+      ...editing,
+      projectError: false,
+      startError: undefined,
+    });
+  });
+
   it('startFailed returns to editing with the copy', () => {
     const s = run(
       initialNewSessionState(seed({ home: '/w/a' })),

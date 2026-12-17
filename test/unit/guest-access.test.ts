@@ -31,41 +31,51 @@ it.each([
 ])(
   'reports who gains access to %s when the guest file is known: %s',
   (spaceId, known, expected) => {
-    const store = openLinkStore('/fixture/links.json', {
-      io: {
-        read: (file) => {
-          if (file.endsWith('guest-links.json') && !known)
-            throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
-          return null;
-        },
-        write: () => {},
-        rename: () => {},
-      },
-      now: () => 0,
-      log: { error: () => {} },
-    });
-    const guest = guestLinkRecord({
-      name: 'Guest',
-      linkId: 'link',
-      spaceGrants: [{ spaceId: 'Work', tasks: false, createdAt: '' }],
-    });
-    const access = createGuestAccess({
-      store,
-      monitor: {
-        sessions: () => [],
-        spaceIds: () => ({ ids: new Set(), complete: true }),
-        requests: () => [],
-        youUnread: () => 0,
-        ownerPresence: () => 'away',
-        agents: () => [],
-      },
-      audit: { record: () => {} },
-      now: () => 0,
-      changed: () => {},
-      after: () => () => {},
-      log: { info: () => {}, error: () => {} },
-      activeGuestLinks: () => [guest],
-    });
+    const access = accessBeforeMonitor(known);
     expect(access.startGains(spaceId)).toEqual(expected);
   },
 );
+
+function accessBeforeMonitor(known: boolean) {
+  const store = openLinkStore('/fixture/links.json', {
+    io: {
+      read: (file) => {
+        if (file.endsWith('guest-links.json') && !known)
+          throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
+        return null;
+      },
+      write: () => {},
+      rename: () => {},
+    },
+    now: () => 0,
+    log: { error: () => {} },
+  });
+  const guest = guestLinkRecord({
+    name: 'Guest',
+    linkId: 'link',
+    spaceGrants: [{ spaceId: 'Work', tasks: false, createdAt: '' }],
+  });
+  return createGuestAccess({
+    store,
+    monitor: {
+      sessions: () => [],
+      spaceIds: () => ({ ids: new Set(), complete: true }),
+      requests: () => [],
+      youUnread: () => 0,
+      ownerPresence: () => 'away',
+      agents: () => [],
+    },
+    audit: { record: () => {} },
+    now: () => 0,
+    changed: () => {},
+    after: () => () => {},
+    log: { info: () => {}, error: () => {} },
+    activeGuestLinks: () => [guest],
+  });
+}
+
+it('refuses a fast move into a shared space until the new session is in the monitor', () => {
+  expect(accessBeforeMonitor(true).projectMoveRefusal('new-session', 'Work', [])).toMatchObject({
+    reason: 'links-unavailable',
+  });
+});

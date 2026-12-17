@@ -1,4 +1,13 @@
-import { type KeyboardEvent, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { folderKey } from '../../src/folder-key';
 import type { DroppedRoot } from '../../src/folder-validation';
 import { preferredShellId, rankLaunchers } from '../../src/launchers';
@@ -9,7 +18,7 @@ import {
 } from '../../src/new-session-seed';
 import type { OsOpenPicker, OsOpenWindow } from '../../src/os-open';
 import type { PlacementConfirm } from '../../src/placement';
-import { type HostToWebview, MAX_PROBE_PATHS } from '../../src/protocol';
+import { type HostToWebview, MAX_PROBE_PATHS, type ProjectMoveRefusal } from '../../src/protocol';
 import { post } from '../bridge';
 import { requestHost } from '../host-request';
 import {
@@ -92,6 +101,7 @@ export function NewSessionModal({
   const previewSeq = useRef(0);
   const startingRef = useRef(false);
   const startButton = useRef<HTMLButtonElement>(null);
+  const restoreStart = useRef(false);
   const [placementDialog, setPlacementDialog] = useState<ConfirmState | null>(null);
   const [existingSessionId, setExistingSessionId] = useState(osOpen?.selectedSessionId ?? '');
   const [destination, setDestination] = useState<OsOpenWindow>(osOpen?.window ?? 'this');
@@ -236,6 +246,29 @@ export function NewSessionModal({
   const label = agents.find((a) => a.id === state.agentId)?.label ?? state.agentId;
   const starting = state.phase === 'starting';
 
+  const showPlacement = (
+    refusal: Extract<ProjectMoveRefusal, { reason: 'needs_confirmation' }>,
+    projectId: string | null,
+    retry: (confirm: PlacementConfirm) => void,
+  ) => {
+    const name =
+      ctx.projects.find((project) => project.id === projectId)?.name ??
+      state.pendingProjectName ??
+      'No space';
+    const prompt = placementPrompt(refusal, label, name);
+    setPlacementDialog({
+      title: `Start in “${name}”?`,
+      message: prompt.lines.join('\n') || 'Space access has changed.',
+      confirmLabel: 'Start session',
+      focusCancel: true,
+      onConfirm: () => retry(prompt.confirm),
+      onCancel: () => {
+        restoreStart.current = true;
+        dispatch({ type: 'startCancelled' });
+      },
+    });
+  };
+
   const start = async (
     confirm: PlacementConfirm = { guests: [], rules: [] },
     preparedProject?: { id: string | null },
@@ -303,22 +336,7 @@ export function NewSessionModal({
         REPLY_TIMEOUT_MS,
       );
       if (reply?.refusal?.reason === 'needs_confirmation') {
-        const name =
-          ctx.projects.find((project) => project.id === projectId)?.name ??
-          state.pendingProjectName ??
-          'No space';
-        const prompt = placementPrompt(reply.refusal, label, name);
-        setPlacementDialog({
-          title: `Start in “${name}”?`,
-          message: prompt.lines.join('\n') || 'Space access has changed.',
-          confirmLabel: 'Start session',
-          focusCancel: true,
-          onConfirm: () => void start(prompt.confirm, { id: projectId }),
-          onCancel: () => {
-            dispatch({ type: 'startCancelled' });
-            requestAnimationFrame(() => startButton.current?.focus());
-          },
-        });
+        showPlacement(reply.refusal, projectId, (next) => void start(next, { id: projectId }));
         return;
       }
       if (reply?.refusal?.reason === 'links-unavailable') {
@@ -337,6 +355,25 @@ export function NewSessionModal({
       if (!started) startingRef.current = false;
     }
   };
+
+  const presentOsRefusal = useEffectEvent((refusal: ProjectMoveRefusal) => {
+    if (refusal.reason === 'links-unavailable') {
+      dispatch({ type: 'startFailed', reason: refusal.message, project: false });
+      return;
+    }
+    const projectId = state.projectId;
+    dispatch({ type: 'start' });
+    showPlacement(refusal, projectId, (next) => void start(next, { id: projectId }));
+  });
+  useEffect(() => {
+    if (osOpen?.placementRefusal) presentOsRefusal(osOpen.placementRefusal);
+  }, [osOpen?.placementRefusal]);
+
+  useEffect(() => {
+    if (placementDialog || starting || block || !restoreStart.current) return;
+    restoreStart.current = false;
+    startButton.current?.focus();
+  }, [block, placementDialog, starting]);
 
   const onFrameKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Enter') return;

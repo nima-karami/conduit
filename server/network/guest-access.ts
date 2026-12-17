@@ -299,7 +299,13 @@ export function createGuestAccess(deps: {
       confirmed: readonly string[],
     ): ProjectMoveRefusal | null {
       const current = sessionId === null ? undefined : sessions().get(sessionId);
-      if (sessionId !== null && (!current || current.spaceId === spaceId)) return null;
+      if (sessionId !== null && !current) {
+        return {
+          reason: 'links-unavailable',
+          message: 'Space access is not ready yet. Try again.',
+        };
+      }
+      if (current?.spaceId === spaceId) return null;
       const status = store.status('guest');
       if (!status.known)
         return {
