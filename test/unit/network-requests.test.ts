@@ -8,10 +8,14 @@ import {
   type RequestMirrorSink,
   type RequestMirrorSource,
 } from '../../server/network/requests';
+import { ASK_DETAIL_MAX_BYTES } from '../../src/conduit-mcp/ask-detail';
 import {
+  LINK_FRAME_MAX_BYTES,
   type LinkFrame,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
+  parseLinkFrame,
+  REQUEST_MIRROR_MAX,
   type RequestMirror,
 } from '../../src/contracts/link-protocol';
 import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
@@ -732,3 +736,79 @@ it.each(['dialed', null] as const)(
     ]);
   },
 );
+
+describe('owner answer version compatibility', () => {
+  const full = mirror({
+    kind: 'permission',
+    sessionId: 'session-new',
+    answer: {
+      outcome: 'allowed',
+      at: '2026-12-17T00:00:00.000Z',
+      by: 'machine',
+      byName: 'New machine',
+    },
+    permission: {
+      tool: 'send_input',
+      why: 'test',
+      grantable: true,
+      detail: 'x'.repeat(ASK_DETAIL_MAX_BYTES),
+      choices: [{ who: 'session', on: 'target', for: '1h' }],
+      canDenySession: true,
+    },
+  });
+
+  it('removes the new fields and disables lasting grants on minor 14', () => {
+    const w = setup();
+    w.put(controller(CTRL_OLD), 'up', 14);
+    w.put(controller(CTRL), 'up', 15);
+    w.setRows([full]);
+    w.changed();
+    const old = w.frames('request.mirror', CTRL_OLD)[0]?.requests[0];
+    expect(old).not.toHaveProperty('sessionId');
+    expect(old?.answer).toEqual({ outcome: 'allowed', at: '2026-12-17T00:00:00.000Z' });
+    expect(old?.permission).toEqual({ tool: 'send_input', why: 'test', grantable: false });
+    expect(w.frames('request.mirror', CTRL)[0]?.requests).toEqual([full]);
+  });
+
+  it('never sends a new answer key or an Allow to minor 14', async () => {
+    const w = setup();
+    w.put(dialed(DIALED), 'up', 14);
+
+    for (const answer of [
+      { outcome: 'allowed' },
+      { outcome: 'allowed', grantChoice: { who: 'session', on: 'target', for: '1h' } },
+      { outcome: 'denied', scope: 'session' },
+    ] as const) {
+      const result = w.req.answerRemote(DIALED, 'request', answer);
+      expect(w.frames('request.answer', DIALED)).toEqual([]);
+      await expect(result).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'peer_incompatible' },
+      });
+    }
+
+    const denied = w.req.answerRemote(DIALED, 'request', { outcome: 'denied' });
+    const [sent] = w.frames('request.answer', DIALED);
+    expect(sent?.answer).toEqual({ outcome: 'denied' });
+    w.req.onFrame(DIALED, { t: 'request.answered', answerId: sent.answerId, ok: true }, 'dialed');
+    await expect(denied).resolves.toEqual({ ok: true });
+  });
+
+  it('fits a full mirror of 200 detailed permission requests in one frame', () => {
+    const w = setup();
+    w.put(controller(CTRL), 'up', 15);
+    const requests = Array.from({ length: REQUEST_MIRROR_MAX }, (_, index) => ({
+      ...full,
+      id: `request-${index}`,
+      state: 'open' as const,
+      answer: null,
+    }));
+    expect(requests).toHaveLength(200);
+    w.setRows(requests);
+    w.changed();
+    const [frame] = w.frames('request.mirror', CTRL);
+    expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThanOrEqual(LINK_FRAME_MAX_BYTES);
+    expect(parseLinkFrame(frame)).toEqual(frame);
+    expect(frame.requests).toEqual(requests);
+  });
+});

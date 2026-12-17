@@ -11,6 +11,7 @@ All notable user-facing changes to Conduit. Format follows
 - Two linked machines can add each other over SSH and control each other’s terminals. Removing a machine from your list keeps any connection it opened to this computer.
 - Linked machines can alert you when an agent finishes or needs you. Click the notification to open the session, or use **Mute alerts** on the machine’s page.
 - Agents from linked machines appear in the Agents tree and search. Group or filter them by machine, and open their terminals from the same list. Offline agents stay visible with their last known information.
+- Answer questions and permission requests from your linked machines in **Needs you**. Review the full action before allowing it, and see which machine answered.
 
 ### Fixed
 

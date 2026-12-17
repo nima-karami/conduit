@@ -5,7 +5,10 @@ import type {
   RequestAnswerBody,
   RequestMirror,
 } from '../../src/contracts/link-protocol';
-import { REQUEST_MIRROR_MIN_MINOR } from '../../src/contracts/link-protocol';
+import {
+  OWNER_ANSWER_MIN_MINOR,
+  REQUEST_MIRROR_MIN_MINOR,
+} from '../../src/contracts/link-protocol';
 import type { LinkChannel } from '../../src/network/link-channel';
 import type { LinkRecord } from '../../src/network/link-file';
 import type { AuditSink } from './audit-log';
@@ -154,8 +157,27 @@ export function createRequests(deps: RequestsDeps): Requests {
     return lastSeq;
   };
 
+  const legacyMirror = (request: RequestMirror): RequestMirror => {
+    const { sessionId: _sessionId, ...legacy } = request;
+    if (legacy.answer) {
+      const { by: _by, byName: _byName, ...answer } = legacy.answer;
+      legacy.answer = answer;
+    }
+    if (legacy.permission) {
+      const { tool, why } = legacy.permission;
+      legacy.permission = { tool, why, grantable: false };
+    }
+    return legacy;
+  };
+
   const sendSnapshot = (machineId: string): void => {
-    deps.send(machineId, { t: 'request.mirror', seq: nextSeq(), requests: deps.b.mirrorOf() });
+    const minor = deps.peerMinor(machineId, 'accepted') ?? 0;
+    const requests = deps.b.mirrorOf();
+    deps.send(machineId, {
+      t: 'request.mirror',
+      seq: nextSeq(),
+      requests: minor < OWNER_ANSWER_MIN_MINOR ? requests.map(legacyMirror) : requests,
+    });
   };
 
   /** Every snapshot restarts the clock, so the re-send is always 60 s after the last one sent. */
@@ -381,10 +403,16 @@ export function createRequests(deps: RequestsDeps): Requests {
           'connect the machine, then answer again; the answer was not sent',
         ),
       );
-    const minor = deps.peerMinor(machineId);
+    const minor = deps.peerMinor(machineId, 'dialed');
     if (minor === null)
       return Promise.resolve(unreachable(`${record.name} has not said hello yet`));
-    if (minor < REQUEST_MIRROR_MIN_MINOR)
+    if (
+      minor < REQUEST_MIRROR_MIN_MINOR ||
+      (minor < OWNER_ANSWER_MIN_MINOR &&
+        (answer.outcome === 'allowed' ||
+          answer.grantChoice !== undefined ||
+          answer.scope !== undefined))
+    )
       return Promise.resolve({
         ok: false,
         error: toolError(

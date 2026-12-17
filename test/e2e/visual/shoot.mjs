@@ -1635,6 +1635,61 @@ async function captureSharedSize(theme, names) {
   return shots;
 }
 
+const LINKED_REQUEST_SCENES = [
+  'links-request-remote-choices',
+  'links-request-no-detail',
+  'links-request-answered',
+];
+
+async function captureLinkedRequests(theme, names, requests, startPair) {
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  const pair = await startPair({
+    electronProfile: true,
+    serverEnv: {
+      CONDUIT_SSH_PATH: process.execPath,
+      CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([
+        join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs'),
+      ]),
+    },
+  });
+  let shots = 0;
+  const captured = new Set();
+  try {
+    const { a, b } = pair;
+    const version = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
+    for (const server of [a, b]) {
+      writeFileSync(
+        join(server.userData, 'settings.json'),
+        JSON.stringify({
+          version: 1,
+          settings: { theme: theme || undefined, lastSeenVersion: version },
+        }),
+      );
+    }
+    const { bId } = await requests.linkRequestPair(a, b);
+    const agent = await startAgent(b);
+    await requests.linkedPermissionUi(a, b, bId, agent, async ({ app, page }, name) => {
+      if (!names.includes(name)) return;
+      await setHiddenSceneSize(app);
+      const anchor =
+        name === 'links-request-answered'
+          ? page.locator('.needs-list [role="option"]', { hasText: 'Answered on' }).first()
+          : page.locator('.reqtpl .permissions-request-body');
+      await anchor.waitFor({ state: 'visible' });
+      shots += await writeHiddenScene({ app, page, dest, theme, name });
+      captured.add(name);
+    });
+    assert(
+      names.every((name) => captured.has(name)),
+      'a requested permission scene was not reached',
+    );
+    return shots;
+  } finally {
+    await pair.stopAll();
+  }
+}
+
 async function captureLinkedAgents(theme, names, fixture) {
   const dest = join(outDir, theme || 'default');
   mkdirSync(dest, { recursive: true });
@@ -1672,14 +1727,16 @@ const [
   { isolatedHome, until },
   { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
   harness,
-  { startAgent, startServer },
+  { startAgent, startServer, startServerPair },
   linkedAgents,
+  linkedRequests,
 ] = await Promise.all([
   import('../conduit-mcp-helpers.mjs'),
   import('../guest-links-ui-flow.mjs'),
   import('../harness.mjs'),
   import('../net-helpers.mjs'),
   import('../net-remote-agents.e2e.mjs'),
+  import('../net-requests.e2e.mjs'),
 ]);
 const {
   assert,
@@ -1714,16 +1771,27 @@ if (requestedLinks.length) {
       const linkedAgentScenes = allLinks
         ? linkedAgents.REMOTE_AGENT_SCENES
         : requestedLinks.filter((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name));
+      const linkedRequestScenes = allLinks
+        ? LINKED_REQUEST_SCENES
+        : requestedLinks.filter((name) => LINKED_REQUEST_SCENES.includes(name));
       const otherLinks = requestedLinks.filter(
         (name) =>
           name !== MUTUAL_OLD_SCENE &&
           !SHARED_SIZE_SCENES.includes(name) &&
-          !linkedAgents.REMOTE_AGENT_SCENES.includes(name),
+          !linkedAgents.REMOTE_AGENT_SCENES.includes(name) &&
+          !LINKED_REQUEST_SCENES.includes(name),
       );
       if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
       if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
       if (linkedAgentScenes.length)
         linksShots += await captureLinkedAgents(theme, linkedAgentScenes, linkedAgents);
+      if (linkedRequestScenes.length)
+        linksShots += await captureLinkedRequests(
+          theme,
+          linkedRequestScenes,
+          linkedRequests,
+          startServerPair,
+        );
       if (allLinks || requestedLinks.includes(MUTUAL_OLD_SCENE))
         linksShots += await captureMutualOld(theme);
     } catch (error) {
@@ -1749,6 +1817,9 @@ assert(
 console.log('[shoot] done');
 if (
   scenes.some(isLibraryScene) ||
-  requestedLinks.some((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name))
+  requestedLinks.some(
+    (name) =>
+      linkedAgents.REMOTE_AGENT_SCENES.includes(name) || LINKED_REQUEST_SCENES.includes(name),
+  )
 )
   await finishScenario(0);
