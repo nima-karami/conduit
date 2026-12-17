@@ -390,6 +390,7 @@ describe('B: answers come only from an inbound ssh controller', () => {
       { outcome: 'choose', values: ['yes'] },
       'a-wire-1',
       CTRL,
+      3,
     );
     expect(w.sent).toEqual([
       { machineId: CTRL, frame: { t: 'request.answered', answerId: 'a-wire-1', ok: true } },

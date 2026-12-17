@@ -272,6 +272,7 @@ export interface McpNetworkPort {
     answer: RequestAnswerBody,
     answerId: string,
     machineId: string,
+    minor: number | null,
   ): Promise<RemoteAnswerResult>;
   /** True while the mirror holds an ended entry, so the snapshot is re-sent until it ages out (CON-42 L5b). */
   requestsHasEnded(): boolean;

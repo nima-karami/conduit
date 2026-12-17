@@ -177,6 +177,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     attention: deps.attention,
     onSessionMoved: (s) => host?.onSessionMoved(s),
     onWindowReset: (w) => host?.onWindowReset(w),
+    onReadyChange: () => host?.onRequestPresenceChanged(),
   });
 
   /** Each open ask, with the namespaced window it was shown in. */
@@ -288,6 +289,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     ownerWindowOf: presence.ownerWindowOf,
     appConnected: () => presence.connected(),
     windowReady: presence.windowReady,
+    sessionShown: presence.sessionShown,
     onScreen: presence.onScreen,
     createEndpoint: (o) =>
       createShimEndpoint({

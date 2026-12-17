@@ -567,7 +567,11 @@ describe('createCallFlow', () => {
     const t = setup();
     const c = t.call();
     await t.flush();
-    t.flow.answerPermission('perm-1', { outcome: 'denied', reason: 'too risky\u001b[31m now' }, 1);
+    t.flow.answerPermission(
+      'perm-1',
+      { outcome: 'denied', reason: 'too risky\u001b[31m now' },
+      { kind: 'window', windowId: 1 },
+    );
     const r = await c.promise;
     expect(errCode(r)).toBe('denied');
     expect(r && !r.ok ? r.error.message : '').toBe(
@@ -579,7 +583,7 @@ describe('createCallFlow', () => {
     const t = setup();
     const c = t.call();
     await t.flush();
-    t.flow.answerPermission('perm-1', { outcome: 'denied' }, 1);
+    t.flow.answerPermission('perm-1', { outcome: 'denied' }, { kind: 'window', windowId: 1 });
     const r = await c.promise;
     expect(r && !r.ok ? r.error.message : '').toBe('the human declined the request');
   });
@@ -744,7 +748,7 @@ describe('createCallFlow', () => {
     const result = await t.flow.answerPermission(
       'perm-1',
       { outcome: 'allowed', grant: ALWAYS_GRANT },
-      1,
+      { kind: 'window', windowId: 1 },
     );
     expect(result).toEqual({ ok: true });
     expect(runGate.held).toBe(true);
@@ -759,7 +763,11 @@ describe('createCallFlow', () => {
     const c = t.call();
     await t.flush();
     expect(
-      await t.flow.answerPermission('perm-1', { outcome: 'allowed', grant: ALWAYS_GRANT }, 1),
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'allowed', grant: ALWAYS_GRANT },
+        { kind: 'window', windowId: 1 },
+      ),
     ).toEqual({
       ok: false,
       reason: 'not_answerable',
@@ -781,7 +789,7 @@ describe('createCallFlow', () => {
       const receipt = t.flow.answerPermission(
         'perm-1',
         { outcome: 'allowed', grant: ALWAYS_GRANT },
-        1,
+        { kind: 'window', windowId: 1 },
       );
       expect(await receipt).toEqual({
         ok: false,
@@ -804,7 +812,7 @@ describe('createCallFlow', () => {
     const receipt = t.flow.answerPermission(
       'perm-1',
       { outcome: 'allowed', grant: ALWAYS_GRANT },
-      1,
+      { kind: 'window', windowId: 1 },
     );
     expect((await receipt).ok).toBe(false);
     const error = await failed;
@@ -822,7 +830,7 @@ describe('createCallFlow', () => {
     const receipt = await t.flow.answerPermission(
       'perm-1',
       { outcome: 'allowed', grant: ALWAYS_GRANT },
-      1,
+      { kind: 'window', windowId: 1 },
     );
     expect(receipt.ok).toBe(false);
     expect(t.grants).toEqual([]);
@@ -835,7 +843,11 @@ describe('createCallFlow', () => {
     const c = t.call({ grantOutcome: { ok: false, error: 'save-failed' } });
     await t.flush();
     expect(
-      await t.flow.answerPermission('perm-1', { outcome: 'allowed', grant: ALWAYS_GRANT }, 1),
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'allowed', grant: ALWAYS_GRANT },
+        { kind: 'window', windowId: 1 },
+      ),
     ).toEqual({
       ok: false,
       reason: 'not_answerable',
@@ -855,7 +867,7 @@ describe('createCallFlow', () => {
       const receipt = t.flow.answerPermission(
         'perm-1',
         { outcome: 'allowed', grant: ALWAYS_GRANT },
-        1,
+        { kind: 'window', windowId: 1 },
       );
       if (how === 'cancel') t.flow.cancelled(1, 'call');
       else if (how === 'dispose') t.flow.dispose();
@@ -877,7 +889,13 @@ describe('createCallFlow', () => {
           : { commitOk: false },
       );
       await t.flush();
-      expect(await t.flow.answerPermission('perm-1', { outcome: 'allowed' }, 1)).toEqual({
+      expect(
+        await t.flow.answerPermission(
+          'perm-1',
+          { outcome: 'allowed' },
+          { kind: 'window', windowId: 1 },
+        ),
+      ).toEqual({
         ok: false,
         reason: 'not_answerable',
         message: mode === 'redecision' ? 'new deny' : 'the policy changed while the request waited',
@@ -893,7 +911,11 @@ describe('createCallFlow', () => {
     await t.flush();
     t.state.denialRechecks = true;
     expect(
-      await t.flow.answerPermission('perm-1', { outcome: 'denied', scope: 'session' }, 1),
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied', scope: 'session' },
+        { kind: 'window', windowId: 1 },
+      ),
     ).toEqual({ ok: true });
     expect(errCode(await c.promise)).toBe('denied');
     expect(t.settled).toMatchObject([
@@ -907,12 +929,16 @@ describe('createCallFlow', () => {
     const ordinary = t.call({ connId: 2, requestId: 'ordinary' });
     const pending = t.call({ connId: 3, requestId: 'pending' });
     await t.flush();
-    const ordinaryReceipt = t.flow.answerPermission('perm-2', { outcome: 'allowed' }, 1);
+    const ordinaryReceipt = t.flow.answerPermission(
+      'perm-2',
+      { outcome: 'allowed' },
+      { kind: 'window', windowId: 1 },
+    );
     t.state.denialRechecks = true;
     const denialReceipt = t.flow.answerPermission(
       'perm-1',
       { outcome: 'denied', scope: 'session' },
-      1,
+      { kind: 'window', windowId: 1 },
     );
     expect(await denialReceipt).toEqual({ ok: true });
     expect(await ordinaryReceipt).toMatchObject({ ok: false, reason: 'not_answerable' });
@@ -929,12 +955,20 @@ describe('createCallFlow', () => {
     expect(t.flow.ownsPermissionWait('perm-1', 1)).toBe(true);
     expect(t.flow.ownsPermissionWait('perm-1', 2)).toBe(false);
     expect(
-      await t.flow.answerPermission('perm-1', { outcome: 'denied', scope: 'session' }, 1),
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied', scope: 'session' },
+        { kind: 'window', windowId: 1 },
+      ),
     ).toMatchObject({ ok: false, reason: 'not_answerable' });
     expect(t.flow.ownsPermissionWait('perm-1', 1)).toBe(true);
     t.state.denialFails = false;
     expect(
-      await t.flow.answerPermission('perm-1', { outcome: 'denied', scope: 'session' }, 1),
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied', scope: 'session' },
+        { kind: 'window', windowId: 1 },
+      ),
     ).toEqual({ ok: true });
     expect(errCode(await c.promise)).toBe('denied');
   });
@@ -943,14 +977,26 @@ describe('createCallFlow', () => {
     const t = setup();
     const c = t.call();
     await t.flush();
-    expect(await t.flow.answerPermission('perm-1', { outcome: 'denied' }, 2)).toEqual({
+    expect(
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied' },
+        { kind: 'window', windowId: 2 },
+      ),
+    ).toEqual({
       ok: false,
       reason: 'not_answerable',
       message: 'nothing is waiting on this request',
     });
     expect(t.asks()).toHaveLength(1);
     expect(c.out.done).toBe(false);
-    expect(await t.flow.answerPermission('perm-1', { outcome: 'denied' }, 1)).toEqual({ ok: true });
+    expect(
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied' },
+        { kind: 'window', windowId: 1 },
+      ),
+    ).toEqual({ ok: true });
     expect(errCode(await c.promise)).toBe('denied');
     expect(t.closed()).toContainEqual({
       type: 'mcp:askClosed',
@@ -965,9 +1011,17 @@ describe('createCallFlow', () => {
     t.state.appUp = false;
     const c = t.call();
     await t.flush();
-    expect(await t.flow.answerPermission('perm-1', { outcome: 'denied' }, NO_OWNER_WINDOW)).toEqual(
-      { ok: false, reason: 'not_answerable', message: 'nothing is waiting on this request' },
-    );
+    expect(
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied' },
+        { kind: 'window', windowId: NO_OWNER_WINDOW },
+      ),
+    ).toEqual({
+      ok: false,
+      reason: 'not_answerable',
+      message: 'nothing is waiting on this request',
+    });
     expect(c.out.done).toBe(false);
     t.advance(ASK_TIMEOUT_MS.claude);
     expect(errCode(await c.promise)).toBe('approval_timeout');
@@ -977,12 +1031,24 @@ describe('createCallFlow', () => {
     const t = setup();
     const c = t.call();
     await t.flush();
-    expect(await t.flow.answerPermission('perm-missing', { outcome: 'denied' }, 1)).toEqual({
+    expect(
+      await t.flow.answerPermission(
+        'perm-missing',
+        { outcome: 'denied' },
+        { kind: 'window', windowId: 1 },
+      ),
+    ).toEqual({
       ok: false,
       reason: 'not_answerable',
       message: 'nothing is waiting on this request',
     });
-    expect(await t.flow.answerPermission('perm-1', { outcome: 'denied' }, 1)).toEqual({ ok: true });
+    expect(
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied' },
+        { kind: 'window', windowId: 1 },
+      ),
+    ).toEqual({ ok: true });
     expect(errCode(await c.promise)).toBe('denied');
   });
 

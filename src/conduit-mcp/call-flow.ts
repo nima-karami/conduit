@@ -54,6 +54,10 @@ export function askBudgetMs(kind: CliKind, wiredAtLaunch: boolean): number {
 export const MAX_ASKS_PER_CALLER = 3;
 /** Presence ids start at 1, so 0 is never a real window. */
 export const NO_OWNER_WINDOW = 0;
+
+export type AnswerFrom =
+  | { kind: 'window'; windowId: number }
+  | { kind: 'owner-link'; machineId: string };
 /** An app-control tool's renderer step (spec 2026-10-30-conduit-mcp-app-control §2.3). */
 export const UI_TIMEOUT_MS = 5_000;
 /** What an ask holds back from its CLI budget so the reply lands first. Waits use WAIT_REPLY_MARGIN_MS instead (session-waits.ts). */
@@ -190,7 +194,7 @@ export interface CallFlow {
   answerPermission(
     askId: string,
     answer: PermissionAnswer,
-    fromWindowId: number,
+    from: AnswerFrom,
   ): Promise<PermissionAnswerResult>;
   /**
    * Sends mcp:ui to `windowId` and waits ≤ UI_TIMEOUT_MS for that window's answer. Keyed by the
@@ -314,6 +318,7 @@ export function createCallFlow(deps: CallFlowDeps): CallFlow {
       wait: Wait<AskMeta>;
       cancelled: boolean;
       committedDenial: boolean;
+      by: AnsweredBy;
       resolve(result: PermissionAnswerResult): void;
     }
   >();
@@ -425,7 +430,7 @@ export function createCallFlow(deps: CallFlowDeps): CallFlow {
         end,
         answer,
         reason,
-        by: { kind: 'you', windowId },
+        by: receipts.get(requestId)?.by ?? { kind: 'you', windowId },
       });
       finishReceipt(
         requestId,
@@ -746,15 +751,31 @@ export function createCallFlow(deps: CallFlowDeps): CallFlow {
       );
     },
 
-    answerPermission(askId, answer, fromWindowId) {
+    answerPermission(askId, answer, from) {
+      if (receipts.has(askId)) {
+        return Promise.resolve({
+          ok: false,
+          reason: 'already_ended',
+          message: 'this request already has an answer',
+        });
+      }
       const w = waits.pending().find((x) => x.id === askId);
-      if (fromWindowId === NO_OWNER_WINDOW || w === undefined || w.windowId !== fromWindowId)
+      if (
+        w === undefined ||
+        (from.kind === 'window' &&
+          (from.windowId === NO_OWNER_WINDOW || w.windowId !== from.windowId))
+      ) {
         return Promise.resolve(refusedAnswer('nothing is waiting on this request'));
+      }
+      const by: AnsweredBy =
+        from.kind === 'window'
+          ? { kind: 'you', windowId: from.windowId }
+          : { kind: 'remote', machineId: from.machineId };
       return new Promise((resolve) => {
-        const receipt = { wait: w, cancelled: false, committedDenial: false, resolve };
+        const receipt = { wait: w, cancelled: false, committedDenial: false, by, resolve };
         receipts.set(askId, receipt);
         const settle = () => {
-          if (!waits.answer(askId, fromWindowId, answer))
+          if (!waits.answer(askId, w.windowId, answer))
             throw new Error('permission wait disappeared during denial save');
           if (answer.outcome === 'denied' && answer.scope === 'session')
             receipt.committedDenial = true;

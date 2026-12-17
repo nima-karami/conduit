@@ -29,6 +29,7 @@ export interface RequestMirrorSource {
     answer: RequestAnswerBody,
     answerId: string,
     machineId: string,
+    minor: number | null,
   ): Promise<ApplyRemoteAnswerResult>;
 }
 
@@ -260,6 +261,7 @@ export function createRequests(deps: RequestsDeps): Requests {
       frame.answer,
       frame.answerId,
       link.machineId,
+      deps.peerMinor(link.machineId, 'accepted'),
     );
     deps.send(link.machineId, answeredFrame(frame.answerId, result));
   };

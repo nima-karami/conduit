@@ -59,6 +59,7 @@ import {
 import { agentListing, listAgentsOutput } from './agent-listing';
 import { registeredIdFor } from './agent-resolve';
 import { createAppControlHandlers } from './app-control-tools';
+import { askDetail } from './ask-detail';
 import type { AttachmentSnapshot } from './attachments';
 import { snapshotAttachment } from './attachments';
 import { type AttentionEvent, reduceAttention, youAttention } from './attention-items';
@@ -289,6 +290,7 @@ export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
   ownerWindowOf(sessionId: string): number | null;
   appConnected(): boolean;
   windowReady(windowId: number): boolean;
+  sessionShown(sessionId: string): boolean;
   onScreen(windowId: number, sessionId: string): boolean;
   detectGraceMs?: number;
   log: HostLog;
@@ -346,6 +348,7 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   closeWhenDone(sessionId: string): Promise<void>;
   /** Navigation start, renderer gone, or closed: that window's asks end `cancelled`. */
   onWindowReset(windowId: number): void;
+  onRequestPresenceChanged(): void;
   /** The session now belongs to another window: its asks end `cancelled`. */
   onSessionMoved(sessionId: string): void;
   /**
@@ -1237,10 +1240,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   remotePolicy.onChange(() => scheduleBroadcast());
 
   interface PendingRemotePermission {
+    principal: RemoteCaller;
     machineId: string;
     handle: string;
     tool: RoutedTool;
     targets: readonly PolicyTarget[];
+    args: Record<string, unknown>;
     forceAsk: boolean;
     conditions: PreparedPolicyConditions;
     deadline: number;
@@ -1253,6 +1258,17 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   const requestService: RequestService = createRequestService({
     io: createRequestsIo(path.join(deps.dir, 'requests.json')),
     machineId: deps.machineId,
+    machineName: (id) => machineName(id),
+    sessionShown: deps.sessionShown,
+    permissionChoices: (record) => {
+      if (record.permission === null) return [];
+      const principal = record.remote
+        ? pendingRemotePermissions.get(record.id)?.principal
+        : record.session === null
+          ? null
+          : principalOf(record.session);
+      return principal ? permissionChoices(principal, record.permission.targets) : [];
+    },
     onRemotePermissionAnswer: (record, answer) => {
       const pending = pendingRemotePermissions.get(record.id);
       if (
@@ -1392,13 +1408,17 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         return { ok: false, reason: 'invalid_answer', message: SCOPE_UNAVAILABLE };
       }
       if (r.state === 'open') {
-        if (by.kind !== 'you' || by.windowId === null)
-          return {
-            ok: false,
-            reason: 'not_answerable',
-            message: 'nothing is waiting on this request',
-          };
-        return flow.answerPermission(r.id, a, by.windowId);
+        if (by.kind === 'remote') {
+          return flow.answerPermission(r.id, a, { kind: 'owner-link', machineId: by.machineId });
+        }
+        if (by.kind === 'you' && by.windowId !== null && deps.windowReady(by.windowId)) {
+          return flow.answerPermission(r.id, a, { kind: 'window', windowId: by.windowId });
+        }
+        return {
+          ok: false,
+          reason: 'not_answerable',
+          message: 'nothing is waiting on this request',
+        };
       }
       if (
         by.kind !== 'you' ||
@@ -2407,6 +2427,19 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (targets.length === 0) return null;
     return targets.every((t) => grantScopeFor(choice.on, t, p) !== null) ? targets : null;
   };
+  const permissionChoices = (p: Principal, targets: readonly PolicyTarget[]): GrantChoice[] => {
+    const choices: GrantChoice[] = [];
+    for (const who of GRANT_WHO_KINDS)
+      for (const on of GRANT_CHOICE_ON)
+        for (const duration of GRANT_FORS) {
+          if (p.kind === 'remote' && duration === 'session-end') continue;
+          const choice: GrantChoice = { who, on, for: duration };
+          if (grantTargetsFor(choice, p, targets) !== null) choices.push(choice);
+        }
+    return choices;
+  };
+  const permissionDetail = (tool: ToolName, args: unknown, targets: readonly PolicyTarget[]) =>
+    askDetail(tool, args, targets, (id) => deps.sessions.get(id)?.name ?? null);
   /** One grant per covered target, all or none. */
   const grantsFor = (
     choice: GrantChoice,
@@ -2471,6 +2504,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           requester: r.caller.handle,
           title: r.tool,
           body: r.why,
+          detail: permissionDetail(r.tool, r.args, r.targets),
           permission: {
             tool: r.tool,
             why: r.why,
@@ -3399,7 +3433,13 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     pending.deadline = now() + REMOTE_ASK_MS;
     const created = requestService.createRemotePermission(
       { handle: remote.handle, machineId: remote.machineId },
-      { tool: name, why: reasonOf(decision), targets: [...targets], grantable: pending.grantable },
+      {
+        tool: name,
+        why: reasonOf(decision),
+        targets: [...targets],
+        grantable: pending.grantable,
+        detail: permissionDetail(name, pending.args, targets),
+      },
       new Date(pending.deadline).toISOString(),
     );
     pendingRemotePermissions.set(created.id, pending);
@@ -3480,10 +3520,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     const captured = policyService.decideWithTrace(policyInput, null);
     const decision = captured.decision;
     const pending: PendingRemotePermission = {
+      principal: remote,
       machineId: remote.machineId,
       handle: remote.handle,
       tool: name,
       targets,
+      args: rawArgs,
       forceAsk: policyInput.forceAsk,
       conditions: {
         when: decision.rule.when,
@@ -4077,6 +4119,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   async function answerRemote(
     ref: RemoteRequestRef,
     answer: AnswerInput,
+    senderId: number,
   ): Promise<RequestAnswerResult> {
     const refuse = (reason: AnswerRefusal, message: string): RequestAnswerResult => ({
       ok: false,
@@ -4084,6 +4127,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       message,
       request: ref.view,
     });
+    if (!Number.isSafeInteger(senderId) || senderId <= 0 || !deps.windowReady(senderId)) {
+      return refuse('not_answerable', 'answer this request from a ready Conduit window');
+    }
     if (ref.view.remote.stale || deps.network === undefined)
       return refuse('peer_unreachable', unreachableRemote(ref.view.remote.machineName).message);
     const checked = checkRemoteAnswer(ref, answer);
@@ -4822,6 +4868,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       }
     },
 
+    onRequestPresenceChanged: () => requestService.onPresenceChanged(),
+
     onWindowReset(windowId) {
       flow.windowReset(windowId);
     },
@@ -5006,15 +5054,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               p !== null &&
               r.permission.lateGrant === null &&
               grantable;
-            const choices: GrantChoice[] = [];
-            if (grantable && p !== null && (live || late))
-              for (const who of GRANT_WHO_KINDS)
-                for (const on of GRANT_CHOICE_ON)
-                  for (const duration of GRANT_FORS) {
-                    const choice: GrantChoice = { who, on, for: duration };
-                    if (grantTargetsFor(choice, p, r.permission.targets) !== null)
-                      choices.push(choice);
-                  }
+            const choices =
+              grantable && p !== null && (live || late)
+                ? permissionChoices(p, r.permission.targets)
+                : [];
             if (r.state === 'expired' && p === null) return [];
             return [
               {
@@ -5620,7 +5663,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           const result =
             remote === null
               ? await requestService.answerFromRenderer(m.requestId, m.answer, senderId)
-              : await answerRemote(remote, m.answer);
+              : await answerRemote(remote, m.answer, senderId);
           reply({ type: 'mcp:requestResult', requestId: m.requestId, result });
           return;
         }
@@ -5784,8 +5827,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         flow.recheck();
         return res;
       },
-      applyRemoteAnswer: (requestId, answer, answerId, machineId) =>
-        requestService.applyRemoteAnswer(requestId, answer, answerId, machineId),
+      applyRemoteAnswer: (requestId, answer, answerId, machineId, minor) =>
+        requestService.applyRemoteAnswer(requestId, answer, answerId, machineId, minor),
       hasMessage: (id) => store.has(id),
       storedRecipients: (id) => store.get(id)?.to,
       messageGuestLink: (id, machineId) =>
