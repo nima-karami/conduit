@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { DEFAULT_SPACES_VIEW } from '../../../src/sidebar-view';
 import { LinkPage } from '../../../webview/components/link-page';
 import { demoProjects, demoSessions, LONG_TEXT } from '../../fixtures/base';
@@ -116,6 +116,6 @@ export const ActionsOpen: Story = {
   play: async ({ canvas, canvasElement }) => {
     await userEvent.click(await canvas.findByRole('button', { name: /Actions for/ }));
     const page = within(canvasElement.ownerDocument.body);
-    await expect(await page.findByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    await waitFor(() => expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible());
   },
 };
