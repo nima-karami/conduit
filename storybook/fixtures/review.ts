@@ -20,7 +20,7 @@ const commit: CommitNode = {
     { kind: 'head', name: 'HEAD' },
     { kind: 'branch', name: 'main' },
   ],
-  author: 'Alex Rivera',
+  author: 'Alex',
   date: Date.parse('2026-01-15T09:00:00Z') / 1000,
   subject: reviewSubject,
 };

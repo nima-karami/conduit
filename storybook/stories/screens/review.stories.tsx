@@ -1,6 +1,7 @@
 import type { Meta } from '@storybook/react-vite';
-import { fireEvent, userEvent, within } from 'storybook/test';
+import { userEvent, waitFor, within } from 'storybook/test';
 import { App } from '../../../webview/app';
+import { demoActiveSessionId } from '../../fixtures/base';
 import { reviewHost, reviewSubject } from '../../fixtures/review';
 import { screenStory } from '../../lib/screen-story';
 
@@ -33,6 +34,20 @@ export const Loading = screenStory('review/loading', {
   host: reviewHost('loading'),
   open: [
     async (page) => {
+      delete page.dataset.storyTerminalReady;
+      await waitFor(
+        () => {
+          const term = window.__terms?.[demoActiveSessionId];
+          if (
+            term?.buffer.active.getLine(2)?.translateToString(true) !== 'README.md' ||
+            !term.modes.bracketedPasteMode
+          ) {
+            throw new Error('The terminal has not rendered its startup output');
+          }
+          page.dataset.storyTerminalReady = 'true';
+        },
+        { timeout: 10_000 },
+      );
       const ui = within(page);
       await userEvent.click(
         await ui.findByRole('button', { name: /^Search sessions, agents, files$/ }),
@@ -40,7 +55,7 @@ export const Loading = screenStory('review/loading', {
       const palette = await ui.findByPlaceholderText(
         'Search files & sessions, or type > for commands…',
       );
-      await fireEvent.change(palette, { target: { value: '>View commit history' } });
+      await userEvent.type(palette, '>View commit history');
       const command = await ui.findByText(
         (_, element) =>
           element?.matches('.palette__title') === true &&
@@ -51,5 +66,5 @@ export const Loading = screenStory('review/loading', {
       await userEvent.click(await ui.findByRole('button', { name: /^Review changes$/ }));
     },
   ],
-  settled: '.review__scroll [role="status"]',
+  settled: ':scope[data-story-terminal-ready] .review__scroll [role="status"]',
 });
