@@ -343,6 +343,56 @@ describe('link manager', { timeout: 60_000 }, () => {
     expect(sent).toEqual([directory]);
   });
 
+  it('restores stored own messaging and monitoring once before the next hello', async () => {
+    const owner = identity();
+    const ownerKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
+    const a = await node(identity(ownerKey), 'linux-box');
+    const b = await node(identity(ownerKey), 'win-box');
+    a.link(
+      record(b, 'win-box', { capabilities: { messaging: false, monitor: false, drive: false } }),
+    );
+    b.link(record(a, 'linux-box'));
+    a.manager.start();
+    b.manager.start();
+    expect(a.store.get(b.id.machineId)?.capabilities).toEqual(OWN_DEFAULT_CAPABILITIES);
+    await until(() => b.manager.view(a.id.machineId)?.state === 'up');
+    expect(b.manager.view(a.id.machineId)?.peerCapabilities).toEqual(OWN_DEFAULT_CAPABILITIES);
+    await a.manager.stop();
+    a.manager.start();
+    expect(a.audit.filter((event) => event.kind === 'link.capability')).toEqual([
+      expect.objectContaining({
+        peer: b.id.machineId,
+        detail: expect.objectContaining({ reason: 'always-on' }),
+      }),
+    ]);
+  });
+
+  it.each(['messaging', 'monitor'] as const)('refuses turning own %s off', async (capability) => {
+    const { a, b } = await linkedPair();
+    const id = a.id.machineId;
+    expect(
+      b.manager.setCapability(id, capability, false, b.manager.view(id)?.editToken ?? ''),
+    ).toBe('refused');
+    expect(b.store.get(id)?.capabilities[capability]).toBe(true);
+  });
+
+  it('keeps capability flags advertised by a legacy own peer', async () => {
+    const { a, b } = await linkedPair();
+    expect(
+      b.manager.send(a.id.machineId, {
+        t: 'caps',
+        capabilities: { messaging: false, monitor: false, drive: false },
+      }),
+    ).toBe(true);
+    await until(() => a.manager.view(b.id.machineId)?.peerCapabilities?.monitor === false);
+    expect(a.manager.view(b.id.machineId)?.peerCapabilities).toEqual({
+      messaging: false,
+      monitor: false,
+      drive: false,
+    });
+    expect(a.manager.view(b.id.machineId)?.capabilities).toEqual(OWN_DEFAULT_CAPABILITIES);
+  });
+
   it('a capability change reaches the peer', async () => {
     const { a, b } = await linkedPair();
     expect(
@@ -361,9 +411,9 @@ describe('link manager', { timeout: 60_000 }, () => {
     const { a, b } = await linkedPair();
     const id = a.id.machineId;
     const stale = b.manager.view(id)?.editToken ?? '';
-    expect(b.manager.setCapability(id, 'monitor', false, stale)).toBe('ok');
+    expect(b.manager.setCapability(id, 'drive', true, stale)).toBe('ok');
     const next = b.manager.view(id)?.editToken ?? '';
-    expect(b.manager.setCapability(id, 'monitor', true, next)).toBe('ok');
+    expect(b.manager.setCapability(id, 'drive', false, next)).toBe('ok');
     expect(b.manager.setCapability(id, 'drive', true, stale)).toBe('conflict');
     expect(b.manager.view(id)?.capabilities.drive).toBe(false);
   });
@@ -1443,7 +1493,7 @@ describe('ssh links', { timeout: 60_000 }, () => {
     const view = a.manager.view(b.id.machineId);
     if (!view) throw new Error('missing mutual link');
     expect
-      .soft(a.manager.setCapability(b.id.machineId, 'monitor', false, view.editToken))
+      .soft(a.manager.setCapability(b.id.machineId, 'monitor', true, view.editToken))
       .toBe('ok');
     oldHello = undefined;
     expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
@@ -1645,10 +1695,10 @@ describe('ssh links', { timeout: 60_000 }, () => {
     });
     const view = a.manager.view(b.id.machineId);
     if (!view) throw new Error('missing mutual link');
-    expect(a.manager.setCapability(b.id.machineId, 'monitor', false, view.editToken)).toBe('ok');
+    expect(a.manager.setCapability(b.id.machineId, 'drive', true, view.editToken)).toBe('ok');
     await until(() => frames.some((frame) => frame.t === 'caps'));
     expect(frames.find((frame) => frame.t === 'caps')).toMatchObject({
-      capabilities: { drive: false, monitor: false },
+      capabilities: { drive: false, monitor: true },
     });
     expect(a.store.get(b.id.machineId)?.capabilities.drive).toBe(true);
   });

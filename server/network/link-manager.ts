@@ -31,7 +31,7 @@ import { printableName } from '../../src/network/addresses';
 import { deriveMachineId } from '../../src/network/identity-file';
 import type { MessageEnvelope } from '../../src/network/inbound-ids';
 import { admits, frameLane, type LinkChannel, sendChannel } from '../../src/network/link-channel';
-import { isController, type LinkRecord } from '../../src/network/link-file';
+import { isController, type LinkRecord, ownLinkCapabilities } from '../../src/network/link-file';
 import { dialable, linkPolicy, listens } from '../../src/network/link-policy';
 import {
   backoffMs,
@@ -397,10 +397,12 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     return p;
   };
 
-  const capabilitiesFor = (record: LinkRecord, channel: LinkChannel): Capabilities =>
-    record.transport === 'ssh' && channel === 'dialed'
-      ? { ...record.capabilities, drive: false }
-      : record.capabilities;
+  const capabilitiesFor = (record: LinkRecord, channel: LinkChannel): Capabilities => {
+    const capabilities = ownLinkCapabilities(record);
+    return record.transport === 'ssh' && channel === 'dialed'
+      ? { ...capabilities, drive: false }
+      : capabilities;
+  };
 
   const terminal = (p: Peer, current = primary(p)) => TERMINAL.includes(current.sm.state);
   const retired = (p: Peer) => {
@@ -1147,7 +1149,28 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     start() {
       if (!stopped) return;
       stopped = false;
-      for (const record of deps.store.links()) scheduleDial(ensurePeer(record), true);
+      for (const record of deps.store.links()) {
+        const capabilities = ownLinkCapabilities(record);
+        let restored = record;
+        if (capabilities !== record.capabilities) {
+          try {
+            restored = deps.store.update(record.machineId, { capabilities }) ?? record;
+            if (restored !== record) {
+              deps.audit.record({
+                kind: 'link.capability',
+                peer: record.machineId,
+                peerName: record.name,
+                detail: { reason: 'always-on', messaging: true, monitor: true },
+              });
+            }
+          } catch {
+            deps.log.warn('Could not save required link capabilities', {
+              machineId: record.machineId,
+            });
+          }
+        }
+        scheduleDial(ensurePeer(restored), true);
+      }
       const every = deps.pingMs ?? LINK_PING_MS;
       let lastTickAt = deps.now();
       const loop = (): void => {
@@ -1369,8 +1392,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       if (terminal(p) && (!accepted.conn || terminal(p, accepted))) return 'not-found';
       if (editToken(p) !== expectedToken) return 'conflict';
       p.record = deps.store.get(machineId) ?? p.record;
-      if (p.record.trust === 'guest') return 'refused';
-      const capabilities = { ...p.record.capabilities, [capability]: on };
+      if (p.record.trust === 'guest' || (!on && capability !== 'drive')) return 'refused';
+      const capabilities = { ...ownLinkCapabilities(p.record), [capability]: on };
       p.record = deps.store.update(machineId, { capabilities }) ?? p.record;
       for (const channel of channels) {
         p.channels[channel].conn?.send({

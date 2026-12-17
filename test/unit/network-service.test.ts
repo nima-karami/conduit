@@ -31,7 +31,7 @@ import * as linkConnections from '../../server/network/link-connection';
 import * as linkManager from '../../server/network/link-manager';
 import { openLinkStore } from '../../server/network/link-store';
 import type { Machines } from '../../server/network/machines';
-import type { LocalMonitorSession } from '../../server/network/monitor-publisher';
+import { type LocalMonitorSession, snapshotFor } from '../../server/network/monitor-publisher';
 import * as remoteAttention from '../../server/network/remote-attention';
 import * as sshDialer from '../../server/network/ssh-dialer';
 import { RpcFault } from '../../server/transport/pipe';
@@ -1831,20 +1831,20 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await until(() => linkTo(a.net, bId)?.snapshot != null);
     const seqBefore = linkTo(a.net, bId)?.snapshot?.seq ?? 0;
     const staleToken = linkTo(b.net, aId)?.editToken ?? '';
-    await call(b.net, 'link.setCapability', { machineId: aId, capability: 'monitor', on: false });
+    await call(b.net, 'link.setCapability', { machineId: aId, capability: 'drive', on: true });
     await expect(
       call(b.net, 'link.setCapability', {
         machineId: aId,
         capability: 'drive',
-        on: true,
+        on: false,
         expectedToken: staleToken,
       }),
     ).rejects.toMatchObject({ kind: 'conflict' });
-    expect(linkTo(b.net, aId)?.capabilities.drive).toBe(false);
+    expect(linkTo(b.net, aId)?.capabilities.drive).toBe(true);
     expect(() =>
       b.net.handle('link.setCapability', { machineId: aId, capability: 'drive', on: true }),
     ).toThrow('Expected expectedToken');
-    await until(() => a.net.port().peerCapabilitiesOf(bId)?.monitor === false);
+    await until(() => a.net.port().peerCapabilitiesOf(bId)?.drive === true);
     await until(() => (linkTo(a.net, bId)?.snapshot?.seq ?? 0) > seqBefore);
     expect(linkTo(a.net, bId)?.capabilities.monitor).toBe(true);
     await call(b.net, 'link.setCapability', { machineId: aId, capability: 'monitor', on: true });
@@ -2236,6 +2236,44 @@ describe('machines C2 methods', () => {
   });
 });
 
+function legacyMonitorWire() {
+  const open = linkConnections.openConnection;
+  let peer: linkConnections.LinkConnection | undefined;
+  const spy = vi
+    .spyOn(linkConnections, 'openConnection')
+    .mockImplementation(async (stream, opts) => {
+      const connection = await open(stream, opts);
+      if (!('error' in connection) && opts.proof && opts.hello.selfName === 'net-b')
+        peer = connection;
+      return connection;
+    });
+  cleanup.push(() => spy.mockRestore());
+  return (
+    monitor: boolean,
+    sessions: LocalMonitorSession[],
+    requests: ReturnType<NetworkDeps['monitor']['requests']>,
+    seq: number,
+  ) => {
+    if (!peer) throw new Error('Missing legacy peer’s authenticated link');
+    const capabilities = { ...OWN_DEFAULT_CAPABILITIES, monitor };
+    const snapshot = snapshotFor(
+      capabilities,
+      {
+        sessions: () => sessions,
+        requests: () => requests,
+        spaceIds: () => ({ ids: new Set(), complete: true }),
+        youUnread: () => 0,
+        ownerPresence: () => 'here',
+        agents: () => [],
+      },
+      seq,
+    );
+    if (!snapshot) throw new Error('Expected a legacy monitor snapshot');
+    expect(peer.send({ t: 'caps', capabilities })).toBe(true);
+    expect(peer.send({ t: 'snapshot', snapshot })).toBe(true);
+  };
+}
+
 describe('a linked machine seen from the owner side', () => {
   it.skipIf(process.platform === 'win32')(
     'uses local Away for remote request notices and ignores messaging-only snapshots for attention',
@@ -2255,6 +2293,7 @@ describe('a linked machine seen from the owner side', () => {
         });
       cleanup.push(() => spy.mockRestore());
 
+      const advertise = legacyMonitorWire();
       const emitAttention = vi.fn();
       const session = monitoredSession('remote-build', '/work');
       const requests: ReturnType<NetworkDeps['monitor']['requests']> = [];
@@ -2287,11 +2326,7 @@ describe('a linked machine seen from the owner side', () => {
       );
 
       received.mockClear();
-      await call(b.net, 'link.setCapability', {
-        machineId: a.net.state().machineId,
-        capability: 'monitor',
-        on: false,
-      });
+      advertise(false, [session], requests, (view()?.snapshot?.seq ?? 0) + 100);
       await until(
         () =>
           view()?.peerCapabilities?.monitor === false && view()?.snapshot?.requests.length === 0,
@@ -2303,13 +2338,13 @@ describe('a linked machine seen from the owner side', () => {
   it.skipIf(process.platform === 'win32')(
     'baselines completions after a disconnected interval and when monitoring resumes',
     async () => {
+      const advertise = legacyMonitorWire();
       const emitAttention = vi.fn();
       const session = monitoredSession('remote-build', '/work');
       const { a, b, bId } = await linkedOverSsh([], cleanup, {
         a: { emitAttention },
         b: { sessions: [session] },
       });
-      const aId = a.net.state().machineId;
       const current = () => a.net.state().links.find((link) => link.machineId === bId);
       const completions = () => current()?.snapshot?.sessions[0]?.completions;
       await until(() => completions() === 0);
@@ -2324,22 +2359,15 @@ describe('a linked machine seen from the owner side', () => {
       await until(() => completions() === 3);
       expect(emitAttention).not.toHaveBeenCalled();
 
-      const monitor = (on: boolean) =>
-        call(b.net, 'link.setCapability', {
-          machineId: aId,
-          capability: 'monitor',
-          on,
-          expectedToken: b.net.state().links.find((link) => link.machineId === aId)?.editToken,
-        });
-      await monitor(false);
+      const seq = (current()?.snapshot?.seq ?? 0) + 100;
+      advertise(false, [session], [], seq + 1);
       await until(() => current()?.peerCapabilities?.monitor === false && completions() === 0);
       session.completions = 7;
-      b.net.localChanged();
-      await monitor(true);
+      advertise(true, [session], [], seq + 2);
       await until(() => completions() === 7);
       expect(emitAttention).not.toHaveBeenCalled();
       session.completions = 8;
-      b.net.localChanged();
+      advertise(true, [session], [], seq + 3);
       await until(() => completions() === 8);
       expect(emitAttention).toHaveBeenCalledTimes(1);
     },
