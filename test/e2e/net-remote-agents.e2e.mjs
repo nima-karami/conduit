@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { fakeAgentProfile, openFake, tapMcp } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  captureFailure,
   finishScenario,
   launchApp,
   logicalLines,
