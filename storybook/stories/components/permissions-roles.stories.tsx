@@ -1,12 +1,18 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps } from 'react';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { PermissionsRoles } from '../../../webview/components/permissions-roles';
+import { SettingsTargetProvider, useSettingsTarget } from '../../../webview/settings-target';
 import { useConduitMcp } from '../../../webview/use-conduit-mcp';
 import { demoSessions } from '../../fixtures/base';
 import { cataloguePolicy, permissionHost, workshopPolicy } from '../../fixtures/permissions';
+import { settingsMachineHost, workshop, workshopSnapshot } from '../../fixtures/settings-machines';
 
 type Args = Omit<ComponentProps<typeof PermissionsRoles>, 'mcp'>;
+
+function MachineRoles(args: Args) {
+  return <PermissionsRoles {...args} mcp={useSettingsTarget().mcp} />;
+}
 const meta = {
   component: PermissionsRoles,
   title: 'Components/Permissions/Roles',
@@ -36,15 +42,40 @@ export const NoCustomRoles: Story = {
     }),
   },
 };
-export const Loading: Story = {
-  parameters: { host: permissionHost(cataloguePolicy, { loading: true }) },
+export const BeforePolicyLoads: Story = {
+  parameters: { host: { messages: [] } },
 };
 export const Offline: Story = { args: { serverConnected: false } };
 export const StoreReadOnly: Story = {
   parameters: { host: permissionHost({ ...cataloguePolicy, readOnly: true }) },
 };
+const remotePolicy = {
+  ...workshopPolicy,
+  policy: {
+    ...workshopPolicy.policy,
+    profiles: workshopPolicy.policy.profiles.map((profile) =>
+      profile.builtIn ? profile : { ...profile, name: 'Workshop reviewer' },
+    ),
+  },
+};
+const machineHost = settingsMachineHost(workshop, { ok: true, result: workshopSnapshot });
+
 export const RemoteRules: Story = {
-  parameters: { host: permissionHost({ ...cataloguePolicy, machines: [workshopPolicy] }) },
+  parameters: {
+    host: {
+      ...machineHost,
+      messages: [
+        ...(machineHost.messages ?? []),
+        ...(permissionHost({ ...cataloguePolicy, machines: [remotePolicy] }).messages ?? []),
+      ],
+    },
+  },
+  render: (args) => (
+    <SettingsTargetProvider machineId={workshop.machineId}>
+      <MachineRoles {...args} />
+    </SettingsTargetProvider>
+  ),
+  play: async ({ canvas }) => expect(await canvas.findByText('Workshop reviewer')).toBeVisible(),
 };
 export const CustomRoleSelected: Story = {
   play: async ({ canvas }) => userEvent.click(await canvas.findByText('Catalogue reviewer')),

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, waitFor } from 'storybook/test';
 import { ApprovalCard } from '../../../webview/components/approval-card';
 import { catalogueAsk, cataloguePermission } from '../../fixtures/permissions';
 import type { StoryHostSpec } from '../../host/story-host';
@@ -31,12 +31,12 @@ type Story = StoryObj<typeof meta>;
 
 export const Open: Story = {
   play: async ({ canvas }) =>
-    expect(await canvas.findByRole('button', { name: /Allow once/i })).toBeVisible(),
+    waitFor(() => expect(canvas.getByRole('button', { name: /Allow once/i })).toBeVisible()),
 };
 export const LoadingOwnerOptions: Story = {
   parameters: { host: askHost(true) },
   play: async ({ canvas }) =>
-    expect(await canvas.findByText('Loading permission options…')).toBeVisible(),
+    waitFor(() => expect(canvas.getByText('Loading permission options…')).toBeVisible()),
 };
 export const MultipleRequests: Story = {
   parameters: { host: askHost(false, true) },

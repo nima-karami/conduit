@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import type { PolicyEditResult } from '../../../src/conduit-mcp/policy-types';
 import { PermissionsUpgradeDialog } from '../../../webview/components/permissions-upgrade-dialog';
 import { demoActiveSessionId } from '../../fixtures/base';
@@ -54,6 +54,6 @@ export const SaveFailed: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
     await userEvent.click(page.getByRole('button', { name: 'Done' }));
-    await expect(await page.findByRole('alert')).toBeVisible();
+    await waitFor(() => expect(page.getByRole('alert')).toBeVisible());
   },
 };

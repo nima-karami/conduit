@@ -24,6 +24,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const OneAgent: Story = {};
 export const LongAgentLabel: Story = {
+  play: async ({ canvas }) => userEvent.click(canvas.getByText('Affected sessions')),
   args: {
     sessions: demoSessions.map((row) =>
       row.id === demoActiveSessionId ? { ...row, name: LONG_TEXT } : row,
@@ -31,6 +32,7 @@ export const LongAgentLabel: Story = {
   },
 };
 export const MoreAffected: Story = {
+  play: async ({ canvas }) => userEvent.click(canvas.getByText('Affected sessions')),
   args: { notice: { ...notice, total: 12 } },
 };
 export const DismissFailed: Story = {

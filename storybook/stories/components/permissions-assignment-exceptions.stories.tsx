@@ -30,6 +30,6 @@ export const LongSpaceName: Story = { args: { spaceName: () => LONG_TEXT } };
 export const KeyboardFocus: Story = {
   play: async ({ canvas }) => {
     await userEvent.tab();
-    await expect(canvas.getAllByRole('button')[0]).toHaveFocus();
+    await expect(canvas.getAllByRole('combobox', { name: 'Scope' })[0]).toHaveFocus();
   },
 };
