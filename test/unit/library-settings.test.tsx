@@ -6,16 +6,12 @@ import type { LibraryConfig, LibrarySource, LibraryUiState } from '../../src/con
 import { LibrarySettings } from '../../webview/components/library-settings';
 import type { pushToast as actualPushToast } from '../../webview/toast-store';
 
-const { get, save, checkSource, preview, pick, pushToast } = vi.hoisted(() => ({
-  get: vi.fn(),
-  save: vi.fn(),
-  checkSource: vi.fn(),
-  preview: vi.fn(),
-  pick: vi.fn(),
-  pushToast: vi.fn<typeof actualPushToast>(),
-}));
+const { get, save, checkSource, preview, pick, pushToast, library } = vi.hoisted(() => {
+  const api = { get: vi.fn(), save: vi.fn(), checkSource: vi.fn(), preview: vi.fn() };
+  return { ...api, library: api, pick: vi.fn(), pushToast: vi.fn<typeof actualPushToast>() };
+});
 vi.mock('../../webview/bridge', () => ({
-  libraryBridge: { get, save, checkSource, preview },
+  getLibraryBridge: () => library,
   subscribe: () => () => {},
 }));
 vi.mock('../../webview/host-request', () => ({ requestHost: pick }));

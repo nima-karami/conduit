@@ -63,7 +63,7 @@ describe('component catalogue', () => {
     expect(componentsIn(source, 'webview/icon.tsx').map(({ name }) => name)).toEqual(['Marker']);
   });
 
-  it('finds renderer components, including the 49 exported icons', () => {
+  it('finds renderer components, including the 50 exported icons', () => {
     const entries = catalogue(process.cwd());
     const names = entries.map(({ name }) => name);
     expect(names).toContain('Toggle');
@@ -72,7 +72,7 @@ describe('component catalogue', () => {
     expect(names).not.toContain('PlanDocContext');
     expect(
       entries.filter(({ file, exported }) => file === 'webview/icons.tsx' && exported),
-    ).toHaveLength(49);
+    ).toHaveLength(50);
   });
 });
 
