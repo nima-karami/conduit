@@ -119,7 +119,7 @@ vi.mock('../../webview/settings', () => ({
   useSettings: () => ({ settings: h.settings, update: () => {} }),
 }));
 
-import { RemotePane } from '../../webview/components/remote-pane';
+import { RemotePane, type RemotePaneProps } from '../../webview/components/remote-pane';
 import { MACHINES_STR } from '../../webview/machines-strings';
 
 const REMOTE = { machineId: 'm-0000000b', sessionId: 'r1' };
@@ -154,20 +154,27 @@ const inputs = () => sent('remote:input').map((m) => (m.type === 'remote:input' 
 let root: Root | null = null;
 let host: HTMLElement;
 
-async function renderPane(visible = true) {
-  host = document.body.appendChild(document.createElement('div'));
-  root = createRoot(host);
+async function updatePane(overrides: Partial<RemotePaneProps> = {}) {
   await act(async () =>
     root?.render(
       createElement(RemotePane, {
         remote: REMOTE,
         machineName: 'bee',
         label: 'Build',
-        visible,
+        visible: true,
+        ended: false,
+        onReconnect: () => {},
         onClosed: () => {},
+        ...overrides,
       }),
     ),
   );
+}
+
+async function renderPane(visible = true, overrides: Partial<RemotePaneProps> = {}) {
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  await updatePane({ visible, ...overrides });
 }
 
 beforeAll(() => {
@@ -258,21 +265,21 @@ describe('RemotePane', () => {
     expect(sent('remote:resize')).toHaveLength(0);
     const note = host.querySelector('.remote-pane-note');
     expect(note?.textContent).toBe(MACHINES_STR.readOnly('bee'));
-    expect(note?.getAttribute('aria-live')).toBe('polite');
+    expect(note?.querySelector('[role=status]')?.getAttribute('aria-live')).toBe('polite');
     expect(
       [...host.querySelectorAll('button')].some((b) => b.textContent === MACHINES_STR.useThisSize),
     ).toBe(false);
   });
 
-  it('frozen shows the reconnecting note', async () => {
+  it('frozen shows the offline note', async () => {
     await renderPane();
     await emit(attached(true));
     await emit({ type: 'remote:state', viewId: 'v1', state: 'frozen', since: null, size: null });
     expect(host.querySelector('.remote-pane')?.classList.contains('remote-pane--frozen')).toBe(
       true,
     );
-    expect(host.querySelector('.remote-pane-note')?.textContent).toBe(
-      MACHINES_STR.reconnecting('bee'),
+    expect(host.querySelector('.remote-pane-note [role=status]')?.textContent).toBe(
+      MACHINES_STR.paneOffline('bee'),
     );
     await emit({ type: 'remote:state', viewId: 'v1', state: 'live', since: null, size: null });
     expect(host.querySelector('.remote-pane')?.classList.contains('remote-pane--frozen')).toBe(
@@ -450,3 +457,35 @@ it.each([false, true])(
     expect(h.pasteIntoTerminal).toHaveBeenCalledTimes(drive ? 1 : 0);
   },
 );
+
+it('keeps the last screen on link loss and offers Reconnect', async () => {
+  const onReconnect = vi.fn();
+  await renderPane(true, { onReconnect });
+  await emit(attached());
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'frozen', since: null, size: null });
+  expect(h.terms[0].written).toContain('HELLO');
+  expect(host.querySelector('.remote-pane-note')?.textContent).toContain('bee is offline');
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-reconnect-machine]')?.click());
+  expect(onReconnect).toHaveBeenCalledOnce();
+});
+
+it('opens an offline agent without attaching and automatically attaches when it returns', async () => {
+  await renderPane(true, { offline: true, folder: '/remote/folder' });
+  expect(host.textContent).toContain('Build');
+  expect(host.textContent).toContain('/remote/folder');
+  expect(host.textContent).toContain('Reconnect');
+  expect(sent('remote:attach')).toHaveLength(0);
+  await updatePane({ offline: false, folder: '/remote/folder' });
+  expect(sent('remote:attach')).toHaveLength(1);
+  await emit(attached());
+  expect(h.terms[0].written).toContain('HELLO');
+});
+
+it('keeps the last screen and says Session ended if its row disappears', async () => {
+  await renderPane();
+  await emit(attached());
+  await updatePane({ ended: true });
+  expect(h.terms[0].written).toContain('HELLO');
+  expect(h.terms[0].disposed).toBe(false);
+  expect(host.querySelector('.remote-pane-note')?.textContent).toBe('Session ended');
+});

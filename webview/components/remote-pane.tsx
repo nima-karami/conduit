@@ -6,6 +6,7 @@ import type { HostToWebview, RemoteAttachResult, TermGeometry } from '../../src/
 import { post, subscribe } from '../bridge';
 import { type FocusTarget, registerFocusTarget, terminalFocusKey } from '../focus-targets';
 import { requestHost } from '../host-request';
+import { IconLink } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
 import { type RemoteKey, remoteKeyId } from '../remote-sessions';
 import { useSettings } from '../settings';
@@ -40,6 +41,10 @@ export interface RemotePaneProps {
   machineName: string;
   agentId?: string;
   label: string;
+  folder?: string;
+  offline?: boolean;
+  ended: boolean;
+  onReconnect(): void;
   visible: boolean;
   /** Asks about the session's unsaved file tabs first; false keeps the session open. */
   confirmClose?(remote: RemoteKey): Promise<boolean>;
@@ -55,6 +60,10 @@ export function RemotePane({
   machineName,
   agentId = '',
   label,
+  folder,
+  offline = false,
+  ended,
+  onReconnect,
   visible,
   confirmClose,
   onClosed,
@@ -67,6 +76,9 @@ export function RemotePane({
   const termRef = useRef<Terminal | null>(null);
   const viewRef = useRef<string | null>(null);
   const pasteReady = useRef(false);
+  const unavailable = useRef(offline || ended);
+  unavailable.current = offline || ended;
+  const canDrive = () => pasteReady.current && !unavailable.current;
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dropOver, setDropOver] = useState(false);
   const visibleRef = useRef(visible);
@@ -76,7 +88,9 @@ export function RemotePane({
   machineNameRef.current = machineName;
   const [gridState, setGridState] = useState({ owner: NO_OWNER, scrollX: false });
   const mountedRef = useRef(true);
-  const [attaching, setAttaching] = useState(true);
+  const [attaching, setAttaching] = useState(!offline && !ended);
+  const [attempt, setAttempt] = useState(offline || ended ? 0 : 1);
+  const wasOffline = useRef(offline);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState(false);
   const [exited, setExited] = useState(false);
@@ -123,8 +137,15 @@ export function RemotePane({
   }, [settings.terminalFontSize, settings.theme, settings.surfaceColor]);
 
   useEffect(() => {
+    const returned = wasOffline.current && !offline;
+    wasOffline.current = offline;
+    // A live relay restores its own view. A pane opened offline still needs its first attach.
+    if (!ended && returned && viewRef.current === null) setAttempt((n) => n + 1);
+  }, [offline, ended]);
+
+  useEffect(() => {
     const host = hostRef.current;
-    if (!host) return;
+    if (!host || attempt === 0) return;
     let cancelled = false;
     let viewId: string | null = null;
     let term: Terminal | null = null;
@@ -256,7 +277,7 @@ export function RemotePane({
         chosenFontSize: () => settingsRef.current.terminalFontSize,
         initialOwner: NO_OWNER,
         report(size, claim) {
-          if (!pasteReady.current) return;
+          if (!pasteReady.current || unavailable.current) return;
           if (claim) claimed = size;
           post({
             type: 'remote:resize',
@@ -278,7 +299,7 @@ export function RemotePane({
       if (driveOn) unregisterGrid = registerGridView(remoteKeyId({ machineId, sessionId }), grid);
       grid.apply(result.size, legacyOwner(result.size, claimed, machineNameRef.current));
       t.onData((data) => {
-        if (pasteReady.current) grid?.input(data);
+        if (pasteReady.current && !unavailable.current) grid?.input(data);
       });
 
       setDrive(result.drive);
@@ -306,7 +327,7 @@ export function RemotePane({
       host.replaceChildren();
       if (viewId !== null) post({ type: 'remote:detach', viewId });
     };
-  }, [machineId, sessionId]);
+  }, [machineId, sessionId, attempt]);
 
   const close = async () => {
     if (confirmClose && !(await confirmClose(remote))) return;
@@ -330,7 +351,7 @@ export function RemotePane({
   const paste = (source: TerminalPasteSource) => {
     const term = termRef.current;
     const viewId = viewRef.current;
-    if (!term || !viewId || !pasteReady.current) return;
+    if (!term || !viewId || !canDrive()) return;
     term.focus();
     void pasteIntoTerminal(
       term,
@@ -338,7 +359,7 @@ export function RemotePane({
       source,
       agentId,
       () =>
-        pasteReady.current &&
+        canDrive() &&
         visibleRef.current &&
         viewRef.current === viewId &&
         termRef.current === term &&
@@ -355,45 +376,57 @@ export function RemotePane({
       items: [
         {
           label: 'Paste',
-          disabled: !pasteReady.current,
+          disabled: !canDrive(),
           onClick: () => paste({ kind: 'clipboard' }),
         },
       ],
     });
 
+  const disconnected = !ended && !exited && (offline || frozen);
   const note =
-    closeError ??
-    attachError ??
-    (attaching
-      ? MACHINES_STR.attaching(machineName)
-      : exited
-        ? MACHINES_STR.exited
-        : frozen
-          ? MACHINES_STR.reconnecting(machineName)
-          : drive
-            ? ''
-            : MACHINES_STR.readOnly(machineName));
+    ended || exited
+      ? MACHINES_STR.exited
+      : disconnected
+        ? MACHINES_STR.paneOffline(machineName)
+        : (closeError ??
+          attachError ??
+          (attaching
+            ? MACHINES_STR.attaching(machineName)
+            : drive
+              ? ''
+              : MACHINES_STR.readOnly(machineName)));
 
   return (
     <section
-      className={frozen ? 'remote-pane remote-pane--frozen' : 'remote-pane'}
-      aria-label={label}
+      className={disconnected ? 'remote-pane remote-pane--frozen' : 'remote-pane'}
+      aria-label={`${label}, ${MACHINES_STR.onMachine(machineName)}`}
       style={visible ? undefined : { display: 'none' }}
       data-remote-key={remoteId}
     >
       <header className="remote-pane-head">
         <span className="remote-pane-title">{label}</span>
-        <span className="machine-badge">{MACHINES_STR.badge(machineName)}</span>
+        <span
+          className="remote-machine-icon"
+          title={MACHINES_STR.onMachine(machineName)}
+          aria-hidden
+        >
+          <IconLink size={12} />
+        </span>
+        {disconnected && folder && (
+          <span className="remote-pane-folder" title={folder}>
+            {folder}
+          </span>
+        )}
         <button
           type="button"
           className="btn btn--sm"
-          disabled={closing}
+          disabled={closing || disconnected || ended || exited}
           onClick={() => void close()}
         >
           {MACHINES_STR.closeSession}
         </button>
       </header>
-      {drive && !frozen && !exited && !attaching && (
+      {drive && !disconnected && !ended && !exited && !attaching && (
         <SizeHint
           owner={gridState.owner}
           onClaim={() => {
@@ -418,6 +451,7 @@ export function RemotePane({
         <div
           className={`remote-pane-body${dropOver ? ' remote-pane-body--dragover' : ''}`}
           ref={hostRef}
+          data-sessionid={remoteId}
           onContextMenu={(event) => {
             event.preventDefault();
             openPasteMenu(event.clientX, event.clientY);
@@ -441,7 +475,7 @@ export function RemotePane({
             }
           }}
           onDragOver={(event) => {
-            if (!event.dataTransfer.types.includes('Files') || !pasteReady.current) return;
+            if (!event.dataTransfer.types.includes('Files') || !canDrive()) return;
             event.preventDefault();
             event.dataTransfer.dropEffect = terminalDropEffect(event.dataTransfer.effectAllowed);
             setDropOver(true);
@@ -461,9 +495,21 @@ export function RemotePane({
         />
       </div>
       {visible && menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-      <p className="remote-pane-note" role="status" aria-live="polite">
-        {note}
-      </p>
+      <div className="remote-pane-note">
+        <span role="status" aria-live="polite">
+          {note}
+        </span>
+        {disconnected && (
+          <button
+            type="button"
+            className="btn btn--sm"
+            data-reconnect-machine
+            onClick={onReconnect}
+          >
+            {MACHINES_STR.reconnect}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

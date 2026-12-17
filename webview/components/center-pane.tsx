@@ -157,6 +157,8 @@ export function CenterPane({
   onRetryLaunch,
   onDiscardLaunch,
   activeRemote = null,
+  activeRemoteGone = null,
+  onReconnectMachine,
   remoteRows = [],
   onRemoteClosed,
   confirmRemoteClose,
@@ -318,7 +320,7 @@ export function CenterPane({
     );
   });
   const remoteRow = activeRemote
-    ? (remoteRows.find((r) => r.id === remoteKeyId(activeRemote)) ?? null)
+    ? (remoteRows.find((r) => r.id === remoteKeyId(activeRemote)) ?? activeRemoteGone)
     : null;
   const exitedCard = (s: Session) => s.status === 'exited' && !s.homeMissing && !s.startRefusal;
   const groupOne = layout.groups[0];
@@ -694,6 +696,10 @@ export function CenterPane({
               agentId={remoteRow.session.agent}
               machineName={remoteRow.machineName}
               label={remoteRow.session.label}
+              folder={remoteRow.session.home}
+              offline={remoteRow.machineState !== 'up' && remoteRow.machineState !== 'degraded'}
+              ended={remoteRow === activeRemoteGone}
+              onReconnect={() => onReconnectMachine?.(remoteRow.key.machineId)}
               visible={groupOne.activeDocId === null}
               confirmClose={confirmRemoteClose}
               onClosed={(key) => onRemoteClosed?.(key)}
