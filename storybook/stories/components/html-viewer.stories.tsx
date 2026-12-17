@@ -68,7 +68,9 @@ export const NetworkBlocked: Story = {
   parameters: { host: editorHtmlHost('network-blocked') },
   play: async (context) => {
     await Rendered.play?.(context);
-    await expect(await context.canvas.findByText(/assets\.example\.com/)).toBeVisible();
+    await expect(
+      await context.canvas.findByText('This page wants to load resources from assets.example.com.'),
+    ).toBeVisible();
   },
 };
 export const GuestCrashed: Story = {
