@@ -103,8 +103,12 @@ export function SpaceRow({
       aria-label={tip ? `${name}, ${tip}` : name}
       aria-describedby={detail ? descId : undefined}
       title={tip ? undefined : detail ? `${name}\n${detail}` : name}
-      onFocus={showTip}
+      onFocus={(event) => {
+        if (event.currentTarget.matches(':focus-visible')) showTip();
+      }}
       onBlur={hideTip}
+      onMouseEnter={showTip}
+      onMouseLeave={hideTip}
       onClick={onPick}
       onKeyDown={keyMenu}
       onDoubleClick={row.projectId !== null ? onStartRename : undefined}
@@ -120,13 +124,7 @@ export function SpaceRow({
       <span className="space__label">
         <span className="space__name">{name}</span>
         {tip && (
-          <span
-            ref={iconRef}
-            className="space__notice"
-            aria-hidden
-            onMouseEnter={showTip}
-            onMouseLeave={hideTip}
-          >
+          <span ref={iconRef} className="space__notice" aria-hidden>
             {heldBy ? <CircleAlert size={12} /> : <IconLink size={12} />}
           </span>
         )}

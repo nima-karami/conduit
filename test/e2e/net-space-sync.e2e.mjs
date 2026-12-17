@@ -176,11 +176,22 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
     const box = await icon.boundingBox();
     assert(box?.width === 12 && box.height === 12, 'expected a 12px link icon');
     const tooltip = page.locator('[role="tooltip"]').filter({ hasText: remoteTip });
-    await icon.hover();
+    await remoteRow.hover({ position: { x: 12, y: 10 } });
     await tooltip.waitFor({ state: 'visible' });
-    await page.locator('.panel-title').first().hover();
+    const tipBox = await tooltip.boundingBox();
+    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    assert(
+      tipBox &&
+        tipBox.x >= 0 &&
+        tipBox.y >= 0 &&
+        tipBox.x + tipBox.width <= viewport.width &&
+        tipBox.y + tipBox.height <= viewport.height,
+      'the remote space tooltip must fit in the viewport',
+    );
+    await remoteRow.locator('xpath=preceding-sibling::button[1]').click();
     await tooltip.waitFor({ state: 'hidden' });
-    await remoteRow.focus();
+    await page.keyboard.press('Tab');
+    await remoteRow.and(page.locator(':focus-visible')).waitFor({ state: 'visible' });
     await tooltip.waitFor({ state: 'visible' });
     await capture?.('links-space-remote', launched);
     await page.keyboard.press('Escape');
@@ -199,9 +210,10 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
     await page.locator('.ctxmenu__item', { hasText: 'Delete space…' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Delete “My draft”?' });
     await dialog
-      .getByText(`Its 2 agents on this computer and ${bName} move to No space and keep running.`, {
-        exact: true,
-      })
+      .getByText(
+        `Its 2 agents on this computer and ${bName} keep running. They move to No space unless a rule on a linked machine keeps them in the space.`,
+        { exact: true },
+      )
       .waitFor({ state: 'visible' });
     await capture?.('links-space-delete', launched);
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -210,7 +222,9 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
         page,
         'Kept work, Deleted on another machine. Kept here because a rule needs it.',
       );
-      await held.focus();
+      await spaceRow(page, 'OS consent').click();
+      await page.keyboard.press('Tab');
+      await held.and(page.locator(':focus-visible')).waitFor({ state: 'visible' });
       await page
         .locator('[role="tooltip"]')
         .filter({ hasText: 'Kept here because a rule needs it.' })

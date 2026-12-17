@@ -221,8 +221,28 @@ describe('Sidebar: Space menus', () => {
     expect(row.getAttribute('aria-label')).toBe('Alpha, Agents on Studio');
     expect(row.textContent).not.toContain('Studio');
     expect(row.querySelector('.space__notice svg')).not.toBeNull();
-    await act(async () => row.focus());
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Agents on Studio');
+  });
+
+  it('ignores pointer focus and shows the notice on hover anywhere in the row', async () => {
+    await render({ projects: sharedProjects, remoteRows: [remote], sessions: [] });
+    const row = space('p-a');
+    const matches = row.matches.bind(row);
+    const focusVisible = vi
+      .spyOn(row, 'matches')
+      .mockImplementation((selector) =>
+        selector === ':focus-visible' ? false : matches(selector),
+      );
+    const tooltip = () => document.querySelector('[role="tooltip"]');
+    try {
+      await act(async () => row.focus());
+      expect(tooltip()).toBeNull();
+      await act(async () => row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+      expect(tooltip()?.textContent).toBe('Agents on Studio');
+      await act(async () => row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
+      expect(tooltip()).toBeNull();
+    } finally {
+      focusVisible.mockRestore();
+    }
   });
 
   it('counts agents on both machines and explains the offline delay in the delete dialog', async () => {
@@ -233,7 +253,7 @@ describe('Sidebar: Space menus', () => {
     await contextMenu(space('p-a'));
     await act(async () => menuItem('Delete space…')?.click());
     expect(onConfirm.mock.calls[0]?.[0].message).toContain(
-      'Its 2 agents on this computer and Studio move to No space and keep running. Studio will follow when it is back online.',
+      'Its 2 agents on this computer and Studio keep running. They move to No space unless a rule on a linked machine keeps them in the space. Studio will follow when it is back online.',
     );
   });
 

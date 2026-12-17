@@ -92,7 +92,7 @@ export const SIDEBAR_STR = {
       .filter((machine) => machine.offline)
       .map((machine) => machine.machineName)
       .sort((a, b) => a.localeCompare(b));
-    const lead = `Its ${count(agents, 'agent', 'agents')} on ${places} ${agents === 1 ? 'moves' : 'move'} to No space and ${agents === 1 ? 'keeps' : 'keep'} running.`;
+    const lead = `Its ${count(agents, 'agent', 'agents')} on ${places} ${agents === 1 ? 'keeps' : 'keep'} running. They move to No space unless a rule on a linked machine keeps them in the space.`;
     const waiting =
       offline.length === 1
         ? ` ${offline[0]} will follow when it is back online.`
