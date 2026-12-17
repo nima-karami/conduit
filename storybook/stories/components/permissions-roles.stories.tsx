@@ -46,9 +46,6 @@ export const BeforePolicyLoads: Story = {
   parameters: { host: { messages: [] } },
 };
 export const Offline: Story = { args: { serverConnected: false } };
-export const StoreReadOnly: Story = {
-  parameters: { host: permissionHost({ ...cataloguePolicy, readOnly: true }) },
-};
 const remotePolicy = {
   ...workshopPolicy,
   policy: {
@@ -78,5 +75,8 @@ export const RemoteRules: Story = {
   play: async ({ canvas }) => expect(await canvas.findByText('Workshop reviewer')).toBeVisible(),
 };
 export const CustomRoleSelected: Story = {
-  play: async ({ canvas }) => userEvent.click(await canvas.findByText('Catalogue reviewer')),
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('row', { name: /Catalogue reviewer/ }));
+    await expect(await canvas.findByRole('heading', { name: 'Catalogue reviewer' })).toBeVisible();
+  },
 };

@@ -34,7 +34,6 @@ type Story = StoryObj<Args>;
 export const Agents: Story = {};
 export const NoSessions: Story = { args: { sessions: [] } };
 export const Disconnected: Story = { args: { serverConnected: false } };
-export const ReadOnly: Story = { args: { policy: { ...cataloguePolicy, readOnly: true } } };
 export const SessionDetails: Story = {
   args: { focusAgentKey: pointKey({ kind: 'session', sessionId: demoActiveSessionId }) },
   parameters: { host: sessionDetailsHost },

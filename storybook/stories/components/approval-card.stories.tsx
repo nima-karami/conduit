@@ -41,4 +41,7 @@ export const LoadingOwnerOptions: Story = {
 export const MultipleRequests: Story = {
   parameters: { host: askHost(false, true) },
 };
-export const NoAsks: Story = { parameters: { host: { messages: [] } } };
+export const NoAsks: Story = {
+  parameters: { host: { messages: [] } },
+  play: async ({ canvasElement }) => expect(canvasElement).toBeEmptyDOMElement(),
+};

@@ -22,6 +22,3 @@ type Story = StoryObj<typeof meta>;
 
 export const NewException: Story = {};
 export const Disabled: Story = { args: { disabled: true } };
-export const NoHomeOrSpace: Story = {
-  args: { session: { ...demoSessions[0], home: '', projectId: undefined } },
-};
