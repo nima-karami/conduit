@@ -1,6 +1,10 @@
 import { createRequestNotices, type RequestNotices } from '../../src/conduit-mcp/request-notices';
 import type { RequestKind, RequestPriority } from '../../src/conduit-mcp/request-types';
-import type { MonitorSession, MonitorSnapshot } from '../../src/contracts/link-protocol';
+import {
+  type MonitorSession,
+  type MonitorSnapshot,
+  SESSION_DETAIL_MIN_MINOR,
+} from '../../src/contracts/link-protocol';
 import type { ServerEvents } from '../../src/contracts/server-protocol';
 
 export const REMOTE_ATTENTION_MERGE_MS = 2000;
@@ -57,6 +61,7 @@ export function createRemoteAttention(deps: {
   emit(e: Edge): void;
   now(): number;
   away(): boolean;
+  peerMinor(machineId: string): number | null;
 }): RemoteAttention {
   const baselines = new Map<string, Baseline>();
 
@@ -126,7 +131,9 @@ export function createRemoteAttention(deps: {
       const sessions = new Map(snapshot.sessions.map((session) => [session.sessionId, session]));
       const requests = new Set(snapshot.requests.map((request) => request.requestId));
       const openHandles = new Set(snapshot.requests.map((request) => request.sessionHandle));
-      const hasHandlelessRequest = openHandles.has(null);
+      const peerMinor = deps.peerMinor(machineId);
+      const hasHandlelessRequest =
+        peerMinor !== null && peerMinor < SESSION_DETAIL_MIN_MINOR && openHandles.has(null);
       const state = baselines.get(machineId);
       if (!state) {
         baselines.set(machineId, {

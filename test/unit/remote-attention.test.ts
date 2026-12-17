@@ -4,7 +4,11 @@ import {
   REMOTE_ATTENTION_MERGE_MS,
 } from '../../server/network/remote-attention';
 import { REQUEST_NOTICE_WINDOW_MS } from '../../src/conduit-mcp/request-notices';
-import type { MonitorSession, MonitorSnapshot } from '../../src/contracts/link-protocol';
+import {
+  type MonitorSession,
+  type MonitorSnapshot,
+  SESSION_DETAIL_MIN_MINOR,
+} from '../../src/contracts/link-protocol';
 import type { ServerEvents } from '../../src/contracts/server-protocol';
 
 const machineId = 'awby';
@@ -33,12 +37,13 @@ const request = (requestId = 'one', sessionHandle: string | null = 'build-handle
   createdAt: '2026-12-16T00:00:00Z',
 });
 
-function setup() {
+function setup(peerMinor = SESSION_DETAIL_MIN_MINOR) {
   const events: ServerEvents['remote.attention'][] = [];
   const machine = { name: 'Awby', muted: false };
   const presence = { away: false };
   const attention = createRemoteAttention({
     now: Date.now,
+    peerMinor: () => peerMinor,
     away: () => presence.away,
     machine: (id) => (id === machineId ? machine : null),
     emit: (e) => events.push(e),
@@ -167,7 +172,7 @@ describe('remote attention edges', () => {
   });
 
   it('keeps a stuck session silent until a legacy handleless request opens', () => {
-    const { snapshot, events } = setup();
+    const { snapshot, events } = setup(SESSION_DETAIL_MIN_MINOR - 1);
     const stuck = session();
     stuck.attention.attentionReason = 'stuck';
     snapshot(stuck);
@@ -178,6 +183,15 @@ describe('remote attention edges', () => {
     expect(events).toHaveLength(1);
   });
 
+  it('ignores unrelated handleless requests for a stuck session from a minor 13 peer', () => {
+    const { snapshot, events } = setup();
+    const stuck = session();
+    stuck.attention.attentionReason = 'stuck';
+    snapshot(stuck, [request('unrelated', null)]);
+    vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS);
+    expect(events).toEqual([]);
+  });
+
   it('uses the agent type for a whitespace-only session label', () => {
     const { snapshot, events } = setup();
     snapshot({ ...session(1), label: ' \r\n\t ', agent: 'codex' });
@@ -185,7 +199,7 @@ describe('remote attention edges', () => {
   });
 
   it('raises a generic needs-you alert if a usage-limited session has no handle', () => {
-    const { snapshot, events } = setup();
+    const { snapshot, events } = setup(SESSION_DETAIL_MIN_MINOR - 1);
     const stuck = { ...session(), handle: null };
     stuck.attention.attentionReason = 'stuck';
     snapshot(stuck, [{ ...request('old-peer', null), type: 'choose' }]);

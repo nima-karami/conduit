@@ -292,6 +292,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     emit: deps.emitAttention,
     now,
     away: () => deps.monitor.ownerPresence() === 'away',
+    peerMinor: (machineId) => manager.peerMinor(machineId),
   });
   const resetSnapshotConnection = (machineId: string) => {
     snapshotGenerations.set(machineId, Symbol());
