@@ -12,12 +12,41 @@ let state: NetworkState | null = null;
 let started = false;
 const listeners = new Set<() => void>();
 
+function keepAwaitingSnapshots(next: NetworkState): NetworkState {
+  if (state?.machineId !== next.machineId || !state.links.length) return next;
+  const previous = new Map(state.links.map((link) => [link.machineId, link]));
+  let retained = false;
+  const links = next.links.map((link) => {
+    if (
+      link.trust !== 'own' ||
+      link.transport !== 'ssh' ||
+      link.snapshot !== null ||
+      link.state === 'revoked' ||
+      link.state === 'identity-changed' ||
+      link.state === 'incompatible' ||
+      link.peerCapabilities?.monitor === false
+    )
+      return link;
+    const before = previous.get(link.machineId);
+    if (
+      !before?.snapshot ||
+      before.linkId !== link.linkId ||
+      before.peerCapabilities?.monitor === false
+    )
+      return link;
+    // A restarted controller publishes its link state before it receives the first monitor snapshot.
+    retained = true;
+    return { ...link, snapshot: before.snapshot };
+  });
+  return retained ? { ...next, links } : next;
+}
+
 function start(): void {
   if (started) return;
   started = true;
   subscribeHost((m) => {
     if (m.type !== 'network:state') return;
-    state = m.state;
+    state = keepAwaitingSnapshots(m.state);
     for (const l of [...listeners]) l();
   });
   post({ type: 'network:get' });

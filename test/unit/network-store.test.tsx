@@ -62,3 +62,101 @@ describe('network-store', () => {
     expect(b.at(-1)).toBe(state);
   });
 });
+
+it('keeps the remote pane discoverable while its controller reconnects and awaits the first snapshot', async () => {
+  const observed: Array<NetworkState | null> = [];
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  roots.push(root);
+  await act(async () =>
+    root.render(createElement(Probe, { into: (state) => observed.push(state) })),
+  );
+  const caps = { messaging: true, monitor: true, drive: true };
+  const link: NetworkState['links'][number] = {
+    trust: 'own',
+    machineId: 'm-00000002',
+    editToken: 'token',
+    name: 'Studio',
+    linkId: 'link',
+    transport: 'ssh',
+    state: 'up',
+    since: '',
+    revokedBy: null,
+    addresses: [],
+    capabilities: caps,
+    peerCapabilities: caps,
+    unsupported: [],
+    fingerprint: 'k',
+    lastActivity: null,
+    snapshot: {
+      seq: 1,
+      requests: [],
+      agents: [],
+      youUnread: 0,
+      ownerPresence: 'here',
+      sessions: [
+        {
+          sessionId: 'worker',
+          label: 'Worker',
+          agent: 'claude',
+          handle: null,
+          presence: 'idle',
+          messaging: 'unavailable',
+          messageable: false,
+          notices: 'pull',
+          home: '/work',
+          roots: [],
+          attention: { attentionReason: null, completions: 0 },
+          completions: 0,
+          limit: null,
+          status: 'running',
+        },
+      ],
+    },
+  };
+  const publish = async (links: NetworkState['links']) =>
+    act(async () => {
+      const state: NetworkState = {
+        machineId: 'm-00000001',
+        selfName: 'Laptop',
+        listening: [],
+        links,
+        pairing: null,
+        pendingInvite: null,
+        machines: [],
+      };
+      for (const listener of h.listeners) listener({ type: 'network:state', state });
+    });
+  await publish([link]);
+  await publish([{ ...link, state: 'connecting', snapshot: null, peerCapabilities: null }]);
+  expect(observed.at(-1)?.links[0]).toMatchObject({
+    state: 'connecting',
+    snapshot: { sessions: [{ sessionId: 'worker' }] },
+  });
+  await publish([
+    {
+      ...link,
+      snapshot: {
+        seq: 1,
+        requests: [],
+        agents: [],
+        youUnread: 0,
+        ownerPresence: 'here',
+        sessions: [],
+      },
+    },
+  ]);
+  expect(observed.at(-1)?.links[0]?.snapshot?.sessions).toEqual([]);
+
+  await publish([link]);
+  await publish([{ ...link, peerCapabilities: { ...caps, monitor: false }, snapshot: null }]);
+  expect(observed.at(-1)?.links[0]?.snapshot).toBeNull();
+  await publish([link]);
+  await publish([{ ...link, state: 'revoked', snapshot: null }]);
+  expect(observed.at(-1)?.links[0]?.snapshot).toBeNull();
+  await publish([link]);
+  await publish([{ ...link, linkId: 'replacement', snapshot: null }]);
+  expect(observed.at(-1)?.links[0]?.snapshot).toBeNull();
+  await publish([link]);
+  await publish([]);
+  expect(observed.at(-1)?.links).toEqual([]);
+});

@@ -421,6 +421,12 @@ async function run() {
     );
     await remote.page.keyboard.press('Control+Backquote');
     await remotePane.waitFor({ state: 'visible', timeout: WAIT });
+    assert(
+      await remotePane
+        .locator('.xterm-helper-textarea')
+        .evaluate((node) => node === document.activeElement),
+      'Ctrl+Backquote focuses the remote terminal from its file tab',
+    );
     await focusAt(localPane);
     await local.page.keyboard.press('z');
     assert(

@@ -137,3 +137,29 @@ describe('routeAttention', () => {
     expect(to.openThread).not.toHaveBeenCalled();
   });
 });
+
+it('Terminal shortcut and tab select the shown document owner, including a remote-only window', () => {
+  const app = readFileSync(join(__dirname, '../../webview/app.tsx'), 'utf8');
+  const shortcut = app.slice(
+    app.indexOf('navFocusTerminal: () =>'),
+    app.indexOf('const bindingsRef'),
+  );
+  const terminalTab = app.slice(app.indexOf('onSelectDoc={'), app.indexOf('onCloseDoc={'));
+  expect(shortcut).toContain('activateDocByUser(null, docOwnerId)');
+  expect(terminalTab).toContain('activateDocByUser(id, docOwnerId, group, id !== null)');
+
+  const remote = { machineId: 'machine-b', sessionId: 'agent-b' };
+  const remoteOwner = `remote:${remote.machineId}:${remote.sessionId}`;
+  const withFile = docsReducer(initialDocs, {
+    type: 'open',
+    kind: 'remote-file',
+    path: '/work/size-note.txt',
+    sessionId: remoteOwner,
+    machine: remote,
+  });
+  const oldLocalTarget = docsReducer(withFile, { type: 'activate', id: null, sessionId: '' });
+  expect(groupActive(oldLocalTarget, remoteOwner, 1)).toBe(withFile.activeId);
+  const shownTarget = docsReducer(withFile, { type: 'activate', id: null, sessionId: remoteOwner });
+  expect(groupActive(shownTarget, remoteOwner, 1)).toBeNull();
+  expect(shownTarget.docs).toEqual(withFile.docs);
+});
