@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { StorybookConfig } from '@storybook/react-vite';
 import { bundleReport } from './plugins/bundle-report';
 import { componentCatalogue } from './plugins/component-catalogue';
+import { componentMarks } from './plugins/component-marks';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const appPackage = (name: string) => realpathSync(resolve(repo, 'node_modules', name));
@@ -38,6 +39,7 @@ const config: StorybookConfig & { resolvedReact: { react: string; reactDom: stri
       },
       bundleReport(repo),
       componentCatalogue(repo),
+      componentMarks(repo),
     ],
   }),
 };
