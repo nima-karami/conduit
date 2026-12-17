@@ -472,7 +472,7 @@ export const COMPOSITION_OUTLINE = 'conduit/composition/outline';
 #### Task 3.7: Heavy viewers (G7) — settles DN-1
 **Files:** Create `storybook/stories/components/` `pdf-viewer`, `mermaid-diagram`, `markdown-viewer`, `plan-editor` `.stories.tsx`, and `storybook/fixtures/viewers.ts`. Delete `storybook/coverage/s1-viewers.json`.
 - [ ] Each opens headless in three themes with no error, and shows its content: a PDF page canvas with non-blank pixels, a Mermaid `svg`, a rendered heading, and typed text appearing in the editor.
-- [ ] Open the PDF, editor and diff stories in turn 10 times: the worker count and WebGL context count on the last visit equal the first.
+- [ ] Open the PDF, plan editor and Mermaid stories in turn 10 times and compare worker and WebGL context counts on the first and last visits. The S2 review group adds the diff story to `storybook/checks/viewer-resources.mjs` when it adds the story.
 - [ ] If one can't render, stop and report the cause. Don't exempt it.
 
 ### Slice 4: Screens, side by side and CI

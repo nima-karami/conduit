@@ -55,6 +55,7 @@ import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
 import { AgentSetupGroup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
+import { ColorField } from './color-field';
 import { LibrarySettings } from './library-settings';
 import { ConnectionTile, linkStatus } from './links-panel';
 import { McpProjectEntries } from './mcp-project-entries';
@@ -64,10 +65,12 @@ import type { ActivityScope } from './permissions-activity';
 import type { ActivityExceptionSource } from './permissions-activity-why';
 import type { AssignmentExceptionSeed } from './permissions-assignments';
 import { ReleaseNotesPage } from './release-notes-page';
+import { Segmented } from './segmented';
 import { SelectField } from './select-field';
 import { AgentRowPreview } from './session-card';
 import type { OpenSessionActivity } from './session-permissions-details';
 import { ShortcutsTab } from './shortcuts-tab';
+import { Slider } from './slider';
 import { Toggle } from './toggle';
 import type { UpdateStatus } from './update-card';
 
@@ -955,22 +958,6 @@ function Appearance({
   );
 }
 
-/** Native colour picker + the hex value, kept in sync. Emits `#rrggbb` (lowercase). */
-function ColorField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="colorfield">
-      <input
-        className="colorfield__swatch"
-        type="color"
-        value={value}
-        aria-label="Code block background colour"
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <span className="colorfield__hex">{value.toUpperCase()}</span>
-    </div>
-  );
-}
-
 /** The agent row has no configurable fields any more (spec §6); this shows what one looks like. */
 function AgentRowSection() {
   return (
@@ -1052,64 +1039,6 @@ export function CustomShaderEditor({
         </div>
       </div>
     </section>
-  );
-}
-
-function Segmented<T extends string>({
-  value,
-  options,
-  onChange,
-}: {
-  value: T;
-  options: { id: T; label: string }[];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="seg">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          className={`seg__btn ${value === o.id ? 'seg__btn--active' : ''}`}
-          onClick={() => onChange(o.id)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Slider({
-  min,
-  max,
-  step,
-  value,
-  onChange,
-  format,
-}: {
-  min: number;
-  max: number;
-  step: number;
-  value: number;
-  onChange: (v: number) => void;
-  format: (v: number) => string;
-}) {
-  // The track fills up to the thumb (5c/5f), which a native range input cannot express —
-  // the ratio has to reach CSS as a value.
-  const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
-  return (
-    <div className="range-slider" style={{ '--slider-fill': `${pct}%` } as React.CSSProperties}>
-      <input
-        className="range-slider__range"
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-      <span className="range-slider__val">{format(value)}</span>
-    </div>
   );
 }
 

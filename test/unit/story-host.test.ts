@@ -72,6 +72,32 @@ it('delivers deferred replies and distinguishes story overrides from base reply 
   `);
 });
 
+it('answers editor change markers when the preview file is outside a repository', async () => {
+  await probe(`
+    import assert from 'node:assert/strict';
+    import { DEFAULT_SETTINGS } from './src/settings';
+    import { hostFaults, installStoryHost } from './storybook/host/story-host';
+
+    globalThis.window = { Date };
+    installStoryHost(DEFAULT_SETTINGS);
+    const { post, subscribe } = window.agentDeck;
+    const replies = [];
+    subscribe((message) => replies.push(message));
+    const path = '/demo/orchard/README.md';
+    post({ type: 'git:headBlob', requestId: 14, path });
+    await Promise.resolve();
+    assert.deepEqual(replies, [{
+      type: 'git:headBlobResult',
+      requestId: 14,
+      path,
+      headSha: null,
+      text: null,
+      reason: 'notRepo',
+    }]);
+    assert.deepEqual(hostFaults(), []);
+  `);
+});
+
 it('waits for active finite animations and ignores infinite ones', async () => {
   await probe(`
     import assert from 'node:assert/strict';

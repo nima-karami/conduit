@@ -45,7 +45,8 @@
     "text-fit": "node test/e2e/visual/text-fit-sweep.mjs",
     "storybook": "node storybook/run.mjs dev",
     "storybook:build": "node storybook/run.mjs build",
-    "storybook:coverage": "node storybook/checks/coverage.mjs"
+    "storybook:coverage": "node storybook/checks/coverage.mjs",
+    "storybook:viewers": "node storybook/checks/viewer-resources.mjs"
   },
   "build": {
     "beforePack": "./build/check-runtime.mjs",

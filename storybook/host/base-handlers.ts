@@ -58,6 +58,16 @@ export const baseHandlers: StoryHandlers = {
       },
     });
   },
+  'git:headBlob'({ requestId, path }, emit) {
+    emit({
+      type: 'git:headBlobResult',
+      requestId,
+      path,
+      headSha: null,
+      text: null,
+      reason: 'notRepo',
+    });
+  },
   searchFiles({ root }, emit) {
     emit({ type: 'searchResults', root, results: [] });
   },
