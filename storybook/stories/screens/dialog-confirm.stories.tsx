@@ -32,9 +32,8 @@ export const Populated = screenStory('dialog-confirm/populated', {
       await userEvent.keyboard('Review the preview');
       await expect(input).toHaveValue('Review the preview');
       await userEvent.click(await ui.findByRole('button', { name: /^Cancel$/ }));
-      await expect(
-        await ui.findByRole('alertdialog', { name: 'Discard this message' }),
-      ).toBeVisible();
+      const dialog = await ui.findByRole('alertdialog', { name: 'Discard this message' });
+      await waitFor(() => expect(dialog).toBeVisible());
     },
   ],
   settled: '[role="alertdialog"]',
