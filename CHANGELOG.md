@@ -24,6 +24,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - Long names and paths wrap inside confirmation dialogs.
+- A long name in the permissions drawer subtitle wraps instead of running past the drawer.
 - Settings dropdowns fit narrow rows. Long dropdown options and standalone menu labels wrap.
 - The editor checks CSS and JSON for mistakes and recognizes links in HTML source again.
 - Closing a file diff no longer triggers an editor error.
