@@ -1265,7 +1265,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   const requestService: RequestService = createRequestService({
     io: createRequestsIo(path.join(deps.dir, 'requests.json')),
     machineId: deps.machineId,
-    machineName: (id) => machineName(id),
+    machineName: (id) => answerMachineName(id),
     sessionShown: deps.sessionShown,
     permissionChoices: (record) => {
       if (record.permission === null) return [];
@@ -2273,7 +2273,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
   const knownMachineName = (machineId: string): string | undefined =>
     deps.network?.ownLinkName(machineId);
-  const machineName = (machineId: string): string => knownMachineName(machineId) ?? machineId;
+  const answerMachineName = (machineId: string): string => knownMachineName(machineId) ?? machineId;
+  const machineName = (machineId: string): string =>
+    deps.network?.listMachines().find((machine) => machine.machine_id === machineId)?.machine ??
+    machineId;
   const policyService = createPolicyService({
     policyIo: deps.policyIo ?? createPolicyIo(path.join(deps.dir, 'policy.json')),
     lastGoodIo: createPolicyIo(path.join(deps.dir, 'policy.last-good.json')),
@@ -5084,7 +5087,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 endedAt: r.endedAt,
                 withdrawReason: r.withdrawReason,
                 ...(r.answer?.answeredBy.kind === 'remote'
-                  ? { answeredOn: machineName(r.answer.answeredBy.machineId) }
+                  ? { answeredOn: answerMachineName(r.answer.answeredBy.machineId) }
                   : {}),
                 grantable,
                 answerable: live || (late && choices.length > 0),
