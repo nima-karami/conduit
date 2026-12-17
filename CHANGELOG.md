@@ -9,10 +9,15 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - Add an Apple silicon Mac over SSH from Linux or Windows. If the Mac already runs Conduit, the link uses the desktop app’s existing server.
+- Two linked machines can add each other over SSH and control each other’s terminals. Removing a machine from your list keeps any connection it opened to this computer.
+- Linked machines can alert you when an agent finishes or needs you. Click the notification to open the session, or use **Mute alerts** on the machine’s page.
+- Agents from linked machines appear in the Agents tree and search. Group or filter them by machine, and open their terminals from the same list. Offline agents stay visible with their last known information.
 
 ### Fixed
 
 - A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.
+
+- Linked machine sessions refresh as soon as the machine reconnects after a restart.
 
 ## [0.80.3] — 2026-12-17
 

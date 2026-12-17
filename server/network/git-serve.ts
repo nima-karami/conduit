@@ -14,6 +14,7 @@ import { getCommitDiff, getHistory } from '../../src/git-history';
 import { createGitShow } from '../../src/git-show';
 import { confineFsPath } from '../../src/network/fs-confine';
 import { isDenied } from '../../src/network/fs-deny';
+import type { LinkChannel } from '../../src/network/link-channel';
 import type { LinkRecord } from '../../src/network/link-file';
 import { isInsideAnyRealRoot, isInsideRoot, realPathLeaf } from '../../src/path-guard';
 import { type RepoRead, readRepoChanges } from '../../src/project-info';
@@ -90,7 +91,7 @@ export interface GitServeDeps {
   /** My record of the link to a machine; only an inbound ssh record is served. */
   linkOf(machineId: string): LinkRecord | null;
   /** The link's state now; a request is served only while the link is up or degraded. */
-  linkState(machineId: string): LinkState | null;
+  servedState(machineId: string): LinkState | null;
   /** Home and roots of a session on this machine, or null when there is no such session. */
   sessionRoots(sessionId: string): readonly string[] | null;
   git: GitServeOps;
@@ -101,7 +102,7 @@ export interface GitServeDeps {
 
 export interface GitServe {
   /** Serves one git.req from a link and always answers it. Never throws. */
-  onFrame(machineId: string, frame: GitServeFrame): Promise<void>;
+  onFrame(machineId: string, frame: GitServeFrame, channel: LinkChannel | null): Promise<void>;
 }
 
 type Reply = { ok: true; result: GitResult } | { ok: false; code: FsErrorCode; message: string };
@@ -237,7 +238,7 @@ export function createGitServe(deps: GitServeDeps): GitServe {
   };
 
   const servable = (machineId: string): boolean =>
-    isInboundSsh(deps.linkOf(machineId)) && isLive(deps.linkState(machineId));
+    isInboundSsh(deps.linkOf(machineId)) && isLive(deps.servedState(machineId));
 
   /**
    * The repo a confined folder belongs to, checked before any git op runs there. Its top must sit
@@ -365,8 +366,12 @@ export function createGitServe(deps: GitServeDeps): GitServe {
   };
 
   /** One request, answered with a Reply. A throw here is caught by the caller and answered as failed. */
-  const serve = async (machineId: string, frame: GitServeFrame): Promise<Reply> => {
-    if (!servable(machineId)) {
+  const serve = async (
+    machineId: string,
+    frame: GitServeFrame,
+    channel: LinkChannel | null,
+  ): Promise<Reply> => {
+    if (channel !== 'accepted' || !servable(machineId)) {
       refuse(machineId, 'not_controller');
       return refusedReply;
     }
@@ -416,10 +421,10 @@ export function createGitServe(deps: GitServeDeps): GitServe {
   };
 
   return {
-    async onFrame(machineId, frame) {
+    async onFrame(machineId, frame, channel) {
       let answer: Reply;
       try {
-        answer = await serve(machineId, frame);
+        answer = await serve(machineId, frame, channel);
       } catch (err) {
         answer = errorReply(err);
       }

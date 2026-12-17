@@ -394,6 +394,24 @@ describe('compose: dispatch routing', () => {
     expect(termInput).not.toHaveBeenCalled();
   });
 
+  it('releases the app owner and keeps the PTY grid when its only connection disconnects', async () => {
+    const { fake, services, sent, userData } = await harness();
+    fake.paint = Buffer.from('ready\r\n');
+    await services.core.start();
+    const sessionId = await services.openSession(SHELL.id, userData);
+    const peer = { subscribed: true };
+    const size = { cols: 100, rows: 35 };
+    await answer(services, 'term.resize', { sessionId, ...size }, peer);
+    await vi.waitFor(() => expect(services.runtime.get(sessionId)?.size).toEqual(size));
+    services.disconnected(peer);
+    expect(of(sent, 'term.size').at(-1)).toEqual({
+      sessionId,
+      size,
+      owner: { owner: 'none', name: null },
+    });
+    expect(services.runtime.get(sessionId)?.size).toEqual(size);
+  });
+
   it('a scheduler delivery leaves terminal size ownership alone', async () => {
     const h = await harness();
     await h.services.core.start();
@@ -1037,6 +1055,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     agentId = SHELL.id,
     options: Partial<ServicesOptions> = {},
     startTarget?: (app: Awaited<ReturnType<typeof harness>>) => Promise<string>,
+    claim = true,
   ) {
     const app = await harness(options, dirFor());
     const controller = await harness({}, dirFor());
@@ -1085,16 +1104,20 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
       sessionId,
     });
     const large = { cols: 120, rows: 40 };
-    await answer(controller.services, 'remote.resize', {
-      machineId: appId,
-      sessionId,
-      viewId,
-      ...large,
-      claim: true,
-    });
-    await eventually(() => app.services.runtime.lastSizeOf(sessionId)?.cols === large.cols);
+    const firstOwner = () =>
+      of(controller.sent, 'remote.owner').find((e) => e.viewId === viewId)?.owner;
+    if (claim)
+      await answer(controller.services, 'remote.resize', {
+        machineId: appId,
+        sessionId,
+        viewId,
+        ...large,
+        claim: true,
+      });
+    if (claim)
+      await eventually(() => app.services.runtime.lastSizeOf(sessionId)?.cols === large.cols);
     const expected = { sessionId, size: large, owner: { owner: 'other', name: link.name } };
-    expect(of(app.sent, 'term.size').at(-1)).toEqual(expected);
+    if (claim) expect(of(app.sent, 'term.size').at(-1)).toEqual(expected);
     const checkSizeOwner = async () => {
       expect(app.services.runtime.get(sessionId)?.size).toEqual(large);
       expect(app.services.runtime.lastSizeOf(sessionId)).toEqual(large);
@@ -1110,12 +1133,34 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     const resizeCount = () =>
       app.fake.frames.filter((frame) => frame.kind === FrameKind.Resize).length;
     app.sent.length = 0;
-    return { app, sessionId, checkSizeOwner, writes, resizeCount };
+    return { app, sessionId, checkSizeOwner, writes, resizeCount, firstOwner };
   }
 
   it('a plain term.resize from the app does not change a size a link owns', async () => {
     const h = await linkedSizeOwner();
     await h.checkSizeOwner();
+  });
+
+  it('a reconnecting mirror gets its grid and owner before it sends any resize', async () => {
+    const { app, sessionId, resizeCount } = await linkedSizeOwner();
+    const peer = { subscribed: true };
+    const before = resizeCount();
+    await answer(app.services, 'term.facts', { sessionId, facts: { fg: '#fff' } }, peer);
+    expect(app.sent).toContainEqual({
+      peer,
+      type: 'term.size',
+      data: {
+        sessionId,
+        size: { cols: 120, rows: 40 },
+        owner: { owner: 'other', name: expect.any(String) },
+      },
+    });
+    expect(resizeCount()).toBe(before);
+  });
+
+  it('the first writable view adopts a session started without a pane', async () => {
+    const h = await linkedSizeOwner(SHELL.id, {}, undefined, false);
+    await vi.waitFor(() => expect(h.firstOwner()).toEqual({ owner: 'you', name: null }));
   });
 
   it('MCP send_input delivers bytes without claiming a linked terminal size', async () => {

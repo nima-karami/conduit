@@ -97,7 +97,7 @@ export function trayView(i: TrayViewInput): TrayView {
   const icon = stopping ? 'normal' : service ? 'warning' : needsYou > 0 ? 'needsYou' : 'normal';
 
   return {
-    visible: running >= 1,
+    visible: running > 0 || needsYou > 0,
     icon,
     tooltip,
     items,

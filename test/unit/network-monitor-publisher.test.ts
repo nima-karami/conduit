@@ -104,11 +104,11 @@ describe('snapshotFor', () => {
 });
 
 describe('monitor publisher', () => {
-  function setup(links: PublisherLink[]) {
+  function setup(links: PublisherLink[], monitor = source) {
     const sent: Array<{ machineId: string; frame: LinkFrame }> = [];
     let fire: (() => void) | null = null;
     const pub = createMonitorPublisher({
-      source,
+      source: monitor,
       guestSessions: () => [],
       links: () => links,
       send: (machineId, frame) => {
@@ -124,6 +124,25 @@ describe('monitor publisher', () => {
     });
     return { pub, sent, fire: () => fire?.() };
   }
+
+  it('omits request priority below minor 13 and forwards it from minor 13', () => {
+    const { pub, sent } = setup(
+      [12, 13].map((peerMinor) => ({
+        trust: 'own',
+        machineId: `m-${peerMinor}`,
+        state: 'up',
+        capabilities: caps(true, true, false),
+        peerMinor,
+      })),
+      { ...source, requests: () => source.requests().map((r) => ({ ...r, priority: 'urgent' })) },
+    );
+    pub.pushTo('m-12');
+    pub.pushTo('m-13');
+    expect(sent[0].frame).toMatchObject({ snapshot: { requests: source.requests() } });
+    const legacy = sent[0].frame;
+    expect(legacy.t === 'snapshot' && legacy.snapshot.requests[0]).not.toHaveProperty('priority');
+    expect(sent[1].frame).toMatchObject({ snapshot: { requests: [{ priority: 'urgent' }] } });
+  });
 
   it('coalesces changes into one push per live link, with rising seq', () => {
     const { pub, sent, fire } = setup([
@@ -317,4 +336,96 @@ it('publishes the configured agent ID so a session can resolve its catalog label
     [dirEntry({ handle: 'claude-1', sessionId: 's-studio', agent: 'claude' })],
   );
   expect(rows[0]?.agent).toBe('studio-assistant');
+});
+
+const detail = {
+  createdAt: 123,
+  lastActiveAt: 456,
+  statusText: { text: 'Working' },
+  icon: { kind: null, override: 'rocket' },
+  space: null,
+};
+
+it('a peer below minor 13 gets none of the detail fields', () => {
+  const sent: LinkFrame[] = [];
+  const pub = createMonitorPublisher({
+    source: { ...source, sessions: () => [{ ...session, ...detail }] },
+    guestSessions: () => [],
+    links: () =>
+      [12, 13].map((peerMinor) => ({
+        machineId: String(peerMinor),
+        peerMinor,
+        state: 'up',
+        trust: 'own',
+        capabilities: caps(true, true, false),
+      })),
+    send: (_id, frame) => {
+      sent.push(frame);
+      return true;
+    },
+    after: () => () => {},
+  });
+  pub.pushTo('12');
+  pub.pushTo('13');
+  const [oldPeer, currentPeer] = sent;
+  expect(oldPeer?.t).toBe('snapshot');
+  expect(currentPeer?.t).toBe('snapshot');
+  if (oldPeer?.t !== 'snapshot' || currentPeer?.t !== 'snapshot') return;
+  for (const key of Object.keys(detail)) {
+    expect(oldPeer.snapshot.sessions[0]).not.toHaveProperty(key);
+  }
+  expect(currentPeer.snapshot.sessions[0]).toMatchObject(detail);
+});
+
+it('a messaging-only peer gets no detail', () => {
+  const detailed = { ...source, sessions: () => [{ ...session, ...detail }] };
+  const row = snapshotFor(caps(true, false, false), detailed, 1)?.sessions[0];
+  expect(row?.handle).toBe(session.handle);
+  for (const key of Object.keys(detail)) expect(row).not.toHaveProperty(key);
+});
+
+it('the status text is the one for the state', () => {
+  const view = viewOf('s1');
+  const blockedStatusText = { text: 'Blocked' };
+  const finishedMessage = { text: 'Finished' };
+  const runtime = {
+    ...view.runtime,
+    statusText: detail.statusText,
+    blockedStatusText,
+    finishedMessage,
+  };
+  const rows = monitorRows(
+    [
+      { ...view, runtime, attentionReason: 'blocked' },
+      { ...view, runtime, completions: 1 },
+      { ...view, runtime, completions: 1, busy: true },
+    ],
+    [],
+  );
+  expect(rows.map((row) => row.statusText)).toEqual([
+    blockedStatusText,
+    finishedMessage,
+    detail.statusText,
+  ]);
+});
+
+it('space is null', () => {
+  const [row] = monitorRows(
+    [
+      {
+        ...viewOf('s1'),
+        projectId: 'private',
+        createdAt: 123,
+        lastActiveAt: 456,
+        iconOverride: 'rocket',
+      },
+    ],
+    [],
+  );
+  expect(row).toMatchObject({
+    space: null,
+    createdAt: detail.createdAt,
+    lastActiveAt: detail.lastActiveAt,
+    icon: detail.icon,
+  });
 });

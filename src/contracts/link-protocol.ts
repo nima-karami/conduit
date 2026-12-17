@@ -1,4 +1,5 @@
 import { STATUS_TEXT_LIMIT } from '../agent-status-text';
+import type { RequestPriority } from '../conduit-mcp/request-types';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
 import { MAX_NAME_CHARS } from '../network/addresses';
 import type {
@@ -42,6 +43,7 @@ export type { Capabilities, Capability } from './remote-principal';
 export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
 /** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
 export const SESSION_DETAIL_MIN_MINOR = 13;
+export const MUTUAL_LINK_MIN_MINOR = 13;
 export const SIZE_OWNER_MIN_MINOR = 12;
 /** The lowest peer minor that serves library calls; below it the caller gets `not_supported`. */
 export const LIBRARY_MIN_MINOR = 11;
@@ -501,6 +503,7 @@ export interface MonitorSnapshot {
     summary: string;
     sessionHandle: string | null;
     createdAt: string;
+    priority?: RequestPriority;
   }[];
   youUnread: number;
   ownerPresence: 'here' | 'away';
@@ -1305,12 +1308,13 @@ function isSnapshot(v: unknown): boolean {
     arrayOf(
       v.requests,
       (x) =>
-        hasKeys(x, ['requestId', 'type', 'summary', 'sessionHandle', 'createdAt']) &&
+        hasKeys(x, ['requestId', 'type', 'summary', 'sessionHandle', 'createdAt'], ['priority']) &&
         str(x.requestId) &&
         str(x.type) &&
         str(x.summary) &&
         nullable(x.sessionHandle, str) &&
-        str(x.createdAt),
+        str(x.createdAt) &&
+        (x.priority === undefined || oneOf(x.priority, ['normal', 'urgent'] as const)),
     ) &&
     num(v.youUnread) &&
     oneOf(v.ownerPresence, ['here', 'away'] as const) &&

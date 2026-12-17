@@ -1166,6 +1166,7 @@ async function captureMachine(page, host, visual, sshFault) {
       machine.getByRole('heading', { name, exact: true }),
       'NX2_1_7-machine-online',
     );
+    await visual(page, machine.getByRole('switch', { name: 'Mute alerts' }), 'machine-mute');
     const sshDrive = machine.getByRole('switch', { name: 'Type into its sessions' });
     assert(
       (await sshDrive.isChecked()) && (await sshDrive.isDisabled()),
@@ -1389,6 +1390,28 @@ async function captureOfflineGuest(page, profile, visual) {
     .waitFor({ timeout: 30_000 });
 }
 
+function setHiddenSceneSize(app) {
+  return app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
+      window.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
+}
+
+async function writeHiddenScene({ app, page, dest, theme, name }) {
+  const path = join(dest, `${name}.png`);
+  if (argv.includes('--skip-existing') && existsSync(path)) return 0;
+  await waitForOpenAnimations(page);
+  const png = await captureHiddenWindow(app);
+  assert(png, `hidden window returned no pixels for ${name}`);
+  writeFileSync(path, Buffer.from(png, 'base64'));
+  console.log(`  ${theme}/${name}.png`);
+  return 1;
+}
+
 async function captureLinks(theme, sceneNames, withOffline) {
   const dest = join(outDir, theme || 'default');
   mkdirSync(dest, { recursive: true });
@@ -1411,26 +1434,10 @@ async function captureLinks(theme, sceneNames, withOffline) {
   let shots = 0;
   const finishedSelection = Symbol();
   const captureAll = sceneNames.includes('links-all');
-  const prepare = (electronApp) =>
-    electronApp.evaluate(
-      ({ BrowserWindow }, size) => {
-        const window = BrowserWindow.getAllWindows()[0];
-        if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
-        window.setContentSize(size.width, size.height);
-      },
-      { width, height },
-    );
+  const prepare = setHiddenSceneSize;
   const capture = async (page, electronApp, name) => {
     if (!captureAll && !sceneNames.includes(name)) return;
-    const path = join(dest, `${name}.png`);
-    if (!argv.includes('--skip-existing') || !existsSync(path)) {
-      await waitForOpenAnimations(page);
-      const png = await captureHiddenWindow(electronApp);
-      assert(png, `hidden window returned no pixels for ${name}`);
-      writeFileSync(path, Buffer.from(png, 'base64'));
-      shots++;
-      console.log(`  ${theme}/${name}.png`);
-    }
+    shots += await writeHiddenScene({ app: electronApp, page, dest, theme, name });
     captured.add(name);
     if (!captureAll && sceneNames.every((scene) => captured.has(scene))) throw finishedSelection;
   };
@@ -1443,6 +1450,7 @@ async function captureLinks(theme, sceneNames, withOffline) {
       'links-settings-links',
       'links-NX2_1_7-machine-online',
       'links-machine-disabled-toggle',
+      'links-machine-mute',
       'links-NXS3_03-machine-offline',
       'links-panel-machine-needs-you',
       'links-panel-machine-update',
@@ -1547,6 +1555,24 @@ async function captureLinks(theme, sceneNames, withOffline) {
   return shots;
 }
 
+const MUTUAL_OLD_SCENE = 'links-add-mutual-old';
+
+async function captureMutualOld(theme) {
+  const { launchOldMutualDialog } = await import('../net-mutual-add.e2e.mjs');
+  const fixture = await launchOldMutualDialog(theme);
+  try {
+    await waitForOpenAnimations(fixture.page);
+    const png = await captureHiddenWindow(fixture.app);
+    if (!png) throw new Error('The mutual-link refusal window could not be captured');
+    const dest = join(outDir, theme || 'default');
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(dest, `${MUTUAL_OLD_SCENE}.png`), Buffer.from(png, 'base64'));
+    return 1;
+  } finally {
+    await fixture.cleanup();
+  }
+}
+
 const SHARED_SIZE_SCENES = ['links-size-letterbox', 'links-size-scaled', 'links-size-scroll'];
 
 async function captureSharedSize(theme, names) {
@@ -1609,6 +1635,28 @@ async function captureSharedSize(theme, names) {
   return shots;
 }
 
+async function captureLinkedAgents(theme, names, fixture) {
+  const dest = join(outDir, theme || 'default');
+  mkdirSync(dest, { recursive: true });
+  const launched = await launchApp({
+    userDataDir: fixture.linkedAgentsProfile(theme),
+    env: fixture.linkedAgentsEnv(),
+    openFolder: false,
+  });
+  const captured = new Set();
+  let shots = 0;
+  await fixture.runLinkedAgents(launched, {
+    prepare: () => setHiddenSceneSize(launched.app),
+    capture: async (name) => {
+      if (!names.includes(name)) return;
+      shots += await writeHiddenScene({ ...launched, dest, theme, name });
+      captured.add(name);
+    },
+  });
+  for (const name of names) assert(captured.has(name), `Missing linked agent scene ${name}`);
+  return shots;
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 
 const {
@@ -1625,11 +1673,13 @@ const [
   { connectLinksHost, driveGuestLinks, guestLinksProfile, guestPort },
   harness,
   { startAgent, startServer },
+  linkedAgents,
 ] = await Promise.all([
   import('../conduit-mcp-helpers.mjs'),
   import('../guest-links-ui-flow.mjs'),
   import('../harness.mjs'),
   import('../net-helpers.mjs'),
+  import('../net-remote-agents.e2e.mjs'),
 ]);
 const {
   assert,
@@ -1661,9 +1711,21 @@ if (requestedLinks.length) {
       const sharedSize = allLinks
         ? SHARED_SIZE_SCENES
         : requestedLinks.filter((name) => SHARED_SIZE_SCENES.includes(name));
-      const otherLinks = requestedLinks.filter((name) => !SHARED_SIZE_SCENES.includes(name));
+      const linkedAgentScenes = allLinks
+        ? linkedAgents.REMOTE_AGENT_SCENES
+        : requestedLinks.filter((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name));
+      const otherLinks = requestedLinks.filter(
+        (name) =>
+          name !== MUTUAL_OLD_SCENE &&
+          !SHARED_SIZE_SCENES.includes(name) &&
+          !linkedAgents.REMOTE_AGENT_SCENES.includes(name),
+      );
       if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
       if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
+      if (linkedAgentScenes.length)
+        linksShots += await captureLinkedAgents(theme, linkedAgentScenes, linkedAgents);
+      if (allLinks || requestedLinks.includes(MUTUAL_OLD_SCENE))
+        linksShots += await captureMutualOld(theme);
     } catch (error) {
       errors.push(error);
       console.error(`[shoot] ${theme || 'default'} Links failed`, error);
@@ -1685,4 +1747,8 @@ assert(
   'No screenshots captured. Remove --skip-existing to recapture existing screenshots.',
 );
 console.log('[shoot] done');
-if (scenes.some(isLibraryScene)) await finishScenario(0);
+if (
+  scenes.some(isLibraryScene) ||
+  requestedLinks.some((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name))
+)
+  await finishScenario(0);

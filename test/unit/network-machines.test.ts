@@ -89,6 +89,10 @@ function fakeManager(store: ReturnType<typeof openLinkStore>) {
       states.delete(machineId);
       return store.remove(machineId);
     },
+    forgetDialed: (machineId) => {
+      calls.push(`forget dialed ${machineId}`);
+      return store.update(machineId, { ssh: null, machine: null }) !== null;
+    },
     waitUp: async (machineId) =>
       states.get(machineId) === 'up' && waitFailure === null
         ? { up: true }
@@ -775,6 +779,22 @@ describe('machines: remove', () => {
     expect(fake.calls).toEqual(['forget m-00000001']);
     expect(store.get('m-00000001')).toBeNull();
     expect(store.byServerKey(keyOf(1))).toBeNull();
+  });
+
+  it('removing a machine that also controls me keeps it as a controller', () => {
+    const { store, fake, machines } = setup();
+    const machineId = 'm-00000001';
+    pin(store, fake, { id: machineId, name: 'vm-a', target: 'a.example', n: 1, state: 'up' });
+    store.update(machineId, {
+      controller: true,
+      capabilities: { messaging: true, monitor: true, drive: true },
+    });
+    machines.remove(machineId);
+    expect(fake.calls).toEqual([`forget dialed ${machineId}`]);
+    expect(store.get(machineId)).toMatchObject({ controller: true, ssh: null, machine: null });
+    expect(store.get(machineId)?.capabilities.drive).toBe(true);
+    expect(fake.manager.view(machineId)?.state).toBe('up');
+    expect(machines.list()).toEqual([]);
   });
 
   it('an unknown machine is not_found and nothing is forgotten', () => {

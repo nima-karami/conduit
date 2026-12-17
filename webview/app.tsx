@@ -152,6 +152,7 @@ import type { AgentStage, AssignmentExceptionSeed } from './components/permissio
 import { PermissionsUpgradeDialog } from './components/permissions-upgrade-dialog';
 import { ProjectPicker } from './components/project-picker';
 import { QuitScrim } from './components/quit-scrim';
+import { remoteSessionIcon } from './components/remote-session-row';
 import { RightPane, type RightPaneHandle } from './components/right-pane';
 import type { SearchScopeModel } from './components/search-pane';
 import { ServerBanner } from './components/server-banner';
@@ -230,6 +231,7 @@ import {
   asKeyboardLanding,
   dropDocFocusUnless,
   requestDocFocus,
+  shownFocusKeys,
   terminalFocusKey,
   terminalTabFocusKey,
 } from './focus-targets';
@@ -301,6 +303,7 @@ import {
   syncLanguageFor,
   syncSkipCause,
 } from './lsp-sync';
+import { connectMachine } from './machines-store';
 import { MACHINES_STR } from './machines-strings';
 import { requestAskFocus, useAsks } from './mcp-ask-store';
 import { planCloseFiles, runCloseFiles, useMcpUi } from './mcp-ui';
@@ -320,9 +323,13 @@ import { pushRecentDoc, type RecentDoc, recentPaletteId, recentSubtitle } from '
 import { closeRemoteBuffer } from './remote-file-saves';
 import { remoteRepoPath } from './remote-git-store';
 import {
+  localCommandSession,
+  missingRemoteState,
   type RemoteKey,
   type RemoteSessionRow,
+  remoteCloseConfirmation,
   remoteKeyId,
+  remoteNode,
   remoteSessionRows,
 } from './remote-sessions';
 import { leftDropTarget, pointerInsertionIndex } from './reorder-drop';
@@ -541,18 +548,6 @@ function focusView(sessionId: string, group: GroupIndex, id: string | null): voi
   requestDocFocus(id === null ? terminalFocusKey(sessionId) : tabStateKey(id, group));
 }
 
-/** The focus keys `focusView` would name for what each session's groups show. */
-function shownFocusKeys(state: DocsState, sessionIds: readonly string[]): Set<string> {
-  const keys = new Set<string>();
-  for (const s of sessionIds) {
-    layoutOf(state, s).groups.forEach((g, i) => {
-      if (g.active !== null) keys.add(tabStateKey(g.active, i === 0 ? 1 : 2));
-      else if (i === 0) keys.add(terminalFocusKey(s));
-    });
-  }
-  return keys;
-}
-
 /** A file tab's per-path state follows its file to a new path, without a React render between.
  *  View state is keyed per group (split-editor plan P5), so both groups' keys move. */
 function moveFileTab(from: string, to: string): boolean {
@@ -599,6 +594,7 @@ export function App() {
   // A remote session is never a local Session id: it is shown through its own state, so no local
   // file or git code ever sees it (plan CON-41 decision 7).
   const [activeRemote, setActiveRemote] = useState<RemoteKey | null>(null);
+  const docOwnerId = activeRemote ? remoteKeyId(activeRemote) : (activeId ?? '');
   const [messagesFilterHandle, setMessagesFilterHandle] = useState<Handle | null>(null);
   const [snapshots, setSnapshots] = useState<SessionSnapshots>({});
   // Read by the once-registered subscribe below; assigned where `visible` is posted.
@@ -871,12 +867,37 @@ export function App() {
     },
     [sessionDirty],
   );
+  const selectAgent = useCallback((sessionId: string) => {
+    setActiveRemote(null);
+    setActiveId(sessionId);
+    setCenterView('editor');
+  }, []);
   // A remote session's unsaved file tabs ask before it closes, as a local session's files do.
   const confirmRemoteClose = useCallback(
     async (key: RemoteKey): Promise<boolean> => {
       const owner = remoteKeyId(key);
       const paths = sessionDirty([owner]);
-      if (paths.length === 0) return true;
+      if (paths.length === 0) {
+        const row = remoteRowsRef.current.find(({ id }) => id === owner);
+        const message =
+          row &&
+          remoteCloseConfirmation(
+            row,
+            settings.confirmCloseRunning,
+            docsRef.current.some((doc) => doc.sessionId === owner),
+          );
+        if (!message) return true;
+        return new Promise<boolean>((resolve) =>
+          showConfirm({
+            title: 'Close session?',
+            message,
+            confirmLabel: 'Close session',
+            danger: true,
+            onConfirm: () => resolve(true),
+            onCancel: () => resolve(false),
+          }),
+        );
+      }
       const answer = await dirtyCloseRef.current.ask({
         reason: 'sessionClose',
         paths,
@@ -885,7 +906,7 @@ export function App() {
       });
       return answer !== 'cancel';
     },
-    [sessionDirty],
+    [sessionDirty, settings.confirmCloseRunning, showConfirm],
   );
   const [quitLocked, setQuitLocked] = useState(false);
   const responder = useMemo(
@@ -1005,7 +1026,7 @@ export function App() {
       } else if (msg.type === 'activateSession') {
         // Host requests the renderer to bring a session into focus — e.g. after the
         // user clicks an OS notification for a backgrounded session (T1A).
-        setActiveId(msg.sessionId);
+        selectAgent(msg.sessionId);
       } else if (msg.type === 'suppressAutoSwitch') {
         // Sent before the state post that introduces the session, so the autoSwitch effect sees
         // the id when that session first appears (control-tools spec §3.1, focus).
@@ -1071,7 +1092,7 @@ export function App() {
         responder.onQuitAborted(msg.requestId);
       }
     });
-  }, [hydrate, showConfirm, responder, settleServerPatch, applySidebarUi]);
+  }, [hydrate, showConfirm, responder, settleServerPatch, applySidebarUi, selectAgent]);
 
   // `ready` is the handshake the host answers with the whole startup burst (state, win:list,
   // restoreDocs, review:marks), so it must not be posted before this subscription exists. It used
@@ -1990,7 +2011,7 @@ export function App() {
         const active = document.activeElement;
         if (!(active instanceof HTMLElement) || !isTerminalEntry(active)) {
           setCenterView('editor');
-          activate(null);
+          activateDocByUser(null, docOwnerId);
           return;
         }
         const editors = active
@@ -2018,6 +2039,7 @@ export function App() {
     openGitHistoryTab,
     openSettingsAt,
     settings.htmlDefaultView,
+    docOwnerId,
     activateDocByUser,
     splitRight,
     moveTabToGroup,
@@ -2155,7 +2177,6 @@ export function App() {
   // session's remembered view (its last active doc, or the Terminal).
   // A remote session owns its own tabs (remote-file docs carry its row id), so while one is shown
   // the centre shows its docs, never the local session's behind it (plan CON-43 decision 10).
-  const docOwnerId = activeRemote ? remoteKeyId(activeRemote) : (activeId ?? '');
   const visibleDocs = useMemo(
     () => docState.docs.filter((d) => d.sessionId === docOwnerId),
     [docState.docs, docOwnerId],
@@ -2181,9 +2202,10 @@ export function App() {
     const shown = shownFocusKeys(
       docState,
       sessions.map((s) => s.id),
+      docOwnerId,
     );
     dropDocFocusUnless((key) => shown.has(key));
-  }, [docState, sessions]);
+  }, [docState, sessions, docOwnerId]);
   const activeDoc = visibleDocs.find((d) => d.id === docState.activeId) ?? null;
   const activeDocKind = activeDoc?.kind;
   const activeDocPath = activeDoc?.path;
@@ -2296,7 +2318,9 @@ export function App() {
   const [focusedHostId, setFocusedHostId] = useState<string | null>(null);
   useEffect(() => {
     const read = () => {
-      const host = document.activeElement?.closest<HTMLElement>('.termhost[data-sessionid]');
+      const host = document.activeElement?.closest<HTMLElement>(
+        '.termhost[data-sessionid], .remote-pane-body[data-sessionid]',
+      );
       setFocusedHostId(host?.dataset.sessionid ?? null);
     };
     document.addEventListener('focusin', read);
@@ -2307,8 +2331,12 @@ export function App() {
     };
   }, []);
   // Only a shown host counts; focus can outlive a switch that hid it until the next focus event.
+  const activeRemoteId = activeRemote ? remoteKeyId(activeRemote) : null;
   const focusedTerminalId =
-    focusedHostId !== null && (focusedHostId === activeId || focusedHostId === splitId)
+    focusedHostId !== null &&
+    (activeRemoteId
+      ? focusedHostId === activeRemoteId
+      : focusedHostId === activeId || focusedHostId === splitId)
       ? focusedHostId
       : null;
   const viewedTerminalId =
@@ -2320,12 +2348,6 @@ export function App() {
     [viewedTerminalId],
   );
   const sessionsLoaded = state?.sessionsLoaded === true;
-  const nextAgentRuntime = useAgentRuntime({
-    sessionsLoaded,
-    sessions: treeSessions,
-    askSessionIds,
-    viewedTerminalIds,
-  });
   const [lastFocusedId, setLastFocusedId] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (activeId === undefined) return;
@@ -2336,18 +2358,6 @@ export function App() {
     sidebarUi.selection.kind === 'space' ? sidebarUi.selection.projectId : null;
   const sidebarSpaceName =
     state?.projects.find((project) => project.id === selectedProjectId)?.name ?? null;
-  // Prune only against an authoritative list: before the first snapshot every id looks vanished.
-  const projectsList = state?.projects;
-  useEffect(() => {
-    if (!sessionsLoaded || !sidebarSync.hydrated) return;
-    const ui = sidebarSyncRef.current.ui;
-    const next = pruneSidebarUi(
-      ui,
-      new Set(hostSessions.map((s) => s.id)),
-      new Set((projectsList ?? []).map((p) => p.id)),
-    );
-    if (next !== ui) updateSidebarUi(next);
-  }, [sessionsLoaded, sidebarSync, hostSessions, projectsList, updateSidebarUi]);
   newAgentRef.current = () =>
     setNewSession({
       projectId: defaultNewAgentProject(sidebarUi.selection, sessions, lastFocusedId),
@@ -2369,38 +2379,6 @@ export function App() {
     if (cur.length === ids.length && cur.every((id, i) => id === ids[i])) return;
     visibleAgentIdsRef.current = [...ids];
   }, []);
-  const sidebarTree = useMemo<SidebarTreeContextValue>(
-    () => ({
-      ui: sidebarUi,
-      hydrated: sidebarSync.hydrated,
-      runtime: nextAgentRuntime,
-      askSessionIds,
-      bindings,
-      filterRequest,
-      requestFilter,
-      updateUi: updateSidebarUi,
-      agentsView: settings.sidebarAgentsView,
-      spacesView: settings.sidebarSpacesView,
-      setAgentsView: (next) => update({ sidebarAgentsView: next }),
-      setSpacesView: (next) => update({ sidebarSpacesView: next }),
-      reportVisibleIds,
-    }),
-    [
-      sidebarUi,
-      sidebarSync.hydrated,
-      nextAgentRuntime,
-      askSessionIds,
-      bindings,
-      filterRequest,
-      requestFilter,
-      updateSidebarUi,
-      settings.sidebarAgentsView,
-      settings.sidebarSpacesView,
-      update,
-      reportVisibleIds,
-    ],
-  );
-
   // The footer reads only the reason projection (spec §4), never the legacy aggregator.
   const requestSessions = useMemo(
     () =>
@@ -2446,38 +2424,7 @@ export function App() {
       }),
     [sessions, activeId, needYou, openRequests],
   );
-  const selectAgent = useCallback((sessionId: string) => {
-    setActiveRemote(null);
-    setActiveId(sessionId);
-    setCenterView('editor');
-  }, []);
-  const sessionHistory = useRef<string[]>([]);
-  useLayoutEffect(() => {
-    const live = new Set(sessions.map(({ id }) => id));
-    const history = sessionHistory.current.filter((id) => live.has(id) && id !== activeId);
-    if (activeId && live.has(activeId)) history.unshift(activeId);
-    sessionHistory.current = history;
-  }, [activeId, sessions]);
-  sessionNavigation.current = (direction) => {
-    const live = sessionsRef.current.map(({ id }) => id);
-    const current = activeIdRef.current;
-    const visible = visibleAgentIdsRef.current.filter((id) => live.includes(id));
-    const order = current && visible.includes(current) && visible.length > 1 ? visible : live;
-    const at = current ? order.indexOf(current) : -1;
-    const target =
-      direction === 'last'
-        ? sessionHistory.current.find((id) => id !== current && live.includes(id))
-        : at === -1
-          ? direction === 'next'
-            ? order[0]
-            : order.at(-1)
-          : order[(at + (direction === 'next' ? 1 : -1) + order.length) % order.length];
-    if (!target || target === current) return;
-    selectAgent(target);
-    const state = docStateRef.current;
-    const group = activeGroupOf(state, target);
-    focusView(target, group, groupActive(state, target, group));
-  };
+
   const focusSessionsOnReveal = useRef(false);
   focusSessionsRef.current = () => {
     if (sidebarCollapsed) {
@@ -2492,24 +2439,27 @@ export function App() {
     }
   }, [requestFilter, sidebarCollapsed]);
 
-  const goToTerminal = useCallback((sessionId: string) => {
-    activateSessionTerminal(sessionId, {
-      select: setActiveId,
-      showWorkspace: () => setCenterView('editor'),
-      activateTerminal: (id) =>
-        dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
-      afterVisible: (focus) => {
-        requestAnimationFrame(focus);
-      },
-      focus: requestTerminalFocus,
-    });
-  }, []);
+  const goToTerminal = useCallback(
+    (sessionId: string) => {
+      activateSessionTerminal(sessionId, {
+        select: selectAgent,
+        showWorkspace: () => setCenterView('editor'),
+        activateTerminal: (id) =>
+          dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
+        afterVisible: (focus) => {
+          requestAnimationFrame(focus);
+        },
+        focus: requestTerminalFocus,
+      });
+    },
+    [selectAgent],
+  );
   // Any route to a local session (palette, notifications, goToTerminal) leaves the remote pane.
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only the trigger
   useEffect(() => setActiveRemote(null), [activeId]);
   const shownLinkSession = useCallback(() => activeIdRef.current ?? '', []);
-  const showLinkTab = useCallback(() => {
-    setActiveRemote(null);
+  const showLinkTab = useCallback((keepSelection: boolean) => {
+    if (!keepSelection) setActiveRemote(null);
     setCenterView('editor');
   }, []);
   const messageLink = useCallback(
@@ -2556,15 +2506,154 @@ export function App() {
         .filter((m, i, all) => all.findIndex((x) => x.id === m.id) === i),
     [remoteRows],
   );
-  // A remote pane whose session or machine went away has nothing left to show.
-  useEffect(() => {
-    if (activeRemote && !remoteRows.some((r) => r.id === remoteKeyId(activeRemote)))
-      setActiveRemote(null);
-  }, [activeRemote, remoteRows]);
+  const activeRemoteRow = activeRemote
+    ? remoteRows.find((row) => row.id === remoteKeyId(activeRemote))
+    : undefined;
+  const lastActiveRemoteRow = useRef<RemoteSessionRow | null>(null);
+  useLayoutEffect(() => {
+    if (!activeRemote || activeRemoteRow) lastActiveRemoteRow.current = activeRemoteRow ?? null;
+  }, [activeRemote, activeRemoteRow]);
+  const activeRemoteGone =
+    activeRemote &&
+    !activeRemoteRow &&
+    lastActiveRemoteRow.current?.id === remoteKeyId(activeRemote)
+      ? lastActiveRemoteRow.current
+      : null;
+  const activeRemoteState =
+    activeRemote && (!activeRemoteRow || serverState.state !== 'connected')
+      ? missingRemoteState(activeRemote, network, serverState.state === 'connected')
+      : undefined;
+  const reconnectMachine = useCallback(
+    (machineId: string) => {
+      const machine = network?.machines.find((entry) => entry.machine_id === machineId);
+      if (machine) void connectMachine(machine.machine);
+    },
+    [network],
+  );
   const selectRemote = useCallback((key: RemoteKey) => {
     setActiveRemote(key);
     setCenterView('editor');
   }, []);
+  useEffect(
+    () =>
+      subscribe((msg) => {
+        if (msg.type !== 'activateRemote') return;
+        const match = remoteRowsRef.current.find(
+          ({ key }) => key.machineId === msg.machineId && key.sessionId === msg.sessionId,
+        );
+        if (match) {
+          selectRemote(match.key);
+        } else {
+          const machine = connections.find(
+            ({ id, kind }) => kind === 'machine' && id === msg.machineId,
+          );
+          if (machine) openConnection(machine, docOwnerId);
+        }
+      }),
+    [connections, docOwnerId, openConnection, selectRemote],
+  );
+  const sidebarAgents = useMemo(
+    () => [...treeSessions, ...remoteRows.map(remoteNode)],
+    [treeSessions, remoteRows],
+  );
+  const nextAgentRuntime = useAgentRuntime({
+    sessionsLoaded,
+    sessions: sidebarAgents,
+    askSessionIds,
+    viewedTerminalIds,
+  });
+  const projectsList = state?.projects;
+  const snapshotsReady =
+    network !== null &&
+    network.machines.every((machine) =>
+      network.links.some((link) => link.machineId === machine.machine_id && link.snapshot !== null),
+    );
+  useEffect(() => {
+    if (!sessionsLoaded || !sidebarSync.hydrated) return;
+    const ui = sidebarSyncRef.current.ui;
+    const knownIds = new Set([...hostSessions, ...remoteRows].map((s) => s.id));
+    // A linked machine has no rows before its first snapshot.
+    if (!snapshotsReady)
+      for (const id of ui.foldedSessions) if (id.startsWith('remote:')) knownIds.add(id);
+    const next = pruneSidebarUi(ui, knownIds, new Set((projectsList ?? []).map((p) => p.id)));
+    if (next !== ui) updateSidebarUi(next);
+  }, [
+    sessionsLoaded,
+    sidebarSync,
+    hostSessions,
+    remoteRows,
+    snapshotsReady,
+    projectsList,
+    updateSidebarUi,
+  ]);
+
+  const sidebarTree = useMemo<SidebarTreeContextValue>(
+    () => ({
+      ui: sidebarUi,
+      hydrated: sidebarSync.hydrated,
+      runtime: nextAgentRuntime,
+      askSessionIds,
+      bindings,
+      filterRequest,
+      requestFilter,
+      updateUi: updateSidebarUi,
+      agentsView: settings.sidebarAgentsView,
+      spacesView: settings.sidebarSpacesView,
+      setAgentsView: (next) => update({ sidebarAgentsView: next }),
+      setSpacesView: (next) => update({ sidebarSpacesView: next }),
+      reportVisibleIds,
+    }),
+    [
+      sidebarUi,
+      sidebarSync.hydrated,
+      nextAgentRuntime,
+      askSessionIds,
+      bindings,
+      filterRequest,
+      requestFilter,
+      updateSidebarUi,
+      settings.sidebarAgentsView,
+      settings.sidebarSpacesView,
+      update,
+      reportVisibleIds,
+    ],
+  );
+
+  const sessionHistory = useRef<string[]>([]);
+  const activeTreeId = activeRemoteId ?? activeId;
+  useLayoutEffect(() => {
+    const live = new Set([...sessions, ...remoteRows].map(({ id }) => id));
+    const history = sessionHistory.current.filter((id) => live.has(id) && id !== activeTreeId);
+    if (activeTreeId && live.has(activeTreeId)) history.unshift(activeTreeId);
+    sessionHistory.current = history;
+  }, [activeTreeId, sessions, remoteRows]);
+  sessionNavigation.current = (direction) => {
+    const remotes = remoteRowsRef.current;
+    const live = [...sessionsRef.current, ...remotes].map(({ id }) => id);
+    const current = activeTreeId;
+    const visible = visibleAgentIdsRef.current.filter((id) => live.includes(id));
+    const order = current && visible.includes(current) && visible.length > 1 ? visible : live;
+    const at = current ? order.indexOf(current) : -1;
+    const target =
+      direction === 'last'
+        ? sessionHistory.current.find((id) => id !== current && live.includes(id))
+        : at === -1
+          ? direction === 'next'
+            ? order[0]
+            : order.at(-1)
+          : order[(at + (direction === 'next' ? 1 : -1) + order.length) % order.length];
+    if (!target || target === current) return;
+    const remote = remotes.find(({ id }) => id === target);
+    if (remote) {
+      selectRemote(remote.key);
+      requestAnimationFrame(() => requestTerminalFocus(target));
+      return;
+    }
+    selectAgent(target);
+    const state = docStateRef.current;
+    const group = activeGroupOf(state, target);
+    focusView(target, group, groupActive(state, target, group));
+  };
   // The request pop-up and tab reach the doc state and the terminal only through these openers.
   useEffect(() => {
     setRequestOpeners({
@@ -5053,6 +5142,32 @@ export function App() {
     });
   }, [navBack, navForward]);
 
+  const onRemoteClosed = useCallback(
+    (key: RemoteKey) => {
+      const owner = remoteKeyId(key);
+      setActiveRemote((cur) => (cur && remoteKeyId(cur) === owner ? null : cur));
+      for (const doc of docsRef.current) if (doc.sessionId === owner) forceCloseDoc(doc.id);
+    },
+    [forceCloseDoc],
+  );
+
+  const closeRemoteFromSidebar = useCallback(
+    async (key: RemoteKey) => {
+      if (!(await confirmRemoteClose(key))) return;
+      const reply = await requestHost(
+        (requestId) => ({ type: 'remote:close', requestId, ...key }),
+        ['remote:closed'],
+        15_000,
+      );
+      if (!reply || reply.error) {
+        pushToast({ message: MACHINES_STR.paneError(reply?.error ?? 'timeout'), variant: 'error' });
+        return;
+      }
+      onRemoteClosed(key);
+    },
+    [confirmRemoteClose, onRemoteClosed],
+  );
+
   // Omni-search set (R4.13): sessions (by title) + agents (by name) + files (by path).
   // Routing: a session activates it; an agent opens the new-session flow preselected;
   // a file opens it. Group order (Sessions, Agents, Files) mirrors the pure ranker in
@@ -5066,8 +5181,22 @@ export function App() {
       group: 'Sessions',
       icon: <SessionGlyph icon={resolveSessionIcon(s, agents)} size={14} />,
       ...sessionPaletteFields(s, activeId),
-      run: () => setActiveId(s.id),
+      run: () => selectAgent(s.id),
     }));
+    sessionEntries.push(
+      ...remoteRows.map(
+        (row): PaletteEntry => ({
+          id: `session:${row.id}`,
+          title: row.session.label,
+          subtitle: row.machineName,
+          keywords: [row.machineName],
+          group: 'Sessions',
+          icon: <SessionGlyph icon={remoteSessionIcon(row.session)} size={14} />,
+          current: row.id === activeRemoteId,
+          run: () => selectRemote(row.key),
+        }),
+      ),
+    );
     const agentEntries: PaletteEntry[] = agents.map((a) => ({
       id: `agent:${a.id}`,
       title: a.label,
@@ -5094,7 +5223,19 @@ export function App() {
       runBackground: () => openFile(hit.abs, owningFor(hit.abs), 'background'),
     }));
     return [...sessionEntries, ...agentEntries, ...fileEntries];
-  }, [sessions, agents, activeId, corpus, sections, openFile, docState.docs]);
+  }, [
+    sessions,
+    agents,
+    activeId,
+    activeRemoteId,
+    remoteRows,
+    corpus,
+    sections,
+    openFile,
+    docState.docs,
+    selectAgent,
+    selectRemote,
+  ]);
 
   // Recently opened documents for the active session (shown when the query is empty).
   const recentItems: PaletteEntry[] = useMemo(() => {
@@ -5351,7 +5492,8 @@ export function App() {
         },
       });
     }
-    if (active) {
+    const localActive = localCommandSession(active, activeRemote);
+    if (localActive) {
       cmds.push(
         {
           id: 'cmd:reveal',
@@ -5359,7 +5501,7 @@ export function App() {
           keywords: ['finder', 'file manager', 'show in folder'],
           group: 'Commands',
           icon: <IconExternal size={14} />,
-          run: () => post({ type: 'revealInExplorer', path: active.home }),
+          run: () => post({ type: 'revealInExplorer', path: localActive.home }),
         },
         {
           id: 'cmd:close',
@@ -5367,7 +5509,7 @@ export function App() {
           keywords: ['kill session', 'end session'],
           group: 'Commands',
           icon: <IconTrash size={14} />,
-          run: () => requestKill(active.id),
+          run: () => requestKill(localActive.id),
         },
         {
           id: 'cmd:moveSessionNewWindow',
@@ -5376,8 +5518,8 @@ export function App() {
           group: 'Commands',
           icon: <IconExternal size={14} />,
           run: () =>
-            guardSessionRemoval([active.id], 'sessionMove', () =>
-              post({ type: 'session:move', sessionId: active.id, target: { kind: 'new' } }),
+            guardSessionRemoval([localActive.id], 'sessionMove', () =>
+              post({ type: 'session:move', sessionId: localActive.id, target: { kind: 'new' } }),
             ),
         },
       );
@@ -5389,18 +5531,18 @@ export function App() {
           group: 'Commands',
           icon: <IconDoc size={14} />,
           run: () => {
-            openDetectedLinkIn(active.id);
+            openDetectedLinkIn(localActive.id);
           },
         });
       }
-      if (canRelaunch(active))
+      if (canRelaunch(localActive))
         cmds.push({
           id: 'cmd:relaunch',
           title: 'Relaunch active session',
           keywords: ['restart', 'reload session'],
           group: 'Commands',
           icon: <IconSparkle size={14} />,
-          run: () => post({ type: 'relaunch', id: active.id }),
+          run: () => post({ type: 'relaunch', id: localActive.id }),
         });
     }
     const activeDoc = docState.docs.find((d) => d.id === docState.activeId);
@@ -5644,7 +5786,7 @@ export function App() {
       group: 'Sessions',
       icon: <SessionGlyph icon={resolveSessionIcon(s, agents)} size={14} />,
       ...sessionPaletteFields(s, activeId),
-      run: () => setActiveId(s.id),
+      run: () => selectAgent(s.id),
     }));
     const splitCmds: PaletteEntry[] = sessions
       .filter((s) => s.status === 'running' && s.id !== activeId)
@@ -5736,6 +5878,8 @@ export function App() {
     joinEditorGroups,
     focusGroupByCommand,
     active,
+    activeRemote,
+    selectAgent,
     activeHasTerminal,
     activeGridKey,
     canClaimGrid,
@@ -5851,14 +5995,10 @@ export function App() {
               activeId={activeId}
               activeRemote={activeRemote}
               remoteRows={remoteRows}
-              onRemoteClosed={(key) => {
-                setActiveRemote((cur) =>
-                  cur && remoteKeyId(cur) === remoteKeyId(key) ? null : cur,
-                );
-                // The session is gone on its machine, so its tabs can't read or save: they close too.
-                const owner = remoteKeyId(key);
-                for (const d of docsRef.current) if (d.sessionId === owner) forceCloseDoc(d.id);
-              }}
+              activeRemoteGone={activeRemoteGone}
+              activeRemoteState={activeRemoteState}
+              onReconnectMachine={reconnectMachine}
+              onRemoteClosed={onRemoteClosed}
               confirmRemoteClose={confirmRemoteClose}
               layout={layout}
               files={files}
@@ -5869,9 +6009,7 @@ export function App() {
               onSplitRatioCommit={(editorSplitRatio) => update({ editorSplitRatio })}
               // A pointer click on the Terminal button leaves focus on the button (main's behaviour,
               // pinned by editor-nav-history-lifecycle); a keyboard landing on it focuses xterm.
-              onSelectDoc={(id, group) =>
-                activateDocByUser(id, activeIdRef.current ?? '', group, id !== null)
-              }
+              onSelectDoc={(id, group) => activateDocByUser(id, docOwnerId, group, id !== null)}
               onCloseDoc={(id, group) => void closeTabsByUser([id], group, 'button')}
               onRelaunch={(id) => post({ type: 'relaunch', id })}
               onOpenTimedMessages={openTimedMessages}
@@ -6109,8 +6247,9 @@ export function App() {
                 getMenu={connectionMenu}
               />
             }
-            activeRemoteId={activeRemote ? remoteKeyId(activeRemote) : null}
+            activeRemoteId={activeRemoteId}
             onSelectRemote={selectRemote}
+            onCloseRemote={closeRemoteFromSidebar}
             onMoveSession={moveSessionToSpace}
             onSessionDragEnd={(sessionId, screenX, screenY) => {
               const drop = () => post({ type: 'session:dragEnd', sessionId, screenX, screenY });

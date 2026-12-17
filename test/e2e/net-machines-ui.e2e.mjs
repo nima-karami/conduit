@@ -10,6 +10,7 @@ import {
 import { assert, logicalLines, phase, pollUntil, REPO, runScenario } from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
 import { ECHO_AGENT, readAudit, startServer } from './net-helpers.mjs';
+import { visibleBox, waitForLinkedAgent } from './net-remote-agents.e2e.mjs';
 import { assignLocalSessionProfile } from './permissions-policy-helpers.mjs';
 
 // The Machines UI over one ssh link, on fake-ssh: the app (A) adds server B over C2, shows B's
@@ -34,21 +35,7 @@ function screenText(result) {
 
 /** Numbered screenshots when CONDUIT_E2E_SHOTS names a directory; nothing otherwise. */
 async function shot(page, n, name, locator) {
-  if (locator) {
-    await locator.waitFor({ state: 'visible', timeout: WAIT_MS });
-    const [box, viewport] = await Promise.all([
-      locator.boundingBox(),
-      page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
-    ]);
-    assert(
-      box &&
-        box.x >= 0 &&
-        box.y >= 0 &&
-        box.x + box.width <= viewport.width + 1 &&
-        box.y + box.height <= viewport.height + 1,
-      `off-screen ${name}: ${JSON.stringify(box)}`,
-    );
-  }
+  if (locator) await visibleBox(page, locator, name);
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   const target = locator ?? page;
@@ -95,29 +82,18 @@ async function run(page, userDataDir, log) {
       const address = opened.handle;
 
       // The remote session remains under its lead in the Agents tree.
-      const remoteRow = page
-        .getByRole('tree', { name: 'Agents' })
-        .locator('.remote-session')
-        .filter({ hasText: `on ${bName}` });
-      // The 2 s budget (spec S6) runs from open_session returning.
-      assert(
-        await pollUntil(async () => (await remoteRow.count()) > 0, 2_000, 100),
-        `no remote row "on ${bName}" within 2 s of open_session returning`,
-      );
+      await waitForLinkedAgent(page, bId, remoteId, bName, 2_000);
       const afterLead = await page.evaluate(
-        ({ leadId, name }) => {
+        ({ leadId, id }) => {
           const lead = document.querySelector(`[data-sessionid="${leadId}"]`);
-          const tree = document.querySelector('[role="tree"][aria-label="Agents"]');
-          const remote = [...(tree?.querySelectorAll('.remote-session') ?? [])].find((e) =>
-            (e.textContent ?? '').includes(`on ${name}`),
-          );
+          const remote = document.querySelector(`[data-remote-id="${id}"]`);
           return Boolean(
             lead &&
               remote &&
               lead.compareDocumentPosition(remote) & Node.DOCUMENT_POSITION_FOLLOWING,
           );
         },
-        { leadId: lead.sessionId, name: bName },
+        { leadId: lead.sessionId, id: `remote:${bId}:${remoteId}` },
       );
       assert(afterLead, 'the remote row is not after its lead row in the Agents tree');
       await shot(page, '2', 'remote-row', page.locator('aside.sidebar'));

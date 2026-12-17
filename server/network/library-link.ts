@@ -15,9 +15,11 @@ import {
   LIBRARY_MIN_MINOR,
   LINK_FRAME_MAX_BYTES,
   type LinkFrame,
+  type LinkState,
   parseLinkFrame,
 } from '../../src/contracts/link-protocol';
 import { frameSize } from '../../src/network/frame-codec';
+import type { LinkChannel } from '../../src/network/link-channel';
 
 type CallFrame = Extract<LinkFrame, { t: 'library.call' }>;
 type ResultFrame = Extract<LinkFrame, { t: 'library.result' }>;
@@ -28,7 +30,8 @@ export interface LibraryLinkDeps {
   controllers(): string[];
   isDialedSsh(machineId: string): boolean;
   peerMinor(machineId: string): number | null;
-  linkState(machineId: string): 'up' | 'degraded' | 'down' | null;
+  linkState(machineId: string): LinkState | null;
+  servedState(machineId: string): LinkState | null;
   sessionsOf(machineId: string): string[] | null;
   library(): LibraryServer | null;
   newId(): string;
@@ -43,7 +46,7 @@ export interface LibraryLink {
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<Outcome>;
-  serve(machineId: string, frame: CallFrame): void;
+  serve(machineId: string, frame: CallFrame, channel: LinkChannel | null): void;
   onResult(machineId: string, frame: ResultFrame): void;
   linkChanged(machineId: string, live: boolean): void;
   stop(): void;
@@ -127,7 +130,7 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
       const machineId = controller();
       if (stopped || signal.aborted || machineId === null) return unreachable;
       const state = deps.linkState(machineId);
-      if (state === 'down' || state === null) return unreachable;
+      if (state !== 'up' && state !== 'degraded') return unreachable;
       const minor = deps.peerMinor(machineId);
       if (minor === null) return unreachable;
       if (minor < LIBRARY_MIN_MINOR)
@@ -162,9 +165,15 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
         if (sent === null) finish(unreachable);
       });
     },
-    serve(machineId, frame) {
+    serve(machineId, frame, channel) {
       if (stopped) return;
-      if (!deps.isDialedSsh(machineId) || !deps.sessionsOf(machineId)?.includes(frame.sessionId)) {
+      const state = deps.servedState(machineId);
+      if (
+        channel !== 'dialed' ||
+        !deps.isDialedSsh(machineId) ||
+        (state !== 'up' && state !== 'degraded') ||
+        !deps.sessionsOf(machineId)?.includes(frame.sessionId)
+      ) {
         reply(machineId, frame.id, notFound);
         return;
       }

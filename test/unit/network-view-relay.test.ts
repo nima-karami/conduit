@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createViewRelay } from '../../server/network/view-relay';
-import type { LinkFrame } from '../../src/contracts/link-protocol';
+import type { LinkFrame, LinkState } from '../../src/contracts/link-protocol';
+import type { LinkChannel } from '../../src/network/link-channel';
 
 const machine = 'm-12345678';
 const geometry = { cols: 80, rows: 24 };
-function setup(minor = 11) {
+function setup(minor = 11, incoming?: { state: LinkState; minor: number }) {
   const frames: LinkFrame[] = [];
   const notifications: Array<{ peer: object; type: string; data: unknown }> = [];
   const caps = { messaging: true, monitor: true, drive: false };
@@ -31,7 +32,10 @@ function setup(minor = 11) {
   const viewing = vi.fn();
   const left = vi.fn();
   const deps = {
-    peerMinor: () => minor,
+    mutual: () => incoming !== undefined,
+    servedMinor: () => incoming?.minor ?? minor,
+    servedState: () => (linked ? (incoming?.state ?? link.state) : null),
+    canDrive: () => link.capabilities.drive,
     viewing,
     left,
     ownerFor: () => ({ owner: 'other', name: 'Mac' }) as const,
@@ -48,7 +52,19 @@ function setup(minor = 11) {
     newId: () => 'v1',
     log: () => {},
   };
-  const relay = createViewRelay(deps);
+  const instance = createViewRelay(deps);
+  const relay = {
+    ...instance,
+    onFrame(
+      machineId: string,
+      frame: Parameters<typeof instance.onFrame>[1],
+      channel: LinkChannel | null = frame.t === 'view.open' || frame.t === 'view.close'
+        ? 'accepted'
+        : 'dialed',
+    ) {
+      return instance.onFrame(machineId, frame, channel);
+    },
+  };
   const open = (viewId = 'v1', sessionId = 's1') =>
     relay.onFrame(machine, { t: 'view.open', viewId, sessionId });
   return {
@@ -67,6 +83,9 @@ function setup(minor = 11) {
     },
     full: () => {
       room = false;
+    },
+    releaseRoom: () => {
+      room = true;
     },
     unlink: () => {
       linked = false;
@@ -110,6 +129,38 @@ describe('view relay', () => {
     expect(h.close).toHaveBeenCalledOnce();
     expect(h.frames.at(-1)).toMatchObject({ t: 'view.end', reason: 'resync' });
   });
+  it('drops a new observer if the reopened view starts resyncing before observe returns', async () => {
+    const h = setup();
+    await h.open();
+    h.full();
+    h.events().data('first resync');
+    expect(h.close).toHaveBeenCalledOnce();
+    const close = vi.fn();
+    h.observe.mockImplementationOnce(async (_session, events) => {
+      events.data('second resync');
+      h.releaseRoom();
+      return { firstPaint: 'paint', size: geometry, close };
+    });
+    await h.open();
+    expect(close).toHaveBeenCalledOnce();
+    expect(h.frames.at(-1)).toMatchObject({ t: 'view.end', reason: 'resync' });
+  });
+
+  it('updates size participation when drive is switched off and back on with a view open', async () => {
+    const h = setup(12);
+    h.link.capabilities.drive = true;
+    await h.open();
+    expect(h.viewing).toHaveBeenCalledOnce();
+    h.link.capabilities.drive = false;
+    h.relay.linkChanged(machine);
+    expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+    expect(h.close).not.toHaveBeenCalled();
+    h.link.capabilities.drive = true;
+    h.relay.linkChanged(machine);
+    expect(h.viewing).toHaveBeenCalledTimes(2);
+    expect(h.observe).toHaveBeenCalledOnce();
+  });
+
   it('freezes and reopens to resync then emits live and paint only to its owner', async () => {
     const h = setup();
     const peer = {};
@@ -272,20 +323,17 @@ it.each([11, 12])('announces the grid then the owner when supported by minor %d'
   );
 });
 
-it.each(['close', 'down', 'resync', 'exit', 'refusal'] as const)(
+it.each(['close', 'down', 'exit', 'refusal'] as const)(
   'a view that ends leaves on %s',
   async (reason) => {
     const h = setup();
+    h.link.capabilities.drive = true;
     await h.open();
-    expect(h.viewing).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+    expect(h.viewing).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' }, geometry);
     if (reason === 'close') await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
     if (reason === 'down') {
       h.link.state = 'down';
       h.relay.linkChanged(machine);
-    }
-    if (reason === 'resync') {
-      h.full();
-      h.events().data('bytes');
     }
     if (reason === 'exit') h.events().end('exited', 0);
     if (reason === 'refusal') {
@@ -315,4 +363,139 @@ it('a view.owner frame becomes remote.owner only for the matching view and peer'
   expect(h.notifications).toEqual([
     { peer, type: 'remote.owner', data: { viewId: 'v1', owner: { owner: 'you', name: null } } },
   ]);
+});
+
+it('closing the last view also releases the matching legacy claim', async () => {
+  const h = setup();
+  h.link.capabilities.drive = true;
+  await h.open('v1');
+  await h.open('v2');
+  await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
+  expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+  expect(h.left).not.toHaveBeenCalledWith('s1', { machineId: machine, viewId: null });
+  await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v2' });
+  expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: null });
+});
+
+it('a monitor-only view does not contend for size ownership', async () => {
+  const h = setup(12);
+  await h.open();
+  expect(h.viewing).not.toHaveBeenCalled();
+});
+
+it('a backpressure resync retains the existing size viewer until the reopened view closes', async () => {
+  const h = setup(12);
+  h.link.capabilities.drive = true;
+  await h.open();
+  expect(h.viewing).toHaveBeenCalledTimes(1);
+  h.full();
+  h.events().data('output');
+  expect(h.frames.at(-1)).toMatchObject({ t: 'view.end', reason: 'resync' });
+  expect(h.left).not.toHaveBeenCalled();
+  h.releaseRoom();
+  await h.open();
+  expect(h.frames.at(-2)).toMatchObject({ t: 'view.opened', viewId: 'v1' });
+  expect(h.viewing).toHaveBeenCalledTimes(1);
+  await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
+  expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+});
+
+it('keeps serving on the accepted connection when the dialed connection drops', async () => {
+  const incoming = { state: 'up' as LinkState, minor: 13 };
+  const h = setup(13, incoming);
+  h.link.capabilities.drive = true;
+  await h.open();
+  h.link.state = 'down';
+  h.relay.linkChanged(machine);
+  expect(h.close).not.toHaveBeenCalled();
+  expect(h.left).not.toHaveBeenCalled();
+  h.events().data('still serving');
+  expect(h.frames.at(-1)).toMatchObject({ t: 'view.data', viewId: 'v1' });
+  await h.open('v2');
+  expect(h.frames).toContainEqual(expect.objectContaining({ t: 'view.opened', viewId: 'v2' }));
+});
+
+it('releases the accepted viewer on its own drop and allows a reopen while dialed stays up', async () => {
+  const incoming = { state: 'up' as LinkState, minor: 13 };
+  const h = setup(13, incoming);
+  h.link.capabilities.drive = true;
+  await h.open();
+  incoming.state = 'down';
+  h.relay.linkChanged(machine);
+  expect(h.close).toHaveBeenCalledOnce();
+  expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+  await h.open('while-down');
+  expect(h.frames.at(-1)).toMatchObject({ t: 'view.end', reason: 'refused' });
+  incoming.state = 'up';
+  h.relay.linkChanged(machine);
+  await h.open();
+  expect(h.viewing).toHaveBeenCalledTimes(2);
+  expect(h.frames.at(-2)).toMatchObject({ t: 'view.opened', viewId: 'v1' });
+});
+
+it('announces owner according to the served minor independently of my dialed peer minor', async () => {
+  const modern = setup(11, { state: 'up', minor: 12 });
+  await modern.open();
+  expect(modern.frames.map((frame) => frame.t)).toEqual(['view.opened', 'view.owner']);
+  const legacy = setup(12, { state: 'up', minor: 11 });
+  await legacy.open();
+  expect(legacy.frames.map((frame) => frame.t)).toEqual(['view.opened']);
+});
+
+it('replaces only the views on the connection that changed', async () => {
+  const h = setup(13, { state: 'up', minor: 13 });
+  const peer = {};
+  await h.open('served');
+  const attached = h.relay.attach(peer, machine, 's1');
+  await h.relay.onFrame(machine, {
+    t: 'view.opened',
+    viewId: 'v1',
+    firstPaint: '',
+    size: geometry,
+    windowsPty: null,
+  });
+  await attached;
+  const before = h.frames.length;
+
+  h.relay.connectionReplaced(machine, 'accepted');
+  expect(h.close).toHaveBeenCalledTimes(1);
+  expect(h.frames).toHaveLength(before);
+  expect(h.notifications).toEqual([]);
+
+  await h.open('served');
+  h.relay.connectionReplaced(machine, 'dialed');
+  expect(h.close).toHaveBeenCalledTimes(1);
+  expect(h.frames.at(-1)).toMatchObject({ t: 'view.open', viewId: 'v1', sessionId: 's1' });
+  expect(h.notifications.at(-1)).toMatchObject({
+    type: 'remote.state',
+    data: { state: 'resyncing', viewId: 'v1' },
+  });
+});
+
+it('refuses mutual view controls and output received on the wrong connection', async () => {
+  const h = setup(13, { state: 'up', minor: 13 });
+  const peer = {};
+  for (const channel of ['dialed', null] as const)
+    await h.relay.onFrame(machine, { t: 'view.open', viewId: 'served', sessionId: 's1' }, channel);
+  expect(h.observe).not.toHaveBeenCalled();
+
+  await h.open('served');
+  await h.relay.onFrame(machine, { t: 'view.close', viewId: 'served' }, 'dialed');
+  expect(h.close).not.toHaveBeenCalled();
+
+  const attached = h.relay.attach(peer, machine, 's1');
+  const frame = {
+    t: 'view.opened',
+    viewId: 'v1',
+    firstPaint: '',
+    size: geometry,
+    windowsPty: null,
+  } as const;
+  await h.relay.onFrame(machine, frame, 'dialed');
+  await attached;
+  for (const channel of ['accepted', null] as const)
+    await h.relay.onFrame(machine, { t: 'view.data', viewId: 'v1', data: 'd3Jvbmc=' }, channel);
+  expect(h.notifications).toEqual([]);
+  await h.relay.onFrame(machine, { t: 'view.data', viewId: 'v1', data: 'cmlnaHQ=' }, 'dialed');
+  expect(h.notifications).toContainEqual(expect.objectContaining({ type: 'remote.data' }));
 });

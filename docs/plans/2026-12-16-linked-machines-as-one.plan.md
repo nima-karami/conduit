@@ -81,6 +81,8 @@ Spaces sync, rename, move, relaunch and start on a remote (M2). Settings picker,
 The lead commits each block **before** opening that slice's lanes: C1 is Task 1.1, C2 is Task 2.1, C3 is Task 4.1, C4 is Task 5.1. Nothing is added to them by a lane.
 
 ### C1 — terminal size (link minor 12)
+
+Minor 12 does not receive the monitor request priority added with minor 13.
 ```ts
 // src/contracts/terminal-size.ts  (new)
 import type { TermGeometry } from '../protocol';
@@ -111,6 +113,8 @@ export const SIZE_OWNER_MIN_MINOR = 12;
 Validation: `drive.size` takes the checks of `drive.resize` plus a string `viewId` and boolean `claim`. `view.owner.name` is null or printable and at most `MAX_NAME_CHARS`. A `remote.resize` without `viewId` comes from an app older than this server and counts as a claim.
 
 ### C2 — remote rows (link minor 13)
+
+Monitor requests carry optional `priority: RequestPriority` from minor 13. Missing priority is normal. The strict snapshot parser rejects invalid priority values.
 ```ts
 // src/contracts/link-protocol.ts
 export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
@@ -152,13 +156,13 @@ A `Session` is assignable to `AgentNode`; an `AgentNode` is not assignable to `S
 // src/network/link-file.ts   OwnLinkRecord gains:  alertsMuted?: true;
 // src/contracts/server-protocol.ts
 'link.setAlertsMuted': { params: { machineId: string; muted: boolean }; result: Record<string, never> };
-'remote.attention': { machineId: string; sessionId: string; machineName: string; label: string; kind: 'run-end' | 'needs-you'; requestKind?: RequestKind };  // event
+'remote.attention': { machineId: string; sessionId: string; machineName: string; label: string; kind: 'run-end' | 'needs-you'; requestKind?: RequestKind; count?: number };  // event
 // src/protocol.ts
   | { type: 'activateRemote'; machineId: string; sessionId: string }                                    // host → webview
   | { type: 'network:alertsMutedResult'; requestId: number; ok: boolean }                               // host → webview
   | { type: 'network:setAlertsMuted'; requestId: number; machineId: string; muted: boolean }            // webview → host
 ```
-`link.setAlertsMuted` throws `RpcFault('not_found')` for an unknown machine and `RpcFault('invalid')` for a guest or TLS link, or a non-boolean `muted`. `MachineView` is not changed: it is the shape the MCP tool `list_machines` returns.
+`link.setAlertsMuted` throws `RpcFault('not_found')` for an unknown machine and `RpcFault('invalid')` for a guest or TLS link, or a non-boolean `muted`. `MachineView` is not changed: it is the shape the MCP tool `list_machines` returns. Grouped remote request alerts use the local request notice window per machine and this computer’s Away setting.
 
 ### C4 — two connections
 ```ts
@@ -180,9 +184,12 @@ Lanes, as an exhaustive `Record<LinkFrame['t'], FrameLane>` so a new frame can't
 
 | Lane | Frames | Sent on | Accepted from |
 |---|---|---|---|
-| control | `call`, `drive.input`, `drive.resize`, `drive.size`, `drive.open`, `drive.close`, `drive.stage`, `drive.discard`, `fs.req`, `fs.write`, `fs.watch`, `fs.unwatch`, `git.req`, `request.answer`, `policy.push`, `policy.revoke`, `library.result` | dialed | accepted |
-| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call` | accepted | dialed |
-| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `snapshot`, `guest.directory`, `view.*` | dialed if up, else accepted | both |
+| control | `call`, `drive.input`, `drive.resize`, `drive.size`, `drive.open`, `drive.close`, `drive.stage`, `drive.discard`, `fs.req`, `fs.write`, `fs.watch`, `fs.unwatch`, `git.req`, `request.answer`, `policy.push`, `policy.revoke`, `library.result`, `view.open`, `view.close` | dialed | accepted |
+| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call`, `snapshot`, `view.opened`, `view.data`, `view.size`, `view.owner`, `view.end` | accepted | dialed |
+| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `guest.directory` | dialed if up, else accepted | both |
+
+A mutual peer publishes its session snapshot on the connection its controller opened.
+For two-way records, results, `request.mirror` and `policy.changed` rely on the link manager’s lane check alone.
 
 The table applies only while a record has both directions (`ssh !== null && isController(r)`). With one direction, today's per-module checks and their audited refusals are unchanged. M2's space sync will be an `either` frame; M3's settings frames will be `control` with `served` answers.
 
@@ -216,8 +223,8 @@ The table applies only while a record has both directions (`ssh !== null && isCo
 | `server/network/monitor-publisher.ts` | modify | Snapshot detail, stripped for older peers |
 | `src/agent-node.ts` | create | Neutral node type |
 | `src/agent-tree.ts`, `src/sidebar-state.ts`, `src/sidebar-view.ts`, `src/session-groups.ts` | modify | Tree, state, view and search over `AgentNode` |
-| `webview/remote-sessions.ts`, `webview/use-agent-runtime.ts`, `webview/sidebar-view-menu.ts` | modify | Remote nodes; runtime; machine group and filter |
-| `webview/components/sidebar.tsx`, `webview/components/session-card.tsx`, `webview/components/remote-session-row.tsx`, `webview/components/center-pane.tsx` | modify | Remote rows in the tree |
+| `webview/remote-sessions.ts`, `webview/use-agent-runtime.ts`, `webview/sidebar-view-menu.ts`, `webview/components/view-menu.tsx` | modify | Remote nodes; runtime; machine group and filter |
+| `webview/components/sidebar.tsx`, `webview/components/session-card.tsx`, `webview/components/remote-session-row.tsx`, `webview/components/center-pane.tsx`, `webview/components/project-group-header.tsx` | modify | Remote rows and machine headings in the tree |
 | `webview/machines-strings.ts`, `webview/sidebar-strings.ts`, `webview/icons.tsx`, `webview/styles.css`, `webview/app.tsx` | modify | Strings, link icon, styles, app wiring |
 | `server/network/remote-attention.ts` | create | Baseline and edges for linked machines |
 | `src/os-attention.ts`, `src/tray-counts.ts`, `server/tray-channel.ts` | modify | Notification text; tray counts with remotes |
@@ -500,13 +507,13 @@ Two app profiles share one session over `fake-ssh.cjs`; each is launched through
 #### Task 2.3: Nodes, states and the tree (G2)
 **Files:**
 - Create: `src/agent-node.ts`
-- Modify: `src/agent-tree.ts`, `src/sidebar-state.ts`, `src/sidebar-view.ts`, `src/session-groups.ts`, `webview/use-agent-runtime.ts`, `webview/sidebar-view-menu.ts`, `webview/sidebar-strings.ts`
-- Modify: `webview/components/sidebar.tsx`, `webview/components/session-card.tsx` (only to drop `remoteChildren` and `remoteChildCount`)
+- Modify: `src/agent-tree.ts`, `src/sidebar-state.ts`, `src/sidebar-view.ts`, `src/session-groups.ts`, `webview/use-agent-runtime.ts`, `webview/sidebar-view-menu.ts`, `webview/sidebar-strings.ts`, `webview/components/view-menu.tsx`
+- Modify: `webview/components/sidebar.tsx`
 - Test: `test/unit/agent-node.test.ts`, `test/unit/agent-tree.test.ts`, `test/unit/agent-tree-view.test.ts`, `test/unit/sidebar-state.test.ts`, `test/unit/view-menu.test.tsx`, `test/unit/session-card.test.ts`
 
 **Interfaces:**
 - Produces C2's `AgentNode`, `AgentGrouping`, `AgentsView.machines`, `LOCAL_MACHINE`, `machineGroupKey`, `effectiveAgentsView`, `AgentGroupKey`. These functions take `AgentNode` where they took `Session`, with no other change: `sessionTreeParent`, `inSelection`, `buildAgentTree`, `buildSpaceRows`, `agentOwnState`, `agentRowStatusText`, `advanceAgentRuntime`, `useAgentRuntime`, `agentViewCounts`.
-- `buildAgentTree` gains `machines?: readonly { id: string }[]` (linked machines in name order) and loses `remoteChildren`.
+- `buildAgentTree` gains `machines?: readonly { id: string }[]` (linked machines in name order). Keep `remoteChildren` and `remoteChildCount` until T3.2, when the sidebar starts feeding remote nodes into the tree.
 - `sessionMatchesFilter` context gains `machineName?: string`.
 - `buildAgentsViewMenu(view: AgentsView, counts: { running: number; needsYou: number }, machines: readonly { id: string; name: string }[], onChange: (next: AgentsView) => void): ViewMenuModel`
 
@@ -580,8 +587,10 @@ where `RemoteSessionRowModel` is the type `RemoteSessionRow` from `webview/remot
 - [ ] 'the icon comes from the snapshot, then from the agent id for an older machine'.
 
 #### Task 3.2: The tree (G1)
+T3.1 and T3.2 land in one commit because the row's tree model is first available here.
 **Files:**
-- Modify: `webview/components/sidebar.tsx` (`flattenGroup` :110, `remoteByLead` :551, `onTreeKey` :839, `liveCount` :1180, empty states :1194-1221)
+- Modify: `webview/components/sidebar.tsx` (`flattenGroup` :110, `remoteByLead` :551, `onTreeKey` :839, `liveCount` :1180, empty states :1194-1221), `src/agent-tree.ts`, `webview/components/project-group-header.tsx`, `webview/components/session-card.tsx` (remove `remoteChildren` and `remoteChildCount` when the sidebar feeds remote nodes into the tree)
+- Test: `test/unit/agent-tree.test.ts`, `test/unit/session-card.test.ts`
 - Test: `test/unit/sidebar-tree-ui.test.ts`
 
 **Interfaces:**
@@ -596,6 +605,9 @@ where `RemoteSessionRowModel` is the type `RemoteSessionRow` from `webview/remot
 - [ ] 'the menu on a remote row has Open and Close only; a stopped one has Open only', by right-click and by the keyboard menu key. Drag, pin and F2 do nothing on a remote row.
 - [ ] 'when the focused row vanishes, the next row takes focus'.
 - [ ] Each row stays a direct keyed child. 150 remote rows render only the visible window.
+- [ ] A saved machine filter ignores removed ids; if no selected id remains it shows every linked machine. Preserve the saved filter.
+- [ ] Older peers with unknown timestamps show no age until the first observed state change.
+- [ ] Link drops and reconnects do not reset age. Compare runtime state independent of offline display grouping.
 
 #### Task 3.3: Pane states (G2)
 **Files:**
@@ -652,7 +664,7 @@ where `RemoteSessionRowModel` is the type `RemoteSessionRow` from `webview/remot
 - Modify: `src/contracts/server-protocol.ts`, `src/contracts/network-state.ts`, `src/protocol.ts`, `src/network/link-file.ts` (own branch of `parseLink` :239), `server/network/link-store.ts` (the `update` patch's `Pick` gains `alertsMuted`), `server/network/link-manager.ts` (own view), `server/network/c2.ts`, `electron/server-events.ts`, `electron/main.ts` (:2471 and the message switch), `src/os-attention.ts`, `webview/app.tsx` (`activateRemote` → `selectRemote`), `webview/machines-strings.ts` (`muteAlerts` "Mute alerts", `muteFailed` "Couldn't change alerts. Try again.")
 - Test: `test/unit/network-link-file.test.ts`, `test/unit/network-link-store.test.ts`, `test/unit/os-attention.test.ts`
 
-**Interfaces:** Produces C3, and `remoteAttentionBody(e: Pick<ServerEvents['remote.attention'], 'label' | 'machineName' | 'kind' | 'requestKind'>): string` in `src/os-attention.ts`. `alertsMuted` is in the `LinkStore.update` patch as `alertsMuted?: boolean`, stored only when true.
+**Interfaces:** `LinkManager.setAlertsMuted(machineId, muted)` returns `ok`, `not-found`, or `refused` and updates the live record with the stored value without sending a frame. Electron event-router fixtures include its remote notification callback. Produces C3, and `remoteAttentionBody(e: Pick<ServerEvents['remote.attention'], 'label' | 'machineName' | 'kind' | 'requestKind'>): string` in `src/os-attention.ts`. `alertsMuted` is in the `LinkStore.update` patch as `alertsMuted?: boolean`, stored only when true.
 
 **Steps:**
 - [ ] 'a links file without the key reads as not muted, and true survives a rewrite'. The file's version stays 3.
@@ -688,8 +700,8 @@ export function createRemoteAttention(deps: {
 
 #### Task 4.3: Tray (G2)
 **Files:**
-- Modify: `src/tray-counts.ts`, `server/tray-channel.ts`
-- Test: `test/unit/tray-counts.test.ts`, `test/unit/server-tray-channel.test.ts`
+- Modify: `src/tray-counts.ts`, `server/tray-channel.ts`, `src/tray-view.ts` (show while the needs-you count is positive).
+- Test: `test/unit/tray-counts.test.ts`, `test/unit/server-tray-channel.test.ts`, `test/unit/tray-view.test.ts`.
 
 **Interfaces:**
 ```ts
@@ -711,7 +723,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 **Steps:**
 - [ ] 'a remote agent that asked and is blocked counts once'. 'a remote request open at connect counts'.
 - [ ] 'muted and offline machines add nothing' — a mirrored request with `remote.stale`, or from a muted machine, is left out.
-- [ ] 'running counts only local sessions', as today.
+- [ ] 'running counts only local sessions', as today. The tray appears for a remote request even with zero local agents.
 
 #### Task 4.4: The switch (G3)
 **Files:**
@@ -727,7 +739,8 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 #### Task 4.5: Wiring, e2e, scene (lead, serial)
 **Files:**
 - Create: `test/e2e/net-remote-alerts.e2e.mjs`
-- Modify: `server/network/index.ts` (the snapshot coalescer's `apply` :355, link changes, forget), `test/e2e/visual/shoot.mjs`, `CHANGELOG.md`
+- Modify: `server/network/index.ts` (the snapshot coalescer's `apply` :355, link changes, forget), `test/e2e/visual/shoot.mjs`, `CHANGELOG.md`, `server/services.ts` (pass the named `NetworkDeps.emitAttention` broadcast callback), and network fixtures that construct `NetworkDeps`.
+- Separate prerequisite: reset the remote directory's snapshot sequence guard on a new connection while retaining its rows. `server/network/index.ts` rejects coalesced snapshots from old connection generations.
 
 **Steps:**
 - [ ] The e2e replaces `Notification` in the main process with a recorder, so no OS notification is shown. A finish on B records one with "on {bName}" in its body.
@@ -769,7 +782,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 #### Task 5.3: Two connections per peer (lead, serial)
 **Files:**
 - Modify: `server/network/link-manager.ts` (`Peer` :163, `claimRefusal` :560, `pinSshPeer` :575, `attach` :622, capability re-send :703, `acceptStream` :750, `send`, `views`, `forget` :1157, `isSshController` :1153)
-- Test: `test/unit/network-link-manager.test.ts`
+- Test: `test/unit/network-link-manager.test.ts`, `test/unit/network-service.test.ts`
 
 **Interfaces:** Consumes C4. Produces `channelState(machineId: string, channel: LinkChannel): LinkState | null`. `send(machineId, frame)` keeps its signature and picks the connection.
 
@@ -782,6 +795,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 - [ ] 'a back-link with a peer below minor 13 is refused before our proof is sent, as incompatible', and the existing link stays up.
 - [ ] 'revoke closes both'. 'when the lane for `either` frames moves, connectionReplaced and reconnected fire', so messages re-flush and views resync.
 - [ ] 'a guest or TLS record is unchanged'.
+- [ ] The native-review integration fixture replaces a dialed stream with another dialed stream. The review assertions stay, and an accepted stream sending the same policy frames is refused and audited.
 
 #### Task 5.4: Roles by direction (serial)
 **Files:**
@@ -800,14 +814,15 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 
 #### Task 5.5: Wiring and removal (lead, serial)
 **Files:**
-- Modify: `server/network/index.ts`, `server/network/c2.ts`, `server/network/machines.ts` (`remove` :380, `machineErrorOf` :143), `webview/machines-strings.ts`
-- Test: `test/unit/network-machines.test.ts`
+- Modify: `server/network/link-manager.ts`, `server/network/index.ts`, `server/network/c2.ts`, `server/network/machines.ts` (`remove` :380, `machineErrorOf` :143), `webview/machines-strings.ts`
+- Test: `test/unit/network-machines.test.ts`, `test/unit/network-service.test.ts`, `test/unit/add-machine-dialog.test.tsx`
 
-**Interfaces:** `drive`'s `dialedSsh` becomes `isDialedSsh(r) && !isInboundSsh(r)`, since the manager has already checked the direction. `servedState` is `manager.channelState(id, 'accepted')` for a controller.
+**Interfaces:** `LinkManager.forgetDialed(machineId)` clears the endpoint and machine metadata and closes only the dialed stream. Full forget and revoke still close the relationship. `drive`'s `dialedSsh` becomes `isDialedSsh(r) && !isInboundSsh(r)`, since the manager has already checked the direction. `servedState` is `manager.channelState(id, 'accepted')` for a controller.
 
 **Steps:**
-- [ ] 'removing a machine that also controls me keeps it as a controller' — `ssh` and `machine` become null, its accepted connection stays up, its rows go, and it can still drive this computer.
+- [ ] 'removing a machine that also controls me keeps it as a controller' — `ssh` and `machine` become null, its accepted connection stays up, its rows go, and it can still drive this computer. Restart does not dial it.
 - [ ] 'removing one that doesn't deletes the record', as today.
+- Disconnecting a mutual machine stops both connections.
 - [ ] The add dialog's error for an old peer is "Update Conduit on {machine} to link both ways."
 - [ ] `link.setCapability` for drive stays refused for any controller.
 

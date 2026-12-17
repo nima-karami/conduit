@@ -42,6 +42,7 @@ export interface OwnLinkRecord extends LinkRecordBase {
   machine: MachineMeta | null;
   /** Stored only when true, so an older links file reads as not muted. */
   alertsMuted?: true;
+  controller?: true;
 }
 
 export interface GuestLinkRecord extends LinkRecordBase {
@@ -61,6 +62,10 @@ export interface GuestLinkRecord extends LinkRecordBase {
 }
 
 export type LinkRecord = OwnLinkRecord | GuestLinkRecord;
+
+/** This peer dialed us. Older controller records have no endpoint. */
+export const isController = (r: LinkRecord): boolean =>
+  r.trust === 'own' && r.transport === 'ssh' && (r.controller === true || r.ssh === null);
 
 export interface Tombstone {
   trust?: 'guest';
@@ -245,6 +250,7 @@ const parseLink = (v: Obj, trust: LinkTrust, legacyGuest: boolean): LinkRecord |
     ssh,
     machine,
     ...(v.alertsMuted === true ? { alertsMuted: true as const } : {}),
+    ...(transport === 'ssh' && v.controller === true ? { controller: true as const } : {}),
   };
 };
 

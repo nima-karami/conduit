@@ -119,9 +119,9 @@ function Section({ section, onReset }: { section: ViewMenuSection; onReset: (() 
       {section.options.map((o) => (
         <Option key={o.id} option={o} kind={section.kind} />
       ))}
-      {section.chips && (
-        <div className="viewmenu__chips" role="group" aria-label={section.chips.label}>
-          {section.chips.items.map((c) => (
+      {section.chips?.map((row) => (
+        <div key={row.label} className="viewmenu__chips" role="group" aria-label={row.label}>
+          {row.items.map((c) => (
             <button
               key={c.id}
               type="button"
@@ -130,12 +130,12 @@ function Section({ section, onReset }: { section: ViewMenuSection; onReset: (() 
               className="viewmenu__chip"
               onClick={c.onSelect}
             >
-              <KindGlyph kind={c.id} />
+              {c.glyph && <KindGlyph kind={c.glyph} />}
               {c.label}
             </button>
           ))}
         </div>
-      )}
+      ))}
     </div>
   );
 }

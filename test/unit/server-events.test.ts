@@ -61,6 +61,7 @@ function rig(over: Partial<ServerEventRouterDeps> = {}) {
     osAttention: () => osAttention,
     anyWindowFocused: () => false,
     notifyAttention: (id, edge) => trace.push(`notify:${id}:${edge.kind}`),
+    notifyRemoteAttention: (edge) => trace.push(`remote:${edge.sessionId}:${edge.kind}`),
     flash: (id) => trace.push(`flash:${id}`),
     place: (e) => {
       owners.set(e.sessionId, 2);
@@ -225,6 +226,27 @@ describe('server-events router', () => {
         edge: { sessionId: 's1', kind: 'request', requestKind: 'review', count: 4 },
       },
     ]);
+  });
+
+  it('routes remote attention through the OS focus and setting gate', () => {
+    let focused = false;
+    const r = rig({ anyWindowFocused: () => focused });
+    const edge = ev('remote.attention', {
+      machineId: 'awby',
+      machineName: 'Awby',
+      sessionId: 's1',
+      label: 'Build',
+      kind: 'needs-you',
+    });
+    r.setOsAttention(false);
+    r.router.event(edge);
+    r.setOsAttention(true);
+    focused = true;
+    r.router.event(edge);
+    expect(r.trace).toEqual([]);
+    focused = false;
+    r.router.event(edge);
+    expect(r.trace).toEqual(['remote:s1:needs-you']);
   });
 
   it('a snapshot re-posts pending asks to their owners', () => {

@@ -1,5 +1,8 @@
 // see split-editor spec §10 (focus management)
-import { type RefObject, useCallback } from 'react';
+import { type RefObject, useCallback, useLayoutEffect } from 'react';
+import { layoutOf } from './doc-groups';
+import type { DocsState } from './docs';
+import { tabStateKey } from './editor-group-context';
 
 export interface FocusTarget {
   focus(options?: FocusOptions): void;
@@ -17,6 +20,30 @@ export const terminalTabFocusKey = (sessionId: string) => `terminal-tab:${sessio
 function focusUnmovedSince(armed: Element | null): boolean {
   const now = document.activeElement;
   return now === armed || now === null || now === document.body;
+}
+
+/** Pending keyboard focus can land in a local session or the displayed remote document group. */
+export function shownFocusKeys(
+  state: DocsState,
+  localSessionIds: readonly string[],
+  displayedDocOwner: string,
+): Set<string> {
+  const keys = new Set<string>();
+  const sessions = new Set(localSessionIds);
+  if (displayedDocOwner) sessions.add(displayedDocOwner);
+  for (const session of sessions) {
+    layoutOf(state, session).groups.forEach((group, index) => {
+      if (group.active !== null) keys.add(tabStateKey(group.active, index === 0 ? 1 : 2));
+      else if (index === 0) keys.add(terminalFocusKey(session));
+    });
+  }
+  return keys;
+}
+
+export function useTerminalFocusTarget(sessionId: string | undefined, focus: FocusTarget['focus']) {
+  useLayoutEffect(() => {
+    if (sessionId !== undefined) return registerFocusTarget(terminalFocusKey(sessionId), { focus });
+  }, [sessionId, focus]);
 }
 
 export function registerFocusTarget(key: string, target: FocusTarget): () => void {

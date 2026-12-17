@@ -1,7 +1,6 @@
 // User-facing strings for Links, the Add machine dialog and remote panes: one place
 // for the future i18n seam (docs/specs/archive/2026-11-16-remote-ssh.md §9.3), in SIDEBAR_STR's style.
 
-import type { Presence } from '../src/conduit-mcp/types';
 import type { MachineError, MachineErrorCode, MachineState } from '../src/contracts/machines';
 import type { SshNeedsPersonReason } from '../src/contracts/ssh-link';
 
@@ -48,12 +47,6 @@ const NEEDS: Record<SshNeedsPersonReason, string> = {
 // The reason arrives as MachineError detail text, so it is checked rather than trusted.
 const isNeedsReason = (r: string): r is SshNeedsPersonReason => Object.hasOwn(NEEDS, r);
 
-const PRESENCE: Record<Presence, string> = {
-  busy: 'Working',
-  idle: 'Idle',
-  exited: 'Exited',
-};
-
 /** The fault codes a remote pane can get back from C2, as one line of text. */
 /** A remote file read that B refused or failed; the codes are fs-confine's and the read's own. */
 const FILE_ERROR: Record<string, string> = {
@@ -93,6 +86,9 @@ const PANE_ERROR: Record<string, string> = {
 };
 
 export const MACHINES_STR = {
+  alerts: 'Alerts',
+  muteAlerts: 'Mute alerts',
+  muteFailed: "Couldn't change alerts. Try again.",
   sizedFor: (name: string) => `Sized for ${name}`,
   sizedForOther: 'Sized for another window',
   useThisSize: 'Use this size',
@@ -103,10 +99,13 @@ export const MACHINES_STR = {
    * A machine error as one line. A reason naming the local service (a timeout, a dropped pipe) wins
    * over the code: the app maps those to ssh_unreachable, but the remote was never asked.
    */
-  errorText: (e: MachineError) =>
-    typeof e.detail.reason === 'string' && Object.hasOwn(LOCAL_REASON, e.detail.reason)
-      ? LOCAL_REASON[e.detail.reason]
-      : ERROR[e.code],
+  errorText(e: MachineError) {
+    if (typeof e.detail.reason === 'string' && Object.hasOwn(LOCAL_REASON, e.detail.reason))
+      return LOCAL_REASON[e.detail.reason];
+    if (e.code === 'peer_incompatible' && e.detail.mutualMachine)
+      return `Update Conduit on ${e.detail.mutualMachine.length > 64 ? `${e.detail.mutualMachine.slice(0, 63)}…` : e.detail.mutualMachine} to link both ways.`;
+    return ERROR[e.code];
+  },
   // Row actions (§9.1, §9.2).
   connect: 'Connect',
   retryNow: 'Retry now',
@@ -132,10 +131,24 @@ export const MACHINES_STR = {
   paletteConnect: (name: string) => `Connect ${name}`,
   paletteDisconnect: (name: string) => `Disconnect ${name}`,
   // Remote session rows.
-  badge: (machine: string) => `on ${machine}`,
-  presence: (p: Presence) => PRESENCE[p],
-  remoteRowLabel: (o: { label: string; presence: Presence; machine: string }) =>
-    `${o.label}, ${PRESENCE[o.presence]}, on ${o.machine}`,
+  onMachine: (name: string) => `On ${name}`,
+  onMachineOffline: (name: string) => `On ${name}, offline`,
+  offline: 'Offline',
+  machineReconnected: (name: string) => `${name} reconnected`,
+  paneOffline: (name: string) => `${name} is offline`,
+  reconnect: 'Reconnect',
+  remoteRowLabel: (o: {
+    label: string;
+    state: string;
+    machine: string;
+    offline: boolean;
+    descendantNeedsYou?: boolean;
+  }) =>
+    `${o.label}, ${o.offline ? 'Offline' : o.state}, on ${o.machine}${o.descendantNeedsYou ? ', a sub-agent needs you' : ''}`,
+  paneServerRestart: 'Waiting for this computer’s background service',
+  paneMachineRemoved: (name: string) => `${name} was removed`,
+  confirmCloseOn: (label: string, machine: string) =>
+    `“${label}” is running on ${machine}. Closing it will terminate its terminal.`,
   // Add dialog.
   addTitle: 'Add a machine',
   hostsLabel: 'Hosts in your ssh config',
@@ -168,7 +181,6 @@ export const MACHINES_STR = {
     'Install and Log in open a terminal on this computer connected to the machine. Follow the prompts there.',
   close: 'Close',
   // Remote pane.
-  reconnecting: (machine: string) => `Reconnecting to ${machine}…`,
   readOnly: (machine: string) => `Read only: ${machine} doesn’t let this computer type here`,
   exited: 'Session ended',
   /** Written into the terminal when the remote process ends (dimmed, as TerminalPane writes its own). */

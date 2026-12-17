@@ -64,7 +64,12 @@ export function createPtySizeSync(opts: {
   faceLoad?: Promise<unknown>;
   /** False when fonts are handled without refreshFonts (no GPU atlas remasure). */
   gpu?: boolean | (() => boolean);
-}): { afterFit(): void; afterFontRefresh(): void; dispose(): void } {
+}): {
+  afterFit(): void;
+  afterFontRefresh(): void;
+  noteSize(size: TermGeometry): void;
+  dispose(): void;
+} {
   let started = false;
   let sent: TermGeometry | null = null;
   let fitted = false;
@@ -111,6 +116,9 @@ export function createPtySizeSync(opts: {
       fitted = true;
       fallbackOk = true;
       emit();
+    },
+    noteSize: (size) => {
+      sent = size;
     },
     dispose: () => {
       alive = false;

@@ -20,10 +20,14 @@ const entry = (over: Partial<AttentionEntry>): AttentionEntry => ({
 it('App rows select without activating a document; explicit Go to and attention target Terminal', () => {
   const app = readFileSync(join(__dirname, '../../webview/app.tsx'), 'utf8');
   expect(app.includes('onSelect={selectAgent}')).toBe(true);
-  const action = app.slice(app.indexOf('const selectAgent ='), app.indexOf('const goToTerminal ='));
+  const action = app.slice(app.indexOf('const selectAgent =')).split('\n  }, []);', 1)[0];
   expect(action).toContain('setActiveId(sessionId)');
+  expect(action).toContain('setActiveRemote(null)');
   expect(action).toContain("setCenterView('editor')");
   expect(action).not.toMatch(/dispatchDocs|requestTerminalFocus|activateSessionTerminal/);
+  expect(app).toMatch(
+    /const goToTerminal = useCallback\([\s\S]*?activateSessionTerminal\(sessionId, \{\s*select: selectAgent,/,
+  );
   expect(app).toContain('select: () => goToTerminal(s.id)');
   expect(app).toContain('focusSession: goToTerminal');
 });
@@ -136,4 +140,21 @@ describe('routeAttention', () => {
     expect(to.focusSession).toHaveBeenCalledWith('s3');
     expect(to.openThread).not.toHaveBeenCalled();
   });
+});
+
+it('selects the terminal in a remote-only document group without closing its file', () => {
+  const remote = { machineId: 'machine-b', sessionId: 'agent-b' };
+  const remoteOwner = `remote:${remote.machineId}:${remote.sessionId}`;
+  const withFile = docsReducer(initialDocs, {
+    type: 'open',
+    kind: 'remote-file',
+    path: '/work/size-note.txt',
+    sessionId: remoteOwner,
+    machine: remote,
+  });
+  const oldLocalTarget = docsReducer(withFile, { type: 'activate', id: null, sessionId: '' });
+  expect(groupActive(oldLocalTarget, remoteOwner, 1)).toBe(withFile.activeId);
+  const shownTarget = docsReducer(withFile, { type: 'activate', id: null, sessionId: remoteOwner });
+  expect(groupActive(shownTarget, remoteOwner, 1)).toBeNull();
+  expect(shownTarget.docs).toEqual(withFile.docs);
 });

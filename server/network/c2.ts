@@ -274,6 +274,14 @@ export function handleNetworkCall(
       known(d.manager.revoke(machineId), machineId);
       return Promise.resolve({});
     }
+    case 'link.setAlertsMuted': {
+      const machineId = str(p, 'machineId');
+      if (typeof p.muted !== 'boolean') throw new RpcFault('invalid', 'Expected muted');
+      const result = d.manager.setAlertsMuted(machineId, p.muted);
+      if (result === 'not-found') throw new RpcFault('not_found', `No link to ${machineId}`);
+      if (result === 'refused') throw new RpcFault('invalid', 'Expected a dialed SSH machine');
+      return Promise.resolve({});
+    }
     case 'link.setCapability': {
       const machineId = str(p, 'machineId');
       const capability = CAPABILITIES.find((c) => c === p.capability);
