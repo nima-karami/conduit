@@ -43,6 +43,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       format: 'iife',
       entryPoints: {
         'monaco-editor.worker': 'monaco-editor/esm/vs/editor/editor.worker.js',
+        'monaco-html.worker': 'monaco-editor/esm/vs/language/html/html.worker.js',
+        'monaco-css.worker': 'monaco-editor/esm/vs/language/css/css.worker.js',
+        'monaco-json.worker': 'monaco-editor/esm/vs/language/json/json.worker.js',
         'ts.worker': 'webview/ts.worker.ts',
       },
     }),
