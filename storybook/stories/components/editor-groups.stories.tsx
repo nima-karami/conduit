@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { useArgs } from 'storybook/preview-api';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { DocTabs } from '../../../webview/components/doc-tabs';
 import { DocView } from '../../../webview/components/doc-view';
 import { EditorGroupPane } from '../../../webview/components/editor-group-pane';
@@ -23,7 +23,7 @@ const meta = {
       args.onFocusGroup(group);
     };
     return (
-      <div className="docpanel__body" style={{ height: '100vh' }}>
+      <main className="centerpane" style={{ height: '100vh' }}>
         <EditorGroups
           {...args}
           ratio={ratio}
@@ -66,7 +66,7 @@ const meta = {
             );
           }}
         />
-      </div>
+      </main>
     );
   },
   args: {
@@ -85,14 +85,22 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Single: Story = {};
+export const Single: Story = {
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.view-lines')).toHaveTextContent('recount'),
+    );
+  },
+};
 export const Split: Story = {
   args: { layout: { activeGroup: 2, groups: [editorGroup, editorSecondGroup], webDocs: [] } },
 };
 export const ResizeFocused: Story = {
   ...Split,
   play: async ({ canvas }) => {
-    canvas.getByRole('separator').focus();
+    const divider = canvas.getByRole('separator');
+    divider.focus();
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    await waitFor(() => expect(Number(divider.getAttribute('aria-valuenow'))).toBeLessThan(50));
   },
 };
