@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - Two linked machines can add each other over SSH and control each other’s terminals. Removing a machine from your list keeps any connection it opened to this computer.
+- Agents from linked machines appear in the Agents tree and search. Group or filter them by machine, and open their terminals from the same list. Offline agents stay visible with their last known information.
 
 ### Fixed
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AgentNode } from '../../src/agent-node';
 import { buildAgentTree } from '../../src/agent-tree';
 import { type AgentRuntime, defaultSidebarUi } from '../../src/sidebar-state';
 import {
@@ -9,6 +10,7 @@ import {
   coerceSpacesView,
   DEFAULT_AGENTS_VIEW,
   DEFAULT_SPACES_VIEW,
+  effectiveAgentsView,
   hasAgentFilters,
   isDefaultAgentsView,
   isDefaultSpacesView,
@@ -85,7 +87,7 @@ const build = (view?: Partial<AgentsView>, sessions: Session[] = SESSIONS) =>
     ...(view
       ? {
           view: { ...DEFAULT_AGENTS_VIEW, ...view },
-          kindOf: (s: Session) => KINDS[s.id] ?? 'other',
+          kindOf: (s: AgentNode) => KINDS[s.id] ?? 'other',
           spaces: [{ id: 'p1' }, { id: 'p2' }],
         }
       : {}),
@@ -295,6 +297,7 @@ describe('view options', () => {
       runningOnly: true,
       needsYou: false,
       kinds: ['codex', 'claude'],
+      machines: [],
     };
     expect(coerceAgentsView(JSON.parse(JSON.stringify(v)))).toEqual({
       ...v,
@@ -383,4 +386,112 @@ describe('Spaces view', () => {
     expect(isDefaultSpacesView({ sort: 'name', hideEmpty: false })).toBe(false);
     expect(isDefaultSpacesView({ sort: 'manual', hideEmpty: true })).toBe(false);
   });
+});
+
+describe('linked machines', () => {
+  const machines = [{ id: 'm-two' }, { id: 'm-one' }];
+  const remote = (id: string, machineId: string, over: Partial<AgentNode> = {}): AgentNode => ({
+    ...S(id),
+    remote: { machineId, machineName: machineId, offline: false },
+    ...over,
+  });
+  const tree = (sessions: AgentNode[], view: Partial<AgentsView> = {}) =>
+    buildAgentTree({
+      sessions,
+      machines,
+      view: { ...DEFAULT_AGENTS_VIEW, ...view },
+      runtime: RUNTIME,
+      ui,
+      matchingIds: new Set(sessions.map((s) => s.id)),
+      askSessionIds: new Set(),
+    });
+
+  it('nests a remote agent under a local lead and under a remote lead', () => {
+    const local = S('local');
+    const lead = remote('lead', 'm-one', { treeParentId: local.id });
+    const child = remote('child', 'm-two', { treeParentId: lead.id });
+    const result = tree([local, lead, child]);
+    expect(result.rows.local.childIds).toEqual(['lead']);
+    expect(result.rows.lead.childIds).toEqual(['child']);
+    expect(result.rows.child.depth).toBe(2);
+  });
+
+  it('makes cross-machine children roots and lists local first, then machines in given order', () => {
+    const local = S('local');
+    const lead = remote('lead', 'm-one', { treeParentId: local.id });
+    const helper = remote('helper', 'm-two', { treeParentId: lead.id });
+    const child = remote('child', 'm-one', { treeParentId: lead.id });
+    const result = tree([local, lead, helper, child], { group: 'machine' });
+    expect(groupsOf(result)).toEqual([
+      ['machine:local', ['local']],
+      ['machine:m-two', ['helper']],
+      ['machine:m-one', ['lead']],
+    ]);
+    expect(result.rows.lead.childIds).toEqual(['child']);
+    expect(result.rows.helper.parentId).toBeNull();
+  });
+
+  it('filters by machine id including this computer', () => {
+    const nodes = [S('local'), remote('one', 'm-one'), remote('two', 'm-two')];
+    const result = tree(nodes, { machines: ['local', 'm-two'] });
+    expect(result.visibleIds.sort()).toEqual(['local', 'two']);
+  });
+
+  it('groups offline working agents as idle and offline blocked agents as Needs you', () => {
+    const offline = { machineId: 'm-one', machineName: 'One', offline: true };
+    const nodes = [
+      remote('busy', 'm-one', { busy: true, remote: offline }),
+      remote('blocked', 'm-one', { attentionReason: 'blocked', remote: offline }),
+    ];
+    expect(groupsOf(tree(nodes))).toEqual([
+      ['blocked', ['blocked']],
+      ['idle', ['busy']],
+    ]);
+    expect(tree(nodes, { runningOnly: true }).visibleIds).toEqual([]);
+  });
+
+  it('ignores a saved machine filter and grouping while no machine is linked', () => {
+    const saved = { ...DEFAULT_AGENTS_VIEW, group: 'machine' as const, machines: ['m-one'] };
+    const effective = effectiveAgentsView(saved, new Set());
+    expect(effective).toEqual(DEFAULT_AGENTS_VIEW);
+    expect(saved).toMatchObject({ group: 'machine', machines: ['m-one'] });
+    expect(effectiveAgentsView(saved, new Set(['m-one']))).toBe(saved);
+  });
+});
+
+it('ignores a removed machine filter while preserving the saved preference', () => {
+  const saved = { ...DEFAULT_AGENTS_VIEW, group: 'machine' as const, machines: ['m-two'] };
+  expect(effectiveAgentsView(saved, new Set(['m-one', 'm-two']))).toBe(saved);
+  expect(effectiveAgentsView(saved, new Set(['m-one']))).toMatchObject({
+    group: 'machine',
+    machines: [],
+  });
+  expect(saved.machines).toEqual(['m-two']);
+  expect(
+    effectiveAgentsView({ ...saved, machines: ['local', 'm-two'] }, new Set(['m-one'])).machines,
+  ).toEqual(['local']);
+});
+
+it('groups a remote node whose machine is missing from the supplied order', () => {
+  const node = {
+    ...S('a'),
+    remote: { machineId: 'm-missing', machineName: 'Missing', offline: false },
+  };
+  const result = buildAgentTree({
+    sessions: [node],
+    machines: [{ id: 'm-one' }],
+    runtime: RUNTIME,
+    ui,
+    matchingIds: new Set(['a']),
+    askSessionIds: new Set(),
+    view: { ...DEFAULT_AGENTS_VIEW, group: 'machine' },
+  });
+  expect(groupsOf(result)).toEqual([['machine:m-missing', ['a']]]);
+});
+
+it('counts machine picks as filters and drops non-string persisted ids', () => {
+  expect(hasAgentFilters({ ...DEFAULT_AGENTS_VIEW, machines: ['m-one'] })).toBe(true);
+  expect(coerceAgentsView({ machines: ['m-one', 1, null, '', 'local', 'm-one'] }).machines).toEqual(
+    ['local', 'm-one'],
+  );
 });
