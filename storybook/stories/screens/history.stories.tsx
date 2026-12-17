@@ -19,7 +19,7 @@ export const Populated = screenStory('history/populated', {
 export const NothingToReview = screenStory('history/nothing-to-review', {
   host: projectHistoryHost('empty'),
   open: [openProjectHistory],
-  settled: '.gh .gh__body--center .emptystate--pane:not([role])',
+  settled: '.gh > .gh__body--center .emptystate--pane:not([role])',
 });
 
 export const Loading = screenStory('history/loading', {
