@@ -28,3 +28,8 @@ export function indexedStoryIds(
   selectedPaths: string[],
   all: boolean,
 ): string[];
+
+export function unseenPrivateComponents(
+  components: readonly { id: string; exported: boolean }[],
+  visits: readonly (readonly string[])[],
+): string[];

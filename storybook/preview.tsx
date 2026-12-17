@@ -22,13 +22,22 @@ import {
   type CompositionSubscription,
 } from './composition/events';
 import { outlineComponent } from './composition/outline';
-import { indexCompositionStories, readComposition } from './composition/read-composition';
+import {
+  indexCompositionStories,
+  readComposition,
+  readRenderedComponentIds,
+} from './composition/read-composition';
 import { createCompositionSubscription } from './composition/subscription';
 import { DocsPage } from './docs/docs-page';
 import { setStoryHost } from './host/story-host';
 import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals, settingsFor } from './lib/globals';
 import { SideBySide } from './lib/side-by-side';
 import { markStoryError, markStoryReady, StoryFrame } from './lib/story-frame';
+
+Object.defineProperty(globalThis, '__conduitRenderedComponentIds', {
+  configurable: true,
+  value: readRenderedComponentIds,
+});
 
 const channel = addons.getChannel();
 channel.on(STORY_THREW_EXCEPTION, (error: Error) => markStoryError(error));
