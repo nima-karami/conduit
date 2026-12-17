@@ -15,6 +15,7 @@
     ".husky/**",
     "test/e2e/quarantine.json",
     "tools/check-e2e-sleeps.mjs",
-    "tools/verify-quick.mjs"
+    "tools/verify-quick.mjs",
+    "storybook/checks/**"
   ]
 }
