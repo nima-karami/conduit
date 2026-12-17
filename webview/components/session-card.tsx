@@ -341,7 +341,7 @@ export function AgentRowPreview() {
       id: 'preview',
       name: 'Portfolio Redesign',
       agentId: 'preview',
-      home: 'G:/awby/projects/nextjs-portfolio',
+      home: '/demo/projects/nextjs-portfolio',
       roots: [],
       status: 'running',
       busy: true,
