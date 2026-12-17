@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { probeServer } from './lsp-fixture.mjs';
+import { onPath, probeServer } from './lsp-fixture.mjs';
 
 /** `greet(2)` in main.cpp, 0-based for `lsp:request`. */
 export const CPP_GREET_CALL = { line: 4, character: '    return '.length };
@@ -18,6 +18,15 @@ export function clangdProbe() {
   if (fixedProbe?.ok) return fixedProbe;
   const pathProbe = probeServer('clangd', ['--version']);
   return pathProbe.ok ? pathProbe : (fixedProbe ?? pathProbe);
+}
+
+/** clangd's presence where the host looks (the %ProgramFiles% LLVM dir, then PATH), without
+ *  running it: see onPath. */
+export function clangdOnDisk() {
+  const fixed = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'LLVM', 'bin', 'clangd.exe');
+  if (process.platform === 'win32' && existsSync(fixed))
+    return { ok: true, path: fixed, status: null, signal: null, ms: 0, error: null };
+  return onPath('clangd');
 }
 
 export function clangdInstalled() {

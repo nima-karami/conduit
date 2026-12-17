@@ -4,6 +4,8 @@
  * (docs/plans/2026-10-08-language-coverage.plan.md Task B5.1).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { observe, openDoc, pointOn } from './goto-matrix.mjs';
 import { assert } from './harness.mjs';
 
@@ -275,6 +277,21 @@ export function probeServer(binary, args) {
 }
 
 export const serverInstalled = (binary, args) => probeServer(binary, args).ok;
+
+/** Whether `name` is an executable file in a PATH dir, looked up the way the host's findBinary
+ *  does (src/lsp-binary.ts: `.exe` only on Windows). In-process, so it has no runner-speed
+ *  deadline: spawning `where` for this timed out once on a stalled runner. Same shape as
+ *  probeServer's result, for assertInstalled. */
+export function onPath(name) {
+  const file = process.platform === 'win32' ? `${name}.exe` : name;
+  for (const dir of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
+    const candidate = join(dir, file);
+    if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
+      return { ok: true, path: candidate, status: null, signal: null, ms: 0, error: null };
+    }
+  }
+  return { ok: false, status: null, signal: null, ms: 0, error: 'ENOENT' };
+}
 
 /** Fails naming each `[name, probe]` that did not run and why, so a precheck says which binary. */
 export function assertInstalled(probes, what) {

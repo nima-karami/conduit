@@ -39,7 +39,7 @@ runScenario('goto-matrix-feedback', async ({ app, page, log }) => {
 
   await tapIndex(page);
   const sid = await openSession(page, { path: root });
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
 
   const m = createMatrix('feedback', log);
   const f = (rel) => join(root, rel);

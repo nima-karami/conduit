@@ -98,12 +98,37 @@ describe('FolderHealth', () => {
     const h = harness([a, b], { auto: { '/w/a': true, '/w/b': true }, maxInFlight: 10 });
     const done = Promise.all([h.health.check('a'), h.health.check('b')]);
     await h.tick(0);
-    expect(h.issued.filter((p) => p.toLowerCase().startsWith('c:/x/shared'))).toHaveLength(1);
+    const shared = () => h.issued.filter((p) => p.toLowerCase().startsWith('c:/x/shared'));
+    expect(shared()).toHaveLength(1);
     h.settle('C:/x/shared', true);
+    await h.tick(0);
+    // b joined a stat issued before it began, so it re-measures, but only after that one settled.
+    expect(shared()).toEqual(['C:/x/shared', 'c:/x/shared/']);
+    h.settle('c:/x/shared/', true);
     await h.tick(0);
     await done;
     expect(states(h.reports.find((r) => r.sessionId === 'b'))['c:/x/shared']).toBe('present');
     expect(states(h.reports.find((r) => r.sessionId === 'a'))['c:/x/shared']).toBe('present');
+  });
+
+  it('a check joining a stat issued before it began re-measures a present result (folder deleted between)', async () => {
+    const a = session('a', '/w/a', ['/x/moved']);
+    const h = harness([a], { auto: { '/w/a': true }, maxInFlight: 10 });
+    const first = h.health.check('a', ['/x/moved']);
+    await h.tick(0);
+    // The folder is deleted while that stat is in flight; the focus check comes after.
+    const focus = h.health.check('a', ['/x/moved']);
+    await h.tick(0);
+    expect(h.issued.filter((p) => p === '/x/moved')).toHaveLength(1);
+    h.settle('/x/moved', true);
+    await h.tick(0);
+    await first;
+    expect(h.issued.filter((p) => p === '/x/moved')).toHaveLength(2);
+    h.settle('/x/moved', false);
+    await h.tick(0);
+    await focus;
+    expect(states(h.reports.at(-1))['/x/moved']).toBe('missing');
+    expect(a.missingRoots).toEqual(['/x/moved']);
   });
 
   it('never more than 2 outstanding across keys (S3)', async () => {

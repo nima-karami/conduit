@@ -160,7 +160,7 @@ runScenario('peek-tree-layout', async ({ app, page, log }) => {
   const target = join(root, 'src', 'partner.ts');
   await tapIndex(page);
   const sid = await openSession(page, { path: root });
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
   await openDoc(app, page, sid, target);
 
   const openPeek = async (key) => {

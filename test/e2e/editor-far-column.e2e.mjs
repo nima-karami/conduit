@@ -66,7 +66,7 @@ runScenario('editor-far-column', async ({ page, log }) => {
   const a = `${root}/a.ts`;
   await tapIndex(page);
   await openSession(page, { path: root });
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
   await openViaTree(page, root, ['a.ts']);
   await page.evaluate(() => document.fonts.ready);
   // A web font's `loadingdone` and the re-layout it triggers can land after `ready` resolves;

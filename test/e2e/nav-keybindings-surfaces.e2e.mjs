@@ -216,7 +216,7 @@ runScenario('nav-keybindings-surfaces', async ({ page, log }) => {
 
   await tapIndex(page);
   await openSession(page, { path: root });
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
 
   // ── plan block ──────────────────────────────────────────────────────────────────────────
   writeFileSync(join(plans, 'nav.md'), `# Nav\n\n\`\`\`ts\n${PLAN_TS.join('\n')}\n\`\`\`\n`);

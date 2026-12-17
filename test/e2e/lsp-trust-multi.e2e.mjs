@@ -11,10 +11,10 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clangdProbe, writeClangdFixture } from './clangd-fixture.mjs';
+import { clangdOnDisk, writeClangdFixture } from './clangd-fixture.mjs';
 import { openDoc } from './goto-matrix.mjs';
 import { assert, openSession, runScenario } from './harness.mjs';
-import { assertInstalled, lsp, probeServer, recordTree, waitServerState } from './lsp-fixture.mjs';
+import { assertInstalled, lsp, onPath, recordTree, waitServerState } from './lsp-fixture.mjs';
 import { writePythonFixture } from './python-fixture.mjs';
 import { writeRustFixture } from './rust-fixture.mjs';
 
@@ -40,9 +40,9 @@ async function runPalette(page, query, title) {
 runScenario('lsp-trust-multi', async ({ app, page, log }) => {
   assertInstalled(
     [
-      ['basedpyright-langserver', probeServer('where', ['basedpyright-langserver'])],
-      ['rust-analyzer', probeServer('rust-analyzer', ['--version'])],
-      ['clangd', clangdProbe()],
+      ['basedpyright-langserver', onPath('basedpyright-langserver')],
+      ['rust-analyzer', onPath('rust-analyzer')],
+      ['clangd', clangdOnDisk()],
     ],
     'lsp-trust-multi e2e needs basedpyright, rust-analyzer and clangd installed',
   );

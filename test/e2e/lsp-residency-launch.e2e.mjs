@@ -12,7 +12,14 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { openDoc } from './goto-matrix.mjs';
 import { assert, closeApp, launchApp, openSession, runScenario, tapBridge } from './harness.mjs';
-import { assertInstalled, liveServers, lsp, probeServer, trustViaHost } from './lsp-fixture.mjs';
+import {
+  assertInstalled,
+  liveServers,
+  lsp,
+  onPath,
+  probeServer,
+  trustViaHost,
+} from './lsp-fixture.mjs';
 import { writePythonFixture } from './python-fixture.mjs';
 import { writeRustFixture } from './rust-fixture.mjs';
 
@@ -85,7 +92,7 @@ async function waitLive(page, languageId, ms) {
 runScenario('lsp-residency-launch', async ({ app, page, log }) => {
   assertInstalled(
     [
-      ['basedpyright-langserver', probeServer('where', ['basedpyright-langserver'])],
+      ['basedpyright-langserver', onPath('basedpyright-langserver')],
       ['rust-analyzer', probeServer('rust-analyzer', ['--version'])],
     ],
     'lsp-residency-launch e2e needs basedpyright and rust-analyzer installed',

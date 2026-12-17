@@ -143,7 +143,7 @@ async function backToCall(page) {
 async function ready(page, root) {
   await tapIndex(page);
   await openSession(page, { path: root });
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
 }
 
 const root = makeNavFixture([]);
