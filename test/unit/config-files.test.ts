@@ -1,10 +1,15 @@
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConfigFiles } from '../../server/domain/config-files';
 import { checkAgentsText, loadAgentsConfig } from '../../src/config';
 import { CONFIG_FILE_MAX_BYTES } from '../../src/contracts/machine-config';
 import { tempRoots } from '../helpers/temp-roots';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, openSync: vi.fn(fs.openSync) };
+});
 
 const roots = tempRoots('config-files-');
 afterEach(roots.cleanup);
@@ -116,5 +121,54 @@ describe('checked machine files', () => {
     expect(files.write('agents', 'absent', text)).toEqual({ ok: false, error: 'too_large' });
     writeFileSync(join(dir, 'agents.json'), text);
     expect(files.read('agents')).toEqual({ ok: false, error: 'too_large' });
+  });
+});
+
+describe('config file refusal', () => {
+  it('will not downgrade an existing newer limit rules file', () => {
+    const dir = roots.root();
+    const path = join(dir, 'limit-rules.json');
+    const newer = JSON.stringify({ version: 999, rules: [] });
+    writeFileSync(path, newer);
+    const files = createConfigFiles(dir);
+    const base = files.read('limits');
+    if (!base.ok) throw new Error(base.error);
+    expect(files.write('limits', base.rev, limitText)).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    expect(readFileSync(path, 'utf8')).toBe(newer);
+  });
+
+  it.each(['constructor', '__proto__', '../elsewhere'])('refuses file name %s', (file) => {
+    const files = createConfigFiles(roots.root());
+    expect(Reflect.apply(files.read, files, [file])).toEqual({ ok: false, error: 'unavailable' });
+    expect(Reflect.apply(files.write, files, [file, 'absent', '[]'])).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+  });
+
+  it('refuses invalid UTF-8 and leaves the original bytes in place', () => {
+    const dir = roots.root();
+    const path = join(dir, 'agents.json');
+    const invalid = Buffer.from([0xff]);
+    writeFileSync(path, invalid);
+    const files = createConfigFiles(dir);
+    expect(files.read('agents')).toEqual({ ok: false, error: 'unavailable' });
+    expect(files.write('agents', 'absent', '[]')).toEqual({ ok: false, error: 'unavailable' });
+    expect(readFileSync(path)).toEqual(invalid);
+  });
+
+  it('refuses a directory in place of a config file', () => {
+    const dir = roots.root();
+    const path = join(dir, 'limit-rules.json');
+    mkdirSync(path);
+    vi.mocked(openSync).mockClear();
+    const files = createConfigFiles(dir);
+    expect(files.read('limits')).toEqual({ ok: false, error: 'unavailable' });
+    expect(files.write('limits', 'absent', limitText)).toEqual({ ok: false, error: 'unavailable' });
+    expect(statSync(path).isDirectory()).toBe(true);
+    expect(openSync).not.toHaveBeenCalled();
   });
 });

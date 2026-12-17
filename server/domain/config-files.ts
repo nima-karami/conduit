@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { atomicWriteFileSync } from '../../src/atomic-write';
 import { checkAgentsText } from '../../src/config';
 import { CONFIG_FILE_MAX_BYTES, type ConfigFile } from '../../src/contracts/machine-config';
+import { judgePersistedVersion } from '../../src/contracts/session-identity';
 import { compileLimitRules, parseLimitRulesFile } from '../../src/limit-rules';
 
 export interface ConfigFiles {
@@ -55,6 +56,21 @@ function readConfig(path: string): ReturnType<ConfigFiles['read']> {
   }
 }
 
+function isNewerLimitRules(text: string): boolean {
+  try {
+    const doc: unknown = JSON.parse(text);
+    return (
+      typeof doc === 'object' &&
+      doc !== null &&
+      'version' in doc &&
+      judgePersistedVersion('limit-rules.json', doc.version) === 'newer'
+    );
+  } catch {
+    // The checked editor can repair malformed JSON that was read successfully.
+    return false;
+  }
+}
+
 function checkLimitRules(text: string): string | null {
   let parsed: ReturnType<typeof parseLimitRulesFile>;
   try {
@@ -74,13 +90,18 @@ function checkLimitRules(text: string): string | null {
 export function createConfigFiles(userData: string): ConfigFiles {
   return {
     read(file) {
+      if (!Object.hasOwn(NAMES, file)) return { ok: false, error: 'unavailable' };
       return readConfig(join(userData, NAMES[file]));
     },
     write(file, baseRev, text) {
+      if (!Object.hasOwn(NAMES, file)) return { ok: false, error: 'unavailable' };
       if (Buffer.byteLength(text) > CONFIG_FILE_MAX_BYTES) return { ok: false, error: 'too_large' };
       const path = join(userData, NAMES[file]);
       const previous = readConfig(path);
       if (!previous.ok) return previous;
+      if (file === 'limits' && previous.rev !== 'absent' && isNewerLimitRules(previous.text)) {
+        return { ok: false, error: 'unavailable' };
+      }
       if (baseRev !== previous.rev) return { ok: false, error: 'stale' };
 
       if (file === 'agents') {

@@ -257,3 +257,85 @@ describe('machine settings', () => {
     expect(readFileSync(file, 'utf8')).toBe(original);
   });
 });
+
+describe('reviewed machine settings', () => {
+  it('checks the current registry for the default agent while leaving local patches permissive', () => {
+    const known = new Set(['claude']);
+    const settings = new ServerSettingsStore(
+      roots.root(),
+      () => {},
+      (id) => known.has(id),
+    );
+    const { rev } = remoteSettings(settings);
+    for (const id of ['unknown', 'x'.repeat(1_000_000)]) {
+      expect(settings.setChecked(rev, { defaultAgentId: id })).toEqual({
+        ok: false,
+        error: 'invalid_value',
+        key: 'defaultAgentId',
+      });
+    }
+    expect(settings.setChecked(rev, { defaultAgentId: 'claude' }).ok).toBe(true);
+    known.delete('claude');
+    const current = remoteSettings(settings);
+    expect(settings.setChecked(current.rev, { defaultAgentId: 'claude' }).ok).toBe(false);
+    expect(settings.setChecked(current.rev, { defaultAgentId: '' }).ok).toBe(true);
+    expect(settings.patch({ defaultAgentId: 'local-value' })).toBe(true);
+  });
+
+  it('rejects prototype keys and nested values', () => {
+    const settings = new ServerSettingsStore(roots.root(), () => {});
+    const before = remoteSettings(settings);
+    for (const [key, value] of [
+      ['__proto__', { trackCwd: false }],
+      ['constructor', false],
+      ['trackCwd', { value: false }],
+      ['autoResume', ['always']],
+    ]) {
+      expect(settings.setChecked(before.rev, { [String(key)]: value })).toEqual({
+        ok: false,
+        error: 'invalid_value',
+        key,
+      });
+    }
+    expect(settings.remoteView()).toEqual(before);
+  });
+
+  it('makes an empty checked patch a no-op even if the file cannot be written', () => {
+    const dir = roots.root();
+    const file = join(dir, 'server-settings.json');
+    const settings = new ServerSettingsStore(dir, () => {});
+    const { rev } = remoteSettings(settings);
+    unlinkSync(file);
+    mkdirSync(file);
+    expect(settings.setChecked(rev, {})).toEqual({ ok: true, rev });
+  });
+
+  it('includes local changes in the checked revision', () => {
+    const settings = new ServerSettingsStore(roots.root(), () => {});
+    const { rev, values } = remoteSettings(settings);
+    settings.patch({ trackCwd: !values.trackCwd });
+    const changed = remoteSettings(settings);
+    expect(changed.rev).not.toBe(rev);
+    expect(settings.setChecked(rev, { trackCwd: values.trackCwd })).toEqual({
+      ok: false,
+      error: 'stale',
+    });
+  });
+
+  it('does not persist raw legacy keys during default-agent migration', () => {
+    const dir = roots.root();
+    const file = join(dir, 'server-settings.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: 1,
+        settings: { autoResumeOnLimit: false, trackCwd: 'wrong type' },
+      }),
+    );
+    const settings = new ServerSettingsStore(dir, () => {});
+    const written = JSON.parse(readFileSync(file, 'utf8')).settings;
+    expect(written).toEqual(settings.get());
+    expect(written).not.toHaveProperty('autoResumeOnLimit');
+    expect(written.trackCwd).toBeTypeOf('boolean');
+  });
+});

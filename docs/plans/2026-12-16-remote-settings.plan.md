@@ -72,6 +72,7 @@ export const CONFIG_FILE_MAX_BYTES = 256 * 1024;
 export type Consequence = 'agents_lose_access' | 'native_launch';
 // server/domain/server-settings.ts   ServerSettingsStore gains
 remoteView(): { rev: string; values: RemoteSettings } | { error: 'unavailable' };
+// The store's known-agent predicate comes from the live registry; '' selects no default.
 setChecked(baseRev: string, patch: unknown): { ok: true; rev: string } | { ok: false; error: 'stale' | 'unavailable' } | { ok: false; error: 'invalid_value'; key: string };
 // server/domain/config-files.ts  (new)
 export interface ConfigFiles {
@@ -225,9 +226,9 @@ export function useSettingsTarget(): SettingsTarget;
 **Files:** First commit, now: create `src/contracts/machine-config.ts` with `ConfigFile` and `CONFIG_FILE_MAX_BYTES`. Second, after M1's lanes: its other E1 parts, `src/contracts/server-protocol.ts`, `src/settings-mirror.ts`. Test `test/unit/contracts.test.ts`, `test/unit/settings-mirror.test.ts`.
 - [ ] 'the remote keys leave out the network address, port, and old policy keys' — an exact list, so a new server key must be decided on. `defaultAgentId` joins the server keys. 'a key the server didn't send keeps the app's value': `mirrorServerKeys` copies `server[k]` even when it is undefined (`src/settings-mirror.ts:10`), so an older server would wipe the default agent. It now skips keys the server's object doesn't own; a key sent as `''` still lands.
 #### Task 1.2: Settings (G1)
-**Files:** Modify `server/domain/server-settings.ts`. Test `test/unit/server-settings-migration.test.ts`.
+**Files:** Modify `server/domain/server-settings.ts` and wire its known-agent predicate to the live registry where the store is built in `server/domain/index.ts`. Test `test/unit/server-settings-migration.test.ts`.
 - [ ] 'an existing server file without defaultAgentId takes it once from settings.json'; a later change to `settings.json` doesn't win; with neither file it is `''`.
-- [ ] 'setChecked refuses an old rev and changes nothing'. 'a value coercion would alter is invalid_value with its key': an unknown `autoResume` mode, a machine name `printableName` rejects, a number for a boolean. 'a key outside the remote list, `autoResumeMessage` too, is invalid_value'. 'a file that can't be written is unavailable, and memory keeps the old value'. `patch` keeps its behaviour for the local window.
+- [ ] 'setChecked refuses an old rev and changes nothing'. 'a value coercion would alter is invalid_value with its key': an unknown `autoResume` mode, a machine name `printableName` rejects, a number for a boolean. 'a key outside the remote list, `autoResumeMessage` too, is invalid_value'. 'a file that can't be written is unavailable, and memory keeps the old value'. `setChecked` accepts only a known agent id or `''` for `defaultAgentId`; `patch` keeps its behaviour for the local window.
 #### Task 1.3: The two files (G2)
 **Files:** Create `server/domain/config-files.ts`. Modify `src/config.ts` (export `checkAgentsText(text: string): { ok: true; defs: AgentDefinition[] } | { ok: false; message: string }`, built on `parseEntry`). Test `test/unit/config-files.test.ts`.
 - [ ] 'one bad agent entry refuses the whole file and names it', as do a duplicate id, more than `MAX_AGENTS`, and text that isn't an array; the loader at start stays forgiving.

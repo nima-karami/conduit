@@ -51,6 +51,7 @@ export class ServerSettingsStore {
   constructor(
     userData: string,
     private readonly onError: (message: string) => void,
+    private readonly isKnownAgentId: (id: string) => boolean = () => false,
   ) {
     this.file = join(userData, FILE);
     let parsed: unknown;
@@ -114,7 +115,7 @@ export class ServerSettingsStore {
       const needsDefaultAgent = !Object.hasOwn(rawSettings, 'defaultAgentId');
       if (needsDefaultAgent) rawSettings.defaultAgentId = restoreSettings(appBlob).defaultAgentId;
       this.value = pick(rawSettings);
-      if (needsDefaultAgent) this.write(rawSettings);
+      if (needsDefaultAgent) this.write();
       return;
     }
     if (sourceFile.kind === 'unreadable') {
@@ -149,13 +150,22 @@ export class ServerSettingsStore {
     if ('error' in current) return { ok: false, error: current.error };
     if (baseRev !== current.rev) return { ok: false, error: 'stale' };
     if (!isRecord(patch)) return { ok: false, error: 'invalid_value', key: '' };
+    const prototype = Object.getPrototypeOf(patch);
+    if (prototype !== Object.prototype && prototype !== null) {
+      return { ok: false, error: 'invalid_value', key: '' };
+    }
+    const entries = Object.entries(patch);
+    if (entries.length === 0) return { ok: true, rev: current.rev };
 
     const next = pick({ ...this.value, ...patch });
-    for (const [key, value] of Object.entries(patch)) {
+    for (const [key, value] of entries) {
       if (
         !Object.hasOwn(current.values, key) ||
         Reflect.get(next, key) !== value ||
-        (key === 'networkSelfName' && typeof value === 'string' && !printableName(value))
+        (key === 'networkSelfName' && !printableName(next.networkSelfName)) ||
+        (key === 'defaultAgentId' &&
+          next.defaultAgentId !== '' &&
+          !this.isKnownAgentId(next.defaultAgentId))
       ) {
         return { ok: false, error: 'invalid_value', key };
       }
@@ -200,7 +210,7 @@ export class ServerSettingsStore {
     }
   }
 
-  private write(settings: object = this.value): boolean {
+  private write(settings = this.value): boolean {
     if (!this.writable) return false;
     try {
       atomicWriteFileSync(
