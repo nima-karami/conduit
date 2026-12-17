@@ -1,7 +1,9 @@
+import { components } from 'virtual:conduit-components';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import * as icons from '../../../webview/icons';
 
 const { SessionGlyph, ...chromeExports } = icons;
+const glyphs = new Map(Object.entries(chromeExports));
 
 function IconGallery() {
   return (
@@ -14,20 +16,25 @@ function IconGallery() {
         listStyle: 'none',
       }}
     >
-      {Object.entries(chromeExports)
-        .filter(([name]) => name.startsWith('Icon'))
-        .map(([name, Icon]) => {
-          if (typeof Icon !== 'function') return null;
+      {components
+        .filter(({ file, exported }) => file === 'webview/icons.tsx' && exported)
+        .map(({ name }) => {
+          if (name === 'SessionGlyph') {
+            return (
+              <li key={name}>
+                <SessionGlyph icon={{ type: 'kind', kind: 'terminal' }} size={24} />{' '}
+                <code>{name}</code>
+              </li>
+            );
+          }
+          const Icon = glyphs.get(name);
+          if (typeof Icon !== 'function') throw new Error(`No gallery renderer for ${name}`);
           return (
             <li key={name}>
               <Icon size={24} /> <code>{name}</code>
             </li>
           );
         })}
-      <li>
-        <SessionGlyph icon={{ type: 'kind', kind: 'terminal' }} size={24} />{' '}
-        <code>SessionGlyph</code>
-      </li>
     </ul>
   );
 }

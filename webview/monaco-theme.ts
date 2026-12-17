@@ -4,20 +4,26 @@ import { cssVar } from './css-var';
 /** "#rrggbb" + alpha → "#rrggbbaa". Monaco colours accept 8-digit hex; returns the
  *  input unchanged when alpha is opaque or the value isn't a 6-digit hex. */
 function withAlpha(hex: string, a: number): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m || a >= 1) return m ? `#${m[1]}` : hex;
+  const color = expandHex(hex.trim());
+  const m = /^#?([0-9a-f]{6})$/i.exec(color);
+  if (!m || a >= 1) return m ? `#${m[1]}` : color;
   const aa = Math.round(Math.max(0, Math.min(1, a)) * 255)
     .toString(16)
     .padStart(2, '0');
   return `#${m[1]}${aa}`;
 }
 
+function expandHex(value: string): string {
+  return /^#[0-9a-f]{3,4}$/i.test(value)
+    ? value.replace(/[0-9a-f]/gi, (digit) => digit.repeat(2))
+    : value;
+}
+
 /** Monaco parses theme colours as hex only, but the contract states the washes
  *  (--code-selection, --diff-add, --diff-remove) as rgba(). Converts either form to
  *  hex; returns the fallback when the value is neither. */
 function toHex(css: string, fallback: string): string {
-  const v = css.trim();
-  if (/^#[0-9a-f]{3,4}$/i.test(v)) return v.replace(/[0-9a-f]/gi, (digit) => digit.repeat(2));
+  const v = expandHex(css.trim());
   if (/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return v;
   const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)$/i.exec(v);
   if (!m) return fallback;

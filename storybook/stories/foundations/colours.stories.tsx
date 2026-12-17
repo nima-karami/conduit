@@ -7,30 +7,7 @@ function ColourSwatches() {
   const { settings } = useSettings();
   const [tokens, setTokens] = useState<ReturnType<typeof liveTokens>>([]);
   useEffect(() => {
-    setTokens(
-      liveTokens([
-        '--bg',
-        '--panel',
-        '--raise',
-        '--text',
-        '--border',
-        '--accent',
-        '--on-accent',
-        '--green',
-        '--amber',
-        '--red',
-        '--blue',
-        '--violet',
-        '--success',
-        '--danger',
-        '--code-base',
-        '--scrollbar-thumb',
-        '--state-',
-        '--syn-',
-        '--mark-',
-        '--timer-',
-      ]).filter(({ value }) => CSS.supports('color', value)),
-    );
+    setTokens(liveTokens(['--']).filter(({ value }) => CSS.supports('color', value)));
   }, [settings]);
   return (
     <ul

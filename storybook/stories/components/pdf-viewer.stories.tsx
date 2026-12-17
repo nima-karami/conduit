@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
 import { PdfViewer } from '../../../webview/components/pdf-viewer';
+import { ViewerLifecycle } from '../../fixtures/viewer-lifecycle';
 import { pdfDoc } from '../../fixtures/viewers';
 
 const meta = {
@@ -9,8 +10,14 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   decorators: [
     (Story) => (
-      <div style={{ display: 'grid', height: '100vh' }}>
-        <Story />
+      <div className="termwrap" style={{ height: '100vh' }}>
+        <div className="docpanel">
+          <div className="docpanel__body">
+            <ViewerLifecycle>
+              <Story />
+            </ViewerLifecycle>
+          </div>
+        </div>
       </div>
     ),
   ],
@@ -23,8 +30,7 @@ export const Report: StoryObj<typeof meta> = {
     await waitFor(
       () => {
         const canvas = canvasElement.querySelector('canvas');
-        if (!canvas || !canvas.width || !canvas.height)
-          throw new Error('The report has no PDF canvas');
+        if (!canvas?.width || !canvas.height) throw new Error('The report has no PDF canvas');
         const pixels = canvas
           .getContext('2d')
           ?.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -40,4 +46,23 @@ export const Report: StoryObj<typeof meta> = {
 
 export const LoadError: StoryObj<typeof meta> = {
   args: { doc: { ...pdfDoc, pdf: undefined, error: 'The report exceeds the preview size limit.' } },
+};
+
+export const Loading: StoryObj<typeof meta> = {};
+
+const corruptPdf = '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>';
+
+export const Corrupt: StoryObj<typeof meta> = {
+  args: {
+    doc: {
+      ...pdfDoc,
+      pdf: {
+        dataUrl: `data:application/pdf;base64,${btoa(corruptPdf)}`,
+        bytes: corruptPdf.length,
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/could not be opened/)).toBeVisible();
+  },
 };

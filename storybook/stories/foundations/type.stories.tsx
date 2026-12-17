@@ -8,20 +8,18 @@ function TypeSpecimens() {
   const [tokens, setTokens] = useState<ReturnType<typeof liveTokens>>([]);
   useEffect(() => {
     setTokens(
-      liveTokens([
-        '--font-',
-        '--density-font',
-        '--density-line-height',
-        '--density-band-font',
-        '--label-',
-      ]),
+      liveTokens(['--']).filter(({ name }) =>
+        /(?:^--font-|^--label-|-font(?:-|$)|-line-height$)/.test(name),
+      ),
     );
   }, [settings]);
 
   return (
     <>
       {tokens
-        .filter(({ name }) => name.startsWith('--font-') && name !== '--font-scale')
+        .filter(
+          ({ name, value }) => name.startsWith('--font-') && CSS.supports('font-family', value),
+        )
         .map(({ name }) => (
           <section key={name}>
             <code>{name}</code>

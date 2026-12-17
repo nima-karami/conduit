@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { MarkdownViewer } from '../../../webview/components/markdown-viewer';
-import { longMarkdownDoc, markdownDoc } from '../../fixtures/viewers';
+import { diagramSource, longMarkdownDoc, markdownDoc } from '../../fixtures/viewers';
 
 const meta = {
   title: 'Surfaces/Markdown viewer',
@@ -9,8 +9,12 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   decorators: [
     (Story) => (
-      <div style={{ height: '100vh' }}>
-        <Story />
+      <div className="termwrap" style={{ height: '100vh' }}>
+        <div className="docpanel docpage">
+          <div className="docpanel__body">
+            <Story />
+          </div>
+        </div>
       </div>
     ),
   ],
@@ -40,3 +44,18 @@ export const Source: StoryObj<typeof meta> = {
 };
 export const LongText: StoryObj<typeof meta> = { args: { doc: longMarkdownDoc } };
 export const Empty: StoryObj<typeof meta> = { args: { doc: { ...markdownDoc, content: '' } } };
+
+export const WithDiagram: StoryObj<typeof meta> = {
+  args: {
+    doc: {
+      ...markdownDoc,
+      content: `${markdownDoc.content}\n\`\`\`mermaid\n${diagramSource}\`\`\`\n`,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      () => expect(canvasElement.querySelector('.mermaid-diagram__svg svg')).toBeVisible(),
+      { timeout: 10_000 },
+    );
+  },
+};

@@ -2,11 +2,19 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
 import { MermaidDiagram } from '../../../webview/components/mermaid-diagram';
 import { LONG_TEXT } from '../../fixtures/base';
+import { ViewerLifecycle } from '../../fixtures/viewer-lifecycle';
 import { diagramSource } from '../../fixtures/viewers';
 
 const meta = {
   title: 'Surfaces/Mermaid diagram',
   component: MermaidDiagram,
+  decorators: [
+    (Story) => (
+      <ViewerLifecycle>
+        <Story />
+      </ViewerLifecycle>
+    ),
+  ],
   args: { source: diagramSource },
   play: async ({ canvasElement }) => {
     await waitFor(

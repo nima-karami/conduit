@@ -4,16 +4,28 @@ import { useSettings } from '../../../webview/settings';
 import { liveTokens } from './live-tokens';
 
 const groups = [
-  { label: 'Spacing', prefixes: ['--density-', '--win-pad', '--gutter'] },
-  { label: 'Radius', prefixes: ['--r-'] },
-  { label: 'Elevation', prefixes: ['--elev-', '--glow-', '--accent-shadow'] },
+  {
+    label: 'Spacing',
+    matches:
+      /^(?:--density-(?!.*(?:font|line-height))|--win-pad$)|(?:-gap|-gutter|-inset|-spacing|^--gutter)$/,
+  },
+  { label: 'Radius', matches: /^(?:--r-)|-radius$/ },
+  { label: 'Elevation', matches: /^(?:--elev-|--glow-)|-shadow$/ },
 ];
 
 function Dimensions() {
   const { settings } = useSettings();
   const [tokens, setTokens] = useState<ReturnType<typeof liveTokens>[]>([]);
   useEffect(() => {
-    setTokens(groups.map(({ prefixes }) => liveTokens(prefixes)));
+    const live = liveTokens(['--']);
+    setTokens(
+      groups.map(({ matches, label }) =>
+        live.filter(
+          ({ name, value }) =>
+            matches.test(name) && (label !== 'Spacing' || CSS.supports('padding', value)),
+        ),
+      ),
+    );
   }, [settings]);
   return groups.map(({ label }, index) => (
     <section key={label}>
