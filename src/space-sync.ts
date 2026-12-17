@@ -165,3 +165,185 @@ export function isSpaceSyncBody(v: unknown): v is SpaceSyncBody {
   }
   return live <= SPACE_RECORDS_MAX && deleted <= SPACE_TOMBSTONES_MAX;
 }
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareStamp(a: SpaceStamp, b: SpaceStamp): number {
+  return a.n - b.n || compareText(a.by, b.by);
+}
+
+function sharesId(a: readonly string[], b: readonly string[]): boolean {
+  return a.some((id) => b.includes(id));
+}
+
+function covers(tombstone: SpaceTombstone, ids: readonly string[], stamp: SpaceStamp): boolean {
+  return compareStamp(tombstone.stamp, stamp) > 0 && ids.every((id) => tombstone.ids.includes(id));
+}
+
+function unionIds(ids: readonly string[], others: readonly string[]): string[] {
+  return [...new Set([...ids, ...others])].sort().slice(0, SPACE_IDS_MAX);
+}
+
+function settle(book: SpaceBook, options: MergeOptions, changes: SpaceChange[]): void {
+  for (const space of [...book.spaces]) {
+    const covering = book.tombstones.filter((tombstone) =>
+      covers(tombstone, space.sharedIds, space.stamp),
+    );
+    const winner = covering.reduce<SpaceTombstone | undefined>(
+      (highest, entry) =>
+        !highest || compareStamp(entry.stamp, highest.stamp) > 0 ? entry : highest,
+      undefined,
+    );
+    if (winner) {
+      if (!options.mustKeep(space.id)) {
+        book.spaces = book.spaces.filter((candidate) => candidate.id !== space.id);
+        changes.push({ kind: 'deleted', localId: space.id, name: space.name });
+      } else if (space.held?.by !== winner.stamp.by) {
+        space.held = { by: winner.stamp.by };
+        changes.push({ kind: 'held', localId: space.id, name: space.name });
+      }
+    }
+    for (const tombstone of book.tombstones) {
+      if (!covering.includes(tombstone)) {
+        tombstone.ids = tombstone.ids.filter((id) => !space.sharedIds.includes(id));
+      }
+    }
+  }
+  const distinct = new Map<string, SpaceTombstone>();
+  for (const tombstone of book.tombstones) {
+    if (!tombstone.ids.length) continue;
+    const key = tombstone.ids.join('\n');
+    const previous = distinct.get(key);
+    if (!previous || compareStamp(tombstone.stamp, previous.stamp) > 0)
+      distinct.set(key, tombstone);
+  }
+  book.tombstones = [...distinct.values()];
+}
+
+function combine(
+  space: StoredSpace,
+  record: SpaceRecord,
+  changes: SpaceChange[],
+  matched: boolean,
+): void {
+  const previousName = space.name;
+  const winner =
+    compareStamp(record.stamp, space.stamp) ||
+    compareText(wireName(record.name), wireName(space.name));
+  if (winner > 0) {
+    space.name = record.name;
+    space.stamp = record.stamp;
+  }
+  space.sharedIds = unionIds(space.sharedIds, record.ids);
+  space.fresh = false;
+  delete space.held;
+  if (matched) changes.push({ kind: 'matched', localId: space.id, name: space.name });
+  if (space.name !== previousName)
+    changes.push({ kind: 'renamed', localId: space.id, name: space.name });
+}
+
+export function mergeSpaces(
+  book: SpaceBook,
+  from: string,
+  frame: SpaceSyncBody,
+  o: MergeOptions,
+): MergeResult {
+  const first = frame.first || !book.peers.includes(from);
+  const next: SpaceBook = {
+    spaces: book.spaces.map((space) => ({ ...space })).sort((a, b) => a.order - b.order),
+    tombstones: book.tombstones.map((tombstone) => ({
+      ...tombstone,
+      ids: [...tombstone.ids].sort(),
+    })),
+    peers: [...new Set([...book.peers, from])],
+  };
+  const changes: SpaceChange[] = [];
+  const refused: MergeResult['refused'] = [];
+  const incoming: SpaceTombstone[] = [];
+  const live: SpaceRecord[] = [];
+  const clock = clockOf(book);
+  for (const record of frame.records) {
+    if (record.stamp.n - clock > SPACE_STAMP_JUMP_MAX)
+      refused.push({ name: record.name, reason: 'stamp' });
+    else if (record.deleted) incoming.push({ ids: [...record.ids].sort(), stamp: record.stamp });
+    else if (!normalizeProjectName(record.name))
+      refused.push({ name: record.name, reason: 'name' });
+    else live.push(record);
+  }
+
+  const touched = new Set<string>();
+  const pending: SpaceRecord[] = [];
+  const knownDeletes = [...next.tombstones, ...incoming];
+  for (const record of live) {
+    const hits = next.spaces.filter(
+      (space) =>
+        sharesId(space.sharedIds, record.ids) &&
+        (!space.held ||
+          !knownDeletes.some((tombstone) => covers(tombstone, record.ids, record.stamp))),
+    );
+    const [winner, ...split] = hits;
+    if (!winner) {
+      pending.push(record);
+      continue;
+    }
+    const ids = [...new Set([...record.ids, ...hits.flatMap((space) => space.sharedIds)])].sort();
+    combine(winner, { ...record, ids }, changes, false);
+    for (const [i, space] of split.entries()) {
+      const key = ids.join('\n');
+      space.sharedIds = [o.hash(i === 0 ? key : `${key}\n${i}`)];
+      space.fresh = false;
+    }
+    for (const hit of hits) touched.add(hit.id);
+  }
+
+  for (const tombstone of incoming) {
+    const previous = next.tombstones.find(
+      (entry) =>
+        entry.ids.length === tombstone.ids.length &&
+        entry.ids.every((id, i) => id === tombstone.ids[i]),
+    );
+    if (!previous) next.tombstones.push(tombstone);
+    else if (compareStamp(tombstone.stamp, previous.stamp) > 0) previous.stamp = tombstone.stamp;
+  }
+  settle(next, o, changes);
+
+  let order = book.spaces.reduce((highest, space) => Math.max(highest, space.order), -1);
+  for (const record of pending) {
+    if (next.tombstones.some((tombstone) => covers(tombstone, record.ids, record.stamp))) continue;
+    const name = wireName(record.name).toLowerCase();
+    const match = next.spaces.find(
+      (space) =>
+        !space.held &&
+        !touched.has(space.id) &&
+        (first || record.fresh || space.fresh) &&
+        wireName(space.name).toLowerCase() === name &&
+        !incoming.some((tombstone) => sharesId(tombstone.ids, space.sharedIds)),
+    );
+    if (match) {
+      combine(match, record, changes, true);
+      touched.add(match.id);
+    } else {
+      const id = o.newLocalId();
+      next.spaces.push({
+        id,
+        order: ++order,
+        name: record.name,
+        sharedIds: [...record.ids].sort(),
+        stamp: record.stamp,
+        fresh: record.fresh,
+      });
+      touched.add(id);
+      changes.push({ kind: 'added', localId: id, name: record.name });
+    }
+  }
+  settle(next, o, changes);
+  if (next.tombstones.length > SPACE_TOMBSTONES_MAX) {
+    next.tombstones.sort(
+      (a, b) => compareStamp(b.stamp, a.stamp) || compareText(a.ids.join('\n'), b.ids.join('\n')),
+    );
+    next.tombstones.length = SPACE_TOMBSTONES_MAX;
+  }
+  return { book: next, changes, refused };
+}
