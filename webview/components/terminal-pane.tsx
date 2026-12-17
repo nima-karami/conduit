@@ -98,6 +98,7 @@ import {
 import { isViewportAtBottom, shouldHandleWheelLocally, wheelScrollLines } from '../terminal-scroll';
 import { attachScrollDiagnostics } from '../terminal-scroll-diagnostics';
 import { createPtySizeSync, terminalFaceLoaded } from '../terminal-size';
+import { shouldFocusOnTerminalStart } from '../terminal-start-focus';
 import { createTerminalTokenCache } from '../terminal-token-cache';
 import { pushToast } from '../toast-store';
 import { buildXtermTheme } from '../xterm-theme';
@@ -1117,7 +1118,8 @@ export function TerminalPane({
             cwd: cwdRef.current,
             ...(startModeRef.current === 'view' ? { mode: 'view' as const } : {}),
           });
-          term.focus();
+          const pane = ref.current;
+          if (pane && shouldFocusOnTerminalStart(pane)) term.focus();
         } else {
           tellHostSize(sentSizeRef, sessionId, term);
         }

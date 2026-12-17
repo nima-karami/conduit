@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A terminal that takes a moment to start no longer interrupts typing in a dialog or another pane.
+
 ## [0.80.3] — 2026-12-17
 
 ### Fixed
