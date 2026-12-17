@@ -52,8 +52,10 @@ import {
   APP_HELLO_TIMEOUT_MS,
   type WindowPresence as C2WindowPresence,
   type DataStores,
+  SERVER_SETTINGS_KEYS,
   type ServerEvents,
   type ServerMethods,
+  type ServerSettings,
   type SessionMutation,
 } from '../src/contracts/server-protocol';
 import { SERVER_EXHAUSTED_FILE } from '../src/contracts/session-identity';
@@ -1471,6 +1473,7 @@ app.whenReady().then(() => {
   // User settings (theme/fonts/layout/behaviour), persisted to settings.json.
   const settingsFileExistedAtLoad = fs.existsSync(settingsFile());
   let settings: AppSettings = restoreSettings(readBlob(settingsFile()));
+  let missingServerKeys: (keyof ServerSettings)[] = [];
   const releaseNotesOffers = new Map<number, string>();
 
   // Diagnostics logger (Slice A): the host's sole disk writer. Constructed here — before
@@ -1609,6 +1612,7 @@ app.whenReady().then(() => {
         repos,
         launchers: stores.launchers,
         settings,
+        missingServerKeys,
         about: aboutInfo,
         windowId,
       } satisfies HostToWebview);
@@ -2528,8 +2532,14 @@ app.whenReady().then(() => {
     openFileInEditor: sendOpenFileInEditor,
     sessionsApplied,
     onServerSettings: (s) => {
+      const missing = SERVER_SETTINGS_KEYS.filter((key) => !Object.hasOwn(s, key));
+      const keysChanged = missing.join(',') !== missingServerKeys.join(',');
+      missingServerKeys = missing;
       const next = mirrorServerKeys(settings, s);
-      if (JSON.stringify(next) === JSON.stringify(settings)) return;
+      if (JSON.stringify(next) === JSON.stringify(settings)) {
+        if (keysChanged) postState();
+        return;
+      }
       settings = next;
       persistFile(settingsFile(), serializeSettings(settings), 'settings.json');
       postState();
@@ -4488,6 +4498,60 @@ app.whenReady().then(() => {
         case 'network:get':
           replyHere({ type: 'network:state', state: await callServer('link.list', {}) });
           break;
+        case 'remote:config': {
+          if (
+            e.senderFrame !== e.sender.mainFrame ||
+            windows.get(senderId) !== senderWin ||
+            !presence.isReady(senderId) ||
+            !Number.isSafeInteger(m.requestId) ||
+            m.requestId <= 0
+          )
+            break;
+          let result: ServerMethods['remote.config']['result'];
+          try {
+            result = await callServer('remote.config', { machineId: m.machineId, op: m.op });
+          } catch (error) {
+            result = {
+              ok: false,
+              error:
+                error instanceof ServerCallError && error.kind === 'invalid'
+                  ? 'invalid_value'
+                  : 'unavailable',
+              message: 'Could not manage this machine’s configuration.',
+            };
+          }
+          replyHere({ type: 'remote:configResult', requestId: m.requestId, result });
+          break;
+        }
+        case 'remote:update': {
+          if (
+            e.senderFrame !== e.sender.mainFrame ||
+            windows.get(senderId) !== senderWin ||
+            !presence.isReady(senderId) ||
+            !Number.isSafeInteger(m.requestId) ||
+            m.requestId <= 0
+          )
+            break;
+          let error: string | null = 'This linked machine could not be updated.';
+          try {
+            const network = await callServer('link.list', {});
+            const machine = network.machines.find(({ machine_id }) => machine_id === m.machineId);
+            if (machine) {
+              const result = await callServer(
+                'link.sshBootstrap',
+                { target: machine.target },
+                {
+                  timeoutMs: MACHINES_CONNECT_TIMEOUT_MS,
+                },
+              );
+              if (result.ok) error = null;
+            }
+          } catch (failure) {
+            log.warn('network', 'linked machine update failed', { error: String(failure) });
+          }
+          replyHere({ type: 'remote:updateResult', requestId: m.requestId, error });
+          break;
+        }
         case 'remote:manage': {
           try {
             const reply = await callServer('remote.agent', {

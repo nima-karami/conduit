@@ -76,6 +76,17 @@ it('admits space sync on both linked channels', () => {
   expect(admits(frameLane('space.sync'), 'accepted')).toBe(true);
 });
 
+it('accepts configuration requests only from the controller and results only from the server', () => {
+  expect(frameLane('config.req')).toBe('control');
+  expect(admits(frameLane('config.req'), 'accepted')).toBe(true);
+  expect(admits(frameLane('config.req'), 'dialed')).toBe(false);
+  for (const type of ['config.res', 'config.changed'] as const) {
+    expect(frameLane(type)).toBe('served');
+    expect(admits(frameLane(type), 'accepted')).toBe(false);
+    expect(admits(frameLane(type), 'dialed')).toBe(true);
+  }
+});
+
 it('sends agent requests on the control lane and responses on the served lane', () => {
   expect(frameLane('agent.req')).toBe('control');
   expect(frameLane('agent.res')).toBe('served');

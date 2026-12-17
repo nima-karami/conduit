@@ -10,7 +10,9 @@ import {
 } from 'react';
 import type { AgentCli } from '../../src/conduit-mcp/install-types';
 import type { LibraryCollection } from '../../src/contracts/library';
+import type { ConfigOp, ConfigResult, RemoteSettings } from '../../src/contracts/machine-config';
 import type { AutoResumeMode } from '../../src/contracts/scheduler';
+import type { ServerSettings } from '../../src/contracts/server-protocol';
 import type { LogLevel } from '../../src/logging';
 import type { FileManagerStatus } from '../../src/os-integration/status';
 import type { AboutInfo } from '../../src/protocol';
@@ -38,15 +40,24 @@ import {
   openExternal,
   readLogTail,
   revealLogs,
+  subscribe,
 } from '../bridge';
 import { CHROME_STR } from '../chrome-strings';
 import { AGENT_SETUP_STR, MCP_STR, type McpTabId } from '../conduit-mcp-strings';
 import { visibleLink } from '../guest-links-view-model';
+import { requestHost } from '../host-request';
 import { IconCheck, IconChevron, IconDownload, IconRefreshCw } from '../icons';
 import { LibraryNavigation } from '../library-browser';
 import { LIBRARY_STR } from '../library-strings';
+import { connectMachine } from '../machines-store';
 import { useNetworkState } from '../network-store';
 import { useSettings } from '../settings';
+import {
+  type SettingsTarget,
+  SettingsTargetProvider,
+  useSettingsTarget,
+  useSettingsTargetDetail,
+} from '../settings-target';
 import { DEFAULT_CUSTOM, validateShader } from '../shader-source';
 import { MONO_FONTS, THEMES, type ThemeDef, UI_FONTS } from '../themes';
 import { useAgentSetup } from '../use-agent-setup';
@@ -55,7 +66,10 @@ import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
 import { AgentSetupGroup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
-import { LibrarySettings } from './library-settings';
+import { ConfigFileEditor } from './config-file-editor';
+import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
+import { ConflictLine } from './conflict-line';
+import { LibrarySettings, RemoteLibrarySettings } from './library-settings';
 import { ConnectionTile, linkStatus } from './links-panel';
 import { McpProjectEntries } from './mcp-project-entries';
 import { type BackHandler, McpSection } from './mcp-section';
@@ -67,12 +81,16 @@ import { ReleaseNotesPage } from './release-notes-page';
 import { SelectField } from './select-field';
 import { AgentRowPreview } from './session-card';
 import type { OpenSessionActivity } from './session-permissions-details';
+import { SettingsMachinePicker } from './settings-machine-picker';
+import { SettingsMachineState } from './settings-machine-state';
 import { ShortcutsTab } from './shortcuts-tab';
 import { Toggle } from './toggle';
 import type { UpdateStatus } from './update-card';
 
 export type SettingsTab =
   | 'general'
+  | 'agents'
+  | 'limits'
   | 'mcp'
   | 'appearance'
   | 'shortcuts'
@@ -89,6 +107,13 @@ const BG_OPTS: { id: Background; label: string }[] = [
   { id: 'grid', label: 'Grid' },
   { id: 'flow', label: 'Flow' },
   { id: 'shader', label: 'Shader' },
+];
+
+const MACHINE_TABS: { id: Tab; label: string }[] = [
+  { id: 'general', label: 'General' },
+  { id: 'agents', label: 'Agents and launchers' },
+  { id: 'limits', label: 'Usage limits' },
+  { id: 'library', label: LIBRARY_STR.title },
 ];
 
 export function SettingsPage({
@@ -115,6 +140,7 @@ export function SettingsPage({
   updateStatus,
   onSetChangesView,
   serverConnected = true,
+  missingServerKeys,
   permissionSessions,
   activityExceptionSeed,
   onActivityExceptionSeedConsumed,
@@ -148,6 +174,7 @@ export function SettingsPage({
   /** The same path as the Changes header toggle, so switching to All unpins (spec D15). */
   onSetChangesView: (view: ChangesViewMode) => void;
   serverConnected?: boolean;
+  missingServerKeys?: readonly (keyof ServerSettings)[];
   permissionSessions?: Session[];
   activityExceptionSeed?: AssignmentExceptionSeed | null;
   onActivityExceptionSeedConsumed?: () => void;
@@ -156,7 +183,54 @@ export function SettingsPage({
   updateStatus?: UpdateStatus | null;
 }) {
   const { settings, update } = useSettings();
-  const [tab, setTab] = useState<Tab>(initialAboutReleaseNotes ? 'about' : initialTab);
+  const [requestedTab, setTab] = useState<Tab>(initialAboutReleaseNotes ? 'about' : initialTab);
+  const network = useNetworkState();
+  const machines = (network?.machines ?? []).map((machine) => ({
+    machineId: machine.machine_id,
+    name: machine.machine,
+    state: machine.state,
+  }));
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const picked = machines.find(({ machineId }) => machineId === pickedId);
+  const tab = picked
+    ? MACHINE_TABS.some(({ id }) => id === requestedTab)
+      ? requestedTab
+      : 'general'
+    : requestedTab === 'agents' || requestedTab === 'limits'
+      ? 'general'
+      : requestedTab;
+  const dirtyFile = useRef(false);
+  const fileEdited = useCallback((dirty: boolean) => {
+    dirtyFile.current = dirty;
+  }, []);
+  const [leaveDialog, setLeaveDialog] = useState<ConfirmState | null>(null);
+  const navigate = useCallback((action: () => void) => {
+    if (!dirtyFile.current) {
+      action();
+      return;
+    }
+    setLeaveDialog({
+      title: 'Discard unsaved changes?',
+      message: 'The file has changes that haven’t been saved.',
+      confirmLabel: 'Discard changes',
+      focusCancel: true,
+      danger: true,
+      onConfirm: action,
+    });
+  }, []);
+  function selectMachine(id: string | null) {
+    if ((picked?.machineId ?? null) === id) return;
+    navigate(() => {
+      setPickedId(id);
+      setAboutReleaseNotes(false);
+      setLibraryOrigin(undefined);
+      setTab(tab);
+    });
+  }
+  useEffect(() => {
+    if (pickedId !== null && !picked) setPickedId(null);
+  }, [pickedId, picked]);
+
   const agentSetup = useAgentSetup(serverConnected, tab === 'mcp');
   const [aboutReleaseNotes, setAboutReleaseNotes] = useState(initialAboutReleaseNotes);
   const releaseNotesBtnRef = useRef<HTMLButtonElement>(null);
@@ -194,12 +268,15 @@ export function SettingsPage({
     if (seenNavSeq.current === navSeq) return;
     seenNavSeq.current = navSeq;
     const next = targetRef.current;
-    setTab(next.initialAboutReleaseNotes ? 'about' : next.initialTab);
-    setAboutReleaseNotes(next.initialAboutReleaseNotes);
-    setMcpTab(next.initialMcpTab);
-    setAgentKey(next.initialAgentKey);
-    setFocusCli(next.initialCli);
-  }, [navSeq]);
+    navigate(() => {
+      setPickedId(null);
+      setTab(next.initialAboutReleaseNotes ? 'about' : next.initialTab);
+      setAboutReleaseNotes(next.initialAboutReleaseNotes);
+      setMcpTab(next.initialMcpTab);
+      setAgentKey(next.initialAgentKey);
+      setFocusCli(next.initialCli);
+    });
+  }, [navSeq, navigate]);
 
   const TAB_LABELS: { id: Tab; label: string }[] = [
     { id: 'general', label: 'General' },
@@ -238,7 +315,7 @@ export function SettingsPage({
   const onEscape = () => {
     if (nestedBack.current?.()) return;
     if (aboutReleaseNotes) leaveReleaseNotes();
-    else onClose();
+    else navigate(onClose);
   };
   useOverlayEntry('modal', onEscape);
 
@@ -255,19 +332,32 @@ export function SettingsPage({
     <div ref={pageRef} className="settings-page" role="region" aria-label="Settings">
       <div className="settings__body">
         <nav className="settings__nav">
-          <button ref={backRef} type="button" className="settings-page__back" onClick={onClose}>
+          <button
+            ref={backRef}
+            type="button"
+            className="settings-page__back"
+            onClick={() => navigate(onClose)}
+          >
             <IconChevron size={14} />
             {CHROME_STR.settingsBack}
           </button>
-          {TAB_LABELS.map(({ id, label }) => (
+          <SettingsMachinePicker
+            machines={machines}
+            value={picked?.machineId ?? null}
+            onChange={selectMachine}
+          />
+          {(picked ? MACHINE_TABS : TAB_LABELS).map(({ id, label }) => (
             <button
               key={id}
               ref={id === 'library' ? libraryNavRef : id === 'mcp' ? mcpNavRef : undefined}
               className={`settings__navitem ${tab === id ? 'settings__navitem--active' : ''}`}
               onClick={() => {
-                setAboutReleaseNotes(false);
-                setLibraryOrigin(undefined);
-                setTab(id);
+                if (tab === id) return;
+                navigate(() => {
+                  setAboutReleaseNotes(false);
+                  setLibraryOrigin(undefined);
+                  setTab(id);
+                });
               }}
             >
               {label}
@@ -283,106 +373,516 @@ export function SettingsPage({
 
         <div
           ref={paneRef}
-          className={`settings__pane${aboutReleaseNotes ? ' settings__pane--relnotes' : ''}${tab === 'mcp' ? ' settings__pane--mcp' : ''}${tab === 'library' ? ' settings__pane--library' : ''}`}
+          className={`settings__pane${aboutReleaseNotes ? ' settings__pane--relnotes' : ''}${tab === 'mcp' ? ' settings__pane--mcp' : ''}${tab === 'library' && !picked ? ' settings__pane--library' : ''}`}
         >
-          {tab === 'appearance' && <Appearance settings={settings} update={update} />}
-          {tab === 'general' && (
-            <General
-              settings={settings}
-              update={update}
-              agents={agents}
-              onSetChangesView={onSetChangesView}
-              serverConnected={serverConnected}
-            />
-          )}
-          {tab === 'mcp' && (
-            <LibraryNavigation.Provider value={libraryOrigin}>
-              {libraryOrigin && mcpTab === 'roles' && (
-                <button
-                  type="button"
-                  className="permissions-drawer__link library-return"
-                  onClick={returnToLibrary}
-                >
-                  ‹ Back to Library · {libraryOrigin.name}
-                </button>
-              )}
-              <McpSection
-                tab={mcpTab}
-                onTabChange={setMcpTab}
-                onOpenLibrary={returnToLibrary}
-                settings={
-                  <McpTab
-                    agentSetup={agentSetup}
+          <SettingsTargetProvider machineId={picked?.machineId ?? null}>
+            {picked ? (
+              <RemoteSettingsPage
+                tab={tab}
+                onShowLocal={() => selectMachine(null)}
+                onFileDirty={fileEdited}
+              />
+            ) : (
+              <>
+                {tab === 'appearance' && <Appearance settings={settings} update={update} />}
+                {tab === 'general' && (
+                  <General
                     settings={settings}
                     update={update}
-                    projectPath={projectPath}
-                    focusCli={focusCli}
-                    onFocusCliSpent={spendFocusCli}
+                    agents={agents}
+                    onSetChangesView={onSetChangesView}
                     serverConnected={serverConnected}
+                    defaultAgentMissing={missingServerKeys?.includes('defaultAgentId') ?? false}
                   />
-                }
-                serverConnected={serverConnected}
-                sessions={permissionSessions ?? []}
-                exceptionSeed={activityExceptionSeed}
-                onExceptionSeedConsumed={onActivityExceptionSeedConsumed}
-                focusedAgentKey={agentKey}
-                onFocusAgentSpent={spendAgentKey}
-                onOpenSessionActivity={onOpenSessionActivity}
-                onRelaunchPermissionSession={onRelaunchPermissionSession}
-                activityScope={activityScope}
-                activityMachines={activityMachines}
-                onAddActivityException={onAddActivityException}
-                registerBack={registerBack}
-              />
-            </LibraryNavigation.Provider>
-          )}
-          {tab === 'links' && (
-            <LinksTab
-              key={navSeq}
-              initialLinkId={initialLinkId}
-              onOpenConnection={onOpenConnection}
-              onOpenRequest={onOpenRequest}
-              onOpenActivity={
-                onOpenActivity ? (machineId) => onOpenActivity({ machineId }) : undefined
-              }
-            />
-          )}
-          {tab === 'library' && (
-            <LibrarySettings
-              initialId={librarySelection}
-              registerBack={registerBack}
-              onActivity={() => {
-                setLibraryOrigin(undefined);
-                setMcpTab('activity');
-                setTab('mcp');
-                mcpNavRef.current?.focus();
-              }}
-              onManageAccess={(collection) => {
-                setLibraryOrigin(collection);
-                setMcpTab('roles');
-                setTab('mcp');
-                mcpNavRef.current?.focus();
-              }}
-            />
-          )}
-          {tab === 'shortcuts' && <ShortcutsTab settings={settings} update={update} />}
-          {tab === 'skills' && <Skills projectPath={projectPath} />}
-          {tab === 'about' &&
-            (aboutReleaseNotes ? (
-              <AboutReleaseNotes installedVersion={about?.version} onBack={leaveReleaseNotes} />
-            ) : (
-              <About
-                about={about}
-                updateStatus={updateStatus ?? null}
-                onCheckUpdate={onCheckUpdate ?? (() => {})}
-                onRelaunch={onRelaunch ?? (() => {})}
-                releaseNotesBtnRef={releaseNotesBtnRef}
-                onShowReleaseNotes={openReleaseNotes}
-              />
-            ))}
+                )}
+                {tab === 'mcp' && (
+                  <LibraryNavigation.Provider value={libraryOrigin}>
+                    {libraryOrigin && mcpTab === 'roles' && (
+                      <button
+                        type="button"
+                        className="permissions-drawer__link library-return"
+                        onClick={returnToLibrary}
+                      >
+                        ‹ Back to Library · {libraryOrigin.name}
+                      </button>
+                    )}
+                    <McpSection
+                      tab={mcpTab}
+                      onTabChange={setMcpTab}
+                      onOpenLibrary={returnToLibrary}
+                      settings={
+                        <McpTab
+                          agentSetup={agentSetup}
+                          projectPath={projectPath}
+                          focusCli={focusCli}
+                          onFocusCliSpent={spendFocusCli}
+                          serverConnected={serverConnected}
+                        />
+                      }
+                      serverConnected={serverConnected}
+                      sessions={permissionSessions ?? []}
+                      exceptionSeed={activityExceptionSeed}
+                      onExceptionSeedConsumed={onActivityExceptionSeedConsumed}
+                      focusedAgentKey={agentKey}
+                      onFocusAgentSpent={spendAgentKey}
+                      onOpenSessionActivity={onOpenSessionActivity}
+                      onRelaunchPermissionSession={onRelaunchPermissionSession}
+                      activityScope={activityScope}
+                      activityMachines={activityMachines}
+                      onAddActivityException={onAddActivityException}
+                      registerBack={registerBack}
+                    />
+                  </LibraryNavigation.Provider>
+                )}
+                {tab === 'links' && (
+                  <LinksTab
+                    key={navSeq}
+                    initialLinkId={initialLinkId}
+                    onOpenConnection={onOpenConnection}
+                    onOpenRequest={onOpenRequest}
+                    onOpenActivity={
+                      onOpenActivity ? (machineId) => onOpenActivity({ machineId }) : undefined
+                    }
+                  />
+                )}
+                {tab === 'library' && (
+                  <LibrarySettings
+                    initialId={librarySelection}
+                    registerBack={registerBack}
+                    onActivity={() => {
+                      setLibraryOrigin(undefined);
+                      setMcpTab('activity');
+                      setTab('mcp');
+                      mcpNavRef.current?.focus();
+                    }}
+                    onManageAccess={(collection) => {
+                      setLibraryOrigin(collection);
+                      setMcpTab('roles');
+                      setTab('mcp');
+                      mcpNavRef.current?.focus();
+                    }}
+                  />
+                )}
+                {tab === 'shortcuts' && <ShortcutsTab settings={settings} update={update} />}
+                {tab === 'skills' && <Skills projectPath={projectPath} />}
+                {tab === 'about' &&
+                  (aboutReleaseNotes ? (
+                    <AboutReleaseNotes
+                      installedVersion={about?.version}
+                      onBack={leaveReleaseNotes}
+                    />
+                  ) : (
+                    <About
+                      about={about}
+                      updateStatus={updateStatus ?? null}
+                      onCheckUpdate={onCheckUpdate ?? (() => {})}
+                      onRelaunch={onRelaunch ?? (() => {})}
+                      releaseNotesBtnRef={releaseNotesBtnRef}
+                      onShowReleaseNotes={openReleaseNotes}
+                    />
+                  ))}
+              </>
+            )}
+          </SettingsTargetProvider>
         </div>
       </div>
+      {leaveDialog && <ConfirmDialog state={leaveDialog} onClose={() => setLeaveDialog(null)} />}
     </div>
+  );
+}
+
+type LauncherView = Extract<ConfigResult, { op: 'launchers' }>;
+type RemoteKey = keyof RemoteSettings;
+
+function RemoteSettingsPage({
+  tab,
+  onShowLocal,
+  onFileDirty,
+}: {
+  tab: Tab;
+  onShowLocal(): void;
+  onFileDirty(dirty: boolean): void;
+}) {
+  const target = useSettingsTarget();
+  const { hasValues } = useSettingsTargetDetail();
+  const { machine, state } = target;
+  const config = useRef(target.config);
+  config.current = target.config;
+  const live = machine?.state === 'up' || machine?.state === 'degraded';
+  const [launchers, setLaunchers] = useState<LauncherView>();
+  const [launcherError, setLauncherError] = useState<{ op: ConfigOp; message: string }>();
+  const [busy, setBusy] = useState(false);
+  const [commandLine, setCommandLine] = useState('');
+  const [launcherLabel, setLauncherLabel] = useState('');
+  const [connectError, setConnectError] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [updateReview, setUpdateReview] = useState(false);
+  const mounted = useRef(false);
+  const launcherRequest = useRef(0);
+  const load = useCallback(async (op: ConfigOp) => {
+    const id = ++launcherRequest.current;
+    const reply = await config.current(op);
+    if (!mounted.current || launcherRequest.current !== id) return;
+    if (reply.ok && reply.result.op === 'launchers') {
+      setLaunchers(reply.result);
+      setLauncherError(undefined);
+      if (op.op === 'launchers.add') {
+        setCommandLine('');
+        setLauncherLabel('');
+      }
+    } else {
+      setLauncherError({
+        op,
+        message: reply.ok ? 'The machine returned an unexpected result.' : reply.message,
+      });
+    }
+    setBusy(false);
+  }, []);
+  const launcherBusy = useRef(busy);
+  launcherBusy.current = busy;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const machineId = machine?.machineId;
+  const canLoadLaunchers = live && (state.kind === 'ready' || state.kind === 'readonly');
+  useEffect(() => {
+    if (!machineId || !canLoadLaunchers || (tab !== 'general' && tab !== 'agents')) return;
+    void load({ op: 'launchers.get' });
+    return subscribe((event) => {
+      if (
+        event.type === 'remote:configChanged' &&
+        event.machineId === machineId &&
+        event.revs.launchers &&
+        !launcherBusy.current
+      ) {
+        void load({ op: 'launchers.get' });
+      }
+    });
+  }, [canLoadLaunchers, load, machineId, tab]);
+  if (!machine) return null;
+
+  function changeLauncher(op: ConfigOp) {
+    if (!live || busy) return;
+    launcherBusy.current = true;
+    setBusy(true);
+    void load(op);
+  }
+
+  async function reconnect(update: boolean) {
+    if (!machineId || connecting) return;
+    setConnecting(true);
+    setConnectError('');
+    if (update) {
+      const reply = await requestHost(
+        (requestId) => ({ type: 'remote:update', requestId, machineId }),
+        ['remote:updateResult'],
+        132_000,
+      );
+      if (!mounted.current) return;
+      if (reply?.error !== null) setConnectError(reply?.error ?? 'The update did not answer.');
+      else target.reload();
+    } else {
+      const reply = await connectMachine(machineId);
+      if (!mounted.current) return;
+      if (!reply.ok) setConnectError('Could not reconnect. Try again.');
+      else target.reload();
+    }
+    setConnecting(false);
+  }
+
+  const heading = MACHINE_TABS.find(({ id }) => id === tab)?.label ?? 'General';
+  const showFile = state.kind !== 'old' && (tab === 'agents' || tab === 'limits');
+  const { values } = target;
+  const disabled = (key: RemoteKey) => state.kind !== 'ready' || target.status(key) === 'saving';
+  const toggle = (
+    key:
+      | 'restoreSessions'
+      | 'autoRelaunchStale'
+      | 'trackCwd'
+      | 'scrollbackPersistence'
+      | 'conduitMcp',
+    label: string,
+  ) => (
+    <div className="settings-remote-control">
+      <Toggle
+        value={values[key]}
+        ariaLabel={label}
+        disabled={disabled(key)}
+        onChange={(value) => target.set(key, value)}
+      />
+      <SettingFeedback field={key} current={values[key] ? 'On' : 'Off'} />
+    </div>
+  );
+  return (
+    <div className="settings-machine-page">
+      <h1>
+        {heading} on {machine.name}
+      </h1>
+      {tab !== 'library' || state.kind === 'old' ? (
+        <SettingsMachineState
+          target={target}
+          hasValues={hasValues}
+          onConnect={() => void reconnect(false)}
+          onUpdate={() => setUpdateReview(true)}
+        />
+      ) : null}
+      {connecting && (
+        <p role="status" className="settools__hint">
+          Connecting to {machine.name}…
+        </p>
+      )}
+      {connectError && (
+        <p role="status" className="settools__hint">
+          {connectError}
+        </p>
+      )}
+      {updateReview && (
+        <ConfirmDialog
+          state={{
+            title: `Update Conduit on ${machine.name}?`,
+            message: `Installs the current version of Conduit on ${machine.name} over SSH and reconnects it here.`,
+            confirmLabel: `Update ${machine.name}`,
+            focusCancel: true,
+            onConfirm: () => void reconnect(true),
+          }}
+          onClose={() => setUpdateReview(false)}
+        />
+      )}
+      {state.kind !== 'old' && tab === 'library' && (
+        <RemoteLibrarySettings onShowLocal={onShowLocal} />
+      )}
+      {state.kind !== 'old' && tab === 'general' && hasValues && (
+        <>
+          <SetGroup title="Sessions">
+            <Section title="Default terminal">
+              <div className="settings-remote-control">
+                <SelectField
+                  ariaLabel="Default terminal"
+                  value={values.defaultAgentId}
+                  disabled={disabled('defaultAgentId') || !launchers}
+                  options={[
+                    { value: '', label: 'Ask each time' },
+                    ...(launchers?.agents ?? []).map(({ id, label }) => ({ value: id, label })),
+                  ]}
+                  onChange={(value) => target.set('defaultAgentId', value)}
+                />
+                <SettingFeedback
+                  field="defaultAgentId"
+                  current={
+                    launchers?.agents.find(({ id }) => id === values.defaultAgentId)?.label ??
+                    (values.defaultAgentId || 'Ask each time')
+                  }
+                />
+              </div>
+            </Section>
+            <Section title="Restore sessions on launch">
+              {toggle('restoreSessions', 'Restore sessions on launch')}
+            </Section>
+            <Section title="Relaunch unfinished sessions on startup">
+              {toggle('autoRelaunchStale', 'Relaunch unfinished sessions on startup')}
+            </Section>
+            <Section title="Save terminal scrollback">
+              {toggle('scrollbackPersistence', 'Save terminal scrollback')}
+            </Section>
+          </SetGroup>
+          <SetGroup title="Workspace">
+            <Section title="Track live working directory">
+              {toggle('trackCwd', 'Track live working directory')}
+            </Section>
+            <Section title="Machine name">
+              <RemoteMachineName onDirtyChange={onFileDirty} />
+            </Section>
+          </SetGroup>
+          <SetGroup title="Usage limits">
+            <Section title="Resume automatically after a usage limit">
+              <div className="settings-remote-control">
+                <SelectField
+                  ariaLabel="Resume automatically after a usage limit"
+                  value={values.autoResume}
+                  disabled={disabled('autoResume')}
+                  options={[
+                    { value: 'on', label: 'Arm it' },
+                    { value: 'ask', label: 'Ask me' },
+                    { value: 'off', label: 'Off' },
+                  ]}
+                  onChange={(value) => target.set('autoResume', value as AutoResumeMode)}
+                />
+                <SettingFeedback
+                  field="autoResume"
+                  current={
+                    values.autoResume === 'on'
+                      ? 'Arm it'
+                      : values.autoResume === 'ask'
+                        ? 'Ask me'
+                        : 'Off'
+                  }
+                />
+              </div>
+            </Section>
+          </SetGroup>
+          <SetGroup title={MCP_STR.settingsTitle}>
+            <Section title={MCP_STR.settingsToggle} desc={MCP_STR.settingsDesc}>
+              {toggle('conduitMcp', MCP_STR.settingsToggle)}
+            </Section>
+          </SetGroup>
+        </>
+      )}
+      {showFile && (
+        <ConfigFileEditor
+          key={tab}
+          file={tab === 'agents' ? 'agents' : 'limits'}
+          target={target}
+          onDirtyChange={onFileDirty}
+        />
+      )}
+      {state.kind !== 'old' && tab === 'agents' && (
+        <SetGroup title="Launchers">
+          {launchers?.launchers.map(({ id, kind }) => (
+            <Section
+              key={id}
+              title={launchers.agents.find((agent) => agent.id === id)?.label ?? id}
+            >
+              {kind === 'custom' && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={!live || busy}
+                  aria-label={`Remove ${launchers.agents.find((agent) => agent.id === id)?.label ?? id}`}
+                  onClick={() => changeLauncher({ op: 'launchers.remove', id })}
+                >
+                  Remove
+                </button>
+              )}
+            </Section>
+          ))}
+          <Section title="Add a launcher">
+            <form
+              className="settings-launcher-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                changeLauncher({ op: 'launchers.add', commandLine, label: launcherLabel || null });
+              }}
+            >
+              <input
+                className="settings-machine-input"
+                aria-label="Command"
+                placeholder="Command"
+                disabled={!live || busy}
+                value={commandLine}
+                onChange={(event) => setCommandLine(event.currentTarget.value)}
+              />
+              <input
+                className="settings-machine-input"
+                aria-label="Optional label"
+                placeholder="Label (optional)"
+                disabled={!live || busy}
+                value={launcherLabel}
+                onChange={(event) => setLauncherLabel(event.currentTarget.value)}
+              />
+              <button
+                type="submit"
+                className="btn btn--sm"
+                disabled={!live || busy || !commandLine.trim()}
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={!live || busy}
+                onClick={() => changeLauncher({ op: 'launchers.rescan' })}
+              >
+                Rescan
+              </button>
+            </form>
+          </Section>
+        </SetGroup>
+      )}
+      {launcherError && (tab === 'agents' || tab === 'general') && (
+        <ConflictLine
+          machine={machine.name}
+          state={{
+            kind: 'unsaved',
+            message: launcherError.message,
+            onTryAgain: () => changeLauncher(launcherError.op),
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function RemoteMachineName({ onDirtyChange }: { onDirtyChange(dirty: boolean): void }) {
+  const target = useSettingsTarget();
+  const value = target.values.networkSelfName;
+  const [draft, setDraft] = useState<string | null>(null);
+  const dirty = draft !== null && draft !== value;
+  const disabled = target.state.kind !== 'ready' || target.status('networkSelfName') === 'saving';
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
+  return (
+    <div className="settings-remote-control">
+      <form
+        className="settings-launcher-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (draft === null || !dirty || disabled) return;
+          target.set('networkSelfName', draft);
+          setDraft(null);
+        }}
+      >
+        <input
+          aria-label="Machine name"
+          className="settings-machine-input"
+          value={draft ?? value}
+          placeholder={target.machine?.name}
+          disabled={disabled}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+        />
+        <button type="submit" className="btn btn--sm" disabled={!dirty || disabled}>
+          Save name
+        </button>
+      </form>
+      <SettingFeedback field="networkSelfName" current={value || target.machine?.name || ''} />
+    </div>
+  );
+}
+
+function SettingFeedback({ field, current }: { field: RemoteKey; current: string }) {
+  const target: SettingsTarget = useSettingsTarget();
+  const { error } = useSettingsTargetDetail();
+  const status = target.status(field);
+  const acceptServer = target.useTheirs;
+  if (!target.machine || status === 'idle') return null;
+  if (status === 'saving')
+    return (
+      <span role="status" className="settools__hint">
+        Saving…
+      </span>
+    );
+  return (
+    <ConflictLine
+      machine={target.machine.name}
+      state={
+        status === 'stale'
+          ? {
+              kind: 'stale',
+              current,
+              onApplyMine: () => target.applyMine(field),
+              onUseTheirs: () => acceptServer(field),
+            }
+          : {
+              kind: 'unsaved',
+              message: error(field) ?? 'Try the change again.',
+              onTryAgain: () => target.retry(field),
+            }
+      }
+    />
   );
 }
 
@@ -1115,31 +1615,29 @@ function Slider({
 
 function McpTab({
   agentSetup,
-  settings,
-  update,
   projectPath,
   focusCli,
   onFocusCliSpent,
   serverConnected,
 }: {
   agentSetup: ReturnType<typeof useAgentSetup>;
-  settings: AppSettings;
-  update: (p: Partial<AppSettings>) => void;
   projectPath: string | null;
   focusCli?: AgentCli;
   onFocusCliSpent: () => void;
   serverConnected: boolean;
 }) {
   const S = MCP_STR.install;
+  const { settings, update } = useSettings();
+  const target = useSettingsTarget();
   const install = useMcpInstall(projectPath);
   return (
     <>
       <SetGroup title={MCP_STR.settingsTitle}>
         <Section title={MCP_STR.settingsToggle} desc={MCP_STR.settingsDesc}>
           <Toggle
-            value={settings.conduitMcp}
+            value={target.values.conduitMcp}
             disabled={!serverConnected}
-            onChange={(v) => update({ conduitMcp: v })}
+            onChange={(v) => target.set('conduitMcp', v)}
           />
         </Section>
         {!serverConnected && (
@@ -1147,7 +1645,7 @@ function McpTab({
         )}
         <p className="settools__hint">{S.messagingNotices}</p>
         <p className="settools__hint">{S.singleGate}</p>
-        {!settings.conduitMcp && <p className="settools__hint">{S.masterOffHint}</p>}
+        {!target.values.conduitMcp && <p className="settools__hint">{S.masterOffHint}</p>}
       </SetGroup>
 
       <AgentSetupGroup
@@ -1251,28 +1749,36 @@ function General({
   agents,
   onSetChangesView,
   serverConnected,
+  defaultAgentMissing,
 }: {
   settings: AppSettings;
   update: (p: Partial<AppSettings>) => void;
   agents: AgentDefinition[];
   onSetChangesView: (view: ChangesViewMode) => void;
   serverConnected: boolean;
+  defaultAgentMissing: boolean;
 }) {
+  const target = useSettingsTarget();
   return (
     <>
       <SetGroup title="Sessions">
         <Section
           title="Default terminal"
-          desc="Pre-selected when opening a folder with no remembered shell"
+          desc={
+            defaultAgentMissing
+              ? 'Conduit’s background server is older. Restart it to change this.'
+              : 'Pre-selected when opening a folder with no remembered shell'
+          }
         >
           <SelectField
             ariaLabel="Default terminal"
-            value={settings.defaultAgentId}
+            disabled={!serverConnected || defaultAgentMissing}
+            value={target.values.defaultAgentId}
             options={[
               { value: '', label: 'Ask each time' },
               ...agents.map((a) => ({ value: a.id, label: a.label })),
             ]}
-            onChange={(v) => update({ defaultAgentId: v })}
+            onChange={(v) => target.set('defaultAgentId', v)}
           />
         </Section>
         <Section title="Ask how to open files and folders from the OS">
@@ -1287,9 +1793,9 @@ function General({
           desc="Reopen previous sessions (as stale) when the app starts"
         >
           <Toggle
-            value={settings.restoreSessions}
+            value={target.values.restoreSessions}
             disabled={!serverConnected}
-            onChange={(v) => update({ restoreSessions: v })}
+            onChange={(v) => target.set('restoreSessions', v)}
           />
         </Section>
         <Section
@@ -1297,9 +1803,9 @@ function General({
           desc="Automatically restart stale sessions when the app opens. Re-runs each session's command — only enable if that is safe for your workflow."
         >
           <Toggle
-            value={settings.autoRelaunchStale}
+            value={target.values.autoRelaunchStale}
             disabled={!serverConnected}
-            onChange={(v) => update({ autoRelaunchStale: v })}
+            onChange={(v) => target.set('autoRelaunchStale', v)}
           />
         </Section>
         <Section title="Auto-switch to new session" desc="Focus a session as soon as it's created">
@@ -1326,9 +1832,9 @@ function General({
           desc="Re-root the Files and Changes views when the terminal reports a new working directory via OSC escape sequences"
         >
           <Toggle
-            value={settings.trackCwd}
+            value={target.values.trackCwd}
             disabled={!serverConnected}
-            onChange={(v) => update({ trackCwd: v })}
+            onChange={(v) => target.set('trackCwd', v)}
           />
         </Section>
         <Section
@@ -1360,14 +1866,14 @@ function General({
         >
           <SelectField
             ariaLabel="Resume automatically after a usage limit"
-            value={settings.autoResume}
+            value={target.values.autoResume}
             disabled={!serverConnected}
             options={[
               { value: 'on', label: 'Arm it' },
               { value: 'ask', label: 'Ask me' },
               { value: 'off', label: 'Off' },
             ]}
-            onChange={(v) => update({ autoResume: v as AutoResumeMode })}
+            onChange={(v) => target.set('autoResume', v as AutoResumeMode)}
           />
         </Section>
       </SetGroup>

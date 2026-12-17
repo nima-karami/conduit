@@ -21,6 +21,7 @@ import type {
   ResumeRefusalReason,
 } from '../../src/contracts/agent-identity';
 import type { HookPost } from '../../src/contracts/hook-protocol';
+import type { ConfigArea } from '../../src/contracts/machine-config';
 import {
   type NativeLaunchEvidence,
   type NativeLaunchFailure,
@@ -138,6 +139,7 @@ import type {
 } from '../../src/types';
 import { HC_XDG_ISOLATED_ENV } from '../hc-cli';
 import type { AgentOpsPort } from '../network/agent-serve';
+import type { LaunchersPort } from '../network/config-serve';
 import { type RpcAnswer, RpcFault, type RpcRequest } from '../transport/pipe';
 import { createIdentityRegistry } from './agent-identity';
 import { createClaudeFeedGap } from './claude-feed-gap';
@@ -156,6 +158,7 @@ export type DomainLog = Record<
 >;
 
 export interface DomainDeps {
+  onConfigChanged?(area: ConfigArea): void;
   userData: string;
   homeDir: string;
   platform: NodeJS.Platform;
@@ -225,6 +228,10 @@ export interface Domain {
   snapshot(): DomainSnapshot;
   projectIds(): { ids: ReadonlySet<string>; complete: boolean };
   settings(): ServerSettings;
+  config: {
+    settings: Pick<ServerSettingsStore, 'remoteView' | 'setChecked'>;
+    launchers: LaunchersPort;
+  };
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
   hookPost(sessionId: string, post: HookPost): void;
@@ -611,12 +618,33 @@ export function createDomain(deps: DomainDeps): Domain {
     for (const [id, source] of next.briefs) agentBriefs.set(id, source);
     launcherHost.setConfig(next.defs);
     const rescanned = launcherHost.rescan();
+    if (changedConfig) deps.onConfigChanged?.('agents');
     if (changedConfig || rescanned) launchersChanged();
   };
   const launchersChanged = () => {
     startRefusals.clear();
     dataChanged();
     changed(false);
+  };
+
+  const configLaunchers: LaunchersPort = {
+    list: () => ({
+      launchers: launcherHost.dtos(),
+      agents: registry.list().map(({ id, label }) => ({ id, label })),
+    }),
+    rescan: () => {
+      if (launcherHost.rescan()) launchersChanged();
+    },
+    addCustom: (commandLine, label) => {
+      const result = launcherHost.addCustom(commandLine, label);
+      if (result.ok) launchersChanged();
+      return result;
+    },
+    removeCustom: (id) => {
+      const removed = launcherHost.removeCustom(id);
+      if (removed) launchersChanged();
+      return removed;
+    },
   };
 
   function views(): SessionView[] {
@@ -744,7 +772,10 @@ export function createDomain(deps: DomainDeps): Domain {
       read: (p) => readBlob(p) ?? null,
       writeAtomic: (p, data) => atomicWriteFileSync(p, data),
     },
-    onChange: () => log.info('scheduler', 'limit rules reloaded'),
+    onChange: () => {
+      log.info('scheduler', 'limit rules reloaded');
+      deps.onConfigChanged?.('limits');
+    },
     log: schedulerLog,
   });
 
@@ -2177,17 +2208,15 @@ export function createDomain(deps: DomainDeps): Domain {
       return {};
     },
     'launchers.rescan': () => {
-      if (launcherHost.rescan()) launchersChanged();
+      configLaunchers.rescan();
       return {};
     },
     'launchers.addCustom': (p) => {
-      const r = launcherHost.addCustom(p.commandLine, p.label);
-      if (!r.ok) return { error: r.error };
-      launchersChanged();
-      return { id: r.id };
+      const result = configLaunchers.addCustom(p.commandLine, p.label);
+      return result.ok ? { id: result.id } : { error: result.error };
     },
     'launchers.removeCustom': (p) => {
-      if (launcherHost.removeCustom(p.id)) launchersChanged();
+      configLaunchers.removeCustom(p.id);
       return {};
     },
     'launchers.preview': (p) =>
@@ -2438,6 +2467,19 @@ export function createDomain(deps: DomainDeps): Domain {
       timers: timersState(),
     }),
     settings,
+    config: {
+      settings: {
+        remoteView: () => settingsStore.remoteView(),
+        setChecked: (baseRev, patch) => {
+          const result = settingsStore.setChecked(baseRev, patch);
+          if (result.ok && result.rev !== baseRev) {
+            deps.emit('serverSettings.changed', { settings: settings() });
+          }
+          return result;
+        },
+      },
+      launchers: configLaunchers,
+    },
     // A verify window must outlive an idle shutdown too; a proposal waits on a human, not a timer.
     pendingTimers: () =>
       timers

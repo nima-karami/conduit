@@ -192,6 +192,7 @@ export function createServerEventRouter(d: ServerEventRouterDeps): {
     'remote.owner': (data) => d.remotePanes.owner(data),
     'remote.data': (data) => d.remotePanes.data(data),
     'remote.fs.changed': (data) => d.remoteFiles.changed(data),
+    'remote.configChanged': (data) => d.broadcast({ type: 'remote:configChanged', ...data }),
     'remote.state': (data) => d.remotePanes.state(data),
     'server.stopping': (data) => {
       d.noteStopping?.(data.reason);

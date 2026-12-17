@@ -376,6 +376,13 @@ describe('machine tool schemas (spec 5.1)', () => {
     },
   );
 
+  it('exposes no tool for editing machine configuration or permissions', () => {
+    const names = toolSchemas().map(({ name }) => name);
+    expect(
+      names.filter((name) => /(?:config|settings|session_rules|policy|permission)/.test(name)),
+    ).toEqual([]);
+  });
+
   it('every machine tool is in the catalog, in TOOL_NAMES order', () => {
     const names = toolSchemas().map((s) => s.name);
     expect(names.slice(-6)).toEqual([

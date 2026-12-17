@@ -6644,6 +6644,7 @@ export function App() {
           {settingsOpen && (
             <SettingsPage
               agents={agents}
+              missingServerKeys={state?.missingServerKeys}
               permissionSessions={hostSessions}
               activityExceptionSeed={activityExceptionSeed}
               onActivityExceptionSeedConsumed={() => setActivityExceptionSeed(null)}
