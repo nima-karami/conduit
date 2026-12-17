@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps } from 'react';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { MessageCompose } from '../../../webview/components/message-compose';
 import { useConduitMcp } from '../../../webview/use-conduit-mcp';
 import { LONG_TEXT } from '../../fixtures/base';
@@ -31,8 +31,9 @@ export const NoRecipients: Story = { args: { targets: [] } };
 export const LongDraft: Story = {
   args: { initialRecipient: 'orchard-1' },
   play: async ({ canvas }) => {
-    const body = canvas.getAllByRole('textbox').at(-1);
-    body?.focus();
+    const body = await canvas.findByRole('textbox', { name: 'Message' });
+    body.focus();
     await userEvent.paste(LONG_TEXT);
+    await expect(body).toHaveValue(LONG_TEXT);
   },
 };

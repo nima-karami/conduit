@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useArgs } from 'storybook/preview-api';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import { NewSessionMachine } from '../../../webview/components/new-session-machine';
 import { linkedMachines, previewMachine } from '../../fixtures/agents';
 
@@ -29,9 +29,10 @@ export const Local: Story = {};
 export const Linked: Story = { args: { selected: previewMachine.id } };
 export const Unavailable: Story = { args: { selected: 'retired-workshop' } };
 export const Disabled: Story = { args: { disabled: true } };
-export const NoMachines: Story = { args: { machines: [] } };
 export const Focused: Story = {
   play: async ({ canvas }) => {
-    canvas.getByRole('combobox').focus();
+    const machine = await canvas.findByRole('combobox', { name: 'Machine' });
+    machine.focus();
+    await expect(machine).toHaveFocus();
   },
 };

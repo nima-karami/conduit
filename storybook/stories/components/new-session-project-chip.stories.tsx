@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { NewSessionProjectChip } from '../../../webview/components/new-session-project-chip';
 import { demoProjects, LONG_TEXT } from '../../fixtures/base';
 
@@ -20,7 +20,10 @@ export const CreationFailed: Story = {
   args: { projectId: null, pendingName: 'Orchard audit', error: true },
 };
 export const OpenMenu: Story = {
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: /^Space:/ }));
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Space:/ }));
+    const preview = within(canvasElement.ownerDocument.body);
+    const menu = await preview.findByRole('menu', { name: 'Space' });
+    await waitFor(() => expect(menu).toBeVisible());
   },
 };

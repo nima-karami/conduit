@@ -1,3 +1,5 @@
+import type { SetupStatus } from '../../src/conduit-mcp/setup-types';
+import type { MachineView } from '../../src/contracts/machines';
 import type { NewSessionMachineOption } from '../../webview/remote-sessions';
 import { offlineRemoteSession } from './shell';
 
@@ -14,7 +16,7 @@ export const linkedMachines: NewSessionMachineOption[] = [
 
 export const orchardPath = offlineRemoteSession.session.home ?? '/demo/orchard-preview';
 
-export const linkedMachine: import('../../src/contracts/machines').MachineView = {
+export const linkedMachine: MachineView = {
   machine: previewMachine.name,
   machine_id: previewMachine.id,
   target: 'preview.example.com',
@@ -29,7 +31,7 @@ export const linkedMachine: import('../../src/contracts/machines').MachineView =
   survives_logout: true,
 };
 
-export const agentSetupStatus: import('../../src/conduit-mcp/setup-types').SetupStatus = {
+export const agentSetupStatus: SetupStatus = {
   home: { path: '/demo/compass', prefix: '~' },
   clis: [
     {

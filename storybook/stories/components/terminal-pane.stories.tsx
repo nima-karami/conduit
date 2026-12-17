@@ -30,4 +30,3 @@ type Story = StoryObj<typeof meta>;
 
 export const Running: Story = {};
 export const Connecting: Story = { args: { serverState: { state: 'connecting' } } };
-export const Reconnecting: Story = { args: { serverState: { state: 'reconnecting' } } };

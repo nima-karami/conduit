@@ -26,6 +26,3 @@ export const ScheduledReturn: Story = {
     },
   },
 };
-export const Available: Story = {
-  args: { presence: { state: 'here', until: null, since: '2026-01-15T09:45:00Z', lastAway: null } },
-};

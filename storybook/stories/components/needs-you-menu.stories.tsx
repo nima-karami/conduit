@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { NeedsYouMenu } from '../../../webview/components/needs-you-menu';
 import { filterOptions, NO_FILTERS } from '../../../webview/request-view-model';
 import { requestList } from '../../fixtures/messages';
@@ -26,7 +26,9 @@ type Story = StoryObj<typeof meta>;
 export const Closed: Story = {};
 export const Open: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button'));
+    const name = 'Sort, filter and show';
+    await userEvent.click(await canvas.findByRole('button', { name }));
+    await expect(await canvas.findByRole('menu', { name })).toBeVisible();
   },
 };
 export const MachineFilter: Story = {

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import { AgentGroupHeader } from '../../../webview/components/project-group-header';
 import { previewMachine } from '../../fixtures/agents';
 
@@ -38,6 +38,8 @@ export const OfflineMachine: Story = {
 };
 export const Focused: Story = {
   play: async ({ canvas }) => {
-    canvas.getByRole('treeitem').focus();
+    const group = await canvas.findByRole('treeitem');
+    group.focus();
+    await expect(group).toHaveFocus();
   },
 };

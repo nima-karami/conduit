@@ -23,5 +23,4 @@ export const FullMode: Story = {};
 export const LightMode: Story = {
   args: { machine: { ...linkedMachine, mode: 'light', agents: [] } },
 };
-export const Disconnected: Story = { args: { machine: { ...linkedMachine, state: 'down' } } };
 export const NoCliInstalled: Story = { args: { machine: { ...linkedMachine, agents: [] } } };

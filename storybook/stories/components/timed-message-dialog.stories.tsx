@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { TimedMessageDialog } from '../../../webview/components/timed-message-dialog';
 import { demoSessions, LONG_TEXT } from '../../fixtures/base';
 
@@ -16,8 +16,10 @@ type Story = StoryObj<typeof meta>;
 export const Schedule: Story = {};
 export const LongMessage: Story = {
   play: async ({ canvasElement }) => {
-    const input = within(canvasElement.ownerDocument.body).getByRole('textbox');
+    const preview = within(canvasElement.ownerDocument.body);
+    const input = await preview.findByRole('textbox', { name: 'Message' });
     await userEvent.clear(input);
     await userEvent.paste(LONG_TEXT);
+    await expect(input).toHaveValue(LONG_TEXT);
   },
 };

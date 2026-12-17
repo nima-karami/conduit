@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { expect, userEvent } from 'storybook/test';
 import type { RequestView } from '../../../src/conduit-mcp/request-types';
 import { LiveSessionPill } from '../../../webview/components/session-pill';
 import { demoActiveSessionId } from '../../fixtures/base';
@@ -41,6 +41,9 @@ export const Multiple: Story = {
     ]),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button'));
+    await userEvent.click(await canvas.findByRole('button', { name: /2 requests$/ }));
+    await expect(
+      await canvas.findByRole('menu', { name: 'Requests from this session' }),
+    ).toBeVisible();
   },
 };

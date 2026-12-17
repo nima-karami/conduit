@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ViewMenu } from '../../../webview/components/view-menu';
 import type { ViewMenuModel } from '../../../webview/sidebar-view-menu';
 
@@ -41,8 +41,11 @@ type Story = StoryObj<typeof meta>;
 
 export const Closed: Story = {};
 export const Open: Story = {
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button'));
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Agents view/ }));
+    const preview = within(canvasElement.ownerDocument.body);
+    const menu = await preview.findByRole('menu', { name: 'Agents view' });
+    await waitFor(() => expect(menu).toBeVisible());
   },
 };
 export const Customized: Story = { ...Open, args: { model: { ...model, reset: fn() } } };

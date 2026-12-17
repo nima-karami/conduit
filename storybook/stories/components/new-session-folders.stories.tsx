@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import type { NewSessionFoldersProps } from '../../../webview/components/new-session-folders';
 import { NewSessionFolders } from '../../../webview/components/new-session-folders';
 import { demoHome, demoRepos } from '../../fixtures/base';
@@ -47,6 +47,7 @@ export const Remote: Story = {
     })),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: /Add folder/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: /Add folder/ }));
+    await expect(await canvas.findByRole('listbox', { name: 'Remote folders' })).toBeVisible();
   },
 };

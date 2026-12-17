@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { LibraryPreview, LibraryTree } from '../../../webview/components/library-preview';
 import { catalogueLibrary, libraryHost } from '../../fixtures/messages';
 
@@ -39,8 +39,9 @@ export const NoSources: Story = {
 };
 export const KeyboardNavigation: Story = {
   play: async ({ canvas }) => {
-    const table = canvas.getByRole('treegrid');
-    table.querySelector<HTMLElement>('[data-tree-row]')?.focus();
+    const collection = await canvas.findByRole('row', { name: /^Orchard handbook collection/ });
+    collection.focus();
     await userEvent.keyboard('{ArrowDown}');
+    await expect(await canvas.findByRole('row', { name: /^Release guides/ })).toHaveFocus();
   },
 };

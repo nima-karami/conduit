@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import { AwayMenu } from '../../../webview/components/away-menu';
 
 const meta = {
@@ -29,7 +29,8 @@ export const Away: Story = {
   },
 };
 export const KeyboardFocused: Story = {
-  play: async () => {
+  play: async ({ canvas }) => {
     await userEvent.keyboard('{ArrowDown}');
+    await expect(await canvas.findByRole('menuitem', { name: /tomorrow$/ })).toHaveFocus();
   },
 };

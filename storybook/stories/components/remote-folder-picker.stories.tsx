@@ -47,7 +47,8 @@ export const EmptySubfolder: Story = {
 };
 export const KeyboardSelection: Story = {
   play: async ({ canvas }) => {
-    (await canvas.findByRole('listbox')).focus();
+    (await canvas.findByRole('listbox', { name: 'Remote folders' })).focus();
     await userEvent.keyboard('{ArrowDown}');
+    await expect(await canvas.findByRole('option', { name: 'src', selected: true })).toBeVisible();
   },
 };
