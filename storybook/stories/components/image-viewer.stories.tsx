@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import type { FileContentDTO } from '../../../src/protocol';
 import { ImageViewer } from '../../../webview/components/image-viewer';
 import { reviewArtwork, reviewImagePath } from '../../fixtures/review';
@@ -37,9 +37,12 @@ export const TooLarge: Story = {
   args: { doc: { ...doc, image: undefined, error: 'Image is larger than 25 MB.' } },
 };
 export const LocalActions: Story = {
-  play: async ({ canvas }) => {
-    canvas.getByRole('img', { name: 'workspace-sign-in-branding.svg' }).focus();
+  play: async ({ canvas, canvasElement }) => {
+    const stage = canvas.getByRole('img', { name: 'workspace-sign-in-branding.svg' });
+    await waitFor(() => expect(stage).toHaveAttribute('aria-keyshortcuts'));
+    stage.focus();
     await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    await within(canvasElement.ownerDocument.body).findByRole('menu');
   },
 };
 export const RemoteActions: Story = { ...LocalActions, args: { remote: true } };

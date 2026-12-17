@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { ImageStage } from '../../../webview/components/image-stage';
 import { reviewArtwork } from '../../fixtures/review';
 
@@ -29,15 +29,16 @@ export const Fit: Story = {};
 export const NoControls: Story = { args: { showControls: false } };
 export const DecodeError: Story = { args: { src: 'data:image/png;base64,AA==' } };
 export const Rotated: Story = {
-  play: async ({ canvas }) => {
-    const rotate = canvas.getByRole('button', { name: 'Rotate 90 degrees' });
-    await userEvent.click(rotate);
+  play: async ({ canvas, canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.imgstage__img--ready')).toBeVisible());
+    canvas.getByRole('img', { name: 'Workspace sign-in branding' }).focus();
+    await userEvent.keyboard('r');
   },
 };
 export const ZoomFocused: Story = {
-  play: async ({ canvas }) => {
-    const zoom = canvas.getByRole('button', { name: 'Zoom in' });
-    await userEvent.click(zoom);
-    zoom.focus();
+  play: async ({ canvas, canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.imgstage__img--ready')).toBeVisible());
+    canvas.getByRole('button', { name: 'Zoom in' }).focus();
+    await userEvent.keyboard('{Enter}');
   },
 };
