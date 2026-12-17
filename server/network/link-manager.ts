@@ -39,6 +39,7 @@ import {
   type LinkStateMachine,
   linkEvent,
 } from '../../src/network/link-state';
+import { machinePlatformOf } from '../../src/network/machine-platform';
 import { fingerprintWords } from '../../src/network/pairing-code';
 import { MAX_NAME_CHARS } from '../../src/network/pairing-protocol';
 import type { AuditSink } from './audit-log';
@@ -330,8 +331,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     if (record.transport !== 'ssh' || record.ssh === null) return;
     if (hello.platform === undefined || hello.version === undefined) return;
     const { os, arch } = hello.platform;
-    // Only linux and windows x64 are machines we can bootstrap, so only those are recorded.
-    if (os === 'other' || arch !== 'x64') {
+    const platform = machinePlatformOf(os, arch);
+    if (platform === null) {
       deps.log.warn('link: ssh peer platform not recorded', {
         peer: record.machineId,
         os,
@@ -341,21 +342,26 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     }
     const live = deps.store.get(record.machineId)?.machine ?? null;
     // Every attach runs this, so an unchanged hello must not rewrite links.json each time.
-    if (live !== null && live.os === os && live.arch === arch && live.version === hello.version)
+    if (
+      live !== null &&
+      live.os === platform.os &&
+      live.arch === platform.arch &&
+      live.version === hello.version
+    )
       return;
     deps.store.setMachine(
       record.machineId,
       live === null
         ? {
-            os,
-            arch,
+            os: platform.os,
+            arch: platform.arch,
             version: hello.version,
             mode: 'full',
             agents: [],
             enabled: true,
             survivesLogout: null,
           }
-        : { ...live, os, arch, version: hello.version },
+        : { ...live, os: platform.os, arch: platform.arch, version: hello.version },
     );
   };
 

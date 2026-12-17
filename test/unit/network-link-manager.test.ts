@@ -2590,6 +2590,47 @@ describe("an ssh peer's hello writes its machine block (protocol 1.1)", () => {
     },
   );
 
+  it.each(['macos', 'other'] as const)(
+    'records a Mac hello and preserves older Mac metadata (%s)',
+    async (os) => {
+      const owner = identity();
+      const ownerKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
+      const c = await node(identity(ownerKey), 'mac-box');
+      const a = await node(identity(ownerKey), 'controller', 0, () => ({
+        stream: forgingStream(
+          { ...helloOf(c), platform: { os, arch: 'arm64' }, version: '9.9.9' },
+          forgedProof(c.id, c.id.machineId),
+        ),
+        failure: async () => null,
+      }));
+      const meta = {
+        os: 'macos' as const,
+        arch: 'arm64' as const,
+        version: '1.2.3',
+        mode: 'full' as const,
+        agents: [],
+        enabled: true,
+        survivesLogout: null,
+      };
+      if (os === 'other') {
+        a.store.addSsh({
+          machineId: c.id.machineId,
+          serverKey: c.id.serverKeyRaw.toString('base64'),
+          ownerKey: null,
+          name: 'mac-box',
+          ssh: ENDPOINT,
+        });
+        a.store.setMachine(c.id.machineId, meta);
+      }
+      a.manager.start();
+      expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: c.id.machineId });
+      expect(a.store.get(c.id.machineId)?.machine).toEqual({
+        ...meta,
+        version: os === 'macos' ? '9.9.9' : meta.version,
+      });
+    },
+  );
+
   it("a peer on os 'other' with x64 leaves its block untouched, and says so", async () => {
     const owner = identity();
     const ownerKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
