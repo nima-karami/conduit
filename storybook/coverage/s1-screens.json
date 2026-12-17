@@ -1,14 +1,12 @@
 {
   "notYet": [
     "screen:main-window/no-agents",
-    "screen:main-window/populated",
     "screen:main-window/server-trouble",
     "screen:main-window/split-panes",
     "screen:review/loading",
     "screen:review/nothing-to-review",
     "screen:review/populated",
-    "screen:settings-appearance/populated",
-    "webview/app.tsx#App"
+    "screen:settings-appearance/populated"
   ],
   "exempt": []
 }

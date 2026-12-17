@@ -141,6 +141,18 @@ export function installStoryHost(initialSettings: AppSettings): void {
   const base: Partial<HostBridge> = {
     initialSettings,
     post,
+    async lsp(message) {
+      switch (message.type) {
+        case 'lsp:statusSnapshot':
+          return { servers: [], languages: [] };
+        case 'lsp:trustState':
+          return { trusted: [], prompt: null };
+        case 'lsp:visible':
+          return { ok: true };
+        default:
+          return missing(message.type)();
+      }
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
