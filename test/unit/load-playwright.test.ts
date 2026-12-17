@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 
-const loader = new URL('../e2e/load-playwright.mjs', import.meta.url).href;
-const harness = new URL('../e2e/harness.mjs', import.meta.url).href;
+const loader = pathToFileURL(resolve(__dirname, '../e2e/load-playwright.mjs')).href;
+const harness = pathToFileURL(resolve(__dirname, '../e2e/harness.mjs')).href;
 
 function run(source: string) {
   const env = { ...process.env };
