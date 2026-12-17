@@ -2,9 +2,6 @@
   "notYet": [
     "webview/components/animated-bg.tsx#AnimatedBg",
     "webview/components/architecture-view.tsx#ArchitectureView",
-    "webview/components/board-card-links.tsx#LinkedSessions",
-    "webview/components/board-card-links.tsx#TicketHeader",
-    "webview/components/board-view.tsx#BoardView",
     "webview/components/flow-editor.tsx#FlowEditor",
     "webview/components/plan-action-bar.tsx#PlanActionBar",
     "webview/components/plan-code-block.tsx#PlanCodeBlock",
@@ -12,8 +9,6 @@
     "webview/components/plan-comments-panel.tsx#PlanCommentsPanel",
     "webview/components/plan-flow-block.tsx#PlanFlowBlock",
     "webview/components/plan-view.tsx#PlanView",
-    "webview/components/proposal-banner.tsx#ArchProposalBanner",
-    "webview/components/proposal-banner.tsx#BoardProposalBanner",
     "webview/components/shader-bg.tsx#ShaderBg"
   ],
   "exempt": []
