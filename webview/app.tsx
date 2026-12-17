@@ -175,7 +175,7 @@ import {
   setNewest,
   subscribePinnedDiffs,
 } from './content-cache';
-import { decideShortcut, type ShortcutContext } from './decide-shortcut';
+import { decideShortcut, type ShortcutContext, shortcutFocusContext } from './decide-shortcut';
 import { createDiffReadQueue, type DiffReadQueue, diffReadTargets } from './diff-read-queue';
 import { diffTabKey } from './diff-tab-scope';
 import { clearDirty, getDirtySnapshot, subscribeDirty } from './dirty-store';
@@ -418,7 +418,7 @@ import {
   setActiveIndexRoots,
   setCompilerOptionsRoot,
 } from './ts-project';
-import { isEditorEntry, isTerminalEntry, isTypingEntry } from './typing-guard';
+import { isTerminalEntry } from './typing-guard';
 import { sessionDirtyPaths } from './unsaved-files';
 import { useAgentRuntime } from './use-agent-runtime';
 import { useBackgroundOpenFeedback } from './use-background-open-feedback';
@@ -2070,8 +2070,7 @@ export function App() {
       const target = e.target as Element | null;
       if (isTerminalEntry(target)) return;
       if (e.defaultPrevented) return;
-      const inEditor = isEditorEntry(target);
-      dispatch(e, { inTerminal: false, inEditor, inFormField: !inEditor && isTypingEntry(target) });
+      dispatch(e, { inTerminal: false, ...shortcutFocusContext(target) });
     };
     window.addEventListener('keydown', onKeyCapture, true);
     window.addEventListener('keydown', onKeyBubble, false);

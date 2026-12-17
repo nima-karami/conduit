@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { decideShortcut, type ShortcutContext } from '../../webview/decide-shortcut';
+import {
+  decideShortcut,
+  type ShortcutContext,
+  shortcutFocusContext,
+} from '../../webview/decide-shortcut';
 
 const base: ShortcutContext = {
   inTerminal: false,
@@ -77,6 +81,21 @@ describe('decideShortcut', () => {
     // Widening the terminal reserve must not leak into the form-field rule.
     expect(
       decideShortcut({ ...base, inFormField: true, combo: 'Mod+Shift+F' }, 'openGlobalSearch'),
+    ).toBe(false);
+  });
+
+  it('routes Split Right from the Markdown editor but keeps ordinary form fields guarded', () => {
+    const markdown = {
+      tagName: 'DIV',
+      isContentEditable: true,
+      classList: { contains: (name: string) => name === 'markdown-editor__content' },
+    } as unknown as Element;
+    const formInput = { tagName: 'INPUT' } as Element;
+    const context = { ...base, combo: 'Mod+\\', ...shortcutFocusContext(markdown) };
+    expect(decideShortcut(context, 'splitEditorRight')).toBe(true);
+    expect(decideShortcut({ ...context, defaultPrevented: true }, 'splitEditorRight')).toBe(false);
+    expect(
+      decideShortcut({ ...context, ...shortcutFocusContext(formInput) }, 'splitEditorRight'),
     ).toBe(false);
   });
 

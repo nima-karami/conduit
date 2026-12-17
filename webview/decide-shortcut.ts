@@ -1,17 +1,26 @@
 // Pure precedence decision for the app shortcut dispatcher — app shortcuts are a fallback
 // behind the terminal and editor. See docs/specs/archive/2026-07-03-shortcut-precedence-and-editable-nav.md §1.
 
-import { isComboAllowedWhileTyping } from './typing-guard';
+import { isComboAllowedWhileTyping, isEditorEntry, isTypingEntry } from './typing-guard';
 
 export interface ShortcutContext {
   inTerminal: boolean;
   macCommand?: boolean;
   // Part of the context for completeness; the editor-consumed case is handled by
-  // defaultPrevented (Monaco marks keys it binds), so no rule branches on inEditor.
+  // defaultPrevented (the editor marks keys it binds), so no rule branches on inEditor.
   inEditor: boolean;
   inFormField: boolean;
   defaultPrevented: boolean;
   combo: string;
+}
+
+export function shortcutFocusContext(
+  target: Element | null,
+): Pick<ShortcutContext, 'inEditor' | 'inFormField'> {
+  // ProseMirror consumes its own bindings before the app's bubble-phase shortcut handler.
+  const inEditor =
+    isEditorEntry(target) || !!target?.classList?.contains('markdown-editor__content');
+  return { inEditor, inFormField: !inEditor && isTypingEntry(target) };
 }
 
 const TERMINAL_COMMAND_ACTIONS = new Set([
