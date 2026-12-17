@@ -23,6 +23,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Conduit waits until you stop typing in an agent's terminal before it types a new-messages notice there, so the notice never mixes into your line.
+- A terminal opened by an agent now starts when you first view it, even if no window had shown it yet.
 - Reconnect finds a linked machine’s running server after the old runtime folder has been cleaned up.
 - A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.
 - Linked machine sessions refresh as soon as the machine reconnects after a restart.
