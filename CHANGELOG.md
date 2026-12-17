@@ -10,6 +10,8 @@ All notable user-facing changes to Conduit. Format follows
 
 - A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.
 
+- Linked machine sessions refresh as soon as the machine reconnects after a restart.
+
 ## [0.80.3] — 2026-12-17
 
 ### Fixed

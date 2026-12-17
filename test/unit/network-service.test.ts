@@ -43,6 +43,7 @@ import {
   LINK_FEATURES,
   LINK_PROTOCOL,
   type LinkFrame,
+  type LinkState,
   OWN_DEFAULT_CAPABILITIES,
 } from '../../src/contracts/link-protocol';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
@@ -258,6 +259,75 @@ it('refuses persisted guest return paths when startup reconciliation throws', as
   expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBeUndefined();
   await vi.advanceTimersByTimeAsync(1000);
   expect(net.port().guestGeneration('m-aabbccdd', 'guest-fixture', 'worker')).toBe(1);
+});
+
+it('discards a queued snapshot from a closed connection and accepts the restarted peer sequence', async () => {
+  const create = linkManager.createLinkManager;
+  const machineId = 'm-00000001';
+  let wire: Parameters<typeof create>[0] | undefined;
+  let state: LinkState = 'up';
+  const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+    wire = deps;
+    return {
+      ...create(deps),
+      views: () => [
+        {
+          machineId,
+          linkId: 'link',
+          trust: 'own',
+          transport: 'ssh',
+          state,
+          name: 'Peer',
+          since: '',
+          revokedBy: null,
+          editToken: '',
+          addresses: [],
+          capabilities: OWN_DEFAULT_CAPABILITIES,
+          peerCapabilities: OWN_DEFAULT_CAPABILITIES,
+          unsupported: [],
+          fingerprint: '',
+          lastActivity: null,
+        },
+      ],
+    };
+  });
+  vi.useFakeTimers();
+  try {
+    const { net } = server('Local');
+    if (!wire) throw new Error('Network did not create a link manager');
+    const frame = (seq: number) => ({
+      t: 'snapshot' as const,
+      snapshot: {
+        seq,
+        sessions: [],
+        requests: [],
+        agents: [],
+        ownerPresence: 'here' as const,
+        youUnread: 0,
+      },
+    });
+    const seq = () => net.state().links[0]?.snapshot?.seq;
+    wire.changed();
+    wire.onFrame(machineId, frame(20));
+    expect(seq()).toBe(20);
+    wire.onFrame(machineId, frame(21));
+    expect(seq()).toBe(20);
+
+    state = 'down';
+    wire.changed();
+    expect(seq()).toBe(20);
+    state = 'up';
+    wire.changed();
+    expect(seq()).toBe(20);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(seq()).toBe(20);
+    wire.onFrame(machineId, frame(1));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(seq()).toBe(1);
+  } finally {
+    vi.useRealTimers();
+    spy.mockRestore();
+  }
 });
 
 it('reconciles persisted generations before starting link admission', async () => {

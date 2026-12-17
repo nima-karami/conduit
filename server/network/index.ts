@@ -15,6 +15,7 @@ import {
   GUEST_CAPABILITIES,
   LINK_PROTOCOL,
   type LinkState,
+  type MonitorSnapshot,
   OWN_DEFAULT_CAPABILITIES,
   type RequestAnswerBody,
 } from '../../src/contracts/link-protocol';
@@ -279,6 +280,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const directory = createRemoteDirectory(() => identity.machineId);
   /** The last state each link was seen in, to act once on up and down. */
   const seen = new Map<string, LinkState>();
+  const snapshotGenerations = new Map<string, symbol>();
+  const resetSnapshotConnection = (machineId: string) => {
+    snapshotGenerations.set(machineId, Symbol());
+    directory.resetSnapshotSequence(machineId);
+  };
   /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
   const capsSeen = new Map<string, string>();
   const live = (st: LinkState | undefined) => st === 'up' || st === 'degraded';
@@ -315,9 +321,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const capsNow = capsKey(v.capabilities);
       capsSeen.set(v.machineId, capsNow);
       if (live(v.state) && !live(before)) {
+        resetSnapshotConnection(v.machineId);
         messaging.linkUp(v.machineId);
         publisher.pushTo(v.machineId);
-      } else if (!live(v.state) && live(before)) messaging.linkDown(v.machineId);
+      } else if (!live(v.state) && live(before)) {
+        snapshotGenerations.delete(v.machineId);
+        messaging.linkDown(v.machineId);
+      }
       // What the peer sees depends on these, so a change is pushed at once, not only on up.
       else if (live(v.state) && capsBefore !== undefined && capsBefore !== capsNow)
         publisher.pushTo(v.machineId);
@@ -338,6 +348,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       if (linkedNow.has(machineId)) continue;
       pruneLibrarySessions(machineId);
       seen.delete(machineId);
+      snapshotGenerations.delete(machineId);
       capsSeen.delete(machineId);
       if (live(before)) messaging.linkDown(machineId);
       relay.linkChanged(machineId);
@@ -366,10 +377,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
 
   // A peer's snapshots are applied at most once per window, so a burst costs one recompute.
-  const snapshots = createSnapshotCoalescer({
+  const snapshots = createSnapshotCoalescer<{ generation: symbol; snapshot: MonitorSnapshot }>({
     now,
     after,
-    apply: (machineId, snapshot) => {
+    apply: (machineId, { generation, snapshot }) => {
+      if (generation !== snapshotGenerations.get(machineId)) return;
       const previous = directory.snapshotOf(machineId);
       directory.apply(machineId, snapshot);
       const current = directory.snapshotOf(machineId);
@@ -456,9 +468,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
             linkId: link.linkId,
             rows: f.sessions,
           });
-      } else if (f.t === 'snapshot' && store.get(machineId)?.trust !== 'guest')
-        snapshots.offer(machineId, f.snapshot);
-      else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') messaging.onFrame(machineId, f);
+      } else if (f.t === 'snapshot' && store.get(machineId)?.trust !== 'guest') {
+        const generation = snapshotGenerations.get(machineId);
+        if (generation) snapshots.offer(machineId, { generation, snapshot: f.snapshot });
+      } else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt')
+        messaging.onFrame(machineId, f);
       else if (
         f.t === 'drive.input' ||
         f.t === 'drive.resize' ||
@@ -518,7 +532,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     changed,
     onOwnerKey: (pair) => onOwnerKey(pair),
-    connectionReplaced: (machineId) => policy.connectionReplaced(machineId),
+    connectionReplaced: (machineId) => {
+      resetSnapshotConnection(machineId);
+      policy.connectionReplaced(machineId);
+    },
     reconnected: (machineId) => {
       messaging.reconnected(machineId);
       publisher.pushTo(machineId);
