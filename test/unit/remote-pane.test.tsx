@@ -468,7 +468,7 @@ describe('RemotePane', () => {
     // A classic scrollbar costs two columns here. The smaller font fits vertically.
     let previousFont = 12;
     h.measuredCols = () =>
-      viewport.style.scrollbarGutter === 'stable' || previousFont >= 12.5 ? 96 : 98;
+      viewport.classList.contains('terminal-grid-scroll--mirror') || previousFont >= 12.5 ? 96 : 98;
     term.options.fontSize = 12;
     const measured: number[] = [];
     for (let i = 0; i < 4; i++) {
@@ -510,7 +510,8 @@ describe('RemotePane', () => {
     expect(hint.style.display).toBe('');
     expect(scroller.style.overflowX).toBe('');
     expect(scroller.style.overflowY).toBe('');
-    expect(scroller.style.scrollbarGutter).toBe('stable');
+    expect(scroller.style.scrollbarGutter).toBe('');
+    expect(scroller.classList.contains('terminal-grid-scroll--mirror')).toBe(true);
   });
 
   it('Ctrl+C reaches the PTY during view resync without a size claim', async () => {
@@ -627,7 +628,7 @@ describe('RemotePane', () => {
     });
     expect(sent('remote:attach')).toHaveLength(2);
     const retry = h.posted.findLast((message) => message.type === 'remote:attach');
-    if (!retry || retry.type !== 'remote:attach') throw new Error('retry missing');
+    if (retry?.type !== 'remote:attach') throw new Error('retry missing');
     await emit({
       type: 'remote:attached',
       requestId: retry.requestId,

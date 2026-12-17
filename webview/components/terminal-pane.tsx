@@ -1662,7 +1662,6 @@ export function TerminalPane({
       />
       <div
         className={`terminal-grid-scroll${mirror ? ' terminal-grid-scroll--mirror' : ''}${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
-        style={mirror ? { scrollbarGutter: 'stable' } : undefined}
         tabIndex={mirror ? 0 : undefined}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget || !gridState.scrollX) return;

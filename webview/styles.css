@@ -5193,6 +5193,7 @@ body.gh-resizing {
 
 .terminal-grid-scroll--mirror {
   overflow-y: auto;
+  scrollbar-gutter: stable;
   background: var(--panel);
 }
 
