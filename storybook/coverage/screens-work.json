@@ -1,9 +1,5 @@
 {
-  "notYet": [
-    "screen:document-web/loading",
-    "screen:document-web/missing",
-    "screen:document-web/populated"
-  ],
+  "notYet": [],
   "exempt": [
     {
       "id": "screen:document-web/too-large",
