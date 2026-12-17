@@ -228,6 +228,7 @@ export type GateClosedReason =
   | 'no-connection'
   | 'busy'
   | 'quiet'
+  | 'recent-input'
   | 'blocking-prompt'
   | 'no-empty-input'
   | 'draft'

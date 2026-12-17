@@ -2561,6 +2561,15 @@ describe('createConduitMcpHost — notices', () => {
     expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
   });
 
+  it('does not hold a notice after programmatic input has been submitted', async () => {
+    const h = harness();
+    const { ca } = await pair(h);
+    h.host.noteHostInput('s2', 'helper command\r');
+    await ca.call('send_message', { to: ['fake-2'], body: 'see' });
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
+  });
+
   it('draft cleared after empty-input + 3 s without input', async () => {
     const h = harness();
     const { ca } = await pair(h);

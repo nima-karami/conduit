@@ -315,6 +315,7 @@ export const MCP_STR = {
     'no-connection': 'Notices held: agent not connected',
     busy: 'Notices held: busy',
     quiet: 'Notices held: waiting for quiet',
+    'recent-input': 'Notices held: waiting after keyboard input',
     'blocking-prompt': 'Notices held: prompt on screen',
     'no-empty-input': 'Notices held: input not ready',
     draft: 'Notices held: you are typing',

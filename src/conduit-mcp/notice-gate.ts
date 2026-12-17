@@ -44,7 +44,7 @@ export function evaluateGate(i: GateInput): GateVerdict {
   if (i.screen !== 'empty-input') return closed('no-empty-input');
   if (i.hasDraft) return closed('draft');
   // The screen can still show the old empty prompt just after the person submits their input.
-  if (within(i.now, i.lastInputAt, IDLE_QUIET_MS)) return closed('quiet');
+  if (within(i.now, i.lastInputAt, IDLE_QUIET_MS)) return closed('recent-input');
   if (within(i.now, i.lastNoticeAt, NOTICE_SPACING_MS)) return closed('spacing');
   return OPEN;
 }

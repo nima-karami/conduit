@@ -590,6 +590,7 @@ interface Runtime {
   hasDraft: boolean;
   inputSeq: number;
   lastInputAt: number | undefined;
+  lastRendererInputAt: number | undefined;
   lastNoticeAt: number | undefined;
   gate: McpGateState | null;
   /** Last gate a notice attempt logged; the per-tick badge pass doesn't log (volume). */
@@ -754,6 +755,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         hasDraft: false,
         inputSeq: 0,
         lastInputAt: undefined,
+        lastRendererInputAt: undefined,
         lastNoticeAt: undefined,
         gate: null,
         loggedGate: null,
@@ -1585,7 +1587,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       busy: deps.attention.statusOf(sessionId).busy,
       midTurnQueue: queuesMidTurn(adapter),
       lastOutputAt: deps.attention.lastOutputAt(sessionId),
-      lastInputAt: r.lastInputAt,
+      lastInputAt: r.lastRendererInputAt,
       screen,
       hasDraft: r.hasDraft,
       lastNoticeAt: r.lastNoticeAt,
@@ -4385,13 +4387,13 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
 
   /** Input that is not a notice: it closes the gate as a draft and withholds an in-flight Enter. */
-  const noteInput = (sessionId: string, data: string): boolean => {
+  const noteInput = (sessionId: string, data: string): Runtime | undefined => {
     const r = runtime.get(sessionId);
-    if (!r || !isCountedInput(data)) return false;
+    if (!r || !isCountedInput(data)) return undefined;
     r.inputSeq += 1;
     r.lastInputAt = now();
     r.hasDraft = nextDraftState(r.hasDraft, data);
-    return true;
+    return r;
   };
 
   const detectTyped = (sessionId: string, data: string) => {
@@ -4521,6 +4523,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       r.spawnedAt = now();
       r.hasDraft = false;
       r.lastInputAt = undefined;
+      r.lastRendererInputAt = undefined;
       if (r.defAdapter && !r.unavailable) {
         // A retired PTY ends with no exit event, so the previous child's model would carry over.
         screens.release(sessionId);
@@ -4782,7 +4785,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       requestService.humanActive();
       // Ahead of noteInput's filter, which serves the notice gate's draft state only.
       detectTyped(sessionId, data);
-      if (!noteInput(sessionId, data)) return;
+      const r = noteInput(sessionId, data);
+      if (!r) return;
+      r.lastRendererInputAt = r.lastInputAt;
       const handle = handleOf(sessionId);
       if (handle) dispatch({ t: 'renderer-input', handle });
     },
