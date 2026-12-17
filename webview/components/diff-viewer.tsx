@@ -165,6 +165,7 @@ function TextDiffViewer({
       unregisterFocus?.();
       diffSub.dispose();
       const m = editor.getModel();
+      editor.setModel(null);
       m?.original.dispose();
       m?.modified.dispose();
       editor.dispose();

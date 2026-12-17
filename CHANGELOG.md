@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - The editor checks CSS and JSON for mistakes and recognizes links in HTML source again.
+- Closing a file diff no longer triggers an editor error.
 
 ## [0.80.3] — 2026-12-17
 
