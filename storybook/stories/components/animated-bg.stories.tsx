@@ -1,0 +1,17 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { AnimatedBg } from '../../../webview/components/animated-bg';
+
+const meta = {
+  title: 'Components/Plans/Animated background',
+  component: AnimatedBg,
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta<typeof AnimatedBg>;
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+export const Aurora: Story = { globals: { background: 'aurora' } };
+export const Mesh: Story = { globals: { background: 'mesh' } };
+export const Grid: Story = { globals: { background: 'grid' } };
+export const Flow: Story = { globals: { background: 'flow' } };
+export const NoBackground: Story = { globals: { background: 'none' } };
+export const ReducedMotion: Story = { globals: { background: 'flow', reduceMotion: 'on' } };

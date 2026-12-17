@@ -1,9 +1,4 @@
 {
-  "notYet": [
-    "webview/components/animated-bg.tsx#AnimatedBg",
-    "webview/components/architecture-view.tsx#ArchitectureView",
-    "webview/components/flow-editor.tsx#FlowEditor",
-    "webview/components/shader-bg.tsx#ShaderBg"
-  ],
+  "notYet": [],
   "exempt": []
 }
