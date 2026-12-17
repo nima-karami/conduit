@@ -5,12 +5,6 @@ import { demoAgents, stateMessage } from '../../fixtures/base';
 import { shellChangelog } from '../../fixtures/shell';
 import type { StoryHostSpec } from '../../host/story-host';
 
-const aboutHost = {
-  bridge: {
-    readLogTail: async () => ({ off: false, tail: '[info] Orchard workspace opened.' }),
-  },
-} satisfies StoryHostSpec;
-
 const meta = {
   title: 'Components/Shell/Settings page',
   component: SettingsPage,
@@ -33,12 +27,10 @@ export const Appearance: Story = { args: { initialTab: 'appearance' } };
 export const Shortcuts: Story = { args: { initialTab: 'shortcuts' } };
 export const About: Story = {
   args: { initialTab: 'about' },
-  parameters: { host: aboutHost },
   play: async ({ canvas }) =>
     expect(await canvas.findByRole('button', { name: 'Check now' })).toBeVisible(),
 };
 export const UpdateAvailable: Story = {
-  parameters: { host: aboutHost },
   args: {
     initialTab: 'about',
     updateStatus: { type: 'updateStatus', status: 'available', version: '1.4.0' },
@@ -61,7 +53,6 @@ export const AboutCheckFailed: Story = {
       message: 'The update feed could not be reached.',
     },
   },
-  parameters: { host: aboutHost },
   play: async ({ canvas }) => expect(await canvas.findByText('Check failed')).toBeVisible(),
 };
 export const AboutDownloadingUpdate: Story = {
@@ -69,7 +60,6 @@ export const AboutDownloadingUpdate: Story = {
     initialTab: 'about',
     updateStatus: { type: 'updateStatus', status: 'downloading', version: '1.4.0', percent: 54 },
   },
-  parameters: { host: aboutHost },
   play: async ({ canvas }) => expect(await canvas.findByText('Downloading… 54%')).toBeVisible(),
 };
 export const AboutReadyUpdate: Story = {
@@ -77,7 +67,6 @@ export const AboutReadyUpdate: Story = {
     initialTab: 'about',
     updateStatus: { type: 'updateStatus', status: 'ready', version: '1.4.0' },
   },
-  parameters: { host: aboutHost },
   play: async ({ canvas }) =>
     expect(await canvas.findByRole('button', { name: 'Relaunch' })).toBeVisible(),
 };
