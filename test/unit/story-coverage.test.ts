@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { catalogue, componentsIn } from '../../storybook/checks/components.mjs';
 
@@ -430,32 +431,26 @@ describe('git coverage baselines', () => {
       mkdirSync(stories, { recursive: true });
       writeFileSync(list, JSON.stringify({ notYet: [covered, ...screens], exempt: [] }));
 
-      const cli = spawnSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `import { main } from ${JSON.stringify(new URL('../../storybook/checks/coverage.mjs', import.meta.url).href)}; main(process.argv[1]);`,
-          root,
-        ],
-        { encoding: 'utf8' },
-      );
+      const cliUrl = pathToFileURL(resolve('storybook/checks/coverage.mjs')).href;
+      const runCoverage = () =>
+        spawnSync(
+          process.execPath,
+          [
+            '--input-type=module',
+            '-e',
+            `import { main } from ${JSON.stringify(cliUrl)}; main(process.argv[1]);`,
+            root,
+          ],
+          { encoding: 'utf8' },
+        );
+      const cli = runCoverage();
       expect(cli.status, cli.stderr).toBe(1);
       expect(cli.stderr).toContain('Skipping historical story storybook/stories/bad.stories.tsx');
       expect(cli.stderr).toContain(`${covered} is listed in exempt.json but had a story earlier`);
       expect(cli.stderr).toContain(`screen:${removed} was removed after the coverage baseline`);
 
       writeFileSync(join(root, bad), 'export const = ;');
-      const strict = spawnSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `import { main } from ${JSON.stringify(new URL('../../storybook/checks/coverage.mjs', import.meta.url).href)}; main(process.argv[1]);`,
-          root,
-        ],
-        { encoding: 'utf8' },
-      );
+      const strict = runCoverage();
       expect(strict.status).toBe(1);
       expect(strict.stderr).toMatch(/^storybook\/stories\/bad\.stories\.tsx:/m);
     });
