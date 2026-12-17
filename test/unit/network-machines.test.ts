@@ -174,6 +174,7 @@ function bootstrapPins(
 function setup(
   entries: Array<{ machineId: string }> = [],
   pinAs = { id: 'm-0000000a', name: 'new-box' },
+  refreshRuntime: (ssh: SshEndpoint) => Promise<SshEndpoint | null> = async () => null,
 ) {
   const store = openLinkStore('/net/links.json', { now: Date.now, log: quiet, io: memIo() });
   const fake = fakeManager(store);
@@ -181,7 +182,7 @@ function setup(
   const events: string[] = [];
   const probes = { calls: [] as string[], result: { ok: true, agents: ['claude'] } as AgentProbe };
   const machines = createMachines({
-    refreshRuntime: async () => null,
+    refreshRuntime,
     manager: fake.manager,
     store,
     bootstrap: async (target) => {
@@ -338,6 +339,23 @@ describe('machines: connect', () => {
     expect(probed).toEqual([stale]);
     expect(dials).toEqual([current]);
     expect(store.get(machineId)?.ssh).toEqual(current);
+  });
+
+  it('does not probe runtime paths after an SSH authentication failure', async () => {
+    const probed: SshEndpoint[] = [];
+    const { store, fake, machines } = setup([], undefined, async (ssh) => {
+      probed.push(ssh);
+      return null;
+    });
+    const id = 'm-00000001';
+    pin(store, fake, { id, name: 'vm-a', target: 'a.example', n: 1 });
+    fake.setWaitFailure({ code: 'ssh_auth_failed' });
+
+    expect(await machines.connect(id, LIVE)).toEqual({
+      ok: false,
+      error: { code: 'ssh_auth_failed', detail: {} },
+    });
+    expect(probed).toEqual([]);
   });
 
   it('a known machine that stays down past its wait is ssh_unreachable with detail timeout', async () => {

@@ -2009,6 +2009,63 @@ describe('ssh hello identity and per-host pinning', { timeout: 60_000 }, () => {
     expect(a.store.get(b.id.machineId)?.ssh).toEqual(moved);
   });
 
+  it('refuses a runtime refresh disabled during the probe before starting a dial', async () => {
+    const { a, b, ssh } = await sshPair();
+    const id = b.id.machineId;
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: id });
+    a.store.setMachine(id, {
+      os: 'macos',
+      arch: 'arm64',
+      version: '1.2.3',
+      mode: 'full',
+      agents: [],
+      enabled: true,
+      survivesLogout: null,
+    });
+    const saved = a.store.get(id);
+    if (saved === null) throw new Error('missing machine pin');
+    const moved = { ...ENDPOINT, mainJs: '/opt/conduit-new/main.js' };
+    const refresh = Promise.resolve(moved).then((endpoint) =>
+      a.manager.addSshPeer(endpoint, saved),
+    );
+
+    expect(a.manager.disconnect(id)).toBe(true);
+    expect(await refresh).toEqual({
+      ok: false,
+      error: { code: 'ssh_failed', detail: 'not_adopted' },
+    });
+    expect(ssh.args).toEqual([ENDPOINT]);
+    expect(a.store.get(id)).toMatchObject({ ssh: ENDPOINT, machine: { enabled: false } });
+  });
+
+  it('refuses a runtime refresh superseded while its dial is in flight', async () => {
+    const { a, b, ssh } = await sshPair();
+    const id = b.id.machineId;
+    expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({ ok: true, machineId: id });
+    a.store.setMachine(id, {
+      os: 'macos',
+      arch: 'arm64',
+      version: '1.2.3',
+      mode: 'full',
+      agents: [],
+      enabled: true,
+      survivesLogout: null,
+    });
+    const saved = a.store.get(id);
+    if (saved === null) throw new Error('missing machine pin');
+    const moved = { ...ENDPOINT, mainJs: '/opt/conduit-new/main.js' };
+    const refresh = a.manager.addSshPeer(moved, saved);
+    expect(ssh.args).toEqual([ENDPOINT, moved]);
+    const newer = { ...ENDPOINT, mainJs: '/opt/conduit-newer/main.js' };
+    expect(a.store.update(id, { ssh: newer })).not.toBeNull();
+
+    expect(await refresh).toEqual({
+      ok: false,
+      error: { code: 'ssh_failed', detail: 'not_adopted' },
+    });
+    expect(a.store.get(id)?.ssh).toEqual(newer);
+  });
+
   it('a dial to another target for a known machine is identity-conflict, and the endpoint stays', async () => {
     const { a, b } = await sshPair();
     expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
