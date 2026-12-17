@@ -3,10 +3,12 @@ import { expect, fn, userEvent } from 'storybook/test';
 import { LibraryPreview, LibraryTree } from '../../../webview/components/library-preview';
 import { catalogueLibrary, libraryHost } from '../../fixtures/messages';
 
+const libraryPreviewHost = libraryHost();
+
 const meta = {
   title: 'Components/Messages/LibraryPreview',
   component: LibraryPreview,
-  parameters: { layout: 'centered', host: libraryHost() },
+  parameters: { layout: 'centered', host: libraryPreviewHost },
   decorators: [
     (Story) => (
       <div style={{ width: 650 }}>
@@ -45,10 +47,10 @@ export const RoleView: Story = { args: { view: { role: 'Worker', readable: true 
 export const EmptySource: Story = {
   parameters: {
     host: {
-      ...libraryHost(),
+      ...libraryPreviewHost,
       bridge: {
         library: {
-          ...libraryHost().bridge?.library,
+          ...libraryPreviewHost.bridge.library,
           async preview() {
             return { ok: true as const, value: [] };
           },

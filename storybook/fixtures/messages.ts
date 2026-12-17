@@ -166,9 +166,7 @@ const libraryState: LibraryUiState = {
   sources: { 's-14b956af': { state: 'ok', files: 2, capped: false } },
 };
 
-export function libraryHost(
-  state: 'ready' | 'empty' | 'loading' | 'error' = 'ready',
-): StoryHostSpec {
+export function libraryHost(state: 'ready' | 'empty' | 'loading' | 'error' = 'ready') {
   return {
     bridge: {
       library: {
@@ -196,5 +194,5 @@ export function libraryHost(
         },
       },
     },
-  };
+  } satisfies StoryHostSpec;
 }

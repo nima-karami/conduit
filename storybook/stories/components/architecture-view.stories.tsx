@@ -165,7 +165,8 @@ export const PickInterfaceFieldType: Story = {
     await userEvent.click(await panel.findByRole('button', { name: /Harvest record/ }));
     await expect(await panel.findByRole('button', { name: /^Harvest record$/ })).toBeVisible();
     await userEvent.click(await panel.findByRole('button', { name: /Type of variety/ }));
-    const preview = within(canvasElement.ownerDocument.body);
-    await expect(await preview.findByRole('menu')).toBeVisible();
+    await waitFor(() =>
+      expect(canvasElement.ownerDocument.querySelector('.typepicker')).toBeVisible(),
+    );
   },
 };

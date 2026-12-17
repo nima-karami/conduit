@@ -45,7 +45,7 @@ const reviewDraft = {
   draft: 'Publish the inventory after reconciling the totals.',
 } as const;
 
-export const EditedDraft: Story = {
+export const ReviewDraft: Story = {
   args: { mode: 'tab', request: reviewDraft },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.reqtpl-draft__gutter')).toBeVisible());
@@ -53,7 +53,7 @@ export const EditedDraft: Story = {
 };
 
 export const DraftChanges: Story = {
-  args: EditedDraft.args,
+  args: ReviewDraft.args,
   play: async ({ canvas }) => {
     const draft = await canvas.findByDisplayValue(reviewDraft.draft);
     await userEvent.type(draft, ' Include the packing report.');
