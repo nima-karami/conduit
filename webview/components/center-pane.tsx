@@ -18,6 +18,7 @@ import { effectiveDef } from '../../src/session-command';
 import { resolveSessionIcon } from '../../src/session-icon';
 import type { RightPaneTab } from '../../src/settings';
 import type { AgentDefinition, GitInfo, Session } from '../../src/types';
+import { showsCenterEmptyState } from '../center-empty-state';
 import { diffTabKey } from '../diff-tab-scope';
 import type { CenterLayout, GroupIndex, GroupView } from '../doc-groups';
 import { type OpenDoc, type OpenMode, type ReviewSource, requestIdOfPath } from '../docs';
@@ -706,7 +707,7 @@ export function CenterPane({
   return (
     <main className={`centerpane ${dock?.isOver ? 'centerpane--droptarget' : ''}`}>
       <RequestPopup sessions={sessions} />
-      {sessions.length === 0 && groupOne.activeDocId === null ? (
+      {showsCenterEmptyState(sessions.length, groupOne.activeDocId, remoteRow !== null) ? (
         <CenterEmptyState repos={repos} agents={agents} onNewSession={onNewSession} />
       ) : (
         <EditorGroups

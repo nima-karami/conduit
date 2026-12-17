@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Open on a linked machine's session shows its live terminal even when no session is open on this computer. It stayed on "Point an agent at a directory" before.
+
 ## [0.80.2] — 2026-12-16
 
 ### Fixed
