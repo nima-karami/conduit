@@ -1,9 +1,5 @@
 {
   "notYet": [
-    "screen:document-image/loading",
-    "screen:document-image/missing",
-    "screen:document-image/populated",
-    "screen:document-image/too-large",
     "screen:document-pdf/loading",
     "screen:document-pdf/missing",
     "screen:document-pdf/populated",
