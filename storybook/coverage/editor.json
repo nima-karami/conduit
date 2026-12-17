@@ -1,20 +1,4 @@
 {
-  "notYet": [
-    "webview/components/breadcrumb-bar.tsx#BreadcrumbBar",
-    "webview/components/code-viewer.tsx#CodeViewer",
-    "webview/components/conflict-dialog.tsx#ConflictDialog",
-    "webview/components/dirty-close-dialog.tsx#DirtyCloseDialog",
-    "webview/components/doc-tabs.tsx#DocTabs",
-    "webview/components/doc-view.tsx#DocView",
-    "webview/components/editor-group-pane.tsx#EditorGroupPane",
-    "webview/components/editor-groups.tsx#EditorGroups",
-    "webview/components/html-viewer.tsx#HtmlViewer",
-    "webview/components/markdown-toc.tsx#MarkdownToc",
-    "webview/components/md-find-bar.tsx#MdFindBar",
-    "webview/components/mermaid-zoom-overlay.tsx#MermaidZoomOverlay",
-    "webview/components/path-candidate-picker.tsx#PathCandidatePicker",
-    "webview/components/web-prompt-modal.tsx#WebPromptModal",
-    "webview/components/web-view.tsx#WebView"
-  ],
+  "notYet": [],
   "exempt": []
 }
