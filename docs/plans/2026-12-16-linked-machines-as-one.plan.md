@@ -185,6 +185,7 @@ Lanes, as an exhaustive `Record<LinkFrame['t'], FrameLane>` so a new frame can't
 | either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `guest.directory` | dialed if up, else accepted | both |
 
 A mutual peer publishes its session snapshot on the connection its controller opened.
+For two-way records, results, `request.mirror` and `policy.changed` rely on the link manager’s lane check alone.
 
 The table applies only while a record has both directions (`ssh !== null && isController(r)`). With one direction, today's per-module checks and their audited refusals are unchanged. M2's space sync will be an `either` frame; M3's settings frames will be `control` with `served` answers.
 

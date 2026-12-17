@@ -710,6 +710,41 @@ async function acceptedPeer(dir: string, peerIdentity: Identity, frames: LinkFra
   return signedPeer(socket, peerIdentity, frames);
 }
 
+async function mutualViewPeer(opts: ServerOpts = {}) {
+  const peer = loadIdentity(testTempDir('mutual-view-peer-'));
+  if (peer.kind === 'newer') throw new Error('unexpected peer identity');
+  const id = peer.identity.machineId;
+  const dials: Array<{ frames: LinkFrame[]; connection: ReturnType<typeof signedPeer> }> = [];
+  const spy = vi.spyOn(sshDialer, 'createSshDial').mockImplementation(() => () => {
+    const [near, far] = testStreamPair();
+    const frames: LinkFrame[] = [];
+    dials.push({ frames, connection: signedPeer(far, peer.identity, frames) });
+    return { stream: near, failure: async () => null };
+  });
+  cleanup.push(() => spy.mockRestore());
+  const local = server('local', undefined, opts);
+  await local.net.start();
+  const endpoint = { target: 'peer', node: 'node', mainJs: 'main', userData: 'data' };
+  const dial = async () => {
+    expect(await local.net.addSshPeer(endpoint)).toEqual({ ok: true, machineId: id });
+    const current = dials.at(-1);
+    if (!current) throw new Error('missing dialed fixture');
+    return { frames: current.frames, connection: await current.connection };
+  };
+  const accept = async () => {
+    const frames: LinkFrame[] = [];
+    const connection = await acceptedPeer(local.dir, peer.identity, frames);
+    return { connection, frames };
+  };
+  const dialed = await dial();
+  const accepted = await accept();
+  // The controller's grant is visible only once the local manager has installed the accepted stream.
+  await until(() =>
+    local.net.state().links.some((link) => link.machineId === id && link.capabilities.drive),
+  );
+  return { local, id, dial, accept, dialed, accepted };
+}
+
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
   it('resends the policy snapshot when a one-way controller replaces its accepted stream', async () => {
     const local = server('served', undefined, {
@@ -727,6 +762,110 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(second.filter((frame) => frame.t === 'policy.changed')).toEqual([
       { t: 'policy.changed', rev: 7, doc: { profiles: [], assignments: [] }, grants: [] },
     ]);
+  });
+
+  it('an accepted replacement releases old size ownership and can reopen the same view', async () => {
+    const size = { cols: 90, rows: 25 };
+    const sizeViewing = vi.fn();
+    const sizeLeft = vi.fn();
+    const sizeLeftEverywhere = vi.fn<NetworkDeps['sizeOwner']['leftEverywhere']>();
+    const close = vi.fn();
+    const sessionId = 'accepted-session';
+    const fixture = await mutualViewPeer({
+      sizeViewing,
+      sizeLeft,
+      sizeLeftEverywhere,
+      observe: async () => ({ firstPaint: 'local paint', size, close }),
+      sessions: [
+        {
+          sessionId,
+          spaceId: null,
+          handle: null,
+          label: 'local',
+          agent: 'echo',
+          presence: 'idle',
+          messaging: 'unavailable',
+          messageable: false,
+          notices: 'pull',
+          home: '/work',
+          roots: [],
+          attention: { attentionReason: null, completions: 0 },
+          completions: 0,
+          limit: null,
+          status: 'running',
+        },
+      ],
+    });
+    const open = { t: 'view.open', viewId: 'v_replacement', sessionId } as const;
+    fixture.accepted.connection.send(open);
+    await until(() => fixture.accepted.frames.some((frame) => frame.t === 'view.opened'));
+    expect(sizeViewing).toHaveBeenCalledTimes(1);
+    sizeLeftEverywhere.mockClear();
+
+    const replacement = await fixture.accept();
+    replacement.connection.send(open);
+    await until(() =>
+      replacement.frames.some((frame) => frame.t === 'view.opened' || frame.t === 'view.end'),
+    );
+    expect(replacement.frames).toContainEqual(
+      expect.objectContaining({
+        t: 'view.opened',
+        viewId: open.viewId,
+        size,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(fixture.accepted.frames).toContainEqual({ t: 'bye', reason: 'duplicate' }),
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(sizeLeft).toHaveBeenCalledWith(sessionId, {
+      kind: 'link',
+      machineId: fixture.id,
+      viewId: open.viewId,
+    });
+    expect(sizeLeftEverywhere).toHaveBeenCalledTimes(1);
+    expect(
+      sizeLeftEverywhere.mock.calls[0]?.[0]({
+        kind: 'link',
+        machineId: fixture.id,
+        viewId: null,
+      }),
+    ).toBe(true);
+    expect(sizeViewing).toHaveBeenCalledTimes(2);
+  });
+
+  it('a dialed replacement reopens my views while the accepted connection remains up', async () => {
+    const emitted = vi.fn();
+    const fixture = await mutualViewPeer({ emitTo: emitted });
+    const sessionId = 'dialed-session';
+    const viewed = fixture.local.net.handle(
+      'remote.attach',
+      { machineId: fixture.id, sessionId },
+      {},
+    );
+    if (!viewed) throw new Error('remote.attach missing');
+    await until(() => fixture.dialed.frames.some((frame) => frame.t === 'view.open'));
+    const open = fixture.dialed.frames.find((frame) => frame.t === 'view.open');
+    if (open?.t !== 'view.open') throw new Error('missing view.open');
+    fixture.dialed.connection.send({
+      t: 'view.opened',
+      viewId: open.viewId,
+      firstPaint: '',
+      size: { cols: 80, rows: 24 },
+      windowsPty: null,
+    });
+    await viewed;
+    const replacement = await fixture.dial();
+    await vi.waitFor(() => expect(replacement.frames).toContainEqual(open), { timeout: 2_500 });
+    expect(emitted).toHaveBeenCalledWith(
+      expect.anything(),
+      'remote.state',
+      expect.objectContaining({
+        viewId: open.viewId,
+        state: 'resyncing',
+      }),
+    );
+    expect(fixture.accepted.frames).not.toContainEqual(open);
   });
 
   it('invalidates native review on an authenticated same-state SSH replacement', async () => {
