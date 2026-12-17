@@ -122,16 +122,32 @@ it('keeps the remote pane discoverable while its controller reconnects and await
         links,
         pairing: null,
         pendingInvite: null,
-        machines: [],
+        machines: [
+          {
+            machine: link.name,
+            machine_id: link.machineId,
+            target: 'studio',
+            state: 'up',
+            mode: null,
+            os: null,
+            arch: null,
+            conduit_version: null,
+            agents: [],
+            sessions: 0,
+            last_seen: null,
+            survives_logout: null,
+          },
+        ],
       };
       for (const listener of h.listeners) listener({ type: 'network:state', state });
     });
   await publish([link]);
   await publish([{ ...link, state: 'connecting', snapshot: null, peerCapabilities: null }]);
   expect(observed.at(-1)?.links[0]).toMatchObject({
-    state: 'connecting',
+    state: 'down',
     snapshot: { sessions: [{ sessionId: 'worker' }] },
   });
+  expect(observed.at(-1)?.machines[0]?.state).toBe('down');
   await publish([
     {
       ...link,
@@ -146,6 +162,7 @@ it('keeps the remote pane discoverable while its controller reconnects and await
     },
   ]);
   expect(observed.at(-1)?.links[0]?.snapshot?.sessions).toEqual([]);
+  expect(observed.at(-1)?.machines[0]?.state).toBe('up');
 
   await publish([link]);
   await publish([{ ...link, peerCapabilities: { ...caps, monitor: false }, snapshot: null }]);

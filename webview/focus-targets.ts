@@ -1,5 +1,5 @@
 // see split-editor spec §10 (focus management)
-import { type RefObject, useCallback } from 'react';
+import { type RefObject, useCallback, useLayoutEffect } from 'react';
 
 export interface FocusTarget {
   focus(options?: FocusOptions): void;
@@ -17,6 +17,12 @@ export const terminalTabFocusKey = (sessionId: string) => `terminal-tab:${sessio
 function focusUnmovedSince(armed: Element | null): boolean {
   const now = document.activeElement;
   return now === armed || now === null || now === document.body;
+}
+
+export function useTerminalFocusTarget(sessionId: string | undefined, focus: FocusTarget['focus']) {
+  useLayoutEffect(() => {
+    if (sessionId !== undefined) return registerFocusTarget(terminalFocusKey(sessionId), { focus });
+  }, [sessionId, focus]);
 }
 
 export function registerFocusTarget(key: string, target: FocusTarget): () => void {

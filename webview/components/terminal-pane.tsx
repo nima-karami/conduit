@@ -1213,8 +1213,7 @@ export function TerminalPane({
 
     refitAfterFonts = () => {
       if (!fontsAlive || deferWhileReplaying(replayRef.current)) return;
-      grid.refit();
-      if (grid.owner.owner === 'you') ptySize.afterFontRefresh();
+      if (grid.refit()) ptySize.afterFontRefresh();
       scheduleFactsAfterFit();
     };
 

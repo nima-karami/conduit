@@ -1,11 +1,11 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isCountedInput } from '../../src/conduit-mcp/draft-input';
 import type { SizeOwnerState } from '../../src/contracts/terminal-size';
 import type { HostToWebview, RemoteAttachResult, TermGeometry } from '../../src/protocol';
 import { post, subscribe } from '../bridge';
-import { type FocusTarget, registerFocusTarget, terminalFocusKey } from '../focus-targets';
+import { useTerminalFocusTarget } from '../focus-targets';
 import { requestHost } from '../host-request';
 import { MACHINES_STR } from '../machines-strings';
 import { type RemoteKey, remoteKeyId } from '../remote-sessions';
@@ -111,11 +111,11 @@ export function RemotePane({
     if (visible) refitGridRef.current();
   }, [visible]);
 
-  // Focus Terminal (the center's forwarding target) lands here, on this pane's own xterm.
-  useLayoutEffect(() => {
-    const target: FocusTarget = { focus: () => termRef.current?.focus() };
-    return registerFocusTarget(terminalFocusKey(remoteId), target);
-  }, [remoteId]);
+  const focusTerminal = useCallback(() => termRef.current?.focus(), []);
+  useTerminalFocusTarget(
+    visible && !attaching && !attachError ? remoteId : undefined,
+    focusTerminal,
+  );
 
   // The xterm needs the new theme's font metrics before it measures the grid.
   // The palette is read off the document's CSS variables, which the frame has not yet switched on
@@ -149,6 +149,7 @@ export function RemotePane({
     let announcedOwner: SizeOwnerState | undefined;
     let claimed: TermGeometry | null = null;
     let legacyStale = false;
+    let resyncing = false;
     let reconnecting = false;
     let localServerUp = true;
     let linkUp = false;
@@ -203,6 +204,8 @@ export function RemotePane({
         case 'live':
           pasteReady.current = driveOn && !ended;
           grid.setConnected(true);
+          if (resyncing && grid.owner.owner === 'you') refit();
+          resyncing = false;
           setFrozen(false);
           return;
         case 'frozen':
@@ -217,6 +220,7 @@ export function RemotePane({
           term.write(`\r\n\x1b[2m${MACHINES_STR.processExited}\x1b[0m\r\n`);
           return;
         case 'resyncing':
+          resyncing = true;
           pasteReady.current = false;
           grid.setConnected(false);
           // The relay re-opens this same view: its fresh first paint follows as remote:data.
@@ -316,6 +320,9 @@ export function RemotePane({
           if (claim) {
             claimed = size;
             legacyStale = false;
+            if (!announcedOwner && currentSize && !sizeDiffers(currentSize, size)) {
+              acceptSize(currentSize, { owner: 'you', name: null });
+            }
           }
           lastSizeReport = size;
           if (announcedOwner) grid?.noteReport(size);

@@ -114,6 +114,38 @@ describe('view relay', () => {
     expect(h.close).toHaveBeenCalledOnce();
     expect(h.frames.at(-1)).toMatchObject({ t: 'view.end', reason: 'resync' });
   });
+  it('drops a new observer if the reopened view starts resyncing before observe returns', async () => {
+    const h = setup();
+    await h.open();
+    h.full();
+    h.events().data('first resync');
+    expect(h.close).toHaveBeenCalledOnce();
+    const close = vi.fn();
+    h.observe.mockImplementationOnce(async (_session, events) => {
+      events.data('second resync');
+      h.releaseRoom();
+      return { firstPaint: 'paint', size: geometry, close };
+    });
+    await h.open();
+    expect(close).toHaveBeenCalledOnce();
+    expect(h.frames.at(-1)).toMatchObject({ t: 'view.end', reason: 'resync' });
+  });
+
+  it('updates size participation when drive is switched off and back on with a view open', async () => {
+    const h = setup(12);
+    h.link.capabilities.drive = true;
+    await h.open();
+    expect(h.viewing).toHaveBeenCalledOnce();
+    h.link.capabilities.drive = false;
+    h.relay.linkChanged(machine);
+    expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+    expect(h.close).not.toHaveBeenCalled();
+    h.link.capabilities.drive = true;
+    h.relay.linkChanged(machine);
+    expect(h.viewing).toHaveBeenCalledTimes(2);
+    expect(h.observe).toHaveBeenCalledOnce();
+  });
+
   it('freezes and reopens to resync then emits live and paint only to its owner', async () => {
     const h = setup();
     const peer = {};

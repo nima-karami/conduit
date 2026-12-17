@@ -22,7 +22,7 @@ function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
     },
   };
   const fit = {
-    proposeDimensions: vi.fn(() => {
+    proposeDimensions: vi.fn((): TermGeometry | undefined => {
       events.push(['propose', term.options.fontSize]);
       return OWN;
     }),
@@ -102,11 +102,19 @@ it('a mirror takes the exact grid and reports nothing on refit', () => {
 
 it('an owner refit reports without a claim', () => {
   const { view, events } = rig(YOU);
-  view.refit();
+  expect(view.refit()).toBe(true);
   expect(events).toEqual([
+    ['propose', 14],
     ['fit', 14],
     ['report', OWN, false],
   ]);
+});
+
+it('does not report a fit before cell measurements are ready', () => {
+  const { view, fit, events } = rig(YOU);
+  fit.proposeDimensions.mockReturnValueOnce(undefined);
+  expect(view.refit()).toBe(false);
+  expect(events).toEqual([]);
 });
 
 it('claim restores the chosen font size before fitting', () => {

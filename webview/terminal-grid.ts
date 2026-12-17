@@ -5,6 +5,7 @@ import type { SizeOwnerState } from '../src/contracts/terminal-size';
 import type { TermGeometry } from '../src/protocol';
 import { sizeDiffers } from './terminal-conpty';
 
+const CLAIM_TIMEOUT_MS = 1_500;
 const MIN_MIRROR_SCALE = 0.7;
 
 export function mirrorLayout({
@@ -42,7 +43,7 @@ export interface GridView {
   apply(size: TermGeometry, owner: SizeOwnerState): boolean;
   noteReport(size: TermGeometry): void;
   setConnected(connected: boolean): void;
-  refit(): void;
+  refit(): boolean;
   input(data: string, source?: 'pointer'): void;
   claim(): void;
   dispose(): void;
@@ -62,7 +63,7 @@ export function createGridView(o: {
   const { term, fit } = o;
   let owner = o.initialOwner;
   let grid: TermGeometry | null = null;
-  let claimPending = false;
+  let claimUntil = 0;
   let alive = true;
   let connected = true;
   let lastReport: TermGeometry | null = null;
@@ -95,8 +96,10 @@ export function createGridView(o: {
 
   const fitAndReport = () => {
     term.options.fontSize = o.chosenFontSize();
+    if (!fit.proposeDimensions()) return false;
     fit.fit();
     o.report({ cols: term.cols, rows: term.rows }, false);
+    return true;
   };
 
   const claim = () => {
@@ -110,7 +113,7 @@ export function createGridView(o: {
       term.options.fontSize = previousFont;
     }
     if (!size) return;
-    claimPending = true;
+    claimUntil = Date.now() + CLAIM_TIMEOUT_MS;
     o.report(size, true);
   };
 
@@ -130,7 +133,7 @@ export function createGridView(o: {
       if (nextOwner.owner !== 'you') lastReport = null;
       grid = size;
       owner = nextOwner;
-      claimPending = false;
+      claimUntil = 0;
       if (owner.owner !== 'you') {
         mirror();
         return true;
@@ -146,18 +149,24 @@ export function createGridView(o: {
     setConnected(value) {
       connected = value;
       if (value) return;
-      claimPending = false;
+      claimUntil = 0;
       lastReport = null;
       if (owner.owner !== 'you') mirror();
     },
     refit() {
-      if (!alive || !connected || !o.visible()) return;
-      if (owner.owner === 'you') fitAndReport();
-      else if (!claimPending) mirror();
+      if (!alive || !connected || !o.visible()) return false;
+      if (owner.owner === 'you') return fitAndReport();
+      if (Date.now() >= claimUntil) mirror();
+      return false;
     },
     input(data, source) {
       if (!alive) return;
-      if (owner.owner !== 'you' && !claimPending && source !== 'pointer' && isCountedInput(data))
+      if (
+        owner.owner !== 'you' &&
+        Date.now() >= claimUntil &&
+        source !== 'pointer' &&
+        isCountedInput(data)
+      )
         claim();
       o.send(data);
     },

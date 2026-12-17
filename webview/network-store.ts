@@ -15,7 +15,7 @@ const listeners = new Set<() => void>();
 function keepAwaitingSnapshots(next: NetworkState): NetworkState {
   if (state?.machineId !== next.machineId || !state.links.length) return next;
   const previous = new Map(state.links.map((link) => [link.machineId, link]));
-  let retained = false;
+  const retained = new Set<string>();
   const links = next.links.map((link) => {
     if (
       link.trust !== 'own' ||
@@ -35,10 +35,14 @@ function keepAwaitingSnapshots(next: NetworkState): NetworkState {
     )
       return link;
     // A restarted controller publishes its link state before it receives the first monitor snapshot.
-    retained = true;
-    return { ...link, snapshot: before.snapshot };
+    retained.add(link.machineId);
+    return { ...link, state: 'down' as const, snapshot: before.snapshot };
   });
-  return retained ? { ...next, links } : next;
+  if (!retained.size) return next;
+  const machines = next.machines.map((machine) =>
+    retained.has(machine.machine_id) ? { ...machine, state: 'down' as const } : machine,
+  );
+  return { ...next, links, machines };
 }
 
 function start(): void {

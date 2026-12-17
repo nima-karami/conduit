@@ -586,6 +586,11 @@ async function run() {
     phase('a single remaining window adopts again on relaunch');
     await closeApp(remote.app, remote.page);
     const relaunched = await h.relaunchLocal();
+    // Install the probe before restored panes mount in the relaunched renderer.
+    await relaunched.page.addInitScript(() => {
+      window.__terms = {};
+    });
+    await relaunched.page.reload({ waitUntil: 'domcontentloaded' });
     const restored = relaunched.page.locator(`[data-sessionid="${sessionId}"] .termpane-wrap`);
     if (!(await restored.isVisible()))
       await relaunched.page
@@ -605,6 +610,7 @@ async function run() {
           return (
             grid &&
             grid !== finalSize &&
+            grid === (await terminalGrid(relaunched.page, sessionId)) &&
             !(await mirrors(restored)) &&
             event?.data.owner.owner === 'you' &&
             grid === `${event.data.size.cols}x${event.data.size.rows}`

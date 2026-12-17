@@ -80,7 +80,9 @@ vi.mock('@xterm/xterm', () => ({
       this.resets++;
     }
     focus() {
+      if (this.element?.closest('[style*="display: none"]')) return;
       this.focused++;
+      this.textarea?.focus();
     }
     resize(cols: number, rows: number) {
       this.cols = cols;
@@ -122,7 +124,14 @@ vi.mock('../../webview/settings', () => ({
 }));
 
 import { RemotePane } from '../../webview/components/remote-pane';
+import {
+  asKeyboardLanding,
+  cancelDocFocus,
+  requestDocFocus,
+  terminalFocusKey,
+} from '../../webview/focus-targets';
 import { MACHINES_STR } from '../../webview/machines-strings';
+import { remoteKeyId } from '../../webview/remote-sessions';
 
 const REMOTE = { machineId: 'm-0000000b', sessionId: 'r1' };
 const emit = async (m: HostToWebview) => {
@@ -156,9 +165,7 @@ const inputs = () => sent('remote:input').map((m) => (m.type === 'remote:input' 
 let root: Root | null = null;
 let host: HTMLElement;
 
-async function renderPane(visible = true) {
-  host = document.body.appendChild(document.createElement('div'));
-  root = createRoot(host);
+async function showPane(visible: boolean) {
   await act(async () =>
     root?.render(
       createElement(RemotePane, {
@@ -170,6 +177,12 @@ async function renderPane(visible = true) {
       }),
     ),
   );
+}
+
+async function renderPane(visible = true) {
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  await showPane(visible);
 }
 
 beforeAll(() => {
@@ -216,6 +229,36 @@ afterEach(async () => {
 });
 
 describe('RemotePane', () => {
+  it('the mounted but hidden terminal takes the pending keyboard focus when shown', async () => {
+    await renderPane(false);
+    await emit(attached(true));
+    const editor = document.body.appendChild(document.createElement('textarea'));
+    editor.focus();
+    try {
+      asKeyboardLanding(() => requestDocFocus(terminalFocusKey(remoteKeyId(REMOTE))));
+      expect(document.activeElement).toBe(editor);
+      await showPane(true);
+      expect(document.activeElement).toBe(host.querySelector('.remote-pane textarea'));
+    } finally {
+      cancelDocFocus();
+      editor.remove();
+    }
+  });
+
+  it('a keyboard focus request waits for a visible remote terminal to attach', async () => {
+    await renderPane(true);
+    const editor = document.body.appendChild(document.createElement('textarea'));
+    editor.focus();
+    try {
+      asKeyboardLanding(() => requestDocFocus(terminalFocusKey(remoteKeyId(REMOTE))));
+      await emit(attached(true));
+      expect(document.activeElement).toBe(host.querySelector('.remote-pane textarea'));
+    } finally {
+      cancelDocFocus();
+      editor.remove();
+    }
+  });
+
   it('creates the terminal only after attach and writes firstPaint', async () => {
     await renderPane();
     expect(sent('remote:attach')).toHaveLength(1);
@@ -543,6 +586,61 @@ describe('RemotePane', () => {
     ]);
     expect(inputs()).toEqual(['a', 'b']);
     expect([term.cols, term.rows]).toEqual([100, 30]);
+  });
+
+  it('retries an unanswered claim after 1.5 seconds', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Mac' } });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(10000);
+    try {
+      h.terms[0].dataHandler?.('a');
+      clock.mockReturnValue(11499);
+      h.terms[0].dataHandler?.('b');
+      expect(sent('remote:resize')).toHaveLength(1);
+      clock.mockReturnValue(11500);
+      h.terms[0].dataHandler?.('c');
+      expect(sent('remote:resize')).toHaveLength(2);
+      expect(inputs()).toEqual(['a', 'b', 'c']);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('accepts an unchanged legacy claim without waiting for a size echo', async () => {
+    await renderPane();
+    await emit(attached(true));
+    h.fitTo = { cols: 100, rows: 30 };
+    await act(async () => h.terms[0].dataHandler?.('a'));
+    expect(sent('remote:resize')).toEqual([
+      expect.objectContaining({ cols: 100, rows: 30, claim: true }),
+    ]);
+    expect(host.querySelector('.terminal-size-hint')).toBeNull();
+  });
+
+  it('refits once when an owner resyncs after the window resized', async () => {
+    await renderPane();
+    h.fitTo = { cols: 100, rows: 30 };
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+    const live = {
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 100, rows: 30 },
+    } as const;
+    await emit({ ...live, state: 'resyncing', size: null });
+    h.fitTo = { cols: 110, rows: 35 };
+    await act(async () => {
+      for (const callback of h.roCallbacks) callback();
+    });
+    expect(sent('remote:resize')).toHaveLength(0);
+    await emit(live);
+    await emit(live);
+    expect(sent('remote:resize')).toEqual([
+      expect.objectContaining({ cols: 110, rows: 35, claim: false }),
+    ]);
   });
 
   it('a minor-11 mirror owner refits on the first counted input after a layout change', async () => {

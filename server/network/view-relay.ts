@@ -179,7 +179,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
           endFrame(machineId, v.viewId, reason, exitCode);
         },
       });
-      if (served.get(k) !== v) {
+      if (served.get(k) !== v || v.resyncing) {
         observer?.close();
         return;
       }

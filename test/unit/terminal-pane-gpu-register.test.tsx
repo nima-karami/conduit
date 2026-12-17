@@ -18,13 +18,19 @@ const gpu = vi.hoisted(() => {
     resizeCallbacks: [] as (() => void)[],
     term: null as { cols: number; rows: number; resize(cols: number, rows: number): void } | null,
     input: null as ((data: string) => void) | null,
+    fontRefresh: undefined as (() => void) | undefined,
     fitCols: 100,
     measureHint: false,
   };
   return {
     state,
     terminalGpu: {
-      register: (_term: unknown, _onFont: unknown, opts?: { visible?: boolean }) => {
+      register: (
+        _term: unknown,
+        onFont: (() => void) | undefined,
+        opts?: { visible?: boolean },
+      ) => {
+        state.fontRefresh = onFont;
         state.registered++;
         state.calls.push(`register:${opts?.visible}`);
         return () => {
@@ -299,7 +305,7 @@ describe('TerminalPane sizing wiring', () => {
     });
   };
 
-  async function mount(state: ServerUiState = { state: 'connected' }) {
+  async function mount(state: ServerUiState = { state: 'connected' }, visible = true) {
     gpu.state.throwInit = false;
     gpu.state.posted.length = 0;
     gpu.state.resizeCallbacks.length = 0;
@@ -323,7 +329,9 @@ describe('TerminalPane sizing wiring', () => {
     root = r;
     const render = (serverState: ServerUiState) =>
       act(async () =>
-        r.render(<TerminalPane sessionId={id} rootsSig="" visible serverState={serverState} />),
+        r.render(
+          <TerminalPane sessionId={id} rootsSig="" visible={visible} serverState={serverState} />,
+        ),
       );
     await render(state);
     return {
@@ -339,6 +347,17 @@ describe('TerminalPane sizing wiring', () => {
       },
     };
   }
+
+  it('does not start a hidden terminal on a font refresh', async () => {
+    const h = await mount({ state: 'connected' }, false);
+    try {
+      expect(gpu.state.fontRefresh).toBeTypeOf('function');
+      await act(async () => gpu.state.fontRefresh?.());
+      expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  });
 
   it('starts on the connected prop even if the bridge event already passed', async () => {
     const h = await mount({ state: 'reconnecting' });

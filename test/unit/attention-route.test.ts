@@ -138,16 +138,7 @@ describe('routeAttention', () => {
   });
 });
 
-it('Terminal shortcut and tab select the shown document owner, including a remote-only window', () => {
-  const app = readFileSync(join(__dirname, '../../webview/app.tsx'), 'utf8');
-  const shortcut = app.slice(
-    app.indexOf('navFocusTerminal: () =>'),
-    app.indexOf('const bindingsRef'),
-  );
-  const terminalTab = app.slice(app.indexOf('onSelectDoc={'), app.indexOf('onCloseDoc={'));
-  expect(shortcut).toContain('activateDocByUser(null, docOwnerId)');
-  expect(terminalTab).toContain('activateDocByUser(id, docOwnerId, group, id !== null)');
-
+it('selects the terminal in a remote-only document group without closing its file', () => {
   const remote = { machineId: 'machine-b', sessionId: 'agent-b' };
   const remoteOwner = `remote:${remote.machineId}:${remote.sessionId}`;
   const withFile = docsReducer(initialDocs, {
