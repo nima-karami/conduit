@@ -29,6 +29,7 @@ it('delivers deferred replies and distinguishes story overrides from base reply 
 
         globalThis.window = { Date };
         installStoryHost(DEFAULT_SETTINGS);
+        assert.equal(await window.agentDeck.fileManagerIntegration(), null);
         const { post, subscribe } = window.agentDeck;
         const replies = [];
         post({ type: 'readDir', path: '/demo/compass' });

@@ -227,6 +227,8 @@ export function installStoryHost(initialSettings: AppSettings): void {
           return missing(message.type)();
       }
     },
+    // The app's own answer on macOS, so Settings opens without the Linux and Windows row.
+    fileManagerIntegration: async () => null,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
