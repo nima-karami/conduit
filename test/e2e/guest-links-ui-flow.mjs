@@ -489,11 +489,38 @@ export async function driveGuestLinks(
     await button(grant, 'Give access').click();
     await annPage.getByText('whole space, new sessions too', { exact: true }).waitFor({ timeout });
 
-    const late = await openFake(ann, work, { projectId: spaceId });
+    await ann.locator(`[data-space-id="${spaceId}"]`).click({ button: 'right' });
+    await ann.getByRole('menuitem', { name: 'New agent in space', exact: true }).click();
+    const newSession = ann.getByRole('dialog', { name: 'New session', exact: true });
+    const fakeLauncher = newSession.getByRole('radio', { name: 'Fake MCP', exact: true });
+    if (await fakeLauncher.isVisible()) {
+      await fakeLauncher.click();
+    } else {
+      await button(newSession, 'More').click();
+      await ann.getByRole('menuitemradio', { name: /Fake MCP/ }).click();
+    }
+    if (!(await newSession.locator('.ns-folder--home').isVisible())) {
+      await newSession.getByRole('button', { name: 'Add folder…', exact: true }).click();
+      await ann
+        .getByRole('menuitem')
+        .filter({ has: ann.getByText('work', { exact: true }) })
+        .click();
+    }
+    await button(newSession, 'Start session').click();
+    const placement = ann.getByRole('alertdialog', { name: 'Start in “Shared work”?' });
+    await placement
+      .getByText('Sam will be able to message it.', { exact: true })
+      .waitFor({ timeout });
+    const sessionInSpace = async () =>
+      (await annServer.call('events.subscribe')).sessions.find((s) => s.projectId === spaceId);
+    assert(!(await sessionInSpace()), 'the session started before placement was confirmed');
+    await button(placement, 'Start session').click();
+    const late = await pollUntil(sessionInSpace, timeout);
+    assert(late, 'the confirmed start did not create a session in Shared work');
     assert(
       (
         await annServer.call('sessions.mutate', {
-          sessionId: late.sessionId,
+          sessionId: late.id,
           mutation: { op: 'rename', name: 'Late agent' },
         })
       ).ok,
@@ -513,10 +540,10 @@ export async function driveGuestLinks(
     await button(annPage, 'Access to Late agent: No access').click();
     await ann.getByRole('menuitemradio', { name: 'Same as space' }).click();
     await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
-    await moveViaPicker(ann, late.sessionId, 'No space');
+    await moveViaPicker(ann, late.id, 'No space');
     await samPage.getByText('Late agent', { exact: true }).waitFor({ state: 'hidden', timeout });
 
-    await moveViaPicker(ann, late.sessionId, 'Shared work');
+    await moveViaPicker(ann, late.id, 'Shared work');
     const move = ann.getByRole('alertdialog', { name: 'Move to “Shared work”?' });
     await shot(ann, move, '09-move-confirm');
     await visual(ann, move, 'move-into-granted-space-confirm');
@@ -524,10 +551,10 @@ export async function driveGuestLinks(
     await samPage.getByText('Late agent', { exact: true }).waitFor({ timeout });
 
     if (capture) {
-      await moveViaPicker(ann, late.sessionId, 'No space');
-      await moveViaPicker(ann, late.sessionId, 'Shared work');
+      await moveViaPicker(ann, late.id, 'No space');
+      await moveViaPicker(ann, late.id, 'Shared work');
       await move.waitFor({ timeout });
-      await annServer.call('sessions.remove', { sessionId: late.sessionId });
+      await annServer.call('sessions.remove', { sessionId: late.id });
       await button(move, 'Move').click();
       await visual(
         ann,
