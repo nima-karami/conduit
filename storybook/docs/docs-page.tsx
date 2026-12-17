@@ -1,7 +1,11 @@
 import { components } from 'virtual:conduit-components';
-import { Controls, DocsContext, Primary, Stories, Title } from '@storybook/addon-docs/blocks';
-import { useContext, useEffect, useState } from 'react';
+import { Controls, DocsContext, Title } from '@storybook/addon-docs/blocks';
+import { type ContextType, useContext, useEffect, useState } from 'react';
+import { GLOBALS_UPDATED } from 'storybook/internal/core-events';
 import type { ComponentEntry } from '../checks/components.mjs';
+import { parseGlobals } from '../lib/globals';
+
+type PreparedStory = ReturnType<ContextType<typeof DocsContext>['storyById']>;
 
 interface IndexEntry {
   id: string;
@@ -91,13 +95,51 @@ function ComponentLinks() {
   );
 }
 
+function DocsStory({ story }: { story: PreparedStory }) {
+  const context = useContext(DocsContext);
+  const [globals, setGlobals] = useState(() =>
+    parseGlobals(context.getStoryContext(story).globals),
+  );
+  useEffect(() => {
+    const onGlobals = ({ globals }: { globals: Record<string, unknown> }) => {
+      setGlobals(parseGlobals(globals));
+    };
+    context.channel.on(GLOBALS_UPDATED, onGlobals);
+    return () => context.channel.off(GLOBALS_UPDATED, onGlobals);
+  }, [context.channel]);
+
+  // Storybook's stock iframe block does not forward the docs page's active globals.
+  const query = new URLSearchParams({
+    id: story.id,
+    viewMode: 'story',
+    globals: Object.entries(globals)
+      .map(([key, value]) => `${key}:${value}`)
+      .join(';'),
+  });
+  return (
+    <iframe
+      title={story.name}
+      src={`iframe.html?${query}`}
+      loading="lazy"
+      style={{ width: '100%', height: story.parameters.docs?.story?.height ?? '100px', border: 0 }}
+    />
+  );
+}
+
 export function DocsPage() {
+  const [primary, ...others] = useContext(DocsContext).componentStories();
   return (
     <>
       <Title />
-      <Primary />
+      {primary && <DocsStory key={primary.id} story={primary} />}
       <Controls />
-      <Stories />
+      {others.length > 0 && <h2>Stories</h2>}
+      {others.map((story) => (
+        <section key={story.id}>
+          <h3>{story.name}</h3>
+          <DocsStory story={story} />
+        </section>
+      ))}
       <ComponentLinks />
     </>
   );

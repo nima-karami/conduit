@@ -51,12 +51,13 @@ export function screenStory(id: ScreenStateId, spec: ScreenSpec): StoryObj<typeo
   return {
     parameters: { host: spec.host },
     async play({ canvasElement, abortSignal }) {
+      const page = canvasElement.ownerDocument.body;
       try {
         for (const step of spec.open ?? []) {
           abortSignal.throwIfAborted();
-          await step(canvasElement);
+          await step(page);
         }
-        await waitForScreen(canvasElement, spec.settled, id, abortSignal);
+        await waitForScreen(page, spec.settled, id, abortSignal);
       } catch (error) {
         if (!abortSignal.aborted) markStoryError(error);
         throw error;

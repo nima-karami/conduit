@@ -1,26 +1,41 @@
-import { demoHome } from '../fixtures/base';
-import type { StoryHandlers } from './story-host';
+import { demoHome, demoSessions } from '../fixtures/base';
+import type { StoryEmit, StoryHandlers } from './story-host';
 
 const terminalCapture =
   '\x1b[36mcompass\x1b[0m  \x1b[2mmain\x1b[0m\r\n$ ls -1\r\nREADME.md\r\npackage.json\r\nsrc\r\ntest\r\n\r\n$ ';
 
 const oneWayHandlers = {
   log() {},
-  visible() {},
   'term:facts'() {},
   'term:resize'() {},
   'term:dispose'() {},
   updateSettings() {},
   persistDocs() {},
   watchFiles() {},
-  requestProject() {},
-  'changes:subscribe'() {},
 } satisfies StoryHandlers;
 
 export const messagesWithoutReplies = new Set(Object.keys(oneWayHandlers));
 
+function emitRepoDeltas(ids: readonly string[], emit: StoryEmit) {
+  for (const sessionId of ids) emit({ type: 'repoDelta', sessionId, full: true, repos: {} });
+}
+
 export const baseHandlers: StoryHandlers = {
   ...oneWayHandlers,
+  visible({ ids }, emit) {
+    emitRepoDeltas(ids, emit);
+  },
+  requestProject({ path, sessionId }, emit) {
+    emitRepoDeltas(
+      sessionId
+        ? [sessionId]
+        : demoSessions.filter(({ home }) => home === path).map(({ id }) => id),
+      emit,
+    );
+  },
+  'changes:subscribe'({ sessionIds }, emit) {
+    emitRepoDeltas(sessionIds, emit);
+  },
   'mcp:ownerPermissions:get'({ requestId }, emit) {
     emit({ type: 'mcp:ownerPermissions', requestId, page: { permissions: [], nextCursor: null } });
   },

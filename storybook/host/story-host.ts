@@ -10,10 +10,11 @@ export type StoryHandlers = {
     emit: StoryEmit,
   ) => void;
 };
+type BootBridgeKey = 'win' | 'windowsPty' | 'initialSettings';
 export interface StoryHostSpec {
   messages?: readonly HostToWebview[];
   on?: StoryHandlers;
-  bridge?: Partial<HostBridge>;
+  bridge?: Partial<Omit<HostBridge, BootBridgeKey>> & Partial<Record<BootBridgeKey, never>>;
 }
 export interface HostFault {
   kind: 'message' | 'bridge';
@@ -68,6 +69,9 @@ const requiredReplies: Partial<Record<WebviewToHost['type'], HostToWebview['type
   getReleaseNotes: 'releaseNotes',
   'network:get': 'network:state',
   'review:loadNotes': 'review:notes',
+  requestProject: 'repoDelta',
+  visible: 'repoDelta',
+  'changes:subscribe': 'repoDelta',
   indexProject: 'projectFiles',
   'term:start': 'term:data',
 };
@@ -79,7 +83,20 @@ function matchesReply(message: WebviewToHost, reply: HostToWebview) {
     return 'requestId' in reply && message.requestId === reply.requestId;
   }
   if (message.type === 'readDir' && reply.type === 'dirEntries') return message.path === reply.path;
+  if (
+    message.type === 'requestProject' &&
+    reply.type === 'repoDelta' &&
+    message.sessionId !== undefined
+  ) {
+    return message.sessionId === reply.sessionId;
+  }
   return true;
+}
+
+function requiresReply(message: WebviewToHost) {
+  if (message.type === 'visible') return message.ids.length > 0;
+  if (message.type === 'changes:subscribe') return message.sessionIds.length > 0;
+  return !messagesWithoutReplies.has(message.type);
 }
 
 function post(message: WebviewToHost) {
@@ -99,7 +116,7 @@ function post(message: WebviewToHost) {
       replied ||= matchesReply(message, response);
       emit(response);
     });
-    if (!replied && !messagesWithoutReplies.has(message.type)) {
+    if (!replied && requiresReply(message)) {
       recordFault('message', `${message.type} (no reply)`);
     }
   });

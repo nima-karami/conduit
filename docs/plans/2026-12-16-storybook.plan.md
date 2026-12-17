@@ -102,7 +102,7 @@ export interface StoryHostSpec {
   /** Replies. Wins over the base handler of the same type. */
   on?: StoryHandlers;
   /** Promise-style bridge calls, such as `library` or `lsp`. */
-  bridge?: Partial<HostBridge>;
+  bridge?: Partial<Omit<HostBridge, 'win' | 'windowsPty' | 'initialSettings'>>;
 }
 export interface HostFault { kind: 'message' | 'bridge'; name: string }
 export function installStoryHost(initialSettings: AppSettings): void;
@@ -113,8 +113,8 @@ export function hostFaults(): readonly HostFault[];
 Invariants:
 - `installStoryHost` runs from `storybook/host/install.ts`, the first import in `preview.tsx`, because `webview/bridge.ts` reads `window.agentDeck` once at import.
 - It also replaces `localStorage` in the story page with an in-memory one (the manager shares the real one), fixes `Date` at 2026-01-15T10:00:00Z, and seeds `Math.random` and `crypto.randomUUID`. Timers stay real.
-- A message with no handler, or a missing bridge method, records a `HostFault` and calls `console.error('[story host] unhandled <kind>: <name>')`. A missing method rejects with the same text. Optional bridge members (`trayAvailable`, `windowsPty`, `library`, `mcpSetup`) read as `undefined`.
-- `storybook/host/base-handlers.ts` exports `baseHandlers: StoryHandlers`, which lists, one by one, the messages the real host doesn't answer (such as `log`, `visible`, `term:facts`, `updateSettings`). No wildcard.
+- A message with no handler, or a missing bridge method, records a `HostFault` and calls `console.error('[story host] unhandled <kind>: <name>')`. Handler replies run after the posting turn in order. A reply-bearing handler that gives no reply also records a fault. A missing method rejects with the same text. Optional bridge members (`trayAvailable`, `windowsPty`, `library`, `mcpSetup`) read as `undefined`.
+- `storybook/host/base-handlers.ts` exports `baseHandlers: StoryHandlers`, which lists one-way messages individually (such as `log`, `term:facts` and `updateSettings`) and gives typed responses to request messages. No wildcard.
 
 **C3. Fixtures** — `storybook/fixtures/base.ts`
 ```ts
@@ -165,7 +165,7 @@ export interface ScreenSpec {
 export function screenStory(id: ScreenStateId, spec: ScreenSpec): StoryObj<typeof App>;
 ```
 - `id` must be a string literal: the coverage check reads it from source.
-- The settled wait gives up after 10 s with `screen <id> never showed <selector>`.
+- The open steps and settled selector use the canvas owner document’s body, so they include portals. The settled wait gives up after 10 s with `screen <id> never showed <selector>`.
 - Every screen file's meta is `{ component: App, title: 'Screens/<Place>', parameters: { layout: 'fullscreen' } }`.
 - `ScreenStateId` is the union exported by `storybook/checks/screen-states.d.mts`.
 

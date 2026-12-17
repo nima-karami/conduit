@@ -3,7 +3,11 @@ import '../webview/monaco-setup';
 import '../webview/fonts';
 import '../webview/styles.css';
 import type { Preview } from '@storybook/react-vite';
-import { STORY_ERRORED, STORY_THREW_EXCEPTION } from 'storybook/internal/core-events';
+import {
+  FORCE_REMOUNT,
+  STORY_ERRORED,
+  STORY_THREW_EXCEPTION,
+} from 'storybook/internal/core-events';
 import { addons } from 'storybook/preview-api';
 import { loadBootFonts } from '../webview/terminal-fonts';
 import { THEMES } from '../webview/themes';
@@ -24,6 +28,9 @@ const viewport = (width: number, height: number) => ({
 });
 
 let shown: string | undefined;
+channel.on(FORCE_REMOUNT, ({ storyId }: { storyId: string }) => {
+  if (shown === storyId) location.reload();
+});
 
 const preview: Preview = {
   tags: ['autodocs'],
