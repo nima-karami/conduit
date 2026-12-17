@@ -2572,9 +2572,10 @@ export function App() {
       }),
     [connections, docOwnerId, goToRemoteTerminal, openConnection],
   );
+  const projectsList = state?.projects;
   const sidebarAgents = useMemo(
-    () => [...treeSessions, ...remoteRows.map(remoteNode)],
-    [treeSessions, remoteRows],
+    () => [...treeSessions, ...remoteRows.map((row) => remoteNode(row, projectsList ?? []))],
+    [treeSessions, remoteRows, projectsList],
   );
   const nextAgentRuntime = useAgentRuntime({
     sessionsLoaded,
@@ -2582,7 +2583,6 @@ export function App() {
     askSessionIds,
     viewedTerminalIds,
   });
-  const projectsList = state?.projects;
   const snapshotsReady =
     network !== null &&
     network.machines.every((machine) =>

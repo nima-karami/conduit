@@ -200,15 +200,29 @@ describe('remoteNode', () => {
     revoked: true,
   };
 
+  it('places a remote row by any shared id and leaves unknown spaces unassigned', () => {
+    const spaces = [{ id: 'local-space', name: 'Work here', order: 0, sharedIds: ['a', 'b'] }];
+    const remote = {
+      ...row,
+      session: { ...row.session, space: { sharedId: 'b', name: 'Old name' } },
+    };
+    expect(remoteNode(remote, spaces).projectId).toBe('local-space');
+    remote.session.space.sharedId = 'unknown';
+    expect(remoteNode(remote, spaces).projectId).toBeUndefined();
+    expect(
+      remoteNode({ ...row, session: { ...row.session, space: null } }, spaces).projectId,
+    ).toBeUndefined();
+  });
+
   it('falls back to finite times and no status text for an older machine', () => {
-    const node = remoteNode(row);
+    const node = remoteNode(row, []);
     expect(node).toMatchObject({ createdAt: 0, lastActiveAt: 0 });
     expect(node.statusText).toBeUndefined();
   });
 
   it('marks every machine state but up and degraded offline', () => {
     for (const machineState of Object.keys(states) as MachineState[]) {
-      expect(remoteNode({ ...row, machineState }).remote?.offline).toBe(states[machineState]);
+      expect(remoteNode({ ...row, machineState }, []).remote?.offline).toBe(states[machineState]);
     }
   });
 });
@@ -234,7 +248,7 @@ it('maps remote activity, status text, parent and details to an agent node', () 
     state([link(B, 'bee', { snapshot: snapshot([session]) })], [machine(B, 'bee')]),
     [lead],
   );
-  expect(remoteNode(row)).toEqual({
+  expect(remoteNode(row, [])).toEqual({
     id: `remote:${B}:task`,
     name: 'Build',
     home: '/w',

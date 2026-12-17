@@ -45,6 +45,7 @@ const SPACE: SpaceRowModel = {
   hue: 'violet',
   state: 'blocked',
   count: 2,
+  machines: [],
 };
 
 type SpaceProps = Parameters<typeof SpaceRow>[0];

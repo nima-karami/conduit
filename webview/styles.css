@@ -2489,8 +2489,19 @@ body.resizing .panel__resize::after {
 [data-theme="neon"] .space__tile {
   border-color: var(--space-hue);
 }
-.space__name {
+.space__label {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.space__notice {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+.space__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

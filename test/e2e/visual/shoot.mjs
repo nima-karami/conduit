@@ -1819,6 +1819,7 @@ const [
   { startAgent, startServer, startServerPair },
   linkedAgents,
   linkedRequests,
+  sharedSpaces,
 ] = await Promise.all([
   import('../conduit-mcp-helpers.mjs'),
   import('../guest-links-ui-flow.mjs'),
@@ -1826,6 +1827,7 @@ const [
   import('../net-helpers.mjs'),
   import('../net-remote-agents.e2e.mjs'),
   import('../net-requests.e2e.mjs'),
+  import('../net-space-sync.e2e.mjs'),
 ]);
 const {
   assert,
@@ -1863,12 +1865,16 @@ if (requestedLinks.length) {
       const linkedRequestScenes = allLinks
         ? LINKED_REQUEST_SCENES
         : requestedLinks.filter((name) => LINKED_REQUEST_SCENES.includes(name));
+      const spaceScenes = allLinks
+        ? sharedSpaces.SPACE_SCENES
+        : requestedLinks.filter((name) => sharedSpaces.SPACE_SCENES.includes(name));
       const otherLinks = requestedLinks.filter(
         (name) =>
           name !== MUTUAL_OLD_SCENE &&
           !SHARED_SIZE_SCENES.includes(name) &&
           !linkedAgents.REMOTE_AGENT_SCENES.includes(name) &&
-          !LINKED_REQUEST_SCENES.includes(name),
+          !LINKED_REQUEST_SCENES.includes(name) &&
+          !sharedSpaces.SPACE_SCENES.includes(name),
       );
       if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
       if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
@@ -1881,6 +1887,18 @@ if (requestedLinks.length) {
           linkedRequests,
           startServerPair,
         );
+      if (spaceScenes.length) {
+        const dest = join(outDir, theme || 'default');
+        mkdirSync(dest, { recursive: true });
+        await sharedSpaces.runSpaceSync({
+          theme,
+          prepare: ({ app }) => setHiddenSceneSize(app),
+          capture: async (name, launched) => {
+            if (spaceScenes.includes(name))
+              linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
+          },
+        });
+      }
       if (allLinks || requestedLinks.includes(MUTUAL_OLD_SCENE))
         linksShots += await captureMutualOld(theme);
     } catch (error) {
@@ -1908,7 +1926,9 @@ if (
   scenes.some(isLibraryScene) ||
   requestedLinks.some(
     (name) =>
-      linkedAgents.REMOTE_AGENT_SCENES.includes(name) || LINKED_REQUEST_SCENES.includes(name),
+      linkedAgents.REMOTE_AGENT_SCENES.includes(name) ||
+      LINKED_REQUEST_SCENES.includes(name) ||
+      sharedSpaces.SPACE_SCENES.includes(name),
   )
 )
   await finishScenario(0);

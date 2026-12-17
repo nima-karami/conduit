@@ -378,11 +378,12 @@ export interface SpaceRowModel {
   hue: SpaceHue;
   state: AgentState | null;
   count: number;
+  machines: string[];
 }
 
 const HUES: readonly SpaceHue[] = ['green', 'violet', 'blue', 'accent'];
 
-/** FNV-1a over the immutable id, so a rename or reorder never repaints a Space (§3). */
+/** FNV-1a over the canonical shared id or the original local id (§3). */
 function hueOf(projectId: string): SpaceHue {
   let h = 0x811c9dc5;
   for (let i = 0; i < projectId.length; i++) {
@@ -417,18 +418,28 @@ export function buildSpaceRows(input: {
       hue: 'neutral',
       state: stateOf(sessions),
       count: sessions.length,
+      machines: [],
     },
   ];
   for (const p of [...input.projects].sort((a, b) => a.order - b.order || byId(a.id, b.id))) {
     const members = sessions.filter((s) => s.projectId === p.id);
+    const machines = new Map<string, string>();
+    for (const member of members) {
+      if (!member.remote) {
+        machines.clear();
+        break;
+      }
+      machines.set(member.remote.machineId, member.remote.machineName);
+    }
     rows.push({
       key: p.id,
       projectId: p.id,
       name: p.name,
       letter: letterOf(p.name),
-      hue: hueOf(p.id),
+      hue: hueOf(p.sharedIds?.[0] ?? p.id),
       state: stateOf(members),
       count: members.length,
+      machines: [...machines.values()].sort((a, b) => a.localeCompare(b)),
     });
   }
   const loose = sessions.filter((s) => s.projectId === undefined);
@@ -441,6 +452,7 @@ export function buildSpaceRows(input: {
       hue: 'neutral',
       state: stateOf(loose),
       count: loose.length,
+      machines: [],
     });
   return rows;
 }
