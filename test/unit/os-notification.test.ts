@@ -45,19 +45,19 @@ it('installs the shared recorder without redefining the Electron export', async 
   expect(Object.getOwnPropertyDescriptor(electron, 'Notification')).toEqual(descriptor);
 
   const clicked = vi.fn();
-  showOsNotification('build finished on Awby', clicked);
+  showOsNotification('build finished on studio', clicked);
   expect(await getSpyCalls(app)).toEqual([
     expect.objectContaining({
       api: 'Notification',
-      args: [{ title: 'Conduit', body: 'build finished on Awby' }],
+      args: [{ title: 'Conduit', body: 'build finished on studio' }],
     }),
   ]);
   expect(native.supported).not.toHaveBeenCalled();
   expect(native.show).not.toHaveBeenCalled();
-  await clickNotification(app, 'build finished on Awby');
+  await clickNotification(app, 'build finished on studio');
   expect(clicked).toHaveBeenCalledTimes(1);
   await clearSpyCalls(app);
-  await expect(clickNotification(app, 'build finished on Awby')).rejects.toThrow(
+  await expect(clickNotification(app, 'build finished on studio')).rejects.toThrow(
     'No recorded notification',
   );
 });
