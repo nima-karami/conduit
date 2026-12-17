@@ -45,6 +45,7 @@ export interface RemotePaneProps {
   offline?: boolean;
   unavailable?: 'server' | 'removed';
   ended: boolean;
+  peerExited?: boolean;
   onReconnect(): void;
   visible: boolean;
   /** Asks about the session's unsaved file tabs first; false keeps the session open. */
@@ -65,6 +66,7 @@ export function RemotePane({
   offline = false,
   unavailable: unavailableReason,
   ended,
+  peerExited = false,
   onReconnect,
   visible,
   confirmClose,
@@ -76,11 +78,12 @@ export function RemotePane({
   settingsRef.current = settings;
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
+  const exitMarked = useRef<Terminal | null>(null);
   const viewRef = useRef<string | null>(null);
   const pasteReady = useRef(false);
   const suspended = offline || unavailableReason !== undefined;
-  const unavailable = useRef(suspended || ended);
-  unavailable.current = suspended || ended;
+  const unavailable = useRef(suspended || ended || peerExited);
+  unavailable.current = suspended || ended || peerExited;
   const canDrive = () => pasteReady.current && !unavailable.current;
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dropOver, setDropOver] = useState(false);
@@ -213,7 +216,6 @@ export function RemotePane({
           pasteReady.current = false;
           ended = true;
           setExited(true);
-          term.write(`\r\n\x1b[2m${MACHINES_STR.processExited}\x1b[0m\r\n`);
           return;
         case 'resyncing':
           pasteReady.current = false;
@@ -391,14 +393,30 @@ export function RemotePane({
       ],
     });
 
-  const disconnected = !ended && !exited && (offline || frozen || !!unavailableReason);
+  useEffect(() => {
+    const term = termRef.current;
+    // A relay exit can also mean the link was removed. Only a peer snapshot proves process exit.
+    if (
+      !peerExited ||
+      unavailableReason === 'removed' ||
+      attaching ||
+      !term ||
+      exitMarked.current === term
+    )
+      return;
+    exitMarked.current = term;
+    term.write(`\r\n\x1b[2m${MACHINES_STR.processExited}\x1b[0m\r\n`);
+  }, [peerExited, unavailableReason, attaching]);
+
+  const stopped = ended || exited || peerExited;
+  const disconnected = !stopped && (offline || frozen || !!unavailableReason);
   const note =
-    ended || exited
-      ? MACHINES_STR.exited
-      : unavailableReason === 'removed'
-        ? MACHINES_STR.paneMachineRemoved(machineName)
-        : unavailableReason === 'server'
-          ? MACHINES_STR.paneServerRestart
+    unavailableReason === 'removed'
+      ? MACHINES_STR.paneMachineRemoved(machineName)
+      : unavailableReason === 'server'
+        ? MACHINES_STR.paneServerRestart
+        : stopped
+          ? MACHINES_STR.exited
           : disconnected
             ? MACHINES_STR.paneOffline(machineName)
             : (closeError ??
@@ -433,13 +451,13 @@ export function RemotePane({
         <button
           type="button"
           className="btn btn--sm"
-          disabled={closing || disconnected || ended || exited}
+          disabled={closing || disconnected || stopped || !!unavailableReason}
           onClick={() => void close()}
         >
           {MACHINES_STR.closeSession}
         </button>
       </header>
-      {drive && !disconnected && !ended && !exited && !attaching && (
+      {drive && !disconnected && !stopped && !attaching && !unavailableReason && (
         <SizeHint
           owner={gridState.owner}
           onClaim={() => {

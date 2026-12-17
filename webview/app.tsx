@@ -2448,18 +2448,21 @@ export function App() {
     }
   }, [requestFilter, sidebarCollapsed]);
 
-  const goToTerminal = useCallback((sessionId: string) => {
-    activateSessionTerminal(sessionId, {
-      select: setActiveId,
-      showWorkspace: () => setCenterView('editor'),
-      activateTerminal: (id) =>
-        dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
-      afterVisible: (focus) => {
-        requestAnimationFrame(focus);
-      },
-      focus: requestTerminalFocus,
-    });
-  }, []);
+  const goToTerminal = useCallback(
+    (sessionId: string) => {
+      activateSessionTerminal(sessionId, {
+        select: selectAgent,
+        showWorkspace: () => setCenterView('editor'),
+        activateTerminal: (id) =>
+          dispatchDocs({ type: 'activate', id: null, sessionId: id, group: 1 }),
+        afterVisible: (focus) => {
+          requestAnimationFrame(focus);
+        },
+        focus: requestTerminalFocus,
+      });
+    },
+    [selectAgent],
+  );
   // Any route to a local session (palette, notifications, goToTerminal) leaves the remote pane.
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only the trigger
   useEffect(() => setActiveRemote(null), [activeId]);

@@ -384,6 +384,7 @@ describe('RemotePane', () => {
     await emit({ type: 'remote:state', viewId: 'v1', state: 'exited', since: null, size: null });
     h.terms[0].dataHandler?.('z');
     expect(sent('remote:input')).toHaveLength(0);
+    await updatePane({ peerExited: true });
     expect(h.terms[0].written.at(-1)).toContain(MACHINES_STR.processExited);
     expect(host.querySelector('.remote-pane-note')?.textContent).toBe(MACHINES_STR.exited);
   });
@@ -533,3 +534,27 @@ it.each([
     expect(host.textContent).toContain(MACHINES_STR.paneServerRestart);
   if (overrides.unavailable === 'removed') expect(host.textContent).toContain('bee was removed');
 });
+
+it('a relay exit followed by machine removal preserves the screen and reports removal', async () => {
+  await renderPane();
+  await emit(attached());
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'exited', since: null, size: null });
+  await updatePane({ unavailable: 'removed' });
+  expect(host.querySelector('[role=status]')?.textContent).toBe('bee was removed');
+  expect(h.terms[0].written).toEqual(['HELLO']);
+});
+
+it.each([{ offline: true }, { ended: true }])(
+  'disables Close while unavailable %j',
+  async (state) => {
+    await renderPane();
+    await emit(attached());
+    await updatePane(state);
+    const close = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === MACHINES_STR.closeSession,
+    );
+    expect(close?.disabled).toBe(true);
+    await act(async () => close?.click());
+    expect(sent('remote:close')).toHaveLength(0);
+  },
+);

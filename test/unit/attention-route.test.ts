@@ -20,10 +20,14 @@ const entry = (over: Partial<AttentionEntry>): AttentionEntry => ({
 it('App rows select without activating a document; explicit Go to and attention target Terminal', () => {
   const app = readFileSync(join(__dirname, '../../webview/app.tsx'), 'utf8');
   expect(app.includes('onSelect={selectAgent}')).toBe(true);
-  const action = app.slice(app.indexOf('const selectAgent ='), app.indexOf('const goToTerminal ='));
+  const action = app.slice(app.indexOf('const selectAgent =')).split('\n  }, []);', 1)[0];
   expect(action).toContain('setActiveId(sessionId)');
+  expect(action).toContain('setActiveRemote(null)');
   expect(action).toContain("setCenterView('editor')");
   expect(action).not.toMatch(/dispatchDocs|requestTerminalFocus|activateSessionTerminal/);
+  expect(app).toMatch(
+    /const goToTerminal = useCallback\([\s\S]*?activateSessionTerminal\(sessionId, \{\s*select: selectAgent,/,
+  );
   expect(app).toContain('select: () => goToTerminal(s.id)');
   expect(app).toContain('focusSession: goToTerminal');
 });

@@ -188,10 +188,7 @@ export function RemoteSessionRow({
           {age}
         </span>
       )}
-      <AgentMark
-        state={offline ? 'idle' : folded ? effectiveState : state}
-        className="session__mark"
-      />
+      <AgentMark state={offline ? 'idle' : state} className="session__mark" />
     </div>
   );
 }

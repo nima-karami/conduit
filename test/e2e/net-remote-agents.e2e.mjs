@@ -253,6 +253,11 @@ export async function runLinkedAgents(
     await page.locator('.palette input').fill(TITLES[0]);
     await page.keyboard.press('Enter');
     await pane.waitFor({ state: 'visible' });
+    await localRow.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Go to', exact: true }).click();
+    await pane.waitFor({ state: 'detached' });
+    await first.locator('[data-agent-action="select"]').click();
+    await pane.waitFor({ state: 'visible' });
     await page.keyboard.press('Alt+Shift+ArrowRight');
     await pane.waitFor({ state: 'detached' });
     await page.keyboard.press('Alt+Shift+ArrowLeft');

@@ -1067,7 +1067,7 @@ export function Sidebar({
   // Status changes into Needs you or Done are announced once; ages never are (spec §9).
   const [treeAnnouncement, setTreeAnnouncement] = useState('');
   const lastStatesRef = useRef<Map<string, AgentState> | null>(null);
-  const lastMachineStates = useRef(new Map<string, boolean>());
+  const lastMachineStates = useRef(new Map<string, { offline: boolean; hasConnected: boolean }>());
   useEffect(() => {
     const next = new Map(Object.values(model.rows).map((r) => [r.sessionId, r.state]));
     const prev = lastStatesRef.current;
@@ -1076,9 +1076,12 @@ export function Sidebar({
     const previousMachines = lastMachineStates.current;
     lastMachineStates.current = new Map();
     for (const [id, machine] of machineGroup) {
-      lastMachineStates.current.set(id, machine.offline);
-      const wasOffline = previousMachines.get(id);
-      if (wasOffline !== undefined && wasOffline !== machine.offline) {
+      const previous = previousMachines.get(id);
+      lastMachineStates.current.set(id, {
+        offline: machine.offline,
+        hasConnected: !machine.offline || previous?.hasConnected === true,
+      });
+      if (previous?.hasConnected && previous.offline !== machine.offline) {
         said.push(
           machine.offline
             ? MACHINES_STR.paneOffline(machine.name)

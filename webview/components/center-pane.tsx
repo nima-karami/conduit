@@ -704,6 +704,7 @@ export function CenterPane({
                 (remoteRow.machineState !== 'up' && remoteRow.machineState !== 'degraded')
               }
               ended={activeRemoteState === 'ended'}
+              peerExited={remoteRow !== activeRemoteGone && remoteRow.session.status === 'exited'}
               unavailable={
                 activeRemoteState === 'server' || activeRemoteState === 'removed'
                   ? activeRemoteState

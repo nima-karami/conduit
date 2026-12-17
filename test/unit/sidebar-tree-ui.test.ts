@@ -1098,6 +1098,7 @@ it('a folded linked lead exposes its blocked descendant in its label', async () 
   await render({ sessions: [], remote: [lead, helper], ui: { foldedSessions: [lead.id] } });
   const row = q(`[data-remote-id="${lead.id}"]`);
   expect(row.getAttribute('aria-label')).toContain('a sub-agent needs you');
+  expect(row.querySelector('.agentmark__spin')).not.toBeNull();
   await click(row.querySelector('[data-agent-action=fold]'));
   expect(q(`[data-remote-id="${helper.id}"]`)).not.toBeNull();
 });
@@ -1128,11 +1129,18 @@ it('announces linked agent attention and machine connectivity changes', async ()
 it('consumes Space on a linked row without selecting or renaming it', async () => {
   const onSetRenaming = vi.fn();
   const onSelectRemote = vi.fn();
-  await render({ sessions: [], remote: [remoteRow('one', null)], onSetRenaming, onSelectRemote });
+  await render({
+    sessions: [session('local')],
+    remote: [remoteRow('one', null)],
+    onSetRenaming,
+    onSelectRemote,
+  });
+  await click(rowEl('local').querySelector('[data-agent-action=select]'));
   const row = q('[data-remote-id]');
   const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
   await act(async () => row.dispatchEvent(space));
   expect(space.defaultPrevented).toBe(true);
+  expect(rowEl('local').getAttribute('aria-selected')).toBe('true');
   await key(row, 'F2');
   expect(onSetRenaming).not.toHaveBeenCalled();
   expect(onSelectRemote).not.toHaveBeenCalled();
@@ -1269,4 +1277,43 @@ it('retains an offscreen rename and the dragged row in a windowed local tree', a
   });
   expect(dragged.isConnected).toBe(true);
   expect(rowEl('agent-99').querySelector('input')).not.toBeNull();
+});
+
+it('moves focus forward when the middle of three linked rows disappears', async () => {
+  const rows = ['a', 'b', 'c'].map((id) => remoteRow(id, null));
+  await render({ sessions: [], remote: rows });
+  await act(async () => q('[data-remote-id="remote:m1:b"]').focus());
+  await act(async () => setRemote([rows[0], rows[2]]));
+  expect(document.activeElement).toBe(q('[data-remote-id="remote:m1:c"]'));
+});
+
+it('uses the reported icon when filtering for Codex', async () => {
+  const codex = remoteRow('code', null);
+  const claude = remoteRow('review', null);
+  await render({
+    sessions: [],
+    remote: [
+      { ...codex, session: { ...codex.session, icon: { kind: 'codex', override: null } } },
+      claude,
+    ],
+    agentsView: { kinds: ['codex'] },
+  });
+  expect(qa('[data-remote-id]').map((row) => row.dataset.remoteId)).toEqual([codex.id]);
+});
+
+it('does not announce reconnect on the first online transition', async () => {
+  const row = remoteRow('agent', null);
+  await render({ sessions: [], remote: [{ ...row, machineState: 'connecting' }] });
+  await act(async () => setRemote([row]));
+  expect(q('.sidebar > [aria-live=polite]:last-child').textContent).toBe('');
+});
+
+it('keeps measured height for omitted virtual rows', async () => {
+  const ids = Array.from({ length: 150 }, (_, i) => session(`agent-${i}`));
+  await render({ sessions: ids, agentsView: { group: 'none' } });
+  const tree = q('[data-agent-tree]');
+  const visible = qa('[data-agent-tree] [role=treeitem]').length;
+  const gap = tree.lastElementChild as HTMLElement;
+  expect(gap.getAttribute('aria-hidden')).toBe('true');
+  expect(gap.style.height).toBe(`${(ids.length - visible) * 31 - 1}px`);
 });
