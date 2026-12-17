@@ -61,3 +61,22 @@ export const Missing: Story = { parameters: { host: editorHtmlHost('missing') } 
 export const TooLarge: Story = { parameters: { host: editorHtmlHost('too-large') } };
 export const Unreadable: Story = { parameters: { host: editorHtmlHost('unreadable') } };
 export const UnsavedSource: Story = { args: { dirty: true, fallbackView: 'source' } };
+
+export const Blocked: Story = { parameters: { host: editorHtmlHost('blocked') } };
+export const Unsupported: Story = { parameters: { host: editorHtmlHost('unsupported') } };
+export const NetworkBlocked: Story = {
+  parameters: { host: editorHtmlHost('network-blocked') },
+  play: async (context) => {
+    await Rendered.play?.(context);
+    await expect(await context.canvas.findByText(/assets\.example\.com/)).toBeVisible();
+  },
+};
+export const GuestCrashed: Story = {
+  play: async (context) => {
+    await Rendered.play?.(context);
+    const guest = context.canvasElement.querySelector('webview');
+    if (!guest) throw new Error('HTML preview guest did not mount');
+    guest.dispatchEvent(new Event('render-process-gone'));
+    await expect(await context.canvas.findByText('The preview stopped responding.')).toBeVisible();
+  },
+};

@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
+import type { FileDiffDTO } from '../../../src/protocol';
 import { DocView } from '../../../webview/components/doc-view';
+import type { OpenDoc } from '../../../webview/docs';
 import { demoSessions, LONG_TEXT } from '../../fixtures/base';
 import { editorCode, editorDocs } from '../../fixtures/editor';
 import { longMarkdownDoc, markdownDoc } from '../../fixtures/viewers';
@@ -32,7 +34,13 @@ export const Markdown: Story = {};
 export const SourceFile: Story = { args: { doc: editorDocs[0], file: editorCode } };
 export const Loading: Story = { args: { file: undefined } };
 export const Missing: Story = {
-  args: { file: { ...markdownDoc, content: '', error: 'This file could not be found.' } },
+  args: {
+    file: {
+      ...markdownDoc,
+      content: '',
+      error: 'This file no longer exists. It was moved or deleted.',
+    },
+  },
 };
 export const LongMarkdown: Story = { args: { file: longMarkdownDoc } };
 export const DiffLoading: Story = {
@@ -43,4 +51,38 @@ export const DiffLoading: Story = {
 };
 export const LongReadError: Story = {
   args: { file: { ...markdownDoc, content: '', error: LONG_TEXT } },
+};
+
+const diffTab: OpenDoc = { ...editorDocs[0], id: `diff:${editorDocs[0].path}`, kind: 'diff' };
+const blankDiff: FileDiffDTO = { path: diffTab.path, binary: false, head: '', work: '' };
+
+export const DiffLoaded: Story = {
+  args: {
+    doc: diffTab,
+    file: undefined,
+    diff: {
+      ...blankDiff,
+      head: editorCode.content,
+      work: editorCode.content.replace('crates: 24', 'crates: 26'),
+    },
+  },
+};
+export const DiffReadError: Story = {
+  args: {
+    doc: diffTab,
+    file: undefined,
+    diff: { ...blankDiff, error: 'Could not read the working tree.' },
+    onRetryDiff: fn(),
+  },
+};
+export const DiffConflicted: Story = {
+  args: {
+    doc: { ...diffTab, diffScope: 'staged' },
+    file: undefined,
+    diff: { ...blankDiff, unmerged: true },
+    onOpenFullDiff: fn(),
+  },
+};
+export const DiffEmptySide: Story = {
+  args: { doc: { ...diffTab, diffScope: 'unstaged' }, file: undefined, diff: blankDiff },
 };

@@ -1,19 +1,37 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useArgs } from 'storybook/preview-api';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { DocTabs } from '../../../webview/components/doc-tabs';
 import { DocView } from '../../../webview/components/doc-view';
 import { EditorGroupPane } from '../../../webview/components/editor-group-pane';
 import { EditorGroups } from '../../../webview/components/editor-groups';
-import { editorCode, editorGroup, editorSecondGroup } from '../../fixtures/editor';
+import { WebView } from '../../../webview/components/web-view';
+import type { OpenDoc } from '../../../webview/docs';
+import {
+  editorCode,
+  editorGroup,
+  editorHtml,
+  editorSecondGroup,
+  editorWebUrl,
+} from '../../fixtures/editor';
 import { markdownDoc } from '../../fixtures/viewers';
+import { observeStoryGuests } from '../../fixtures/webview-guest';
 
 const meta = {
   component: EditorGroups,
   title: 'Components/Editor/EditorGroups',
   parameters: { layout: 'fullscreen' },
   render: function GroupsExample(args) {
+    const root = useRef<HTMLElement>(null);
+    useEffect(() => {
+      if (!root.current) return;
+      return observeStoryGuests(root.current, () => ({
+        state: 'loaded',
+        html: editorHtml.content,
+        title: 'Orchard catalogue',
+      }));
+    }, []);
     const [, updateArgs] = useArgs<typeof args>();
     const [resize, setResize] = useState<{ base: number; ratio: number } | null>(null);
     const ratio = resize?.base === args.ratio ? resize.ratio : args.ratio;
@@ -23,7 +41,7 @@ const meta = {
       args.onFocusGroup(group);
     };
     return (
-      <main className="centerpane" style={{ height: '100vh' }}>
+      <main ref={root} className="centerpane" style={{ height: '100vh' }}>
         <EditorGroups
           {...args}
           ratio={ratio}
@@ -61,7 +79,9 @@ const meta = {
                   />
                 }
               >
-                <DocView doc={doc} file={view.group === 1 ? editorCode : markdownDoc} />
+                {doc.kind === 'web' ? null : (
+                  <DocView doc={doc} file={view.group === 1 ? editorCode : markdownDoc} />
+                )}
               </EditorGroupPane>
             );
           }}
@@ -75,7 +95,7 @@ const meta = {
     onRatioCommit: fn(),
     renderGroup: fn(),
     webDocs: [],
-    webPlacement: fn(() => null),
+    webPlacement: fn((_id: string): { group: 1 | 2; visible: boolean } | null => null),
     renderWeb: fn(),
     onFocusGroup: fn(),
     onMoveTab: fn(),
@@ -102,5 +122,34 @@ export const ResizeFocused: Story = {
     divider.focus();
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
     await waitFor(() => expect(Number(divider.getAttribute('aria-valuenow'))).toBeLessThan(50));
+  },
+};
+
+const webDoc = {
+  ...editorGroup.docs[0],
+  id: `web:${editorWebUrl}`,
+  path: editorWebUrl,
+  kind: 'web',
+  title: 'Orchard catalogue',
+} satisfies OpenDoc;
+export const PlacedWebTab: Story = {
+  args: {
+    layout: {
+      activeGroup: 2,
+      groups: [editorGroup, { ...editorSecondGroup, docs: [webDoc], activeDocId: webDoc.id }],
+      webDocs: [webDoc],
+    },
+    webDocs: [webDoc],
+    webPlacement: fn((id: string): { group: 2; visible: true } | null =>
+      id === webDoc.id ? { group: 2, visible: true } : null,
+    ),
+    renderWeb: fn((doc: OpenDoc, onGuestFocus: () => void) => (
+      <WebView url={doc.path} onGuestFocus={onGuestFocus} />
+    )),
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.webhost[data-group="2"] iframe')).toBeVisible(),
+    );
   },
 };

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { ComponentProps } from 'react';
 import { useEffect, useRef } from 'react';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { WebView } from '../../../webview/components/web-view';
@@ -6,13 +7,16 @@ import { editorHtml, editorWebUrl } from '../../fixtures/editor';
 import { ViewerLifecycle } from '../../fixtures/viewer-lifecycle';
 import { observeStoryGuests } from '../../fixtures/webview-guest';
 
+type WebStoryArgs = ComponentProps<typeof WebView> & {
+  guestState: 'loaded' | 'loading' | 'failed';
+};
+
 const meta = {
   component: WebView,
   title: 'Components/Editor/WebView',
   parameters: { layout: 'fullscreen' },
-  render: function WebExample(args, context) {
+  render: function WebExample({ guestState: state, ...args }) {
     const root = useRef<HTMLDivElement>(null);
-    const state = context.parameters.guestState;
     useEffect(() => {
       if (!root.current) return;
       return observeStoryGuests(root.current, () => {
@@ -30,8 +34,14 @@ const meta = {
       </div>
     );
   },
-  args: { url: editorWebUrl, onTitle: fn(), onOpenLink: fn(), onGuestFocus: fn() },
-} satisfies Meta<typeof WebView>;
+  args: {
+    guestState: 'loaded',
+    url: editorWebUrl,
+    onTitle: fn(),
+    onOpenLink: fn(),
+    onGuestFocus: fn(),
+  },
+} satisfies Meta<WebStoryArgs>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
@@ -43,8 +53,8 @@ export const Loaded: Story = {
     );
   },
 };
-export const Loading: Story = { parameters: { guestState: 'loading' } };
-export const NavigationFailed: Story = { parameters: { guestState: 'failed' } };
+export const Loading: Story = { args: { guestState: 'loading' } };
+export const NavigationFailed: Story = { args: { guestState: 'failed' } };
 export const LongAddressFocused: Story = {
   args: {
     url: `${editorWebUrl}/warehouse/inventory-reconciliation/spring-release/packing-shed-and-storage-overview`,

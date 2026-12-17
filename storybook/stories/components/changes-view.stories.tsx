@@ -65,3 +65,5 @@ export const RefreshFailed: Story = {
     ]),
   },
 };
+
+export const Detecting: Story = { args: { model: { kind: 'detecting' } } };

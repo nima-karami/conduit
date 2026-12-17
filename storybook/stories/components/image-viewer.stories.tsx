@@ -34,7 +34,7 @@ type Story = StoryObj<typeof meta>;
 export const Loaded: Story = {};
 export const Missing: Story = { args: { doc: { ...doc, image: undefined } } };
 export const TooLarge: Story = {
-  args: { doc: { ...doc, image: undefined, error: 'Image is larger than 25 MB.' } },
+  args: { doc: { ...doc, image: undefined, error: 'Image too large to preview (32 MB)' } },
 };
 export const LocalActions: Story = {
   play: async ({ canvas, canvasElement }) => {

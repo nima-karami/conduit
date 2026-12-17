@@ -110,7 +110,15 @@ export const manyEditorPaths = pickerRows(
 );
 
 export function editorHtmlHost(
-  state: 'ready' | 'loading' | 'missing' | 'too-large' | 'unreadable',
+  state:
+    | 'ready'
+    | 'loading'
+    | 'missing'
+    | 'too-large'
+    | 'unreadable'
+    | 'blocked'
+    | 'unsupported'
+    | 'network-blocked',
 ): import('../host/story-host').StoryHostSpec {
   return {
     on: {
@@ -120,13 +128,15 @@ export function editorHtmlHost(
           type: 'html:canPreviewResult',
           requestId,
           result:
-            state === 'ready'
+            state === 'ready' || state === 'network-blocked'
               ? { ok: true, url: 'conduit-preview://preview-fixture/orchard/catalogue.html' }
               : { ok: false, reason: state },
         });
       },
-      'html:guestReady'() {
-        // The browser fixture owns the guest's content and lifecycle.
+      'html:guestReady'({ guestId }, emit) {
+        if (state === 'network-blocked') {
+          emit({ type: 'html:networkBlocked', guestId, host: 'assets.example.com' });
+        }
       },
     },
   };

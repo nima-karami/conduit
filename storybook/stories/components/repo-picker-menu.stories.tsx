@@ -70,7 +70,3 @@ export const ExplicitSelection: Story = {
     rows: meta.args.rows.map((row) => ({ ...row, checked: row.root === demoHome })),
   },
 };
-export const Empty: Story = {
-  ...AutoSelected,
-  args: { rows: [], auto: undefined, footer: undefined },
-};

@@ -1,4 +1,5 @@
 import { assignLanes } from '../../src/git-graph-render';
+import { rangeKey } from '../../src/git-range';
 import type {
   CommitNode,
   FileDiffDTO,
@@ -214,7 +215,7 @@ export function reviewHistoryHost(state: 'ready' | 'empty' | 'loading' | 'error'
           commits,
           layout: assignLanes(commits),
           hasMore: false,
-          state: 'ok',
+          state: state === 'ready' ? 'ok' : state,
         });
       },
       'git:resolveRange'(request, emit) {
@@ -256,3 +257,22 @@ export const reviewImageDiff: FileDiffDTO = {
   binary: true,
   image: { head: reviewArtwork('original'), work: reviewArtwork('revised'), status: 'modified' },
 };
+
+export function rangeFilesHost(state: 'ready' | 'empty' | 'loading' | 'error'): StoryHostSpec {
+  return {
+    on: {
+      'git:rangeDiff'({ sessionId, base, head, requestId, repoRoot }, emit) {
+        if (state === 'loading') return;
+        emit({
+          type: 'git:rangeDiffResult',
+          sessionId,
+          requestId,
+          repoRoot,
+          key: rangeKey(base, head),
+          files: state === 'ready' ? [{ ...reviewDiff, path: 'src/auth.ts' }] : [],
+          ...(state === 'error' ? { error: 'Unknown ref: feature/removed-redirect' } : {}),
+        });
+      },
+    },
+  };
+}

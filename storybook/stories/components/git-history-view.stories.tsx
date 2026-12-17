@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import { GitHistoryView } from '../../../webview/components/git-history-view';
 import { demoActiveSessionId, demoHome } from '../../fixtures/base';
 import { reviewHistoryHost, reviewRepo } from '../../fixtures/review';
@@ -30,3 +30,10 @@ type Story = StoryObj<typeof meta>;
 export const Populated: Story = {};
 export const Empty: Story = { parameters: { host: reviewHistoryHost('empty') } };
 export const Loading: Story = { parameters: { host: reviewHistoryHost('loading') } };
+
+export const ReadFailed: Story = {
+  parameters: { host: reviewHistoryHost('error') },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('button', { name: 'Retry' })).toBeEnabled();
+  },
+};

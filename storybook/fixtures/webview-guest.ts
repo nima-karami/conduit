@@ -31,6 +31,7 @@ function mountGuest(element: HTMLElement, guestId: number, pageFor: (url: string
   let guestFrame: HTMLIFrameElement | null = null;
   let generation = 0;
   let findId = 0;
+  let ordinal = 0;
   const history: string[] = [];
   let cursor = -1;
   const url = () => history[cursor] ?? '';
@@ -65,8 +66,8 @@ function mountGuest(element: HTMLElement, guestId: number, pageFor: (url: string
       () => {
         if (request !== generation || !element.isConnected) return;
         fire(element, 'did-navigate', { url: url() });
-        fire(element, 'dom-ready');
         fire(element, 'page-title-updated', { title: page.title });
+        fire(element, 'dom-ready');
         fire(element, 'did-finish-load');
         fire(element, 'did-stop-loading');
       },
@@ -130,7 +131,6 @@ function mountGuest(element: HTMLElement, guestId: number, pageFor: (url: string
       select()?.removeAllRanges();
     },
   };
-  let ordinal = 0;
   Object.assign(element, methods);
 
   function syncSource() {
