@@ -36,7 +36,7 @@ MANAGE   window ─ remote:manage ─► C2 remote.agent ─► remote-agents.ts
 - One global counter per machine: a change takes `clock + 1`, where `clock` is the highest counter seen in any record. Order is `(n, by, name)`. No wall clock.
 - `ids` is a set. A name match unions the two sets and neither id is retired below the cap of 16, so a third machine that knows either one still finds the space. Past the cap the smallest 16 stay, in the merge itself. The shown `sharedId` is the smallest.
 - A machine runs one first exchange at a time. Two at once could join spaces that a third machine had split (Scenarios).
-- A delete never removes more than the deleting machine knew about, and a synced delete never loosens a rule.
+- A delete removes a space on a machine only if it covers every id that machine knows for it at that moment. A synced delete never loosens a rule.
 - Merging never moves a session between two local spaces, so it can't widen access (spec §3 invariant 5). Adding or moving an agent isn't a change to the space record. It doesn't protect a space from a delete.
 - Link minor **14** for everything here, released together; M3 takes 15. If Slice 3 ever ships alone, D4 takes 15 and M3 takes 16, because the parser drops a frame it doesn't know.
 - Remote managing is not optimistic on the linked machine's side: its snapshot is the truth. The window overlays the pending value and drops it on failure.
@@ -157,6 +157,7 @@ export const AGENT_OP_MS = 15_000, AGENT_START_MS = 30_000, FOLDER_NAMES_MAX = 1
 | Second "Conduit" made on purpose while linked | The frame also holds the first one, matched by id, so the new one can't take it: it is added as its own space | 1.2 |
 | Delete on A, agent added on B while apart | The delete wins. The agent becomes ungrouped on B and keeps running. If B also *renamed* the space later, the space stays and comes back on A, empty of A's agents | 1.2, 3.5 |
 | Old offline delete on A, after newcomer C's space matched | A's tombstone doesn't know C's id, so the space, its agents and its guest share stay everywhere, and it returns on A | 1.2, 3.2 |
+| A deletes [x] offline after B matches that space with C’s [y]; D still knows only [x] | If D receives the delete first, its sessions keep running in No space and its guest share ends. The later [x, y] record creates a new local space. If [x, y] arrives first, D keeps its original space, placement and share. Both orders end with the same shared records. | 1.2 |
 | Incoming delete of a space that a deny or ask rule uses here | The space and its agents stay here, unshared, marked "Deleted on {machine}. Kept here because rules use it." Deleting it here asks, naming the rules | 3.2, 4.2 |
 | Three machines (A–B, B–C) | B passes records on because its book changed. Any delivery order gives the same book (property test). A triangle converges and then goes silent, by digest | 1.2, 3.3 |
 | Unlinking | Every machine keeps its spaces, ids, tombstones and `peers`. Remote rows go. Linking again matches by id; only `fresh` ones match by name | 3.3 |
@@ -340,6 +341,7 @@ If a task's assumption turns out wrong, that task **stops**, and fixing the misa
 - **A wrong merge spreads to every machine and can't be undone centrally (biggest).** Held by full-set frames, tombstones as the only delete, the property test in 1.2, and one backup `projects.pre-sync.bak.json` written before the first applied frame and never overwritten (Task 3.2).
 - First exchanges run one at a time per machine, not across all of them. If two separate pairs in a chain first-link at the same moment, rule 2's split applies: no agent is lost, but two spaces may end up with one name.
 - A rename that crosses a frame in flight can leave an extra empty space: linked B and C both create "Work", and C renames it "Home" before B's frame lands. All machines agree, but B's agents end up in "Home".
+- A delete that covers a machine’s known ids can end local placement and guest sharing before a record with more ids arrives. The shared space can then return with a new local id.
 - Past 16 ids on one space, which takes 17 machines or reinstalls, rare histories may not settle to the same book on every machine.
 - "Newest" is by counter, not time: a machine with more edits can beat a later rename made elsewhere. Spec §4 accepts counters; the losing name is in Activity.
 - A compromised own machine can rename or delete spaces on all of them (accepted in spec §3). A tombstone dropped after 1000 deletes could let a long-absent machine bring a space back, empty. The folder browser shows folder names outside any session to a controller. It is an SSH login with shell access already; deny-listed folders stay hidden and file contents are never read.
