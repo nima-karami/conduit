@@ -31,7 +31,9 @@ export const UpdateAvailable = screenStory('settings-about/update-available', {
   open: [
     about,
     async (page) => {
-      await userEvent.click(await within(page).findByRole('button', { name: 'Check now' }));
+      const ui = within(page);
+      await userEvent.click(await ui.findByRole('button', { name: 'Check now' }));
+      await ui.findByText('Update available', { selector: '.about__updatestatus' });
     },
   ],
   settled: '.about__updatestatus',

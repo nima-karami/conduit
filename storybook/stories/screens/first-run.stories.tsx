@@ -1,4 +1,5 @@
 import type { Meta } from '@storybook/react-vite';
+import { within } from 'storybook/test';
 import { App } from '../../../webview/app';
 import { sideHost } from '../../fixtures/screens-side';
 import { screenStory } from '../../lib/screen-story';
@@ -14,5 +15,12 @@ export const Populated = screenStory('first-run/populated', {
   host: sideHost({
     state: (base) => ({ ...base, sessions: [], projects: [], repos: [] }),
   }),
-  settled: '.center-empty .startroute',
+  open: [
+    async (page) => {
+      const ui = within(page);
+      await ui.findByText('No agents yet', { selector: '.sidebar .emptystate__title' });
+      await ui.findByRole('button', { name: 'Start an agent' });
+    },
+  ],
+  settled: '.sidebar .emptystate--panel .emptystate__action button',
 });

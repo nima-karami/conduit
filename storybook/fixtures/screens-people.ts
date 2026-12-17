@@ -1,4 +1,4 @@
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import type { RequestView } from '../../src/conduit-mcp/request-types';
 import { GUEST_CAPABILITIES } from '../../src/contracts/link-protocol';
 import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
@@ -150,6 +150,19 @@ export const scheduleHost: StoryHostSpec = {
   ...sideHost(),
   messages: [{ type: 'timer:state', schedules: [schedule], offer: null }],
 };
+
+export async function waitForScheduleTerminal() {
+  await waitFor(
+    () => {
+      const terminals = window.__terms;
+      if (!terminals) throw new Error('Schedule terminal registry has not initialized');
+      const terminal = terminals[demoActiveSessionId];
+      if (!terminal) throw new Error('Schedule terminal has not mounted');
+      expect(terminal.buffer.active.getLine(2)?.translateToString(true)).toBe('README.md');
+    },
+    { timeout: 10_000 },
+  );
+}
 
 export async function openSchedule(page: HTMLElement) {
   const ui = within(page);

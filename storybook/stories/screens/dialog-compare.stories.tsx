@@ -19,5 +19,7 @@ export const Populated = screenStory('dialog-compare/populated', {
 export const RefsUnavailable = screenStory('dialog-compare/error', {
   host: compareHost(true),
   open: [openCompare],
+  // See compare-dialog.tsx LOAD_TIMEOUT_MS for the ref request deadline.
+  settleMs: 12_000,
   settled: '.compare-dialog__status--error',
 });

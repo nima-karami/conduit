@@ -1,7 +1,8 @@
 import type { Meta } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
+import { MESSAGE_TOO_LONG } from '../../../src/message-text';
 import { App } from '../../../webview/app';
-import { openSchedule, scheduleHost } from '../../fixtures/screens-people';
+import { openSchedule, scheduleHost, waitForScheduleTerminal } from '../../fixtures/screens-people';
 import { screenStory } from '../../lib/screen-story';
 
 const meta = {
@@ -21,10 +22,14 @@ export const MessageTooLong = screenStory('dialog-schedule/error', {
   host: scheduleHost,
   open: [
     openSchedule,
+    waitForScheduleTerminal,
     async (page) => {
       const ui = within(page);
-      await userEvent.click(await ui.findByRole('textbox', { name: 'Message' }));
+      const input = await ui.findByRole('textbox', { name: 'Message' });
+      await userEvent.click(input);
+      await expect(input).toHaveFocus();
       await userEvent.paste('Review the catalogue. '.repeat(800));
+      await ui.findByText(MESSAGE_TOO_LONG, { selector: '.tmdlg__hint--error' });
     },
   ],
   settled: '.tmdlg__hint--error',

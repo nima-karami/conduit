@@ -1,8 +1,7 @@
 import type { Meta } from '@storybook/react-vite';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import { App } from '../../../webview/app';
-import { demoActiveSessionId } from '../../fixtures/base';
-import { openSchedule, scheduleHost } from '../../fixtures/screens-people';
+import { openSchedule, scheduleHost, waitForScheduleTerminal } from '../../fixtures/screens-people';
 import { screenStory } from '../../lib/screen-story';
 
 const meta = {
@@ -16,14 +15,8 @@ export const Populated = screenStory('dialog-confirm/populated', {
   host: scheduleHost,
   open: [
     openSchedule,
+    waitForScheduleTerminal,
     async (page) => {
-      await waitFor(
-        () => {
-          const term = window.__terms?.[demoActiveSessionId];
-          expect(term?.buffer.active.getLine(2)?.translateToString(true)).toBe('README.md');
-        },
-        { timeout: 10_000 },
-      );
       const ui = within(page);
       const input = await ui.findByRole('textbox', { name: 'Message' });
       await userEvent.click(input);
