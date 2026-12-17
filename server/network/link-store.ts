@@ -35,6 +35,13 @@ type LinkPartitionStatus = {
 
 export const GUEST_LINK_BACKUP_HINT = 'Check guest-links.json and its corrupt backup.';
 
+export type LinkPatch = Partial<
+  Pick<
+    OwnLinkRecord,
+    'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh' | 'controller' | 'machine'
+  >
+> & { alertsMuted?: boolean };
+
 export interface LinkStore {
   links(): LinkRecord[];
   /** Null when this trust partition has no authoritative inventory. */
@@ -78,15 +85,7 @@ export interface LinkStore {
    */
   setMachine(machineId: string, meta: MachineMeta): LinkRecord | null;
   /** `ssh` may only be set on an ssh record; on a tls record the update is refused (null). */
-  update(
-    machineId: string,
-    patch: Partial<
-      Pick<
-        OwnLinkRecord,
-        'addresses' | 'capabilities' | 'name' | 'ownerTransfer' | 'ssh' | 'controller' | 'machine'
-      >
-    > & { alertsMuted?: boolean },
-  ): LinkRecord | null;
+  update(machineId: string, patch: LinkPatch): LinkRecord | null;
   /** Removes the live record and keeps a tombstone for TOMBSTONE_TTL_MS. */
   revoke(machineId: string, at: number): Tombstone | null;
   /**
@@ -122,7 +121,7 @@ const defaultIo: LinkStoreIo = {
 
 const patchedOwn = (
   found: OwnLinkRecord,
-  { alertsMuted = found.alertsMuted === true, ...patch }: Parameters<LinkStore['update']>[1],
+  { alertsMuted = found.alertsMuted === true, ...patch }: LinkPatch,
 ): OwnLinkRecord => {
   const { alertsMuted: _was, ...rest } = found;
   return { ...rest, ...patch, ...(alertsMuted ? { alertsMuted: true as const } : {}) };
