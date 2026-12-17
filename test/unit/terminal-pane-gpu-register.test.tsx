@@ -288,6 +288,7 @@ describe('TerminalPane sizing wiring', () => {
   const id = 's1';
   const mirror = { owner: 'other', name: 'Mac' } as const;
   const owner = { owner: 'you', name: null } as const;
+  const unowned = { owner: 'none', name: null } as const;
   const posts = () => gpu.state.posted.filter((m) => m.type === 'term:resize');
   const sync = async (cols: number) =>
     act(async () => {
@@ -297,7 +298,7 @@ describe('TerminalPane sizing wiring', () => {
   const announce = async (
     cols: number,
     rows: number,
-    sizeOwner = owner as typeof mirror | typeof owner,
+    sizeOwner = owner as typeof mirror | typeof owner | typeof unowned,
   ) => {
     await act(async () => {
       for (const callback of gpu.state.listeners)
@@ -367,6 +368,24 @@ describe('TerminalPane sizing wiring', () => {
       expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([
         expect.objectContaining({ sessionId: id, cols: 100, rows: 40 }),
       ]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it.each([
+    [unowned, 100, 38],
+    [mirror, 80, 24],
+  ])('attaches with an early size announcement from $owner', async (sizeOwner, cols, rows) => {
+    const h = await mount({ state: 'reconnecting' });
+    try {
+      await announce(80, 24, sizeOwner);
+      expect(gpu.state.posted.some((m) => m.type === 'term:start')).toBe(false);
+      await h.render({ state: 'connected' });
+      expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([
+        expect.objectContaining({ sessionId: id, cols, rows }),
+      ]);
+      expect(posts()).toEqual([]);
     } finally {
       await h.close();
     }
