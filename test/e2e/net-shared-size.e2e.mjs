@@ -14,7 +14,7 @@ import {
   showRightView,
 } from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
-import { startServer } from './net-helpers.mjs';
+import { readAudit, startServer } from './net-helpers.mjs';
 
 const WAIT = 15_000;
 const SSH_ENV = {
@@ -200,12 +200,86 @@ async function run() {
   const visibleLines = async (page, key) =>
     (await logicalLines(page, key))?.filter((line) => /^(GRID|INPUT|HISTORY) /.test(line));
   const mirrors = async (pane) => pane.getByRole('button', { name: 'Use this size' }).isVisible();
+  const diagnostics = async () => {
+    const [localGrid, remoteGrid, pty, localMirror, remoteMirror, typed, remotePaneState] =
+      await Promise.all([
+        sizeOfLocal(),
+        sizeOfRemote(),
+        lastProgramGrid(local.page, sessionId),
+        mirrors(localPane),
+        mirrors(remotePane),
+        visibleLines(local.page, sessionId),
+        remotePane.evaluate((pane) => {
+          const active = document.activeElement;
+          const note = pane.querySelector('.remote-pane-note')?.textContent?.trim() ?? '';
+          const claim = pane.querySelector('.terminal-size-hint button');
+          const frozen = pane.classList.contains('remote-pane--frozen');
+          const terminal = pane.querySelector('.xterm-helper-textarea');
+          return {
+            activeElement: active
+              ? {
+                  tag: active.tagName,
+                  classes: active.getAttribute('class'),
+                  label: active.getAttribute('aria-label'),
+                  isTerminal: active === terminal,
+                }
+              : null,
+            ready: terminal !== null && !frozen && note === '',
+            drive: note || (claim ? claim.textContent : terminal ? 'Writable terminal' : null),
+            note,
+            frozen,
+          };
+        }),
+      ]);
+    const appView =
+      h.host.c2.events
+        .filter((event) => event.type === 'term.size' && event.data.sessionId === sessionId)
+        .at(-1)?.data.owner ?? null;
+    const lastDriveRefusal =
+      readAudit(h.host.userData).findLast((event) => event.kind === 'drive.refused') ?? null;
+    return JSON.stringify({
+      localGrid,
+      remoteGrid,
+      pty,
+      localMirror,
+      remoteMirror,
+      appView,
+      input: typed?.findLast((line) => line.startsWith('INPUT')) ?? null,
+      ...remotePaneState,
+      lastDriveRefusal,
+    });
+  };
   const focusAt = async (pane) => {
-    const box = await pane.locator('.xterm-screen').boundingBox();
-    assert(box, 'the terminal grid has no bounds');
-    const view = await pane.boundingBox();
-    assert(view, 'the pane has no bounds');
-    await pane.page().mouse.click(Math.max(box.x, view.x) + 10, Math.max(box.y, view.y + 34) + 10);
+    const point = await pane.evaluate((node) => {
+      const screen = node.querySelector('.xterm-screen');
+      const scroller = node.querySelector('.terminal-grid-scroll');
+      if (!screen || !scroller) return null;
+      const grid = screen.getBoundingClientRect();
+      const viewport = scroller.getBoundingClientRect();
+      const left = Math.max(grid.left, viewport.left, 0);
+      const top = Math.max(grid.top, viewport.top, 0);
+      const right = Math.min(grid.right, viewport.right, window.innerWidth);
+      const bottom = Math.min(grid.bottom, viewport.bottom, window.innerHeight);
+      if (right <= left || bottom <= top) return null;
+      const x = (left + right) / 2;
+      const y = (top + bottom) / 2;
+      const hit = document.elementFromPoint(x, y);
+      return {
+        x,
+        y,
+        hit: hit?.getAttribute('class'),
+        terminal: hit?.closest('.xterm') === screen.closest('.xterm'),
+      };
+    });
+    assert(
+      point?.terminal,
+      `the click target is outside the visible xterm: ${JSON.stringify(point)}`,
+    );
+    await pane.page().mouse.click(point.x, point.y);
+    const focused = await pane
+      .locator('.xterm-helper-textarea')
+      .evaluate((node) => node === document.activeElement);
+    if (!focused) throw new Error(`the click did not focus the terminal: ${await diagnostics()}`);
   };
   const clickClaim = async (pane) => {
     const button = pane.getByRole('button', { name: 'Use this size', exact: true });
@@ -242,28 +316,6 @@ async function run() {
         (localBox.width > remoteBox.width + 140 || localBox.height > remoteBox.height + 120),
       `fixture must offer distinct grids: local=${JSON.stringify(localBox)} remote=${JSON.stringify(remoteBox)}`,
     );
-    const diagnostics = async () => {
-      const [localGrid, remoteGrid, pty, localMirror, remoteMirror, typed] = await Promise.all([
-        sizeOfLocal(),
-        sizeOfRemote(),
-        lastProgramGrid(local.page, sessionId),
-        mirrors(localPane),
-        mirrors(remotePane),
-        visibleLines(local.page, sessionId),
-      ]);
-      const appView = h.host.c2.events
-        .filter((e) => e.type === 'term.size' && e.data.sessionId === sessionId)
-        .at(-1)?.data.owner;
-      return JSON.stringify({
-        localGrid,
-        remoteGrid,
-        pty,
-        localMirror,
-        remoteMirror,
-        appView,
-        input: typed?.filter((line) => line.startsWith('INPUT')).at(-1),
-      });
-    };
     phase('only typing takes the grid');
     await focusAt(remotePane);
     const firstKey = Date.now();
@@ -507,7 +559,13 @@ async function runLegacy() {
   try {
     phase('minor 11 refits on the first counted input after a mirror resizes');
     const { local, remote, remotePane, sessionId, remoteKey } = h;
-    await remotePane.locator('.xterm-screen').click({ position: { x: 12, y: 12 } });
+    await remotePane.locator('.xterm').click();
+    assert(
+      await remotePane
+        .locator('.xterm-helper-textarea')
+        .evaluate((node) => node === document.activeElement),
+      'the click focused the minor-11 terminal',
+    );
     await remote.page.keyboard.press('a');
     assert(
       await pollUntil(
