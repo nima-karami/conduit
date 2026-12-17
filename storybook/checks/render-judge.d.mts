@@ -19,3 +19,10 @@ export function storiesToVisit(input: {
   changed: string[];
   all: boolean;
 }): string[];
+
+export function indexedStoryIds(
+  entries: Record<string, { id: string; type: string; importPath: string }>,
+  modulePaths: string[],
+  selectedPaths: string[],
+  all: boolean,
+): string[];

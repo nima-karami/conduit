@@ -24,10 +24,35 @@ export function judgeVisit(visit) {
   return detail ? [`${visit.id} [${visit.theme}] ${detail}`] : [];
 }
 
+const buildInputs =
+  /^(?:package(?:-lock)?\.json|storybook\/(?:main\.ts|run\.mjs|package(?:-lock)?\.json|plugins\/.+|checks\/components\.mjs)|webview\/ts\.worker\.ts)$/;
+
 export function storiesToVisit({ stories, preview, changed, all }) {
   const files = new Set(changed);
-  const visitAll = all || preview.some((file) => files.has(file));
+  const visitAll =
+    all ||
+    changed.some((file) => buildInputs.test(file)) ||
+    preview.some((file) => files.has(file));
   return Object.keys(stories)
     .filter((file) => visitAll || files.has(file) || stories[file].some((dep) => files.has(dep)))
+    .sort();
+}
+
+export function indexedStoryIds(entries, modulePaths, selectedPaths, all) {
+  const modules = new Set(modulePaths);
+  const indexed = new Map();
+  for (const entry of Object.values(entries)) {
+    if (entry.type !== 'story') continue;
+    const file = `storybook/${entry.importPath.replace(/^\.\//, '')}`;
+    if (!modules.has(file)) throw new Error(`Indexed story has no module entry: ${file}`);
+    indexed.set(file, [...(indexed.get(file) ?? []), entry.id]);
+  }
+  if (all && !indexed.size) throw new Error('No stories in Storybook index');
+  return [...new Set(selectedPaths)]
+    .flatMap((file) => {
+      const ids = indexed.get(file);
+      if (!ids) throw new Error(`Selected story file has no index entry: ${file}`);
+      return ids;
+    })
     .sort();
 }
