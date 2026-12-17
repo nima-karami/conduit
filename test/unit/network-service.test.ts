@@ -728,6 +728,7 @@ async function linkedOverSsh(
   const a = server('net-a', undefined, servers.a);
   const b = server('net-b', undefined, servers.b);
   const mcp = (sink: string[]): McpNetworkPort => ({
+    spaceRuleChanges: () => [],
     localDirectory: () => [],
     hasMessage: () => false,
     messageGuestLink: () => undefined,

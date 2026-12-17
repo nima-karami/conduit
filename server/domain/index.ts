@@ -87,6 +87,7 @@ import { CwdScanner } from '../../src/osc-cwd';
 import { isInsideAnyRealRoot } from '../../src/path-guard';
 import { userRootsOf } from '../../src/path-link-roots';
 import { parseSessions, serializeSessions } from '../../src/persistence';
+import type { PlacementConfirm, SpaceRuleChange } from '../../src/placement';
 import { PROJECT_DELETE_ERRORS } from '../../src/project-delete-errors';
 import { bookOf, ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
 import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
@@ -168,11 +169,12 @@ export interface DomainDeps {
   typing: TypingPort;
   emit: ServerEventSink;
   projectDeleted(id: string): void;
-  projectMoveRefusal(
-    sessionId: string,
-    spaceId: string,
-    confirmed: string[],
+  placementRefusal(
+    sessionId: string | null,
+    spaceId: string | null,
+    confirm: PlacementConfirm,
   ): ProjectMoveRefusal | null;
+  spaceRuleChanges(from: string | null, to: string | null): SpaceRuleChange[] | null;
   /** ServerLifecycle.stopping (D32): MCP opens refuse with `server_stopping`. */
   stopping(): boolean;
   /** W5's install module (DomainPort.installState). */
@@ -1520,10 +1522,11 @@ export function createDomain(deps: DomainDeps): Domain {
 
   async function create(
     i: CreateInput,
+    prepared?: Awaited<ReturnType<typeof prepareOpen>>,
   ): Promise<{ sessionId: string; droppedRoots: DroppedRoot[] } | { error: string }> {
     const def = effectiveDef({ agentId: i.agentId, command: i.command }, registry);
     if (!def) return { error: 'unknown_agent' };
-    const { home, initial } = await prepareOpen(i.home, i.roots);
+    const { home, initial } = prepared ?? (await prepareOpen(i.home, i.roots));
     const projectId =
       typeof i.projectId === 'string' && projectStore.has(i.projectId) ? i.projectId : undefined;
     const c = roleBriefs.beginCreate({ def, request: i.brief, dialog: true });
@@ -1564,6 +1567,23 @@ export function createDomain(deps: DomainDeps): Domain {
     return { sessionId: id, droppedRoots: initial.dropped };
   }
 
+  function placementConfirmation(value: unknown): PlacementConfirm {
+    if (value === undefined) return { guests: [], rules: [] };
+    const ids = (input: unknown): input is string[] =>
+      Array.isArray(input) && input.every((entry) => typeof entry === 'string');
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('guests' in value) ||
+      !ids(value.guests) ||
+      !('rules' in value) ||
+      !ids(value.rules)
+    ) {
+      throw new RpcFault('invalid', 'Expected confirmed guest link and rule ids');
+    }
+    return { guests: value.guests, rules: value.rules };
+  }
+
   async function createFromApp(
     p: Record<string, unknown>,
   ): Promise<ServerMethods['sessions.create']['result']> {
@@ -1580,25 +1600,40 @@ export function createDomain(deps: DomainDeps): Domain {
     const brief = parseBriefRequest(p.brief);
     if (p.brief !== undefined && brief === undefined)
       throw new RpcFault('invalid', 'brief-invalid');
+    const canReceiveRefusal = p.confirm !== undefined;
+    const confirmed = placementConfirmation(p.confirm);
+    const prepared = await prepareOpen(home, p.roots);
+    const projectId =
+      typeof p.projectId === 'string' && projectStore.has(p.projectId) ? p.projectId : null;
+    const refusal = deps.placementRefusal(null, projectId, confirmed);
+    if (refusal) {
+      if (canReceiveRefusal) return { refusal };
+      if (refusal.reason === 'links-unavailable')
+        throw new RpcFault('unavailable', refusal.message);
+      throw new RpcFault('needs_confirmation', 'Confirm the change in space access first');
+    }
     const placement = p.placement as { nearSessionId?: unknown; focus?: unknown } | undefined;
-    const r = await create({
-      agentId,
-      home,
-      ...(typeof p.name === 'string' ? { name: p.name } : {}),
-      roots: p.roots,
-      projectId: p.projectId,
-      brief,
-      ...optional('command', coerceSessionCommand(p.command)),
-      // The app's opener is always local: only the server's routed-call path names a remote one.
-      ...optional('openedBy', coerceLocalOpenedBy(p.openedBy)),
-      ...(typeof p.cardId === 'string' ? { cardId: p.cardId } : {}),
-      opener: {
-        ...(typeof placement?.nearSessionId === 'string'
-          ? { sessionId: placement.nearSessionId }
-          : {}),
-        focus: placement?.focus !== false,
+    const r = await create(
+      {
+        agentId,
+        home,
+        ...(typeof p.name === 'string' ? { name: p.name } : {}),
+        roots: p.roots,
+        projectId,
+        brief,
+        ...optional('command', coerceSessionCommand(p.command)),
+        // The app's opener is always local: only the server's routed-call path names a remote one.
+        ...optional('openedBy', coerceLocalOpenedBy(p.openedBy)),
+        ...(typeof p.cardId === 'string' ? { cardId: p.cardId } : {}),
+        opener: {
+          ...(typeof placement?.nearSessionId === 'string'
+            ? { sessionId: placement.nearSessionId }
+            : {}),
+          focus: placement?.focus !== false,
+        },
       },
-    });
+      prepared,
+    );
     if ('error' in r)
       throw new RpcFault(r.error === 'unknown_agent' ? 'invalid' : 'refused', r.error);
     return r;
@@ -1852,18 +1887,16 @@ export function createDomain(deps: DomainDeps): Domain {
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
       case 'setProject': {
-        const { projectId, confirmedGains } = m;
+        const { projectId, confirmedGains, confirmedRules } = m;
+        const confirmed = placementConfirmation({
+          guests: confirmedGains,
+          rules: confirmedRules === undefined ? [] : confirmedRules,
+        });
         if (
-          !Array.isArray(confirmedGains) ||
-          !confirmedGains.every((value: unknown) => typeof value === 'string')
-        )
-          throw new RpcFault('invalid', 'Expected confirmed guest link ids');
-        if (
-          typeof projectId === 'string' &&
-          projectStore.has(projectId) &&
-          mgr.get(id)?.projectId !== projectId
+          (projectId === null || (typeof projectId === 'string' && projectStore.has(projectId))) &&
+          (mgr.get(id)?.projectId ?? null) !== projectId
         ) {
-          const refusal = deps.projectMoveRefusal(id, projectId, confirmedGains);
+          const refusal = deps.placementRefusal(id, projectId, confirmed);
           if (refusal) return { ok: false, ...refusal };
         }
         return op(sessionOps.setProject(id, projectId));
@@ -2005,6 +2038,12 @@ export function createDomain(deps: DomainDeps): Domain {
       if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
       if (!projectStore.rename(str(p, 'id'), p.name)) throw new RpcFault('invalid', 'invalid-name');
       return {};
+    },
+    'projects.deletePreview': (p) => {
+      const id = str(p, 'id');
+      const rules = deps.spaceRuleChanges(id, null);
+      if (rules === null) throw new RpcFault('unavailable', 'Space rules are unavailable');
+      return { rules };
     },
     'projects.delete': async (p) => {
       const id = str(p, 'id');

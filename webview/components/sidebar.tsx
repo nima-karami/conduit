@@ -367,10 +367,26 @@ export function Sidebar({
 
   const setUi = (patch: Partial<SidebarUiState>) => updateUi({ ...ui, ...patch });
 
-  const confirmDelete = (project: Project) => {
+  const confirmDelete = async (project: Project) => {
+    const preview = await requestHost(
+      (requestId) => ({ type: 'project:deletePreview', id: project.id, requestId }),
+      ['project:deletePreviewResult'],
+      5000,
+    );
+    if (!preview || preview.unavailable) {
+      pushToast({ message: 'Space rules are unavailable.', variant: 'error' });
+      return;
+    }
     const count = sessions.filter((s) => s.projectId === project.id).length;
+    const dialog = deleteProjectDialog(project.name, count, windowCount);
+    const limits = [...new Set(preview.rules.map((rule) => rule.tool.replaceAll('_', ' ')))];
+    const names = new Intl.ListFormat().format(limits);
+    const message = limits.length
+      ? `${dialog.message} Rules limiting ${names} will stop applying.`
+      : dialog.message;
     onConfirm({
-      ...deleteProjectDialog(project.name, count, windowCount),
+      ...dialog,
+      message,
       confirmLabel: SIDEBAR_STR.deleteSpaceConfirm,
       danger: true,
       focusCancel: true,

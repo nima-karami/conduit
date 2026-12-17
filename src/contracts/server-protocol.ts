@@ -29,11 +29,12 @@ import type { SetupPlan, SetupResult, SetupStatus } from '../conduit-mcp/setup-t
 import type { McpUiState } from '../conduit-mcp/ui-types';
 import type { DroppedRoot } from '../folder-validation';
 import type { LauncherDTO } from '../launchers';
-import type { PlacementConfirm } from '../placement';
+import type { PlacementConfirm, SpaceRuleChange } from '../placement';
 import type {
   DirEntryDTO,
   FileContentDTO,
   HostToWebview,
+  ProjectMoveRefusal,
   RemoteWriteResult,
   TermGeometry,
   TermStartMode,
@@ -476,7 +477,9 @@ export interface ServerMethods extends ConversationRecoveryMethods {
       cardId?: string;
     };
     /** Requested roots that were dropped, with why (today's openRepo:result toast). */
-    result: { sessionId: string; droppedRoots?: DroppedRoot[] };
+    result:
+      | { sessionId: string; droppedRoots?: DroppedRoot[]; refusal?: never }
+      | { refusal: ProjectMoveRefusal; sessionId?: never; droppedRoots?: never };
   };
   /**
    * Spawns if not live; concurrent calls for one session share one spawn (F2). Resolves on hc's
@@ -528,6 +531,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
   'projects.create': { params: Msg<'project:create'>; result: Reply<'project:created'> };
   /** Failures are RPC errors, as for projects.delete and projects.reorder. */
   'projects.rename': { params: Msg<'project:rename'>; result: Empty };
+  'projects.deletePreview': { params: { id: string }; result: { rules: SpaceRuleChange[] } };
   'projects.delete': { params: { id: string }; result: Empty };
   'projects.reorder': { params: Msg<'project:reorder'>; result: Empty };
   'launchers.rescan': { params: Empty; result: Empty };

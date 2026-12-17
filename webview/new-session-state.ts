@@ -45,6 +45,7 @@ export type NewSessionAction =
   | { type: 'revalidate' }
   | { type: 'clearStartError' }
   | { type: 'start' }
+  | { type: 'startCancelled' }
   | { type: 'startFailed'; reason: string; project: boolean };
 
 export interface LaunchPreviewView {
@@ -172,6 +173,8 @@ export function reduceNewSession(
     case 'start':
       if (s.phase === 'starting') return s;
       return { ...s, phase: 'starting', startError: undefined, projectError: false };
+    case 'startCancelled':
+      return { ...s, phase: 'editing' };
     case 'startFailed':
       return a.project
         ? { ...s, phase: 'editing', projectError: true, announce: "Couldn't create space" }

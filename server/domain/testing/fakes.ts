@@ -2,7 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentIdentityAdapter } from '../../../src/contracts/agent-identity';
-import type { ServerEvent, ServerEvents } from '../../../src/contracts/server-protocol';
+import type {
+  ServerEvent,
+  ServerEvents,
+  ServerMethods,
+} from '../../../src/contracts/server-protocol';
 import type { ConduitLabels } from '../../../src/contracts/session-identity';
 import type { FirstPaint } from '../../../src/contracts/terminal-link';
 import type {
@@ -323,7 +327,8 @@ export function harness(opts: HarnessOptions = {}) {
       await domain.domain.closeSession(id, {});
     },
     projectDeleted: () => {},
-    projectMoveRefusal: () => null,
+    placementRefusal: () => null,
+    spaceRuleChanges: () => [],
     emit: <E extends ServerEvent>(type: E, data: ServerEvents[E]) => {
       events.push({ type, data });
     },
@@ -348,9 +353,12 @@ export function harness(opts: HarnessOptions = {}) {
     return a.result;
   };
   const create = async (extra: Record<string, unknown> = {}): Promise<string> => {
-    const r = (await call('sessions.create', { agentId: 'sh', home, ...extra })) as {
-      sessionId: string;
-    };
+    const r = (await call('sessions.create', {
+      agentId: 'sh',
+      home,
+      ...extra,
+    })) as ServerMethods['sessions.create']['result'];
+    if (r.refusal) throw new Error(`Unexpected create refusal: ${r.refusal.reason}`);
     return r.sessionId;
   };
   const types = () => events.map((e) => e.type);

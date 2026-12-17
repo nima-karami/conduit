@@ -857,6 +857,7 @@ const wire: WireMessage = {
 
 function fakeMcp(inbox: string[]): McpNetworkPort {
   return {
+    spaceRuleChanges: () => [],
     localDirectory: () => [],
     // The receiver drops a message it already holds, so a redelivery after a lost ack is harmless.
     hasMessage: (messageId: string) => inbox.includes(messageId),

@@ -58,6 +58,7 @@ function setup(seed: OutboxEntry[] = []) {
   let timer = () => {};
   let listener: Parameters<McpNetworkPort['onLocalStatus']>[0] = () => {};
   const mcp: McpNetworkPort = {
+    spaceRuleChanges: () => [],
     localDirectory: () => [],
     hasMessage: vi.fn(() => false),
     messageGuestLink: () => undefined,

@@ -727,6 +727,119 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     });
   });
 
+  it('requires consent before a shared-space start and gives a legacy caller an RPC error', async () => {
+    const dir = dirFor();
+    openLinkStore(path.join(dir, 'network', 'links.json'), { now: Date.now, log: noLog }).put(
+      guestLinkRecord({ guestRole: 'joiner' }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { id: projectId } = await rpcResult<{ id: string }>(h.services, 'projects.create', {
+      name: 'Work',
+    });
+    await rpcResult(h.services, 'shares.setSpaceLevel', {
+      linkId: 'guest-fixture',
+      spaceId: projectId,
+      level: 'message',
+      confirmed: true,
+    });
+    const params = { agentId: SHELL.id, home: dir, projectId };
+    await expect(rpcResult(h.services, 'sessions.create', params)).rejects.toMatchObject({
+      kind: 'needs_confirmation',
+    });
+    const refused = await rpcResult(h.services, 'sessions.create', {
+      ...params,
+      confirm: { guests: [], rules: [] },
+    });
+    expect(refused).toMatchObject({
+      refusal: {
+        reason: 'needs_confirmation',
+        gains: [{ linkId: 'guest-fixture' }],
+        rules: [],
+      },
+    });
+    expect(h.services.core.snapshot().sessions).toHaveLength(0);
+    await expect(
+      rpcResult(h.services, 'sessions.create', {
+        ...params,
+        confirm: { guests: ['guest-fixture'], rules: [] },
+      }),
+    ).resolves.toMatchObject({ sessionId: expect.any(String) });
+    expect(h.services.core.snapshot().sessions[0]?.projectId).toBe(projectId);
+    await expect(
+      rpcResult(h.services, 'sessions.create', { ...params, projectId: 'missing' }),
+    ).resolves.toMatchObject({ sessionId: expect.any(String) });
+    expect(h.services.core.snapshot().sessions.find((session) => !session.projectId)).toBeDefined();
+  });
+
+  it('previews a space limit and requires its exact key before moving to No space', async () => {
+    const dir = dirFor();
+    fs.writeFileSync(
+      path.join(dir, 'projects.json'),
+      JSON.stringify({
+        version: 1,
+        projects: [{ id: 'work', name: 'Work', order: 0 }],
+      }),
+    );
+    const mcpDir = path.join(dir, 'conduit-mcp');
+    fs.mkdirSync(mcpDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(mcpDir, 'policy.json'),
+      JSON.stringify({
+        version: 1,
+        profiles: [],
+        overrides: [],
+        migratedFrom: null,
+        notes: { onScreenOnlyOffered: [] },
+        assignments: [
+          {
+            point: { kind: 'default' },
+            assignment: {
+              profileId: 'worker',
+              onScreenOnly: false,
+              exceptions: [
+                {
+                  tool: 'close_session',
+                  scope: { kind: 'space', projectId: 'work' },
+                  rule: { decision: 'deny' },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const { sessionId } = await rpcResult<{ sessionId: string }>(h.services, 'sessions.create', {
+      agentId: SHELL.id,
+      home: dir,
+      projectId: 'work',
+    });
+    const preview = await rpcResult<{ rules: { key: string }[] }>(
+      h.services,
+      'projects.deletePreview',
+      { id: 'work' },
+    );
+    expect(preview.rules).toMatchObject([{ tool: 'close_session', effect: 'limit_stops' }]);
+    const move = (confirmedRules?: string[]) =>
+      rpcResult(h.services, 'sessions.mutate', {
+        sessionId,
+        mutation: { op: 'setProject', projectId: null, confirmedGains: [], confirmedRules },
+      });
+    await expect(move()).resolves.toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+      rules: preview.rules,
+    });
+    await expect(move(['stale'])).resolves.toMatchObject({
+      ok: false,
+      reason: 'needs_confirmation',
+    });
+    await expect(move(preview.rules.map((rule) => rule.key))).resolves.toEqual({ ok: true });
+    expect(h.services.core.snapshot().sessions[0]?.projectId).toBeUndefined();
+  });
+
   it.each(['newer', 'unreadable'])(
     'pauses moves into spaces while the saved guest rules are %s',
     async (condition) => {

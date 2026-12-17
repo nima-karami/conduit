@@ -20,7 +20,15 @@ vi.mock('../../webview/bridge', async (orig) => ({
 }));
 vi.mock('../../webview/host-request', () => ({
   requestHost: (build: (id: number) => unknown) => {
-    requests.push(build(7));
+    const request = build(7);
+    requests.push(request);
+    if ((request as WebviewToHost).type === 'project:deletePreview') {
+      return Promise.resolve({
+        type: 'project:deletePreviewResult',
+        requestId: 7,
+        rules: [{ key: 'close-limit', tool: 'close_session', effect: 'limit_stops' }],
+      });
+    }
     return Promise.resolve(null);
   },
 }));
@@ -172,6 +180,7 @@ describe('Sidebar: Space menus', () => {
     await act(async () => menuItem('Delete space…')?.click());
     expect(confirm?.confirmLabel).toBe('Delete space');
     expect(confirm?.danger).toBe(true);
+    expect(confirm?.message).toContain('Rules limiting close session will stop applying.');
     await act(async () => confirm?.onConfirm());
     expect(requests).toContainEqual({ type: 'project:delete', id: 'p-a', requestId: 7 });
   });
@@ -244,6 +253,7 @@ describe('Sidebar: drag a row onto a Space', () => {
         projectId: 'p-b',
         requestId: 7,
         confirmedGains: [],
+        confirmedRules: [],
       },
     ]);
     expect(space('p-b').className).not.toContain('space--drop');
@@ -261,6 +271,7 @@ describe('Sidebar: drag a row onto a Space', () => {
         projectId: null,
         requestId: 7,
         confirmedGains: [],
+        confirmedRules: [],
       },
     ]);
   });

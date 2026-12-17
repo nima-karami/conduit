@@ -212,7 +212,7 @@ export interface NetworkService {
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
   projectMoveRefusal(
-    sessionId: string,
+    sessionId: string | null,
     spaceId: string,
     confirmed: string[],
   ): ProjectMoveRefusal | null;

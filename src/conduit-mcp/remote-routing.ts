@@ -207,6 +207,10 @@ export interface InboundDelivery {
 
 /** Implemented by the mcp host; read by server/network. Slice 6 adds its members here. */
 export interface McpNetworkPort {
+  spaceRuleChanges(
+    from: string | null,
+    to: string | null,
+  ): import('../placement').SpaceRuleChange[] | null;
   localDirectory(): DirectoryEntry[];
   /**
    * Runs a routed call from a remote lead, as that lead's principal (host.callAsRemote). The signal

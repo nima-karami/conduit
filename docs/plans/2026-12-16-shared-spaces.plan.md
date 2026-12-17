@@ -106,6 +106,7 @@ export type ProjectMoveRefusal =
 placementRefusal(sessionId: string | null, spaceId: string | null, confirm: PlacementConfirm): ProjectMoveRefusal | null;   // null session = a start; null space = No space
 // guest-access.ts:  startGains(spaceId: string): MoveAccessGain[] | null (null: guest file unreadable)      policy-service.ts:  spaceRuleChanges(from: string | null, to: string | null): SpaceRuleChange[] | null (null: policy fails closed)
 ```
+`sessions.create` keeps its success shape `{ sessionId, droppedRoots? }` and adds `{ refusal: ProjectMoveRefusal }` for placement refusals when the request includes `confirm`. A legacy caller without `confirm` receives an RPC error when placement cannot proceed. The MCP path inherits membership through its separate create call, and server-to-server calls also check for a refusal before starting.
 `projects.deletePreview { id } → { rules: SpaceRuleChange[] }` (C2, and `project:deletePreview` with its result in `src/protocol.ts`) gives the delete dialog the rules that would stop. An absent `confirmedRules` from an older app counts as `[]`. A start made by an agent (`open_session`) inherits its caller's space as today and isn't asked about: the caller is already in that space.
 ### D3 — sync on the wire (link minor 14)
 ```ts

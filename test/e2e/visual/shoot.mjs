@@ -1416,6 +1416,46 @@ async function captureLinks(theme, sceneNames, withOffline) {
   const dest = join(outDir, theme || 'default');
   mkdirSync(dest, { recursive: true });
   const userDataDir = guestLinksProfile(theme);
+  const placementScene = 'links-placement-confirm';
+  const wantsPlacement = sceneNames.includes(placementScene) || sceneNames.includes('links-all');
+  const placementId = 'placement-scene';
+  if (wantsPlacement) {
+    writeFileSync(
+      join(userDataDir, 'projects.json'),
+      JSON.stringify({
+        version: 1,
+        projects: [{ id: placementId, name: 'Shared work', order: 0 }],
+      }),
+    );
+    const mcpDir = join(userDataDir, 'conduit-mcp');
+    mkdirSync(mcpDir, { recursive: true });
+    writeFileSync(
+      join(mcpDir, 'policy.json'),
+      JSON.stringify({
+        version: 1,
+        profiles: [],
+        overrides: [],
+        migratedFrom: null,
+        notes: { onScreenOnlyOffered: [] },
+        assignments: [
+          {
+            point: { kind: 'default' },
+            assignment: {
+              profileId: 'worker',
+              onScreenOnly: false,
+              exceptions: [
+                {
+                  tool: 'close_session',
+                  scope: { kind: 'space', projectId: placementId },
+                  rule: { decision: 'allow' },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+  }
   const sshFault = join(userDataDir, 'fake-ssh-failure');
   const { app, page, cleanup } = await launchApp({
     userDataDir,
@@ -1436,6 +1476,53 @@ async function captureLinks(theme, sceneNames, withOffline) {
   const captureAll = sceneNames.includes('links-all');
   const prepare = setHiddenSceneSize;
   const capture = async (page, electronApp, name) => {
+    if (wantsPlacement && name === 'links-panel-person-connected') {
+      const host = await connectLinksHost(userDataDir);
+      try {
+        const state = await host.call('link.list', {});
+        const guest = state.links.find((link) => link.trust === 'guest' && link.name === 'Sam');
+        assert(guest, 'Expected the fixture guest Sam');
+        await host.call('shares.setSpaceLevel', {
+          linkId: guest.linkId,
+          spaceId: placementId,
+          level: 'message',
+          confirmed: true,
+        });
+        const space = page.locator('.sidebar button[data-space-id][aria-label="Shared work"]');
+        await page.keyboard.press('Escape');
+        await space.click({ button: 'right' });
+        await page.locator('.ctxmenu__item', { hasText: 'New agent in space' }).click();
+        const dialog = page.getByRole('dialog', { name: 'New session' });
+        const start = dialog.getByRole('button', { name: 'Start session', exact: true });
+        if (!(await start.isEnabled())) {
+          await electronApp.evaluate(
+            (_electron, dir) => globalThis.__pickDirHook.queue([dir]),
+            userDataDir,
+          );
+          await dialog.getByRole('button', { name: 'Add folder' }).click();
+          await page.getByRole('menuitem', { name: /Browse/ }).click();
+        }
+        await start.click();
+        const prompt = page.getByRole('alertdialog', { name: 'Start in “Shared work”?' });
+        await prompt.getByText(/Sam will be able to message it/).waitFor({ state: 'visible' });
+        await prompt.getByText(/allowing close session/).waitFor({ state: 'visible' });
+        assert(await dialog.isVisible(), 'The New session dialog stays open behind consent');
+        shots += await writeHiddenScene({
+          app: electronApp,
+          page,
+          dest,
+          theme,
+          name: placementScene,
+        });
+        captured.add(placementScene);
+        await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.waitForFunction(() => document.activeElement?.textContent === 'Start session');
+        if (!captureAll && sceneNames.every((scene) => captured.has(scene)))
+          throw finishedSelection;
+      } finally {
+        host.close();
+      }
+    }
     if (!captureAll && !sceneNames.includes(name)) return;
     shots += await writeHiddenScene({ app: electronApp, page, dest, theme, name });
     captured.add(name);

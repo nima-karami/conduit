@@ -66,7 +66,7 @@ export const projectAnnouncer = {
         10_000,
       );
       if (!reply) return;
-      if (reply.reason === 'needs_confirmation' && (reply.gains?.length || reply.rules?.length)) {
+      if (reply.reason === 'needs_confirmation') {
         const prompt = placementPrompt(
           {
             reason: reply.reason,
@@ -78,7 +78,7 @@ export const projectAnnouncer = {
         );
         showConfirm({
           title: prompt.title,
-          message: prompt.lines.join(' '),
+          message: prompt.lines.join('\n') || 'Space access has changed.',
           confirmLabel: 'Move',
           focusCancel: true,
           onConfirm: () => void attempt(prompt.confirm),
