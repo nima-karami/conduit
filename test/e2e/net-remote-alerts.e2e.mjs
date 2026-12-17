@@ -183,9 +183,9 @@ await runScenario(
       const mutedTitle = 'Approve the next build?';
       request(mutedTitle);
       await waitForRequest(mutedTitle);
-      send('permit');
+      send('report blocked');
       await eventually(
-        'the linked session blocks at a prompt',
+        'the linked session reports a permission block',
         async () => (await agent())?.attention.attentionReason === 'blocked',
       );
       await eventually('the remote row still needs you', async () =>
