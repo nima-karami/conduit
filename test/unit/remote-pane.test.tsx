@@ -95,6 +95,9 @@ vi.mock('@xterm/xterm', () => ({
 }));
 vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
+    proposeDimensions() {
+      return h.fitTo;
+    }
     fit() {
       h.fits++;
       const t = h.terms[h.terms.length - 1];
@@ -256,6 +259,9 @@ describe('RemotePane', () => {
     const note = host.querySelector('.remote-pane-note');
     expect(note?.textContent).toBe(MACHINES_STR.readOnly('bee'));
     expect(note?.getAttribute('aria-live')).toBe('polite');
+    expect(
+      [...host.querySelectorAll('button')].some((b) => b.textContent === MACHINES_STR.useThisSize),
+    ).toBe(false);
   });
 
   it('frozen shows the reconnecting note', async () => {
@@ -318,16 +324,51 @@ describe('RemotePane', () => {
     expect(h.posted.slice(-2)[0]).toMatchObject({ cols: 120, rows: 40 });
   });
 
-  it('a pane resize while driving refits before the next input', async () => {
+  it('only an owner reports a window resize, without claiming again', async () => {
     await renderPane();
     await emit(attached(true));
     const term = h.terms[0];
-    term.dataHandler?.('a');
+    const resize = async () =>
+      act(async () => {
+        for (const cb of h.roCallbacks) cb();
+      });
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Bee' } });
+    await resize();
+    expect(sent('remote:resize')).toHaveLength(0);
+    await act(async () => term.dataHandler?.('a'));
     expect(sent('remote:resize')).toHaveLength(1);
-    for (const cb of h.roCallbacks) cb();
-    term.dataHandler?.('b');
+    expect(sent('remote:resize')[0]).toMatchObject({ claim: true });
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+    h.fitTo = { cols: 125, rows: 45 };
+    await resize();
+    expect(sent('remote:resize')).toHaveLength(2);
+    expect(sent('remote:resize')[1]).toMatchObject({
+      viewId: 'v1',
+      claim: false,
+      cols: 125,
+      rows: 45,
+    });
+    await act(async () => term.dataHandler?.('b'));
     expect(sent('remote:resize')).toHaveLength(2);
     expect(inputs()).toEqual(['a', 'b']);
+  });
+
+  it('with no owner event, typing takes the size and a different grid gives it back', async () => {
+    await renderPane();
+    await emit(attached(true));
+    const term = h.terms[0];
+    expect(host.textContent).toContain(MACHINES_STR.sizedFor('bee'));
+    await act(async () => term.dataHandler?.('a'));
+    expect(host.textContent).not.toContain(MACHINES_STR.sizedFor('bee'));
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 90, rows: 20 },
+    });
+    expect(host.textContent).toContain(MACHINES_STR.sizedFor('bee'));
+    expect([term.cols, term.rows]).toEqual([90, 20]);
   });
 
   it('no input after exited', async () => {

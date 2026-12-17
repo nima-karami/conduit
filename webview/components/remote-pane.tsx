@@ -1,7 +1,8 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { HostToWebview, RemoteAttachResult } from '../../src/protocol';
+import type { SizeOwnerState } from '../../src/contracts/terminal-size';
+import type { HostToWebview, RemoteAttachResult, TermGeometry } from '../../src/protocol';
 import { post, subscribe } from '../bridge';
 import { type FocusTarget, registerFocusTarget, terminalFocusKey } from '../focus-targets';
 import { requestHost } from '../host-request';
@@ -12,6 +13,7 @@ import { terminalClipboardAction } from '../terminal-clipboard';
 import { matchConhostCellWidths } from '../terminal-conpty';
 import { isImageDropPath, terminalDropEffect } from '../terminal-drop';
 import { terminalGpu } from '../terminal-gpu';
+import { createGridView, type GridView, legacyOwner, registerGridView } from '../terminal-grid';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
 import { pasteIntoTerminal, type TerminalPasteSource } from '../terminal-paste';
 import { registerTerminalQuerySwallowHandlers } from '../terminal-query-replies';
@@ -20,12 +22,18 @@ import { pushToast } from '../toast-store';
 import { buildXtermTheme } from '../xterm-theme';
 import { ContextMenu, type MenuState } from './context-menu';
 import { disposeTerminal } from './safe-dispose';
+import { SizeHint } from './size-hint';
 
 // Attach can wait on the server's view.open round trip to the peer.
 const ATTACH_TIMEOUT_MS = 20_000;
 const CLOSE_TIMEOUT_MS = 15_000;
 
-type RemoteMessage = Extract<HostToWebview, { type: 'remote:data' | 'remote:state' }>;
+type RemoteMessage = Extract<
+  HostToWebview,
+  { type: 'remote:data' | 'remote:state' | 'remote:owner' }
+>;
+
+const NO_OWNER: SizeOwnerState = { owner: 'none', name: null };
 
 export interface RemotePaneProps {
   remote: RemoteKey;
@@ -62,8 +70,11 @@ export function RemotePane({
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dropOver, setDropOver] = useState(false);
   const visibleRef = useRef(visible);
-  // The next keystroke fits the pane and tells the remote, rather than fitting on every change.
-  const staleRef = useRef(true);
+  const gridRef = useRef<GridView | null>(null);
+  const refitGridRef = useRef<() => void>(() => {});
+  const machineNameRef = useRef(machineName);
+  machineNameRef.current = machineName;
+  const [gridState, setGridState] = useState({ owner: NO_OWNER, scrollX: false });
   const mountedRef = useRef(true);
   const [attaching, setAttaching] = useState(true);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -88,6 +99,7 @@ export function RemotePane({
     visibleRef.current = visible;
     const term = termRef.current;
     if (term) terminalGpu.setVisible(term, visible);
+    if (visible) refitGridRef.current();
   }, [visible]);
 
   // Focus Terminal (the center's forwarding target) lands here, on this pane's own xterm.
@@ -96,7 +108,7 @@ export function RemotePane({
     return registerFocusTarget(terminalFocusKey(remoteId), target);
   }, [remoteId]);
 
-  // Theme and font follow the app. A font-size change moves the cell, so the next input refits.
+  // The xterm needs the new theme's font metrics before it measures the grid.
   // The palette is read off the document's CSS variables, which the frame has not yet switched on
   // the commit that changed the setting, so the apply waits for the frame.
   // biome-ignore lint/correctness/useExhaustiveDependencies: settings.theme is the re-theme trigger — the palette is read off <html>'s CSS vars, not from the value.
@@ -104,9 +116,8 @@ export function RemotePane({
     const term = termRef.current;
     if (!term) return;
     const id = requestAnimationFrame(() => {
-      if (term.options.fontSize !== settings.terminalFontSize) staleRef.current = true;
-      term.options.fontSize = settings.terminalFontSize;
       term.options.theme = buildXtermTheme(settings.surfaceColor);
+      refitGridRef.current();
     });
     return () => cancelAnimationFrame(id);
   }, [settings.terminalFontSize, settings.theme, settings.surfaceColor]);
@@ -121,6 +132,11 @@ export function RemotePane({
     let driveOn = false;
     let ended = false;
     let ready = false;
+    let grid: GridView | null = null;
+    let unregisterGrid: (() => void) | undefined;
+    let currentSize: TermGeometry | undefined;
+    let announcedOwner: SizeOwnerState | undefined;
+    let claimed: TermGeometry | null = null;
     // Output can outrun the attach reply; it waits here until the terminal exists.
     const early: RemoteMessage[] = [];
 
@@ -129,28 +145,30 @@ export function RemotePane({
     setFrozen(false);
     setExited(false);
     setDrive(false);
+    setGridState({ owner: NO_OWNER, scrollX: false });
 
-    // The pane's own size changing (a split, a window) moves the cell count; the next input refits.
-    const resizeObserver = new ResizeObserver(() => {
-      if (driveOn) staleRef.current = true;
-    });
+    const refit = () => {
+      // The legacy peer ignores plain reports, so fitting its owner's xterm would change the grid locally.
+      if (announcedOwner || grid?.owner.owner !== 'you') grid?.refit();
+    };
+    refitGridRef.current = refit;
+    const resizeObserver = new ResizeObserver(refit);
     resizeObserver.observe(host);
 
-    const fitIfVisible = (fit: FitAddon): boolean => {
-      if (!visibleRef.current || host.offsetWidth === 0 || host.offsetHeight === 0) return false;
-      fit.fit();
-      return true;
-    };
-
     const handle = (m: RemoteMessage) => {
-      if (!term) return;
+      if (!term || !grid) return;
+      if (m.type === 'remote:owner') {
+        announcedOwner = m.owner;
+        if (currentSize) grid.apply(currentSize, m.owner);
+        return;
+      }
       if (m.type === 'remote:data') {
         term.write(m.data);
         return;
       }
-      if (m.size && (m.size.cols !== term.cols || m.size.rows !== term.rows)) {
-        term.resize(m.size.cols, m.size.rows);
-        staleRef.current = true;
+      if (m.size) {
+        currentSize = m.size;
+        grid.apply(m.size, announcedOwner ?? legacyOwner(m.size, claimed, machineNameRef.current));
       }
       switch (m.state) {
         case 'live':
@@ -176,7 +194,8 @@ export function RemotePane({
     };
 
     const onHost = (m: HostToWebview) => {
-      if (m.type !== 'remote:data' && m.type !== 'remote:state') return;
+      if (m.type !== 'remote:data' && m.type !== 'remote:state' && m.type !== 'remote:owner')
+        return;
       if (!ready) {
         early.push(m);
         return;
@@ -227,25 +246,41 @@ export function RemotePane({
       unregisterGpu = attachTerminalGpu(t, { visible: visibleRef.current });
       exposeTerminal(remoteKeyId({ machineId, sessionId }), t);
       t.write(result.firstPaint);
-      t.onData((data) => {
-        if (!driveOn || ended) return;
-        if (staleRef.current && fitIfVisible(fit)) {
-          staleRef.current = false;
+      driveOn = result.drive;
+      pasteReady.current = driveOn;
+      currentSize = result.size;
+      grid = createGridView({
+        term: t,
+        fit,
+        visible: () => visibleRef.current && host.offsetWidth > 0 && host.offsetHeight > 0,
+        chosenFontSize: () => settingsRef.current.terminalFontSize,
+        initialOwner: NO_OWNER,
+        report(size, claim) {
+          if (!pasteReady.current) return;
+          if (claim) claimed = size;
           post({
             type: 'remote:resize',
             viewId: result.viewId,
-            claim: true,
+            claim,
             machineId,
             sessionId,
-            cols: t.cols,
-            rows: t.rows,
+            ...size,
           });
-        }
-        post({ type: 'remote:input', machineId, sessionId, data });
+          if (!announcedOwner && claim) {
+            currentSize = size;
+            grid?.apply(size, legacyOwner(size, claimed, machineNameRef.current));
+          }
+        },
+        send: (data) => post({ type: 'remote:input', machineId, sessionId, data }),
+        onChange: setGridState,
+      });
+      gridRef.current = grid;
+      if (driveOn) unregisterGrid = registerGridView(remoteKeyId({ machineId, sessionId }), grid);
+      grid.apply(result.size, legacyOwner(result.size, claimed, machineNameRef.current));
+      t.onData((data) => {
+        if (pasteReady.current) grid?.input(data);
       });
 
-      driveOn = result.drive;
-      pasteReady.current = driveOn;
       setDrive(result.drive);
       setAttaching(false);
       ready = true;
@@ -256,6 +291,10 @@ export function RemotePane({
       cancelled = true;
       unsubscribe();
       resizeObserver.disconnect();
+      unregisterGrid?.();
+      grid?.dispose();
+      refitGridRef.current = () => {};
+      gridRef.current = null;
       unregisterGpu?.();
       if (term) {
         unexposeTerminal(remoteKeyId({ machineId, sessionId }), term);
@@ -354,49 +393,73 @@ export function RemotePane({
           {MACHINES_STR.closeSession}
         </button>
       </header>
+      {drive && !frozen && !exited && !attaching && (
+        <SizeHint
+          owner={gridState.owner}
+          onClaim={() => {
+            gridRef.current?.claim();
+            termRef.current?.focus();
+          }}
+        />
+      )}
       <div
-        className={`remote-pane-body${dropOver ? ' remote-pane-body--dragover' : ''}`}
-        ref={hostRef}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          openPasteMenu(event.clientX, event.clientY);
+        className={`terminal-grid-scroll${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
+        tabIndex={gridState.scrollX ? 0 : undefined}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || !gridState.scrollX) return;
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          const term = termRef.current;
+          const width = term?.element?.querySelector('.xterm-screen')?.clientWidth;
+          if (!width || !term?.cols) return;
+          e.preventDefault();
+          e.currentTarget.scrollLeft += ((e.key === 'ArrowLeft' ? -4 : 4) * width) / term.cols;
         }}
-        onKeyDownCapture={(event) => {
-          if (terminalClipboardAction(event, false, false) === 'paste') {
+      >
+        <div
+          className={`remote-pane-body${dropOver ? ' remote-pane-body--dragover' : ''}`}
+          ref={hostRef}
+          onContextMenu={(event) => {
             event.preventDefault();
-            event.stopPropagation();
-            paste({ kind: 'clipboard' });
-          } else if (
-            !event.ctrlKey &&
-            !event.altKey &&
-            !event.metaKey &&
-            (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
-          ) {
-            const rect = termRef.current?.textarea?.getBoundingClientRect();
-            if (!rect) return;
+            openPasteMenu(event.clientX, event.clientY);
+          }}
+          onKeyDownCapture={(event) => {
+            if (terminalClipboardAction(event, false, false) === 'paste') {
+              event.preventDefault();
+              event.stopPropagation();
+              paste({ kind: 'clipboard' });
+            } else if (
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+            ) {
+              const rect = termRef.current?.textarea?.getBoundingClientRect();
+              if (!rect) return;
+              event.preventDefault();
+              event.stopPropagation();
+              openPasteMenu(rect.left, rect.bottom, true);
+            }
+          }}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes('Files') || !pasteReady.current) return;
             event.preventDefault();
-            event.stopPropagation();
-            openPasteMenu(rect.left, rect.bottom, true);
-          }
-        }}
-        onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes('Files') || !pasteReady.current) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = terminalDropEffect(event.dataTransfer.effectAllowed);
-          setDropOver(true);
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOver(false);
-        }}
-        onDrop={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          setDropOver(false);
-          const files = Array.from(event.dataTransfer.files);
-          if (files.length && files.every((file) => isImageDropPath(file.name)))
-            paste({ kind: 'drop', files });
-        }}
-      />
+            event.dataTransfer.dropEffect = terminalDropEffect(event.dataTransfer.effectAllowed);
+            setDropOver(true);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+              setDropOver(false);
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            setDropOver(false);
+            const files = Array.from(event.dataTransfer.files);
+            if (files.length && files.every((file) => isImageDropPath(file.name)))
+              paste({ kind: 'drop', files });
+          }}
+        />
+      </div>
       {visible && menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       <p className="remote-pane-note" role="status" aria-live="polite">
         {note}
