@@ -378,3 +378,43 @@ describe('remote directory: who opened a peer session (CON-40 S3, spec F3)', () 
     expect(dir.entries()[0]).toMatchObject({ opener: { handle: 'claude-3', machineId: SELF } });
   });
 });
+
+it('list_sessions keeps its shape', () => {
+  const dir = createRemoteDirectory();
+  dir.setLinks([link(LAPTOP, 'Laptop', 'up')], 'Mine');
+  dir.apply(
+    LAPTOP,
+    snapshot(1, [
+      session('claude-1', {
+        createdAt: 12,
+        lastActiveAt: 34,
+        statusText: { text: 'Working' },
+        icon: { kind: null, override: 'rocket' },
+        space: null,
+      }),
+    ]),
+  );
+  expect(Object.keys(dir.entries()[0] ?? {}).sort()).toEqual(
+    [
+      'handle',
+      'sessionId',
+      'openedBy',
+      'label',
+      'agent',
+      'project',
+      'home',
+      'roots',
+      'presence',
+      'messaging',
+      'connectable',
+      'notices',
+      'address',
+      'display',
+      'machineId',
+      'machine',
+      'trust',
+      'link',
+      'opener',
+    ].sort(),
+  );
+});
