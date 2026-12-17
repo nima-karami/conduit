@@ -49,7 +49,7 @@ export const Connecting: Story = {
   play: async (context) => {
     await startConnection(context);
     const page = within(context.canvasElement.ownerDocument.body);
-    await expect(await page.findByText(`Connecting to ${hostname}…`)).toBeVisible();
+    await waitFor(() => expect(page.getByText(`Connecting to ${hostname}…`)).toBeVisible());
   },
 };
 export const Unreachable: Story = {
