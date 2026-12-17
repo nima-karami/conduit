@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { PlanView } from '../../../webview/components/plan-view';
 import { writePlan } from '../../../webview/plan-store';
 import { LONG_TEXT } from '../../fixtures/base';
@@ -157,4 +157,37 @@ export const ConcurrentAgentEdit: Story = {
     await submitPlanWrite(canvas);
     await expect(await canvas.findByRole('alertdialog')).toBeVisible();
   },
+};
+
+export const Saving: Story = {
+  parameters: { host: writeScenario(fn()) },
+  play: async ({ canvas, canvasElement }) => {
+    await submitPlanWrite(canvas);
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-plan-save="saving"]')).toBeVisible(),
+    );
+  },
+};
+export const AgentChanges: Story = {
+  parameters: {
+    host: {
+      on: {
+        'plan:load': (message, emit) => {
+          planHost(orchardPlan).on?.['plan:load']?.(message, emit);
+          emit({
+            type: 'plan:doc',
+            root: message.root,
+            slug: message.slug,
+            markdown: orchardPlan.replace(
+              'Publish the updated catalogue',
+              'Publish the reviewed catalogue',
+            ),
+            origin: 'external',
+          });
+        },
+      },
+    } satisfies StoryHostSpec,
+  },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByText('1 block changed by the agent')).toBeVisible(),
 };

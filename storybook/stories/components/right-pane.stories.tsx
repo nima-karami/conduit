@@ -92,3 +92,8 @@ export const RemoteChangesOffline: Story = {
   args: { remote: offlineRemoteSession },
   parameters: { chrome: { ...chrome, rightTab: 'changes' } },
 };
+
+export const ReviewNavigatorEmpty: Story = {
+  args: { reviewMode: true },
+  parameters: ChangesEmpty.parameters,
+};

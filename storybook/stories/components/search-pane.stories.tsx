@@ -123,3 +123,34 @@ export const ScopedSearch: Story = {
     },
   },
 };
+
+export const MultipleFolders: Story = {
+  args: { folders: shellFolders.map((folder) => ({ ...folder, missing: false })) },
+  parameters: {
+    host: {
+      on: {
+        contentSearch: ({ root, requestId }, emit) =>
+          emit({
+            type: 'contentSearchResults',
+            requestId,
+            root,
+            results: [{ ...result, abs: `${root}/catalogue.md` }],
+            truncated: false,
+          }),
+      },
+    } satisfies StoryHostSpec,
+  },
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'orchard');
+    await expect(await canvas.findByRole('heading', { name: 'catalogue-notes' })).toBeVisible();
+  },
+};
+export const CollapsedMatches: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'orchard');
+    await userEvent.click(await canvas.findByRole('button', { name: /catalogue\.md/ }));
+    await expect(
+      canvas.queryByText('The orchard catalogue groups varieties by region.'),
+    ).not.toBeInTheDocument();
+  },
+};
