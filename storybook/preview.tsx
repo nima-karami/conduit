@@ -9,7 +9,8 @@ import {
   STORY_ERRORED,
   STORY_THREW_EXCEPTION,
 } from 'storybook/internal/core-events';
-import { addons } from 'storybook/preview-api';
+import type { Renderer } from 'storybook/internal/csf';
+import { addons, type PreviewWeb } from 'storybook/preview-api';
 import { loadBootFonts } from '../webview/terminal-fonts';
 import { THEMES } from '../webview/themes';
 import { onCompositionCommit } from './composition/commit-hook';
@@ -26,6 +27,7 @@ import { createCompositionSubscription } from './composition/subscription';
 import { DocsPage } from './docs/docs-page';
 import { setStoryHost } from './host/story-host';
 import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals, settingsFor } from './lib/globals';
+import { SideBySide } from './lib/side-by-side';
 import { markStoryError, markStoryReady, StoryFrame } from './lib/story-frame';
 
 const channel = addons.getChannel();
@@ -39,7 +41,14 @@ const viewport = (width: number, height: number) => ({
   styles: { width: `${width}px`, height: `${height}px` },
 });
 
+const windowSizes = {
+  full: { width: 1440, height: 900 },
+  compact: { width: 1100, height: 720 },
+  minimum: { width: 900, height: 560 },
+};
+
 let shown: string | undefined;
+let comparing = false;
 let compositionReady = false;
 let compositionFrame = 0;
 const subscription = createCompositionSubscription();
@@ -57,16 +66,16 @@ function loadCompositionIndex() {
 }
 
 async function publishComposition() {
-  if (!compositionReady || !subscription.isActive(shown)) return;
+  if (comparing || !compositionReady || !subscription.isActive(shown)) return;
   await loadCompositionIndex();
-  if (!compositionReady || !subscription.isActive(shown)) return;
+  if (comparing || !compositionReady || !subscription.isActive(shown)) return;
   const items = readComposition();
   if (!subscription.changed(shown, items)) return;
   channel.emit(COMPOSITION_LIST, { storyId: shown, items });
 }
 
 function scheduleComposition() {
-  if (!subscription.isActive(shown) || !compositionReady || compositionFrame) return;
+  if (comparing || !subscription.isActive(shown) || !compositionReady || compositionFrame) return;
   compositionFrame = requestAnimationFrame(() => {
     compositionFrame = 0;
     void publishComposition();
@@ -75,13 +84,13 @@ function scheduleComposition() {
 
 onCompositionCommit(scheduleComposition);
 channel.on(COMPOSITION_REQUEST, (request: CompositionSubscription) => {
-  if (request.storyId !== shown) return;
+  if (comparing || request.storyId !== shown) return;
   subscription.update(shown, request);
   outlineComponent(subscription.outline(shown));
   scheduleComposition();
 });
 channel.on(COMPOSITION_OUTLINE, ({ id, storyId }: { id: string | null; storyId: string }) => {
-  if (subscription.isActive(shown) && storyId === shown) outlineComponent(id);
+  if (!comparing && subscription.isActive(shown) && storyId === shown) outlineComponent(id);
 });
 channel.on(FORCE_REMOUNT, ({ storyId }: { storyId: string }) => {
   if (shown === storyId) location.reload();
@@ -141,30 +150,54 @@ const preview: Preview = {
   parameters: {
     docs: { story: { inline: false }, page: DocsPage },
     viewport: {
-      options: {
-        full: viewport(1440, 900),
-        compact: viewport(1100, 720),
-        minimum: viewport(900, 560),
-      },
+      options: Object.fromEntries(
+        Object.entries(windowSizes).map(([name, size]) => [
+          name,
+          viewport(size.width, size.height),
+        ]),
+      ),
     },
   },
-  async beforeEach({ id, parameters, globals }) {
+  async beforeEach({ id, parameters, globals, mount }) {
     if (shown && shown !== id) {
       location.reload();
       await new Promise<never>(() => {});
     }
     shown = id;
+    comparing = globals.theme === 'all';
+    if (comparing) {
+      // The primary frame owns accessibility results while the comparison shell is mounted.
+      globals.a11y = { manual: true };
+    }
     compositionReady = false;
     setStoryHost(parameters.host ?? {});
     delete document.documentElement.dataset.storyReady;
     delete document.documentElement.dataset.storyError;
     // Match webview/index.tsx so xterm measures the selected fonts at construction.
     await loadBootFonts(settingsFor(parseGlobals(globals)));
+    if (!comparing) return;
+
+    const runtime = (
+      globalThis as typeof globalThis & { __STORYBOOK_PREVIEW__?: PreviewWeb<Renderer> }
+    ).__STORYBOOK_PREVIEW__;
+    const render = runtime?.storyRenders.find((entry) => entry.id === id);
+    if (!render) throw new Error(`Storybook could not prepare the comparison for ${id}`);
+    if (render.story?.usesMount) await mount();
+    // Only the child canvases contain the elements that the story's play steps operate on.
+    const { autoplay } = render.renderOptions;
+    render.renderOptions.autoplay = false;
+    return () => {
+      render.renderOptions.autoplay = autoplay;
+    };
   },
   async afterEach({ abortSignal }) {
     try {
       await markStoryReady(abortSignal);
-      if (!abortSignal.aborted && document.documentElement.dataset.storyReady === 'true') {
+      if (
+        !comparing &&
+        !abortSignal.aborted &&
+        document.documentElement.dataset.storyReady === 'true'
+      ) {
         compositionReady = true;
         channel.emit(COMPOSITION_READY, shown);
         scheduleComposition();
@@ -175,11 +208,31 @@ const preview: Preview = {
     }
   },
   decorators: [
-    (Story, { globals }) => (
-      <StoryFrame globals={parseGlobals(globals)}>
-        <Story />
-      </StoryFrame>
-    ),
+    (Story, { id, args, globals }) => {
+      const settings = parseGlobals(globals);
+      comparing = settings.theme === 'all';
+      const selected =
+        Object.entries(windowSizes).find(([name]) => name === globals.viewport?.value)?.[1] ??
+        windowSizes.full;
+      const comparisonViewport = globals.viewport?.isRotated
+        ? { width: selected.height, height: selected.width }
+        : selected;
+      return (
+        <StoryFrame globals={settings}>
+          {comparing ? (
+            <SideBySide
+              key={id}
+              storyId={id}
+              args={args}
+              globals={settings}
+              viewport={comparisonViewport}
+            />
+          ) : (
+            <Story />
+          )}
+        </StoryFrame>
+      );
+    },
   ],
 };
 
