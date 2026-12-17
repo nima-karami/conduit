@@ -65,15 +65,15 @@ export const webBuild = (out = 'out') => ({
 });
 const web = webBuild();
 
-// Monaco's editor worker (diff/colorization) + the TypeScript/JavaScript language
-// worker (powers go-to-definition, hover, references). The TS worker is OURS
-// (webview/ts.worker.ts) — monaco's, subclassed to add the type-definition and
-// implementation methods its worker never exposed.
+// Our TS worker adds the type-definition and implementation methods Monaco doesn't expose.
 const monacoWorker = {
   ...common,
   entryPoints: {
     'monaco-editor.worker': 'monaco-editor/esm/vs/editor/editor.worker.js',
     'ts.worker': 'webview/ts.worker.ts',
+    'monaco-html.worker': 'monaco-editor/esm/vs/language/html/html.worker.js',
+    'monaco-css.worker': 'monaco-editor/esm/vs/language/css/css.worker.js',
+    'monaco-json.worker': 'monaco-editor/esm/vs/language/json/json.worker.js',
   },
   outdir: 'out',
   platform: 'browser',

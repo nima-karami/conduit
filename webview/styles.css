@@ -4316,10 +4316,7 @@ pre.guest-dialog__code {
 .cmp-combo__menu {
   max-height: 280px;
   overflow-y: auto;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-sm);
-  box-shadow: var(--elev-3);
+  --popover-radius: var(--r-sm);
   padding: 4px;
 }
 .cmp-combo__grouphead {
@@ -9214,6 +9211,16 @@ body.gh-resizing {
   position: fixed;
   z-index: var(--layer-popover);
 }
+/* Surface tokens let specialized pickers keep their treatment regardless of rule order. */
+.popover,
+.ctxmenu {
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
+  border-radius: var(--popover-radius, var(--r-card));
+  box-shadow: var(--popover-shadow, var(--elev-3));
+  /* Focus belongs on the active row when a menu takes focus on its frame. */
+  outline: none;
+}
 
 /* ---------- terminal path picker (spec 2026-10-16-terminal-path-links §8) ---------- */
 /* Its bounds go through the variables .ctxmenu reads rather than competing with .ctxmenu's own
@@ -9315,12 +9322,6 @@ body.gh-resizing {
   max-height: min(480px, 80vh);
   display: flex;
   flex-direction: column;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-card);
-  box-shadow: var(--elev-3);
-  /* A menu that takes focus itself (RepoPickerMenu) shows it on its active row, never the frame. */
-  outline: none;
   padding: 5px;
   animation: modal-fade 0.1s ease;
 }
@@ -9363,7 +9364,9 @@ body.gh-resizing {
 /* Forced colours flatten the fill, and a script-focused menu frame draws no ring of its own,
    so the active row is the only focus cue left. */
 @media (forced-colors: active) {
-  .ctxmenu__item--active:not(:disabled) {
+  .ctxmenu__item--active:not(:disabled),
+  .planflow__picker-option--active,
+  .plancomment__picker-option--active {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
@@ -12175,10 +12178,10 @@ button.toggle--on .toggle__knob {
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--panel);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --popover-background: var(--panel);
+  --popover-border: var(--border);
+  --popover-radius: var(--r-md);
+  --popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 .typepicker__hint {
   font-size: calc(10px * var(--font-scale));
@@ -15350,6 +15353,7 @@ button.toggle--on .toggle__knob {
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
+  font: inherit;
   font-size: calc(12px * var(--font-scale));
   text-align: left;
 }
@@ -15615,6 +15619,7 @@ button.toggle--on .toggle__knob {
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
+  font: inherit;
   font-size: calc(12px * var(--font-scale));
   text-align: left;
 }

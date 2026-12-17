@@ -10,6 +10,9 @@ All notable user-facing changes to Conduit. Format follows
 
 - Long names and paths wrap inside confirmation dialogs.
 - Settings dropdowns fit narrow rows. Long dropdown options and standalone menu labels wrap.
+- The editor checks CSS and JSON for mistakes and recognizes links in HTML source again.
+- Closing a file diff no longer triggers an editor error.
+- Plan comment and diagram pickers now have solid backgrounds so the text behind them stays hidden.
 
 ## [0.80.3] — 2026-12-17
 

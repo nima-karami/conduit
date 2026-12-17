@@ -2,14 +2,28 @@ import * as monaco from 'monaco-editor';
 import { typescript as monacoTypescript } from 'monaco-editor';
 import { BASE_COMPILER_OPTIONS } from '../src/tsconfig-map';
 
-// Must run before any monaco-editor import is used. The TS/JS language worker powers
-// go-to-definition, hover and references; everything else uses the editor worker.
+// Must run before any monaco-editor import is used.
 type MonacoEnv = { getWorker: (workerId: string, label: string) => Worker };
 (self as unknown as { MonacoEnvironment: MonacoEnv }).MonacoEnvironment = {
-  getWorker: (_workerId: string, label: string) =>
-    label === 'typescript' || label === 'javascript'
-      ? new Worker('./ts.worker.js')
-      : new Worker('./monaco-editor.worker.js'),
+  getWorker: (_workerId: string, label: string) => {
+    switch (label) {
+      case 'typescript':
+      case 'javascript':
+        return new Worker('./ts.worker.js');
+      case 'html':
+      case 'handlebars':
+      case 'razor':
+        return new Worker('./monaco-html.worker.js');
+      case 'css':
+      case 'scss':
+      case 'less':
+        return new Worker('./monaco-css.worker.js');
+      case 'json':
+        return new Worker('./monaco-json.worker.js');
+      default:
+        return new Worker('./monaco-editor.worker.js');
+    }
+  },
 };
 
 // Keep red error squiggles off, but the language service stays active so
