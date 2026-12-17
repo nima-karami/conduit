@@ -69,6 +69,12 @@ function frames(map) {
 }
 
 function settingsLinkFixture(control, observed, args) {
+  if (!args.at(-1)?.includes("'--link-stdio'")) {
+    appendFileSync(observed, 'update attempted\n');
+    process.stderr.write('The Settings fixture does not install software.\n');
+    process.exitCode = 255;
+    return;
+  }
   const child = spawn(process.execPath, [FAKE_SSH, ...args], {
     stdio: ['pipe', 'pipe', 'inherit'],
     windowsHide: true,
@@ -330,6 +336,26 @@ export async function runRemoteSettings({
     await waitForAutoResume(page, 'Arm it');
     await show('settings-machine-general', own);
 
+    const machineName = settings(page).getByRole('textbox', { name: 'Machine name' });
+    const initialName = await machineName.inputValue();
+    await machineName.fill('Name draft');
+    await page.keyboard.press('Escape');
+    const discardName = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await visibleInsideViewport(page, discardName, 'machine name discard confirmation');
+    await page.keyboard.press('Escape');
+    assert((await machineName.inputValue()) === 'Name draft', 'Cancel lost the machine-name draft');
+    await back(page).click();
+    await visibleInsideViewport(page, discardName, 'machine name discard confirmation on Back');
+    await discardName.getByRole('button', { name: 'Discard changes' }).click();
+    await settings(page).waitFor({ state: 'hidden' });
+    await openSettings(page);
+    await selectMachine(page, bName);
+    await waitForAutoResume(page, 'Arm it');
+    assert(
+      (await machineName.inputValue()) === initialName,
+      'Discard applied the machine-name draft',
+    );
+
     phase('1. A sets auto-resume off by keyboard, and B displays and records the change');
     await changeAutoResume(page, 'Off', true);
     await waitForAutoResume(page, 'Off');
@@ -477,6 +503,27 @@ export async function runRemoteSettings({
       .waitFor({ timeout: WAIT_MS });
     await settings(page).getByRole('button', { name: 'Update', exact: true }).waitFor();
     await show('settings-machine-old', own);
+    const update = settings(page).getByRole('button', { name: 'Update', exact: true });
+    const updateDialog = page.getByRole('alertdialog', { name: `Update Conduit on ${bName}?` });
+    const updateStarted = () => readFileSync(observed, 'utf8').includes('update attempted');
+    await update.click();
+    await visibleInsideViewport(page, updateDialog, 'old machine update confirmation');
+    assert(
+      await updateDialog
+        .getByRole('button', { name: 'Cancel', exact: true })
+        .evaluate((element) => document.activeElement === element),
+      'Cancel did not receive focus in the update confirmation',
+    );
+    await page.keyboard.press('Enter');
+    await updateDialog.waitFor({ state: 'hidden' });
+    assert(!updateStarted(), 'Cancel sent an update to the peer');
+    await update.click();
+    await updateDialog.getByRole('button', { name: `Update ${bName}`, exact: true }).click();
+    await settings(page)
+      .getByText('This linked machine could not be updated.')
+      .waitFor({ timeout: WAIT_MS });
+    assert(updateStarted(), 'Confirm never reached the fixture’s update path');
+
     assert(
       !readFileSync(observed, 'utf8')
         .split('\n')

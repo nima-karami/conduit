@@ -211,7 +211,7 @@ export function SettingsPage({
     }
     setLeaveDialog({
       title: 'Discard unsaved changes?',
-      message: 'The file has changes that haven’t been saved.',
+      message: 'Your changes will be lost if you leave.',
       confirmLabel: 'Discard changes',
       focusCancel: true,
       danger: true,
