@@ -188,6 +188,11 @@ export const AgentChanges: Story = {
       },
     } satisfies StoryHostSpec,
   },
-  play: async ({ canvas }) =>
-    expect(await canvas.findByText('1 block changed by the agent')).toBeVisible(),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.plan__changed')).toHaveTextContent(
+        '1 block changed by the agent',
+      ),
+    );
+  },
 };
