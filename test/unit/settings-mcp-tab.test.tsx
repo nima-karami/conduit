@@ -7,6 +7,7 @@ import type { AgentCli, McpInstallStatus } from '../../src/conduit-mcp/install-t
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type { PolicyUiState } from '../../src/conduit-mcp/policy-types';
 import type { SetupPlan, SetupStatus } from '../../src/conduit-mcp/setup-types';
+import type { RemotePolicyUi } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
 import type { WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
@@ -16,6 +17,7 @@ import { AGENT_SETUP_STR as A, MCP_STR } from '../../webview/conduit-mcp-strings
 import { SettingsProvider } from '../../webview/settings';
 import type { SettingsTarget } from '../../webview/settings-target';
 
+const remoteRows = vi.hoisted(() => ({ current: [] as RemotePolicyUi[] }));
 const linksState = vi.hoisted(() => ({ current: null as NetworkState | null }));
 vi.mock('../../webview/network-store', () => ({ useNetworkState: () => linksState.current }));
 
@@ -71,25 +73,20 @@ vi.mock('../../webview/components/permissions-roles', () => ({
     );
   },
 }));
+const policyFixture = (): PolicyUiState => ({
+  editToken: 'v1',
+  saveError: null,
+  backupWarning: null,
+  profiles: [...BUILT_IN_PROFILES],
+  assignments: [],
+  sessions: {},
+  grants: [],
+  legacy: { global: {}, byCli: {}, sessions: {} },
+  readOnly: false,
+});
 vi.mock('../../webview/use-conduit-mcp', () => ({
   useConduitMcp: () => ({
-    state: {
-      requests: { open: [] },
-      policy: {
-        ...({
-          editToken: 'v1',
-          saveError: null,
-          backupWarning: null,
-          profiles: [...BUILT_IN_PROFILES],
-          assignments: [],
-          sessions: {},
-          grants: [],
-          legacy: { global: {}, byCli: {}, sessions: {} },
-          readOnly: false,
-        } satisfies PolicyUiState),
-        machines: [],
-      },
-    },
+    state: { requests: { open: [] }, policy: { ...policyFixture(), machines: remoteRows.current } },
   }),
 }));
 vi.mock('../../webview/bridge', async (importOriginal) => {
@@ -594,4 +591,69 @@ it('reviews a fresh setup plan on the selected machine after an expired plan', a
   await act(async () => confirm()?.click());
   expect(config).toHaveBeenCalledWith({ op: 'setup.apply', planId: 'second' });
   expect(bridge.agentSetupApply).not.toHaveBeenCalled();
+});
+
+it('labels the default role control on the selected machine’s MCP Agents page', async () => {
+  linksState.current = {
+    machineId: 'self',
+    selfName: 'Self',
+    links: [],
+    listening: [],
+    pairing: null,
+    pendingInvite: null,
+    machines: [
+      {
+        machine: 'Studio',
+        machine_id: 'studio',
+        target: 'studio.local',
+        state: 'down',
+        mode: 'full',
+        os: 'windows',
+        arch: 'x64',
+        conduit_version: null,
+        agents: [],
+        sessions: 0,
+        last_seen: null,
+        survives_logout: null,
+      },
+    ],
+  };
+  remoteRows.current = [
+    {
+      machineId: 'studio',
+      name: 'Studio',
+      link: 'down',
+      rev: 1,
+      status: 'applied',
+      nativeSupport: true,
+      nativeReviewRequired: false,
+      refusal: null,
+      conflict: null,
+      grants: [],
+      policy: {
+        ...policyFixture(),
+        assignments: [
+          {
+            point: { kind: 'default' },
+            assignment: {
+              profileId: 'observer',
+              exceptions: [],
+              onScreenOnly: false,
+            },
+          },
+        ],
+      },
+    },
+  ];
+  try {
+    await mount({ page: { initialMachineId: 'studio', initialMcpTab: 'agents' } });
+    expect(host.querySelector('h1')?.textContent).toBe('MCP on Studio');
+    const role = host.querySelector<HTMLSelectElement>('.permissions-agents-list__new select');
+    expect(role?.value).toBe('observer');
+    expect(role?.labels?.[0]?.textContent).toBe('New agents start with');
+    expect(role?.disabled).toBe(false);
+  } finally {
+    linksState.current = null;
+    remoteRows.current = [];
+  }
 });

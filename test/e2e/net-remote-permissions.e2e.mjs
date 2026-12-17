@@ -189,7 +189,10 @@ export async function runRemotePermissions({
     await settings(page).getByRole('tab', { name: 'Agents', exact: true }).click();
 
     phase('3. Pointer and keyboard edits arrive on B with A recorded as the author');
-    const defaultRole = settings(page).getByLabel('New agents start with', { exact: true });
+    const defaultRole = settings(page).getByRole('combobox', {
+      name: 'New agents start with',
+      exact: true,
+    });
     const defaultOnB = async () =>
       (await mcpState(b)).policy.assignments.find(({ point }) => point.kind === 'default')
         ?.assignment.profileId;

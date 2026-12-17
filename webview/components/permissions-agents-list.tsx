@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useId } from 'react';
 import type { AssignmentPoint, Profile, ProfileId } from '../../src/conduit-mcp/policy-types';
 import { MCP_STR } from '../conduit-mcp-strings';
 
@@ -128,6 +128,7 @@ export function PermissionsAgentsList({
   onSelect,
   onRoleChange,
 }: PermissionsAgentsListProps) {
+  const defaultRoleId = useId();
   const agents = rows.filter((row) => row.point.kind === 'session');
   const defaults = rows.filter(
     (row) => row.point.kind !== 'session' && (!showControllers || row.point.kind !== 'peer'),
@@ -149,10 +150,11 @@ export function PermissionsAgentsList({
   return (
     <section className="permissions-agents-list" aria-label={title}>
       <h3>{title}</h3>
-      <label className="permissions-agents-list__new">
-        {STR.newAgentsStartWith}
+      <div className="permissions-agents-list__new">
+        <label htmlFor={defaultRoleId}>{STR.newAgentsStartWith}</label>
         <select
           className="selectfield"
+          id={defaultRoleId}
           value={newAgentRole}
           disabled={readOnly}
           onChange={(event) => {
@@ -166,7 +168,7 @@ export function PermissionsAgentsList({
             </option>
           ))}
         </select>
-      </label>
+      </div>
       {agents.length === 0 ? (
         <p>
           {STR.empty(profiles.find((profile) => profile.id === newAgentRole)?.name ?? newAgentRole)}

@@ -515,7 +515,10 @@ async function run() {
     });
     await permissions.click();
     const remoteEditor = page.locator('.settings-machine-page');
-    const defaultRole = remoteEditor.getByLabel('New agents start with', { exact: true });
+    const defaultRole = remoteEditor.getByRole('combobox', {
+      name: 'New agents start with',
+      exact: true,
+    });
     await defaultRole.waitFor({ state: 'visible' });
     assert(
       (await remoteEditor.locator('h1').textContent()) === `MCP on ${linkedName}`,

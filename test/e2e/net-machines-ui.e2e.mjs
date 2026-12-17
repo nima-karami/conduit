@@ -9,7 +9,7 @@ import {
 } from './conduit-mcp-helpers.mjs';
 import { assert, logicalLines, phase, pollUntil, REPO, runScenario } from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
-import { ECHO_AGENT, readAudit, startServer } from './net-helpers.mjs';
+import { ECHO_AGENT, linkView, readAudit, startServer } from './net-helpers.mjs';
 import { visibleBox, waitForLinkedAgent } from './net-remote-agents.e2e.mjs';
 import { assignLocalSessionProfile } from './permissions-policy-helpers.mjs';
 
@@ -108,23 +108,27 @@ async function run(page, userDataDir, log) {
       await machineRow.click();
       const machinePage = page.locator('.link-page');
       await machinePage.getByRole('heading', { name: bName }).waitFor();
-      const monitor = machinePage.getByRole('switch', { name: 'Watch its sessions' });
-      const wasMonitored = await monitor.getAttribute('aria-checked');
-      await monitor.click();
-      await pollUntil(
-        async () => (await monitor.getAttribute('aria-checked')) !== wasMonitored,
-        WAIT_MS,
-        100,
-      );
-      await monitor.press('Space');
       assert(
-        await pollUntil(
-          async () => (await monitor.getAttribute('aria-checked')) === wasMonitored,
-          WAIT_MS,
-          100,
-        ),
-        'watch switch did not restore',
+        (await machinePage.getByRole('switch', { name: 'Watch its sessions' }).count()) === 0,
+        'an own-machine page still offers a monitor switch',
       );
+      for (const [client, machineId] of [
+        [appC2, bId],
+        [b.c2, aId],
+      ]) {
+        const link = await linkView(client, machineId);
+        assert(
+          link?.capabilities.monitor && link.capabilities.messaging,
+          'own link lost monitor or messaging',
+        );
+      }
+      await machinePage.getByRole('button', { name: 'Permissions', exact: true }).click();
+      const settings = page.getByRole('region', { name: 'Settings', exact: true });
+      await settings.getByRole('heading', { name: `MCP on ${bName}`, exact: true }).waitFor();
+      await settings
+        .getByRole('combobox', { name: 'New agents start with', exact: true })
+        .waitFor();
+      await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
       const openSession = machinePage
         .getByRole('heading', { name: 'Sessions', exact: true })
         .locator('..')
