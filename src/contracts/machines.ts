@@ -1,9 +1,11 @@
 import type { LinkState } from './link-protocol';
 
 export type MachineMode = 'full' | 'light';
+export type MachineOs = 'linux' | 'windows' | 'macos';
+export type MachineArch = 'x64' | 'arm64';
 export interface MachineMeta {
-  os: 'linux' | 'windows';
-  arch: 'x64';
+  os: MachineOs;
+  arch: MachineArch;
   version: string;
   mode: MachineMode;
   agents: string[];
