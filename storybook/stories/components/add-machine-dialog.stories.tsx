@@ -10,7 +10,7 @@ const meta = {
   title: 'Components/Links/Add machine dialog',
   parameters: { layout: 'fullscreen' },
   args: {
-    hosts: [hostname, 'operator@orchard-archive.example.test'],
+    hosts: [hostname, 'operator@example.com'],
     onSubmit: fn<() => Promise<MachineActionResult>>(async () => ({
       ok: true as const,
       value: null,
