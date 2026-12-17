@@ -42,7 +42,7 @@ import type { SearchFileResult, SearchQuery, TruncatedBy } from './content-searc
 import type { ResolveConversationResume } from './contracts/agent-identity';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
-import type { GitOp, GitReqArgs, GitResult } from './contracts/link-protocol';
+import type { GitOp, GitReqArgs, GitResult, LinkFrame } from './contracts/link-protocol';
 import type { AgentSetupStep, MachineActionResult, MachineMode } from './contracts/machines';
 import type { CodexPostureView } from './contracts/native-launch';
 import type { NetworkState } from './contracts/network-state';
@@ -708,6 +708,17 @@ export type HostToWebview =
   | { type: 'network:alertsMutedResult'; requestId: number; ok: boolean }
   | { type: 'network:capabilityResult'; requestId: number; result: 'ok' | 'conflict' | 'failed' }
   // Remote panes and the Machines UI (docs/plans/2026-11-16-remote-ssh-machines-ui.plan.md).
+  | {
+      type: 'remote:configResult';
+      requestId: number;
+      result: ServerMethods['remote.config']['result'];
+    }
+  | {
+      type: 'remote:configChanged';
+      requestId?: number;
+      machineId: string;
+      revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'];
+    }
   | { type: 'remote:attached'; requestId: number; result: RemoteAttachResult }
   | { type: 'remote:owner'; viewId: string; owner: SizeOwnerState }
   | { type: 'remote:data'; viewId: string; data: string }
@@ -1620,6 +1631,7 @@ export type WebviewToHost =
       on: boolean;
       expectedToken: string;
     }
+  | ({ type: 'remote:config'; requestId: number } & ServerMethods['remote.config']['params'])
   | { type: 'remote:attach'; requestId: number; machineId: string; sessionId: string }
   | { type: 'remote:detach'; viewId: string }
   | { type: 'remote:input'; machineId: string; sessionId: string; data: string }

@@ -1,4 +1,5 @@
 import { STATUS_TEXT_LIMIT } from '../agent-status-text';
+import { parseActivityEntry, parseActivityQuery } from '../conduit-mcp/activity-query';
 import { isAskDetail } from '../conduit-mcp/ask-detail';
 import {
   GRANT_CHOICE_ON,
@@ -6,7 +7,10 @@ import {
   GRANT_WHO_KINDS,
   type GrantChoice,
 } from '../conduit-mcp/grant-store';
+import { AGENT_CLIS } from '../conduit-mcp/install-types';
+import { validatePolicyAssignment } from '../conduit-mcp/policy-file';
 import type { RequestPriority } from '../conduit-mcp/request-types';
+import { CLI_KINDS } from '../conduit-mcp/tool-policy';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
 import { MAX_NAME_CHARS } from '../network/addresses';
 import type {
@@ -27,6 +31,17 @@ import {
   type LibraryErrorCode,
   type LibraryWireOp,
 } from './library';
+import {
+  CONFIG_AREAS,
+  CONFIG_ERRORS,
+  CONFIG_FILE_MAX_BYTES,
+  type ConfigArea,
+  type ConfigError,
+  type ConfigOp,
+  type ConfigResult,
+  type Consequence,
+  REMOTE_SETTINGS_KEYS,
+} from './machine-config';
 import type { GuestSessionDirectoryRow } from './network-state';
 import type { RemotePolicyDoc, RemotePolicySnapshot } from './remote-policy';
 import type { Capabilities, Capability } from './remote-principal';
@@ -52,6 +67,7 @@ export type { Capabilities, Capability } from './remote-principal';
 // Minor 15 adds owner answers and their permission descriptions (remote-settings plan, E2).
 export const LINK_PROTOCOL = { major: 1, minor: 15 } as const;
 export const SPACE_SYNC_MIN_MINOR = 14;
+export const CONFIG_MIN_MINOR = 15;
 export const OWNER_ANSWER_MIN_MINOR = 15;
 /** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
 export const SESSION_DETAIL_MIN_MINOR = 13;
@@ -376,6 +392,19 @@ export type LinkFrame =
   | { t: 'git.req'; id: string; op: GitOp; sessionId: string; root: string; args: GitReqArgs }
   | { t: 'git.res'; id: string; ok: true; result: GitResult }
   | { t: 'git.res'; id: string; ok: false; error: { code: FsErrorCode; message: string } }
+  | { t: 'config.req'; id: string; op: ConfigOp }
+  | { t: 'config.res'; id: string; ok: true; result: ConfigResult }
+  | {
+      t: 'config.res';
+      id: string;
+      ok: false;
+      error: ConfigError;
+      message: string;
+      key?: string;
+      consequences?: Consequence[];
+      current?: ConfigResult;
+    }
+  | { t: 'config.changed'; revs: Partial<Record<ConfigArea, string>> }
   /** B's open requests plus those that ended in the last 10 min; a newer seq replaces the old set. */
   | { t: 'request.mirror'; seq: number; requests: RequestMirror[] }
   /** A's owner answering a mirrored request on B. Never replayed: a drop is `peer_unreachable`. */
@@ -565,6 +594,40 @@ export function isTerminalAttachmentPath(value: unknown): value is string {
 export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | null {
   if (!isRec(raw) || typeof raw.t !== 'string') return null;
   switch (raw.t) {
+    case 'config.req':
+      return frame(raw, 'config.req', ['id', 'op'], (r) => isCallId(r.id) && isConfigOp(r.op))
+        ? raw
+        : null;
+    case 'config.res':
+      if (raw.ok === true) {
+        return frame(
+          raw,
+          'config.res',
+          ['id', 'ok', 'result'],
+          (r) => isCallId(r.id) && isConfigResult(r.result),
+        )
+          ? raw
+          : null;
+      }
+      return isCallId(raw.id) &&
+        raw.ok === false &&
+        hasKeys(raw, ['t', 'id', 'ok', 'error', 'message'], ['key', 'consequences', 'current']) &&
+        oneOf(raw.error, CONFIG_ERRORS) &&
+        str(raw.message) &&
+        optional(raw, 'key', str) &&
+        optional(raw, 'consequences', isConsequences) &&
+        optional(raw, 'current', isConfigResult)
+        ? (raw as FrameOf<'config.res'>)
+        : null;
+    case 'config.changed':
+      return frame(
+        raw,
+        'config.changed',
+        ['revs'],
+        (r) => hasKeys(r.revs, [], CONFIG_AREAS) && Object.values(r.revs).every(isConfigRev),
+      )
+        ? raw
+        : null;
     case 'space.sync':
       return frame(raw, 'space.sync', ['first', 'records'], ({ first, records }) =>
         isSpaceSyncBody({ first, records }),
@@ -1549,6 +1612,309 @@ function isPolicyPushedFailure(v: Rec): v is Rec & FrameOf<'policy.pushed'> {
 }
 
 /** Only the frame shape is checked here; the machine that owns the policy validates the doc deeply. */
+const SETUP_ITEMS = ['mcp', 'skill', 'hook'] as const;
+const SETUP_STATES = [
+  'current',
+  'outdated',
+  'edited',
+  'missing',
+  'other-conduit',
+  'foreign',
+  'unreadable',
+  'unsupported',
+] as const;
+
+const optional = (v: Rec, key: string, check: (value: unknown) => boolean): boolean =>
+  !Object.hasOwn(v, key) || check(v[key]);
+const isConfigRev = (v: unknown): boolean => isPrintableCapped(v, 128);
+const isConfigFile = (v: unknown): boolean => v === 'agents' || v === 'limits';
+const isConfigText = (v: unknown): boolean =>
+  str(v) && v.length <= CONFIG_FILE_MAX_BYTES && utf8.encode(v).byteLength <= CONFIG_FILE_MAX_BYTES;
+const isConsequences = (v: unknown): boolean =>
+  Array.isArray(v) &&
+  v.length <= 2 &&
+  v.every((item) => item === 'agents_lose_access' || item === 'native_launch');
+
+function isConfigSettings(v: unknown, partial: boolean): boolean {
+  return (
+    hasKeys(v, partial ? [] : REMOTE_SETTINGS_KEYS, partial ? REMOTE_SETTINGS_KEYS : []) &&
+    Object.entries(v).every(([key, value]) =>
+      key === 'defaultAgentId' || key === 'networkSelfName' ? str(value) : bool(value),
+    )
+  );
+}
+
+function isConfigAssignment(v: unknown, sessionId: string): boolean {
+  if (v === null) return true;
+  return (
+    hasKeys(v, ['profileId', 'exceptions', 'onScreenOnly'], ['applyNative', 'pinned']) &&
+    arrayOf(
+      v.exceptions,
+      (ex) =>
+        hasKeys(ex, ['tool', 'scope', 'rule']) &&
+        isRec(ex.scope) &&
+        hasKeys(
+          ex.scope,
+          ['kind'],
+          ex.scope.kind === 'anywhere'
+            ? []
+            : [
+                ex.scope.kind === 'space'
+                  ? 'projectId'
+                  : ex.scope.kind === 'session'
+                    ? 'sessionId'
+                    : 'path',
+              ],
+        ) &&
+        hasKeys(ex.rule, [], ['decision', 'when', 'reach', 'move']),
+    ) &&
+    validatePolicyAssignment({ kind: 'session', sessionId }, v) !== null
+  );
+}
+
+function isConfigOp(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'settings.get':
+    case 'launchers.get':
+    case 'launchers.rescan':
+    case 'setup.get':
+    case 'sessionRules.get':
+      return hasKeys(v, ['op']);
+    case 'settings.set':
+      return (
+        hasKeys(v, ['op', 'baseRev', 'patch', 'confirmed']) &&
+        isConfigRev(v.baseRev) &&
+        isConfigSettings(v.patch, true) &&
+        isConsequences(v.confirmed)
+      );
+    case 'file.get':
+      return hasKeys(v, ['op', 'file']) && isConfigFile(v.file);
+    case 'file.set':
+      return (
+        hasKeys(v, ['op', 'file', 'baseRev', 'text']) &&
+        isConfigFile(v.file) &&
+        isConfigRev(v.baseRev) &&
+        isConfigText(v.text)
+      );
+    case 'launchers.remove':
+      return hasKeys(v, ['op', 'id']) && isCallId(v.id);
+    case 'launchers.add':
+      return (
+        hasKeys(v, ['op', 'commandLine', 'label']) && str(v.commandLine) && nullable(v.label, str)
+      );
+    case 'setup.plan':
+      return (
+        hasKeys(v, ['op', 'request']) &&
+        hasKeys(v.request, ['action'], ['cli', 'item']) &&
+        oneOf(v.request.action, ['setup', 'remove', 'replace', 'adopt']) &&
+        optional(v.request, 'cli', (cli) => oneOf(cli, AGENT_CLIS)) &&
+        optional(v.request, 'item', (item) => oneOf(item, SETUP_ITEMS))
+      );
+    case 'setup.apply':
+      return hasKeys(v, ['op', 'planId']) && isCallId(v.planId);
+    case 'sessionRules.set':
+      return (
+        hasKeys(v, ['op', 'baseRev', 'sessionId', 'assignment', 'confirmed']) &&
+        isConfigRev(v.baseRev) &&
+        str(v.sessionId) &&
+        isWireSessionId(v.sessionId) &&
+        isConfigAssignment(v.assignment, v.sessionId) &&
+        isConsequences(v.confirmed)
+      );
+    case 'activity.get': {
+      if (!hasKeys(v, ['op', 'query'])) return false;
+      const query = parseActivityQuery(v.query);
+      return query !== null && (query.limit === undefined || query.limit <= 100);
+    }
+    default:
+      return false;
+  }
+}
+
+const isSetupHome = (v: unknown): boolean =>
+  hasKeys(v, ['path', 'prefix']) && str(v.path) && oneOf(v.prefix, ['~', '%USERPROFILE%']);
+const isSetupState = (v: unknown): boolean => oneOf(v, SETUP_STATES);
+const isSetupItemStatus = (v: unknown): boolean =>
+  hasKeys(v, ['state', 'path'], ['owner', 'errorCode']) &&
+  isSetupState(v.state) &&
+  str(v.path) &&
+  optional(v, 'owner', str) &&
+  optional(v, 'errorCode', str);
+const isSetupUser = (v: unknown): boolean =>
+  hasKeys(v, ['state', 'path'], ['errorCode', 'shadowedBy', 'owner', 'outdated']) &&
+  oneOf(v.state, [
+    'not-found',
+    'not-installed',
+    'installed',
+    'other-conduit',
+    'conflict',
+    'error',
+  ]) &&
+  str(v.path) &&
+  optional(v, 'errorCode', str) &&
+  optional(v, 'owner', str) &&
+  optional(v, 'outdated', bool) &&
+  optional(v, 'shadowedBy', (scope) => oneOf(scope, ['project', 'local']));
+const isSetupProject = (v: unknown): boolean =>
+  hasKeys(v, ['entries', 'installable', 'installPath']) &&
+  bool(v.installable) &&
+  nullable(v.installPath, str) &&
+  arrayOf(
+    v.entries,
+    (entry) =>
+      hasKeys(entry, ['scope', 'state', 'path'], ['errorCode']) &&
+      oneOf(entry.scope, ['project', 'local']) &&
+      oneOf(entry.state, ['ours', 'other-conduit', 'conflict', 'error']) &&
+      str(entry.path) &&
+      optional(entry, 'errorCode', str),
+  );
+const isSetupStatus = (v: unknown): boolean =>
+  hasKeys(v, ['home', 'clis', 'attention']) &&
+  isSetupHome(v.home) &&
+  arrayOf(
+    v.clis,
+    (cli) =>
+      hasKeys(cli, ['cli', 'found', 'user', 'project', 'items']) &&
+      oneOf(cli.cli, AGENT_CLIS) &&
+      bool(cli.found) &&
+      isSetupUser(cli.user) &&
+      nullable(cli.project, isSetupProject) &&
+      hasKeys(cli.items, SETUP_ITEMS) &&
+      Object.values(cli.items).every(isSetupItemStatus),
+  ) &&
+  arrayOf(
+    v.attention,
+    (item) =>
+      hasKeys(item, ['cli', 'item', 'state']) &&
+      oneOf(item.cli, AGENT_CLIS) &&
+      oneOf(item.item, SETUP_ITEMS) &&
+      isSetupState(item.state),
+  );
+const isSetupPlan = (v: unknown): boolean =>
+  hasKeys(v, ['id', 'home', 'permissions', 'entries']) &&
+  isCallId(v.id) &&
+  isSetupHome(v.home) &&
+  arrayOf(
+    v.permissions,
+    (permission) =>
+      hasKeys(permission, ['cli', 'path'], ['backupPath']) &&
+      oneOf(permission.cli, AGENT_CLIS) &&
+      str(permission.path) &&
+      optional(permission, 'backupPath', str),
+  ) &&
+  arrayOf(
+    v.entries,
+    (entry) =>
+      hasKeys(entry, ['cli', 'item', 'action', 'path'], ['reason', 'owner', 'backupPath']) &&
+      oneOf(entry.cli, AGENT_CLIS) &&
+      oneOf(entry.item, SETUP_ITEMS) &&
+      oneOf(entry.action, ['add', 'update', 'remove', 'skip']) &&
+      str(entry.path) &&
+      optional(entry, 'reason', isSetupState) &&
+      optional(entry, 'owner', str) &&
+      optional(entry, 'backupPath', str),
+  );
+const isSetupResult = (v: unknown): boolean =>
+  isRec(v) &&
+  bool(v.ok) &&
+  hasKeys(v, v.ok ? ['cli', 'ok', 'notes'] : ['cli', 'ok', 'notes', 'code', 'path']) &&
+  oneOf(v.cli, AGENT_CLIS) &&
+  arrayOf(v.notes, str) &&
+  (v.ok || (str(v.code) && str(v.path)));
+
+function isConfigPoint(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  switch (v.kind) {
+    case 'default':
+      return hasKeys(v, ['kind']);
+    case 'session':
+      return hasKeys(v, ['kind', 'sessionId']) && isWireSessionId(v.sessionId);
+    case 'peer':
+      return hasKeys(v, ['kind', 'machineId']) && str(v.machineId);
+    case 'cli':
+      return hasKeys(v, ['kind', 'cli']) && oneOf(v.cli, CLI_KINDS);
+    default:
+      return false;
+  }
+}
+
+function isConfigResult(v: unknown): boolean {
+  if (!isRec(v)) return false;
+  switch (v.op) {
+    case 'settings':
+      return (
+        hasKeys(v, ['op', 'rev', 'values']) &&
+        isConfigRev(v.rev) &&
+        isConfigSettings(v.values, false)
+      );
+    case 'file':
+      return (
+        hasKeys(v, ['op', 'file', 'rev', 'text']) &&
+        isConfigFile(v.file) &&
+        isConfigRev(v.rev) &&
+        isConfigText(v.text)
+      );
+    case 'launchers':
+      return (
+        hasKeys(v, ['op', 'rev', 'launchers', 'agents']) &&
+        isConfigRev(v.rev) &&
+        arrayOf(
+          v.launchers,
+          (l) =>
+            hasKeys(l, ['id', 'kind', 'uses'], ['lastUsed', 'aliases']) &&
+            str(l.id) &&
+            oneOf(l.kind, ['cli', 'shell', 'config', 'custom']) &&
+            int(l.uses) &&
+            optional(l, 'lastUsed', int) &&
+            optional(l, 'aliases', (aliases) => arrayOf(aliases, str)),
+        ) &&
+        isNamedConfigRows(v.agents, 'id', 'label')
+      );
+    case 'setup':
+      return hasKeys(v, ['op', 'rev', 'status']) && isConfigRev(v.rev) && isSetupStatus(v.status);
+    case 'setupPlan':
+      return hasKeys(v, ['op', 'plan']) && isSetupPlan(v.plan);
+    case 'setupApplied':
+      return hasKeys(v, ['op', 'results']) && arrayOf(v.results, isSetupResult);
+    case 'sessionRules':
+      return (
+        hasKeys(v, ['op', 'rev', 'rows', 'spaces', 'controllers']) &&
+        isConfigRev(v.rev) &&
+        isNamedConfigRows(v.spaces, 'projectId', 'name') &&
+        isNamedConfigRows(v.controllers, 'machineId', 'name') &&
+        arrayOf(
+          v.rows,
+          (row) =>
+            hasKeys(row, ['sessionId', 'assignment', 'inheritedPoint', 'inheritedProfileId']) &&
+            str(row.sessionId) &&
+            isWireSessionId(row.sessionId) &&
+            isConfigAssignment(row.assignment, row.sessionId) &&
+            isConfigPoint(row.inheritedPoint) &&
+            str(row.inheritedProfileId) &&
+            /^(?:observer|worker|lead|p-.*)$/.test(row.inheritedProfileId),
+        )
+      );
+    case 'activity':
+      return (
+        hasKeys(v, ['op', 'page']) &&
+        hasKeys(v.page, ['rows', 'next', 'writable', 'error']) &&
+        nullable(v.page.next, str) &&
+        bool(v.page.writable) &&
+        nullable(v.page.error, str) &&
+        Array.isArray(v.page.rows) &&
+        v.page.rows.length <= 100 &&
+        v.page.rows.every((row) => parseActivityEntry(row) !== null)
+      );
+    default:
+      return false;
+  }
+}
+
+function isNamedConfigRows(v: unknown, id: string, label: string): boolean {
+  return arrayOf(v, (row) => hasKeys(row, [id, label]) && str(row[id]) && str(row[label]));
+}
+
 function isPolicyDoc(v: unknown): boolean {
   return isRec(v) && Array.isArray(v.profiles) && Array.isArray(v.assignments);
 }

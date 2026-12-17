@@ -26,6 +26,8 @@ export type AuditKind =
   | 'bridge.refused'
   | 'space.sync'
   | 'space.refused'
+  | 'config.set'
+  | 'config.refused'
   | 'agent.manage'
   | 'agent.refused';
 

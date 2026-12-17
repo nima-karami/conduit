@@ -7,6 +7,8 @@ import type {
   SaveResult,
   SourceCheck,
 } from './library';
+import type { LinkFrame } from './link-protocol';
+import type { ConfigOp, ConfigReply } from './machine-config';
 // C2 — app ↔ Conduit server: JSON-RPC 2.0, one message per line, on \\.\pipe\conduit-server-<h>.
 // Requests and the `term.*` notifications go app → server; event notifications go server → app. Of
 // this protocol only `hello`, `server.restart` and `server.stopAll` are frozen (D12): a version
@@ -638,6 +640,7 @@ export interface ServerMethods extends ConversationRecoveryMethods {
     result: Record<string, never>;
   };
 
+  'remote.config': { params: { machineId: string; op: ConfigOp }; result: ConfigReply };
   'remote.attach': {
     params: { machineId: string; sessionId: string };
     result: {
@@ -765,6 +768,8 @@ export interface ServerNotifications {
 }
 export type ServerNotification = keyof ServerNotifications;
 
+export const CONFIG_OP_MS = 15_000;
+
 export interface ServerEvents {
   /**
    * Coalesced (≤ every 150 ms) full list; the session count is small enough that deltas don't pay.
@@ -810,6 +815,10 @@ export interface ServerEvents {
   'server.stopping': { reason: 'update' | 'user' | 'idle' | 'stopAll' };
   'library.changed': LibraryUiState;
   'network.changed': NetworkState;
+  'remote.configChanged': {
+    machineId: string;
+    revs: Extract<LinkFrame, { t: 'config.changed' }>['revs'];
+  };
   'remote.attention': {
     machineId: string;
     sessionId: string;
