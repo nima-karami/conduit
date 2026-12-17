@@ -68,6 +68,10 @@ function frames(map) {
   });
 }
 
+export function settingsLinkFixtureArgs(control, observed) {
+  return JSON.stringify([SCENARIO_PATH, PROXY, control, observed]);
+}
+
 function settingsLinkFixture(control, observed, args) {
   if (!args.at(-1)?.includes("'--link-stdio'")) {
     appendFileSync(observed, 'update attempted\n');
@@ -91,6 +95,20 @@ function settingsLinkFixture(control, observed, args) {
   process.stdin
     .pipe(
       frames((frame) => {
+        if (frame.t === 'policy.push' && mode() === 'record-policy') {
+          appendFileSync(
+            observed,
+            `policy ${JSON.stringify({
+              t: frame.t,
+              id: frame.id,
+              baseRev: frame.baseRev,
+              assignments: frame.doc.assignments.map(({ point, assignment }) => ({
+                point,
+                profileId: assignment.profileId,
+              })),
+            })}\n`,
+          );
+        }
         if (frame.t !== 'config.req') return hello(frame);
         appendFileSync(observed, `${minor ?? 15} ${frame.op.op}\n`);
         const fault = mode();
@@ -119,9 +137,22 @@ function settingsLinkFixture(control, observed, args) {
     .pipe(child.stdin);
   child.stdout
     .pipe(
-      frames((frame) =>
-        frame.t === 'config.changed' && mode() === 'hold-changes' ? null : hello(frame),
-      ),
+      frames((frame) => {
+        const fault = mode();
+        if (frame.t === 'policy.pushed' && fault === 'record-policy') {
+          appendFileSync(
+            observed,
+            `policy ${JSON.stringify({
+              t: frame.t,
+              id: frame.id,
+              ok: frame.ok,
+              rev: frame.rev,
+              code: frame.code,
+            })}\n`,
+          );
+        }
+        return frame.t === 'config.changed' && fault === 'hold-changes' ? null : hello(frame);
+      }),
     )
     .pipe(process.stdout);
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
@@ -283,7 +314,7 @@ export async function runRemoteSettings({
       electronProfile: true,
       serverEnv: {
         CONDUIT_SSH_PATH: process.execPath,
-        CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([SCENARIO_PATH, PROXY, control, observed]),
+        CONDUIT_E2E_SSH_ARGS_PREFIX: settingsLinkFixtureArgs(control, observed),
       },
     });
     const { a, b } = pair;

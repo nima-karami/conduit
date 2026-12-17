@@ -1,9 +1,11 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tapMcp, until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, launchApp, phase, REPO } from './harness.mjs';
 import { linkView, networkState, readAudit, startServerPair } from './net-helpers.mjs';
+import { settingsLinkFixtureArgs } from './net-remote-settings.e2e.mjs';
 import { linkRequestPair } from './net-requests.e2e.mjs';
 
 export const REMOTE_PERMISSIONS_SCENES = [
@@ -42,11 +44,31 @@ async function saveRule(page, select, profile, keyboard = false) {
   assert(selected === profile, `Staged role: expected ${profile}, selected ${selected}`);
   const review = settings(page).getByRole('button', { name: 'Review changes', exact: true });
   const confirm = settings(page).getByRole('button', { name: 'Confirm and save', exact: true });
+  const roleName = await select.evaluate((element) =>
+    element.selectedOptions[0].textContent.trim(),
+  );
+  if (keyboard) await review.press('Enter');
+  else await review.click();
+  const reviewedRole = settings(page)
+    .getByRole('heading', { name: 'After', exact: true })
+    .locator('xpath=following-sibling::p[1]');
+  await reviewedRole.waitFor();
+  assert(
+    (await reviewedRole.textContent()).startsWith(`Role: ${roleName} ·`),
+    `Review for ${profile} shows ${await reviewedRole.textContent()}`,
+  );
   if (keyboard) {
-    await review.press('Enter');
-    await confirm.press('Enter');
+    await eventually('Confirm and save becomes enabled', () => confirm.isEnabled());
+    const focus = () => confirm.evaluate((element) => document.activeElement === element);
+    await page.keyboard.press('Tab');
+    assert(await focus(), 'Tab from Review did not focus Confirm and save');
+    await page.keyboard.press('Enter');
+    const latest = await page.evaluate(() => window.__remotePermissionsKeyEvents.slice(-3));
+    assert(
+      latest.some(({ text }) => text === 'Confirm and save'),
+      `Enter did not activate the focused Confirm button: ${JSON.stringify(latest)}`,
+    );
   } else {
-    await review.click();
     await confirm.click();
   }
 }
@@ -61,13 +83,23 @@ export async function runRemotePermissions({
   let pair;
   let own;
   let peer;
+  const fixture = mkdtempSync(join(tmpdir(), 'net-remote-permissions-'));
+  const control = join(fixture, 'mode');
+  const observed = join(fixture, 'frames');
+  const policyFrames = () =>
+    readFileSync(observed, 'utf8')
+      .trimEnd()
+      .split('\n')
+      .filter((line) => line.startsWith('policy '))
+      .map((line) => JSON.parse(line.slice('policy '.length)));
+  writeFileSync(control, 'record-policy');
+  writeFileSync(observed, '');
   try {
-    const fakeSsh = join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
     pair = await startServerPair({
       electronProfile: true,
       serverEnv: {
         CONDUIT_SSH_PATH: process.execPath,
-        CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([fakeSsh]),
+        CONDUIT_E2E_SSH_ARGS_PREFIX: settingsLinkFixtureArgs(control, observed),
       },
     });
     const { a, b } = pair;
@@ -147,6 +179,23 @@ export async function runRemotePermissions({
     await prepare(own);
     const page = own.page;
     await tapMcp(page);
+    await page.evaluate(() => {
+      window.__remotePermissionsKeyEvents = [];
+      document.addEventListener(
+        'click',
+        (event) => {
+          const button = event.target.closest('button');
+          if (button?.closest('.permissions-drawer')) {
+            window.__remotePermissionsKeyEvents.push({
+              text: button.textContent.trim(),
+              keyboard: event.detail === 0,
+              focused: button === document.activeElement,
+            });
+          }
+        },
+        true,
+      );
+    });
 
     phase('2. Links and the machine page lead to the selected machine’s MCP settings');
     await openSettings(page);
@@ -229,6 +278,15 @@ export async function runRemotePermissions({
     await saveRule(page, defaultRole, 'observer');
     await verifyDefault('observer', 1);
     await saveRule(page, defaultRole, 'worker', true);
+    await eventually('B receives the Worker default assignment', () =>
+      policyFrames().some(
+        (frame) =>
+          frame.t === 'policy.push' &&
+          frame.assignments.some(
+            ({ point, profileId }) => point.kind === 'default' && profileId === 'worker',
+          ),
+      ),
+    );
     await verifyDefault('worker', 2);
 
     phase('4. A can restore both rules and the master switch after denying its agents access');
@@ -297,9 +355,28 @@ export async function runRemotePermissions({
       )
       .waitFor();
     await show('links-add-full-control', own);
+  } catch (error) {
+    console.error(
+      '[net-remote-permissions] controller policy wire:',
+      JSON.stringify(policyFrames()),
+    );
+    if (own) {
+      const state = await own.page
+        .evaluate(() => ({
+          focused: document.activeElement?.textContent?.trim().slice(0, 120),
+          clicks: window.__remotePermissionsKeyEvents?.slice(-10),
+          errors: [...document.querySelectorAll('.settings-machine-page [role="alert"]')].map(
+            (alert) => alert.textContent.trim(),
+          ),
+        }))
+        .catch(() => null);
+      console.error('[net-remote-permissions] controller review:', JSON.stringify(state));
+    }
+    throw error;
   } finally {
-    await Promise.all([own?.cleanup(), peer?.cleanup()]);
+    await Promise.allSettled([own?.cleanup(), peer?.cleanup()]);
     await pair?.stopAll();
+    rmSync(fixture, { recursive: true, force: true });
   }
 }
 
