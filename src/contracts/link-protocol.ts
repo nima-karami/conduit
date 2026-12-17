@@ -11,6 +11,7 @@ import type {
   HistoryState,
   RepoSnapshot,
 } from '../protocol';
+import { isSpaceSyncBody, type SpaceRecord } from '../space-sync';
 import type { TerminalImageWire } from '../terminal-attachments';
 import type { AgentStatusText, SessionAttentionFacts, SessionIconKind } from '../types';
 import {
@@ -40,7 +41,9 @@ export type { Capabilities, Capability } from './remote-principal';
 // minor 11 added `library.call` / `library.result`, sent by an ssh remote to its controller (CON-129).
 // minor 12 added size ownership; minor 13 added the session detail fields
 // (docs/plans/2026-12-16-linked-machines-as-one.plan.md, C1 and C2).
-export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
+// Minor 14 adds shared-space sync (shared-spaces plan D3).
+export const LINK_PROTOCOL = { major: 1, minor: 14 } as const;
+export const SPACE_SYNC_MIN_MINOR = 14;
 /** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
 export const SESSION_DETAIL_MIN_MINOR = 13;
 export const MUTUAL_LINK_MIN_MINOR = 13;
@@ -234,6 +237,7 @@ export function helloPlatform(platform: string, arch: string): HelloPlatform {
 }
 
 export type LinkFrame =
+  | { t: 'space.sync'; first: boolean; records: SpaceRecord[] }
   | HelloFrame
   /** An ssh peer's signature over our nonce, bound to both machine ids; see server/network/identity.ts. */
   | { t: 'hello.proof'; sig: string }
@@ -485,7 +489,7 @@ export interface MonitorSession {
   statusText?: AgentStatusText;
   /** `override` is a kebab-case Lucide name. */
   icon?: { kind: SessionIconKind | null; override: string | null };
-  /** Always null until spaces are shared between machines (M2). */
+  /** Shared-space identity, available to peers supporting D3. */
   space?: { sharedId: string; name: string } | null;
 }
 
@@ -528,6 +532,12 @@ export function isTerminalAttachmentPath(value: unknown): value is string {
 export function parseLinkFrame(raw: unknown, guestHello = false): LinkFrame | null {
   if (!isRec(raw) || typeof raw.t !== 'string') return null;
   switch (raw.t) {
+    case 'space.sync':
+      return frame(raw, 'space.sync', ['first', 'records'], ({ first, records }) =>
+        isSpaceSyncBody({ first, records }),
+      )
+        ? raw
+        : null;
     case 'hello':
       return parseHello(raw, guestHello);
     case 'hello.proof':

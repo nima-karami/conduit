@@ -55,6 +55,17 @@ export interface MergeOptions {
   hash(s: string): string;
 }
 
+export interface SpacePort {
+  frame(peer: string): SpaceSyncBody | null;
+  apply(
+    from: string,
+    f: SpaceSyncBody,
+  ): Promise<{ ok: true; changes: SpaceChange[]; refused: MergeResult['refused'] } | { ok: false }>;
+  sharedOf(localId: string): { sharedId: string; name: string } | null;
+  localOf(sharedId: string): string | null;
+  onChange(cb: () => void): () => void;
+}
+
 const control = /\p{Cc}/u;
 
 /** The name on a link: NFC, no controls, collapsed spaces and at most 80 units without splitting a pair. */

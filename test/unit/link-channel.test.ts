@@ -69,3 +69,9 @@ it('routes view controls and terminal size claims from the controller and output
     expect(frameLane(type), type).toBe('served');
   }
 });
+
+it('admits space sync on both linked channels', () => {
+  expect(frameLane('space.sync')).toBe('either');
+  expect(admits(frameLane('space.sync'), 'dialed')).toBe(true);
+  expect(admits(frameLane('space.sync'), 'accepted')).toBe(true);
+});

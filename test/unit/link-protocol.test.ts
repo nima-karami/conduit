@@ -540,7 +540,7 @@ describe('call and call.result frames (protocol 1.2)', () => {
   });
 
   it('exposes the minor version and the seven routed tools', () => {
-    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 13 });
+    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 14 });
     expect([...ROUTED_TOOLS]).toEqual([
       'list_agents',
       'open_session',
@@ -1225,4 +1225,17 @@ describe('isWireSessionId', () => {
     expect(isWireSessionId('a\u0007b')).toBe(false);
     expect(isWireSessionId(42)).toBe(false);
   });
+});
+
+it('parses only complete space-sync frames with a valid D1 body', () => {
+  const frame = {
+    t: 'space.sync',
+    first: true,
+    records: [
+      { ids: ['shared'], name: 'Work', stamp: { n: 2, by: 'peer' }, deleted: false, fresh: true },
+    ],
+  };
+  expect(parseLinkFrame(frame)).toEqual(frame);
+  expect(parseLinkFrame({ ...frame, extra: true })).toBeNull();
+  expect(parseLinkFrame({ ...frame, records: [{ ...frame.records[0], ids: [] }] })).toBeNull();
 });

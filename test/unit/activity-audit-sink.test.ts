@@ -102,3 +102,16 @@ describe('activityAuditSink', () => {
     expect(fake.notes.map((n) => n.action)).toEqual(kinds);
   });
 });
+
+it('shows only the bounded cleaned target of a space audit event', () => {
+  const fake = fakeNotes();
+  activityAuditSink(fake.write).record({
+    kind: 'space.sync',
+    peer: 'peer',
+    target: `\u0000${'a'.repeat(300)}`,
+    detail: { name: 'unrelated secret' },
+  });
+  expect(fake.notes).toEqual([
+    { action: 'space.sync', machineId: 'peer', handle: null, target: 'a'.repeat(128) },
+  ]);
+});
