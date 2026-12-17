@@ -56,6 +56,9 @@ or Windows computer.
 
 If the account already uses Conduit.app, open Conduit on the Mac before linking. The
 controller joins the app’s running server and leaves its installed version in place.
+Conduit also refuses a fresh install if the app was deleted and its desktop profile remains,
+if Conduit.app is installed but the SSH account has never opened it, or if another product
+named Conduit.app is in the system or account Applications folder.
 
 macOS may restrict access to protected folders such as Desktop, Documents, and Downloads
 from processes started over SSH. A sleeping Mac appears offline until it wakes and SSH is

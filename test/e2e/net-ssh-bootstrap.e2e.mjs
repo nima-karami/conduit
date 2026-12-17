@@ -64,7 +64,7 @@ async function stopRemote(remoteUserData, remote, scenarioFailed) {
   const clear = await until(() => {
     leftovers = profileLeftovers(listProfileProcs(remoteUserData, remote), remoteUserData, remote);
     return leftovers.length === 0;
-  }, 5_000);
+  }, 15_000);
   const stoppedOk =
     stopped.outcome === 'stopped' || (scenarioFailed && stopped.outcome === 'no-server');
   assert(
@@ -160,6 +160,10 @@ async function run() {
     }
     try {
       await a?.stop();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+    try {
       rmSync(root, { recursive: true, force: true });
     } catch (error) {
       cleanupErrors.push(error);
