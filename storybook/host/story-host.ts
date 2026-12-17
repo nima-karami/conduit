@@ -1,5 +1,6 @@
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
+import { type StateMessage, stateMessage } from '../fixtures/base';
 import { baseHandlers, messagesWithoutReplies } from './base-handlers';
 
 export type HostBridge = NonNullable<Window['agentDeck']>;
@@ -27,13 +28,22 @@ const faultListeners = new Set<() => void>();
 let spec: StoryHostSpec = {};
 let faults: readonly HostFault[] = [];
 let settings = DEFAULT_SETTINGS;
+let lastState: StateMessage | undefined;
 
 const emit: StoryEmit = (message) => {
+  if (message.type === 'state') lastState = message;
   for (const listener of listeners) listener(message);
 };
 
 export function storySettings(): AppSettings {
   return settings;
+}
+
+export function settingsState(): StateMessage {
+  return {
+    ...(lastState ?? stateMessage({ agents: [], sessions: [], projects: [], repos: [] })),
+    settings,
+  };
 }
 
 export function setStoryHost(next: StoryHostSpec): void {
@@ -65,6 +75,7 @@ function recordFault(kind: HostFault['kind'], name: string): string {
 
 const requiredReplies: Partial<Record<WebviewToHost['type'], HostToWebview['type']>> = {
   ready: 'state',
+  updateSettings: 'state',
   readDir: 'dirEntries',
   getReleaseNotes: 'releaseNotes',
   'network:get': 'network:state',
@@ -93,32 +104,48 @@ function matchesReply(message: WebviewToHost, reply: HostToWebview) {
   return true;
 }
 
-function requiresReply(message: WebviewToHost) {
-  if (message.type === 'visible') return message.ids.length > 0;
-  if (message.type === 'changes:subscribe') return message.sessionIds.length > 0;
-  return !messagesWithoutReplies.has(message.type);
+function replyCheck(message: WebviewToHost) {
+  if (message.type === 'visible' || message.type === 'changes:subscribe') {
+    const pending = new Set(message.type === 'visible' ? message.ids : message.sessionIds);
+    return {
+      receive(reply: HostToWebview) {
+        if (reply.type === 'repoDelta') pending.delete(reply.sessionId);
+      },
+      complete: () => pending.size === 0,
+    };
+  }
+  let replied = messagesWithoutReplies.has(message.type);
+  return {
+    receive(reply: HostToWebview) {
+      replied ||= matchesReply(message, reply);
+    },
+    complete: () => replied,
+  };
 }
 
 function post(message: WebviewToHost) {
+  const override = spec.on?.[message.type];
   // The discriminant selects a handler for exactly this member of the union.
-  const handler = (spec.on?.[message.type] ?? baseHandlers[message.type]) as
+  const handler = (override ?? baseHandlers[message.type]) as
     | ((message: WebviewToHost, emit: StoryEmit) => void)
     | undefined;
   if (!handler) {
     recordFault('message', message.type);
     return;
   }
-  if (message.type === 'updateSettings') settings = message.settings;
   // IPC replies arrive after the current renderer turn, including effects that subscribe after posting.
   queueMicrotask(() => {
-    let replied = false;
+    if (message.type === 'updateSettings') settings = message.settings;
+    if (override) {
+      handler(message, emit);
+      return;
+    }
+    const reply = replyCheck(message);
     handler(message, (response) => {
-      replied ||= matchesReply(message, response);
+      reply.receive(response);
       emit(response);
     });
-    if (!replied && requiresReply(message)) {
-      recordFault('message', `${message.type} (no reply)`);
-    }
+    if (!reply.complete()) recordFault('message', `${message.type} (no reply)`);
   });
 }
 

@@ -99,7 +99,7 @@ export type StoryHandlers = {
 export interface StoryHostSpec {
   /** Emitted in order once the story has mounted and subscribed. */
   messages?: readonly HostToWebview[];
-  /** Replies. Wins over the base handler of the same type. */
+  /** Story behavior. Overrides the base handler and may defer or omit its reply. */
   on?: StoryHandlers;
   /** Promise-style bridge calls, such as `library` or `lsp`. */
   bridge?: Partial<Omit<HostBridge, 'win' | 'windowsPty' | 'initialSettings'>>;
@@ -113,8 +113,8 @@ export function hostFaults(): readonly HostFault[];
 Invariants:
 - `installStoryHost` runs from `storybook/host/install.ts`, the first import in `preview.tsx`, because `webview/bridge.ts` reads `window.agentDeck` once at import.
 - It also replaces `localStorage` in the story page with an in-memory one (the manager shares the real one), fixes `Date` at 2026-01-15T10:00:00Z, and seeds `Math.random` and `crypto.randomUUID`. Timers stay real.
-- A message with no handler, or a missing bridge method, records a `HostFault` and calls `console.error('[story host] unhandled <kind>: <name>')`. Handler replies run after the posting turn in order. A reply-bearing handler that gives no reply also records a fault. A missing method rejects with the same text. Optional bridge members (`trayAvailable`, `windowsPty`, `library`, `mcpSetup`) read as `undefined`.
-- `storybook/host/base-handlers.ts` exports `baseHandlers: StoryHandlers`, which lists one-way messages individually (such as `log`, `term:facts` and `updateSettings`) and gives typed responses to request messages. No wildcard.
+- A message with no handler, or a missing bridge method, records a `HostFault` and calls `console.error('[story host] unhandled <kind>: <name>')`. Handler replies run after the posting turn in order. Only base handlers are checked for required replies. Base visibility and change subscriptions send one repository snapshot per requested session, and settings updates broadcast state with the new settings. A missing method rejects with the same text. Optional bridge members (`trayAvailable`, `windowsPty`, `library`, `mcpSetup`) read as `undefined`.
+- `storybook/host/base-handlers.ts` exports `baseHandlers: StoryHandlers`, which lists one-way messages individually (such as `log` and `term:facts`) and gives typed responses to request messages. No wildcard.
 
 **C3. Fixtures** — `storybook/fixtures/base.ts`
 ```ts
@@ -178,10 +178,10 @@ export interface ComponentEntry {
   exported: boolean;
   importedBy: string[]; // ids of components whose file imports this one
 }
-export function componentsIn(source: string, file: string): Omit<ComponentEntry, 'importedBy'>[];
-export function catalogue(root: string): ComponentEntry[];
+export function componentsIn(source: string, file: string, loadSource?: (file: string) => string | undefined): Omit<ComponentEntry, 'importedBy'>[];
+export function catalogue(root: string, onProblem?: (problem: string) => void): ComponentEntry[];
 ```
-The catalogue recognizes top-level functions and classes that render JSX or create React elements, React wrappers such as `memo`, `forwardRef` and `lazy`, aliases of components, and component factories such as `glyph`. It includes private PascalCase declarations as well as public exports. A public entry is keyed by its exported name, including `default`; a capitalized runtime export that cannot be classified fails coverage by name. Type-only declarations, React contexts and `X.Provider` aliases are excluded. The catalogue parses TSX with `oxc-parser`, an exact direct dependency of `storybook/package.json`. `virtual:conduit-components` exports `components: ComponentEntry[]`, declared in `storybook/virtual.d.ts`.
+The catalogue recognizes top-level functions and classes that render JSX or create React elements, React wrappers such as `memo`, `forwardRef` and `lazy`, aliases of components, and component factories such as `glyph`. It includes private PascalCase and uppercase components as well as public exports. Portals and components that return children or null are included. Relative imports and re-exports are resolved to their source before classifying component and data exports. A public entry is keyed by its exported name, including `default`; unclassified capitalized runtime exports, destructured exports and star re-exports are reported together. Known data exports and non-rendering classes are excluded. Type-only declarations, React contexts and `X.Provider` aliases are excluded. The catalogue parses TSX with `oxc-parser`, an exact direct dependency of `storybook/package.json`. `virtual:conduit-components` exports `components: ComponentEntry[]`, declared in `storybook/virtual.d.ts`.
 
 **C7. Coverage lists** — `storybook/coverage/<lane>.json`, one per lane, so lanes never share a file
 ```json

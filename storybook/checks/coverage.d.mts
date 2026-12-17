@@ -21,3 +21,5 @@ export function coverageBaseline(root: string): {
   screens: string[] | null;
   historicalCoverage: string[];
 };
+
+export function main(root?: string): void;

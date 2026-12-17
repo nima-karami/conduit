@@ -34,10 +34,36 @@ export function StoryFrame(p: { globals: StoryGlobals; children: ReactNode }): R
   );
 }
 
+async function waitForAnimationFrame() {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+async function waitForFiniteAnimations(signal: AbortSignal) {
+  while (!signal.aborted) {
+    const animations = document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          animation.playState === 'running' &&
+          animation.playbackRate !== 0 &&
+          Number.isFinite(animation.effect?.getComputedTiming().endTime),
+      );
+    if (!animations.length) return;
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        signal.removeEventListener('abort', finish);
+        resolve();
+      };
+      signal.addEventListener('abort', finish, { once: true });
+      void Promise.allSettled(animations.map((animation) => animation.finished)).then(finish);
+    });
+  }
+}
+
 export async function markStoryReady(signal: AbortSignal) {
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  );
+  await waitForAnimationFrame();
+  await waitForFiniteAnimations(signal);
+  await waitForAnimationFrame();
   if (!signal.aborted && !document.documentElement.dataset.storyError) {
     document.documentElement.dataset.storyReady = 'true';
   }

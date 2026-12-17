@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import {
   coverageProblems,
   storyCovers,
 } from '../../storybook/checks/coverage.mjs';
+import { SCREEN_STATES } from '../../storybook/checks/screen-states.mjs';
 
 describe('component catalogue', () => {
   it('finds functions, classes and memo components, and skips contexts and Provider aliases', () => {
@@ -221,7 +222,14 @@ describe('component export forms', () => {
   });
   it('catalogues a component made with an imported factory', () => {
     expect(
-      ids("import { makeIcon } from './factory'; export const Marker = makeIcon('marker');"),
+      componentsIn(
+        "import { makeIcon } from './factory'; export const Marker = makeIcon('marker');",
+        file,
+        (path) =>
+          path === 'webview/factory.tsx'
+            ? 'export function makeIcon() { return () => <svg />; }'
+            : undefined,
+      ).map(({ id }) => id),
     ).toEqual([`${file}#Marker`]);
   });
   it('catalogues a createElement body', () => {
@@ -241,7 +249,9 @@ describe('component export forms', () => {
     expect(ids('const foo = () => <div />; export { foo as Bar };')).toEqual([`${file}#Bar`]);
   });
   it('rejects an unclassified capitalized export by name', () => {
-    expect(() => ids('export const UnknownView = 42;')).toThrow(`${file}#UnknownView`);
+    expect(() => ids('export const UnknownView = factoryWithUnknownOrigin();')).toThrow(
+      `${file}#UnknownView`,
+    );
   });
 });
 
@@ -379,6 +389,78 @@ describe('git coverage baselines', () => {
     });
   });
 
+  it('skips invalid historical stories and still passes both history checks into the CLI', () => {
+    withGit((root, git) => {
+      const coverage = join(root, 'storybook', 'coverage');
+      const checks = join(root, 'storybook', 'checks');
+      const stories = join(root, 'storybook', 'stories');
+      mkdirSync(coverage, { recursive: true });
+      mkdirSync(checks);
+      mkdirSync(stories);
+      mkdirSync(join(root, 'webview'));
+      writeFileSync(
+        join(root, 'webview', 'toggle.tsx'),
+        'export function Toggle() { return <button />; }',
+      );
+      const covered = 'webview/toggle.tsx#Toggle';
+      const removed = 'retired-screen/populated';
+      const screens = SCREEN_STATES.map((id) => `screen:${id}`);
+      writeFileSync(
+        join(checks, 'screen-states.mjs'),
+        `export const SCREEN_STATES = ${JSON.stringify([...SCREEN_STATES, removed])};`,
+      );
+      const list = join(coverage, 'exempt.json');
+      writeFileSync(
+        list,
+        JSON.stringify({ notYet: [covered, ...screens, `screen:${removed}`], exempt: [] }),
+      );
+      git('add', '.');
+      git('commit', '-m', 'Seed coverage');
+      const bad = 'storybook/stories/bad.stories.tsx';
+      const valid = 'storybook/stories/toggle.stories.tsx';
+      writeFileSync(join(root, bad), 'export const = ;');
+      writeFileSync(
+        join(root, valid),
+        "import { Toggle } from '../../webview/toggle'; export default { component: Toggle }; export const On = {};",
+      );
+      git('add', 'storybook');
+      git('commit', '-m', 'Add stories');
+      git('rm', bad, valid);
+      git('commit', '-m', 'Remove stories');
+      mkdirSync(stories, { recursive: true });
+      writeFileSync(list, JSON.stringify({ notYet: [covered, ...screens], exempt: [] }));
+
+      const cli = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { main } from ${JSON.stringify(new URL('../../storybook/checks/coverage.mjs', import.meta.url).href)}; main(process.argv[1]);`,
+          root,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(cli.status, cli.stderr).toBe(1);
+      expect(cli.stderr).toContain('Skipping historical story storybook/stories/bad.stories.tsx');
+      expect(cli.stderr).toContain(`${covered} is listed in exempt.json but had a story earlier`);
+      expect(cli.stderr).toContain(`screen:${removed} was removed after the coverage baseline`);
+
+      writeFileSync(join(root, bad), 'export const = ;');
+      const strict = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { main } from ${JSON.stringify(new URL('../../storybook/checks/coverage.mjs', import.meta.url).href)}; main(process.argv[1]);`,
+          root,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(strict.status).toBe(1);
+      expect(strict.stderr).toMatch(/^storybook\/stories\/bad\.stories\.tsx:/m);
+    });
+  });
+
   it('rejects shallow history before probing for coverage seeds', () => {
     withGit((root, git) => {
       mkdirSync(join(root, 'storybook', 'coverage'), { recursive: true });
@@ -392,5 +474,87 @@ describe('git coverage baselines', () => {
       writeFileSync(join(root, '.git', 'shallow'), `${git('rev-parse', 'HEAD')}\n`);
       expect(() => coverageBaseline(root)).toThrow('git fetch --unshallow');
     });
+  });
+});
+
+describe('coverage review cases', () => {
+  const file = 'webview/example.tsx';
+  const story = 'storybook/stories/example.stories.tsx';
+  it('catalogues an uppercase component', () => {
+    expect(componentsIn('export const QR = () => <svg />;', file).map(({ name }) => name)).toEqual([
+      'QR',
+    ]);
+  });
+  it('diagnoses destructured and wildcard exports together', () => {
+    expect(() =>
+      componentsIn("export const { Foo } = source; export * from './other';", file),
+    ).toThrow(/destructured export[\s\S]*star export/i);
+  });
+  it('accepts portal, children and null returns and a local wrapper', () => {
+    expect(
+      componentsIn(
+        `
+      import { createPortal } from 'react-dom';
+      export function Overlay() { return createPortal(content, document.body); }
+      export function Children({ children }) { return children; }
+      export function Hidden() { return null; }
+      function wrap() { return memo(() => <div />); }
+      export const Wrapped = wrap();
+      export const DisplayOptions = {};
+      export class Config {}
+    `,
+        file,
+      )
+        .filter(({ exported }) => exported)
+        .map(({ name }) => name),
+    ).toEqual(['Overlay', 'Children', 'Hidden', 'Wrapped']);
+  });
+  it('resolves imported data factories and non-component re-exports without listing them', () => {
+    const factory =
+      'export function loadState() { return { active: false }; } export class Config {} export const Panel = () => <div />;';
+    const entries = componentsIn(
+      `
+      import { loadState } from './shared';
+      export const DefaultState = loadState();
+      export { Config, Panel as PublicPanel } from './shared';
+    `,
+      file,
+      (name) => (name === 'webview/shared.tsx' ? factory : undefined),
+    );
+    expect(entries.map(({ name }) => name)).toEqual(['PublicPanel']);
+  });
+
+  it('rejects null renders and hidden stories', () => {
+    expect(() =>
+      storyCovers('export default {}; export const Empty = { render: () => null };', story),
+    ).toThrow(/null/i);
+    expect(() =>
+      storyCovers("export default { tags: ['!dev'] }; export const Hidden = {};", story),
+    ).toThrow(/!dev/);
+  });
+  it('requires a rendered icon gallery to use coversFile', () => {
+    expect(() =>
+      storyCovers(
+        `
+      export default { parameters: { coversFile: 'webview/icons.tsx' } };
+      export const Empty = {};
+    `,
+        story,
+      ),
+    ).toThrow(/icon gallery requires a render/i);
+  });
+  it('explains coverage forms the parser refuses', () => {
+    expect(() =>
+      storyCovers(
+        "import * as Parts from '../../webview/example'; export default { component: Parts.Panel }; export const S = {};",
+        story,
+      ),
+    ).toThrow(/namespace/i);
+    expect(() =>
+      storyCovers('const meta = {}; export { meta as default }; export const S = {};', story),
+    ).toThrow(/export default/i);
+    expect(() => storyCovers('export default { ...base }; export const S = {};', story)).toThrow(
+      /spread/i,
+    );
   });
 });

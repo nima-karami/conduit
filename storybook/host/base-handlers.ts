@@ -1,5 +1,5 @@
 import { demoHome, demoSessions } from '../fixtures/base';
-import type { StoryEmit, StoryHandlers } from './story-host';
+import { type StoryEmit, type StoryHandlers, settingsState } from './story-host';
 
 const terminalCapture =
   '\x1b[36mcompass\x1b[0m  \x1b[2mmain\x1b[0m\r\n$ ls -1\r\nREADME.md\r\npackage.json\r\nsrc\r\ntest\r\n\r\n$ ';
@@ -9,7 +9,6 @@ const oneWayHandlers = {
   'term:facts'() {},
   'term:resize'() {},
   'term:dispose'() {},
-  updateSettings() {},
   persistDocs() {},
   watchFiles() {},
 } satisfies StoryHandlers;
@@ -22,6 +21,9 @@ function emitRepoDeltas(ids: readonly string[], emit: StoryEmit) {
 
 export const baseHandlers: StoryHandlers = {
   ...oneWayHandlers,
+  updateSettings(_, emit) {
+    emit(settingsState());
+  },
   visible({ ids }, emit) {
     emitRepoDeltas(ids, emit);
   },

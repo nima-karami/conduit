@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import { parseSync } from 'oxc-parser';
 
@@ -57,10 +57,9 @@ function nameOf(node) {
   return node?.name ?? node?.value;
 }
 
-const isPascal = (name) =>
-  typeof name === 'string' && /^(?:[A-Z]$|[A-Z][a-zA-Z0-9]*[a-z])/.test(name);
+const isPascal = (name) => typeof name === 'string' && /^[A-Z][a-zA-Z0-9]*$/.test(name);
 const wrappers = new Set(['memo', 'forwardRef', 'lazy']);
-const rendersElement = new Set(['createElement', 'jsx', 'jsxs', 'jsxDEV']);
+const rendersElement = new Set(['createElement', 'jsx', 'jsxs', 'jsxDEV', 'createPortal']);
 
 function callName(callee, imports) {
   if (callee?.type === 'Identifier') return imports.get(callee.name)?.name ?? callee.name;
@@ -80,6 +79,7 @@ function moduleBindings(body) {
   const declarations = new Map();
   const exports = new Map();
   const imports = new Map();
+  const diagnostics = [];
   for (const item of body) {
     if (item.type === 'ImportDeclaration' && item.importKind !== 'type') {
       for (const spec of item.specifiers) {
@@ -92,6 +92,9 @@ function moduleBindings(body) {
       continue;
     }
 
+    if (item.type === 'ExportAllDeclaration' && item.exportKind !== 'type') {
+      diagnostics.push(`star export from ${item.source.value}; name its exports explicitly`);
+    }
     const named = item.type === 'ExportNamedDeclaration' && item.exportKind !== 'type';
     if (item.type === 'ExportDefaultDeclaration') {
       const node = unwrap(item.declaration);
@@ -117,46 +120,97 @@ function moduleBindings(body) {
       if (named) exports.set(local, { local });
     } else if (declaration?.type === 'VariableDeclaration') {
       for (const { id, init } of declaration.declarations) {
-        if (id.type !== 'Identifier') continue;
+        if (id.type !== 'Identifier') {
+          if (named)
+            diagnostics.push(
+              `destructured export at offset ${id.start}; export individual bindings`,
+            );
+          continue;
+        }
         declarations.set(id.name, unwrap(init));
         if (named) exports.set(id.name, { local: id.name });
       }
     }
   }
-  return { declarations, exports, imports };
+  return { declarations, exports, imports, diagnostics };
 }
 
-function factoryReturnsComponent(factory, imports) {
-  if (!functionKinds.has(factory?.type) || !factory.body) return false;
-  const { body } = factory;
-  if (body.type !== 'BlockStatement') {
-    const result = unwrap(body);
-    return functionKinds.has(result.type) && renders(result.body, imports);
-  }
-  const { declarations } = moduleBindings(body.body);
-  for (const node of walk(body, (child) => !functionKinds.has(child.type))) {
-    if (node.type !== 'ReturnStatement') continue;
-    const result = unwrap(node.argument);
-    const fn = result?.type === 'Identifier' ? declarations.get(result.name) : result;
-    if (functionKinds.has(fn?.type) && renders(fn.body, imports)) return true;
-  }
-  return false;
+function functionReturns(body) {
+  if (!body) return [];
+  if (body.type !== 'BlockStatement') return [unwrap(body)];
+  return [
+    ...walk(body, (child) => !functionKinds.has(child.type) && child.type !== 'ClassDeclaration'),
+  ]
+    .filter((child) => child.type === 'ReturnStatement')
+    .map((child) => unwrap(child.argument));
 }
 
-function classify(node, bindings, seen = new Set()) {
+function rendersChildren(node) {
+  if (node?.type === 'Identifier') return node.name === 'children';
+  if (node?.type === 'MemberExpression' && !node.computed)
+    return nameOf(node.property) === 'children';
+  if (node?.type === 'ConditionalExpression')
+    return rendersChildren(node.consequent) || rendersChildren(node.alternate);
+  if (node?.type === 'LogicalExpression')
+    return rendersChildren(node.left) || rendersChildren(node.right);
+  return node?.type === 'Literal' && node.value === null;
+}
+
+function bindingFor(name, scope, seen) {
+  if (scope.declarations.has(name)) return { node: scope.declarations.get(name), scope };
+  const reference = scope.imports.get(name);
+  return reference && scope.resolveImport(reference, seen);
+}
+
+function factoryResult(factory, scope, seen) {
+  if (!functionKinds.has(factory?.type) || !factory.body) return 'unknown';
+  if (seen.has(factory)) return 'unknown';
+  seen.add(factory);
+  const local = moduleBindings(factory.body.body ?? []).declarations;
+  const nested = { ...scope, declarations: new Map([...scope.declarations, ...local]) };
+  const results = functionReturns(factory.body).map((node) =>
+    classify(node, nested, new Set(seen)),
+  );
+  if (results.includes('component')) return 'component';
+  return results.length > 0 && results.every((kind) => kind === 'data') ? 'data' : 'unknown';
+}
+
+function classify(node, scope, seen = new Set()) {
   if (!node || seen.has(node)) return 'unknown';
   seen.add(node);
-  const { declarations, imports } = bindings;
+  const { imports } = scope;
   if (node.type === 'Identifier') {
-    if (imports.has(node.name) && isPascal(node.name)) return 'component';
-    return classify(declarations.get(node.name), bindings, seen);
+    const binding = bindingFor(node.name, scope, seen);
+    return binding ? classify(binding.node, binding.scope, seen) : 'unknown';
   }
-  if (functionKinds.has(node.type) || node.type === 'ClassDeclaration') {
-    return renders(node.body, imports) ? 'component' : 'unknown';
+  if (functionKinds.has(node.type)) {
+    const results = functionReturns(node.body);
+    if (renders(node.body, imports) || results.some(rendersChildren)) return 'component';
+    if (
+      !results.length ||
+      results.every((result) => classify(result, scope, new Set(seen)) === 'data')
+    )
+      return 'data';
+    return 'unknown';
   }
-  if (node.type === 'MemberExpression' && !node.computed && nameOf(node.property) === 'Provider') {
+  if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
+    return node.body.body.some(
+      (method) =>
+        nameOf(method.key) === 'render' &&
+        (renders(method.value?.body, imports) ||
+          functionReturns(method.value?.body).some(rendersChildren)),
+    )
+      ? 'component'
+      : 'data';
+  }
+  if (
+    ['ObjectExpression', 'ArrayExpression', 'Literal', 'TemplateLiteral', 'NewExpression'].includes(
+      node.type,
+    )
+  )
+    return 'data';
+  if (node.type === 'MemberExpression' && !node.computed && nameOf(node.property) === 'Provider')
     return 'context';
-  }
   if (node.type !== 'CallExpression') return 'unknown';
 
   const name = callName(node.callee, imports);
@@ -164,26 +218,59 @@ function classify(node, bindings, seen = new Set()) {
   if (wrappers.has(name)) {
     if (
       name === 'lazy' ||
-      node.arguments.some((arg) => classify(unwrap(arg), bindings, new Set(seen)) === 'component')
-    ) {
+      node.arguments.some((arg) => classify(unwrap(arg), scope, new Set(seen)) === 'component')
+    )
       return 'component';
-    }
     return 'unknown';
   }
+  if (rendersElement.has(name)) return 'data';
   if (node.callee.type === 'Identifier') {
-    const local = node.callee.name;
-    if (
-      factoryReturnsComponent(declarations.get(local), imports) ||
-      (!rendersElement.has(name) && imports.has(local))
-    ) {
-      return 'component';
-    }
+    const binding = bindingFor(node.callee.name, scope, seen);
+    if (binding) return factoryResult(binding.node, binding.scope, seen);
   }
   return 'unknown';
 }
 
-function componentsInProgram(program, file) {
-  const bindings = moduleBindings(program.body);
+function createScopes(loadSource) {
+  const scopes = new Map();
+  function scopeFor(file, program) {
+    if (scopes.has(file)) return scopes.get(file);
+    const scope = {
+      ...moduleBindings(program.body),
+      resolveImport({ source, name }, seen) {
+        if (!source.startsWith('.')) return undefined;
+        const base = posix.join(posix.dirname(file), source.replace(/\.[cm]?js$/, ''));
+        for (const candidate of [
+          base,
+          `${base}.ts`,
+          `${base}.tsx`,
+          `${base}/index.ts`,
+          `${base}/index.tsx`,
+        ]) {
+          if (scopes.has(candidate)) return exportedBinding(scopes.get(candidate), name, seen);
+          const code = loadSource(candidate);
+          if (code === undefined) continue;
+          return exportedBinding(scopeFor(candidate, parseSource(code, candidate)), name, seen);
+        }
+      },
+    };
+    scopes.set(file, scope);
+    return scope;
+  }
+  return scopeFor;
+}
+
+function exportedBinding(scope, name, seen = new Set()) {
+  const binding = scope.exports.get(name);
+  if (!binding || seen.has(binding)) return undefined;
+  seen.add(binding);
+  if (binding.source)
+    return scope.resolveImport({ source: binding.source, name: binding.local }, seen);
+  return binding.node ? { node: binding.node, scope } : bindingFor(binding.local, scope, seen);
+}
+
+function componentsInProgram(bindings, file, report) {
+  for (const diagnostic of bindings.diagnostics) report(`${file}: ${diagnostic}`);
   const { declarations, exports } = bindings;
   const madePublic = new Set(
     [...exports.values()].filter(({ source }) => !source).map(({ local }) => local),
@@ -193,12 +280,15 @@ function componentsInProgram(program, file) {
   const byLocal = new Map();
   for (const [name, binding] of exports) {
     if (name !== 'default' && !isPascal(name)) continue;
-    const node = binding.node ?? declarations.get(binding.local);
-    const kind =
-      binding.source || (!node && bindings.imports.has(binding.local))
-        ? 'component'
-        : classify(node, bindings);
-    if (kind === 'unknown') throw new Error(`Cannot classify capitalized export ${file}#${name}`);
+    let kind;
+    try {
+      const target = exportedBinding(bindings, name);
+      kind = target ? classify(target.node, target.scope) : 'unknown';
+    } catch (error) {
+      report(`${file}#${name}: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    if (kind === 'unknown') report(`Cannot classify capitalized export ${file}#${name}`);
     if (kind !== 'component') continue;
     if (binding.local) {
       const aliases = byLocal.get(binding.local) ?? [];
@@ -225,9 +315,24 @@ function componentsInProgram(program, file) {
   return entries;
 }
 
-export function componentsIn(source, file) {
+function throwDiagnostics(problems) {
+  if (problems.length) throw new Error(problems.join('\n'));
+}
+
+export function componentsIn(
+  source,
+  file,
+  loadSource = (path) =>
+    statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path, 'utf8') : undefined,
+) {
   const path = normalize(file);
-  return componentsInProgram(parseSource(source, path), path);
+  const problems = [];
+  const scopeFor = createScopes(loadSource);
+  const entries = componentsInProgram(scopeFor(path, parseSource(source, path)), path, (problem) =>
+    problems.push(problem),
+  );
+  throwDiagnostics(problems);
+  return entries;
 }
 
 function targetFile(from, source, files) {
@@ -236,17 +341,30 @@ function targetFile(from, source, files) {
   return [base, `${base}.tsx`, `${base}/index.tsx`].find((file) => files.has(file));
 }
 
-export function catalogue(root) {
+export function catalogue(root, onProblem) {
   const files = new Map();
+  const problems = [];
+  const report = onProblem ?? ((problem) => problems.push(problem));
+  const scopeFor = createScopes((file) => {
+    const path = join(root, file);
+    return statSync(path, { throwIfNoEntry: false })?.isFile()
+      ? readFileSync(path, 'utf8')
+      : undefined;
+  });
   for (const path of sourceFiles(join(root, 'webview'), '.tsx').sort()) {
     const file = normalize(relative(root, path));
-    const program = parseSource(readFileSync(path, 'utf8'), file);
-    const entries = componentsInProgram(program, file).map((entry) => ({
-      ...entry,
-      importedBy: [],
-    }));
-    files.set(file, { entries, program });
+    try {
+      const program = parseSource(readFileSync(path, 'utf8'), file);
+      const entries = componentsInProgram(scopeFor(file, program), file, report).map((entry) => ({
+        ...entry,
+        importedBy: [],
+      }));
+      files.set(file, { entries, program });
+    } catch (error) {
+      report(error instanceof Error ? error.message : String(error));
+    }
   }
+  throwDiagnostics(problems);
   for (const [file, { entries, program }] of files) {
     if (entries.length === 0) continue;
     const ids = entries.map(({ id }) => id);

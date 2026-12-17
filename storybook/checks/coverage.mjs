@@ -97,6 +97,24 @@ const storyExpressions = new Set([
   'CallExpression',
 ]);
 
+function returnsNull(node) {
+  if (!node) return false;
+  if (node.type === 'Literal') return node.value === null;
+  if (node.type === 'BlockStatement') {
+    const statements = node.body.filter((statement) => statement.type !== 'EmptyStatement');
+    return (
+      statements.length === 1 &&
+      statements[0].type === 'ReturnStatement' &&
+      returnsNull(unwrap(statements[0].argument))
+    );
+  }
+  return false;
+}
+
+function hiddenFromDev(node) {
+  return matchesName(property(node, 'tags'), '!dev');
+}
+
 export function storyCovers(source, file) {
   const path = slash(file);
   const { body } = parseSource(source, path);
@@ -121,8 +139,11 @@ export function storyCovers(source, file) {
     }
     if (exported && !node.source) {
       for (const spec of node.specifiers) {
-        if (spec.exportKind !== 'type')
-          exports.set(spec.exported.name ?? spec.exported.value, spec.local.name);
+        if (spec.exportKind === 'type') continue;
+        const name = spec.exported.name ?? spec.exported.value;
+        if (name === 'default')
+          throw new Error(`${path}: use export default for the story meta so coverage can read it`);
+        exports.set(name, spec.local.name);
       }
     }
     if (node.type !== 'ImportDeclaration' || node.importKind === 'type') continue;
@@ -148,6 +169,14 @@ export function storyCovers(source, file) {
     return node;
   };
   const meta = resolveBinding(defaultExport);
+  if (
+    meta?.type === 'ObjectExpression' &&
+    meta.properties.some((prop) => prop.type === 'SpreadElement')
+  ) {
+    throw new Error(
+      `${path}: spread meta cannot prove which component or parameters the story uses`,
+    );
+  }
   const includes = property(meta, 'includeStories');
   const excludes = property(meta, 'excludeStories');
   const stories = [...exports].flatMap(([name, local]) => {
@@ -162,7 +191,24 @@ export function storyCovers(source, file) {
 
   const covers = new Set();
   if (!stories.length || meta?.type !== 'ObjectExpression') return [];
+  for (const node of stories) {
+    if (hiddenFromDev(meta) || hiddenFromDev(node)) {
+      throw new Error(`${path}: !dev hides the story from the coverage surface`);
+    }
+    const render = resolveBinding(property(node, 'render') ?? property(meta, 'render')) ?? node;
+    if (returnsNull(unwrap(render.body))) {
+      throw new Error(`${path}: a render that returns null cannot cover a component or screen`);
+    }
+  }
   const component = property(meta, 'component');
+  const owner = imports.get(
+    component?.type === 'MemberExpression' ? component.object.name : component?.name,
+  );
+  if (owner && !owner.name) {
+    throw new Error(
+      `${path}: namespace component imports cannot prove coverage; use a named or default import`,
+    );
+  }
   const imported = imports.get(component?.name);
   if (imported?.file.startsWith('webview/') && imported.name) {
     covers.add(`${imported.file.replace(/(?:\.tsx?|\.js)?$/, '.tsx')}#${imported.name}`);
@@ -172,6 +218,19 @@ export function storyCovers(source, file) {
   if (coversFile) {
     if (coversFile.type !== 'Literal' || coversFile.value !== 'webview/icons.tsx') {
       throw new Error(`${path}: coversFile is reserved for webview/icons.tsx`);
+    }
+    if (
+      !component &&
+      !property(meta, 'render') &&
+      !stories.some(
+        (node) =>
+          property(node, 'render') ||
+          ['ArrowFunctionExpression', 'FunctionDeclaration', 'FunctionExpression'].includes(
+            node.type,
+          ),
+      )
+    ) {
+      throw new Error(`${path}: the icon gallery requires a render to use coversFile`);
     }
     covers.add('file:webview/icons.tsx');
   }
@@ -185,6 +244,16 @@ export function storyCovers(source, file) {
         : [node];
     for (const call of candidates) {
       if (call?.type !== 'CallExpression') continue;
+      if (
+        call.callee.type === 'MemberExpression' &&
+        call.callee.property.name === 'screenStory' &&
+        imports.has(call.callee.object.name) &&
+        !imports.get(call.callee.object.name).name
+      ) {
+        throw new Error(
+          `${path}: namespace screenStory imports cannot prove coverage; use a named import`,
+        );
+      }
       const target = imports.get(call.callee.name);
       if (target?.name !== 'screenStory' || !/\/screen-story(?:\.[jt]s)?$/.test(target.file))
         continue;
@@ -252,7 +321,13 @@ function historicalStories(root, anchor, baseline) {
       if (!file?.endsWith('.stories.tsx') || seen.has(row)) continue;
       seen.add(row);
       const sha = metadata.split(' ')[2];
-      for (const id of storyCovers(git(root, 'show', sha), file)) covers.add(id);
+      try {
+        for (const id of storyCovers(git(root, 'show', sha), file)) covers.add(id);
+      } catch (error) {
+        console.warn(
+          `Skipping historical story ${file} at ${sha}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
   }
   return [...covers];
@@ -299,14 +374,19 @@ export function coverageBaseline(root) {
   };
 }
 
-function main() {
-  const root = fileURLToPath(new URL('../..', import.meta.url));
-  const components = catalogue(root);
+export function main(root = fileURLToPath(new URL('../..', import.meta.url))) {
+  const inputProblems = [];
+  const components = catalogue(root, (problem) => inputProblems.push(problem));
   const stories = sourceFiles(join(root, 'storybook', 'stories'), '.stories.tsx')
     .sort()
-    .map((path) => {
+    .flatMap((path) => {
       const file = slash(relative(root, path));
-      return { file, covers: storyCovers(readFileSync(path, 'utf8'), file) };
+      try {
+        return [{ file, covers: storyCovers(readFileSync(path, 'utf8'), file) }];
+      } catch (error) {
+        inputProblems.push(error instanceof Error ? error.message : String(error));
+        return [];
+      }
     });
   const lists = Object.fromEntries(
     readdirSync(join(root, coverageDir))
@@ -332,8 +412,8 @@ function main() {
     historicalCoverage: baseline.historicalCoverage,
     screens: SCREEN_STATES.map((state) => `screen:${state}`),
   });
-  for (const problem of problems) console.error(problem);
-  if (problems.length) process.exitCode = 1;
+  for (const problem of [...inputProblems, ...problems]) console.error(problem);
+  if (inputProblems.length || problems.length) process.exitCode = 1;
   else console.log('Story coverage passed');
 }
 
