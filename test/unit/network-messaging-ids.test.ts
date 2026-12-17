@@ -50,6 +50,7 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
     );
   const caps = { messaging: true, monitor: true, drive: false };
   const link: MessagingLink = {
+    transport: 'tls',
     machineId: machine,
     state: 'up',
     capabilities: caps,
@@ -150,7 +151,14 @@ function setup(exported = false, guest = false, freeBytes = 2 * 1024 ** 3, orpha
   });
   svc.start();
   return {
-    svc,
+    svc: {
+      ...svc,
+      onFrame: (
+        id: Parameters<typeof svc.onFrame>[0],
+        frame: Parameters<typeof svc.onFrame>[1],
+        channel: Parameters<typeof svc.onFrame>[2] = null,
+      ) => svc.onFrame(id, frame, channel),
+    },
     frames,
     delivered,
     mcp,

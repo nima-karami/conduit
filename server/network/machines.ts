@@ -8,7 +8,7 @@ import type {
   MachineView,
 } from '../../src/contracts/machines';
 import type { BootstrapResult, SshFailure } from '../../src/contracts/ssh-link';
-import type { LinkRecord } from '../../src/network/link-file';
+import { isController, type LinkRecord } from '../../src/network/link-file';
 import { isSshTarget } from '../../src/network/ssh-argv';
 import { RpcFault } from '../transport/pipe';
 import type { AgentProbe } from './bootstrap';
@@ -32,6 +32,7 @@ export interface MachinesManager {
   disconnect(machineId: string): boolean;
   enable(machineId: string): boolean;
   forget(machineId: string): boolean;
+  forgetDialed(machineId: string): boolean;
   waitUp(
     machineId: string,
     ms: number,
@@ -141,7 +142,7 @@ function machineErrorOf(e: BootstrapFailure): MachineError {
     case 'identity-conflict':
       return { code: 'identity_conflict', detail: { machine: e.machine } };
     case 'incompatible':
-      return { code: 'peer_incompatible', detail: {} };
+      return { code: 'peer_incompatible', detail: e.machine ? { mutualMachine: e.machine } : {} };
     case 'bad-hello':
       return { code: 'ssh_unreachable', detail: { detail: 'bad_hello' } };
     case 'bad-proof':
@@ -379,7 +380,11 @@ export function createMachines(deps: MachinesDeps): Machines {
 
     remove(machineId) {
       const record = sshRecordOf(deps.store, machineId);
-      if (!deps.manager.forget(record.machineId)) {
+      const removed =
+        record.ssh !== null && isController(record)
+          ? deps.manager.forgetDialed(record.machineId)
+          : deps.manager.forget(record.machineId);
+      if (!removed) {
         throw new RpcFault('not_found', `No machine ${machineId}`);
       }
     },

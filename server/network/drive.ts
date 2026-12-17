@@ -7,6 +7,7 @@ import {
   SIZE_OWNER_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
 import type { SizeReport } from '../../src/contracts/terminal-size';
+import type { LinkChannel } from '../../src/network/link-channel';
 import {
   decodeTerminalImages,
   type StagedTerminalImages,
@@ -38,6 +39,7 @@ export type DriveFrame = Extract<
 export interface DriveLink {
   machineId: string;
   trust?: 'own' | 'guest';
+  transport: 'ssh' | 'tls';
   state: LinkState;
   /** My record of the link: what I let that machine do. */
   capabilities: Capabilities;
@@ -54,6 +56,7 @@ export const DRIVE_RESULT_TIMEOUT_MS = 15_000;
 
 export interface DriveDeps {
   links(): DriveLink[];
+  servedState(machineId: string): LinkState | null;
   /** True for a machine I dialed over ssh: it may never drive me, whatever my capability says (plan decision 6). */
   dialedSsh(machineId: string): boolean;
   /** True only for a live local session (running, with a terminal). */
@@ -74,7 +77,7 @@ export interface DriveDeps {
   /** The C2 `sessions.close` semantics. */
   closeSession(sessionId: string): Promise<void>;
   send(machineId: string, frame: LinkFrame): boolean | null;
-  attachmentMinor(machineId: string): number | null;
+  attachmentMinor(machineId: string, direction?: 'accepted'): number | null;
   stageAttachments(
     owner: { sessionId: string; machineId: string },
     images: TerminalImage[],
@@ -93,7 +96,7 @@ export interface DriveDeps {
 
 export interface Drive {
   /** Serving side for drive.input/resize/open/close; viewer side for drive.result. */
-  onFrame(machineId: string, frame: DriveFrame): Promise<void>;
+  onFrame(machineId: string, frame: DriveFrame, channel: LinkChannel | null): Promise<void>;
   /** Any change to a link's state or capabilities, including revoke. */
   linkChanged(machineId: string): void;
   /** Viewer side (C2 `remote.input`). Throws RpcFault `peer_unreachable` or `capability_off`. */
@@ -142,12 +145,15 @@ export function createDrive(deps: DriveDeps): Drive {
   const started = new Map<string, Set<string>>();
   const pending = new Map<string, Pending>();
   const link = (machineId: string) => deps.links().find((l) => l.machineId === machineId);
-  const allowed = (machineId: string): boolean => driveAllowed(link(machineId));
+  const allowed = (machineId: string): boolean => {
+    const state = deps.servedState(machineId);
+    return state !== null && live(state) && link(machineId)?.capabilities.drive === true;
+  };
 
   const canStage = (machineId: string, sessionId: string) =>
     !deps.dialedSsh(machineId) &&
     link(machineId)?.trust !== 'guest' &&
-    (deps.attachmentMinor(machineId) ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR &&
+    (deps.attachmentMinor(machineId, 'accepted') ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR &&
     allowed(machineId) &&
     deps.liveSession(sessionId);
 
@@ -341,29 +347,34 @@ export function createDrive(deps: DriveDeps): Drive {
     });
 
   return {
-    async onFrame(machineId, frame) {
+    async onFrame(machineId, frame, channel) {
+      const transport = link(machineId)?.transport;
+      const fromController =
+        transport === 'tls'
+          ? channel === null
+          : channel === 'accepted' && !deps.dialedSsh(machineId);
       switch (frame.t) {
         case 'drive.input':
-          if (deps.dialedSsh(machineId)) return refuseDialed(machineId, null);
+          if (!fromController) return refuseDialed(machineId, null);
           return serveInput(machineId, frame);
         case 'drive.size':
         case 'drive.resize':
-          if (deps.dialedSsh(machineId)) return refuseDialed(machineId, null);
+          if (!fromController) return refuseDialed(machineId, null);
           return serveResize(machineId, frame);
         case 'drive.open':
-          if (deps.dialedSsh(machineId)) return refuseDialed(machineId, frame.requestId);
+          if (!fromController) return refuseDialed(machineId, frame.requestId);
           return serveOpen(machineId, frame);
         case 'drive.close':
-          if (deps.dialedSsh(machineId)) return refuseDialed(machineId, frame.requestId);
+          if (!fromController) return refuseDialed(machineId, frame.requestId);
           return serveClose(machineId, frame);
         case 'drive.discard':
-          if (canStage(machineId, frame.sessionId)) {
+          if (fromController && canStage(machineId, frame.sessionId)) {
             await deps.discardAttachments({ machineId, sessionId: frame.sessionId }, frame.batchId);
           }
           return;
         case 'drive.stage': {
           const owner = { machineId, sessionId: frame.sessionId };
-          const isLive = () => canStage(machineId, frame.sessionId);
+          const isLive = () => fromController && canStage(machineId, frame.sessionId);
           let result: StagedImages | null = null;
           try {
             if (isLive()) {
@@ -425,7 +436,7 @@ export function createDrive(deps: DriveDeps): Drive {
     },
     linkChanged(machineId) {
       const l = link(machineId);
-      if (!driveAllowed(l)) stopFor(machineId);
+      if (!allowed(machineId)) stopFor(machineId);
       if (l && live(l.state)) {
         if (l.peerCapabilities?.drive !== true) {
           for (const [requestId, p] of pending) {

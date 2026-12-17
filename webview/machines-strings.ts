@@ -98,10 +98,13 @@ export const MACHINES_STR = {
    * A machine error as one line. A reason naming the local service (a timeout, a dropped pipe) wins
    * over the code: the app maps those to ssh_unreachable, but the remote was never asked.
    */
-  errorText: (e: MachineError) =>
-    typeof e.detail.reason === 'string' && Object.hasOwn(LOCAL_REASON, e.detail.reason)
-      ? LOCAL_REASON[e.detail.reason]
-      : ERROR[e.code],
+  errorText(e: MachineError) {
+    if (typeof e.detail.reason === 'string' && Object.hasOwn(LOCAL_REASON, e.detail.reason))
+      return LOCAL_REASON[e.detail.reason];
+    if (e.code === 'peer_incompatible' && e.detail.mutualMachine)
+      return `Update Conduit on ${e.detail.mutualMachine.length > 64 ? `${e.detail.mutualMachine.slice(0, 63)}…` : e.detail.mutualMachine} to link both ways.`;
+    return ERROR[e.code];
+  },
   // Row actions (§9.1, §9.2).
   connect: 'Connect',
   retryNow: 'Retry now',

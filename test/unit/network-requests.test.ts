@@ -47,8 +47,11 @@ const linkRecord = (machineId: string, over: Partial<OwnLinkRecord> = {}): OwnLi
 /** An inbound ssh controller: the peer dialed me over its own ssh session. */
 const controller = (machineId: string) => linkRecord(machineId);
 /** A machine I dialed over ssh. */
-const dialed = (machineId: string) =>
-  linkRecord(machineId, { ssh: { target: 'h', node: 'n', mainJs: 'm', userData: 'u' } });
+const dialed = (machineId: string, mutual = false) =>
+  linkRecord(machineId, {
+    ssh: { target: 'h', node: 'n', mainJs: 'm', userData: 'u' },
+    ...(mutual ? { controller: true } : {}),
+  });
 /** A TLS peer, which may never receive a mirror or answer one. */
 const tls = (machineId: string) => linkRecord(machineId, { transport: 'tls', cert: 'pem' });
 
@@ -92,7 +95,7 @@ interface Timer {
   cancelled: boolean;
 }
 
-function setup(opts: { sendOk?: boolean | null } = {}) {
+function setup(opts: { sendOk?: boolean | null; accepted?: LinkState } = {}) {
   const peers = new Map<string, Peer>();
   const sent: Array<{ machineId: string; frame: LinkFrame }> = [];
   const audit: AuditEvent[] = [];
@@ -127,6 +130,7 @@ function setup(opts: { sendOk?: boolean | null } = {}) {
     a,
     links: () => [...peers].map(([machineId, p]) => ({ machineId, state: p.state })),
     linkOf: (machineId) => peers.get(machineId)?.record ?? null,
+    servedState: (machineId) => opts.accepted ?? peers.get(machineId)?.state ?? null,
     peerMinor: (machineId) => peers.get(machineId)?.minor ?? null,
     send: (machineId, frame) => {
       sent.push({ machineId, frame });
@@ -158,7 +162,14 @@ function setup(opts: { sendOk?: boolean | null } = {}) {
       .map((s) => s.frame as Extract<LinkFrame, { t: T }>);
 
   return {
-    req,
+    req: {
+      ...req,
+      onFrame: (
+        id: Parameters<typeof req.onFrame>[0],
+        frame: Parameters<typeof req.onFrame>[1],
+        channel: Parameters<typeof req.onFrame>[2] = 'accepted',
+      ) => req.onFrame(id, frame, channel),
+    },
     b,
     a,
     audit,
@@ -679,3 +690,44 @@ it('preserves policy storage failure across answered wire frames without replay'
   a.changed();
   expect(a.frames('request.answer')).toHaveLength(1);
 });
+
+it('uses the accepted channel for a mutual controller’s request mirror and answer', async () => {
+  const w = setup({ accepted: 'up' });
+  w.put(dialed(DIALED, true), 'down', 13);
+  w.changed();
+  expect(w.frames('request.mirror', DIALED)).toHaveLength(1);
+  await w.req.onFrame(DIALED, {
+    t: 'request.answer',
+    requestId: 'r-1',
+    answerId: 'mutual',
+    answer: { outcome: 'confirm' },
+  });
+  expect(w.b.applyRemoteAnswer).toHaveBeenCalledTimes(1);
+});
+
+it('when only my dialed connection is up, no requests are served', async () => {
+  const w = setup({ accepted: 'down' });
+  w.put(dialed(DIALED, true), 'up', 13);
+  w.changed();
+  expect(w.frames('request.mirror', DIALED)).toEqual([]);
+  await w.req.onFrame(DIALED, {
+    t: 'request.answer',
+    requestId: 'r-1',
+    answerId: 'mutual',
+    answer: { outcome: 'confirm' },
+  });
+  expect(w.b.applyRemoteAnswer).not.toHaveBeenCalled();
+});
+
+it.each(['dialed', null] as const)(
+  'refuses a mutual controller answer received on %s',
+  async (channel) => {
+    const w = setup({ accepted: 'up' });
+    w.put(dialed(DIALED, true), 'up', 13);
+    await w.req.onFrame(DIALED, answerFrame(), channel);
+    expect(w.b.applyRemoteAnswer).not.toHaveBeenCalled();
+    expect(w.frames('request.answered', DIALED)).toEqual([
+      expect.objectContaining({ ok: false, error: expect.objectContaining({ code: 'refused' }) }),
+    ]);
+  },
+);

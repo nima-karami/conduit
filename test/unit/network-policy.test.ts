@@ -70,7 +70,9 @@ interface Timer {
   cancelled: boolean;
 }
 
-function setup(opts: { sendOk?: boolean | null; sink?: RemotePolicySink | null } = {}) {
+function setup(
+  opts: { sendOk?: boolean | null; sink?: RemotePolicySink | null; served?: LinkState } = {},
+) {
   const peers = new Map<string, Peer>();
   const sent: Array<{ machineId: string; frame: LinkFrame }> = [];
   const audit: AuditEvent[] = [];
@@ -112,6 +114,7 @@ function setup(opts: { sendOk?: boolean | null; sink?: RemotePolicySink | null }
   const policy: PolicySync = createPolicySync({
     b,
     a: () => sink,
+    servedState: (machineId) => opts.served ?? peers.get(machineId)?.state ?? null,
     links: () => [...peers].map(([machineId, p]) => ({ machineId, state: p.state })),
     linkOf: (machineId) => peers.get(machineId)?.record ?? null,
     peerMinor: (machineId) => peers.get(machineId)?.minor ?? null,
@@ -146,7 +149,14 @@ function setup(opts: { sendOk?: boolean | null; sink?: RemotePolicySink | null }
       .map((s) => s.frame as Extract<LinkFrame, { t: T }>);
 
   return {
-    policy,
+    policy: {
+      ...policy,
+      onFrame: (
+        id: Parameters<typeof policy.onFrame>[0],
+        frame: Parameters<typeof policy.onFrame>[1],
+        channel: Parameters<typeof policy.onFrame>[2] = 'accepted',
+      ) => policy.onFrame(id, frame, channel),
+    },
     b,
     audit,
     sent,
@@ -741,7 +751,7 @@ it('invalidates a pending push before the replacement snapshot and ignores the r
   expect(retired).toBeDefined();
   expect(t.policy.pendingCount()).toBe(1);
   const retiredToken = ui().policy.editToken;
-  t.policy.connectionReplaced(DIALED);
+  t.policy.connectionReplaced(DIALED, 'dialed');
   expect(t.policy.pendingCount()).toBe(0);
   expect(ui().policy.editToken).not.toBe(retiredToken);
   t.policy.onFrame(DIALED, { t: 'policy.changed', rev: 7, doc: newDoc, grants: [] });
@@ -763,9 +773,37 @@ it('sends the current snapshot to an inbound controller that replaces its stream
   t.changed();
   const changed = { ...SNAP, rev: 8 };
   t.setSnap(changed);
-  t.policy.connectionReplaced(CTRL);
+  t.policy.connectionReplaced(CTRL, 'accepted');
   expect(t.frames('policy.changed', CTRL)).toEqual([
     { t: 'policy.changed', ...SNAP },
     { t: 'policy.changed', ...changed },
   ]);
 });
+
+it('an accepted replacement refreshes the controller without settling a mutual outbound push', async () => {
+  const t = setup();
+  t.put({ ...dialed(DIALED), controller: true as const }, 'up', POLICY_MIN_MINOR, true);
+  t.changed();
+  const reply = t.policy.push(DIALED, 7, SNAP.doc);
+  expect(t.policy.pendingCount()).toBe(1);
+  t.setSnap({ ...SNAP, rev: 8 });
+  t.policy.connectionReplaced(DIALED, 'accepted');
+  expect(t.frames('policy.changed', DIALED).at(-1)).toMatchObject({ rev: 8 });
+  expect(t.policy.pendingCount()).toBe(1);
+  t.policy.onFrame(DIALED, { t: 'policy.pushed', id: 'p-1', ok: true, rev: 8 }, 'accepted');
+  expect(await reply).toMatchObject({ ok: true });
+});
+
+it.each(['down', 'up'] as const)(
+  'does not mutate rules or grants without a live accepted stream (%s)',
+  (served) => {
+    const t = setup({ served });
+    t.put({ ...dialed(DIALED), controller: true }, 'up', POLICY_MIN_MINOR, true);
+    const channel = served === 'down' ? 'accepted' : 'dialed';
+    t.policy.onFrame(DIALED, { t: 'policy.push', id: 'push', baseRev: 7, doc: DOC }, channel);
+    t.policy.onFrame(DIALED, { t: 'policy.revoke', id: 'revoke', grantId: 'grant' }, channel);
+    expect(t.b.applyRemotePolicy).not.toHaveBeenCalled();
+    expect(t.b.revokeRemoteGrant).not.toHaveBeenCalled();
+    expect(t.frames('policy.pushed').map((reply) => reply.ok)).toEqual([false, false]);
+  },
+);

@@ -43,6 +43,7 @@ function setup(seed: OutboxEntry[] = []) {
   if (seed.length > 0) writeFileSync(join(dir, 'outbox.json'), serializeOutboxFile(seed));
   const caps = { messaging: true, monitor: true, drive: false, orchestrate: false };
   const link: MessagingLink = {
+    transport: 'tls',
     machineId: machine,
     trust: 'own',
     linkId: 'own-1',
@@ -127,7 +128,14 @@ function setup(seed: OutboxEntry[] = []) {
     machineId: machine,
   } as RemoteEntry;
   return {
-    svc,
+    svc: {
+      ...svc,
+      onFrame: (
+        id: Parameters<typeof svc.onFrame>[0],
+        frame: Parameters<typeof svc.onFrame>[1],
+        channel: Parameters<typeof svc.onFrame>[2] = null,
+      ) => svc.onFrame(id, frame, channel),
+    },
     dir,
     link,
     frames,
@@ -686,3 +694,20 @@ it('the receipt budget grows with the messages sent to that peer', async () => {
   for (let i = 0; i < budget + 5; i++) h.svc.onFrame(machine, receiptFrame(i));
   await vi.waitFor(() => expect(h.mcp.setRemoteStatus).toHaveBeenCalledTimes(budget));
 });
+
+it.each([
+  ['ssh', 'accepted', true],
+  ['ssh', 'dialed', false],
+  ['tls', null, true],
+] as const)(
+  'uses %s arrival direction %s when framing a human sender',
+  async (transport, channel, human) => {
+    const h = setup();
+    h.link.state = 'up';
+    h.link.capabilities = { ...h.link.capabilities, drive: true };
+    h.link.transport = transport;
+    h.svc.onFrame(machine, frameN(1, { from: 'you' }), channel);
+    await vi.waitFor(() => expect(h.mcp.deliverInbound).toHaveBeenCalledTimes(1));
+    expect(h.mcp.deliverInbound).toHaveBeenCalledWith(expect.anything(), [], human, undefined);
+  },
+);

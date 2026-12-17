@@ -9,7 +9,11 @@ import {
   driveAllowed,
 } from '../../server/network/drive';
 import { RpcFault } from '../../server/transport/pipe';
-import { type LinkFrame, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/link-protocol';
+import {
+  type LinkFrame,
+  type LinkState,
+  OWN_DEFAULT_CAPABILITIES,
+} from '../../src/contracts/link-protocol';
 
 // The serving-side rules are the security boundary of drive (plan Slice 8 rulings): every frame
 // re-checks my record of the link, and nothing a peer sends can turn drive on.
@@ -17,11 +21,18 @@ import { type LinkFrame, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/li
 const machine = 'm-12345678';
 
 function setup(
-  opts: { drive?: boolean; peerDrive?: boolean; dialed?: boolean; minor?: number } = {},
+  opts: {
+    drive?: boolean;
+    peerDrive?: boolean;
+    dialed?: boolean;
+    minor?: number;
+    accepted?: LinkState | null;
+  } = {},
 ) {
   let clock = 1_000_000;
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
   const link: DriveLink = {
+    transport: 'ssh',
     machineId: machine,
     state: 'up',
     capabilities: { ...OWN_DEFAULT_CAPABILITIES, drive: opts.drive ?? true },
@@ -36,6 +47,7 @@ function setup(
   let releaseDir: ((v: boolean) => void) | null = null;
   const deps = {
     links: () => [link],
+    servedState: () => (opts.accepted === undefined ? link.state : opts.accepted),
     dialedSsh: () => opts.dialed ?? false,
     attachmentMinor: () => opts.minor ?? 10,
     peerMinor: () => opts.minor ?? 10,
@@ -104,7 +116,14 @@ function setup(
   const results = () =>
     frames.filter((f): f is Extract<LinkFrame, { t: 'drive.result' }> => f.t === 'drive.result');
   return {
-    drive,
+    drive: {
+      ...drive,
+      onFrame: (
+        id: Parameters<typeof drive.onFrame>[0],
+        frame: Parameters<typeof drive.onFrame>[1],
+        channel: Parameters<typeof drive.onFrame>[2] = 'accepted',
+      ) => drive.onFrame(id, frame, channel),
+    },
     deps,
     link,
     frames,
@@ -127,7 +146,7 @@ describe('drive capability seam', () => {
   });
 
   it('follows only my record of the link, never the peer’s', () => {
-    const base = { machineId: machine, state: 'up' as const };
+    const base = { machineId: machine, state: 'up' as const, transport: 'tls' as const };
     const on = { ...OWN_DEFAULT_CAPABILITIES, drive: true };
     expect(
       driveAllowed({ ...base, capabilities: OWN_DEFAULT_CAPABILITIES, peerCapabilities: on }),
@@ -616,3 +635,61 @@ describe('drive image staging', () => {
     expect(t.frames).toEqual([]);
   });
 });
+
+it.each([null, 'down'] as const)(
+  'refuses input, size, open and close with only the dialed channel up (accepted %s)',
+  async (accepted) => {
+    const s = setup({ accepted });
+    const frames = [
+      { t: 'drive.input', sessionId: 's1', data: 'eA==' },
+      { t: 'drive.size', sessionId: 's1', viewId: 'v1', cols: 120, rows: 44, claim: true },
+      { t: 'drive.open', requestId: 'open', agentId: 'echo', folder: '/work' },
+      { t: 'drive.close', requestId: 'close', sessionId: 's1' },
+    ] as const;
+    for (const frame of frames) await s.drive.onFrame(machine, frame);
+    expect([s.typed, s.resized, s.opened, s.closed]).toEqual([[], [], [], []]);
+    expect(s.results().map((reply) => [reply.requestId, reply.ok])).toEqual([
+      ['open', false],
+      ['close', false],
+    ]);
+  },
+);
+
+it('allows drive for a mutual controller only on its accepted connection', async () => {
+  const s = setup({ accepted: 'up' });
+  await s.drive.onFrame(machine, input('s1', 'wrong'), 'dialed');
+  await s.drive.onFrame(machine, input('s1', 'missing direction'), null);
+  await s.drive.onFrame(machine, input('s1', 'right'), 'accepted');
+  expect(s.typed).toEqual([{ sessionId: 's1', data: 'right' }]);
+});
+
+it.each(['dialed', null] as const)(
+  'refuses staging or discarding images received on %s',
+  async (channel) => {
+    const t = setup({ accepted: 'up' });
+    await t.drive.onFrame(
+      machine,
+      {
+        t: 'drive.stage',
+        requestId: 'stage-direction',
+        sessionId: 's1',
+        images: [
+          { extension: '.png', base64: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') },
+        ],
+      },
+      channel,
+    );
+    await t.drive.onFrame(
+      machine,
+      {
+        t: 'drive.discard',
+        sessionId: 's1',
+        batchId: 'batch-1',
+      },
+      channel,
+    );
+    expect(t.deps.stageAttachments).not.toHaveBeenCalled();
+    expect(t.deps.discardAttachments).not.toHaveBeenCalled();
+    expect(t.frames).toEqual([{ t: 'drive.staged', requestId: 'stage-direction', result: null }]);
+  },
+);

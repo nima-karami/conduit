@@ -1,3 +1,4 @@
+import { capStatusText, STATUS_TEXT_LIMIT } from '../../src/agent-status-text';
 import type { DirectoryEntry } from '../../src/conduit-mcp/tools';
 import {
   type Capabilities,
@@ -45,6 +46,14 @@ export function monitorRows(
   const bySession = new Map(directory.map((entry) => [entry.sessionId, entry]));
   return sessions.map((session) => {
     const entry = bySession.get(session.id);
+    const { blockedStatusText, finishedMessage, statusText } = session.runtime;
+    const text =
+      session.attentionReason === 'blocked'
+        ? blockedStatusText
+        : !session.attentionReason && !session.busy && (session.completions ?? 0) > 0
+          ? finishedMessage
+          : statusText;
+    const override = session.iconOverride ?? '';
     return {
       sessionId: session.id,
       spaceId: session.projectId ?? null,
@@ -68,6 +77,19 @@ export function monitorRows(
       limit: null,
       status: session.status,
       openedBy: openerOf(entry, bySession),
+      ...(Number.isFinite(session.createdAt) && session.createdAt >= 0
+        ? { createdAt: session.createdAt }
+        : {}),
+      ...(Number.isFinite(session.lastActiveAt) && session.lastActiveAt >= 0
+        ? { lastActiveAt: session.lastActiveAt }
+        : {}),
+      ...(text && { statusText: { ...text, text: capStatusText(text.text, STATUS_TEXT_LIMIT) } }),
+      icon: {
+        kind: session.appIcon ?? null,
+        override:
+          override.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(override) ? override : null,
+      },
+      space: null,
     };
   });
 }
@@ -89,6 +111,15 @@ const withoutOpeners = (s: MonitorSession): MonitorSession => {
   delete shown.openedBy;
   return shown;
 };
+
+const withoutDetail = ({
+  createdAt: _createdAt,
+  lastActiveAt: _lastActiveAt,
+  statusText: _statusText,
+  icon: _icon,
+  space: _space,
+  ...row
+}: MonitorSession): MonitorSession => row;
 
 export interface MonitorPublisherDeps {
   source: MonitorSource;
@@ -125,7 +156,7 @@ export function snapshotFor(
       sessions: sessions
         .filter((s) => s.handle !== null)
         .map((s) => ({
-          ...s,
+          ...withoutDetail(s),
           home: '',
           roots: [],
           attention: { attentionReason: null, completions: 0 },
@@ -167,18 +198,15 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
     seq += 1;
     const snapshot = snapshotFor(link.capabilities, deps.source, seq);
     if (!snapshot) return;
-    const peerMinor = link.peerMinor ?? 0;
+    const minor = link.peerMinor ?? 0;
+    if (minor < SESSION_DETAIL_MIN_MINOR) {
+      snapshot.sessions = snapshot.sessions.map(withoutDetail);
+      snapshot.requests = snapshot.requests.map(({ priority: _priority, ...request }) => request);
+    }
+    if (minor < OPENER_MIN_MINOR) snapshot.sessions = snapshot.sessions.map(withoutOpeners);
     deps.send(link.machineId, {
       t: 'snapshot',
-      snapshot: {
-        ...snapshot,
-        sessions:
-          peerMinor >= OPENER_MIN_MINOR ? snapshot.sessions : snapshot.sessions.map(withoutOpeners),
-        requests:
-          peerMinor >= SESSION_DETAIL_MIN_MINOR
-            ? snapshot.requests
-            : snapshot.requests.map(({ priority: _priority, ...request }) => request),
-      },
+      snapshot,
     });
   };
 

@@ -43,6 +43,7 @@ export type { Capabilities, Capability } from './remote-principal';
 export const LINK_PROTOCOL = { major: 1, minor: 13 } as const;
 /** The lowest peer minor that is sent the session detail fields: an older strict parser drops the snapshot. */
 export const SESSION_DETAIL_MIN_MINOR = 13;
+export const MUTUAL_LINK_MIN_MINOR = 13;
 export const SIZE_OWNER_MIN_MINOR = 12;
 /** The lowest peer minor that serves library calls; below it the caller gets `not_supported`. */
 export const LIBRARY_MIN_MINOR = 11;

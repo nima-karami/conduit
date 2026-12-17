@@ -184,9 +184,12 @@ Lanes, as an exhaustive `Record<LinkFrame['t'], FrameLane>` so a new frame can't
 
 | Lane | Frames | Sent on | Accepted from |
 |---|---|---|---|
-| control | `call`, `drive.input`, `drive.resize`, `drive.size`, `drive.open`, `drive.close`, `drive.stage`, `drive.discard`, `fs.req`, `fs.write`, `fs.watch`, `fs.unwatch`, `git.req`, `request.answer`, `policy.push`, `policy.revoke`, `library.result` | dialed | accepted |
-| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call` | accepted | dialed |
-| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `snapshot`, `guest.directory`, `view.*` | dialed if up, else accepted | both |
+| control | `call`, `drive.input`, `drive.resize`, `drive.size`, `drive.open`, `drive.close`, `drive.stage`, `drive.discard`, `fs.req`, `fs.write`, `fs.watch`, `fs.unwatch`, `git.req`, `request.answer`, `policy.push`, `policy.revoke`, `library.result`, `view.open`, `view.close` | dialed | accepted |
+| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call`, `snapshot`, `view.opened`, `view.data`, `view.size`, `view.owner`, `view.end` | accepted | dialed |
+| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `guest.directory` | dialed if up, else accepted | both |
+
+A mutual peer publishes its session snapshot on the connection its controller opened.
+For two-way records, results, `request.mirror` and `policy.changed` rely on the link manager’s lane check alone.
 
 The table applies only while a record has both directions (`ssh !== null && isController(r)`). With one direction, today's per-module checks and their audited refusals are unchanged. M2's space sync will be an `either` frame; M3's settings frames will be `control` with `served` answers.
 
@@ -779,7 +782,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 #### Task 5.3: Two connections per peer (lead, serial)
 **Files:**
 - Modify: `server/network/link-manager.ts` (`Peer` :163, `claimRefusal` :560, `pinSshPeer` :575, `attach` :622, capability re-send :703, `acceptStream` :750, `send`, `views`, `forget` :1157, `isSshController` :1153)
-- Test: `test/unit/network-link-manager.test.ts`
+- Test: `test/unit/network-link-manager.test.ts`, `test/unit/network-service.test.ts`
 
 **Interfaces:** Consumes C4. Produces `channelState(machineId: string, channel: LinkChannel): LinkState | null`. `send(machineId, frame)` keeps its signature and picks the connection.
 
@@ -792,6 +795,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 - [ ] 'a back-link with a peer below minor 13 is refused before our proof is sent, as incompatible', and the existing link stays up.
 - [ ] 'revoke closes both'. 'when the lane for `either` frames moves, connectionReplaced and reconnected fire', so messages re-flush and views resync.
 - [ ] 'a guest or TLS record is unchanged'.
+- [ ] The native-review integration fixture replaces a dialed stream with another dialed stream. The review assertions stay, and an accepted stream sending the same policy frames is refused and audited.
 
 #### Task 5.4: Roles by direction (serial)
 **Files:**
@@ -810,14 +814,15 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 
 #### Task 5.5: Wiring and removal (lead, serial)
 **Files:**
-- Modify: `server/network/index.ts`, `server/network/c2.ts`, `server/network/machines.ts` (`remove` :380, `machineErrorOf` :143), `webview/machines-strings.ts`
-- Test: `test/unit/network-machines.test.ts`
+- Modify: `server/network/link-manager.ts`, `server/network/index.ts`, `server/network/c2.ts`, `server/network/machines.ts` (`remove` :380, `machineErrorOf` :143), `webview/machines-strings.ts`
+- Test: `test/unit/network-machines.test.ts`, `test/unit/network-service.test.ts`, `test/unit/add-machine-dialog.test.tsx`
 
-**Interfaces:** `drive`'s `dialedSsh` becomes `isDialedSsh(r) && !isInboundSsh(r)`, since the manager has already checked the direction. `servedState` is `manager.channelState(id, 'accepted')` for a controller.
+**Interfaces:** `LinkManager.forgetDialed(machineId)` clears the endpoint and machine metadata and closes only the dialed stream. Full forget and revoke still close the relationship. `drive`'s `dialedSsh` becomes `isDialedSsh(r) && !isInboundSsh(r)`, since the manager has already checked the direction. `servedState` is `manager.channelState(id, 'accepted')` for a controller.
 
 **Steps:**
-- [ ] 'removing a machine that also controls me keeps it as a controller' — `ssh` and `machine` become null, its accepted connection stays up, its rows go, and it can still drive this computer.
+- [ ] 'removing a machine that also controls me keeps it as a controller' — `ssh` and `machine` become null, its accepted connection stays up, its rows go, and it can still drive this computer. Restart does not dial it.
 - [ ] 'removing one that doesn't deletes the record', as today.
+- Disconnecting a mutual machine stops both connections.
 - [ ] The add dialog's error for an old peer is "Update Conduit on {machine} to link both ways."
 - [ ] `link.setCapability` for drive stays refused for any controller.
 

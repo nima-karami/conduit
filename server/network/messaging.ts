@@ -31,6 +31,7 @@ import {
   isWireThreadId,
   type MessageEnvelope,
 } from '../../src/network/inbound-ids';
+import type { LinkChannel } from '../../src/network/link-channel';
 import { guestWireReason } from '../../src/network/link-policy';
 import {
   createOutbox,
@@ -51,6 +52,7 @@ export interface MessagingLink {
   machineId: string;
   state: LinkState;
   trust: LinkTrust;
+  transport: 'ssh' | 'tls';
   name: string;
   linkId: string;
   /** What I enable on this link. */
@@ -92,7 +94,11 @@ export interface Messaging {
   reconnected(machineId: string): void;
   revoked(machineId: string): void;
   onMalformedMessage(machineId: string, envelope: MessageEnvelope): void;
-  onFrame(machineId: string, frame: Extract<LinkFrame, { t: 'msg' | 'ack' | 'receipt' }>): void;
+  onFrame(
+    machineId: string,
+    frame: Extract<LinkFrame, { t: 'msg' | 'ack' | 'receipt' }>,
+    channel: LinkChannel | null,
+  ): void;
 }
 
 const EXPIRE_EVERY_MS = 60_000;
@@ -558,6 +564,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     link: MessagingLink,
     wire: WireMessage,
     messageId: string | undefined,
+    channel: LinkChannel | null,
   ): Promise<void> | undefined => {
     const { machineId } = link;
     const guest = link.trust === 'guest';
@@ -624,8 +631,11 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       mime: a.mime,
       bytes: Buffer.from(a.data, 'base64'),
     }));
-    // Plan decision 12: `you` there counts as the local user only on a drive-enabled own link.
-    const framedAsHuman = !guest && wire.from === 'you' && link.capabilities.drive;
+    const framedAsHuman =
+      !guest &&
+      wire.from === 'you' &&
+      link.capabilities.drive &&
+      (link.transport === 'tls' || channel === 'accepted');
     const delivery: GuestDelivery | undefined = guest
       ? {
           linkId: link.linkId,
@@ -675,11 +685,15 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       });
   };
 
-  const inbound = async (machineId: string, wire: WireMessage): Promise<void> => {
+  const inbound = async (
+    machineId: string,
+    wire: WireMessage,
+    channel: LinkChannel | null,
+  ): Promise<void> => {
     const link = linkOf(machineId);
     if (link === null) return;
     const id = inboundId(link, wire);
-    return withGuestReplay(link, wire, id, () => deliver(link, wire, id));
+    return withGuestReplay(link, wire, id, () => deliver(link, wire, id, channel));
   };
 
   return {
@@ -851,11 +865,11 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         deps.log.error('malformed message processing failed', { message: String(error) }),
       );
     },
-    onFrame(machineId, frame) {
+    onFrame(machineId, frame, channel) {
       if (stopped) return;
       const run =
         frame.t === 'msg'
-          ? inbound(machineId, frame.message)
+          ? inbound(machineId, frame.message, channel)
           : frame.t === 'ack'
             ? ack(machineId, frame.messageId, frame.recipients)
             : receipt(machineId, frame);
