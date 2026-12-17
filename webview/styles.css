@@ -2584,8 +2584,8 @@ body.resizing .panel__resize::after {
 /* Flat at rest; hover comes from the shared quiet ladder. Selection is the accent edge and the
    selection fill; Needs you (own or a descendant's) is the attention wash and edge. The
    component never renders both, so neither has to out-rank the other. */
-.session,
-.remote-session {
+.remote-session,
+.session {
   position: relative;
   display: flex;
   align-items: center;
