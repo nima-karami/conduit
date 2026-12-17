@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { fn } from 'storybook/test';
+import { fn, userEvent } from 'storybook/test';
 import { ContextMenu } from '../../../webview/components/context-menu';
 import { LONG_TEXT } from '../../fixtures/base';
 
@@ -63,10 +63,48 @@ type Story = StoryObj<typeof meta>;
 
 export const Open: Story = {};
 export const KeyboardOpen: Story = { args: { menu: { ...meta.args.menu, keyboard: true } } };
+export const KeyboardActive: Story = {
+  ...KeyboardOpen,
+  play: async () => {
+    await userEvent.keyboard('{ArrowDown}');
+  },
+};
+export const Submenu: Story = {
+  args: {
+    menu: {
+      ...meta.args.menu,
+      keyboard: true,
+      items: [
+        { label: 'Open with', submenu: () => [{ label: 'Markdown preview', onClick: fn() }] },
+        ...meta.args.menu.items,
+      ],
+    },
+  },
+  play: async () => {
+    await userEvent.keyboard('{ArrowRight}');
+  },
+};
+export const WithDetail: Story = {
+  args: {
+    menu: {
+      ...meta.args.menu,
+      items: [{ label: 'Open repository', detail: 'Documentation', onClick: fn() }],
+    },
+  },
+};
 export const Empty: Story = { args: { menu: { ...meta.args.menu, items: [] } } };
 export const LongLabel: Story = {
   args: {
     menu: { ...meta.args.menu, items: [{ label: LONG_TEXT, onClick: fn() }] },
+    maxWidth: 320,
+  },
+};
+export const LongLabelWithDetail: Story = {
+  args: {
+    menu: {
+      ...meta.args.menu,
+      items: [{ label: LONG_TEXT, detail: 'Documentation workspace', onClick: fn() }],
+    },
     maxWidth: 320,
   },
 };

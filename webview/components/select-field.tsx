@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { MENU_VIEWPORT_MARGIN, triggerMenu } from '../../src/menu-position';
+import { selectMenuMinWidth, triggerMenu } from '../../src/menu-position';
 import { menuToggleIntent } from '../../src/menu-toggle';
 import { IconCheck, IconChevronDown } from '../icons';
 import { ContextMenu, type MenuState } from './context-menu';
@@ -79,7 +79,6 @@ export function SelectField({
         type="button"
         className={`selectfield${menu ? ' selectfield--open' : ''}`}
         aria-label={ariaLabel}
-        title={label}
         aria-haspopup="listbox"
         aria-expanded={menu !== null}
         disabled={disabled}
@@ -99,9 +98,9 @@ export function SelectField({
           menu={menu}
           onClose={() => setMenu(null)}
           triggerRef={triggerRef}
-          minWidth={Math.min(
-            Math.max(triggerRef.current?.getBoundingClientRect().width ?? 0, 160),
-            Math.max(0, window.innerWidth - 2 * MENU_VIEWPORT_MARGIN),
+          minWidth={selectMenuMinWidth(
+            triggerRef.current?.getBoundingClientRect().width ?? 0,
+            window.innerWidth,
           )}
         />
       )}

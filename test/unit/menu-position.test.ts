@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { anchorPopover, clampMenuPosition, triggerMenu } from '../../src/menu-position';
+import {
+  anchorPopover,
+  clampMenuPosition,
+  selectMenuMinWidth,
+  triggerMenu,
+} from '../../src/menu-position';
 
 // Pure viewport-clamp positioning for the shared context menu.
 // Given the requested cursor position, the measured menu size, and the
@@ -86,5 +91,17 @@ describe('triggerMenu', () => {
     const rect = { left: 300, right: 328, top: 40, bottom: 64 };
     expect(triggerMenu(rect)).toMatchObject({ anchor: rect, side: 'below' });
     expect(triggerMenu(rect, 'above')).toMatchObject({ anchor: rect, side: 'above' });
+  });
+});
+
+describe('selectMenuMinWidth', () => {
+  it.each([
+    [120, 600, 160],
+    [240, 600, 240],
+    [590, 600, 584],
+    [120, 100, 84],
+    [120, 12, 0],
+  ])('fits a %dpx trigger in a %dpx viewport', (trigger, viewport, expected) => {
+    expect(selectMenuMinWidth(trigger, viewport)).toBe(expected);
   });
 });

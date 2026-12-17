@@ -34,7 +34,18 @@ export const Disabled: Story = { args: { disabled: true } };
 export const Empty: Story = { args: { options: [], value: '' } };
 export const LongOption: Story = {
   ...Open,
-  args: { options: [{ value: 'plex', label: LONG_TEXT }] },
+  parameters: { layout: 'padded' },
+  decorators: [
+    (Story) => (
+      <div className="set">
+        <span className="set__label">Editor font</span>
+        <div className="set__control">
+          <Story />
+        </div>
+      </div>
+    ),
+  ],
+  args: { options: [{ value: 'plex', label: LONG_TEXT, detail: 'Workspace font' }] },
 };
 export const Focused: Story = {
   play: async ({ canvas }) => {

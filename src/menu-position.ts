@@ -19,7 +19,14 @@ export interface Size {
   height: number;
 }
 
-export const MENU_VIEWPORT_MARGIN = 8;
+const MENU_VIEWPORT_MARGIN = 8;
+
+export function selectMenuMinWidth(triggerWidth: number, viewportWidth: number): number {
+  return Math.min(
+    Math.max(triggerWidth, 160),
+    Math.max(0, viewportWidth - 2 * MENU_VIEWPORT_MARGIN),
+  );
+}
 
 export function clampMenuPosition(
   requested: Point,

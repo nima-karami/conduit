@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 import { buildStatusBarModel } from '../../../src/status-bar-model';
 import { Toasts } from '../../../webview/components/toasts';
-import { pushToast } from '../../../webview/toast-store';
+import { dismissToast, type PushToastInput, pushToast } from '../../../webview/toast-store';
 import { WorkbenchChromeProvider } from '../../../webview/workbench-chrome-state';
 import { LONG_TEXT } from '../../fixtures/base';
 
@@ -42,29 +42,28 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+function showToast(input: PushToastInput): () => void {
+  const id = pushToast({ ...input, durationMs: 0 });
+  return () => dismissToast(id);
+}
+
 export const Empty: Story = {};
 export const WithUndo: Story = {
-  play: () => {
-    pushToast({
+  beforeEach: () =>
+    showToast({
       variant: 'info',
       message: 'Review reminder scheduled',
       action: { label: 'Undo', run: fn() },
-      durationMs: 0,
-    });
-  },
+    }),
 };
 export const SaveError: Story = {
-  play: () => {
-    pushToast({
+  beforeEach: () =>
+    showToast({
       variant: 'error',
       message: 'Could not save docs/guide.md',
       code: 'EACCES',
-      durationMs: 0,
-    });
-  },
+    }),
 };
 export const LongMessage: Story = {
-  play: () => {
-    pushToast({ variant: 'error', message: LONG_TEXT, durationMs: 0 });
-  },
+  beforeEach: () => showToast({ variant: 'error', message: LONG_TEXT }),
 };
