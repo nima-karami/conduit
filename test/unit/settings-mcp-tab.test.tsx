@@ -12,10 +12,12 @@ import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-
 import type { WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
 import { RemoteAgentSetup } from '../../webview/components/agent-setup-group';
+import { PermissionsAssignments } from '../../webview/components/permissions-assignments';
 import { SettingsPage } from '../../webview/components/settings-page';
 import { AGENT_SETUP_STR as A, MCP_STR } from '../../webview/conduit-mcp-strings';
 import { SettingsProvider } from '../../webview/settings';
 import type { SettingsTarget } from '../../webview/settings-target';
+import type { ConduitMcpApi } from '../../webview/use-conduit-mcp';
 
 const remoteRows = vi.hoisted(() => ({ current: [] as RemotePolicyUi[] }));
 const remoteEdit = vi.hoisted(() => vi.fn());
@@ -777,4 +779,52 @@ it('keeps drive editable only for the selected own TLS connection', async () => 
   } finally {
     linksState.current = null;
   }
+});
+
+it('reviews and saves a controller assignment with the selected machine’s portable token', async () => {
+  const portable = { ...policyFixture(), editToken: 'portable-v1' };
+  const combined = { ...portable, editToken: JSON.stringify(['portable-v1', 'rules-v2']) };
+  const point = { kind: 'peer', machineId: 'controller' } as const;
+  const assignment = { profileId: 'observer', exceptions: [], onScreenOnly: false };
+  const reviewLocalPolicy = vi.fn().mockResolvedValue({ ok: true });
+  const saveAssignment = vi.fn().mockResolvedValue({ ok: true });
+  const mcp = {
+    state: { policy: { machines: [{ machineId: 'studio', status: 'applied', policy: portable }] } },
+    reviewLocalPolicy,
+    saveAssignment,
+  } as unknown as ConduitMcpApi;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(
+      <PermissionsAssignments
+        mcp={mcp}
+        policy={combined}
+        sessions={[]}
+        serverConnected
+        machineName="Studio"
+        controllers={[{ machineId: 'controller', name: 'This computer' }]}
+        registerBack={() => {}}
+      />,
+    ),
+  );
+  const role = host.querySelector<HTMLSelectElement>('select[aria-label="Role for This computer"]');
+  if (!role) throw new Error('Missing controller role');
+  await act(async () => {
+    role.value = 'observer';
+    role.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  for (const label of ['Review changes', 'Confirm and save']) {
+    const button = [...host.querySelectorAll('button')].find(
+      (candidate) => candidate.textContent === label,
+    );
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+  }
+  expect(reviewLocalPolicy).toHaveBeenCalledWith(
+    { kind: 'assignment', point, assignment },
+    'portable-v1',
+  );
+  expect(saveAssignment).toHaveBeenCalledWith(point, assignment, 'portable-v1', undefined);
 });

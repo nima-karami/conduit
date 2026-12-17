@@ -799,9 +799,22 @@ export function PermissionsAssignments({
   );
   const reviewing = review ? (
     <section className="permissions-stack">
-      <h3 ref={reviewHeading} tabIndex={-1}>
-        Review assignment · {label(review.point)}
-      </h3>
+      <div className="permissions-review-heading">
+        <h3 ref={reviewHeading} tabIndex={-1}>
+          Review assignment · {label(review.point)}
+        </h3>
+        <button
+          type="button"
+          className="btn"
+          disabled={pending}
+          onClick={() => {
+            setReview(null);
+            setError(null);
+          }}
+        >
+          {STR.back}
+        </button>
+      </div>
       <h3>Before</h3>
       {facts(policy, review.before, spaceName)}
       <h3>After</h3>
@@ -837,17 +850,6 @@ export function PermissionsAssignments({
   ) : null;
   const reviewActions = (
     <>
-      <button
-        type="button"
-        className="btn"
-        disabled={pending}
-        onClick={() => {
-          setReview(null);
-          setError(null);
-        }}
-      >
-        {STR.back}
-      </button>
       <button
         type="button"
         className={review?.nativeRelaunch && !openSession?.busy ? 'btn' : 'btn btn--primary'}

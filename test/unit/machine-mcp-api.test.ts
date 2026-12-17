@@ -134,6 +134,12 @@ it('can review a portable rule with its own token after the session rules change
   ).resolves.toMatchObject({ ok: true });
   await expect(
     api.reviewLocalPolicy(
+      { kind: 'assignment', point: { kind: 'peer', machineId: 'other' }, assignment },
+      JSON.stringify(['portable', 'sessions-v2']),
+    ),
+  ).resolves.toEqual({ ok: false, error: 'conflict' });
+  await expect(
+    api.reviewLocalPolicy(
       { kind: 'assignment', point: { kind: 'session', sessionId: 'session' }, assignment },
       JSON.stringify(['portable', 'sessions-v1']),
     ),

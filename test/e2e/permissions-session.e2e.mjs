@@ -79,11 +79,10 @@ await runScenario(
     await reviewHeading.waitFor();
     const focused = (node) => node === node.ownerDocument.activeElement;
     assert(await reviewHeading.evaluate(focused), 'keyboard review lost focus');
+    const back = drawer.getByRole('button', { name: 'Back', exact: true });
+    assert(await until(() => back.isEnabled(), 5_000), 'Review did not enable Back');
     await page.keyboard.press('Tab');
-    assert(
-      await drawer.evaluate((node) => node.contains(node.ownerDocument.activeElement)),
-      'Tab from the review heading left the review drawer',
-    );
+    assert(await back.evaluate(focused), 'Tab from the review heading did not reach Back');
     await capture(page, '02-permissions-review.png');
     await page.keyboard.press('Escape');
     await review.waitFor();

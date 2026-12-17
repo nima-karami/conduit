@@ -18271,6 +18271,15 @@ button.toggle--on .toggle__knob {
   gap: 12px;
   min-width: 0;
 }
+.permissions-review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.permissions-review-heading h3 {
+  margin: 0;
+}
 .permissions-stack > :is(h2, h3, h4, p, ul, fieldset) {
   margin: 0;
 }

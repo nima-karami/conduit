@@ -188,7 +188,7 @@ export function machineMcpApi(
         edit.kind === 'assignment' && edit.point.kind === 'peer'
           ? remote?.policy.editToken
           : policy?.editToken;
-      if (!policy || (policy.editToken !== token && receiverToken !== token)) {
+      if (!policy || receiverToken !== token) {
         return { ok: false, error: 'conflict' };
       }
       const next = candidate(policy, edit);
