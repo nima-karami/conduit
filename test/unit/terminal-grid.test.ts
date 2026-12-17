@@ -1,6 +1,9 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createSizeArbiter } from '../../server/runtime/size-owner';
+import type { TermGeometry } from '../../src/protocol';
 import { applyTerminalGrid, finishTerminalReplay } from '../../webview/components/terminal-pane';
 import { createGridView, legacyOwner, mirrorLayout } from '../../webview/terminal-grid';
+import { createPtySizeSync } from '../../webview/terminal-size';
 
 const OWN = { cols: 120, rows: 40 };
 const GRID = { cols: 200, rows: 60 };
@@ -122,6 +125,7 @@ it('a hidden pane lays out when shown without fitting or claiming while hidden',
   view.claim();
   expect(events).toEqual([]);
   expect(fit.proposeDimensions).not.toHaveBeenCalled();
+  expect([term.cols, term.rows]).toEqual([220, 62]);
   show();
   view.refit();
   expect([term.cols, term.rows]).toEqual([220, 62]);
@@ -144,3 +148,152 @@ it('a size that arrives during a replay is applied when the replay ends', () => 
   expect([term.cols, term.rows]).toEqual([GRID.cols, GRID.rows]);
   expect(finishTerminalReplay(replay, view)).toBe(false);
 });
+
+describe('grid, PTY sizing gate and ownership together', () => {
+  function wired() {
+    const id = 's';
+    const app = { kind: 'app' } as const;
+    const link = { kind: 'link', machineId: 'mac', viewId: 'v1' } as const;
+    let pty = OWN;
+    let rows = OWN.rows;
+    let connected = true;
+    const term = {
+      ...OWN,
+      options: { fontSize: 14 },
+      resize(cols: number, height: number) {
+        term.cols = cols;
+        term.rows = height;
+      },
+    };
+    let now = 0;
+    const arbiter = createSizeArbiter({
+      apply: (_id, size) => {
+        pty = size;
+      },
+      announce: (_id, size, owner) => {
+        rows = owner?.kind === 'app' ? OWN.rows : OWN.rows - 2;
+        if (
+          view.apply(
+            size,
+            owner?.kind === 'app' ? YOU : owner ? OTHER : { owner: 'none', name: null },
+          )
+        )
+          ptySize.noteSize(size);
+      },
+      currentSize: () => pty,
+      now: () => now,
+      after: () => () => {},
+    });
+    const geometry = () => ({ cols: OWN.cols, rows });
+    const send = (size: TermGeometry, claim: boolean) => {
+      if (!connected) return;
+      view.noteReport(size);
+      arbiter.report(id, app, { size, claim });
+    };
+    const ptySize = createPtySizeSync({
+      term,
+      faceLoaded: () => true,
+      report: (size) => send(size, false),
+    });
+    const view = createGridView({
+      term,
+      fit: { fit: () => term.resize(OWN.cols, rows), proposeDimensions: geometry },
+      visible: () => true,
+      chosenFontSize: () => 14,
+      initialOwner: YOU,
+      report(size, claim) {
+        if (claim) {
+          ptySize.noteSize(size);
+          send(size, claim);
+        } else ptySize.afterFit();
+      },
+      send: () => {},
+      onChange: () => {},
+    });
+    return {
+      term,
+      view,
+      app,
+      arbiter,
+      id,
+      pty: () => pty,
+      advance: () => {
+        now += 500;
+      },
+      remote() {
+        arbiter.report(id, link, { size: GRID, claim: true });
+      },
+      online(value: boolean) {
+        connected = value;
+        view.setConnected(value);
+      },
+    };
+  }
+
+  it('refitting after the hint disappears sends the same full grid again', () => {
+    const h = wired();
+    h.view.refit();
+    h.advance();
+    h.remote();
+    h.advance();
+    h.view.input('a');
+    expect(h.pty()).toEqual({ cols: OWN.cols, rows: OWN.rows - 2 });
+    h.view.refit();
+    expect(h.pty()).toEqual(OWN);
+    expect([h.term.cols, h.term.rows]).toEqual([OWN.cols, OWN.rows]);
+  });
+
+  it('a dropped claim during disconnect does not block the next counted input', () => {
+    const h = wired();
+    h.remote();
+    h.advance();
+    h.online(false);
+    h.view.input('a');
+    expect([h.term.cols, h.term.rows]).toEqual([GRID.cols, GRID.rows]);
+    h.online(true);
+    h.view.input('b');
+    expect(h.arbiter.ownerOf(h.id)).toEqual(h.app);
+  });
+
+  it('the only window adopts again after leaving and returning', () => {
+    const h = wired();
+    h.view.refit();
+    h.arbiter.left(h.id, h.app);
+    h.arbiter.report(h.id, h.app, { size: GRID, claim: false });
+    expect(h.arbiter.ownerOf(h.id)).toEqual(h.app);
+    expect(h.pty()).toEqual(GRID);
+  });
+});
+
+it('an earlier own echo never rewinds a more recent fit', () => {
+  const { view, term } = rig(YOU);
+  view.noteReport(OWN);
+  view.noteReport(GRID);
+  term.resize(GRID.cols, GRID.rows);
+  view.apply(OWN, YOU);
+  expect([term.cols, term.rows]).toEqual([GRID.cols, GRID.rows]);
+});
+
+it('flushes a deferred layout change even when replay ends with a held grid', () => {
+  const { view } = rig(YOU);
+  const resync = vi.fn();
+  const replay = { active: true, resyncDue: true };
+  applyTerminalGrid(replay, { type: 'term:size', sessionId: 's', size: GRID, owner: OTHER }, view);
+  finishTerminalReplay(replay, view, resync);
+  expect(resync).toHaveBeenCalledOnce();
+});
+
+it.each(['\x1b[A', '\x1b[B', '\x1b[D'])(
+  'pointer-generated cursor input sends without claiming: %j',
+  (data) => {
+    const { view, events } = rig();
+    view.input(data, 'pointer');
+    expect(events).toEqual([['send', data]]);
+    view.input(data);
+    expect(events.slice(1)).toEqual([
+      ['fit', 14],
+      ['report', OWN, true],
+      ['send', data],
+    ]);
+  },
+);

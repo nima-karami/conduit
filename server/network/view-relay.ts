@@ -43,8 +43,12 @@ export interface ViewRelayDeps {
   sessions(): Pick<MonitorSession, 'sessionId'>[];
   observe: TerminalRuntime['observe'];
   peerMinor(machineId: string): number | null;
-  viewing(sessionId: string, viewer: { machineId: string; viewId: string }): void;
-  left(sessionId: string, viewer: { machineId: string; viewId: string }): void;
+  viewing(
+    sessionId: string,
+    viewer: { machineId: string; viewId: string },
+    initialSize?: TermGeometry,
+  ): void;
+  left(sessionId: string, viewer: { machineId: string; viewId: string | null }): void;
   ownerFor(sessionId: string, viewer: { machineId: string; viewId: string }): SizeOwnerState;
   windowsPty(): WindowsPtyInfo | null;
   send(machineId: string, frame: LinkFrame): boolean | null;
@@ -93,7 +97,13 @@ export function createViewRelay(deps: ViewRelayDeps) {
   const removeServed = (v: Served, reason?: 'refused' | 'resync') => {
     if (served.get(key(v.machineId, v.viewId)) !== v) return;
     served.delete(key(v.machineId, v.viewId));
-    if (v.opened) deps.left(v.sessionId, { machineId: v.machineId, viewId: v.viewId });
+    if (v.opened) {
+      deps.left(v.sessionId, { machineId: v.machineId, viewId: v.viewId });
+      const hasOtherView = Array.from(served.values()).some(
+        (view) => view.opened && view.machineId === v.machineId && view.sessionId === v.sessionId,
+      );
+      if (!hasOtherView) deps.left(v.sessionId, { machineId: v.machineId, viewId: null });
+    }
     v.observer?.close();
     if (reason) endFrame(v.machineId, v.viewId, reason);
   };
@@ -168,7 +178,9 @@ export function createViewRelay(deps: ViewRelayDeps) {
       });
       if (sent === true) {
         v.opened = true;
-        deps.viewing(v.sessionId, { machineId, viewId: v.viewId });
+        const viewer = { machineId, viewId: v.viewId };
+        if (link(machineId)?.capabilities.drive) deps.viewing(v.sessionId, viewer, observer.size);
+        else deps.viewing(v.sessionId, viewer);
         announceOwner(v);
       }
     } catch (error) {

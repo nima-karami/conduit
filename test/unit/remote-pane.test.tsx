@@ -371,6 +371,53 @@ describe('RemotePane', () => {
     expect([term.cols, term.rows]).toEqual([90, 20]);
   });
 
+  it('routes pointer-generated cursor bytes without taking the size', async () => {
+    await renderPane();
+    await emit(attached(true));
+    const term = h.terms[0];
+    const target = host.querySelector('.remote-pane-body');
+    if (!target) throw new Error('missing xterm host');
+    target.addEventListener('wheel', () => term.dataHandler?.('\x1b[A'));
+    document.addEventListener('mouseup', () => term.dataHandler?.('\x1b[D'), { once: true });
+    await act(async () =>
+      target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -140 })),
+    );
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, altKey: true }));
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, altKey: true }));
+    });
+    expect(sent('remote:resize')).toEqual([]);
+    expect(inputs()).toEqual(['\x1b[A', '\x1b[D']);
+    await act(async () => term.dataHandler?.('\x1b[A'));
+    expect(sent('remote:resize')).toHaveLength(1);
+  });
+
+  it('a minor-11 mirror owner refits on the first counted input after a layout change', async () => {
+    await renderPane();
+    await emit(attached(true));
+    const term = h.terms[0];
+    await act(async () => term.dataHandler?.('a'));
+    h.fitTo = { cols: 105, rows: 35 };
+    await act(async () => {
+      for (const callback of h.roCallbacks) callback();
+      term.dataHandler?.('\x1b[I');
+    });
+    expect(sent('remote:resize')).toHaveLength(1);
+    await act(async () => term.dataHandler?.('b'));
+    expect(h.posted.slice(-2)).toEqual([
+      {
+        type: 'remote:resize',
+        machineId: REMOTE.machineId,
+        sessionId: REMOTE.sessionId,
+        viewId: 'v1',
+        claim: true,
+        cols: 105,
+        rows: 35,
+      },
+      { type: 'remote:input', machineId: REMOTE.machineId, sessionId: REMOTE.sessionId, data: 'b' },
+    ]);
+  });
+
   it('no input after exited', async () => {
     await renderPane();
     await emit(attached(true));

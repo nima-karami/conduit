@@ -1,6 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isCountedInput } from '../../src/conduit-mcp/draft-input';
 import type { SizeOwnerState } from '../../src/contracts/terminal-size';
 import type { HostToWebview, RemoteAttachResult, TermGeometry } from '../../src/protocol';
 import { post, subscribe } from '../bridge';
@@ -10,10 +11,16 @@ import { MACHINES_STR } from '../machines-strings';
 import { type RemoteKey, remoteKeyId } from '../remote-sessions';
 import { useSettings } from '../settings';
 import { terminalClipboardAction } from '../terminal-clipboard';
-import { matchConhostCellWidths } from '../terminal-conpty';
+import { matchConhostCellWidths, sizeDiffers } from '../terminal-conpty';
 import { isImageDropPath, terminalDropEffect } from '../terminal-drop';
 import { terminalGpu } from '../terminal-gpu';
-import { createGridView, type GridView, legacyOwner, registerGridView } from '../terminal-grid';
+import {
+  bindGridInput,
+  createGridView,
+  type GridView,
+  legacyOwner,
+  registerGridView,
+} from '../terminal-grid';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
 import { pasteIntoTerminal, type TerminalPasteSource } from '../terminal-paste';
 import { registerTerminalQuerySwallowHandlers } from '../terminal-query-replies';
@@ -76,6 +83,7 @@ export function RemotePane({
   machineNameRef.current = machineName;
   const [gridState, setGridState] = useState({ owner: NO_OWNER, scrollX: false });
   const mountedRef = useRef(true);
+  const [attachmentEpoch, setAttachmentEpoch] = useState(0);
   const [attaching, setAttaching] = useState(true);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState(false);
@@ -122,6 +130,7 @@ export function RemotePane({
     return () => cancelAnimationFrame(id);
   }, [settings.terminalFontSize, settings.theme, settings.surfaceColor]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A restarted controller opens a new relay view for the same session.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -137,6 +146,11 @@ export function RemotePane({
     let currentSize: TermGeometry | undefined;
     let announcedOwner: SizeOwnerState | undefined;
     let claimed: TermGeometry | null = null;
+    let legacyStale = false;
+    let reconnecting = false;
+    let localServerUp = true;
+    let linkUp = false;
+    let disposeInput: (() => void) | undefined;
     // Output can outrun the attach reply; it waits here until the terminal exists.
     const early: RemoteMessage[] = [];
 
@@ -149,7 +163,12 @@ export function RemotePane({
 
     const refit = () => {
       // The legacy peer ignores plain reports, so fitting its owner's xterm would change the grid locally.
-      if (announcedOwner || grid?.owner.owner !== 'you') grid?.refit();
+      if (announcedOwner || grid?.owner.owner !== 'you') {
+        grid?.refit();
+      } else if (term && pasteReady.current) {
+        term.options.fontSize = settingsRef.current.terminalFontSize;
+        legacyStale = true;
+      }
     };
     refitGridRef.current = refit;
     const resizeObserver = new ResizeObserver(refit);
@@ -158,8 +177,12 @@ export function RemotePane({
     const handle = (m: RemoteMessage) => {
       if (!term || !grid) return;
       if (m.type === 'remote:owner') {
+        const fitOnAdoption =
+          claimed === null && grid.owner.owner !== 'you' && m.owner.owner === 'you';
         announcedOwner = m.owner;
+        legacyStale = false;
         if (currentSize) grid.apply(currentSize, m.owner);
+        if (fitOnAdoption) grid.refit();
         return;
       }
       if (m.type === 'remote:data') {
@@ -173,10 +196,12 @@ export function RemotePane({
       switch (m.state) {
         case 'live':
           pasteReady.current = driveOn && !ended;
+          grid.setConnected(true);
           setFrozen(false);
           return;
         case 'frozen':
           pasteReady.current = false;
+          grid.setConnected(false);
           setFrozen(true);
           return;
         case 'exited':
@@ -187,6 +212,7 @@ export function RemotePane({
           return;
         case 'resyncing':
           pasteReady.current = false;
+          grid.setConnected(false);
           // The relay re-opens this same view: its fresh first paint follows as remote:data.
           term.reset();
           return;
@@ -194,6 +220,26 @@ export function RemotePane({
     };
 
     const onHost = (m: HostToWebview) => {
+      if (m.type === 'server:state' || m.type === 'network:state') {
+        if (m.type === 'network:state') {
+          const link = m.state.links.find((entry) => entry.machineId === machineId);
+          linkUp = link?.state === 'up' || link?.state === 'degraded';
+        } else {
+          localServerUp = m.state.state === 'connected';
+          if (!localServerUp) {
+            reconnecting = true;
+            linkUp = false;
+            pasteReady.current = false;
+            grid?.setConnected(false);
+            setFrozen(true);
+          }
+        }
+        if (reconnecting && localServerUp && linkUp) {
+          reconnecting = false;
+          setAttachmentEpoch((epoch) => epoch + 1);
+        }
+        return;
+      }
       if (m.type !== 'remote:data' && m.type !== 'remote:state' && m.type !== 'remote:owner')
         return;
       if (!ready) {
@@ -256,8 +302,12 @@ export function RemotePane({
         chosenFontSize: () => settingsRef.current.terminalFontSize,
         initialOwner: NO_OWNER,
         report(size, claim) {
-          if (!pasteReady.current) return;
-          if (claim) claimed = size;
+          if (!pasteReady.current || (!claim && !sizeDiffers(currentSize ?? null, size))) return;
+          if (claim) {
+            claimed = size;
+            legacyStale = false;
+          }
+          if (announcedOwner) grid?.noteReport(size);
           post({
             type: 'remote:resize',
             viewId: result.viewId,
@@ -277,8 +327,10 @@ export function RemotePane({
       gridRef.current = grid;
       if (driveOn) unregisterGrid = registerGridView(remoteKeyId({ machineId, sessionId }), grid);
       grid.apply(result.size, legacyOwner(result.size, claimed, machineNameRef.current));
-      t.onData((data) => {
-        if (pasteReady.current) grid?.input(data);
+      disposeInput = bindGridInput(host, t, (data, source) => {
+        if (!pasteReady.current) return;
+        if (legacyStale && source !== 'pointer' && isCountedInput(data)) grid?.claim();
+        grid?.input(data, source);
       });
 
       setDrive(result.drive);
@@ -292,6 +344,7 @@ export function RemotePane({
       unsubscribe();
       resizeObserver.disconnect();
       unregisterGrid?.();
+      disposeInput?.();
       grid?.dispose();
       refitGridRef.current = () => {};
       gridRef.current = null;
@@ -306,7 +359,7 @@ export function RemotePane({
       host.replaceChildren();
       if (viewId !== null) post({ type: 'remote:detach', viewId });
     };
-  }, [machineId, sessionId]);
+  }, [machineId, sessionId, attachmentEpoch]);
 
   const close = async () => {
     if (confirmClose && !(await confirmClose(remote))) return;

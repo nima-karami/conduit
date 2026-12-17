@@ -316,3 +316,14 @@ it('a view.owner frame becomes remote.owner only for the matching view and peer'
     { peer, type: 'remote.owner', data: { viewId: 'v1', owner: { owner: 'you', name: null } } },
   ]);
 });
+
+it('closing the last view also releases the matching legacy claim', async () => {
+  const h = setup();
+  await h.open('v1');
+  await h.open('v2');
+  await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
+  expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+  expect(h.left).not.toHaveBeenCalledWith('s1', { machineId: machine, viewId: null });
+  await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v2' });
+  expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: null });
+});

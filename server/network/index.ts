@@ -144,7 +144,7 @@ export interface NetworkDeps {
     | 'closeSession'
   >;
   sizeOwner: {
-    viewing(sessionId: string, viewer: SizeViewer): void;
+    viewing(sessionId: string, viewer: SizeViewer, initialSize?: TermGeometry): void;
     left(sessionId: string, viewer: SizeViewer): void;
     leftEverywhere(match: (viewer: SizeViewer) => boolean): void;
     ownerOf(sessionId: string): SizeViewer | null;
@@ -598,7 +598,12 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     owner.kind === 'app' ? selfName() : (store.get(owner.machineId)?.name ?? null);
   const relay = createViewRelay({
     peerMinor: (machineId) => manager.peerMinor(machineId),
-    viewing: (sessionId, viewer) => deps.sizeOwner.viewing(sessionId, { kind: 'link', ...viewer }),
+    viewing: (sessionId, viewer, size) =>
+      deps.sizeOwner.viewing(
+        sessionId,
+        { kind: 'link', ...viewer },
+        isDialedSsh(store.get(viewer.machineId)) ? undefined : size,
+      ),
     left: (sessionId, viewer) => deps.sizeOwner.left(sessionId, { kind: 'link', ...viewer }),
     ownerFor(sessionId, viewer): SizeOwnerState {
       const owner = deps.sizeOwner.ownerOf(sessionId);

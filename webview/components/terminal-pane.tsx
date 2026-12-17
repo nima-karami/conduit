@@ -25,7 +25,7 @@ import { isAncestorOf } from '../../src/owning-session';
 import type { ResolveRoot } from '../../src/path-link-roots';
 import type { PathCandidate, TokenResolution } from '../../src/path-resolve';
 import { rendererPlatform } from '../../src/platform-words';
-import type { HostToWebview, ServerUiState, TermStartMode } from '../../src/protocol';
+import type { HostToWebview, ServerUiState, TermGeometry, TermStartMode } from '../../src/protocol';
 import { withTimeout } from '../../src/with-timeout';
 import {
   logToHost,
@@ -73,7 +73,7 @@ import {
 } from '../terminal-drop';
 import { terminalFontFamily } from '../terminal-fonts';
 import { terminalGpu } from '../terminal-gpu';
-import { createGridView, type GridView, registerGridView } from '../terminal-grid';
+import { bindGridInput, createGridView, type GridView, registerGridView } from '../terminal-grid';
 import { lastPick, notePick } from '../terminal-link-picks';
 import {
   detectCommitTokens,
@@ -200,13 +200,19 @@ export function applyTerminalGrid(
   else view.apply(grid.size, grid.owner);
 }
 
-export function finishTerminalReplay(replay: ReplayState, view: Pick<GridView, 'apply'>): boolean {
+export function finishTerminalReplay(
+  replay: ReplayState,
+  view: Pick<GridView, 'apply'>,
+  resync?: () => void,
+): boolean {
   replay.active = false;
-  if (!replay.grid) return false;
   const grid = replay.grid;
+  const layoutChanged = replay.resyncDue;
   replay.grid = undefined;
-  view.apply(grid.size, grid.owner);
-  return true;
+  replay.resyncDue = false;
+  if (grid) view.apply(grid.size, grid.owner);
+  if (layoutChanged || !grid) resync?.();
+  return grid !== undefined;
 }
 
 /** Where a terminal link URI may go; `openFile` is the host-confined open. */
@@ -312,6 +318,8 @@ export function TerminalPane({
   const ref = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const gridRef = useRef<GridView | null>(null);
+  const connectedRef = useRef(false);
+  connectedRef.current = serverState.state === 'connected';
   const syncGridRef = useRef<() => void>(() => {});
   // While a cold replay is queued its runs own the terminal's size: a fit landing between a run's
   // resize and its bytes would write them at the wrong width. Deferred fits rerun when it ends.
@@ -1129,6 +1137,7 @@ export function TerminalPane({
           });
           term.focus();
         } else if (grid.owner.owner === 'you') {
+          grid.noteReport(size);
           post({ type: 'term:resize', sessionId, ...size });
         }
       },
@@ -1142,15 +1151,26 @@ export function TerminalPane({
       initialOwner: { owner: 'you', name: null },
       report: (size, claim) => {
         scheduleFactsAfterFit();
-        if (claim) post({ type: 'term:resize', sessionId, ...size, claim });
-        else ptySize.afterFit();
+        if (claim) {
+          ptySize.noteSize(size);
+          grid.noteReport(size);
+          post({ type: 'term:resize', sessionId, ...size, claim });
+        } else ptySize.afterFit();
       },
       send: (data) => post({ type: 'term:input', sessionId, data }),
       onChange: setGridState,
     });
     gridRef.current = grid;
+    if (!connectedRef.current) grid.setConnected(false);
+    const serverGrid = {
+      apply(size: TermGeometry, owner: GridView['owner']) {
+        const applied = grid.apply(size, owner);
+        if (applied) ptySize.noteSize(size);
+        return applied;
+      },
+    };
     const unregisterGrid = registerGridView(sessionId, grid);
-    const onData = term.onData(grid.input);
+    const disposeInput = bindGridInput(ref.current, term, grid.input);
     // Capture the at-bottom state BEFORE the write: a large/chunked write can defeat
     // xterm's own auto-follow and strand a following user mid-scroll, so re-pin after.
     // If the user had scrolled up, leave their position alone.
@@ -1165,14 +1185,15 @@ export function TerminalPane({
           replayRef.current.active = true;
           writeReplay(term, msg.data, msg.replay, fitIfVisible, () => {
             const r = replayRef.current;
-            const applied = finishTerminalReplay(r, grid);
-            r.resyncDue = false;
-            if (!applied) sync();
+            finishTerminalReplay(r, serverGrid, sync);
             term.scrollToBottom();
           });
         } else writeAndStick(msg.data);
+      } else if (msg.type === 'server:state') {
+        grid.setConnected(msg.state.state === 'connected');
+        if (msg.state.state === 'connected') sync();
       } else if (msg.type === 'term:size' && msg.sessionId === sessionId) {
-        applyTerminalGrid(replayRef.current, msg, grid);
+        applyTerminalGrid(replayRef.current, msg, serverGrid);
         scheduleFactsAfterFit();
       } else if (msg.type === 'term:exit' && msg.sessionId === sessionId) {
         writeAndStick(`\r\n\x1b[2m[process exited with code ${msg.code}]\x1b[0m\r\n`);
@@ -1205,7 +1226,7 @@ export function TerminalPane({
       // throwy one (its dispose reads `_isDisposed`, undefined if the GL context never
       // initialized); dispose addons before the terminal that owns them.
       try {
-        onData.dispose();
+        disposeInput();
         for (const d of kittyParserDisposables) d.dispose();
         term.element?.removeEventListener('mousedown', suppressLinkMiddleDown, true);
       } catch {

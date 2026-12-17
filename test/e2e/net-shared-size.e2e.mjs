@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   assert,
+  closeApp,
   finishScenario,
   launchApp,
   logicalLines,
@@ -10,8 +11,9 @@ import {
   pollUntil,
   REPO,
   runCommand,
+  showRightView,
 } from './harness.mjs';
-import { addSshMachine } from './net-app-helpers.mjs';
+import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
 import { startServer } from './net-helpers.mjs';
 
 const WAIT = 15_000;
@@ -38,7 +40,10 @@ process.stdin.on('data', (bytes) => {
   if (key === 'm') process.stdout.write('\x1b[?1000h\x1b[?1006h');
   else if (key === 'h') {
     for (let index = 0; index < 20; index++) process.stdout.write('HISTORY ' + index + '\r\n');
-  } else if (!key.startsWith('\x1b')) process.stdout.write('INPUT ' + key + '\r\n');
+  } else if (key === 'z') process.stdout.write('\x1b[?1000l\x1b[?1006l\x1b[?1049hALT READY');
+  else if (key === '\x1b[A' || key === '\x1b[B') process.stdout.write('WHEEL REPORT');
+  else if (key === 'q') process.stdout.write('\x1b[?1049l');
+  else if (!key.startsWith('\x1b')) process.stdout.write('INPUT ' + key + '\r\n');
 });
 `;
 
@@ -67,8 +72,9 @@ export function terminalGrid(page, key) {
 
 export async function launchSharedSize({
   theme,
-  localSize = [1320, 780],
-  remoteSize = [940, 620],
+  localSize = [1580, 845],
+  remoteSize = [910, 575],
+  legacy = false,
 } = {}) {
   let host;
   let controller;
@@ -84,16 +90,21 @@ export async function launchSharedSize({
   };
   try {
     host = await startServer('size-host', { electronProfile: true, serverEnv: SSH_ENV });
+    const controllerEnv = legacy ? { ...SSH_ENV, FAKE_SSH_LINK_MINOR_11: '1' } : SSH_ENV;
     controller = await startServer('size-controller', {
       electronProfile: true,
-      serverEnv: SSH_ENV,
+      serverEnv: controllerEnv,
     });
     await host.c2.call('serverSettings.patch', { patch: { networkSelfName: 'Studio' } });
     await controller.c2.call('serverSettings.patch', { patch: { networkSelfName: 'Laptop' } });
     setProfileTheme(host.userData, theme);
     setProfileTheme(controller.userData, theme);
     local = await launchApp({ userDataDir: host.userData, openFolder: false, env: SSH_ENV });
-    remote = await launchApp({ userDataDir: controller.userData, openFolder: false, env: SSH_ENV });
+    remote = await launchApp({
+      userDataDir: controller.userData,
+      openFolder: false,
+      env: controllerEnv,
+    });
     await sizeWindow(local.app, ...localSize);
     await sizeWindow(remote.app, ...remoteSize);
     await Promise.all(
@@ -104,9 +115,14 @@ export async function launchSharedSize({
       ),
     );
 
+    writeFileSync(
+      join(host.work, 'size-note.txt'),
+      'Switch back to the terminal to see the shared grid.',
+    );
     const { sessionId } = await host.c2.call('sessions.create', {
       agentId: 'conduit:command',
       home: host.work,
+      name: 'Shared sizing fixture',
       command: { command: process.execPath, args: ['-e', PROGRAM] },
       brief: { kind: 'none' },
       placement: { focus: true },
@@ -148,6 +164,15 @@ export async function launchSharedSize({
       remotePane,
       sessionId,
       remoteKey,
+      machineName: bName,
+      async relaunchLocal() {
+        await closeApp(local.app, local.page);
+        local = await launchApp({ userDataDir: host.userData, openFolder: false, env: SSH_ENV });
+        await local.page.evaluate(() => {
+          window.__terms = {};
+        });
+        return local;
+      },
       cleanup,
     };
   } catch (error) {
@@ -162,7 +187,7 @@ const lastProgramGrid = async (page, key) =>
     .at(-1);
 
 async function run() {
-  const h = await launchSharedSize({ remoteSize: [900, 525] });
+  const h = await launchSharedSize();
   const { local, remote, localPane, remotePane, sessionId, remoteKey, controller } = h;
   const sizeOfLocal = () => terminalGrid(local.page, sessionId);
   const sizeOfRemote = () => terminalGrid(remote.page, remoteKey);
@@ -209,20 +234,50 @@ async function run() {
     const initial = await sizeOfLocal();
     assert(initial && (await gridsAgree(initial)), 'both panes show the initial grid');
 
+    const localBox = await localPane.locator('.terminal-grid-scroll').boundingBox();
+    const remoteBox = await remotePane.locator('.terminal-grid-scroll').boundingBox();
+    assert(
+      localBox &&
+        remoteBox &&
+        (localBox.width > remoteBox.width + 140 || localBox.height > remoteBox.height + 120),
+      `fixture must offer distinct grids: local=${JSON.stringify(localBox)} remote=${JSON.stringify(remoteBox)}`,
+    );
+    const diagnostics = async () => {
+      const [localGrid, remoteGrid, pty, localMirror, remoteMirror, typed] = await Promise.all([
+        sizeOfLocal(),
+        sizeOfRemote(),
+        lastProgramGrid(local.page, sessionId),
+        mirrors(localPane),
+        mirrors(remotePane),
+        visibleLines(local.page, sessionId),
+      ]);
+      const appView = h.host.c2.events
+        .filter((e) => e.type === 'term.size' && e.data.sessionId === sessionId)
+        .at(-1)?.data.owner;
+      return JSON.stringify({
+        localGrid,
+        remoteGrid,
+        pty,
+        localMirror,
+        remoteMirror,
+        appView,
+        input: typed?.filter((line) => line.startsWith('INPUT')).at(-1),
+      });
+    };
     phase('only typing takes the grid');
     await focusAt(remotePane);
+    const firstKey = Date.now();
     await remote.page.keyboard.press('a');
-    assert(
-      await pollUntil(
-        async () => {
-          const size = await sizeOfRemote();
-          return size && size !== initial && size === (await sizeOfLocal());
-        },
-        500,
-        15,
-      ),
-      'the remote claim reached both xterms',
+    const claimed = await pollUntil(
+      async () => {
+        const [left, right] = await Promise.all([sizeOfLocal(), sizeOfRemote()]);
+        return left !== initial && left === right;
+      },
+      Math.max(0, 500 - (Date.now() - firstKey)),
+      15,
     );
+    if (!claimed)
+      throw new Error(`the remote claim did not converge within 500 ms: ${await diagnostics()}`);
     const small = await sizeOfRemote();
     assert(
       await pollUntil(
@@ -247,16 +302,17 @@ async function run() {
 
     await focusAt(localPane);
     await local.page.keyboard.press('b');
+    if (!(await gridsAgree(initial)))
+      throw new Error(
+        `the local claim did not restore its full grid within 500 ms: ${await diagnostics()}`,
+      );
     assert(
       await pollUntil(
-        async () => {
-          const size = await sizeOfLocal();
-          return size && size !== small && size === (await sizeOfRemote());
-        },
-        500,
-        15,
+        async () => (await lastProgramGrid(local.page, sessionId)) === initial,
+        WAIT,
+        30,
       ),
-      'the local claim reached both xterms',
+      `the program did not reach the full local grid after the hint disappeared: ${await diagnostics()}`,
     );
     assert(
       Number((await sizeOfLocal()).split('x')[1]) > Number(small.split('x')[1]),
@@ -270,6 +326,59 @@ async function run() {
       for (let index = 0; index < 20; index++)
         assert(lines?.includes(`HISTORY ${index}`), `history line ${index} survived rows-grow`);
     }
+
+    phase('a background terminal takes the grid before parsing output');
+    await showRightView(remote.page, 'files');
+    const tree = remote.page.getByRole('tree', { name: `Files on ${h.machineName}` });
+    await tree
+      .locator('.remote-files__label', { hasText: /^size-note\.txt$/ })
+      .click({ timeout: WAIT });
+    await remotePane.waitFor({ state: 'hidden', timeout: WAIT });
+    await sizeWindow(local.app, 1460, 810);
+    assert(
+      await pollUntil(
+        async () => {
+          const size = await sizeOfLocal();
+          return (
+            size !== initial &&
+            size === (await sizeOfRemote()) &&
+            size === (await lastProgramGrid(remote.page, remoteKey))
+          );
+        },
+        WAIT,
+        30,
+      ),
+      'hidden mirror resized before reading the new PTY output',
+    );
+    await remote.page.keyboard.press('Control+Backquote');
+    await remotePane.waitFor({ state: 'visible', timeout: WAIT });
+    await focusAt(localPane);
+    await local.page.keyboard.press('z');
+    assert(
+      await pollUntil(
+        async () =>
+          (await logicalLines(remote.page, remoteKey))?.some((line) => line.includes('ALT READY')),
+        WAIT,
+        30,
+      ),
+      'the mirror received the alternate buffer',
+    );
+    await focusAt(remotePane);
+    await remote.page.mouse.wheel(0, 160);
+    assert(
+      await pollUntil(
+        async () =>
+          (await logicalLines(local.page, sessionId))?.some((line) =>
+            line.includes('WHEEL REPORT'),
+          ),
+        WAIT,
+        30,
+      ),
+      'xterm forwarded the alternate-buffer wheel as a cursor report',
+    );
+    assert(await mirrors(remotePane), 'alternate-buffer wheel left the remote as a mirror');
+    await focusAt(localPane);
+    await local.page.keyboard.press('q');
 
     phase('a mirror can resize, focus and report mouse input without changing the PTY');
     await local.page.keyboard.press('m');
@@ -337,6 +446,20 @@ async function run() {
     const finalSize = await sizeOfLocal();
     await controller.c2.call('server.restart', { reason: 'user' });
     assert(await pollUntil(() => controller.c2.closed, WAIT, 30), 'mirror server stopped');
+    const replacement = await appServerClient(controller.userData);
+    try {
+      await remotePane.locator('.xterm').waitFor({ state: 'visible', timeout: WAIT });
+      assert(
+        await pollUntil(
+          async () => (await sizeOfRemote()) === finalSize && (await mirrors(remotePane)),
+          WAIT,
+          30,
+        ),
+        'the reconnected mirror adopted the owner grid',
+      );
+    } finally {
+      replacement.close();
+    }
     assert((await sizeOfLocal()) === finalSize, 'mirror server restart preserved grid');
     assert(
       await pollUntil(
@@ -346,6 +469,74 @@ async function run() {
       ),
       'mirror restart preserved the program grid',
     );
+
+    phase('a single remaining window adopts again on relaunch');
+    await closeApp(remote.app, remote.page);
+    const relaunched = await h.relaunchLocal();
+    const restored = relaunched.page.locator(`[data-sessionid="${sessionId}"] .termpane-wrap`);
+    if (!(await restored.isVisible()))
+      await relaunched.page
+        .getByText('Shared sizing fixture', { exact: true })
+        .first()
+        .click({ timeout: WAIT });
+    await restored.locator('.xterm').waitFor({ timeout: WAIT });
+    await sizeWindow(relaunched.app, 1350, 760);
+    assert(
+      await pollUntil(
+        async () => {
+          const grid = await terminalGrid(relaunched.page, sessionId);
+          return (
+            grid &&
+            grid !== finalSize &&
+            !(await mirrors(restored)) &&
+            grid === (await lastProgramGrid(relaunched.page, sessionId))
+          );
+        },
+        WAIT,
+        30,
+      ),
+      'relaunch alone adopted a new grid without input',
+    );
+  } finally {
+    await h.cleanup();
+  }
+}
+
+async function runLegacy() {
+  const h = await launchSharedSize({ legacy: true });
+  try {
+    phase('minor 11 refits on the first counted input after a mirror resizes');
+    const { local, remote, remotePane, sessionId, remoteKey } = h;
+    await remotePane.locator('.xterm-screen').click({ position: { x: 12, y: 12 } });
+    await remote.page.keyboard.press('a');
+    assert(
+      await pollUntil(
+        async () => {
+          const grid = await terminalGrid(remote.page, remoteKey);
+          return (
+            grid === (await lastProgramGrid(local.page, sessionId)) &&
+            !(await remotePane.getByRole('button', { name: 'Use this size' }).isVisible())
+          );
+        },
+        WAIT,
+        30,
+      ),
+      'legacy claim reached the PTY',
+    );
+    const before = await terminalGrid(remote.page, remoteKey);
+    await sizeWindow(remote.app, 1180, 700);
+    await remote.page.keyboard.press('b');
+    assert(
+      await pollUntil(
+        async () => {
+          const grid = await terminalGrid(remote.page, remoteKey);
+          return grid && grid !== before && grid === (await lastProgramGrid(local.page, sessionId));
+        },
+        WAIT,
+        30,
+      ),
+      'legacy resize reached the console on the next key',
+    );
   } finally {
     await h.cleanup();
   }
@@ -354,6 +545,7 @@ async function run() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await run();
+    await runLegacy();
     await finishScenario(0);
   } catch (error) {
     console.error(error);
