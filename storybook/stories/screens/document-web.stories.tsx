@@ -46,7 +46,7 @@ function openWeb(state: 'loaded' | 'loading' | 'failed') {
     const input = await ui.findByPlaceholderText(/example.com.*localhost:5173/);
     await userEvent.type(input, editorWebUrl);
     await expect(input).toHaveValue(editorWebUrl);
-    await userEvent.click(ui.getByRole('button', { name: 'Open', exact: true }));
+    await userEvent.click(ui.getByRole('button', { name: /^Open$/ }));
   };
 }
 
