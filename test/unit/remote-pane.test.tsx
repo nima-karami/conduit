@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NetworkState } from '../../src/contracts/network-state';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 
 const h = vi.hoisted(() => ({
@@ -97,7 +98,7 @@ vi.mock('@xterm/xterm', () => ({
 vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
     proposeDimensions() {
-      return h.fitTo;
+      return { ...h.fitTo, rows: h.measuredRows?.() ?? h.fitTo.rows };
     }
     fit() {
       h.fits++;
@@ -361,6 +362,13 @@ describe('RemotePane', () => {
     const term = h.terms[0];
     expect(host.textContent).toContain(MACHINES_STR.sizedFor('bee'));
     await act(async () => term.dataHandler?.('a'));
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 120, rows: 40 },
+    });
     expect(host.textContent).not.toContain(MACHINES_STR.sizedFor('bee'));
     await emit({
       type: 'remote:state',
@@ -419,11 +427,136 @@ describe('RemotePane', () => {
     expect(scroller.style.overflowX).toBe('');
   });
 
+  it('Ctrl+C reaches the PTY during view resync without a size claim', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:state', viewId: 'v1', state: 'resyncing', since: null, size: null });
+    h.terms[0].dataHandler?.('\x03');
+    expect(inputs()).toEqual(['\x03']);
+    expect(sent('remote:resize')).toEqual([]);
+  });
+
+  it('reports a resize back to the last echoed size while a newer report is outstanding', async () => {
+    await renderPane();
+    await emit(attached(true));
+    h.fitTo = { cols: 100, rows: 30 };
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+    const resize = async (cols: number) => {
+      h.fitTo = { cols, rows: 30 };
+      await act(async () => {
+        for (const cb of h.roCallbacks) cb();
+      });
+    };
+    await resize(125);
+    await resize(100);
+    expect(sent('remote:resize').map((m) => m.type === 'remote:resize' && m.cols)).toEqual([
+      125, 100,
+    ]);
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 125, rows: 30 },
+    });
+    expect(h.terms[0].cols).toBe(100);
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 100, rows: 30 },
+    });
+    expect(h.terms[0].cols).toBe(100);
+  });
+
+  const online: NetworkState = {
+    machineId: 'local',
+    selfName: 'Local',
+    listening: [],
+    machines: [],
+    pairing: null,
+    pendingInvite: null,
+    links: [
+      {
+        machineId: REMOTE.machineId,
+        trust: 'own',
+        name: 'bee',
+        transport: 'ssh',
+        state: 'up',
+        editToken: 'test',
+        linkId: 'link-a',
+        since: '',
+        revokedBy: null,
+        addresses: [],
+        capabilities: { messaging: true, monitor: true, drive: true },
+        peerCapabilities: { messaging: true, monitor: true, drive: true },
+        unsupported: [],
+        fingerprint: '',
+        lastActivity: null,
+        snapshot: null,
+      },
+    ],
+  };
+
+  it('requests link state and reattaches after its server reconnects', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    await emit({ type: 'server:state', state: { state: 'connected' } });
+    expect(sent('network:get')).toHaveLength(1);
+    await emit({ type: 'network:state', state: online });
+    expect(sent('remote:attach')).toHaveLength(2);
+    expect(h.terms[0].disposed).toBe(true);
+  });
+
+  it('preserves the last screen of an ended pane after its server reconnects', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:state', viewId: 'v1', state: 'exited', since: null, size: null });
+    await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    await emit({ type: 'server:state', state: { state: 'connected' } });
+    await emit({ type: 'network:state', state: online });
+    expect(sent('remote:attach')).toHaveLength(1);
+    expect(h.terms[0].disposed).toBe(false);
+    expect(h.terms[0].written.at(-1)).toContain(MACHINES_STR.processExited);
+  });
+
+  it('a first writable view refits when the serving server grants the grid', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+    expect(sent('remote:resize')).toEqual([
+      expect.objectContaining({ viewId: 'v1', cols: 120, rows: 40, claim: false }),
+    ]);
+  });
+
+  it('a held claim reports the proposal while leaving the live buffer at the shared grid', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Mac' } });
+    const term = h.terms[0];
+    term.dataHandler?.('a');
+    term.dataHandler?.('b');
+    expect(sent('remote:resize')).toEqual([
+      expect.objectContaining({ cols: 120, rows: 40, claim: true }),
+    ]);
+    expect(inputs()).toEqual(['a', 'b']);
+    expect([term.cols, term.rows]).toEqual([100, 30]);
+  });
+
   it('a minor-11 mirror owner refits on the first counted input after a layout change', async () => {
     await renderPane();
     await emit(attached(true));
     const term = h.terms[0];
     await act(async () => term.dataHandler?.('a'));
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 120, rows: 40 },
+    });
     h.fitTo = { cols: 105, rows: 35 };
     await act(async () => {
       for (const callback of h.roCallbacks) callback();

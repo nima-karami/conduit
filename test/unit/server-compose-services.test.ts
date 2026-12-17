@@ -394,6 +394,23 @@ describe('compose: dispatch routing', () => {
     expect(termInput).not.toHaveBeenCalled();
   });
 
+  it('releases the app owner and keeps the PTY grid when its only connection disconnects', async () => {
+    const { services, sent, userData } = await harness();
+    await services.core.start();
+    const sessionId = await services.openSession(SHELL.id, userData);
+    const peer = { subscribed: true };
+    const size = { cols: 100, rows: 35 };
+    await answer(services, 'term.resize', { sessionId, ...size }, peer);
+    await vi.waitFor(() => expect(services.runtime.get(sessionId)?.size).toEqual(size));
+    services.disconnected(peer);
+    expect(of(sent, 'term.size').at(-1)).toEqual({
+      sessionId,
+      size,
+      owner: { owner: 'none', name: null },
+    });
+    expect(services.runtime.get(sessionId)?.size).toEqual(size);
+  });
+
   it('a scheduler delivery leaves terminal size ownership alone', async () => {
     const h = await harness();
     await h.services.core.start();

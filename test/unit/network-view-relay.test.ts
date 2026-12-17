@@ -32,6 +32,7 @@ function setup(minor = 11) {
   const left = vi.fn();
   const deps = {
     peerMinor: () => minor,
+    canDrive: () => link.capabilities.drive,
     viewing,
     left,
     ownerFor: () => ({ owner: 'other', name: 'Mac' }) as const,
@@ -67,6 +68,9 @@ function setup(minor = 11) {
     },
     full: () => {
       room = false;
+    },
+    releaseRoom: () => {
+      room = true;
     },
     unlink: () => {
       linked = false;
@@ -272,20 +276,17 @@ it.each([11, 12])('announces the grid then the owner when supported by minor %d'
   );
 });
 
-it.each(['close', 'down', 'resync', 'exit', 'refusal'] as const)(
+it.each(['close', 'down', 'exit', 'refusal'] as const)(
   'a view that ends leaves on %s',
   async (reason) => {
     const h = setup();
+    h.link.capabilities.drive = true;
     await h.open();
-    expect(h.viewing).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
+    expect(h.viewing).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' }, geometry);
     if (reason === 'close') await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
     if (reason === 'down') {
       h.link.state = 'down';
       h.relay.linkChanged(machine);
-    }
-    if (reason === 'resync') {
-      h.full();
-      h.events().data('bytes');
     }
     if (reason === 'exit') h.events().end('exited', 0);
     if (reason === 'refusal') {
@@ -319,6 +320,7 @@ it('a view.owner frame becomes remote.owner only for the matching view and peer'
 
 it('closing the last view also releases the matching legacy claim', async () => {
   const h = setup();
+  h.link.capabilities.drive = true;
   await h.open('v1');
   await h.open('v2');
   await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
@@ -326,4 +328,27 @@ it('closing the last view also releases the matching legacy claim', async () => 
   expect(h.left).not.toHaveBeenCalledWith('s1', { machineId: machine, viewId: null });
   await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v2' });
   expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: null });
+});
+
+it('a monitor-only view does not contend for size ownership', async () => {
+  const h = setup(12);
+  await h.open();
+  expect(h.viewing).not.toHaveBeenCalled();
+});
+
+it('a backpressure resync retains the existing size viewer until the reopened view closes', async () => {
+  const h = setup(12);
+  h.link.capabilities.drive = true;
+  await h.open();
+  expect(h.viewing).toHaveBeenCalledTimes(1);
+  h.full();
+  h.events().data('output');
+  expect(h.frames.at(-1)).toMatchObject({ t: 'view.end', reason: 'resync' });
+  expect(h.left).not.toHaveBeenCalled();
+  h.releaseRoom();
+  await h.open();
+  expect(h.frames.at(-2)).toMatchObject({ t: 'view.opened', viewId: 'v1' });
+  expect(h.viewing).toHaveBeenCalledTimes(1);
+  await h.relay.onFrame(machine, { t: 'view.close', viewId: 'v1' });
+  expect(h.left).toHaveBeenCalledWith('s1', { machineId: machine, viewId: 'v1' });
 });

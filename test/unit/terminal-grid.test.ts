@@ -12,7 +12,7 @@ const OTHER = { owner: 'other', name: 'Mac' } as const;
 
 function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
   let visible = true;
-  const events: unknown[] = [];
+  const events: [string, ...unknown[]][] = [];
   const term = {
     ...GRID,
     options: { fontSize: 14 },
@@ -22,7 +22,10 @@ function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
     },
   };
   const fit = {
-    proposeDimensions: vi.fn(() => OWN),
+    proposeDimensions: vi.fn(() => {
+      events.push(['propose', term.options.fontSize]);
+      return OWN;
+    }),
     fit: vi.fn(() => {
       events.push(['fit', term.options.fontSize]);
       term.resize(OWN.cols, OWN.rows);
@@ -69,7 +72,7 @@ it.each(['a', '\x1b[200~two lines\n\x1b[201~'])(
     const { view, events } = rig();
     view.input(data);
     expect(events).toEqual([
-      ['fit', 14],
+      ['propose', 14],
       ['report', OWN, true],
       ['send', data],
     ]);
@@ -94,7 +97,7 @@ it('a mirror takes the exact grid and reports nothing on refit', () => {
   view.refit();
   expect([term.cols, term.rows, term.options.fontSize]).toEqual([220, 62, 9.8]);
   expect(onChange).toHaveBeenLastCalledWith({ owner: OTHER, scrollX: true });
-  expect(events).toEqual([]);
+  expect(events.filter(([kind]) => kind === 'report')).toEqual([]);
 });
 
 it('an owner refit reports without a claim', () => {
@@ -110,9 +113,10 @@ it('claim restores the chosen font size before fitting', () => {
   const { view, term, events } = rig();
   view.apply(GRID, OTHER);
   expect(term.options.fontSize).toBeLessThan(14);
+  events.length = 0;
   view.claim();
   expect(events).toEqual([
-    ['fit', 14],
+    ['propose', 14],
     ['report', OWN, true],
   ]);
 });
@@ -200,7 +204,7 @@ describe('grid, PTY sizing gate and ownership together', () => {
     const view = createGridView({
       term,
       fit: { fit: () => term.resize(OWN.cols, rows), proposeDimensions: geometry },
-      fitAsOwner: () => term.resize(OWN.cols, OWN.rows),
+      proposeAsOwner: () => OWN,
       visible: () => true,
       chosenFontSize: () => 14,
       initialOwner: YOU,
@@ -300,7 +304,7 @@ it.each(['\x1b[A', '\x1b[B', '\x1b[D'])(
     expect(events).toEqual([['send', data]]);
     view.input(data);
     expect(events.slice(1)).toEqual([
-      ['fit', 14],
+      ['propose', 14],
       ['report', OWN, true],
       ['send', data],
     ]);

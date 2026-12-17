@@ -17,9 +17,9 @@ import { terminalGpu } from '../terminal-gpu';
 import {
   bindGridInput,
   createGridView,
-  fitInOwnerLayout,
   type GridView,
   legacyOwner,
+  proposeInOwnerLayout,
   registerGridView,
 } from '../terminal-grid';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
@@ -145,6 +145,7 @@ export function RemotePane({
     let grid: GridView | null = null;
     let unregisterGrid: (() => void) | undefined;
     let currentSize: TermGeometry | undefined;
+    let lastSizeReport: TermGeometry | null = null;
     let announcedOwner: SizeOwnerState | undefined;
     let claimed: TermGeometry | null = null;
     let legacyStale = false;
@@ -175,6 +176,10 @@ export function RemotePane({
     const resizeObserver = new ResizeObserver(refit);
     resizeObserver.observe(host);
 
+    const acceptSize = (size: TermGeometry, owner: SizeOwnerState) => {
+      if (grid?.apply(size, owner)) lastSizeReport = owner.owner === 'you' ? size : null;
+    };
+
     const handle = (m: RemoteMessage) => {
       if (!term || !grid) return;
       if (m.type === 'remote:owner') {
@@ -182,7 +187,7 @@ export function RemotePane({
           claimed === null && grid.owner.owner !== 'you' && m.owner.owner === 'you';
         announcedOwner = m.owner;
         legacyStale = false;
-        if (currentSize) grid.apply(currentSize, m.owner);
+        if (currentSize) acceptSize(currentSize, m.owner);
         if (fitOnAdoption) grid.refit();
         return;
       }
@@ -192,7 +197,7 @@ export function RemotePane({
       }
       if (m.size) {
         currentSize = m.size;
-        grid.apply(m.size, announcedOwner ?? legacyOwner(m.size, claimed, machineNameRef.current));
+        acceptSize(m.size, announcedOwner ?? legacyOwner(m.size, claimed, machineNameRef.current));
       }
       switch (m.state) {
         case 'live':
@@ -222,6 +227,7 @@ export function RemotePane({
 
     const onHost = (m: HostToWebview) => {
       if (m.type === 'server:state' || m.type === 'network:state') {
+        if (ended) return;
         if (m.type === 'network:state') {
           const link = m.state.links.find((entry) => entry.machineId === machineId);
           linkUp = link?.state === 'up' || link?.state === 'degraded';
@@ -233,6 +239,8 @@ export function RemotePane({
             pasteReady.current = false;
             grid?.setConnected(false);
             setFrozen(true);
+          } else if (reconnecting) {
+            post({ type: 'network:get' });
           }
         }
         if (reconnecting && localServerUp && linkUp) {
@@ -299,16 +307,17 @@ export function RemotePane({
       grid = createGridView({
         term: t,
         fit,
-        fitAsOwner: () => fitInOwnerLayout(host, fit),
+        proposeAsOwner: () => proposeInOwnerLayout(host, fit),
         visible: () => visibleRef.current && host.offsetWidth > 0 && host.offsetHeight > 0,
         chosenFontSize: () => settingsRef.current.terminalFontSize,
         initialOwner: NO_OWNER,
         report(size, claim) {
-          if (!pasteReady.current || (!claim && !sizeDiffers(currentSize ?? null, size))) return;
+          if (!pasteReady.current || (!claim && !sizeDiffers(lastSizeReport, size))) return;
           if (claim) {
             claimed = size;
             legacyStale = false;
           }
+          lastSizeReport = size;
           if (announcedOwner) grid?.noteReport(size);
           post({
             type: 'remote:resize',
@@ -318,10 +327,6 @@ export function RemotePane({
             sessionId,
             ...size,
           });
-          if (!announcedOwner && claim) {
-            currentSize = size;
-            grid?.apply(size, legacyOwner(size, claimed, machineNameRef.current));
-          }
         },
         send: (data) => post({ type: 'remote:input', machineId, sessionId, data }),
         onChange: setGridState,
@@ -330,8 +335,9 @@ export function RemotePane({
       if (driveOn) unregisterGrid = registerGridView(remoteKeyId({ machineId, sessionId }), grid);
       grid.apply(result.size, legacyOwner(result.size, claimed, machineNameRef.current));
       disposeInput = bindGridInput(host, t, (data, source) => {
-        if (!pasteReady.current) return;
-        if (legacyStale && source !== 'pointer' && isCountedInput(data)) grid?.claim();
+        if (!driveOn || ended) return;
+        if (pasteReady.current && legacyStale && source !== 'pointer' && isCountedInput(data))
+          grid?.claim();
         grid?.input(data, source);
       });
 

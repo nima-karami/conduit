@@ -51,7 +51,7 @@ export interface GridView {
 export function createGridView(o: {
   term: Pick<Terminal, 'cols' | 'rows' | 'resize' | 'options'>;
   fit: Pick<FitAddon, 'fit' | 'proposeDimensions'>;
-  fitAsOwner?(): void;
+  proposeAsOwner?(): TermGeometry | undefined;
   visible(): boolean;
   chosenFontSize(): number;
   initialOwner: SizeOwnerState;
@@ -93,17 +93,25 @@ export function createGridView(o: {
     notify(layout.scrollX);
   };
 
-  const fitAndReport = (claim: boolean) => {
+  const fitAndReport = () => {
     term.options.fontSize = o.chosenFontSize();
-    if (claim && o.fitAsOwner) o.fitAsOwner();
-    else fit.fit();
-    o.report({ cols: term.cols, rows: term.rows }, claim);
+    fit.fit();
+    o.report({ cols: term.cols, rows: term.rows }, false);
   };
 
   const claim = () => {
     if (!alive || !connected || !o.visible()) return;
+    const previousFont = term.options.fontSize;
+    let size: TermGeometry | undefined;
+    term.options.fontSize = o.chosenFontSize();
+    try {
+      size = o.proposeAsOwner ? o.proposeAsOwner() : fit.proposeDimensions();
+    } finally {
+      term.options.fontSize = previousFont;
+    }
+    if (!size) return;
     claimPending = true;
-    fitAndReport(true);
+    o.report(size, true);
   };
 
   return {
@@ -144,7 +152,7 @@ export function createGridView(o: {
     },
     refit() {
       if (!alive || !connected || !o.visible()) return;
-      if (owner.owner === 'you') fitAndReport(false);
+      if (owner.owner === 'you') fitAndReport();
       else if (!claimPending) mirror();
     },
     input(data, source) {
@@ -160,7 +168,10 @@ export function createGridView(o: {
   };
 }
 
-export function fitInOwnerLayout(host: HTMLElement, fit: Pick<FitAddon, 'fit'>): void {
+export function proposeInOwnerLayout(
+  host: HTMLElement,
+  fit: Pick<FitAddon, 'proposeDimensions'>,
+): TermGeometry | undefined {
   const scroller = host.closest<HTMLElement>('.terminal-grid-scroll');
   const hint = scroller?.parentElement?.querySelector<HTMLElement>(':scope > .terminal-size-hint');
   const display = hint?.style.display ?? '';
@@ -169,7 +180,7 @@ export function fitInOwnerLayout(host: HTMLElement, fit: Pick<FitAddon, 'fit'>):
   if (hint) hint.style.display = 'none';
   if (scroller) scroller.style.overflowX = 'hidden';
   try {
-    fit.fit();
+    return fit.proposeDimensions();
   } finally {
     if (hint) hint.style.display = display;
     if (scroller) scroller.style.overflowX = overflowX;

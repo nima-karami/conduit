@@ -76,8 +76,8 @@ import { terminalGpu } from '../terminal-gpu';
 import {
   bindGridInput,
   createGridView,
-  fitInOwnerLayout,
   type GridView,
+  proposeInOwnerLayout,
   registerGridView,
 } from '../terminal-grid';
 import { lastPick, notePick } from '../terminal-link-picks';
@@ -324,8 +324,6 @@ export function TerminalPane({
   const ref = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const gridRef = useRef<GridView | null>(null);
-  const connectedRef = useRef(false);
-  connectedRef.current = serverState.state === 'connected';
   const syncGridRef = useRef<() => void>(() => {});
   // While a cold replay is queued its runs own the terminal's size: a fit landing between a run's
   // resize and its bytes would write them at the wrong width. Deferred fits rerun when it ends.
@@ -1151,10 +1149,7 @@ export function TerminalPane({
     const grid = createGridView({
       term,
       fit,
-      fitAsOwner: () => {
-        const host = ref.current;
-        if (host) fitInOwnerLayout(host, fit);
-      },
+      proposeAsOwner: () => (ref.current ? proposeInOwnerLayout(ref.current, fit) : undefined),
       visible: () =>
         visibleRef.current && !!ref.current?.offsetWidth && !!ref.current?.offsetHeight,
       chosenFontSize: () => termFontRef.current,
@@ -1171,7 +1166,7 @@ export function TerminalPane({
       onChange: setGridState,
     });
     gridRef.current = grid;
-    if (!connectedRef.current) grid.setConnected(false);
+    grid.setConnected(false);
     const serverGrid = {
       apply(size: TermGeometry, owner: GridView['owner']) {
         const applied = grid.apply(size, owner);
@@ -1199,9 +1194,6 @@ export function TerminalPane({
             term.scrollToBottom();
           });
         } else writeAndStick(msg.data);
-      } else if (msg.type === 'server:state') {
-        grid.setConnected(msg.state.state === 'connected');
-        if (msg.state.state === 'connected') sync();
       } else if (msg.type === 'term:size' && msg.sessionId === sessionId) {
         applyTerminalGrid(replayRef.current, msg, serverGrid);
         scheduleFactsAfterFit();
@@ -1304,8 +1296,13 @@ export function TerminalPane({
     else textarea?.removeAttribute('aria-description');
   }, [exitDescription]);
 
-  // Refit and report the new cols/rows, but only when the pane is visible (fitting a
-  // hidden pane yields a garbage column count). Shared by the effects below.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A new session's grid must join the current connection even if the state did not change.
+  useEffect(() => {
+    const connected = serverState.state === 'connected';
+    gridRef.current?.setConnected(connected);
+    if (connected) syncGridRef.current();
+  }, [serverState.state, sessionId]);
+
   const refitVisibleTerminal = useCallback(() => syncGridRef.current(), []);
 
   // Re-theme the live terminal on theme/surface-colour change so its background recolours in
