@@ -3,6 +3,7 @@ import mermaid from 'mermaid';
 import { useEffect, useState } from 'react';
 import { fn, userEvent, waitFor, within } from 'storybook/test';
 import { MermaidZoomOverlay } from '../../../webview/components/mermaid-zoom-overlay';
+import { buildMermaidConfig } from '../../../webview/mermaid-theme';
 import { diagramSource } from '../../fixtures/viewers';
 
 const meta = {
@@ -14,7 +15,7 @@ const meta = {
     const [failure, setFailure] = useState<Error | null>(null);
     useEffect(() => {
       let active = true;
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+      mermaid.initialize(buildMermaidConfig(getComputedStyle(document.documentElement)));
       void mermaid.render('orchard-inventory-flow', diagramSource).then(
         ({ svg }) => {
           if (active) setImage(svg);
