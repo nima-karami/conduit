@@ -13058,7 +13058,7 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
     expect(reply).toMatchObject({ result: { ok: false, message: 'the link dropped' } });
   });
 
-  it('a remote permission allow with a grant is sent when the mirror says grantable', async () => {
+  it('a remote permission allow forwards the selected choice from a complete grantable mirror', async () => {
     const { network, answerRemoteRequest } = remoteNet();
     const h = harness({ network });
     await h.host.start();
@@ -13067,11 +13067,20 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
         id: 'p1',
         kind: 'permission',
         title: 'Open a session',
-        permission: { tool: 'open_session', why: 'routed', grantable: true },
+        permission: {
+          tool: 'open_session',
+          why: 'routed',
+          grantable: true,
+          detail: 'Tool: open_session',
+          choices: [grant],
+        },
       }),
     ]);
     const replies = await answerFrom(h, `p1@${M}`, { outcome: 'allowed', grant });
-    expect(answerRemoteRequest).toHaveBeenCalledWith(M, 'p1', { outcome: 'allowed', grant: true });
+    expect(answerRemoteRequest).toHaveBeenCalledWith(M, 'p1', {
+      outcome: 'allowed',
+      grantChoice: grant,
+    });
     expect(replies[0]).toMatchObject({ result: { ok: true } });
   });
 
@@ -13083,7 +13092,12 @@ describe('createConduitMcpHost — remote requests (CON-42 A side)', () => {
       mirrorOf({
         id: 'p2',
         kind: 'permission',
-        permission: { tool: 'open_session', why: 'forced', grantable: false },
+        permission: {
+          tool: 'open_session',
+          why: 'forced',
+          grantable: false,
+          detail: 'Tool: open_session',
+        },
       }),
     ]);
     const replies = await answerFrom(h, `p2@${M}`, { outcome: 'allowed', grant });
