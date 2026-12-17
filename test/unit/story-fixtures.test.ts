@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, it } from 'vitest';
 
 const privatePath = /(?:\b[A-Za-z]:[\\/]|\/(?:home|Users)\/)/;
@@ -7,7 +7,11 @@ const email = /[\w.+-]+@([\w.-]+\.[A-Za-z]{2,})\b/g;
 const secret = /['"`](?:ghp_|github_pat_|sk-|xox)[\w-]/;
 
 function isFixtureFile(file: string) {
-  return /\.(?:tsx?|mjs|json)$/.test(file) && !/(?:^|[\\/])[^\\/]*lock[^\\/]*\.json$/.test(file);
+  const name = basename(file);
+  return (
+    /\.(?:tsx?|mjs|json)$/.test(name) &&
+    !['package-lock.json', 'npm-shrinkwrap.json'].includes(name)
+  );
 }
 
 function hasPrivateData(source: string) {
@@ -36,8 +40,9 @@ it('identifies planted private data in TypeScript, JavaScript and JSON fixtures'
   const samples = [
     ["const path = '/home/example/project';", 'example.ts'],
     ["export const secret = 'ghp_example';", 'example.mjs'],
-    ['{"email":"alex@example.org"}', 'example.json'],
+    ['{"email":"alex@example.org"}', 'blocked-fixture.json'],
   ] as const;
+  expect(isFixtureFile('storybook/package-lock.json')).toBe(false);
   for (const [source, file] of samples) {
     expect(isFixtureFile(file) && hasPrivateData(source)).toBe(true);
   }
