@@ -144,8 +144,16 @@ function harness(
     now: () => at,
     ...over,
   };
+  const serve = createFsServe(deps);
   return {
-    serve: createFsServe(deps),
+    serve: {
+      ...serve,
+      onFrame: (
+        id: Parameters<typeof serve.onFrame>[0],
+        frame: Parameters<typeof serve.onFrame>[1],
+        channel: Parameters<typeof serve.onFrame>[2] = 'accepted',
+      ) => serve.onFrame(id, frame, channel),
+    },
     deps,
     sent,
     audits,

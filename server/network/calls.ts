@@ -17,6 +17,7 @@ import {
   type RoutedTool,
 } from '../../src/contracts/link-protocol';
 import type { RemoteCaller } from '../../src/contracts/remote-principal';
+import type { LinkChannel } from '../../src/network/link-channel';
 import { isController, type LinkRecord, type OwnLinkRecord } from '../../src/network/link-file';
 import type { AuditSink } from './audit-log';
 
@@ -76,7 +77,7 @@ export interface CallsDeps {
 export interface Calls {
   inboundPrincipal(machineId: string, handle: string): RemoteCaller | null;
   /** Serving side for a `call` frame; always answers it with exactly one call.result. */
-  serveCall(machineId: string, frame: CallFrame): Promise<void>;
+  serveCall(machineId: string, frame: CallFrame, channel: LinkChannel | null): Promise<void>;
   /** Routing side: runs a session tool on a machine I dialed, as `principalHandle` on my side. */
   call(
     machineId: string,
@@ -182,9 +183,13 @@ export function createCalls(deps: CallsDeps): Calls {
     };
   };
 
-  const serveCall = async (machineId: string, frame: CallFrame): Promise<void> => {
+  const serveCall = async (
+    machineId: string,
+    frame: CallFrame,
+    channel: LinkChannel | null,
+  ): Promise<void> => {
     const link = deps.linkOf(machineId);
-    if (link === null || !isInboundSsh(link))
+    if (channel !== 'accepted' || !isInboundSsh(link))
       return refuse(
         machineId,
         frame.id,

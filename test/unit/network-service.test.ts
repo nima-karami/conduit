@@ -75,6 +75,7 @@ interface ServerOpts {
   futureGuestStore?: boolean;
   beforeCreate?(dir: string): void;
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
+  policySnapshot?: ReturnType<NetworkDeps['policyPorts']['b']['policyDoc']>;
   sshConfig?: () => string | null;
   sessions?: LocalMonitorSession[];
   log?: NetworkDeps['log'];
@@ -455,7 +456,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     },
     policyPorts: {
       b: {
-        policyDoc: () => null,
+        policyDoc: () => opts.policySnapshot ?? null,
         onPolicyDocChange: () => () => {},
         applyRemotePolicy: () => ({
           ok: false,
@@ -688,7 +689,43 @@ async function signedPeer(stream: Duplex, id: Identity, frames: LinkFrame[]) {
   return result;
 }
 
+async function acceptedPeer(dir: string, peerIdentity: Identity, frames: LinkFrame[]) {
+  const socket = createConnection(join(dirname(dir), 'conduit-link.sock'));
+  cleanup.push(() => {
+    socket.destroy();
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.once('connect', resolve);
+    socket.once('error', reject);
+  });
+  const secret = readFileSync(join(dirname(dir), 'server-secret'), 'utf8').trim();
+  const body = Buffer.from(JSON.stringify({ t: 'bridge', v: 1, secret }));
+  const preamble = Buffer.alloc(4 + body.length);
+  preamble.writeUInt32BE(body.length, 0);
+  body.copy(preamble, 4);
+  socket.write(preamble);
+  return signedPeer(socket, peerIdentity, frames);
+}
+
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
+  it('resends the policy snapshot when a one-way controller replaces its accepted stream', async () => {
+    const local = server('served', undefined, {
+      policySnapshot: { rev: 7, doc: { profiles: [], assignments: [] }, grants: [] },
+    });
+    const peer = loadIdentity(testTempDir('replacement-controller-'));
+    if (peer.kind === 'newer') throw new Error('unexpected peer identity');
+    await local.net.start();
+    const first: LinkFrame[] = [];
+    const second: LinkFrame[] = [];
+    await acceptedPeer(local.dir, peer.identity, first);
+    await until(() => first.some((frame) => frame.t === 'policy.changed'));
+    await acceptedPeer(local.dir, peer.identity, second);
+    await until(() => second.some((frame) => frame.t === 'policy.changed'), 2_500);
+    expect(second.filter((frame) => frame.t === 'policy.changed')).toEqual([
+      { t: 'policy.changed', rev: 7, doc: { profiles: [], assignments: [] }, grants: [] },
+    ]);
+  });
+
   it('invalidates native review on an authenticated same-state SSH replacement', async () => {
     let owner: ReturnType<typeof createRemotePolicy> | null = null;
     const dials: Array<{ peer: ReturnType<typeof signedPeer>; frames: LinkFrame[] }> = [];
@@ -709,7 +746,11 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       return { stream: near, failure: async () => null };
     });
     cleanup.push(() => spy.mockRestore());
-    const a = server('controller', undefined, { identity: localIdentity, policySink: () => owner });
+    const a = server('controller', undefined, {
+      identity: localIdentity,
+      policySink: () => owner,
+      policySnapshot: { rev: 7, doc: { profiles: [], assignments: [] }, grants: [] },
+    });
     let nextId = 0;
     const controller = createRemotePolicy({
       network: () => a.net.port(),
@@ -750,21 +791,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     const push = initial.frames.find((frame) => frame.t === 'policy.push');
     if (push?.t !== 'policy.push') throw new Error('missing push');
     const oldToken = ui().policy.editToken;
-    const socket = createConnection(join(dirname(a.dir), 'conduit-link.sock'));
-    cleanup.push(() => {
-      socket.destroy();
-    });
-    await new Promise<void>((resolve, reject) => {
-      socket.once('connect', resolve);
-      socket.once('error', reject);
-    });
-    const secret = readFileSync(join(dirname(a.dir), 'server-secret'), 'utf8').trim();
-    const body = Buffer.from(JSON.stringify({ t: 'bridge', v: 1, secret }));
-    const preamble = Buffer.alloc(4 + body.length);
-    preamble.writeUInt32BE(body.length, 0);
-    body.copy(preamble, 4);
-    socket.write(preamble);
-    const accepted = await signedPeer(socket, peerIdentity, []);
+    const accepted = await acceptedPeer(a.dir, peerIdentity, []);
     const changed = {
       profiles: [],
       assignments: [
@@ -792,6 +819,44 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     expect(ui().policy.editToken).toBe(oldToken);
     expect(ui().nativeReviewRequired).toBe(false);
     expect(ui().rev).toBe(3);
+
+    const pendingFs = call(a.net, 'remote.fs.stat', {
+      machineId: id,
+      sessionId: 's1',
+      path: '/work/item',
+    }).catch((error: Error) => ({ error: error.message }));
+    const pendingGit = call(a.net, 'remote.git', {
+      machineId: id,
+      sessionId: 's1',
+      root: '/work',
+      op: 'status',
+      args: {},
+    }).catch((error: Error) => ({ error: error.message }));
+    await until(
+      () =>
+        initial.frames.some((frame) => frame.t === 'fs.req') &&
+        initial.frames.some((frame) => frame.t === 'git.req'),
+    );
+    const fs = initial.frames.find((frame) => frame.t === 'fs.req');
+    const git = initial.frames.find((frame) => frame.t === 'git.req');
+    if (fs?.t !== 'fs.req' || git?.t !== 'git.req') throw new Error('missing outgoing requests');
+    const acceptedFrames: LinkFrame[] = [];
+    await acceptedPeer(a.dir, peerIdentity, acceptedFrames);
+    await until(() => acceptedFrames.some((frame) => frame.t === 'policy.changed'));
+    first.send({
+      t: 'fs.res',
+      id: fs.id,
+      ok: true,
+      result: { op: 'stat', kind: 'file', size: 4, mtimeMs: 5 },
+    });
+    first.send({
+      t: 'git.res',
+      id: git.id,
+      ok: true,
+      result: { op: 'status', root: '/work', snapshot: null },
+    });
+    expect(await pendingFs).toEqual({ kind: 'file', size: 4, mtimeMs: 5 });
+    expect(await pendingGit).toMatchObject({ op: 'status', root: '/work', snapshot: null });
 
     expect(await a.net.addSshPeer(endpoint)).toEqual(added);
     const second = dials[1];
@@ -1525,6 +1590,13 @@ describe('a linked machine seen from the owner side', () => {
       expect(a.net.port().remoteEntries()).toEqual([
         expect.objectContaining({ machineId: bId, handle: 'echo-1', link: 'up' }),
       ]);
+      await call(b.net, 'remote.input', {
+        machineId: aId,
+        sessionId: 'sid-on-b',
+        data: 'during-outage',
+      });
+      await until(() => messages.includes('during-outage'));
+      expect(aView()?.state).toBe('down');
       const offlineSeq = aView()?.snapshot?.seq ?? 0;
       await until(
         () =>

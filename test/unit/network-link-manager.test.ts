@@ -31,6 +31,7 @@ import {
 import type { SshDial, SshEndpoint } from '../../src/contracts/ssh-link';
 import { MAX_NAME_CHARS } from '../../src/network/addresses';
 import { encodeFrame, FrameDecoder } from '../../src/network/frame-codec';
+import type { LinkChannel } from '../../src/network/link-channel';
 import type { LinkRecord, OwnLinkRecord } from '../../src/network/link-file';
 import { parseOutboxFile } from '../../src/network/outbox';
 import { linkIdFor } from '../../src/network/pairing-transcript';
@@ -77,7 +78,9 @@ interface Node {
   /** Warnings the manager logged, by message. */
   warns: string[];
   /** Where frames that aren't link control go; messaging wires itself in here. */
-  setFrameSink(fn: (machineId: string, frame: LinkFrame) => void): void;
+  setFrameSink(
+    fn: (machineId: string, frame: LinkFrame, channel: LinkChannel | null) => void,
+  ): void;
   setStateSink(fn: () => void): void;
   setReplacementSink(fn: (machineId: string) => void): void;
   /** add() the way the composer does it: store the record, then trust its certificate. */
@@ -110,7 +113,8 @@ async function node(
   const audit: AuditEvent[] = [];
   const ownerKeys: Array<{ publicKey: string; privateKey: string }> = [];
   const warns: string[] = [];
-  let frameSink: (machineId: string, frame: LinkFrame) => void = () => undefined;
+  let frameSink: (machineId: string, frame: LinkFrame, channel: LinkChannel | null) => void = () =>
+    undefined;
   let stateSink = () => {};
   let replacementSink: (machineId: string) => void = () => undefined;
   const n = {
@@ -121,7 +125,9 @@ async function node(
     scheduledDelays: [] as number[],
     store,
     warns,
-    setFrameSink: (fn: (machineId: string, frame: LinkFrame) => void) => {
+    setFrameSink: (
+      fn: (machineId: string, frame: LinkFrame, channel: LinkChannel | null) => void,
+    ) => {
       frameSink = fn;
     },
     setStateSink: (fn: () => void) => {
@@ -153,7 +159,7 @@ async function node(
       return () => clearTimeout(h);
     },
     onMalformedMessage: () => undefined,
-    onFrame: (machineId, frame) => frameSink(machineId, frame),
+    onFrame: (machineId, frame, channel) => frameSink(machineId, frame, channel),
     changed: () => {
       n.changes += 1;
       stateSink();
@@ -916,6 +922,7 @@ function messagingOver(
         linkId: v.linkId,
         name: v.name,
         trust: v.trust,
+        transport: v.transport,
         state: v.state,
         capabilities: v.capabilities,
         peerCapabilities: v.peerCapabilities,
@@ -929,8 +936,8 @@ function messagingOver(
     now: Date.now,
     after,
   });
-  n.setFrameSink((machineId, f) => {
-    if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') svc.onFrame(machineId, f);
+  n.setFrameSink((machineId, f, channel) => {
+    if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') svc.onFrame(machineId, f, channel);
   });
   svc.start();
   cleanup.push(() => svc.stop());
@@ -1386,6 +1393,92 @@ describe('ssh links', { timeout: 60_000 }, () => {
     expect('tombstone' in (a.store.byServerKey(bKey) ?? {})).toBe(false);
   });
 
+  it('preserves accepted state and capability edits after an incompatible dial and a fresh add', async () => {
+    let oldHello: HelloFrame | undefined;
+    let dial = refuseSsh;
+    const pair = await sshPair(true, (endpoint) => {
+      const old = oldHello;
+      if (!old) return dial(endpoint);
+      const reply = claimingStream((hello) => ({
+        ...old,
+        nonce: hello.nonce,
+        protocol: { ...LINK_PROTOCOL, minor: 12 },
+      }));
+      return { stream: reply.stream, failure: async () => null };
+    });
+    const { a, b, ssh } = pair;
+    dial = ssh.dial;
+    await b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' });
+    await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+    expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+    await expectMutual(a, b);
+    oldHello = helloOf(b);
+    ssh.dropLast();
+    await until(() => a.manager.channelState(b.id.machineId, 'dialed') === 'incompatible');
+    expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('up');
+    const view = a.manager.view(b.id.machineId);
+    if (!view) throw new Error('missing mutual link');
+    expect
+      .soft(a.manager.setCapability(b.id.machineId, 'monitor', false, view.editToken))
+      .toBe('ok');
+    oldHello = undefined;
+    expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+    await expectMutual(a, b);
+  });
+
+  it('refuses an old accepted back-link before signing and keeps the dialed peer up', async () => {
+    const { a, b } = await sshPair();
+    expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+    const reply = claimingStream((ours) => ({
+      ...helloOf(b),
+      nonce: ours.nonce,
+      protocol: { ...LINK_PROTOCOL, minor: 12 },
+    }));
+    a.manager.acceptStream(reply.stream);
+    await until(
+      () =>
+        proofFrames(reply.sent).length > 0 ||
+        a.audit.some(
+          (event) => event.kind === 'link.refused' && event.detail?.reason === 'incompatible',
+        ),
+      2_500,
+    );
+    expect(proofFrames(reply.sent)).toEqual([]);
+    expect(a.audit.at(-1)).toMatchObject({
+      kind: 'link.refused',
+      peer: b.id.machineId,
+      detail: { reason: 'incompatible' },
+    });
+    expect(a.manager.channelState(b.id.machineId, 'dialed')).toBe('up');
+    expect(a.store.get(b.id.machineId)).not.toHaveProperty('controller');
+  });
+
+  it('an identity change closes both streams of a mutual peer', async () => {
+    let impostor: Node | undefined;
+    let dial = refuseSsh;
+    const pair = await sshPair(true, (endpoint) => {
+      if (!impostor) return dial(endpoint);
+      const other = impostor;
+      const fake = claimingStream(() => helloOf(other));
+      return { stream: fake.stream, failure: async () => null };
+    });
+    const { a, b, ssh, reverse } = pair;
+    dial = ssh.dial;
+    expect((await b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' })).ok).toBe(true);
+    await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+    expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+    await expectMutual(a, b);
+    impostor = await node(identity(), 'impostor');
+    expect(await a.manager.addSshPeer(ENDPOINT)).toMatchObject({
+      ok: false,
+      error: { code: 'identity-changed' },
+    });
+    expect(a.manager.channelState(b.id.machineId, 'dialed')).toBe('identity-changed');
+    expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('identity-changed');
+    expect(ssh.streams[0]?.[0].writableEnded).toBe(true);
+    expect(reverse.streams[0]?.[1].writableEnded).toBe(true);
+  });
+
   it('adding back a machine that added me gives one record with both directions up', async () => {
     const { a, b } = await sshPair();
     await b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' });
@@ -1433,6 +1526,53 @@ describe('ssh links', { timeout: 60_000 }, () => {
     expect(a.store.get(b.id.machineId)).toEqual(record);
   });
 
+  it('delivers human authority only from an authenticated accepted SSH stream', async () => {
+    const { a, b, ssh } = await sshPair();
+    const authority: boolean[] = [];
+    const mcp = fakeMcp([]);
+    const deliver = mcp.deliverInbound;
+    mcp.deliverInbound = (record, blobs, human, guest) => {
+      authority.push(human === true);
+      return deliver(record, blobs, human, guest);
+    };
+    messagingOver(a, mcp);
+    const messages = [
+      'm_aaaaaaaaaaaaaaaa',
+      'm_bbbbbbbbbbbbbbbb',
+      'm_cccccccccccccccc',
+      'm_dddddddddddddddd',
+      'm_eeeeeeeeeeeeeeee',
+    ].map((messageId) => ({ t: 'msg', message: { ...wire, messageId, from: 'you' } }) as const);
+    await b.manager.addSshPeer({ ...ENDPOINT, target: 'linux-box' });
+    await until(() => a.manager.channelState(b.id.machineId, 'accepted') === 'up');
+    expect(b.manager.send(a.id.machineId, messages[0])).toBe(true);
+    await until(() => authority.length === 1);
+    expect((await a.manager.addSshPeer(ENDPOINT)).ok).toBe(true);
+    await expectMutual(a, b);
+    expect(b.manager.send(a.id.machineId, messages[1])).toBe(true);
+    await until(() => authority.length === 2);
+    ssh.streams[0]?.[1].write(encodeFrame(messages[2]));
+    await until(() => authority.length === 3);
+    expect(b.manager.forgetDialed(a.id.machineId)).toBe(true);
+    await until(() => a.manager.channelState(b.id.machineId, 'accepted') === 'down');
+    expect(b.manager.send(a.id.machineId, messages[3])).toBe(true);
+    await until(() => authority.length === 4);
+
+    const current = a.store.get(b.id.machineId);
+    if (current?.trust !== 'own') throw new Error('missing mutual record');
+    const { controller: _controller, ...rewritten } = current;
+    a.store.put(rewritten);
+    expect(a.manager.isSshController(b.id.machineId)).toBe(false);
+    await a.manager.stop();
+    a.manager.start();
+    await until(
+      () => ssh.streams.length > 1 && b.manager.messagingView(a.id.machineId)?.state === 'up',
+    );
+    expect(b.manager.send(a.id.machineId, messages[4])).toBe(true);
+    await until(() => authority.length === 5);
+    expect(authority).toEqual([true, true, false, false, false]);
+  });
+
   it('a control frame on a connection I dialed is dropped and audited', async () => {
     const { a, b, ssh } = await mutualPair();
     const received: LinkFrame[] = [];
@@ -1465,6 +1605,28 @@ describe('ssh links', { timeout: 60_000 }, () => {
     ssh.dropLast();
     await until(() => ssh.hellos.length === 2);
     expect(ssh.hellos[1]?.capabilities.drive).toBe(false);
+  });
+
+  it('capability updates hide drive on the dialed stream and preserve inbound drive', async () => {
+    const { a, b, ssh } = await mutualPair();
+    const frames: LinkFrame[] = [];
+    const socket = ssh.streams[0]?.[1];
+    if (!socket) throw new Error('missing dialed stream');
+    const decoder = new FrameDecoder(LINK_FRAME_MAX_BYTES);
+    socket.on('data', (bytes: Buffer) => {
+      for (const raw of decoder.push(bytes).frames) {
+        const frame = parseLinkFrame(raw);
+        if (frame) frames.push(frame);
+      }
+    });
+    const view = a.manager.view(b.id.machineId);
+    if (!view) throw new Error('missing mutual link');
+    expect(a.manager.setCapability(b.id.machineId, 'monitor', false, view.editToken)).toBe('ok');
+    await until(() => frames.some((frame) => frame.t === 'caps'));
+    expect(frames.find((frame) => frame.t === 'caps')).toMatchObject({
+      capabilities: { drive: false, monitor: false },
+    });
+    expect(a.store.get(b.id.machineId)?.capabilities.drive).toBe(true);
   });
 
   it('losing one direction leaves the other up and the either lane moves', async () => {
@@ -1527,6 +1689,7 @@ describe('ssh links', { timeout: 60_000 }, () => {
     expect(a.manager.forgetDialed(b.id.machineId)).toBe(true);
     expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('up');
     expect(a.manager.channelState(b.id.machineId, 'dialed')).toBe('down');
+    expect(ssh.streams[0]?.[0].writableEnded).toBe(true);
     const send = { t: 'drive.input', sessionId: 's1', data: 'typed' } as const;
     const received: LinkFrame[] = [];
     a.setFrameSink((_machineId, frame) => received.push(frame));
@@ -1799,6 +1962,8 @@ describe('ssh hello identity and per-host pinning', { timeout: 60_000 }, () => {
     const moved = { ...ENDPOINT, mainJs: '/opt/conduit-new/main.js' };
     expect((await a.manager.addSshPeer(moved)).ok).toBe(true);
     expect(a.store.get(b.id.machineId)?.ssh).toEqual(moved);
+    expect(a.store.get(b.id.machineId)).not.toHaveProperty('controller');
+    expect(a.manager.isSshController(b.id.machineId)).toBe(false);
   });
 
   it('a dial to another target for a known machine is identity-conflict, and the endpoint stays', async () => {

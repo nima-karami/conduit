@@ -569,3 +569,12 @@ it('an explicit null clears the SSH endpoint and the machine metadata', () => {
   store.update(id, { ssh: null, machine: null });
   expect(open().get(id)).toMatchObject({ ssh: null, machine: null });
 });
+
+it('refuses a controller flag on a TLS record', () => {
+  const { io } = memoryIo();
+  const store = openLinkStore(FILE, { now: () => T0, log: logSpy(), io });
+  const id = 'm-aaaaaaaa';
+  store.put(rec(id));
+  expect(store.update(id, { controller: true })).toBeNull();
+  expect(store.get(id)).not.toHaveProperty('controller');
+});

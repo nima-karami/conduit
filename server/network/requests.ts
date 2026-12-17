@@ -6,6 +6,7 @@ import type {
   RequestMirror,
 } from '../../src/contracts/link-protocol';
 import { REQUEST_MIRROR_MIN_MINOR } from '../../src/contracts/link-protocol';
+import type { LinkChannel } from '../../src/network/link-channel';
 import type { LinkRecord } from '../../src/network/link-file';
 import type { AuditSink } from './audit-log';
 import { CALL_REFUSAL_AUDIT_MS, isDialedSsh, isInboundSsh } from './calls';
@@ -83,7 +84,7 @@ export interface RequestsDeps {
 
 export interface Requests {
   /** Any request.* frame from a machine. Answers are served here; the other frames resolve at once. */
-  onFrame(machineId: string, frame: LinkFrame): Promise<void>;
+  onFrame(machineId: string, frame: LinkFrame, channel: LinkChannel | null): Promise<void>;
   /** Any change to a link's state; a link that is not live ends its pending answers. */
   linksChanged(): void;
   /** A's side: answers one of a dialed machine's requests. Resolves once, never re-sends. */
@@ -235,10 +236,11 @@ export function createRequests(deps: RequestsDeps): Requests {
   const onAnswer = async (
     machineId: string,
     frame: Extract<LinkFrame, { t: 'request.answer' }>,
+    channel: LinkChannel | null,
   ): Promise<void> => {
     const link = deps.linkOf(machineId);
     // An answer decides a request on B, so only the owner's controller link may carry one.
-    if (!isInboundSsh(link) || !live(deps.servedState(machineId))) {
+    if (channel !== 'accepted' || !isInboundSsh(link) || !live(deps.servedState(machineId))) {
       refuse('not_controller', machineId);
       deps.send(machineId, {
         t: 'request.answered',
@@ -286,9 +288,13 @@ export function createRequests(deps: RequestsDeps): Requests {
     );
   };
 
-  const onFrame = async (machineId: string, frame: LinkFrame): Promise<void> => {
+  const onFrame = async (
+    machineId: string,
+    frame: LinkFrame,
+    channel: LinkChannel | null,
+  ): Promise<void> => {
     if (frame.t === 'request.mirror') onMirror(machineId, frame);
-    else if (frame.t === 'request.answer') await onAnswer(machineId, frame);
+    else if (frame.t === 'request.answer') await onAnswer(machineId, frame, channel);
     else if (frame.t === 'request.answered') onAnswered(machineId, frame);
   };
 

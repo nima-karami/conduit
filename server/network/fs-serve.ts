@@ -12,6 +12,7 @@ import { MAX_BYTES } from '../../src/file-service';
 import { mediaKindForPath, pdfKindForPath } from '../../src/media-kind';
 import { confineFsPath } from '../../src/network/fs-confine';
 import { isDenied } from '../../src/network/fs-deny';
+import type { LinkChannel } from '../../src/network/link-channel';
 import type { LinkRecord } from '../../src/network/link-file';
 import type { DirEntryDTO, FileContentDTO } from '../../src/protocol';
 import type { AuditSink } from './audit-log';
@@ -96,7 +97,7 @@ export interface FsServeDeps {
 
 export interface FsServe {
   /** Serves one fs.req, fs.watch or fs.unwatch frame from a link. Never throws. */
-  onFrame(machineId: string, frame: FsServeFrame): Promise<void>;
+  onFrame(machineId: string, frame: FsServeFrame, channel: LinkChannel | null): Promise<void>;
   /** The link is down: its watches are closed, so nothing is sent to a controller that is gone. */
   linkDown(machineId: string): void;
   /** How many watches a machine holds; for the tests. */
@@ -396,7 +397,13 @@ export function createFsServe(deps: FsServeDeps): FsServe {
   };
 
   return {
-    async onFrame(machineId, frame) {
+    async onFrame(machineId, frame, channel) {
+      if (channel !== 'accepted') {
+        refuse(machineId, 'not_controller');
+        if (frame.t === 'fs.req' || frame.t === 'fs.write')
+          reply(machineId, frame.id, { ok: false, code: 'refused', message: NOT_SERVED });
+        return;
+      }
       if (frame.t === 'fs.req') return serveRequest(machineId, frame);
       if (frame.t === 'fs.write') return serveWrite(machineId, frame);
       if (frame.t === 'fs.watch') return openWatch(machineId, frame);

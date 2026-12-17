@@ -32,6 +32,7 @@ function setup(
   let clock = 1_000_000;
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
   const link: DriveLink = {
+    transport: 'ssh',
     machineId: machine,
     state: 'up',
     capabilities: { ...OWN_DEFAULT_CAPABILITIES, drive: opts.drive ?? true },
@@ -115,7 +116,14 @@ function setup(
   const results = () =>
     frames.filter((f): f is Extract<LinkFrame, { t: 'drive.result' }> => f.t === 'drive.result');
   return {
-    drive,
+    drive: {
+      ...drive,
+      onFrame: (
+        id: Parameters<typeof drive.onFrame>[0],
+        frame: Parameters<typeof drive.onFrame>[1],
+        channel: Parameters<typeof drive.onFrame>[2] = 'accepted',
+      ) => drive.onFrame(id, frame, channel),
+    },
     deps,
     link,
     frames,
@@ -138,7 +146,7 @@ describe('drive capability seam', () => {
   });
 
   it('follows only my record of the link, never the peer’s', () => {
-    const base = { machineId: machine, state: 'up' as const };
+    const base = { machineId: machine, state: 'up' as const, transport: 'tls' as const };
     const on = { ...OWN_DEFAULT_CAPABILITIES, drive: true };
     expect(
       driveAllowed({ ...base, capabilities: OWN_DEFAULT_CAPABILITIES, peerCapabilities: on }),
@@ -646,3 +654,11 @@ it.each([null, 'down'] as const)(
     ]);
   },
 );
+
+it('allows drive for a mutual controller only on its accepted connection', async () => {
+  const s = setup({ accepted: 'up' });
+  await s.drive.onFrame(machine, input('s1', 'wrong'), 'dialed');
+  await s.drive.onFrame(machine, input('s1', 'missing direction'), null);
+  await s.drive.onFrame(machine, input('s1', 'right'), 'accepted');
+  expect(s.typed).toEqual([{ sessionId: 's1', data: 'right' }]);
+});

@@ -83,14 +83,14 @@ export interface LinkManagerDeps {
   /** Runs fn after ms; returns its cancel. */
   after(fn: () => void, ms: number): () => void;
   /** Every frame that isn't link control: messages, snapshots, views, drive. */
-  onFrame(machineId: string, frame: LinkFrame): void;
+  onFrame(machineId: string, frame: LinkFrame, channel: LinkChannel | null): void;
   onMalformedMessage(machineId: string, envelope: MessageEnvelope): void;
   /** Fired on any change a view would show. */
   changed(): void;
   /** The owner private key arrived over this link: verify and store it; false refuses it. */
   onOwnerKey(pair: { publicKey: string; privateKey: string }): boolean;
   /** A live connection was swapped for a new one: frames on the old one may never have landed. */
-  reconnected(machineId: string): void;
+  reconnected(machineId: string, channel: LinkChannel, cause: 'replacement' | 'fallback'): void;
   connectionReplaced(
     machineId: string,
     channel: LinkChannel,
@@ -232,7 +232,10 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     peerHello: null,
   });
   const resetStates = (p: Peer): void => {
-    for (const channel of channels) p.channels[channel].sm = initialLinkState(deps.now());
+    for (const channel of channels) {
+      const current = p.channels[channel];
+      if (terminal(p, current)) current.sm = initialLinkState(deps.now());
+    }
   };
   const closeChannels = (p: Peer, reason: string, notice?: LinkFrame): void => {
     for (const channel of channels) {
@@ -779,7 +782,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     if (!sameCapabilities(sentCapabilities, currentCapabilities))
       opened.send({ t: 'caps', capabilities: { ...currentCapabilities } });
     if (p.record.trust === 'own' && p.record.ownerTransfer === 'send') sendOwnerKey(p, opened);
-    if (replaced || moved) deps.reconnected(p.record.machineId);
+    if (replaced || moved)
+      deps.reconnected(p.record.machineId, direction, replaced ? 'replacement' : 'fallback');
     deps.changed();
   };
 
@@ -988,7 +992,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
         return;
       default:
         if (!linkPolicy(p.record).admits(f.t)) return;
-        deps.onFrame(p.record.machineId, f);
+        deps.onFrame(p.record.machineId, f, p.record.transport === 'ssh' ? direction : null);
     }
   };
 
@@ -1001,7 +1005,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     const moved = previousEither === conn && connectionFor(p, 'msg') !== null;
     if (moved) deps.connectionReplaced(p.record.machineId, 'dialed', 'fallback');
     event(p, { kind: 'closed', at: deps.now() }, current);
-    if (moved) deps.reconnected(p.record.machineId);
+    if (moved) deps.reconnected(p.record.machineId, 'dialed', 'fallback');
     if (current !== primary(p)) return;
     if (p.record.trust === 'guest' && why === 'rate_limited') {
       primary(p).attempt = p.rateLimitAttempts;
@@ -1267,7 +1271,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       conn?.close('forgotten');
       if (conn && p.channels.accepted.conn) {
         deps.connectionReplaced(machineId, 'dialed', 'fallback');
-        deps.reconnected(machineId);
+        deps.reconnected(machineId, 'dialed', 'fallback');
       }
       deps.changed();
       for (const wake of [...waiters]) wake();
@@ -1300,7 +1304,9 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     },
     setCapability(machineId, capability, on, expectedToken) {
       const p = peerOf(machineId);
-      if (!p || terminal(p) || deps.store.revision(machineId) === null) return 'not-found';
+      if (!p || retired(p) || deps.store.revision(machineId) === null) return 'not-found';
+      const accepted = p.channels.accepted;
+      if (terminal(p) && (!accepted.conn || terminal(p, accepted))) return 'not-found';
       if (editToken(p) !== expectedToken) return 'conflict';
       p.record = deps.store.get(machineId) ?? p.record;
       if (p.record.trust === 'guest') return 'refused';

@@ -811,6 +811,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 **Steps:**
 - [ ] 'removing a machine that also controls me keeps it as a controller' — `ssh` and `machine` become null, its accepted connection stays up, its rows go, and it can still drive this computer. Restart does not dial it.
 - [ ] 'removing one that doesn't deletes the record', as today.
+- Disconnecting a mutual machine stops both connections.
 - [ ] The add dialog's error for an old peer is "Update Conduit on {machine} to link both ways."
 - [ ] `link.setCapability` for drive stays refused for any controller.
 

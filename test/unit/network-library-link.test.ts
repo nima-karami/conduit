@@ -44,7 +44,19 @@ function setup(overrides: Partial<LibraryLinkDeps> = {}) {
     setTimer: vi.fn<LibraryLinkDeps['setTimer']>(() => vi.fn()),
     ...overrides,
   } satisfies LibraryLinkDeps;
-  return { link: createLibraryLink(deps), deps, library };
+  const link = createLibraryLink(deps);
+  return {
+    link: {
+      ...link,
+      serve: (
+        id: Parameters<typeof link.serve>[0],
+        frame: Parameters<typeof link.serve>[1],
+        channel: Parameters<typeof link.serve>[2] = 'dialed',
+      ) => link.serve(id, frame, channel),
+    },
+    deps,
+    library,
+  };
 }
 
 describe('forwarding to an SSH controller', () => {
@@ -253,3 +265,15 @@ describe('serving an SSH remote', () => {
     });
   });
 });
+
+it.each(['down', 'up'] as const)(
+  'cannot serve library on the wrong or unavailable dialed stream (%s)',
+  async (state) => {
+    const { link, deps, library } = setup({ servedState: () => state });
+    link.serve('remote', call, state === 'down' ? 'dialed' : 'accepted');
+    await vi.waitFor(() =>
+      expect(deps.send).toHaveBeenCalledWith('remote', expect.objectContaining({ ok: false })),
+    );
+    expect(library.read).not.toHaveBeenCalled();
+  },
+);

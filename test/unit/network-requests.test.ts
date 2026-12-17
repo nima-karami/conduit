@@ -162,7 +162,14 @@ function setup(opts: { sendOk?: boolean | null; accepted?: LinkState } = {}) {
       .map((s) => s.frame as Extract<LinkFrame, { t: T }>);
 
   return {
-    req,
+    req: {
+      ...req,
+      onFrame: (
+        id: Parameters<typeof req.onFrame>[0],
+        frame: Parameters<typeof req.onFrame>[1],
+        channel: Parameters<typeof req.onFrame>[2] = 'accepted',
+      ) => req.onFrame(id, frame, channel),
+    },
     b,
     a,
     audit,

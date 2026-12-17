@@ -179,7 +179,14 @@ function harness(
     now: () => at,
   });
   return {
-    serve,
+    serve: {
+      ...serve,
+      onFrame: (
+        id: Parameters<typeof serve.onFrame>[0],
+        frame: Parameters<typeof serve.onFrame>[1],
+        channel: Parameters<typeof serve.onFrame>[2] = 'accepted',
+      ) => serve.onFrame(id, frame, channel),
+    },
     sent,
     audits,
     calls,
@@ -797,3 +804,16 @@ describe('git-serve', () => {
     expect(h.calls).not.toContain('diff');
   });
 });
+
+it.each(['down', 'up'] as const)(
+  'does not run git without a live authentic controller stream (%s)',
+  async (state) => {
+    const h = harness({ states: { [CONTROLLER]: state } });
+    await h.serve.onFrame(
+      CONTROLLER,
+      req('direction', 'status', {}),
+      state === 'down' ? 'accepted' : 'dialed',
+    );
+    expect(h.calls).toEqual([]);
+  },
+);

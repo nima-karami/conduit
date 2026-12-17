@@ -19,6 +19,7 @@ import {
   parseLinkFrame,
 } from '../../src/contracts/link-protocol';
 import { frameSize } from '../../src/network/frame-codec';
+import type { LinkChannel } from '../../src/network/link-channel';
 
 type CallFrame = Extract<LinkFrame, { t: 'library.call' }>;
 type ResultFrame = Extract<LinkFrame, { t: 'library.result' }>;
@@ -45,7 +46,7 @@ export interface LibraryLink {
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<Outcome>;
-  serve(machineId: string, frame: CallFrame): void;
+  serve(machineId: string, frame: CallFrame, channel: LinkChannel | null): void;
   onResult(machineId: string, frame: ResultFrame): void;
   linkChanged(machineId: string, live: boolean): void;
   stop(): void;
@@ -164,10 +165,11 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
         if (sent === null) finish(unreachable);
       });
     },
-    serve(machineId, frame) {
+    serve(machineId, frame, channel) {
       if (stopped) return;
       const state = deps.servedState(machineId);
       if (
+        channel !== 'dialed' ||
         !deps.isDialedSsh(machineId) ||
         (state !== 'up' && state !== 'degraded') ||
         !deps.sessionsOf(machineId)?.includes(frame.sessionId)

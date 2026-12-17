@@ -480,7 +480,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     rand: Math.random,
     after,
     onMalformedMessage: (machineId, envelope) => messaging.onMalformedMessage(machineId, envelope),
-    onFrame: (machineId, f) => {
+    onFrame: (machineId, f, channel) => {
       if (f.t === 'guest.directory') {
         const link = store.get(machineId);
         if (link?.trust === 'guest')
@@ -490,7 +490,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
           });
       } else if (f.t === 'snapshot' && store.get(machineId)?.trust !== 'guest')
         snapshots.offer(machineId, f.snapshot);
-      else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt') messaging.onFrame(machineId, f);
+      else if (f.t === 'msg' || f.t === 'ack' || f.t === 'receipt')
+        messaging.onFrame(machineId, f, channel);
       else if (
         f.t === 'drive.input' ||
         f.t === 'drive.resize' ||
@@ -503,24 +504,24 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'drive.discard'
       )
         void drive
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('drive frame failed', { message: String(err) }));
       else if (f.t === 'call')
         void calls
-          .serveCall(machineId, f)
+          .serveCall(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('call failed', { message: String(err) }));
       else if (f.t === 'call.result') calls.onResult(machineId, f);
-      else if (f.t === 'library.call') libraryLink.serve(machineId, f);
+      else if (f.t === 'library.call') libraryLink.serve(machineId, f, channel);
       else if (f.t === 'library.result') libraryLink.onResult(machineId, f);
       else if (f.t === 'fs.res' || f.t === 'fs.changed') fsClient.onFrame(machineId, f);
       else if (f.t === 'git.res') gitClient.onFrame(machineId, f);
       else if (f.t === 'fs.req' || f.t === 'fs.write' || f.t === 'fs.watch' || f.t === 'fs.unwatch')
         void fsServe
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('fs frame failed', { message: String(err) }));
       else if (f.t === 'git.req')
         void gitServe
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) => deps.log.error('git frame failed', { message: String(err) }));
       else if (
         f.t === 'policy.changed' ||
@@ -528,10 +529,10 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         f.t === 'policy.pushed' ||
         f.t === 'policy.revoke'
       )
-        policy.onFrame(machineId, f);
+        policy.onFrame(machineId, f, channel);
       else if (f.t === 'request.mirror' || f.t === 'request.answer' || f.t === 'request.answered')
         void requests
-          .onFrame(machineId, f)
+          .onFrame(machineId, f, channel)
           .catch((err: unknown) =>
             deps.log.error('request frame failed', { message: String(err) }),
           );
@@ -551,13 +552,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     changed,
     onOwnerKey: (pair) => onOwnerKey(pair),
     connectionReplaced: (machineId, channel, cause) => {
-      if (channel === 'dialed' && cause === 'replacement') policy.connectionReplaced(machineId);
+      if (cause === 'replacement') policy.connectionReplaced(machineId, channel);
     },
-    reconnected: (machineId) => {
+    reconnected: (machineId, channel, cause) => {
       messaging.reconnected(machineId);
       publisher.pushTo(machineId);
-      fsClient.reconnected(machineId);
-      gitClient.reconnected(machineId);
+      if (channel === 'dialed' && cause === 'replacement') {
+        fsClient.reconnected(machineId);
+        gitClient.reconnected(machineId);
+      }
     },
   });
 
@@ -624,6 +627,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       machineId: v.machineId,
       state: v.state,
       trust: v.trust,
+      transport: v.transport,
       capabilities: v.capabilities,
       peerCapabilities: v.peerCapabilities,
       name: v.name,
@@ -857,7 +861,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return disk.bavail * disk.bsize;
     },
     machineId: () => identity.machineId,
-    links: () => linkInfo().map((link) => manager.messagingView(link.machineId) ?? link),
+    links: () => manager.views().map((link) => manager.messagingView(link.machineId) ?? link),
     send: (machineId, frame) => manager.send(machineId, frame),
     guestPace: (machineId, bytes) => manager.guestPace(machineId, bytes),
     waitWritable: (machineId) => manager.waitWritable(machineId),
