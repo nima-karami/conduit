@@ -8,7 +8,7 @@ import type { MonitorSession, MonitorSnapshot } from '../src/contracts/link-prot
 import type { MachineState } from '../src/contracts/machines';
 import type { NetworkState } from '../src/contracts/network-state';
 import { folderKey } from '../src/folder-key';
-import type { Session } from '../src/types';
+import type { Project, Session } from '../src/types';
 
 export interface RemoteKey {
   machineId: string;
@@ -88,11 +88,16 @@ export function remoteSessionRows(
   );
 }
 
-export function remoteNode(row: RemoteSessionRow): AgentNode {
+export function remoteNode(row: RemoteSessionRow, spaces: readonly Project[]): AgentNode {
   const { session, machineState } = row;
+  const sharedId = session.space?.sharedId;
+  const projectId = sharedId
+    ? spaces.find((space) => space.sharedIds?.includes(sharedId))?.id
+    : undefined;
   return {
     id: row.id,
     name: session.label,
+    projectId,
     home: session.home,
     roots: session.roots,
     status: session.status,

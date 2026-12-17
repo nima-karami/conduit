@@ -74,6 +74,35 @@ export const SIDEBAR_STR = {
   newSpaceName: 'New space name',
   spaceNameHint: '1–80 characters',
   createSpaceFailed: 'Couldn’t create space',
+  anotherMachine: 'another machine',
+  remoteSpaceTip: (machines: readonly string[]) =>
+    machines.length === 1
+      ? `Agents on ${machines[0]}`
+      : `Agents on ${count(machines.length, 'machine', 'machines')}`,
+  heldSpaceTip: (machine: string) => `Deleted on ${machine}. Kept here because a rule needs it.`,
+  deleteSharedSpace: (
+    agents: number,
+    local: boolean,
+    machines: readonly { machineName: string; offline: boolean }[],
+  ) => {
+    const list = new Intl.ListFormat();
+    const names = machines.map((machine) => machine.machineName).sort((a, b) => a.localeCompare(b));
+    const places = list.format(local ? ['this computer', ...names] : names);
+    const offline = machines
+      .filter((machine) => machine.offline)
+      .map((machine) => machine.machineName)
+      .sort((a, b) => a.localeCompare(b));
+    const lead = `Its ${count(agents, 'agent', 'agents')} on ${places} ${agents === 1 ? 'moves' : 'move'} to No space and ${agents === 1 ? 'keeps' : 'keep'} running.`;
+    const waiting =
+      offline.length === 1
+        ? ` ${offline[0]} will follow when it is back online.`
+        : offline.length > 1
+          ? ` ${list.format(offline)} will follow when they are back online.`
+          : '';
+    return lead + waiting;
+  },
+  deleteSpaceRule: (tool: string) =>
+    `Rules limiting ${tool.replaceAll('_', ' ')} will stop applying.`,
   all: 'All',
   noSpace: 'No space',
   agents: 'Agents',

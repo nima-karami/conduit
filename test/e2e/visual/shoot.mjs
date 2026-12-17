@@ -1761,12 +1761,14 @@ const [
   harness,
   { startAgent, startServer },
   linkedAgents,
+  sharedSpaces,
 ] = await Promise.all([
   import('../conduit-mcp-helpers.mjs'),
   import('../guest-links-ui-flow.mjs'),
   import('../harness.mjs'),
   import('../net-helpers.mjs'),
   import('../net-remote-agents.e2e.mjs'),
+  import('../net-space-sync.e2e.mjs'),
 ]);
 const {
   assert,
@@ -1801,16 +1803,32 @@ if (requestedLinks.length) {
       const linkedAgentScenes = allLinks
         ? linkedAgents.REMOTE_AGENT_SCENES
         : requestedLinks.filter((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name));
+      const spaceScenes = allLinks
+        ? sharedSpaces.SPACE_SCENES
+        : requestedLinks.filter((name) => sharedSpaces.SPACE_SCENES.includes(name));
       const otherLinks = requestedLinks.filter(
         (name) =>
           name !== MUTUAL_OLD_SCENE &&
           !SHARED_SIZE_SCENES.includes(name) &&
-          !linkedAgents.REMOTE_AGENT_SCENES.includes(name),
+          !linkedAgents.REMOTE_AGENT_SCENES.includes(name) &&
+          !sharedSpaces.SPACE_SCENES.includes(name),
       );
       if (otherLinks.length) linksShots += await captureLinks(theme, otherLinks, withOffline);
       if (sharedSize.length) linksShots += await captureSharedSize(theme, sharedSize);
       if (linkedAgentScenes.length)
         linksShots += await captureLinkedAgents(theme, linkedAgentScenes, linkedAgents);
+      if (spaceScenes.length) {
+        const dest = join(outDir, theme || 'default');
+        mkdirSync(dest, { recursive: true });
+        await sharedSpaces.runSpaceSync({
+          theme,
+          prepare: ({ app }) => setHiddenSceneSize(app),
+          capture: async (name, launched) => {
+            if (spaceScenes.includes(name))
+              linksShots += await writeHiddenScene({ ...launched, dest, theme, name });
+          },
+        });
+      }
       if (allLinks || requestedLinks.includes(MUTUAL_OLD_SCENE))
         linksShots += await captureMutualOld(theme);
     } catch (error) {
@@ -1836,6 +1854,9 @@ assert(
 console.log('[shoot] done');
 if (
   scenes.some(isLibraryScene) ||
-  requestedLinks.some((name) => linkedAgents.REMOTE_AGENT_SCENES.includes(name))
+  requestedLinks.some(
+    (name) =>
+      linkedAgents.REMOTE_AGENT_SCENES.includes(name) || sharedSpaces.SPACE_SCENES.includes(name),
+  )
 )
   await finishScenario(0);

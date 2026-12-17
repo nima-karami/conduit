@@ -316,8 +316,8 @@ export function Sidebar({
   const labelFor = useCallback((s: Session) => sessionAgentLabel(agents, s), [agents]);
 
   const nodes = useMemo<AgentNode[]>(
-    () => [...sessions, ...remoteRows.map(remoteNode)],
-    [sessions, remoteRows],
+    () => [...sessions, ...remoteRows.map((row) => remoteNode(row, projects))],
+    [sessions, remoteRows, projects],
   );
   const remoteById = useMemo(() => new Map(remoteRows.map((r) => [r.id, r])), [remoteRows]);
   const linkedMachines = useMemo(
@@ -365,6 +365,14 @@ export function Sidebar({
         ? SIDEBAR_STR.noSpace
         : row.name;
 
+  const heldBy = (id: string | null) => {
+    const held = projects.find((project) => project.id === id)?.held;
+    if (held)
+      return (
+        linkedMachines.find((machine) => machine.id === held.by)?.name ?? SIDEBAR_STR.anotherMachine
+      );
+  };
+
   const setUi = (patch: Partial<SidebarUiState>) => updateUi({ ...ui, ...patch });
 
   const confirmDelete = async (project: Project) => {
@@ -377,16 +385,25 @@ export function Sidebar({
       pushToast({ message: 'Space rules are unavailable.', variant: 'error' });
       return;
     }
-    const count = sessions.filter((s) => s.projectId === project.id).length;
-    const dialog = deleteProjectDialog(project.name, count, windowCount);
-    const limits = [...new Set(preview.rules.map((rule) => rule.tool.replaceAll('_', ' ')))];
-    const names = new Intl.ListFormat().format(limits);
-    const message = limits.length
-      ? `${dialog.message} Rules limiting ${names} will stop applying.`
-      : dialog.message;
+    const members = nodes.filter((node) => node.projectId === project.id);
+    const machines = new Map<string, { machineName: string; offline: boolean }>();
+    for (const { remote } of members) {
+      if (remote) machines.set(remote.machineId, remote);
+    }
+    const dialog = deleteProjectDialog(project.name, members.length, windowCount);
+    const lines = [
+      machines.size > 0
+        ? SIDEBAR_STR.deleteSharedSpace(
+            members.length,
+            members.some((node) => !node.remote),
+            [...machines.values()],
+          )
+        : dialog.message,
+      ...preview.rules.map((rule) => SIDEBAR_STR.deleteSpaceRule(rule.tool)),
+    ];
     onConfirm({
       ...dialog,
-      message,
+      message: lines.join('\n'),
       confirmLabel: SIDEBAR_STR.deleteSpaceConfirm,
       danger: true,
       focusCancel: true,
@@ -1281,6 +1298,7 @@ export function Sidebar({
       <RemoteSessionRow
         key={remote.id}
         row={remote}
+        spaces={projects}
         tree={row}
         now={now}
         level={row.depth + 2}
@@ -1384,6 +1402,7 @@ export function Sidebar({
             row={row}
             name={spaceName(row)}
             detail={SIDEBAR_STR.agentCount(row.count)}
+            heldBy={heldBy(row.projectId)}
             selected={selected === row.key}
             renaming={row.projectId !== null && renamingProjectId === row.projectId}
             dropCue={dropKey === row.key}

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   assert,
   captureFailure,
@@ -14,6 +15,12 @@ import { ECHO_AGENT, readAudit, startServer } from './net-helpers.mjs';
 import { linkedAgentsEnv } from './net-remote-agents.e2e.mjs';
 
 const WAIT = 15_000;
+export const SPACE_SCENES = [
+  'links-space-remote',
+  'links-space-mixed',
+  'links-space-delete',
+  'links-space-held',
+];
 const nameOf = (host, name) => {
   const file = join(host.userData, 'projects.json');
   return existsSync(file)
@@ -31,13 +38,13 @@ async function waitForSpace(host, name, count = 1, timeout = WAIT) {
   );
 }
 
-async function run() {
+export async function runSpaceSync({ theme, prepare, capture } = {}) {
   const env = linkedAgentsEnv();
   const userDataDir = profileDir('net-space-sync-a');
   const projectId = 'os-consent';
   writeFileSync(
     join(userDataDir, 'settings.json'),
-    JSON.stringify({ version: 1, settings: { askOsOpen: false } }),
+    JSON.stringify({ version: 1, settings: { askOsOpen: false, ...(theme ? { theme } : {}) } }),
   );
   writeFileSync(
     join(userDataDir, 'os-open.json'),
@@ -47,7 +54,22 @@ async function run() {
     join(userDataDir, 'projects.json'),
     JSON.stringify({
       version: 1,
-      projects: [{ id: projectId, name: 'OS consent', order: 0 }],
+      projects: [
+        { id: projectId, name: 'OS consent', order: 0 },
+        ...(capture
+          ? [
+              {
+                id: 'held-scene',
+                name: 'Kept work',
+                order: 1,
+                sharedIds: ['held-scene-id'],
+                stamp: { n: 1, by: 'previous-machine' },
+                fresh: false,
+                held: { by: 'previous-machine' },
+              },
+            ]
+          : []),
+      ],
     }),
   );
   const policyDir = join(userDataDir, 'conduit-mcp');
@@ -87,6 +109,7 @@ async function run() {
     c = await startServer('space-c', { serverEnv: env });
     launched = await launchApp({ userDataDir, env, openFolder: false });
     const { page } = launched;
+    await prepare?.(launched);
     a = { label: 'A', userData: userDataDir, c2: await appServerClient(userDataDir) };
     // Terminal events are scoped to the subscribed connection that owns the remote view.
     await a.c2.call('events.subscribe');
@@ -107,7 +130,7 @@ async function run() {
     phase('first link: one Conduit on both machines, with keyboard renames');
     await createSpace(a, 'Conduit');
     const { id: bSpace } = await createSpace(b, 'Conduit');
-    const { bId } = await addSshMachine(a.c2, b, WAIT);
+    const { bId, bName } = await addSshMachine(a.c2, b, WAIT);
     await Promise.all([waitForSpace(a, 'Conduit'), waitForSpace(b, 'Conduit')]);
     assert(
       await pollUntil(() => nameOf(b, 'Conduit')[0]?.sharedIds?.length === 2, WAIT, 40),
@@ -122,7 +145,20 @@ async function run() {
     await waitForSpace(b, 'Shared renamed', 1, 2000);
     await spaceRow(page, 'Shared renamed').waitFor({ state: 'visible' });
 
-    phase('an offline delete ungroups B’s live agent');
+    phase('an incoming rename preserves the local draft');
+    const renamed = spaceRow(page, 'Shared renamed');
+    await renamed.click({ button: 'right' });
+    await page.locator('.ctxmenu__item', { hasText: 'Rename…' }).click();
+    const draft = page.getByRole('textbox', { name: 'Rename Shared renamed' });
+    await draft.fill('My draft');
+    await b.c2.call('projects.rename', { id: bSpace, name: 'Incoming name' });
+    const incoming = page.getByRole('textbox', { name: 'Rename Incoming name' });
+    await incoming.waitFor({ state: 'visible' });
+    assert((await incoming.inputValue()) === 'My draft', 'incoming rename replaced the draft');
+    await incoming.press('Enter');
+    await waitForSpace(b, 'My draft', 1, 2000);
+
+    phase('a remote agent appears in its shared space');
     const { sessionId } = await b.c2.call('sessions.create', {
       agentId: ECHO_AGENT,
       home: b.work,
@@ -133,11 +169,66 @@ async function run() {
       (await b.c2.call('sessions.start', { sessionId })).ok,
       'B could not start the echo agent',
     );
+    const remoteTip = `Agents on ${bName}`;
+    const remoteRow = spaceRow(page, `My draft, ${remoteTip}`);
+    await remoteRow.waitFor({ state: 'visible' });
+    const icon = remoteRow.locator('.space__notice svg');
+    const box = await icon.boundingBox();
+    assert(box?.width === 12 && box.height === 12, 'expected a 12px link icon');
+    const tooltip = page.locator('[role="tooltip"]').filter({ hasText: remoteTip });
+    await icon.hover();
+    await tooltip.waitFor({ state: 'visible' });
+    await page.locator('.panel-title').first().hover();
+    await tooltip.waitFor({ state: 'hidden' });
+    await remoteRow.focus();
+    await tooltip.waitFor({ state: 'visible' });
+    await capture?.('links-space-remote', launched);
+    await page.keyboard.press('Escape');
+
+    const [localSpace] = nameOf(a, 'My draft');
+    const { sessionId: localId } = await a.c2.call('sessions.create', {
+      agentId: process.platform === 'win32' ? 'shell:cmd' : 'shell:sh',
+      home: userDataDir,
+      projectId: localSpace.id,
+    });
+    const mixed = spaceRow(page, 'My draft');
+    await mixed.getByText('2 agents', { exact: true }).waitFor({ state: 'visible' });
+    assert((await mixed.locator('.space__notice').count()) === 0, 'mixed spaces have no link icon');
+    await capture?.('links-space-mixed', launched);
+    await mixed.click({ button: 'right' });
+    await page.locator('.ctxmenu__item', { hasText: 'Delete space…' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete “My draft”?' });
+    await dialog
+      .getByText(`Its 2 agents on this computer and ${bName} move to No space and keep running.`, {
+        exact: true,
+      })
+      .waitFor({ state: 'visible' });
+    await capture?.('links-space-delete', launched);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    if (capture) {
+      const held = spaceRow(
+        page,
+        'Kept work, Deleted on another machine. Kept here because a rule needs it.',
+      );
+      await held.focus();
+      await page
+        .locator('[role="tooltip"]')
+        .filter({ hasText: 'Kept here because a rule needs it.' })
+        .waitFor({ state: 'visible' });
+      await capture('links-space-held', launched);
+      return;
+    }
+    await a.c2.call('sessions.remove', { sessionId: localId });
+    await remoteRow.click();
+    await remoteRow.and(page.locator('[aria-pressed=true]')).waitFor();
+
+    phase('an offline delete ungroups B’s live agent and returns the selection to All');
     await b.restart(async () => {
-      const [space] = nameOf(a, 'Shared renamed');
+      const [space] = nameOf(a, 'My draft');
       await a.c2.call('projects.delete', { id: space.id });
     });
-    await waitForSpace(b, 'Shared renamed', 0);
+    await waitForSpace(b, 'My draft', 0);
+    await spaceRow(page, 'All').and(page.locator('[aria-pressed=true]')).waitFor();
     let echoView;
     assert(
       await pollUntil(
@@ -224,12 +315,14 @@ async function run() {
   }
 }
 
-let exitCode = 0;
-try {
-  await run();
-  console.log('[net-space-sync] PASS');
-} catch (error) {
-  console.error('[net-space-sync] FAIL', error);
-  exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let exitCode = 0;
+  try {
+    await runSpaceSync();
+    console.log('[net-space-sync] PASS');
+  } catch (error) {
+    console.error('[net-space-sync] FAIL', error);
+    exitCode = 1;
+  }
+  await finishScenario(exitCode);
 }
-await finishScenario(exitCode);

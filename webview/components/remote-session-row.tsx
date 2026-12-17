@@ -4,6 +4,7 @@ import type { AgentTreeRow } from '../../src/agent-tree';
 import type { Rect } from '../../src/menu-position';
 import type { ResolvedSessionIcon } from '../../src/session-icon';
 import { agentRowStatusText, formatStateAge } from '../../src/sidebar-state';
+import type { Project } from '../../src/types';
 import { IconChevron, IconLink, SessionGlyph } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
 import { type RemoteSessionRow as Row, remoteNode } from '../remote-sessions';
@@ -21,6 +22,7 @@ export function remoteSessionIcon(session: Row['session']): ResolvedSessionIcon 
 
 export function RemoteSessionRow({
   row,
+  spaces,
   tree,
   now,
   level,
@@ -35,6 +37,7 @@ export function RemoteSessionRow({
   onFocus,
 }: {
   row: Row;
+  spaces: readonly Project[];
   tree: AgentTreeRow;
   now: number;
   level: number;
@@ -52,7 +55,7 @@ export function RemoteSessionRow({
   const { depth, state, folded, effectiveState, childState } = tree;
   const descendantNeedsYou = state !== 'blocked' && childState === 'blocked';
   const label = session.label || session.sessionId;
-  const node = remoteNode(row);
+  const node = remoteNode(row, spaces);
   const age = formatStateAge(tree.stateSince, now, true);
   const offline = node.remote?.offline ?? false;
   const status = offline ? MACHINES_STR.offline : agentRowStatusText(node, state, false)?.text;

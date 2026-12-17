@@ -309,6 +309,35 @@ describe('buildSpaceRows', () => {
     for (const x of r) expect(['green', 'violet', 'blue', 'accent', 'neutral']).toContain(x.hue);
   });
 
+  it('counts remote agents and names machines only for spaces with all agents elsewhere', () => {
+    const remote = (id: string, machineName: string, offline: boolean) => ({
+      ...S(id, { projectId: 'p1', busy: true }),
+      remote: { machineId: machineName, machineName, offline },
+    });
+    const a = remote('a', 'Zulu', true);
+    const b = remote('b', 'Alpha', true);
+    const space = (sessions: Session[]) => rows(sessions).find((row) => row.key === 'p1');
+    expect(space([a, b])).toMatchObject({
+      count: 2,
+      machines: ['Alpha', 'Zulu'],
+      state: 'idle',
+    });
+    expect(space([a, S('local', { projectId: 'p1' })])).toMatchObject({ count: 2, machines: [] });
+    expect(space([])).toMatchObject({ count: 0, machines: [] });
+  });
+
+  it('uses the canonical shared id for colour and preserves the local colour without it', () => {
+    const hue = (id: string, sharedIds?: string[]) =>
+      buildSpaceRows({
+        projects: [{ id, name: 'Work', order: 0, sharedIds }],
+        sessions: [],
+        runtime: { seen: {}, stateSince: {} },
+        askSessionIds: new Set(),
+      })[1].hue;
+    expect(hue('p1', ['shared-a', 'shared-b'])).toBe(hue('p2', ['shared-a', 'shared-b']));
+    expect(hue('p1')).toBe(rows([]).find((row) => row.key === 'p1')?.hue);
+  });
+
   it('aggregates the most urgent own state, Done counted even for a displayed child', () => {
     const sessions = [
       S('p', { projectId: 'p1' }),
