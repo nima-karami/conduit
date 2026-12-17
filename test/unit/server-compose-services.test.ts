@@ -395,7 +395,8 @@ describe('compose: dispatch routing', () => {
   });
 
   it('releases the app owner and keeps the PTY grid when its only connection disconnects', async () => {
-    const { services, sent, userData } = await harness();
+    const { fake, services, sent, userData } = await harness();
+    fake.paint = Buffer.from('ready\r\n');
     await services.core.start();
     const sessionId = await services.openSession(SHELL.id, userData);
     const peer = { subscribed: true };
