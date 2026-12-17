@@ -628,7 +628,11 @@ function RemoteSettingsPage({
     </div>
   );
   return (
-    <div className="settings-machine-page">
+    <div
+      className={
+        tab === 'mcp' ? 'settings-machine-page settings-machine-page--mcp' : 'settings-machine-page'
+      }
+    >
       <h1>
         {heading} on {machine.name}
       </h1>
