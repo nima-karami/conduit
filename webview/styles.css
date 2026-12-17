@@ -8689,13 +8689,14 @@ body.gh-resizing {
   color: var(--text-faint);
 }
 .set__control {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 10px;
 }
 .set__control:has(> .selectfield) {
+  flex-shrink: 1;
+  min-width: 0;
   /* The percentage minimum on the field cannot size its intrinsically sized parent. */
   flex-basis: calc-size(max-content, max(size, 160px));
 }
@@ -9416,6 +9417,8 @@ body.gh-resizing {
   white-space: nowrap;
 }
 .ctxmenu__detail {
+  /* The action label needs room before the detail. */
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

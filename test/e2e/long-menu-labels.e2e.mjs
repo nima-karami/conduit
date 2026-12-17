@@ -49,7 +49,7 @@ function Fixture() {
         items: [
           { label: long, onClick: () => {} },
           { label: long, detail: 'Documentation workspace', onClick: () => {} },
-          { label: 'Open folder', onClick: () => {} },
+          { label: 'Repository', detail: long, onClick: () => {} },
         ],
       })}>File actions</button>
       {menu && <ContextMenu menu={menu} maxWidth={320} triggerRef={trigger} onClose={() => setMenu(null)} />}
@@ -88,6 +88,9 @@ async function checkMenu(page, { pairedLabelWraps }) {
           (!detail || fits(detail.getBoundingClientRect(), rowBox)),
         lines: new Set(lines.map((line) => line.top)).size,
         hasDetail: detail !== null,
+        labelTruncated: label.scrollWidth > label.clientWidth,
+        detailTruncated: detail !== null && detail.scrollWidth > detail.clientWidth,
+        detailWidth: detail?.clientWidth ?? 0,
         textFits: lines.every((line) => fits(line, rowBox)),
       };
     });
@@ -108,6 +111,12 @@ async function checkMenu(page, { pairedLabelWraps }) {
     assert(
       metrics.rows[1].hasDetail && metrics.rows[1].lines === 1,
       'Context label with detail must stay on one line',
+    );
+    assert(
+      !metrics.rows[2].labelTruncated &&
+        metrics.rows[2].detailTruncated &&
+        metrics.rows[2].detailWidth > 0,
+      'A long detail must shrink before truncating the short action label',
     );
   }
 
