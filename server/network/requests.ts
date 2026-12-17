@@ -8,7 +8,7 @@ import type {
 import { REQUEST_MIRROR_MIN_MINOR } from '../../src/contracts/link-protocol';
 import type { LinkRecord } from '../../src/network/link-file';
 import type { AuditSink } from './audit-log';
-import { CALL_REFUSAL_AUDIT_MS, isDialedSsh } from './calls';
+import { CALL_REFUSAL_AUDIT_MS, isDialedSsh, isInboundSsh } from './calls';
 
 // Remote requests over the ssh link (CON-42 L4, spec 5.3, plan decision 1). B mirrors its open
 // requests to the controller that owns it, and applies that controller's answers. A keeps the
@@ -71,8 +71,9 @@ export interface RequestsDeps {
   links(): Array<{ machineId: string; state: LinkState }>;
   /** My record of the link to a machine, or null when I have none. */
   linkOf(machineId: string): LinkRecord | null;
+  servedState(machineId: string): LinkState | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
-  peerMinor(machineId: string): number | null;
+  peerMinor(machineId: string, direction?: 'accepted'): number | null;
   send(machineId: string, frame: LinkFrame): boolean | null;
   audit: AuditSink;
   now(): number;
@@ -101,11 +102,8 @@ interface Pending {
   resolve(result: RemoteAnswerResult): void;
 }
 
-const live = (state: LinkState | undefined): boolean => state === 'up' || state === 'degraded';
-
-/** B's controller: a peer that dialed me over ssh. The record has no ssh endpoint, as it never was dialed by me. */
-const isInboundController = (record: LinkRecord | null): record is LinkRecord =>
-  record !== null && record.transport === 'ssh' && record.ssh === null;
+const live = (state: LinkState | null | undefined): boolean =>
+  state === 'up' || state === 'degraded';
 
 /** Control characters never reach the far side's parser; text is cut to the frame's caps. */
 const printable = (s: string, max: number): string =>
@@ -168,10 +166,10 @@ export function createRequests(deps: RequestsDeps): Requests {
     armResend();
   };
 
-  const mirrorable = (machineId: string, state: LinkState): boolean => {
-    if (!isInboundController(deps.linkOf(machineId))) return false;
-    if (!live(state)) return false;
-    const minor = deps.peerMinor(machineId);
+  const mirrorable = (machineId: string): boolean => {
+    if (!isInboundSsh(deps.linkOf(machineId))) return false;
+    if (!live(deps.servedState(machineId))) return false;
+    const minor = deps.peerMinor(machineId, 'accepted');
     return minor !== null && minor >= REQUEST_MIRROR_MIN_MINOR;
   };
 
@@ -240,7 +238,7 @@ export function createRequests(deps: RequestsDeps): Requests {
   ): Promise<void> => {
     const link = deps.linkOf(machineId);
     // An answer decides a request on B, so only the owner's controller link may carry one.
-    if (link === null || !isInboundController(link)) {
+    if (!isInboundSsh(link) || !live(deps.servedState(machineId))) {
       refuse('not_controller', machineId);
       deps.send(machineId, {
         t: 'request.answered',
@@ -299,7 +297,7 @@ export function createRequests(deps: RequestsDeps): Requests {
 
     // B: a controller that just became mirrorable gets the full snapshot now; the rest follow on change.
     const nowEligible = new Set<string>();
-    for (const v of views) if (mirrorable(v.machineId, v.state)) nowEligible.add(v.machineId);
+    for (const v of views) if (mirrorable(v.machineId)) nowEligible.add(v.machineId);
     for (const machineId of nowEligible) if (!eligible.has(machineId)) sendSnapshot(machineId);
     eligible = nowEligible;
     armResend();

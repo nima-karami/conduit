@@ -112,6 +112,7 @@ function setup(opts: { sendOk?: boolean | null; sink?: RemotePolicySink | null }
   const policy: PolicySync = createPolicySync({
     b,
     a: () => sink,
+    servedState: (machineId) => peers.get(machineId)?.state ?? null,
     links: () => [...peers].map(([machineId, p]) => ({ machineId, state: p.state })),
     linkOf: (machineId) => peers.get(machineId)?.record ?? null,
     peerMinor: (machineId) => peers.get(machineId)?.minor ?? null,

@@ -158,8 +158,8 @@ export interface LinkManager {
   view(machineId: string): LinkView | null;
   channelState(machineId: string, channel: LinkChannel): LinkState | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
-  peerMinor(machineId: string): number | null;
-  peerHasFeature(machineId: string, feature: LinkFeature): boolean;
+  peerMinor(machineId: string, channel?: LinkChannel): number | null;
+  peerHasFeature(machineId: string, feature: LinkFeature, channel?: LinkChannel): boolean;
   onRevoked(listener: (machineId: string, removed: LinkRecord) => void): () => void;
 }
 
@@ -1306,21 +1306,24 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       return p ? connectionFor(p, 'msg')?.waitWritable() : undefined;
     },
     views: () => [...peers.values()].map(viewOf),
-    peerMinor(machineId) {
+    peerMinor(machineId, channel) {
       const p = peerOf(machineId);
-      return p ? (primary(p).peerHello?.protocol.minor ?? null) : null;
+      if (!p) return null;
+      const current = channel === undefined ? primary(p) : p.channels[channel];
+      return current.peerHello?.protocol.minor ?? null;
     },
     channelState(machineId, channel) {
       return peerOf(machineId)?.channels[channel].sm.state ?? null;
     },
-    peerHasFeature(machineId, feature) {
+    peerHasFeature(machineId, feature, channel) {
       const p = peerOf(machineId);
+      if (!p) return false;
+      const current = channel === undefined ? primary(p) : p.channels[channel];
       return (
-        p !== null &&
-        primary(p).sm.state === 'up' &&
+        current.sm.state === 'up' &&
         p.record.trust === 'own' &&
-        primary(p).conn !== null &&
-        primary(p).peerHello?.features.includes(feature) === true
+        current.conn !== null &&
+        current.peerHello?.features.includes(feature) === true
       );
     },
     view: (machineId) => {

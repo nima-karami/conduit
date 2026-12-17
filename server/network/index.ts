@@ -324,9 +324,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       relay.linkChanged(v.machineId);
       drive.linkChanged(v.machineId);
       calls.linkChanged(v.machineId);
-      libraryLink.linkChanged(v.machineId, live(v.state));
-      if (!live(v.state)) {
+      libraryLink.linkChanged(
+        v.machineId,
+        live(manager.channelState(v.machineId, 'accepted') ?? undefined),
+      );
+      if (!live(manager.channelState(v.machineId, 'accepted') ?? undefined))
         fsServe.linkDown(v.machineId);
+      if (!live(v.state)) {
         deps.sizeOwner.leftEverywhere(
           (viewer) => viewer.kind === 'link' && viewer.machineId === v.machineId,
         );
@@ -584,6 +588,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     return text === null ? [] : parseSshConfigHosts(text);
   };
 
+  const servedState = (machineId: string) => manager.channelState(machineId, 'accepted');
   const linkInfo = () =>
     manager.views().map((v) => ({
       machineId: v.machineId,
@@ -628,12 +633,22 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const drive: Drive = createDrive({
     ...deps.drive,
     peerMinor: (machineId) => manager.peerMinor(machineId),
-    attachmentMinor: (machineId) =>
-      store.get(machineId)?.trust === 'own' ? manager.peerMinor(machineId) : null,
+    attachmentMinor: (machineId, direction) => {
+      const record = store.get(machineId);
+      if (record?.trust !== 'own') return null;
+      return manager.peerMinor(machineId, record.transport === 'ssh' ? direction : undefined);
+    },
+    servedState: (machineId) =>
+      store.get(machineId)?.transport === 'ssh'
+        ? servedState(machineId)
+        : (manager.view(machineId)?.state ?? null),
     stageAttachments: terminalAttachments.stage,
     discardAttachments: terminalAttachments.discard,
     links: linkInfo,
-    dialedSsh: (machineId) => isDialedSsh(store.get(machineId)),
+    dialedSsh: (machineId) => {
+      const record = store.get(machineId);
+      return isDialedSsh(record) && !isInboundSsh(record);
+    },
     send: (machineId, frame) => manager.send(machineId, frame),
     audit,
     now,
@@ -642,6 +657,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     log: (message) => deps.log.warn(message),
   });
   const calls = createCalls({
+    servedState,
     linkOf: (machineId) => store.get(machineId),
     linkState: (machineId) => manager.view(machineId)?.state ?? null,
     peerMinor: (machineId) => manager.peerMinor(machineId),
@@ -661,12 +677,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         .filter((view) => isInboundSsh(store.get(view.machineId)))
         .map((view) => view.machineId),
     isDialedSsh: (machineId) => isDialedSsh(store.get(machineId)),
-    peerMinor: (machineId) => manager.peerMinor(machineId),
-    linkState: (machineId) => {
-      const state = manager.view(machineId)?.state;
-      if (state === undefined) return null;
-      return state === 'up' || state === 'degraded' ? state : 'down';
-    },
+    peerMinor: (machineId) => manager.peerMinor(machineId, 'accepted'),
+    linkState: servedState,
+    servedState: (machineId) => manager.channelState(machineId, 'dialed'),
     sessionsOf: (machineId) =>
       directory.snapshotOf(machineId)?.sessions.map((session) => session.sessionId) ?? null,
     library: () => library,
@@ -696,7 +709,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   });
   const fsServe = createFsServe({
     linkOf: (machineId) => store.get(machineId),
-    linkState: (machineId) => manager.view(machineId)?.state ?? null,
+    servedState,
     sessionRoots: deps.sessionRoots,
     readDir,
     readFile,
@@ -732,7 +745,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   });
   const gitServe = createGitServe({
     linkOf: (machineId) => store.get(machineId),
-    linkState: (machineId) => manager.view(machineId)?.state ?? null,
+    servedState,
     sessionRoots: deps.sessionRoots,
     git: createGitOps(),
     send: (machineId, frame) => {
@@ -746,7 +759,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     a: deps.requestPorts.a,
     links: () => manager.views().map((v) => ({ machineId: v.machineId, state: v.state })),
     linkOf: (machineId) => store.get(machineId),
-    peerMinor: (machineId) => manager.peerMinor(machineId),
+    servedState,
+    peerMinor: (machineId, direction) => manager.peerMinor(machineId, direction),
     send: (machineId, frame) => manager.send(machineId, frame),
     audit,
     now,
@@ -756,10 +770,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   const policy = createPolicySync({
     b: deps.policyPorts.b,
     a: deps.policyPorts.a,
-    peerHasFeature: (machineId, feature) => manager.peerHasFeature(machineId, feature),
+    peerHasFeature: (machineId, feature) => manager.peerHasFeature(machineId, feature, 'accepted'),
     links: () => manager.views().map((v) => ({ machineId: v.machineId, state: v.state })),
     linkOf: (machineId) => store.get(machineId),
-    peerMinor: (machineId) => manager.peerMinor(machineId),
+    servedState,
+    peerMinor: (machineId, direction) => manager.peerMinor(machineId, direction),
     send: (machineId, frame) => manager.send(machineId, frame),
     audit,
     now,

@@ -169,7 +169,7 @@ function harness(
   let at = 1_000_000;
   const serve = createGitServe({
     linkOf: (machineId) => links[machineId] ?? null,
-    linkState: (machineId) => states[machineId] ?? 'up',
+    servedState: (machineId) => states[machineId] ?? 'up',
     sessionRoots: (sessionId) => (sessionId === SESSION ? [proj] : null),
     git: ops,
     send: (_machineId, frame) => {

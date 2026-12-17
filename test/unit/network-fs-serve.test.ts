@@ -129,7 +129,7 @@ function harness(
   };
   const deps: FsServeDeps = {
     linkOf: (machineId) => links[machineId] ?? null,
-    linkState: (machineId) => states[machineId] ?? 'up',
+    servedState: (machineId) => states[machineId] ?? 'up',
     sessionRoots: (sessionId) => (sessionId === SESSION ? [proj] : null),
     readDir: vi.fn(readDir),
     readFile: vi.fn(readFile),

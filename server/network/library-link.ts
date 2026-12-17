@@ -15,6 +15,7 @@ import {
   LIBRARY_MIN_MINOR,
   LINK_FRAME_MAX_BYTES,
   type LinkFrame,
+  type LinkState,
   parseLinkFrame,
 } from '../../src/contracts/link-protocol';
 import { frameSize } from '../../src/network/frame-codec';
@@ -28,7 +29,8 @@ export interface LibraryLinkDeps {
   controllers(): string[];
   isDialedSsh(machineId: string): boolean;
   peerMinor(machineId: string): number | null;
-  linkState(machineId: string): 'up' | 'degraded' | 'down' | null;
+  linkState(machineId: string): LinkState | null;
+  servedState(machineId: string): LinkState | null;
   sessionsOf(machineId: string): string[] | null;
   library(): LibraryServer | null;
   newId(): string;
@@ -127,7 +129,7 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
       const machineId = controller();
       if (stopped || signal.aborted || machineId === null) return unreachable;
       const state = deps.linkState(machineId);
-      if (state === 'down' || state === null) return unreachable;
+      if (state !== 'up' && state !== 'degraded') return unreachable;
       const minor = deps.peerMinor(machineId);
       if (minor === null) return unreachable;
       if (minor < LIBRARY_MIN_MINOR)
@@ -164,7 +166,12 @@ export function createLibraryLink(deps: LibraryLinkDeps): LibraryLink {
     },
     serve(machineId, frame) {
       if (stopped) return;
-      if (!deps.isDialedSsh(machineId) || !deps.sessionsOf(machineId)?.includes(frame.sessionId)) {
+      const state = deps.servedState(machineId);
+      if (
+        !deps.isDialedSsh(machineId) ||
+        (state !== 'up' && state !== 'degraded') ||
+        !deps.sessionsOf(machineId)?.includes(frame.sessionId)
+      ) {
         reply(machineId, frame.id, notFound);
         return;
       }

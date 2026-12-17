@@ -78,7 +78,7 @@ export interface FsServeDeps {
   /** My record of the link to a machine; only an inbound ssh record is served. */
   linkOf(machineId: string): LinkRecord | null;
   /** The link's state now; a watch is registered only while the link is up or degraded. */
-  linkState(machineId: string): LinkState | null;
+  servedState(machineId: string): LinkState | null;
   /** Home and roots of a session on this machine, or null when there is no such session. */
   sessionRoots(sessionId: string): readonly string[] | null;
   readDir(absPath: string): Promise<DirEntryDTO[]>;
@@ -200,7 +200,7 @@ export function createFsServe(deps: FsServeDeps): FsServe {
   };
 
   const serveRequest = async (machineId: string, frame: Extract<FsServeFrame, { t: 'fs.req' }>) => {
-    if (!isInboundSsh(deps.linkOf(machineId))) {
+    if (!servable(machineId)) {
       refuse(machineId, 'not_controller');
       return reply(machineId, frame.id, { ok: false, code: 'refused', message: NOT_SERVED });
     }
@@ -301,7 +301,7 @@ export function createFsServe(deps: FsServeDeps): FsServe {
   };
 
   const servable = (machineId: string): boolean =>
-    isInboundSsh(deps.linkOf(machineId)) && isLive(deps.linkState(machineId));
+    isInboundSsh(deps.linkOf(machineId)) && isLive(deps.servedState(machineId));
 
   const openWatch = async (
     machineId: string,

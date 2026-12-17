@@ -19,7 +19,7 @@ import {
 import type { RemotePolicyDoc, RemotePolicySnapshot } from '../../src/contracts/remote-policy';
 import type { LinkRecord } from '../../src/network/link-file';
 import type { AuditSink } from './audit-log';
-import { CALL_REFUSAL_AUDIT_MS, isDialedSsh } from './calls';
+import { CALL_REFUSAL_AUDIT_MS, isDialedSsh, isInboundSsh } from './calls';
 
 // Remote policy over the ssh link (CON-46 L3, plan decisions 3 and 4). B is the only writer of its
 // rules: it sends them to its inbound ssh controllers and serves a controller's push or revoke. A
@@ -51,8 +51,9 @@ export interface PolicySyncDeps {
   links(): Array<{ machineId: string; state: LinkState }>;
   /** My record of the link to a machine, or null when I have none. */
   linkOf(machineId: string): LinkRecord | null;
+  servedState(machineId: string): LinkState | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
-  peerMinor(machineId: string): number | null;
+  peerMinor(machineId: string, direction?: 'accepted'): number | null;
   peerHasFeature(machineId: string, feature: LinkFeature): boolean;
   send(machineId: string, frame: LinkFrame): boolean | null;
   audit: AuditSink;
@@ -91,11 +92,8 @@ interface Pending {
   resolve(result: PushReply): void;
 }
 
-const live = (state: LinkState | undefined): boolean => state === 'up' || state === 'degraded';
-
-/** B's controller: a peer that dialed me over ssh. The record has no ssh endpoint, as it never was dialed by me. */
-const isInboundController = (record: LinkRecord | null): record is LinkRecord =>
-  record !== null && record.transport === 'ssh' && record.ssh === null;
+const live = (state: LinkState | null | undefined): boolean =>
+  state === 'up' || state === 'degraded';
 
 /** Control characters never reach the far side's parser; text is cut to the frame's caps. */
 const printable = (s: string, max: number): string =>
@@ -153,10 +151,10 @@ export function createPolicySync(deps: PolicySyncDeps): PolicySync {
     });
   };
 
-  const mirrorable = (machineId: string, state: LinkState): boolean => {
-    if (!isInboundController(deps.linkOf(machineId))) return false;
-    if (!live(state)) return false;
-    const minor = deps.peerMinor(machineId);
+  const mirrorable = (machineId: string): boolean => {
+    if (!isInboundSsh(deps.linkOf(machineId))) return false;
+    if (!live(deps.servedState(machineId))) return false;
+    const minor = deps.peerMinor(machineId, 'accepted');
     return minor !== null && minor >= POLICY_MIN_MINOR;
   };
 
@@ -205,7 +203,7 @@ export function createPolicySync(deps: PolicySyncDeps): PolicySync {
   const onPush = (machineId: string, frame: Extract<LinkFrame, { t: 'policy.push' }>): void => {
     const link = deps.linkOf(machineId);
     // Rules are changed only by the owner's controller link, so a peer that is not one is refused.
-    if (!isInboundController(link)) {
+    if (!isInboundSsh(link) || !live(deps.servedState(machineId))) {
       notController(machineId, frame.id, 'policy.push');
       return;
     }
@@ -233,7 +231,7 @@ export function createPolicySync(deps: PolicySyncDeps): PolicySync {
 
   const onRevoke = (machineId: string, frame: Extract<LinkFrame, { t: 'policy.revoke' }>): void => {
     const link = deps.linkOf(machineId);
-    if (!isInboundController(link)) {
+    if (!isInboundSsh(link) || !live(deps.servedState(machineId))) {
       notController(machineId, frame.id, 'policy.revoke');
       return;
     }
@@ -407,7 +405,7 @@ export function createPolicySync(deps: PolicySyncDeps): PolicySync {
 
     // B: a controller that just became eligible gets the full rules now; the rest follow on change.
     const nowEligible = new Set<string>();
-    for (const v of views) if (mirrorable(v.machineId, v.state)) nowEligible.add(v.machineId);
+    for (const v of views) if (mirrorable(v.machineId)) nowEligible.add(v.machineId);
     for (const machineId of nowEligible) if (!eligible.has(machineId)) sendSnapshot(machineId);
     eligible = nowEligible;
 
@@ -477,8 +475,7 @@ export function createPolicySync(deps: PolicySyncDeps): PolicySync {
       }
       const record = deps.linkOf(machineId);
       if (isDialedSsh(record)) deps.a()?.connectionReplaced(machineId);
-      const state = deps.links().find((item) => item.machineId === machineId)?.state;
-      if (state !== undefined && mirrorable(machineId, state)) {
+      if (mirrorable(machineId)) {
         eligible.add(machineId);
         sendSnapshot(machineId);
       } else {

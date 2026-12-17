@@ -54,6 +54,7 @@ export const DRIVE_RESULT_TIMEOUT_MS = 15_000;
 
 export interface DriveDeps {
   links(): DriveLink[];
+  servedState(machineId: string): LinkState | null;
   /** True for a machine I dialed over ssh: it may never drive me, whatever my capability says (plan decision 6). */
   dialedSsh(machineId: string): boolean;
   /** True only for a live local session (running, with a terminal). */
@@ -74,7 +75,7 @@ export interface DriveDeps {
   /** The C2 `sessions.close` semantics. */
   closeSession(sessionId: string): Promise<void>;
   send(machineId: string, frame: LinkFrame): boolean | null;
-  attachmentMinor(machineId: string): number | null;
+  attachmentMinor(machineId: string, direction?: 'accepted'): number | null;
   stageAttachments(
     owner: { sessionId: string; machineId: string },
     images: TerminalImage[],
@@ -142,12 +143,15 @@ export function createDrive(deps: DriveDeps): Drive {
   const started = new Map<string, Set<string>>();
   const pending = new Map<string, Pending>();
   const link = (machineId: string) => deps.links().find((l) => l.machineId === machineId);
-  const allowed = (machineId: string): boolean => driveAllowed(link(machineId));
+  const allowed = (machineId: string): boolean => {
+    const state = deps.servedState(machineId);
+    return state !== null && live(state) && link(machineId)?.capabilities.drive === true;
+  };
 
   const canStage = (machineId: string, sessionId: string) =>
     !deps.dialedSsh(machineId) &&
     link(machineId)?.trust !== 'guest' &&
-    (deps.attachmentMinor(machineId) ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR &&
+    (deps.attachmentMinor(machineId, 'accepted') ?? 0) >= DRIVE_ATTACHMENTS_MIN_MINOR &&
     allowed(machineId) &&
     deps.liveSession(sessionId);
 
@@ -425,7 +429,7 @@ export function createDrive(deps: DriveDeps): Drive {
     },
     linkChanged(machineId) {
       const l = link(machineId);
-      if (!driveAllowed(l)) stopFor(machineId);
+      if (!allowed(machineId)) stopFor(machineId);
       if (l && live(l.state)) {
         if (l.peerCapabilities?.drive !== true) {
           for (const [requestId, p] of pending) {

@@ -37,6 +37,7 @@ function setup(overrides: Partial<LibraryLinkDeps> = {}) {
     isDialedSsh: (machine: string) => machine === 'remote',
     peerMinor: () => LIBRARY_MIN_MINOR,
     linkState: () => 'up',
+    servedState: () => 'up',
     sessionsOf: () => [caller.sessionId],
     library: () => library,
     newId: () => call.id,

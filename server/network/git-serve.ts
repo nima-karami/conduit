@@ -90,7 +90,7 @@ export interface GitServeDeps {
   /** My record of the link to a machine; only an inbound ssh record is served. */
   linkOf(machineId: string): LinkRecord | null;
   /** The link's state now; a request is served only while the link is up or degraded. */
-  linkState(machineId: string): LinkState | null;
+  servedState(machineId: string): LinkState | null;
   /** Home and roots of a session on this machine, or null when there is no such session. */
   sessionRoots(sessionId: string): readonly string[] | null;
   git: GitServeOps;
@@ -237,7 +237,7 @@ export function createGitServe(deps: GitServeDeps): GitServe {
   };
 
   const servable = (machineId: string): boolean =>
-    isInboundSsh(deps.linkOf(machineId)) && isLive(deps.linkState(machineId));
+    isInboundSsh(deps.linkOf(machineId)) && isLive(deps.servedState(machineId));
 
   /**
    * The repo a confined folder belongs to, checked before any git op runs there. Its top must sit

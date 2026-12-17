@@ -9,7 +9,11 @@ import {
   driveAllowed,
 } from '../../server/network/drive';
 import { RpcFault } from '../../server/transport/pipe';
-import { type LinkFrame, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/link-protocol';
+import {
+  type LinkFrame,
+  type LinkState,
+  OWN_DEFAULT_CAPABILITIES,
+} from '../../src/contracts/link-protocol';
 
 // The serving-side rules are the security boundary of drive (plan Slice 8 rulings): every frame
 // re-checks my record of the link, and nothing a peer sends can turn drive on.
@@ -17,7 +21,13 @@ import { type LinkFrame, OWN_DEFAULT_CAPABILITIES } from '../../src/contracts/li
 const machine = 'm-12345678';
 
 function setup(
-  opts: { drive?: boolean; peerDrive?: boolean; dialed?: boolean; minor?: number } = {},
+  opts: {
+    drive?: boolean;
+    peerDrive?: boolean;
+    dialed?: boolean;
+    minor?: number;
+    accepted?: LinkState | null;
+  } = {},
 ) {
   let clock = 1_000_000;
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
@@ -36,6 +46,7 @@ function setup(
   let releaseDir: ((v: boolean) => void) | null = null;
   const deps = {
     links: () => [link],
+    servedState: () => (opts.accepted === undefined ? link.state : opts.accepted),
     dialedSsh: () => opts.dialed ?? false,
     attachmentMinor: () => opts.minor ?? 10,
     peerMinor: () => opts.minor ?? 10,
@@ -616,3 +627,22 @@ describe('drive image staging', () => {
     expect(t.frames).toEqual([]);
   });
 });
+
+it.each([null, 'down'] as const)(
+  'refuses input, size, open and close with only the dialed channel up (accepted %s)',
+  async (accepted) => {
+    const s = setup({ accepted });
+    const frames = [
+      { t: 'drive.input', sessionId: 's1', data: 'eA==' },
+      { t: 'drive.size', sessionId: 's1', viewId: 'v1', cols: 120, rows: 44, claim: true },
+      { t: 'drive.open', requestId: 'open', agentId: 'echo', folder: '/work' },
+      { t: 'drive.close', requestId: 'close', sessionId: 's1' },
+    ] as const;
+    for (const frame of frames) await s.drive.onFrame(machine, frame);
+    expect([s.typed, s.resized, s.opened, s.closed]).toEqual([[], [], [], []]);
+    expect(s.results().map((reply) => [reply.requestId, reply.ok])).toEqual([
+      ['open', false],
+      ['close', false],
+    ]);
+  },
+);

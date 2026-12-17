@@ -83,6 +83,7 @@ function setup(opts: {
     audit: { record: (e) => audit.push(e) },
     now: () => clock.t,
     linkState: () => state,
+    servedState: () => state,
     peerMinor: () => minor,
     newId: () => `r-${++n}`,
     log: (message, data) => logs.push({ message, data }),
