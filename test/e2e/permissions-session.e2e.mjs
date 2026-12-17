@@ -75,12 +75,14 @@ await runScenario(
     const review = drawer.getByRole('button', { name: 'Review', exact: true });
     await review.focus();
     await page.keyboard.press('Enter');
+    const reviewHeading = drawer.getByRole('heading', { name: /^Review assignment/ });
+    await reviewHeading.waitFor();
+    const focused = (node) => node === node.ownerDocument.activeElement;
+    assert(await reviewHeading.evaluate(focused), 'keyboard review lost focus');
     const back = drawer.getByRole('button', { name: 'Back', exact: true });
-    await back.waitFor();
-    assert(
-      await back.evaluate((node) => node === node.ownerDocument.activeElement),
-      'keyboard review lost focus',
-    );
+    assert(await until(() => back.isEnabled(), 5_000), 'Review did not enable Back');
+    await page.keyboard.press('Tab');
+    assert(await back.evaluate(focused), 'Tab from the review heading did not reach Back');
     await capture(page, '02-permissions-review.png');
     await page.keyboard.press('Escape');
     await review.waitFor();

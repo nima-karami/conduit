@@ -3,9 +3,11 @@ import {
   isController,
   type LinkRecord,
   type LinksFile,
+  ownLinkCapabilities,
   parseLinksFile,
   serializeLinksFile,
 } from '../../src/network/link-file';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse('2026-11-14T00:00:00.000Z');
@@ -60,6 +62,19 @@ const sshLink: LinkRecord = {
 const sample: LinksFile = { version: 3, links: [link], tombstones: [tombstone(1)] };
 
 describe('links file', () => {
+  it('restores only own messaging and monitor, leaving drive and guest flags alone', () => {
+    const capabilities = { messaging: false, monitor: false, drive: true };
+    expect(ownLinkCapabilities({ ...link, capabilities })).toEqual({
+      messaging: true,
+      monitor: true,
+      drive: true,
+    });
+    const guest = guestLinkRecord({
+      capabilities: { messaging: false, monitor: false, drive: false },
+    });
+    expect(ownLinkCapabilities(guest)).toBe(guest.capabilities);
+  });
+
   it('a file without alertsMuted reads as not muted, and true survives a rewrite', () => {
     const read = (row: object) => {
       const text = JSON.stringify({ ...sample, links: [row] });

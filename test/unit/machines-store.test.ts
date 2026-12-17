@@ -314,7 +314,7 @@ describe('machine alerts switch', () => {
     onMachineAction: vi.fn(),
     onOpenRemote: vi.fn(),
     onMessage: vi.fn(),
-    onRules: vi.fn(),
+    onPermissions: vi.fn(),
     requestCount: 0,
     onRequest: vi.fn(),
     onRemove: vi.fn(),

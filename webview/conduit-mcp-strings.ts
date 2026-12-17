@@ -27,10 +27,11 @@ import type {
   ToolErrorCode,
 } from '../src/conduit-mcp/types';
 import type { AskSummary, McpGateState } from '../src/conduit-mcp/ui-types';
+// Only the tools whose On bypasses every prompt get a line under their row (spec §8).
+import { machineSharingNotice } from '../src/contracts/machines';
 import { countNoun } from '../src/menu-selection';
 import { plural } from '../src/plural';
 
-// Only the tools whose On bypasses every prompt get a line under their row (spec §8).
 const ON_WARNING: Partial<Record<ToolName, string>> = {
   open_terminal: 'Runs without asking. Codex never asks on its own.',
   close_session: 'Runs without asking: closes sessions and deletes their scrollback.',
@@ -209,6 +210,13 @@ export const MCP_STR = {
       screenCondition: 'Screen condition',
     },
     agents: {
+      machineAgents: (machine: string) => `What agents on ${machine} may do there`,
+      controllerDrive: (controller: string) =>
+        `Let agents from ${controller} type into sessions on this computer`,
+      controllerDriveConflict: 'This link changed. Review its current settings and try again.',
+      controllerDriveFailed: 'Could not save the typing permission. Try again.',
+      controllerAgents: (controller: string, machine: string) =>
+        `What agents from ${controller} may do on ${machine}`,
       title: 'Agents',
       empty: (role: string) => `No agents yet. New agents start with ${role}.`,
       newAgentsStartWith: 'New agents start with',
@@ -569,7 +577,7 @@ export const MCP_STR = {
       list_machines: () => 'List your machines',
       connect_machine: (s) =>
         s.newMachine
-          ? `Add ${s.machine} and install Conduit on it over ssh`
+          ? `Add ${s.machine} and install Conduit on it over SSH. ${s.sharingNotice ?? machineSharingNotice(s.machine)}`
           : `Connect ${s.machine}`,
       disconnect_machine: (s) => `Disconnect ${s.machine}; its sessions keep running`,
     } satisfies { [K in AskSummary['tool']]: (s: Extract<AskSummary, { tool: K }>) => string },

@@ -3,7 +3,6 @@
 
 import { useSyncExternalStore } from 'react';
 import type { NetworkState } from '../src/contracts/network-state';
-import type { Capability } from '../src/contracts/remote-principal';
 import type { GuestNetworkRequest, GuestNetworkResult } from '../src/protocol';
 import { post, subscribe as subscribeHost } from './bridge';
 import { requestHost } from './host-request';
@@ -74,9 +73,8 @@ export function useNetworkState(): NetworkState | null {
   return useSyncExternalStore(subscribeNetworkState, getNetworkState, getNetworkState);
 }
 
-export async function setLinkCapability(
+export async function setTlsLinkDrive(
   machineId: string,
-  capability: Capability,
   on: boolean,
   expectedToken: string,
 ): Promise<'ok' | 'conflict' | 'failed'> {
@@ -85,14 +83,14 @@ export async function setLinkCapability(
       type: 'network:setCapability',
       requestId,
       machineId,
-      capability,
+      capability: 'drive',
       on,
       expectedToken,
     }),
     ['network:capabilityResult'],
     15_000,
-  );
-  if (reply?.result === 'conflict') post({ type: 'network:get' });
+  ).catch(() => null);
+  post({ type: 'network:get' });
   return reply?.result ?? 'failed';
 }
 

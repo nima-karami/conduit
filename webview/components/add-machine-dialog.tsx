@@ -26,6 +26,7 @@ export function AddMachineDialog({
   onClose: () => void;
 }) {
   const titleId = useId();
+  const sharingId = useId();
   const hostsId = useId();
   const fieldId = useId();
   const [target, setTarget] = useState('');
@@ -105,6 +106,7 @@ export function AddMachineDialog({
         role="dialog"
         aria-modal
         aria-labelledby={titleId}
+        aria-describedby={sharingId}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal__head">
@@ -113,6 +115,9 @@ export function AddMachineDialog({
           </span>
         </div>
         <div className="modal__body">
+          <p id={sharingId} className="machine-dialog__hint">
+            {MACHINES_STR.addSharing(target.trim())}
+          </p>
           <span id={hostsId} className="machine-dialog__label">
             {MACHINES_STR.hostsLabel}
           </span>

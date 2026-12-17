@@ -93,10 +93,12 @@ function TargetEditor({
 
 export function PermissionsAssignmentExceptions({
   assignment,
+  spaceName,
   disabled,
   onChange,
 }: {
   assignment: Assignment;
+  spaceName?(id: string): string;
   disabled: boolean;
   onChange: (draft: Assignment) => void;
 }) {
@@ -116,7 +118,7 @@ export function PermissionsAssignmentExceptions({
       {rows.map(({ entry, index, key }) => (
         <div className="session-permissions__exception" key={key}>
           <p>
-            {entry.tool} · {describeExceptionScope(entry.scope)}
+            {entry.tool} · {describeExceptionScope(entry.scope, spaceName)}
           </p>
           <TargetEditor
             scope={entry.scope}

@@ -108,7 +108,11 @@ it.each([false, true])('binds the draft to its policy token (stale=%s)', async (
   expect(reviewLocalPolicy).toHaveBeenCalledOnce();
   expect(button('Review')?.disabled).toBe(true);
   await act(async () => resolveReview?.(approved));
-  expect(document.activeElement).toBe(button('Back'));
+  const reviewHeading = [...host.querySelectorAll('h3')].find((heading) =>
+    heading.textContent?.startsWith('Review assignment'),
+  );
+  expect(reviewHeading).toBeDefined();
+  expect(document.activeElement).toBe(reviewHeading);
   await act(async () => button('Back')?.click());
   expect(document.activeElement).toBe(button('Review'));
   await act(async () => button('Review')?.click());

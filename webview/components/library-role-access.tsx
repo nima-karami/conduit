@@ -45,7 +45,7 @@ export function LibraryRoleAccess({
   }
 
   return (
-    <section className="settings-links__detail-group library-role-access" aria-labelledby={title}>
+    <section className="library-role-access" aria-labelledby={title}>
       <span id={title} className="permissions-drawer__groupname">
         {S.roleCollectionsTitle}
       </span>

@@ -68,7 +68,17 @@ function frames(map) {
   });
 }
 
+export function settingsLinkFixtureArgs(control, observed) {
+  return JSON.stringify([SCENARIO_PATH, PROXY, control, observed]);
+}
+
 function settingsLinkFixture(control, observed, args) {
+  if (!args.at(-1)?.includes("'--link-stdio'")) {
+    appendFileSync(observed, 'update attempted\n');
+    process.stderr.write('The Settings fixture does not install software.\n');
+    process.exitCode = 255;
+    return;
+  }
   const child = spawn(process.execPath, [FAKE_SSH, ...args], {
     stdio: ['pipe', 'pipe', 'inherit'],
     windowsHide: true,
@@ -85,6 +95,20 @@ function settingsLinkFixture(control, observed, args) {
   process.stdin
     .pipe(
       frames((frame) => {
+        if (frame.t === 'policy.push' && mode() === 'record-policy') {
+          appendFileSync(
+            observed,
+            `policy ${JSON.stringify({
+              t: frame.t,
+              id: frame.id,
+              baseRev: frame.baseRev,
+              assignments: frame.doc.assignments.map(({ point, assignment }) => ({
+                point,
+                profileId: assignment.profileId,
+              })),
+            })}\n`,
+          );
+        }
         if (frame.t !== 'config.req') return hello(frame);
         appendFileSync(observed, `${minor ?? 15} ${frame.op.op}\n`);
         const fault = mode();
@@ -113,9 +137,22 @@ function settingsLinkFixture(control, observed, args) {
     .pipe(child.stdin);
   child.stdout
     .pipe(
-      frames((frame) =>
-        frame.t === 'config.changed' && mode() === 'hold-changes' ? null : hello(frame),
-      ),
+      frames((frame) => {
+        const fault = mode();
+        if (frame.t === 'policy.pushed' && fault === 'record-policy') {
+          appendFileSync(
+            observed,
+            `policy ${JSON.stringify({
+              t: frame.t,
+              id: frame.id,
+              ok: frame.ok,
+              rev: frame.rev,
+              code: frame.code,
+            })}\n`,
+          );
+        }
+        return frame.t === 'config.changed' && fault === 'hold-changes' ? null : hello(frame);
+      }),
     )
     .pipe(process.stdout);
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
@@ -277,7 +314,7 @@ export async function runRemoteSettings({
       electronProfile: true,
       serverEnv: {
         CONDUIT_SSH_PATH: process.execPath,
-        CONDUIT_E2E_SSH_ARGS_PREFIX: JSON.stringify([SCENARIO_PATH, PROXY, control, observed]),
+        CONDUIT_E2E_SSH_ARGS_PREFIX: settingsLinkFixtureArgs(control, observed),
       },
     });
     const { a, b } = pair;
@@ -329,6 +366,26 @@ export async function runRemoteSettings({
     await settings(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await waitForAutoResume(page, 'Arm it');
     await show('settings-machine-general', own);
+
+    const machineName = settings(page).getByRole('textbox', { name: 'Machine name' });
+    const initialName = await machineName.inputValue();
+    await machineName.fill('Name draft');
+    await page.keyboard.press('Escape');
+    const discardName = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await visibleInsideViewport(page, discardName, 'machine name discard confirmation');
+    await page.keyboard.press('Escape');
+    assert((await machineName.inputValue()) === 'Name draft', 'Cancel lost the machine-name draft');
+    await back(page).click();
+    await visibleInsideViewport(page, discardName, 'machine name discard confirmation on Back');
+    await discardName.getByRole('button', { name: 'Discard changes' }).click();
+    await settings(page).waitFor({ state: 'hidden' });
+    await openSettings(page);
+    await selectMachine(page, bName);
+    await waitForAutoResume(page, 'Arm it');
+    assert(
+      (await machineName.inputValue()) === initialName,
+      'Discard applied the machine-name draft',
+    );
 
     phase('1. A sets auto-resume off by keyboard, and B displays and records the change');
     await changeAutoResume(page, 'Off', true);
@@ -386,6 +443,7 @@ export async function runRemoteSettings({
     await settings(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await waitForAutoResume(page, 'Off');
 
+    await settings(page).getByRole('button', { name: 'MCP', exact: true }).click();
     const master = settings(page).getByRole('switch', {
       name: 'Let agents message each other and you',
     });
@@ -477,6 +535,27 @@ export async function runRemoteSettings({
       .waitFor({ timeout: WAIT_MS });
     await settings(page).getByRole('button', { name: 'Update', exact: true }).waitFor();
     await show('settings-machine-old', own);
+    const update = settings(page).getByRole('button', { name: 'Update', exact: true });
+    const updateDialog = page.getByRole('alertdialog', { name: `Update Conduit on ${bName}?` });
+    const updateStarted = () => readFileSync(observed, 'utf8').includes('update attempted');
+    await update.click();
+    await visibleInsideViewport(page, updateDialog, 'old machine update confirmation');
+    assert(
+      await updateDialog
+        .getByRole('button', { name: 'Cancel', exact: true })
+        .evaluate((element) => document.activeElement === element),
+      'Cancel did not receive focus in the update confirmation',
+    );
+    await page.keyboard.press('Enter');
+    await updateDialog.waitFor({ state: 'hidden' });
+    assert(!updateStarted(), 'Cancel sent an update to the peer');
+    await update.click();
+    await updateDialog.getByRole('button', { name: `Update ${bName}`, exact: true }).click();
+    await settings(page)
+      .getByText('This linked machine could not be updated.')
+      .waitFor({ timeout: WAIT_MS });
+    assert(updateStarted(), 'Confirm never reached the fixture’s update path');
+
     assert(
       !readFileSync(observed, 'utf8')
         .split('\n')

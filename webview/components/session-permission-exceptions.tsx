@@ -19,12 +19,12 @@ import { MCP_STR } from '../conduit-mcp-strings';
 
 const DECISION_LABEL = MCP_STR.sections.roles.decision;
 
-export function describeExceptionScope(scope: Scope): string {
+export function describeExceptionScope(scope: Scope, spaceName?: (id: string) => string): string {
   switch (scope.kind) {
     case 'anywhere':
       return 'Anywhere';
     case 'space':
-      return `Space ${scope.projectId}`;
+      return spaceName?.(scope.projectId) ?? `Space ${scope.projectId}`;
     case 'folder':
       return `Folder ${scope.path}`;
     case 'path':

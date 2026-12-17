@@ -1,10 +1,11 @@
 // The three machine tools (spec 5.1) on the shared prepared() pipeline. Node-free: the network,
 // the clock and the timer are deps, so the connect budget is testable with fake timers.
-import type {
-  ConnectMachineOk,
-  ConnectMachineResult,
-  ListMachinesOutput,
-  MachineError,
+import {
+  type ConnectMachineOk,
+  type ConnectMachineResult,
+  type ListMachinesOutput,
+  type MachineError,
+  machineSharingNotice,
 } from '../contracts/machines';
 import {
   type CallBudget,
@@ -121,11 +122,13 @@ export function createMachineTools(
         const network = deps.network();
         if (network === undefined) return noNetwork();
         const budget = startBudget(machine);
+        const newMachine = !isKnownMachine(network.listMachines(), machine);
         return {
           summary: {
             tool: 'connect_machine',
             machine,
-            newMachine: !isKnownMachine(network.listMachines(), machine),
+            newMachine,
+            ...(newMachine ? { sharingNotice: machineSharingNotice(machine) } : {}),
           },
           budget,
           exec: async (token) => {

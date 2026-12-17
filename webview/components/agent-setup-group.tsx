@@ -1,4 +1,12 @@
-import { type MouseEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { AGENT_CLIS, type AgentCli, CLI_DISPLAY_NAME } from '../../src/conduit-mcp/install-types';
 import type {
   SetupHome,
@@ -9,9 +17,10 @@ import type {
   SetupState,
   SetupStatus,
 } from '../../src/conduit-mcp/setup-types';
-import { agentSetupApply, agentSetupPlan } from '../bridge';
+import { agentSetupApply, agentSetupPlan, subscribe } from '../bridge';
 import { AGENT_SETUP_STR as S } from '../conduit-mcp-strings';
 import { IconChevron } from '../icons';
+import type { SettingsTarget } from '../settings-target';
 import type { useAgentSetup } from '../use-agent-setup';
 import { useFocusTrap } from '../use-focus-trap';
 import { ContextMenu, type MenuItem, type MenuState } from './context-menu';
@@ -431,11 +440,13 @@ function CliRow({
 
 export function AgentSetupGroup({
   setup,
+  config,
   connected,
   focusCli,
   spendFocus,
 }: {
   setup: ReturnType<typeof useAgentSetup>;
+  config?: SettingsTarget['config'];
   connected: boolean;
   focusCli?: AgentCli;
   spendFocus(): void;
@@ -480,7 +491,14 @@ export function AgentSetupGroup({
       opener.current = active instanceof HTMLElement ? active : null;
     }
     setReview({ request, phase: 'planning' });
-    void agentSetupPlan(request).then(
+    const planning = config
+      ? config({ op: 'setup.plan', request }).then((reply) => {
+          if (!reply.ok || reply.result.op !== 'setupPlan')
+            throw new Error('Setup plan unavailable');
+          return reply.result.plan;
+        })
+      : agentSetupPlan(request);
+    void planning.then(
       (plan) => {
         if (sequence.current === serial) setReview({ request, phase: 'ready', plan });
       },
@@ -505,9 +523,25 @@ export function AgentSetupGroup({
   }
 
   function applyReview(plan: SetupPlan) {
-    if (review?.phase !== 'ready') return;
+    if (review?.phase !== 'ready' || !connected) return;
     const { request } = review;
     setReview({ request, phase: 'running', plan });
+    if (config) {
+      void config({ op: 'setup.apply', planId: plan.id }).then((reply) => {
+        refresh();
+        if (reply.ok && reply.result.op === 'setupApplied') {
+          setReview({ request, phase: 'done', plan, result: reply.result.results });
+        } else if (
+          !reply.ok &&
+          (reply.error === 'not_found' || reply.error === 'refused' || reply.error === 'stale')
+        ) {
+          start(request);
+        } else {
+          setReview({ request, phase: 'failed' });
+        }
+      });
+      return;
+    }
     void agentSetupApply(plan.id).then(
       (result) => setReview({ request, phase: 'done', plan, result }),
       () => {
@@ -614,5 +648,56 @@ export function AgentSetupGroup({
         />
       )}
     </section>
+  );
+}
+
+export function RemoteAgentSetup({
+  machineId,
+  config,
+  connected,
+}: {
+  machineId: string;
+  config: SettingsTarget['config'];
+  connected: boolean;
+}) {
+  const [status, setStatus] = useState<SetupStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const request = useRef(0);
+  const refresh = useCallback(() => {
+    if (!connected) return;
+    const id = ++request.current;
+    setChecking(true);
+    void config({ op: 'setup.get' }).then((reply) => {
+      if (id !== request.current) return;
+      const result = reply.ok && reply.result.op === 'setup' ? reply.result.status : null;
+      setStatus(result);
+      setFailed(result === null);
+      setChecking(false);
+    });
+  }, [config, connected]);
+  useEffect(() => {
+    refresh();
+    const unsubscribe = subscribe((event) => {
+      if (
+        event.type === 'remote:configChanged' &&
+        event.machineId === machineId &&
+        event.revs.setup
+      ) {
+        refresh();
+      }
+    });
+    return () => {
+      request.current += 1;
+      unsubscribe();
+    };
+  }, [machineId, refresh]);
+  return (
+    <AgentSetupGroup
+      setup={{ status, checking: checking && connected, failed, refresh }}
+      connected={connected}
+      config={config}
+      spendFocus={() => {}}
+    />
   );
 }

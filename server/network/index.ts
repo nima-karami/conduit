@@ -1422,6 +1422,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
         v.trust === 'own'
           ? {
               ...v,
+              ...(isInboundSsh(store.get(v.machineId)) ? { controller: true as const } : {}),
               snapshot:
                 v.transport === 'ssh' && !isDialedSsh(store.get(v.machineId))
                   ? null

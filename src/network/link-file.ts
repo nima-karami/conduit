@@ -64,6 +64,12 @@ export interface GuestLinkRecord extends LinkRecordBase {
 
 export type LinkRecord = OwnLinkRecord | GuestLinkRecord;
 
+export function ownLinkCapabilities(record: LinkRecord): Capabilities {
+  const current = record.capabilities;
+  if (record.trust === 'guest' || (current.messaging && current.monitor)) return current;
+  return { ...current, messaging: true, monitor: true };
+}
+
 /** This peer dialed us. Older controller records have no endpoint. */
 export const isController = (r: LinkRecord): boolean =>
   r.trust === 'own' && r.transport === 'ssh' && (r.controller === true || r.ssh === null);

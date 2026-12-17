@@ -96,6 +96,9 @@ const CONTROLLER_ASSIGNMENT: Assignment = {
   exceptions: [],
   onScreenOnly: false,
 };
+export function defaultPeerAssignment(controller: boolean): Assignment {
+  return controller ? CONTROLLER_ASSIGNMENT : OWN_PEER_ASSIGNMENT;
+}
 const ALLOW: Decision = 'allow';
 const FLOOR_TEXT: Record<FloorId, string> = {
   'master-off': 'Conduit tools are off',
@@ -195,7 +198,7 @@ export function assignmentFor(
     if (stored) return { point, assignment: stored };
     return {
       point,
-      assignment: p.controller ? CONTROLLER_ASSIGNMENT : OWN_PEER_ASSIGNMENT,
+      assignment: defaultPeerAssignment(p.controller),
     };
   }
   const candidates: AssignmentPoint[] = omitSession

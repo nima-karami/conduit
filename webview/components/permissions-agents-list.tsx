@@ -1,6 +1,16 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useId, useState } from 'react';
 import type { AssignmentPoint, Profile, ProfileId } from '../../src/conduit-mcp/policy-types';
+import type { NetworkLinkView } from '../../src/contracts/network-state';
 import { MCP_STR } from '../conduit-mcp-strings';
+
+import { setTlsLinkDrive } from '../network-store';
+import { Toggle } from './toggle';
+
+export interface PermissionController {
+  machineId: string;
+  name: string;
+  driveLink?: NetworkLinkView & { trust: 'own' };
+}
 
 export interface AgentRow {
   point: AssignmentPoint;
@@ -9,10 +19,14 @@ export interface AgentRow {
   subtitle: string;
   profile: Profile | undefined;
   changes: number;
+  driveLink?: PermissionController['driveLink'];
 }
 
 export interface PermissionsAgentsListProps {
   rows: readonly AgentRow[];
+  machineName?: string;
+  showControllers?: boolean;
+  sessionRulesWritable?: boolean;
   profiles: readonly Profile[];
   selectedKey: string | null;
   readOnly: boolean;
@@ -31,9 +45,18 @@ function AgentTable({
   readOnly,
   onSelect,
   onRoleChange,
+  showControllers,
+  sessionRulesWritable,
 }: Pick<
   PermissionsAgentsListProps,
-  'rows' | 'profiles' | 'selectedKey' | 'readOnly' | 'onSelect' | 'onRoleChange'
+  | 'rows'
+  | 'profiles'
+  | 'selectedKey'
+  | 'readOnly'
+  | 'onSelect'
+  | 'onRoleChange'
+  | 'showControllers'
+  | 'sessionRulesWritable'
 >) {
   const onKeyDown = (event: KeyboardEvent, row: AgentRow) => {
     if (event.target !== event.currentTarget) return;
@@ -52,8 +75,7 @@ function AgentTable({
       </thead>
       <tbody>
         {rows.map((row) => {
-          // A machine's assignment has no editor on this tab, as before the redraw.
-          const editable = row.point.kind !== 'peer';
+          const editable = showControllers || row.point.kind !== 'peer';
           return (
             <tr
               key={row.key}
@@ -72,7 +94,11 @@ function AgentTable({
                   className="selectfield"
                   aria-label={STR.roleFor(row.title)}
                   value={row.profile?.id ?? ''}
-                  disabled={readOnly || !editable}
+                  disabled={
+                    readOnly ||
+                    !editable ||
+                    (row.point.kind === 'session' && sessionRulesWritable === false)
+                  }
                   onClick={(event) => event.stopPropagation()}
                   onChange={(event) => {
                     const next = profiles.find((profile) => profile.id === event.target.value);
@@ -100,26 +126,74 @@ function AgentTable({
   );
 }
 
+function TlsDrivePermission({ link }: { link: NonNullable<PermissionController['driveLink']> }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const title = STR.controllerDrive(link.name);
+  async function save(on: boolean) {
+    setPending(true);
+    setError('');
+    const result = await setTlsLinkDrive(link.machineId, on, link.editToken);
+    setPending(false);
+    if (result === 'conflict') setError(STR.controllerDriveConflict);
+    else if (result !== 'ok') setError(STR.controllerDriveFailed);
+  }
+  return (
+    <>
+      <div className="permissions-agents-list__drive">
+        <span>{title}</span>
+        <Toggle
+          ariaLabel={title}
+          value={link.capabilities.drive}
+          disabled={pending || link.state === 'identity-changed' || link.state === 'incompatible'}
+          onChange={(on) => void save(on)}
+        />
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
 export function PermissionsAgentsList({
   rows,
   profiles,
   selectedKey,
   readOnly,
+  machineName,
+  showControllers,
+  sessionRulesWritable,
   newAgentRole,
   onNewAgentRole,
   onSelect,
   onRoleChange,
 }: PermissionsAgentsListProps) {
+  const defaultRoleId = useId();
   const agents = rows.filter((row) => row.point.kind === 'session');
-  const defaults = rows.filter((row) => row.point.kind !== 'session');
-  const table = { profiles, selectedKey, readOnly, onSelect, onRoleChange };
+  const defaults = rows.filter(
+    (row) => row.point.kind !== 'session' && (!showControllers || row.point.kind !== 'peer'),
+  );
+  const controllers = rows.filter((row) => row.point.kind === 'peer');
+  const table = {
+    profiles,
+    selectedKey,
+    readOnly,
+    onSelect,
+    onRoleChange,
+    showControllers,
+    sessionRulesWritable,
+  };
+  const title =
+    machineName || (showControllers && controllers.length > 0)
+      ? STR.machineAgents(machineName ?? 'this computer')
+      : STR.title;
   return (
-    <section className="permissions-agents-list" aria-label={STR.title}>
-      <h3>{STR.title}</h3>
-      <label className="permissions-agents-list__new">
-        {STR.newAgentsStartWith}
+    <section className="permissions-agents-list" aria-label={title}>
+      <h3>{title}</h3>
+      <div className="permissions-agents-list__new">
+        <label htmlFor={defaultRoleId}>{STR.newAgentsStartWith}</label>
         <select
           className="selectfield"
+          id={defaultRoleId}
           value={newAgentRole}
           disabled={readOnly}
           onChange={(event) => {
@@ -133,7 +207,7 @@ export function PermissionsAgentsList({
             </option>
           ))}
         </select>
-      </label>
+      </div>
       {agents.length === 0 ? (
         <p>
           {STR.empty(profiles.find((profile) => profile.id === newAgentRole)?.name ?? newAgentRole)}
@@ -147,6 +221,14 @@ export function PermissionsAgentsList({
           <AgentTable rows={defaults} {...table} />
         </details>
       )}
+      {showControllers &&
+        controllers.map((controller) => (
+          <section className="permissions-agents-list__controller" key={controller.key}>
+            <h3>{STR.controllerAgents(controller.title, machineName ?? 'this computer')}</h3>
+            <AgentTable rows={[controller]} {...table} />
+            {controller.driveLink && <TlsDrivePermission link={controller.driveLink} />}
+          </section>
+        ))}
     </section>
   );
 }

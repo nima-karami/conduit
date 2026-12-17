@@ -17,6 +17,10 @@ All notable user-facing changes to Conduit. Format follows
 - Rename, move, close, relaunch, and start agents on your own SSH-linked machines from the Agents tree. Conduit asks before a move or start widens access.
 - Pick a linked machine in **Settings** to change its defaults, agents, launchers, and usage-limit rules. When a link drops, Settings keeps its last values visible until you reconnect.
 
+### Changed
+
+- Messages and session monitoring, including alerts, are always on between your own linked machines. Existing links restore messaging and monitoring at startup. Manage a linked machine’s agent roles and permissions under **Settings → MCP**.
+
 ### Fixed
 
 - Reconnect finds a linked machine’s running server after the old runtime folder has been cleaned up.

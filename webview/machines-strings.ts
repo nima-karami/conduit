@@ -1,7 +1,12 @@
 // User-facing strings for Links, the Add machine dialog and remote panes: one place
 // for the future i18n seam (docs/specs/archive/2026-11-16-remote-ssh.md §9.3), in SIDEBAR_STR's style.
 
-import type { MachineError, MachineErrorCode, MachineState } from '../src/contracts/machines';
+import {
+  type MachineError,
+  type MachineErrorCode,
+  type MachineState,
+  machineSharingNotice,
+} from '../src/contracts/machines';
 import type { SshNeedsPersonReason } from '../src/contracts/ssh-link';
 
 const time = new Intl.DateTimeFormat(undefined, {
@@ -157,6 +162,7 @@ export const MACHINES_STR = {
     `“${label}” is running on ${machine}. Closing it will terminate its terminal.`,
   // Add dialog.
   addTitle: 'Add a machine',
+  addSharing: (target: string) => machineSharingNotice(target || 'the machine you add'),
   hostsLabel: 'Hosts in your ssh config',
   noHosts: 'No hosts in ~/.ssh/config',
   targetLabel: 'Or type an ssh target',

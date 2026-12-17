@@ -309,7 +309,14 @@ export function handleNetworkCall(
       if (capability === 'drive' && d.manager.isSshController(machineId))
         throw new RpcFault('invalid', 'drive on an ssh controller is granted by its connection');
       const result = d.manager.setCapability(machineId, capability, p.on, str(p, 'expectedToken'));
-      if (result === 'refused') throw new RpcFault('refused', 'Guest capabilities are fixed');
+      if (result === 'refused') {
+        throw new RpcFault(
+          'refused',
+          d.manager.view(machineId)?.trust === 'guest'
+            ? 'Guest capabilities are fixed'
+            : 'Messaging and monitoring stay on for your linked machines',
+        );
+      }
       if (result === 'conflict')
         throw new RpcFault('conflict', 'Link changed; refresh before editing');
       if (result === 'not-found') throw new RpcFault('not_found', `No link to ${machineId}`);

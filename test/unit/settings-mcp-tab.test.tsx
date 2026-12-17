@@ -7,15 +7,26 @@ import type { AgentCli, McpInstallStatus } from '../../src/conduit-mcp/install-t
 import { BUILT_IN_PROFILES } from '../../src/conduit-mcp/policy-profiles';
 import type { PolicyUiState } from '../../src/conduit-mcp/policy-types';
 import type { SetupPlan, SetupStatus } from '../../src/conduit-mcp/setup-types';
+import type { RemotePolicyUi } from '../../src/conduit-mcp/ui-types';
 import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
 import type { WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
+import { RemoteAgentSetup } from '../../webview/components/agent-setup-group';
+import { PermissionsAssignments } from '../../webview/components/permissions-assignments';
 import { SettingsPage } from '../../webview/components/settings-page';
 import { AGENT_SETUP_STR as A, MCP_STR } from '../../webview/conduit-mcp-strings';
 import { SettingsProvider } from '../../webview/settings';
+import type { SettingsTarget } from '../../webview/settings-target';
+import type { ConduitMcpApi } from '../../webview/use-conduit-mcp';
 
+const remoteRows = vi.hoisted(() => ({ current: [] as RemotePolicyUi[] }));
+const remoteEdit = vi.hoisted(() => vi.fn());
 const linksState = vi.hoisted(() => ({ current: null as NetworkState | null }));
-vi.mock('../../webview/network-store', () => ({ useNetworkState: () => linksState.current }));
+const setTlsLinkDrive = vi.hoisted(() => vi.fn());
+vi.mock('../../webview/network-store', () => ({
+  useNetworkState: () => linksState.current,
+  setTlsLinkDrive,
+}));
 
 const S = MCP_STR.install;
 const status = (project: boolean): McpInstallStatus => ({
@@ -69,25 +80,21 @@ vi.mock('../../webview/components/permissions-roles', () => ({
     );
   },
 }));
+const policyFixture = (): PolicyUiState => ({
+  editToken: 'v1',
+  saveError: null,
+  backupWarning: null,
+  profiles: [...BUILT_IN_PROFILES],
+  assignments: [],
+  sessions: {},
+  grants: [],
+  legacy: { global: {}, byCli: {}, sessions: {} },
+  readOnly: false,
+});
 vi.mock('../../webview/use-conduit-mcp', () => ({
   useConduitMcp: () => ({
-    state: {
-      requests: { open: [] },
-      policy: {
-        ...({
-          editToken: 'v1',
-          saveError: null,
-          backupWarning: null,
-          profiles: [...BUILT_IN_PROFILES],
-          assignments: [],
-          sessions: {},
-          grants: [],
-          legacy: { global: {}, byCli: {}, sessions: {} },
-          readOnly: false,
-        } satisfies PolicyUiState),
-        machines: [],
-      },
-    },
+    remoteEdit,
+    state: { requests: { open: [] }, policy: { ...policyFixture(), machines: remoteRows.current } },
   }),
 }));
 vi.mock('../../webview/bridge', async (importOriginal) => {
@@ -465,7 +472,7 @@ describe('Settings → MCP tab', () => {
   });
 });
 
-it('selects rules for a different own link without leaving Settings', async () => {
+it('lists connections and opens the selected connection', async () => {
   const onOpenConnection = vi.fn();
   const own = (name: string): NetworkLinkView => ({
     machineId: name,
@@ -496,12 +503,328 @@ it('selects rules for a different own link without leaving Settings', async () =
   };
   try {
     await mount({ page: { initialTab: 'links', onOpenConnection } });
-    const second = host.querySelector<HTMLButtonElement>('button[aria-label="Rules for Second"]');
+    const second = host.querySelector<HTMLButtonElement>('button[aria-label="Second, connected"]');
     expect(second).toBeDefined();
     await act(async () => second?.click());
-    expect(host.querySelector('[aria-label="Second permissions"]')).not.toBeNull();
-    expect(onOpenConnection).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain('Rules');
+    expect(host.querySelector('select, [role="switch"]')).toBeNull();
+    expect(onOpenConnection).toHaveBeenCalledWith('Second');
   } finally {
     linksState.current = null;
   }
+});
+
+it('lists a controller separately from the agents on this computer', async () => {
+  linksState.current = {
+    machineId: 'self',
+    selfName: 'Self',
+    links: [
+      {
+        machineId: 'controller',
+        linkId: 'link',
+        name: 'Laptop',
+        trust: 'own',
+        transport: 'ssh',
+        controller: true,
+        state: 'up',
+        editToken: '',
+        since: '',
+        revokedBy: null,
+        addresses: [],
+        capabilities: { messaging: true, monitor: true, drive: true },
+        peerCapabilities: null,
+        unsupported: [],
+        fingerprint: '',
+        lastActivity: null,
+        snapshot: null,
+      },
+    ],
+    listening: [],
+    machines: [],
+    pairing: null,
+    pendingInvite: null,
+  };
+  try {
+    await mount({ page: { initialMcpTab: 'agents' } });
+    expect(host.textContent).toContain('What agents on this computer may do there');
+    expect(host.textContent).toContain('What agents from Laptop may do on this computer');
+    const role = host.querySelector<HTMLSelectElement>('select[aria-label="Role for Laptop"]');
+    expect(role?.value).toBe('lead');
+    expect(role?.disabled).toBe(false);
+  } finally {
+    linksState.current = null;
+  }
+});
+
+it('reviews a fresh setup plan on the selected machine after an expired plan', async () => {
+  const plan = {
+    id: 'first',
+    home: { path: '/remote', prefix: '~' },
+    permissions: [],
+    entries: [{ cli: 'claude', item: 'mcp', action: 'add', path: '/remote/claude' }],
+  } satisfies SetupPlan;
+  let planReads = 0;
+  const config = vi.fn<SettingsTarget['config']>(async (op) => {
+    if (op.op === 'setup.get')
+      return { ok: true, result: { op: 'setup', rev: '1', status: setupStatus() } };
+    if (op.op === 'setup.plan') {
+      planReads += 1;
+      return {
+        ok: true,
+        result: { op: 'setupPlan', plan: { ...plan, id: planReads === 1 ? 'first' : 'second' } },
+      };
+    }
+    if (op.op === 'setup.apply' && op.planId === 'second')
+      return { ok: true, result: { op: 'setupApplied', results: [] } };
+    return { ok: false, error: 'not_found', message: 'Setup review expired' };
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(<RemoteAgentSetup machineId="remote" config={config} connected />),
+  );
+  const install = host.querySelector<HTMLButtonElement>(
+    `button[aria-label="${A.actionFor(A.setup, 'Claude Code')}"]`,
+  );
+  expect(install).not.toBeNull();
+  await act(async () => install?.click());
+  const confirm = () => document.querySelector<HTMLButtonElement>('[role="dialog"] .btn--primary');
+  expect(confirm()).not.toBeNull();
+  await act(async () => confirm()?.click());
+  expect(planReads).toBe(2);
+  expect(config.mock.calls.map(([op]) => op).filter(({ op }) => op === 'setup.apply')).toEqual([
+    { op: 'setup.apply', planId: 'first' },
+  ]);
+  await act(async () => confirm()?.click());
+  expect(config).toHaveBeenCalledWith({ op: 'setup.apply', planId: 'second' });
+  expect(bridge.agentSetupApply).not.toHaveBeenCalled();
+});
+
+it('labels the default role control on the selected machine’s MCP Agents page', async () => {
+  linksState.current = {
+    machineId: 'self',
+    selfName: 'Self',
+    links: [],
+    listening: [],
+    pairing: null,
+    pendingInvite: null,
+    machines: [
+      {
+        machine: 'Studio',
+        machine_id: 'studio',
+        target: 'studio.local',
+        state: 'down',
+        mode: 'full',
+        os: 'windows',
+        arch: 'x64',
+        conduit_version: null,
+        agents: [],
+        sessions: 0,
+        last_seen: null,
+        survives_logout: null,
+      },
+    ],
+  };
+  remoteRows.current = [
+    {
+      machineId: 'studio',
+      name: 'Studio',
+      link: 'down',
+      rev: 1,
+      status: 'applied',
+      nativeSupport: true,
+      nativeReviewRequired: false,
+      refusal: null,
+      conflict: null,
+      grants: [],
+      policy: {
+        ...policyFixture(),
+        assignments: [
+          {
+            point: { kind: 'default' },
+            assignment: {
+              profileId: 'observer',
+              exceptions: [],
+              onScreenOnly: false,
+            },
+          },
+        ],
+      },
+    },
+  ];
+  try {
+    await mount({ page: { initialMachineId: 'studio', initialMcpTab: 'agents' } });
+    expect(host.querySelector('h1')?.textContent).toBe('MCP on Studio');
+    const role = host.querySelector<HTMLSelectElement>('.permissions-agents-list__new select');
+    expect(role?.value).toBe('observer');
+    expect(role?.labels?.[0]?.textContent).toBe('New agents start with');
+    expect(role?.disabled).toBe(false);
+    if (!role) throw new Error('Missing default-role select');
+    remoteEdit.mockResolvedValue({ ok: true });
+    role.focus();
+    await act(async () => {
+      role.value = 'worker';
+      role.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(role.value).toBe('worker');
+    expect(remoteEdit).not.toHaveBeenCalled();
+    const button = (label: string) =>
+      [...host.querySelectorAll('button')].find((item) => item.textContent === label);
+    const review = button('Review changes');
+    expect(review).toBeDefined();
+    review?.focus();
+    await act(async () => review?.click());
+    const heading = [...host.querySelectorAll('h3')].find((item) =>
+      item.textContent?.startsWith('Review assignment'),
+    );
+    expect(heading).toBeDefined();
+    expect(document.activeElement).toBe(heading);
+    await act(async () => button('Back')?.click());
+    expect(document.activeElement).toBe(button('Review changes'));
+    await act(async () => button('Cancel')?.click());
+    expect(document.activeElement).toBe(role);
+    await act(async () => {
+      role.value = 'worker';
+      role.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => button('Review changes')?.click());
+    await act(async () => button('Confirm and save')?.click());
+    expect(remoteEdit).toHaveBeenCalledWith(
+      'studio',
+      'v1',
+      {
+        kind: 'assignment',
+        point: { kind: 'default' },
+        assignment: { profileId: 'worker', exceptions: [], onScreenOnly: false },
+      },
+      undefined,
+    );
+
+    // The RPC can reply before the renderer sees the next policy broadcast.
+    expect(role.value).toBe('worker');
+    expect(role.disabled).toBe(true);
+    const [remote] = remoteRows.current;
+    remoteRows.current = [
+      {
+        ...remote,
+        rev: 2,
+        policy: {
+          ...remote.policy,
+          editToken: 'v2',
+          assignments: [
+            {
+              point: { kind: 'default' },
+              assignment: {
+                profileId: 'worker',
+                exceptions: [],
+                onScreenOnly: false,
+              },
+            },
+          ],
+        },
+      },
+    ];
+    await render({ page: { initialMachineId: 'studio', initialMcpTab: 'agents' } });
+    expect(role.value).toBe('worker');
+    expect(role.disabled).toBe(false);
+  } finally {
+    linksState.current = null;
+    remoteRows.current = [];
+  }
+});
+
+it('keeps drive editable only for the selected own TLS connection', async () => {
+  const link: NetworkLinkView = {
+    machineId: 'studio',
+    linkId: 'link',
+    name: 'Studio',
+    trust: 'own',
+    transport: 'tls',
+    state: 'up',
+    editToken: 'shown-revision',
+    since: '',
+    revokedBy: null,
+    addresses: [],
+    capabilities: { messaging: true, monitor: true, drive: true },
+    peerCapabilities: null,
+    unsupported: [],
+    fingerprint: '',
+    lastActivity: null,
+    snapshot: null,
+  };
+  linksState.current = {
+    machineId: 'self',
+    selfName: 'Self',
+    listening: [],
+    machines: [],
+    pairing: null,
+    pendingInvite: null,
+    links: [
+      link,
+      { ...link, machineId: 'laptop', name: 'Laptop', transport: 'ssh', controller: true },
+    ],
+  };
+  try {
+    setTlsLinkDrive.mockResolvedValue('ok');
+    await mount({ page: { initialMcpTab: 'agents', initialAgentKey: 'peer:studio' } });
+    const switches = host.querySelectorAll<HTMLButtonElement>('button[role="switch"]');
+    expect(switches).toHaveLength(1);
+    expect(switches[0].getAttribute('aria-label')).toBe(
+      'Let agents from Studio type into sessions on this computer',
+    );
+    expect(switches[0].getAttribute('aria-checked')).toBe('true');
+    await act(async () => switches[0].click());
+    expect(setTlsLinkDrive).toHaveBeenCalledWith('studio', false, 'shown-revision');
+  } finally {
+    linksState.current = null;
+  }
+});
+
+it('reviews and saves a controller assignment with the selected machine’s portable token', async () => {
+  const portable = { ...policyFixture(), editToken: 'portable-v1' };
+  const combined = { ...portable, editToken: JSON.stringify(['portable-v1', 'rules-v2']) };
+  const point = { kind: 'peer', machineId: 'controller' } as const;
+  const assignment = { profileId: 'observer', exceptions: [], onScreenOnly: false };
+  const reviewLocalPolicy = vi.fn().mockResolvedValue({ ok: true });
+  const saveAssignment = vi.fn().mockResolvedValue({ ok: true });
+  const mcp = {
+    state: { policy: { machines: [{ machineId: 'studio', status: 'applied', policy: portable }] } },
+    reviewLocalPolicy,
+    saveAssignment,
+  } as unknown as ConduitMcpApi;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(
+      <PermissionsAssignments
+        mcp={mcp}
+        policy={combined}
+        sessions={[]}
+        serverConnected
+        machineName="Studio"
+        controllers={[{ machineId: 'controller', name: 'This computer' }]}
+        registerBack={() => {}}
+      />,
+    ),
+  );
+  const role = host.querySelector<HTMLSelectElement>('select[aria-label="Role for This computer"]');
+  if (!role) throw new Error('Missing controller role');
+  await act(async () => {
+    role.value = 'observer';
+    role.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  for (const label of ['Review changes', 'Confirm and save']) {
+    const button = [...host.querySelectorAll('button')].find(
+      (candidate) => candidate.textContent === label,
+    );
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+  }
+  expect(reviewLocalPolicy).toHaveBeenCalledWith(
+    { kind: 'assignment', point, assignment },
+    'portable-v1',
+  );
+  expect(saveAssignment).toHaveBeenCalledWith(point, assignment, 'portable-v1', undefined);
 });

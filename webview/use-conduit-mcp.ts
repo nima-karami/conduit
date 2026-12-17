@@ -101,7 +101,7 @@ export interface ConduitMcpApi {
     operation: Extract<WebviewToHost, { type: 'mcp:grantLifecycle' }>['operation'],
   ): Promise<GrantLifecycleResult | null>;
   revokeGrant(grantId: string, machine?: string): Promise<boolean>;
-  allowOnce(activityId: string, at: string): Promise<boolean>;
+  allowOnce?(activityId: string, at: string): Promise<boolean>;
   getThread(threadId: string): Promise<McpThreadView | null>;
   send(
     req: Omit<Extract<WebviewToHost, { type: 'mcp:compose' }>, 'type' | 'requestId'>,
@@ -155,7 +155,9 @@ export function getRequestsSnapshot(): RequestsUiState | null {
   return snapshot?.requests ?? null;
 }
 
-const api: Omit<ConduitMcpApi, 'state'> = {
+type LocalMcpApi = ConduitMcpApi & Required<Pick<ConduitMcpApi, 'allowOnce'>>;
+
+const api: Omit<LocalMcpApi, 'state'> = {
   async acknowledgeMigration(expectedToken) {
     const r = await requestHost(
       (requestId) => ({ type: 'mcp:acknowledgeMigration', requestId, expectedToken }),
@@ -450,7 +452,7 @@ const api: Omit<ConduitMcpApi, 'state'> = {
   },
 };
 
-export function useConduitMcp(): ConduitMcpApi {
+export function useConduitMcp(): LocalMcpApi {
   const state = useSyncExternalStore(subscribeState, getState, getState);
   return useMemo(() => ({ ...api, state }), [state]);
 }

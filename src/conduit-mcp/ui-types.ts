@@ -72,7 +72,7 @@ export type AskSummary =
   | { tool: 'list_agents' }
   | { tool: 'list_machines' }
   /** newMachine: the target was never added, so connecting installs Conduit on it (RS-D6). */
-  | { tool: 'connect_machine'; machine: string; newMachine: boolean }
+  | { tool: 'connect_machine'; machine: string; newMachine: boolean; sharingNotice?: string }
   | { tool: 'disconnect_machine'; machine: string };
 
 /** Structurally webview ReviewScope. */

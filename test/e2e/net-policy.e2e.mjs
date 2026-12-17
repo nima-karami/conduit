@@ -504,48 +504,34 @@ async function run() {
     await openSettings();
     await page.getByRole('button', { name: 'Links', exact: true }).click();
     const linked = await linkView(a.c2, bId);
-    const permissions = page.getByRole('region', { name: `${linked.name} permissions` });
-    await permissions.waitFor();
-    const monitor = permissions.getByRole('button', { name: `monitor for ${linked.name}` });
-    await monitor.click();
-    await eventually(
-      'Links changed the authority on A',
-      async () =>
-        (await linkView(a.c2, bId))?.capabilities.monitor === !linked.capabilities.monitor,
-    );
-    await eventually(
-      'Links renders the confirmed capability and fresh token',
-      async () =>
-        (await monitor.getAttribute('aria-pressed')) === String(!linked.capabilities.monitor),
-    );
-    await monitor.click();
-    await eventually(
-      'Links restored the authority on A',
-      async () => (await linkView(a.c2, bId))?.capabilities.monitor === linked.capabilities.monitor,
+    const linkedName =
+      (await networkState(a)).machines.find(({ machine_id }) => machine_id === bId)?.machine ??
+      linked.name;
+    const links = page.locator('.settings-links');
+    await links.getByRole('button', { name: `${linkedName}, connected`, exact: true }).click();
+    const permissions = page.locator('.link-page').getByRole('button', {
+      name: 'Permissions',
+      exact: true,
+    });
+    await permissions.click();
+    const remoteEditor = page.locator('.settings-machine-page');
+    const defaultRole = remoteEditor.getByRole('combobox', {
+      name: 'New agents start with',
+      exact: true,
+    });
+    await defaultRole.waitFor({ state: 'visible' });
+    assert(
+      (await remoteEditor.locator('h1').textContent()) === `MCP on ${linkedName}`,
+      'Permissions opened for a different machine',
     );
     const linkEvidence = process.env.CONDUIT_PERMISSIONS_EVIDENCE_DIR;
     if (linkEvidence) {
       mkdirSync(linkEvidence, { recursive: true });
       await page.screenshot({ path: join(linkEvidence, '17-link-own.png') });
     }
-    await permissions.getByRole('button', { name: `Activity involving ${linked.name}` }).click();
-    const activity = page.getByRole('region', { name: 'Permissions Activity' });
-    await activity.waitFor();
-    const machineFilter = activity.getByPlaceholder('All machines (ID)');
-    assert((await machineFilter.inputValue()) === bId, 'Activity opened outside the link scope');
-    await page
-      .locator('.settings__navitem')
-      .filter({ hasText: /^Links$/ })
-      .click();
-    const remoteName = (await machineRow(a, bId)).name;
-    const links = page.locator('.settings-links');
-    const rulesButton = links.getByRole('button', { name: `Rules for ${remoteName}`, exact: true });
-    await rulesButton.click();
-    const remoteEditor = links.getByRole('region', {
-      name: `${remoteName} permissions`,
-      exact: true,
-    });
-    await remoteEditor.waitFor({ state: 'visible' });
+    await remoteEditor.getByRole('tab', { name: 'Activity', exact: true }).click();
+    await remoteEditor.getByRole('region', { name: 'Permissions Activity' }).waitFor();
+    await remoteEditor.getByRole('tab', { name: 'Agents', exact: true }).click();
     const evidence = join(REPO, '.autoloop', 'evidence');
     mkdirSync(evidence, { recursive: true });
     const draftPath = join(a.userData, 'conduit-mcp', 'remote-policy.json');
@@ -562,8 +548,14 @@ async function run() {
       const draftProfile = defaultProfileOf(b) === 'lead' ? 'worker' : 'lead';
       const ownProfile = defaultProfileOf(b) === 'observer' ? 'worker' : 'observer';
       const token = (await machineRow(a, bId)).policy.editToken;
-      await remoteEditor.getByLabel('Default role', { exact: true }).selectOption(draftProfile);
-      await eventually('Links editor saves the offline draft', async () => {
+      await defaultRole.selectOption(draftProfile);
+      await remoteEditor.getByRole('button', { name: 'Review changes', exact: true }).click();
+      await remoteEditor.getByRole('button', { name: 'Confirm and save', exact: true }).click();
+      await remoteEditor
+        .getByRole('status')
+        .filter({ hasText: `Waiting for ${linkedName}` })
+        .waitFor();
+      await eventually('MCP Agents saves the offline draft', async () => {
         const pending = await machineRow(a, bId);
         return (
           pending?.status === 'waiting' &&
@@ -597,7 +589,7 @@ async function run() {
         );
       });
       const button = remoteEditor.getByRole('button', {
-        name: action === 'discard' ? "Use machine's rules" : 'Apply my changes',
+        name: action === 'discard' ? `Use ${linkedName}’s` : 'Apply mine',
         exact: true,
       });
       await button.waitFor({ state: 'visible' });
@@ -749,7 +741,7 @@ async function run() {
             .count()) === 0,
         'successful explicit action retained its inline failure',
       );
-      await rulesButton.scrollIntoViewIfNeeded();
+      await defaultRole.scrollIntoViewIfNeeded();
       await page.screenshot({
         path: join(evidence, `remote-editor-runtime-${action}-recovered.png`),
       });

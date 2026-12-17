@@ -17,7 +17,14 @@ import { ViewMenu } from './view-menu';
 export type MachineAction = 'connect' | 'retry' | 'disconnect' | 'copyFix';
 export type Connection =
   | { kind: 'person'; id: string; name: string; link: NetworkLinkView & { trust: 'guest' } }
-  | { kind: 'machine'; id: string; name: string; machine: MachineView; error?: MachineError };
+  | {
+      kind: 'machine';
+      id: string;
+      name: string;
+      machine: MachineView;
+      error?: MachineError;
+      linkOnly?: true;
+    };
 
 export function connectionStatus(connection: Connection) {
   const { name } = connection;
