@@ -21,6 +21,7 @@
   "ignoreDependencies": ["electron-updater", "dompurify"],
   "ignorePatterns": [
     "out/**",
+    "storybook/**",
     "dist/**",
     "designs/**",
     "node_modules/**",
