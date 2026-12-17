@@ -209,6 +209,9 @@ export const MCP_STR = {
       screenCondition: 'Screen condition',
     },
     agents: {
+      machineAgents: (machine: string) => `What agents on ${machine} may do there`,
+      controllerAgents: (controller: string, machine: string) =>
+        `What agents from ${controller} may do on ${machine}`,
       title: 'Agents',
       empty: (role: string) => `No agents yet. New agents start with ${role}.`,
       newAgentsStartWith: 'New agents start with',

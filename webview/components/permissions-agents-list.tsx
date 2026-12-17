@@ -13,6 +13,8 @@ export interface AgentRow {
 
 export interface PermissionsAgentsListProps {
   rows: readonly AgentRow[];
+  machineName?: string;
+  showControllers?: boolean;
   profiles: readonly Profile[];
   selectedKey: string | null;
   readOnly: boolean;
@@ -31,9 +33,10 @@ function AgentTable({
   readOnly,
   onSelect,
   onRoleChange,
+  showControllers,
 }: Pick<
   PermissionsAgentsListProps,
-  'rows' | 'profiles' | 'selectedKey' | 'readOnly' | 'onSelect' | 'onRoleChange'
+  'rows' | 'profiles' | 'selectedKey' | 'readOnly' | 'onSelect' | 'onRoleChange' | 'showControllers'
 >) {
   const onKeyDown = (event: KeyboardEvent, row: AgentRow) => {
     if (event.target !== event.currentTarget) return;
@@ -52,8 +55,7 @@ function AgentTable({
       </thead>
       <tbody>
         {rows.map((row) => {
-          // A machine's assignment has no editor on this tab, as before the redraw.
-          const editable = row.point.kind !== 'peer';
+          const editable = showControllers || row.point.kind !== 'peer';
           return (
             <tr
               key={row.key}
@@ -105,17 +107,23 @@ export function PermissionsAgentsList({
   profiles,
   selectedKey,
   readOnly,
+  machineName,
+  showControllers,
   newAgentRole,
   onNewAgentRole,
   onSelect,
   onRoleChange,
 }: PermissionsAgentsListProps) {
   const agents = rows.filter((row) => row.point.kind === 'session');
-  const defaults = rows.filter((row) => row.point.kind !== 'session');
-  const table = { profiles, selectedKey, readOnly, onSelect, onRoleChange };
+  const defaults = rows.filter(
+    (row) => row.point.kind !== 'session' && (!showControllers || row.point.kind !== 'peer'),
+  );
+  const controllers = rows.filter((row) => row.point.kind === 'peer');
+  const table = { profiles, selectedKey, readOnly, onSelect, onRoleChange, showControllers };
+  const title = showControllers ? STR.machineAgents(machineName ?? 'this computer') : STR.title;
   return (
-    <section className="permissions-agents-list" aria-label={STR.title}>
-      <h3>{STR.title}</h3>
+    <section className="permissions-agents-list" aria-label={title}>
+      <h3>{title}</h3>
       <label className="permissions-agents-list__new">
         {STR.newAgentsStartWith}
         <select
@@ -147,6 +155,13 @@ export function PermissionsAgentsList({
           <AgentTable rows={defaults} {...table} />
         </details>
       )}
+      {showControllers &&
+        controllers.map((controller) => (
+          <section key={controller.key}>
+            <h3>{STR.controllerAgents(controller.title, machineName ?? 'this computer')}</h3>
+            <AgentTable rows={[controller]} {...table} />
+          </section>
+        ))}
     </section>
   );
 }

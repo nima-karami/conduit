@@ -10,9 +10,11 @@ import type { SetupPlan, SetupStatus } from '../../src/conduit-mcp/setup-types';
 import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
 import type { WebviewToHost } from '../../src/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../src/settings';
+import { RemoteAgentSetup } from '../../webview/components/agent-setup-group';
 import { SettingsPage } from '../../webview/components/settings-page';
 import { AGENT_SETUP_STR as A, MCP_STR } from '../../webview/conduit-mcp-strings';
 import { SettingsProvider } from '../../webview/settings';
+import type { SettingsTarget } from '../../webview/settings-target';
 
 const linksState = vi.hoisted(() => ({ current: null as NetworkState | null }));
 vi.mock('../../webview/network-store', () => ({ useNetworkState: () => linksState.current }));
@@ -504,4 +506,91 @@ it('selects rules for a different own link without leaving Settings', async () =
   } finally {
     linksState.current = null;
   }
+});
+
+it('lists a controller separately from the agents on this computer', async () => {
+  linksState.current = {
+    machineId: 'self',
+    selfName: 'Self',
+    links: [
+      {
+        machineId: 'controller',
+        linkId: 'link',
+        name: 'Laptop',
+        trust: 'own',
+        transport: 'ssh',
+        controller: true,
+        state: 'up',
+        editToken: '',
+        since: '',
+        revokedBy: null,
+        addresses: [],
+        capabilities: { messaging: true, monitor: true, drive: true },
+        peerCapabilities: null,
+        unsupported: [],
+        fingerprint: '',
+        lastActivity: null,
+        snapshot: null,
+      },
+    ],
+    listening: [],
+    machines: [],
+    pairing: null,
+    pendingInvite: null,
+  };
+  try {
+    await mount({ page: { initialMcpTab: 'agents' } });
+    expect(host.textContent).toContain('What agents on this computer may do there');
+    expect(host.textContent).toContain('What agents from Laptop may do on this computer');
+    const role = host.querySelector<HTMLSelectElement>('select[aria-label="Role for Laptop"]');
+    expect(role?.value).toBe('lead');
+    expect(role?.disabled).toBe(false);
+  } finally {
+    linksState.current = null;
+  }
+});
+
+it('reviews a fresh setup plan on the selected machine after an expired plan', async () => {
+  const plan = {
+    id: 'first',
+    home: { path: '/remote', prefix: '~' },
+    permissions: [],
+    entries: [{ cli: 'claude', item: 'mcp', action: 'add', path: '/remote/claude' }],
+  } satisfies SetupPlan;
+  let planReads = 0;
+  const config = vi.fn<SettingsTarget['config']>(async (op) => {
+    if (op.op === 'setup.get')
+      return { ok: true, result: { op: 'setup', rev: '1', status: setupStatus() } };
+    if (op.op === 'setup.plan') {
+      planReads += 1;
+      return {
+        ok: true,
+        result: { op: 'setupPlan', plan: { ...plan, id: planReads === 1 ? 'first' : 'second' } },
+      };
+    }
+    if (op.op === 'setup.apply' && op.planId === 'second')
+      return { ok: true, result: { op: 'setupApplied', results: [] } };
+    return { ok: false, error: 'not_found', message: 'Setup review expired' };
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(<RemoteAgentSetup machineId="remote" config={config} connected />),
+  );
+  const install = host.querySelector<HTMLButtonElement>(
+    `button[aria-label="${A.actionFor(A.setup, 'Claude Code')}"]`,
+  );
+  expect(install).not.toBeNull();
+  await act(async () => install?.click());
+  const confirm = () => document.querySelector<HTMLButtonElement>('[role="dialog"] .btn--primary');
+  expect(confirm()).not.toBeNull();
+  await act(async () => confirm()?.click());
+  expect(planReads).toBe(2);
+  expect(config.mock.calls.map(([op]) => op).filter(({ op }) => op === 'setup.apply')).toEqual([
+    { op: 'setup.apply', planId: 'first' },
+  ]);
+  await act(async () => confirm()?.click());
+  expect(config).toHaveBeenCalledWith({ op: 'setup.apply', planId: 'second' });
+  expect(bridge.agentSetupApply).not.toHaveBeenCalled();
 });

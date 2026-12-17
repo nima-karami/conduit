@@ -412,6 +412,7 @@ export async function runRemoteSettings({
     await settings(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await waitForAutoResume(page, 'Off');
 
+    await settings(page).getByRole('button', { name: 'MCP', exact: true }).click();
     const master = settings(page).getByRole('switch', {
       name: 'Let agents message each other and you',
     });

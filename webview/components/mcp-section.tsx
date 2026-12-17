@@ -1,7 +1,9 @@
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { Session } from '../../src/types';
 import { MCP_STR, MCP_TAB_ORDER, type McpTabId } from '../conduit-mcp-strings';
-import { useConduitMcp } from '../use-conduit-mcp';
+import { type ConduitMcpApi, useConduitMcp } from '../use-conduit-mcp';
+import { ConfirmDialog } from './confirm-dialog';
+import { ConflictLine } from './conflict-line';
 import { type ActivityScope, PermissionsActivity } from './permissions-activity';
 import type { ActivityExceptionSource } from './permissions-activity-why';
 import { type AssignmentExceptionSeed, PermissionsAssignments } from './permissions-assignments';
@@ -14,6 +16,12 @@ export type BackHandler = () => boolean;
 
 export interface McpSectionProps {
   tab: McpTabId;
+  mcp?: ConduitMcpApi;
+  machineName?: string;
+  activityAvailable?: boolean;
+  controllers?: readonly { machineId: string; name: string }[];
+  sessionLabels?: Readonly<Record<string, string>>;
+  spaceName?(id: string): string;
   onTabChange(tab: McpTabId): void;
   onOpenLibrary?(): void;
   settings: ReactNode;
@@ -33,6 +41,12 @@ export interface McpSectionProps {
 
 export function McpSection({
   tab,
+  mcp: targetApi,
+  machineName,
+  activityAvailable = true,
+  controllers,
+  sessionLabels,
+  spaceName,
   onTabChange,
   onOpenLibrary,
   settings,
@@ -49,8 +63,15 @@ export function McpSection({
   onAddActivityException,
   registerBack,
 }: McpSectionProps) {
-  const mcp = useConduitMcp();
+  const localApi = useConduitMcp();
+  const mcp = targetApi ?? localApi;
+  const tabs = activityAvailable ? MCP_TAB_ORDER : MCP_TAB_ORDER.filter((id) => id !== 'activity');
   const policy = mcp.state?.policy;
+  const remote = machineName ? policy?.machines[0] : undefined;
+  const [nativeReviewToken, setNativeReviewToken] = useState<string | null>(null);
+  const action = (kind: 'discard' | 'reapply', consent = false) => {
+    if (remote) void mcp.remotePolicy(remote.machineId, kind, remote.policy.editToken, consent);
+  };
   const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const tabsId = useId();
   useEffect(() => () => registerBack(null), [registerBack]);
@@ -63,7 +84,7 @@ export function McpSection({
         <p className="mcp-section__sub">{MCP_STR.sections.subtitle}</p>
       </div>
       <div className="mcp-section__tabs" role="tablist" aria-label={MCP_STR.sections.tablistLabel}>
-        {MCP_TAB_ORDER.map((id, index) => (
+        {tabs.map((id, index) => (
           <button
             key={id}
             ref={(node) => {
@@ -81,14 +102,13 @@ export function McpSection({
             onClick={() => onTabChange(id)}
             onKeyDown={(event) => {
               let next: number;
-              if (event.key === 'ArrowRight') next = (index + 1) % MCP_TAB_ORDER.length;
-              else if (event.key === 'ArrowLeft')
-                next = (index + MCP_TAB_ORDER.length - 1) % MCP_TAB_ORDER.length;
+              if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+              else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
               else if (event.key === 'Home') next = 0;
-              else if (event.key === 'End') next = MCP_TAB_ORDER.length - 1;
+              else if (event.key === 'End') next = tabs.length - 1;
               else return;
               event.preventDefault();
-              onTabChange(MCP_TAB_ORDER[next]);
+              onTabChange(tabs[next]);
               tabButtons.current[next]?.focus();
             }}
           >
@@ -106,6 +126,48 @@ export function McpSection({
         id={`${tabsId}-section`}
         aria-labelledby={`${tabsId}-${tab}`}
       >
+        {remote && machineName && (
+          <>
+            {remote.status === 'waiting' && <p role="status">Waiting for {machineName}</p>}
+            {remote.status === 'pushing' && <p role="status">Saving on {machineName}…</p>}
+            {remote.status === 'conflict' && (
+              <ConflictLine
+                machine={machineName}
+                state={{
+                  kind: 'stale',
+                  current: null,
+                  onApplyMine: () => {
+                    if (remote.nativeReviewRequired) setNativeReviewToken(remote.policy.editToken);
+                    else action('reapply');
+                  },
+                  onUseTheirs: () => action('discard'),
+                }}
+              />
+            )}
+            {remote.status === 'refused' && (
+              <ConflictLine
+                machine={machineName}
+                state={{
+                  kind: 'unsaved',
+                  message: remote.refusal ?? `${machineName} refused the change.`,
+                  onTryAgain: () => action('reapply'),
+                }}
+              />
+            )}
+            {nativeReviewToken === remote.policy.editToken && (
+              <ConfirmDialog
+                state={{
+                  title: `Apply launch permission changes on ${machineName}?`,
+                  message: `These rules can change the native approval mode when agents launch on ${machineName}.`,
+                  confirmLabel: 'Apply changes',
+                  focusCancel: true,
+                  onConfirm: () => action('reapply', true),
+                }}
+                onClose={() => setNativeReviewToken(null)}
+              />
+            )}
+          </>
+        )}
         {tab === 'settings' && settings}
         {tab === 'roles' && (
           <PermissionsRoles
@@ -121,6 +183,10 @@ export function McpSection({
         {tab === 'agents' && policy && (
           <PermissionsAssignments
             policy={policy}
+            machineName={machineName}
+            controllers={controllers}
+            sessionLabels={sessionLabels}
+            spaceName={spaceName}
             sessions={sessions}
             exceptionSeed={exceptionSeed}
             onExceptionSeedConsumed={onExceptionSeedConsumed}
@@ -152,7 +218,7 @@ export function McpSection({
             sessions={sessions.map((s) => ({ id: s.id, name: s.name }))}
             machines={activityMachines}
             getActivity={mcp.getActivity}
-            getActivityRow={mcp.getActivityRow}
+            getActivityRow={machineName ? undefined : mcp.getActivityRow}
             allowOnce={mcp.allowOnce}
             onAddException={onAddActivityException}
             registerBack={registerBack}

@@ -20,6 +20,7 @@ import { folderKey } from '../../src/folder-key';
 import type { Session } from '../../src/types';
 import { MCP_STR } from '../conduit-mcp-strings';
 import type { ConduitMcpApi } from '../use-conduit-mcp';
+import { ConflictLine } from './conflict-line';
 import type { BackHandler } from './mcp-section';
 import { type AgentRow, PermissionsAgentsList } from './permissions-agents-list';
 import { PermissionsAssignmentExceptions } from './permissions-assignment-exceptions';
@@ -74,6 +75,7 @@ function assignmentAt(policy: PolicyUiState, point: AssignmentPoint): Assignment
   return policy.assignments.find((entry) => pointKey(entry.point) === pointKey(point))?.assignment;
 }
 function inheritedAt(policy: PolicyUiState, point: AssignmentPoint): Assignment {
+  if (point.kind === 'peer') return { ...fallback, profileId: 'lead' };
   if (point.kind === 'session') {
     const row = policy.sessions[point.sessionId];
     if (row)
@@ -104,7 +106,7 @@ function exceptionEntries(assignment: Assignment) {
     return { entry, index, key: `${signature}:${count}` };
   });
 }
-function facts(policy: PolicyUiState, assignment: Assignment) {
+function facts(policy: PolicyUiState, assignment: Assignment, spaceName?: (id: string) => string) {
   const profile = profileFor(policy, assignment);
   return (
     <>
@@ -135,7 +137,7 @@ function facts(policy: PolicyUiState, assignment: Assignment) {
       <ul>
         {exceptionEntries(assignment).map(({ entry, key }) => (
           <li key={key}>
-            {entry.tool} · {describeExceptionScope(entry.scope)} ·{' '}
+            {entry.tool} · {describeExceptionScope(entry.scope, spaceName)} ·{' '}
             {Object.entries(entry.rule)
               .map(([field, value]) => `${field}: ${value}`)
               .join(', ')}
@@ -415,6 +417,10 @@ export function PermissionsAssignments({
   onOpenActivity,
   onRelaunch,
   workspace,
+  machineName,
+  controllers,
+  sessionLabels,
+  spaceName,
   registerBack,
 }: {
   policy: PolicyUiState;
@@ -429,6 +435,10 @@ export function PermissionsAssignments({
   onFocusAgentSpent?(): void;
   onOpenActivity?: OpenSessionActivity;
   onRelaunch?(sessionId: string, generation: number | null): Promise<void>;
+  machineName?: string;
+  controllers?: readonly { machineId: string; name: string }[];
+  sessionLabels?: Readonly<Record<string, string>>;
+  spaceName?(id: string): string;
   workspace?: { onClose(): void; onOpenInSettings(): void; opener?: HTMLElement };
   registerBack(handler: BackHandler | null): void;
 }) {
@@ -447,23 +457,27 @@ export function PermissionsAssignments({
   const points: AssignmentPoint[] = [
     { kind: 'default' },
     ...CLI_KINDS.map((cli): AssignmentPoint => ({ kind: 'cli', cli })),
-    ...sessions
-      .filter((session) => policy.sessions[session.id])
-      .map(
-        (session): AssignmentPoint => ({
-          kind: 'session',
-          sessionId: session.id,
-        }),
-      ),
+    ...(machineName ? Object.keys(policy.sessions) : sessions.map(({ id }) => id))
+      .filter((id) => policy.sessions[id])
+      .map((sessionId): AssignmentPoint => ({ kind: 'session', sessionId })),
   ];
-  const peerPoints = policy.assignments
-    .map(({ point }) => point)
-    .filter((point) => point.kind === 'peer');
+  const peers = new Map(controllers?.map(({ machineId, name }) => [machineId, name]));
+  for (const { point } of policy.assignments) {
+    if (point.kind === 'peer' && !peers.has(point.machineId))
+      peers.set(point.machineId, label(point));
+  }
+  const peerPoints = [...peers.keys()].map(
+    (machineId): AssignmentPoint => ({ kind: 'peer', machineId }),
+  );
   const rowFor = (item: AssignmentPoint): AgentRow => {
     const name =
       item.kind === 'session'
-        ? (sessions.find((session) => session.id === item.sessionId)?.name ?? label(item))
-        : label(item);
+        ? (sessionLabels?.[item.sessionId] ??
+          sessions.find((session) => session.id === item.sessionId)?.name ??
+          label(item))
+        : item.kind === 'peer'
+          ? (peers.get(item.machineId) ?? label(item))
+          : label(item);
     return {
       point: item,
       key: pointKey(item),
@@ -690,14 +704,36 @@ export function PermissionsAssignments({
   };
   const draftToken = (review ?? editing)?.token;
   const stale = launchChanged || (draftToken !== undefined && draftToken !== policy.editToken);
+  const conflict = machineName && stale && (
+    <ConflictLine
+      machine={machineName}
+      state={{
+        kind: 'stale',
+        current: null,
+        onApplyMine: () => {
+          const previous = review ?? editing;
+          if (!previous || readOnly || pending) return;
+          const rebased = start(previous.point, undefined, previous.inline);
+          const next = { ...rebased, draft: previous.draft };
+          setEditing(next);
+          if (review) void requestReview(review.candidate, next);
+        },
+        onUseTheirs: () => {
+          setEditing(null);
+          setReview(null);
+          setError(null);
+        },
+      }}
+    />
+  );
   const reviewing = review ? (
     <section className="permissions-stack">
       <h3>Review assignment · {label(review.point)}</h3>
       <h3>Before</h3>
-      {facts(policy, review.before)}
+      {facts(policy, review.before, spaceName)}
       <h3>After</h3>
-      {facts(policy, review.after)}
-      {!stale && (
+      {facts(policy, review.after, spaceName)}
+      {!machineName && !stale && (
         <>
           <PermissionsCheckRequest
             sessions={checkSessions}
@@ -722,7 +758,7 @@ export function PermissionsAssignments({
             : 'You can relaunch now to apply the native mode.'}
         </p>
       )}
-      {stale && <p role="alert">Permissions changed. Cancel and review again.</p>}
+      {conflict || (stale && <p role="alert">Permissions changed. Cancel and review again.</p>)}
       {error && <p role="alert">{error}</p>}
     </section>
   ) : null;
@@ -773,7 +809,8 @@ export function PermissionsAssignments({
     return (
       <section className="permissions-stack">
         <h3>Edit assignment · {label(editing.point)}</h3>
-        {stale && <p role="alert">Permissions changed. Cancel and reopen this assignment.</p>}
+        {conflict ||
+          (stale && <p role="alert">Permissions changed. Cancel and reopen this assignment.</p>)}
         {error && <p role="alert">{error}</p>}
         <div className="permissions-fields">
           <label className="permissions-field">
@@ -826,12 +863,13 @@ export function PermissionsAssignments({
           />
         ) : (
           <PermissionsAssignmentExceptions
+            spaceName={spaceName}
             assignment={editing.draft}
             disabled={disabled}
             onChange={update}
           />
         )}
-        {!stale && (
+        {!machineName && !stale && (
           <>
             <PermissionsCheckRequest
               sessions={checkSessions}
@@ -983,6 +1021,8 @@ export function PermissionsAssignments({
         {!workspace && (
           <PermissionsAgentsList
             rows={rows}
+            machineName={machineName}
+            showControllers={controllers !== undefined || machineName !== undefined}
             profiles={policy.profiles}
             selectedKey={openRow?.key ?? null}
             readOnly={readOnly}
@@ -1108,12 +1148,14 @@ export function PermissionsAssignments({
               phase={review ? 'review' : editor ? 'editor' : 'overview'}
               staged={staged}
               check={
-                <PermissionsCheckRequest
-                  sessions={checkSessions}
-                  draft={null}
-                  expectedToken={policy.editToken}
-                  previewPolicy={mcp.previewPolicy}
-                />
+                !machineName && (
+                  <PermissionsCheckRequest
+                    sessions={checkSessions}
+                    draft={null}
+                    expectedToken={policy.editToken}
+                    previewPolicy={mcp.previewPolicy}
+                  />
+                )
               }
             />
           </div>

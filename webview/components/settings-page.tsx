@@ -49,6 +49,7 @@ import { requestHost } from '../host-request';
 import { IconCheck, IconChevron, IconDownload, IconRefreshCw } from '../icons';
 import { LibraryNavigation } from '../library-browser';
 import { LIBRARY_STR } from '../library-strings';
+import { machineSpaceName } from '../machine-mcp-api';
 import { connectMachine } from '../machines-store';
 import { useNetworkState } from '../network-store';
 import { useSettings } from '../settings';
@@ -64,7 +65,7 @@ import { useAgentSetup } from '../use-agent-setup';
 import { useConduitMcp } from '../use-conduit-mcp';
 import { useMcpInstall } from '../use-mcp-install';
 import { useOverlayEntry } from '../use-overlay-entry';
-import { AgentSetupGroup } from './agent-setup-group';
+import { AgentSetupGroup, RemoteAgentSetup } from './agent-setup-group';
 import { AutoSaveDelayField } from './auto-save-delay-field';
 import { ConfigFileEditor } from './config-file-editor';
 import { ConfirmDialog, type ConfirmState } from './confirm-dialog';
@@ -110,6 +111,7 @@ const BG_OPTS: { id: Background; label: string }[] = [
 ];
 
 const MACHINE_TABS: { id: Tab; label: string }[] = [
+  { id: 'mcp', label: MCP_STR.install.tab },
   { id: 'general', label: 'General' },
   { id: 'agents', label: 'Agents and launchers' },
   { id: 'limits', label: 'Usage limits' },
@@ -375,10 +377,13 @@ export function SettingsPage({
           ref={paneRef}
           className={`settings__pane${aboutReleaseNotes ? ' settings__pane--relnotes' : ''}${tab === 'mcp' ? ' settings__pane--mcp' : ''}${tab === 'library' && !picked ? ' settings__pane--library' : ''}`}
         >
-          <SettingsTargetProvider machineId={picked?.machineId ?? null}>
+          <SettingsTargetProvider machineId={picked?.machineId ?? null} loadMcp={tab === 'mcp'}>
             {picked ? (
               <RemoteSettingsPage
                 tab={tab}
+                mcpTab={mcpTab}
+                onMcpTabChange={setMcpTab}
+                registerBack={registerBack}
                 onShowLocal={() => selectMachine(null)}
                 onFileDirty={fileEdited}
               />
@@ -408,8 +413,13 @@ export function SettingsPage({
                     )}
                     <McpSection
                       tab={mcpTab}
-                      onTabChange={setMcpTab}
-                      onOpenLibrary={returnToLibrary}
+                      controllers={
+                        network?.links.flatMap((link) =>
+                          link.trust === 'own' && link.controller && link.state !== 'revoked'
+                            ? [{ machineId: link.machineId, name: link.name }]
+                            : [],
+                        ) ?? []
+                      }
                       settings={
                         <McpTab
                           agentSetup={agentSetup}
@@ -496,15 +506,22 @@ type RemoteKey = keyof RemoteSettings;
 
 function RemoteSettingsPage({
   tab,
+  mcpTab,
+  onMcpTabChange,
+  registerBack,
   onShowLocal,
   onFileDirty,
 }: {
   tab: Tab;
+  mcpTab: McpTabId;
+  onMcpTabChange(tab: McpTabId): void;
+  registerBack(handler: BackHandler | null): void;
   onShowLocal(): void;
   onFileDirty(dirty: boolean): void;
 }) {
   const target = useSettingsTarget();
-  const { hasValues } = useSettingsTargetDetail();
+  const { hasValues, sessionRules } = useSettingsTargetDetail();
+  const network = useNetworkState();
   const { machine, state } = target;
   const config = useRef(target.config);
   config.current = target.config;
@@ -654,6 +671,56 @@ function RemoteSettingsPage({
       {state.kind !== 'old' && tab === 'library' && (
         <RemoteLibrarySettings onShowLocal={onShowLocal} />
       )}
+      {tab === 'mcp' && (
+        <McpSection
+          tab={state.kind === 'old' && mcpTab === 'activity' ? 'agents' : mcpTab}
+          mcp={target.mcp}
+          machineName={machine.name}
+          onTabChange={onMcpTabChange}
+          serverConnected={machine.state !== 'revoked'}
+          activityAvailable={state.kind !== 'old'}
+          sessions={[]}
+          sessionLabels={Object.fromEntries(
+            (
+              network?.links.find(({ machineId }) => machineId === machine.machineId)?.snapshot
+                ?.sessions ?? []
+            ).map(({ sessionId, label }) => [sessionId, label]),
+          )}
+          controllers={(
+            sessionRules?.controllers ??
+            (network ? [{ machineId: network.machineId, name: 'This computer' }] : [])
+          ).map((controller) =>
+            controller.machineId === network?.machineId
+              ? { ...controller, name: 'This computer' }
+              : controller,
+          )}
+          spaceName={(id) => machineSpaceName(machine.name, sessionRules?.spaces ?? [], id)}
+          activityMachines={[]}
+          activityScope={{}}
+          registerBack={registerBack}
+          settings={
+            state.kind !== 'old' && (
+              <>
+                {hasValues && (
+                  <SetGroup title={MCP_STR.settingsTitle}>
+                    <Section title={MCP_STR.settingsToggle} desc={MCP_STR.settingsDesc}>
+                      {toggle('conduitMcp', MCP_STR.settingsToggle)}
+                    </Section>
+                    {!values.conduitMcp && (
+                      <p className="settools__hint">{MCP_STR.install.masterOffHint}</p>
+                    )}
+                  </SetGroup>
+                )}
+                <RemoteAgentSetup
+                  machineId={machine.machineId}
+                  config={target.config}
+                  connected={state.kind === 'ready'}
+                />
+              </>
+            )
+          }
+        />
+      )}
       {state.kind !== 'old' && tab === 'general' && hasValues && (
         <>
           <SetGroup title="Sessions">
@@ -721,11 +788,6 @@ function RemoteSettingsPage({
                   }
                 />
               </div>
-            </Section>
-          </SetGroup>
-          <SetGroup title={MCP_STR.settingsTitle}>
-            <Section title={MCP_STR.settingsToggle} desc={MCP_STR.settingsDesc}>
-              {toggle('conduitMcp', MCP_STR.settingsToggle)}
             </Section>
           </SetGroup>
         </>

@@ -131,6 +131,9 @@ export function machineMcpApi(
     token: string,
     digest?: string,
   ): Promise<PolicyEditResult> {
+    if (machine.state !== 'up' && machine.state !== 'degraded') {
+      return { ok: false, error: 'read-only' };
+    }
     const reply = await config({
       op: 'sessionRules.set',
       sessionId: point.sessionId,

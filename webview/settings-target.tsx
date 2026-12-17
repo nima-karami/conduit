@@ -20,6 +20,7 @@ import { DEFAULT_SETTINGS } from '../src/settings';
 import { subscribe } from './bridge';
 import { ConfirmDialog, type ConfirmState } from './components/confirm-dialog';
 import { requestHost } from './host-request';
+import { type MachineSessionRules, machineMcpApi } from './machine-mcp-api';
 import { useNetworkState } from './network-store';
 import { useSettings } from './settings';
 import { type ConduitMcpApi, useConduitMcp } from './use-conduit-mcp';
@@ -62,6 +63,7 @@ type Edit = {
 
 interface TargetDetail {
   hasValues: boolean;
+  sessionRules?: MachineSessionRules;
   error(key: Key): string | undefined;
 }
 
@@ -70,9 +72,11 @@ const latest = new Map<string, Snapshot>();
 
 export function SettingsTargetProvider({
   machineId,
+  loadMcp = false,
   children,
 }: {
   machineId: string | null;
+  loadMcp?: boolean;
   children: ReactNode;
 }) {
   const network = useNetworkState();
@@ -81,6 +85,7 @@ export function SettingsTargetProvider({
   return (
     <RemoteTarget
       key={machine.machine_id}
+      loadMcp={loadMcp}
       machine={{
         machineId: machine.machine_id,
         name: machine.machine,
@@ -143,7 +148,15 @@ function loadState(reply: ConfigReply): TargetState {
   return { kind: 'failed', message: reply.message };
 }
 
-function RemoteTarget({ machine, children }: { machine: MachineRef; children: ReactNode }) {
+function RemoteTarget({
+  machine,
+  loadMcp,
+  children,
+}: {
+  machine: MachineRef;
+  loadMcp: boolean;
+  children: ReactNode;
+}) {
   const mcp = useConduitMcp();
   const { machineId, name } = machine;
   const connected = machine.state === 'up' || machine.state === 'degraded';
@@ -332,6 +345,40 @@ function RemoteTarget({ machine, children }: { machine: MachineRef; children: Re
     });
   }
 
+  const [sessionRules, setSessionRules] = useState<MachineSessionRules>();
+  const ruleRequest = useRef(0);
+  const config = useCallback((op: ConfigOp) => requestConfig(machineId, op), [machineId]);
+  const rememberRules = useCallback((rules: MachineSessionRules) => {
+    if (!alive.current || !online.current) return;
+    ruleRequest.current += 1;
+    setSessionRules(rules);
+  }, []);
+  useEffect(() => {
+    if (!loadMcp || !connected || loaded.kind !== 'ready') return;
+    const refresh = () => {
+      const id = ++ruleRequest.current;
+      void config({ op: 'sessionRules.get' }).then((reply) => {
+        if (ruleRequest.current === id && reply.ok && reply.result.op === 'sessionRules') {
+          rememberRules(reply.result);
+        }
+      });
+    };
+    refresh();
+    const unsubscribe = subscribe((event) => {
+      if (
+        event.type === 'remote:configChanged' &&
+        event.machineId === machineId &&
+        event.revs.sessionRules
+      ) {
+        refresh();
+      }
+    });
+    return () => {
+      ruleRequest.current += 1;
+      unsubscribe();
+    };
+  }, [connected, config, loadMcp, loaded.kind, machineId, rememberRules]);
+
   const writable = connected && loaded.kind === 'ready';
   const state: TargetState = connected
     ? loaded
@@ -358,8 +405,9 @@ function RemoteTarget({ machine, children }: { machine: MachineRef; children: Re
       if (writable && edit) save(key, edit, true);
     },
     reload,
-    config: (op) => requestConfig(machineId, op),
-    mcp,
+    config,
+    sessionRules,
+    mcp: machineMcpApi(mcp, machine, config, sessionRules, rememberRules),
   };
   return (
     <Target.Provider value={target}>
