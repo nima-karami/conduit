@@ -5,9 +5,11 @@ import type { AppSettings } from './settings';
 // Pure, so the renderer's settings provider and main share one key split.
 
 /** The server's values overwrite the mirror; every UI key stays the app's. */
-export function mirrorServerKeys(ui: AppSettings, server: ServerSettings): AppSettings {
+export function mirrorServerKeys(ui: AppSettings, server: Partial<ServerSettings>): AppSettings {
   const next: AppSettings = { ...ui };
-  for (const k of SERVER_SETTINGS_KEYS) Object.assign(next, { [k]: server[k] });
+  for (const k of SERVER_SETTINGS_KEYS) {
+    if (Object.hasOwn(server, k)) Object.assign(next, { [k]: server[k] });
+  }
   return next;
 }
 
