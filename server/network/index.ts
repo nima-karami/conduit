@@ -456,6 +456,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       );
       drive.linkChanged(machineId);
       remoteAgents.linkDown(machineId);
+      agentServe?.forget(machineId);
       fsServe.linkDown(machineId);
       libraryLink.linkChanged(machineId, false);
     }

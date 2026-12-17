@@ -38,6 +38,7 @@ export async function createAndStart(
   return { created, started };
 }
 
+const REFUSAL_AUDIT_MS = 60_000;
 const CACHE_MS = 300_000;
 const CACHE_MAX = 256;
 const failure = (id: string, error: AgentOpError, message: string): ReplyFrame => ({
@@ -60,6 +61,7 @@ export function createAgentServe(deps: {
   audit: AuditSink;
   now(): number;
 }) {
+  const lastRefusal = new Map<string, number>();
   const running = new Map<string, { op: AgentOp['op']; reply: Promise<ReplyFrame> }>();
   const completed = new Map<string, { op: AgentOp['op']; expires: number; frame: ReplyFrame }>();
 
@@ -222,6 +224,9 @@ export function createAgentServe(deps: {
   }
 
   return {
+    forget(machineId: string): void {
+      lastRefusal.delete(machineId);
+    },
     async request(machineId: string, frame: Request, accepted = true): Promise<void> {
       const { id, op } = frame;
       const error =
@@ -231,12 +236,16 @@ export function createAgentServe(deps: {
             ? 'capability_off'
             : null;
       if (error !== null) {
-        deps.audit.record({
-          kind: 'agent.refused',
-          peer: machineId,
-          peerName: deps.peerName(machineId),
-          detail: { operation: op.op, reason: error },
-        });
+        const now = deps.now();
+        if (now - (lastRefusal.get(machineId) ?? -Infinity) >= REFUSAL_AUDIT_MS) {
+          lastRefusal.set(machineId, now);
+          deps.audit.record({
+            kind: 'agent.refused',
+            peer: machineId,
+            peerName: deps.peerName(machineId),
+            detail: { operation: op.op, reason: error },
+          });
+        }
         deps.send(machineId, failure(id, error, 'Agent management is unavailable on this link.'));
         return;
       }

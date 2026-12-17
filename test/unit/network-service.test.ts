@@ -975,6 +975,31 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
     await expect(reply).resolves.toEqual({ ok: true, result: { op: 'rename' } });
   });
 
+  it('rejects a dialed agent.req at the network dispatcher before running an operation', async () => {
+    const create = linkManager.createLinkManager;
+    let incoming: Parameters<typeof create>[0]['onFrame'] | undefined;
+    const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+      incoming = deps.onFrame;
+      return create(deps);
+    });
+    cleanup.push(() => spy.mockRestore());
+    const domain = domainHarness();
+    cleanup.push(disposeHarnesses);
+    const sessionId = await domain.create({ name: 'Original' });
+    const rename = vi.spyOn(domain.domain.agents, 'rename');
+    const { local, id } = await mutualViewPeer({ agents: domain.domain.agents });
+    const audit: AuditEvent[] = [];
+    local.net.setAuditTap({ record: (event) => audit.push(event) });
+    if (!incoming) throw new Error('Missing network dispatcher');
+    incoming(
+      id,
+      { t: 'agent.req', id: 'wrong-lane', op: { op: 'rename', sessionId, name: 'Changed' } },
+      'dialed',
+    );
+    expect(rename).not.toHaveBeenCalled();
+    expect(audit).toContainEqual(expect.objectContaining({ kind: 'agent.refused', peer: id }));
+  });
+
   it('answers a linked start refusal without creating a session, then starts once after confirmation', async () => {
     const domain = domainHarness({
       files: {

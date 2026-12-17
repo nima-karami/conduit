@@ -35,7 +35,7 @@ function fixture() {
   const send = vi.fn<(peer: string, frame: LinkFrame) => void>();
   const record = vi.fn<(event: AuditEvent) => void>();
   const serve = createAgentServe({
-    controller: (peer) => peer === 'ssh-controller' || peer === 'drive-off',
+    controller: (peer) => ['ssh-controller', 'other-controller', 'drive-off'].includes(peer),
     drive: (peer) => peer !== 'drive-off',
     peerName: () => 'Controller',
     domain: ops,
@@ -174,4 +174,35 @@ it('refuses to remove a running session through the domain guard', async () => {
   await f.request({ op: 'remove', sessionId: 'existing' });
   expect(f.ops.close).toHaveBeenCalledWith('existing', true);
   expect(f.result()).toMatchObject({ ok: false, error: 'still_running' });
+});
+
+it('audits a refusal burst once per link per minute', async () => {
+  const f = fixture();
+  await Promise.all(
+    Array.from({ length: 100 }, (_, index) => f.request(start, `attempt-${index}`, 'guest')),
+  );
+  expect(f.record).toHaveBeenCalledTimes(1);
+  expect(f.ops.create).not.toHaveBeenCalled();
+  await f.request(start, 'other', 'own-tls');
+  expect(f.record).toHaveBeenCalledTimes(2);
+  f.advance(59_999);
+  await f.request(start, 'within-window', 'guest');
+  expect(f.record).toHaveBeenCalledTimes(2);
+  f.advance(1);
+  await f.request(start, 'next-window', 'guest');
+  expect(f.record).toHaveBeenCalledTimes(3);
+});
+
+it('uses separate launch attempts for separate machines with the same request id', async () => {
+  const f = fixture();
+  f.ops.create
+    .mockResolvedValueOnce({ sessionId: 'one' })
+    .mockResolvedValueOnce({ sessionId: 'two' });
+  await f.request(start, 'same-attempt', 'ssh-controller');
+  await f.request(start, 'same-attempt', 'other-controller');
+  expect(f.ops.start.mock.calls).toEqual([['one'], ['two']]);
+  expect(f.send.mock.calls).toMatchObject([
+    ['ssh-controller', { ok: true, result: { sessionId: 'one' } }],
+    ['other-controller', { ok: true, result: { sessionId: 'two' } }],
+  ]);
 });
