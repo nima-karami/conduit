@@ -300,9 +300,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     directory.resetSnapshotSequence(machineId);
     remoteAttention.linkChanged(machineId);
   };
-  /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
   const servedSeen = new Map<string, { channel: 'accepted' | undefined; state: LinkState }>();
   const waitingForSnapshot = new Set<string>();
+  /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
   const capsSeen = new Map<string, string>();
   const live = (st: LinkState | undefined) => st === 'up' || st === 'degraded';
   const mutualSsh = (machineId: string) => {
