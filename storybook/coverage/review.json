@@ -1,11 +1,6 @@
 {
   "notYet": [
     "webview/components/changes-view.tsx#ChangesView",
-    "webview/components/repo-head.tsx#RepoHead",
-    "webview/components/repo-picker-menu.tsx#RepoPickerMenu",
-    "webview/components/review-file-nav.tsx#ReviewFileNav",
-    "webview/components/review-navigator.tsx#ReviewNavigator",
-    "webview/components/review-repo-chip.tsx#ReviewRepoChip",
     "webview/components/review-view.tsx#ReviewView"
   ],
   "exempt": []
