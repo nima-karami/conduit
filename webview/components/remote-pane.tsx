@@ -155,11 +155,14 @@ export function RemotePane({
   }, [settings.terminalFontSize, settings.theme, settings.surfaceColor]);
 
   useEffect(() => {
-    const returned = wasOffline.current && !suspended;
-    wasOffline.current = suspended;
-    // A live relay restores its own view. A pane opened offline still needs its first attach.
-    if (!ended && !peerExited && returned && !attaching && viewRef.current === null)
-      setAttempt((n) => n + 1);
+    if (suspended) {
+      wasOffline.current = true;
+      return;
+    }
+    // An attach already underway gets the first chance to recover the view.
+    if (attaching || !wasOffline.current) return;
+    wasOffline.current = false;
+    if (!ended && !peerExited && viewRef.current === null) setAttempt((n) => n + 1);
   }, [suspended, ended, peerExited, attaching]);
 
   // A restarted controller needs a new relay view for the same session.
@@ -526,6 +529,7 @@ export function RemotePane({
                   ? ''
                   : MACHINES_STR.readOnly(machineName)));
 
+  const mirror = gridState.owner.owner !== 'you';
   return (
     <section
       className={disconnected ? 'remote-pane remote-pane--frozen' : 'remote-pane'}
@@ -566,8 +570,8 @@ export function RemotePane({
         />
       )}
       <div
-        className={`terminal-grid-scroll${gridState.owner.owner !== 'you' ? ' terminal-grid-scroll--mirror' : ''}${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
-        tabIndex={gridState.owner.owner !== 'you' ? 0 : undefined}
+        className={`terminal-grid-scroll${mirror ? ' terminal-grid-scroll--mirror' : ''}${gridState.scrollX ? ' terminal-grid-scroll--wide' : ''}`}
+        tabIndex={mirror ? 0 : undefined}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget || !gridState.scrollX) return;
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

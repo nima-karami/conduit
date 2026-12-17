@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   writeBarriers: [] as (() => void)[],
   fitTo: { cols: 120, rows: 40 },
   measuredRows: null as (() => number) | null,
+  measuredCols: null as (() => number) | null,
   roCallbacks: [] as (() => void)[],
   settings: { terminalFontSize: 13, fontMono: '', theme: 'dark', surfaceColor: '#000' },
 }));
@@ -101,7 +102,7 @@ vi.mock('@xterm/xterm', () => ({
 vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
     proposeDimensions() {
-      return { ...h.fitTo, rows: h.measuredRows?.() ?? h.fitTo.rows };
+      return { cols: h.measuredCols?.() ?? h.fitTo.cols, rows: h.measuredRows?.() ?? h.fitTo.rows };
     }
     fit() {
       h.fits++;
@@ -222,6 +223,7 @@ beforeEach(() => {
   h.fits = 0;
   h.fitTo = { cols: 120, rows: 40 };
   h.measuredRows = null;
+  h.measuredCols = null;
   h.roCallbacks.length = 0;
   h.settings.terminalFontSize = 13;
 });
@@ -457,6 +459,28 @@ describe('RemotePane', () => {
     expect(sent('remote:resize')).toHaveLength(1);
   });
 
+  it('keeps the mirror font stable at the vertical scrollbar threshold', async () => {
+    await renderPane();
+    await emit(attached(true));
+    const term = h.terms[0];
+    const viewport = host.querySelector<HTMLElement>('.terminal-grid-scroll');
+    if (!viewport) throw new Error('missing mirror viewport');
+    // A classic scrollbar costs two columns here. The smaller font fits vertically.
+    let previousFont = 12;
+    h.measuredCols = () =>
+      viewport.classList.contains('terminal-grid-scroll--mirror') || previousFont >= 12.5 ? 96 : 98;
+    term.options.fontSize = 12;
+    const measured: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        for (const resize of h.roCallbacks) resize();
+      });
+      previousFont = Number(term.options.fontSize);
+      measured.push(previousFont);
+    }
+    expect(measured).toEqual([12, 12, 12, 12]);
+  });
+
   it('the size button measures without the hint or mirror scrollbar and sends one claim', async () => {
     await renderPane();
     await emit(attached(true));
@@ -467,7 +491,8 @@ describe('RemotePane', () => {
     h.measuredRows = () =>
       hint.style.display === 'none' &&
       scroller.style.overflowX === 'hidden' &&
-      scroller.style.overflowY === 'hidden'
+      scroller.style.overflowY === 'hidden' &&
+      scroller.style.scrollbarGutter === 'auto'
         ? 40
         : 38;
     await act(async () => hint.querySelector('button')?.click());
@@ -485,6 +510,8 @@ describe('RemotePane', () => {
     expect(hint.style.display).toBe('');
     expect(scroller.style.overflowX).toBe('');
     expect(scroller.style.overflowY).toBe('');
+    expect(scroller.style.scrollbarGutter).toBe('');
+    expect(scroller.classList.contains('terminal-grid-scroll--mirror')).toBe(true);
   });
 
   it('Ctrl+C reaches the PTY during view resync without a size claim', async () => {
@@ -584,6 +611,29 @@ describe('RemotePane', () => {
     await emit({ type: 'network:state', state: online });
     expect(sent('remote:attach')).toHaveLength(2);
     await updatePane({ offline: false });
+    expect(sent('remote:attach')).toHaveLength(2);
+  });
+
+  it('retries once when the link returned during an attach that then fails', async () => {
+    await renderPane();
+    const pending = attachRequestId();
+    await updatePane({ offline: true });
+    await updatePane({ offline: false });
+    expect(sent('remote:attach')).toHaveLength(1);
+
+    await emit({
+      type: 'remote:attached',
+      requestId: pending,
+      result: { ok: false, error: 'failed' },
+    });
+    expect(sent('remote:attach')).toHaveLength(2);
+    const retry = h.posted.findLast((message) => message.type === 'remote:attach');
+    if (retry?.type !== 'remote:attach') throw new Error('retry missing');
+    await emit({
+      type: 'remote:attached',
+      requestId: retry.requestId,
+      result: { ok: false, error: 'failed' },
+    });
     expect(sent('remote:attach')).toHaveLength(2);
   });
 
