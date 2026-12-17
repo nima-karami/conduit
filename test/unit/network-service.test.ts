@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { watchDir } from '../../electron/watch-dir';
+import { disposeHarnesses, harness as domainHarness } from '../../server/domain/testing/fakes';
 import { createLibraryServer } from '../../server/library/service';
 import { writeServerSecret } from '../../server/lifecycle/server-secret';
 import type { AuditEvent } from '../../server/network/audit-log';
@@ -46,6 +47,7 @@ import {
   type LinkFrame,
   type LinkState,
   OWN_DEFAULT_CAPABILITIES,
+  ROUTED_TOOLS,
 } from '../../src/contracts/link-protocol';
 import type { InviteAddress, NetworkState } from '../../src/contracts/network-state';
 import type { ServerEventSink } from '../../src/contracts/server-ports';
@@ -86,6 +88,7 @@ interface ServerOpts {
   log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
   spaces?: NetworkDeps['spaces'];
+  agents?: NetworkDeps['agents'];
   acceptedMinor?: number;
   observe?: TerminalRuntime['observe'];
   emitAttention?: (event: ServerEvents['remote.attention']) => void;
@@ -589,6 +592,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     secret: () => secret,
     identity,
     spaces: opts.spaces,
+    agents: opts.agents,
     settings: () => ({ networkBindHost: '127.0.0.1', networkPort: 0, networkSelfName: name }),
     readSshConfig: opts.sshConfig ?? (() => null),
     sessionRoots: () => null,
@@ -939,6 +943,138 @@ async function mutualViewPeer(opts: ServerOpts = {}) {
 }
 
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
+  it('sends agent management only over the C2 control path and matches its reply', async () => {
+    const { local, id, dialed, accepted } = await mutualViewPeer();
+    for (const tool of ROUTED_TOOLS) {
+      const before = dialed.frames.length;
+      const pending = local.net.port().call(id, tool, {}, 'claude-1', new AbortController().signal);
+      await until(() => dialed.frames.slice(before).some((frame) => frame.t === 'call'));
+      const frame = dialed.frames.slice(before).find((item) => item.t === 'call');
+      expect(frame).toMatchObject({ tool });
+      if (frame?.t !== 'call') throw new Error('Missing routed tool call');
+      dialed.connection.send({ t: 'call.result', id: frame.id, ok: true, result: {} });
+      await expect(pending).resolves.toMatchObject({ ok: true });
+    }
+    expect([...dialed.frames, ...accepted.frames].some((frame) => frame.t === 'agent.req')).toBe(
+      false,
+    );
+    const op = { op: 'rename', sessionId: 'agent-1', name: 'New name' };
+    const reply = local.net.handle(
+      'remote.agent',
+      { machineId: id, requestId: 'attempt-1', op },
+      {},
+    );
+    await until(() => dialed.frames.some((frame) => frame.t === 'agent.req'));
+    expect(dialed.frames.find((frame) => frame.t === 'agent.req')).toEqual({
+      t: 'agent.req',
+      id: 'attempt-1',
+      op,
+    });
+    expect(accepted.frames.some((frame) => frame.t === 'agent.req')).toBe(false);
+    dialed.connection.send({ t: 'agent.res', id: 'attempt-1', ok: true, result: { op: 'rename' } });
+    await expect(reply).resolves.toEqual({ ok: true, result: { op: 'rename' } });
+  });
+
+  it('rejects a dialed agent.req at the network dispatcher before running an operation', async () => {
+    const create = linkManager.createLinkManager;
+    let incoming: Parameters<typeof create>[0]['onFrame'] | undefined;
+    const spy = vi.spyOn(linkManager, 'createLinkManager').mockImplementation((deps) => {
+      incoming = deps.onFrame;
+      return create(deps);
+    });
+    cleanup.push(() => spy.mockRestore());
+    const domain = domainHarness();
+    cleanup.push(disposeHarnesses);
+    const sessionId = await domain.create({ name: 'Original' });
+    const rename = vi.spyOn(domain.domain.agents, 'rename');
+    const { local, id } = await mutualViewPeer({ agents: domain.domain.agents });
+    const audit: AuditEvent[] = [];
+    local.net.setAuditTap({ record: (event) => audit.push(event) });
+    if (!incoming) throw new Error('Missing network dispatcher');
+    incoming(
+      id,
+      { t: 'agent.req', id: 'wrong-lane', op: { op: 'rename', sessionId, name: 'Changed' } },
+      'dialed',
+    );
+    expect(rename).not.toHaveBeenCalled();
+    expect(audit).toContainEqual(expect.objectContaining({ kind: 'agent.refused', peer: id }));
+  });
+
+  it('answers a linked start refusal without creating a session, then starts once after confirmation', async () => {
+    const domain = domainHarness({
+      files: {
+        'projects.json': JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: 'local-work',
+              name: 'Work',
+              order: 0,
+              sharedIds: ['shared-work'],
+              stamp: { by: 'fixture', n: 1 },
+              fresh: false,
+            },
+          ],
+        }),
+      },
+    });
+    cleanup.push(disposeHarnesses);
+    domain.deps.placementRefusal = (_id, space, confirm) => {
+      if (
+        space !== 'local-work' ||
+        (confirm.guests.join() === 'guest-1' && confirm.rules.join() === 'rule-1')
+      )
+        return null;
+      return {
+        reason: 'needs_confirmation',
+        gains: [{ linkId: 'guest-1', name: 'Guest' }],
+        rules: [{ key: 'rule-1', tool: 'close_session', effect: 'allow_starts' }],
+      };
+    };
+    const { local, accepted, dialed } = await mutualViewPeer({
+      agents: domain.domain.agents,
+      spaces: domain.domain.spaces,
+    });
+    const audit: AuditEvent[] = [];
+    local.net.setAuditTap({ record: (event) => audit.push(event) });
+    const request = (guests: string[], rules: string[]) => ({
+      t: 'agent.req' as const,
+      id: 'start-1',
+      op: {
+        op: 'start' as const,
+        agentId: 'sh',
+        folder: domain.home,
+        roots: [],
+        name: 'Linked start',
+        space: 'shared-work',
+        brief: { kind: 'none' as const },
+        confirm: { guests, rules },
+      },
+    });
+    const replies = () => accepted.frames.filter((frame) => frame.t === 'agent.res');
+    dialed.connection.send(request([], []));
+    accepted.connection.send(request([], []));
+    await until(() => replies().length === 1);
+    expect(replies()[0]).toMatchObject({
+      ok: false,
+      error: 'needs_confirmation',
+      confirm: { guests: ['Guest'], guestIds: ['guest-1'], rules: [{ key: 'rule-1' }] },
+    });
+    expect(domain.domain.snapshot().sessions).toEqual([]);
+    expect(domain.calls).toEqual([]);
+    accepted.connection.send(request(['guest-1'], ['rule-1']));
+    await until(() => replies().length === 2);
+    expect(replies()[1]).toMatchObject({ ok: true, result: { op: 'start' } });
+    accepted.connection.send(request(['guest-1'], ['rule-1']));
+    await until(() => replies().length === 3);
+    expect(replies()[2]).toEqual(replies()[1]);
+    expect(domain.domain.snapshot().sessions).toMatchObject([
+      { name: 'Linked start', projectId: 'local-work', status: 'running' },
+    ]);
+    expect(audit.filter((event) => event.kind === 'agent.manage')).toHaveLength(1);
+    expect(dialed.frames.some((frame) => frame.t === 'agent.res')).toBe(false);
+  });
+
   it('uses one wire for space sync across both up channels of a mutual SSH link', async () => {
     const apply = vi.fn(async () => ({ ok: true as const, changes: [], refused: [] }));
     const fixture = await mutualViewPeer({
