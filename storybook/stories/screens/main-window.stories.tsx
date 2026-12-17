@@ -1,6 +1,7 @@
 import type { Meta } from '@storybook/react-vite';
-import { waitFor } from 'storybook/test';
+import { fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { defaultSidebarUi } from '../../../src/sidebar-state';
+import type { Session } from '../../../src/types';
 import { App } from '../../../webview/app';
 import {
   connected,
@@ -20,12 +21,22 @@ const meta = {
 
 export default meta;
 
+const populatedSessions: Session[] = demoSessions.map((session) =>
+  session.id === demoActiveSessionId
+    ? {
+        ...session,
+        repos: [{ root: demoHome, folder: demoHome, name: '.', tag: 'home' }],
+        repoGit: { [demoHome]: { kind: 'branch', branch: 'main' } },
+      }
+    : session,
+);
+
 export const Populated = screenStory('main-window/populated', {
   host: {
     on: {
       ready(_, emit) {
         // The sidebar marks the first completion counter it sees as already read.
-        const initial = demoSessions.map((session) => ({ ...session, completions: 0 }));
+        const initial = populatedSessions.map((session) => ({ ...session, completions: 0 }));
         emit(stateMessage({ sessions: initial }));
         emit(connected());
         emit({
@@ -35,7 +46,8 @@ export const Populated = screenStory('main-window/populated', {
       },
       'term:start'(message, emit) {
         baseHandlers['term:start']?.(message, emit);
-        if (message.sessionId === demoActiveSessionId) emit(stateMessage());
+        if (message.sessionId === demoActiveSessionId)
+          emit(stateMessage({ sessions: populatedSessions }));
       },
     },
   },
@@ -55,4 +67,64 @@ export const Populated = screenStory('main-window/populated', {
     },
   ],
   settled: `:scope[data-story-terminal-ready]:has([role="treeitem"][data-path="${demoHome}/README.md"]) .xterm-screen`,
+});
+
+export const NoAgents = screenStory('main-window/no-agents', {
+  host: {
+    on: {
+      ready(_, emit) {
+        emit(stateMessage({ agents: [], sessions: [], projects: [], repos: [] }));
+        emit(connected());
+      },
+    },
+  },
+  settled: '.center-empty .startroutes',
+});
+
+export const ServerTrouble = screenStory('main-window/server-trouble', {
+  host: {
+    on: {
+      ready(_, emit) {
+        emit(stateMessage());
+        emit({
+          type: 'server:state',
+          state: { state: 'unavailable', reason: 'exhausted', logPath: '/demo/logs/conduit.log' },
+        });
+      },
+    },
+  },
+  settled: '.server-banner .server-banner__path',
+});
+
+export const SplitPanes = screenStory('main-window/split-panes', {
+  host: {
+    on: {
+      ready(_, emit) {
+        emit(stateMessage());
+        emit(connected());
+      },
+    },
+  },
+  open: [
+    async (page) => {
+      const ui = within(page);
+      const peer = await ui.findByRole('treeitem', { name: /Confirm search filters/ });
+      await fireEvent.contextMenu(peer);
+      await userEvent.click(await ui.findByRole('menuitem', { name: 'Open in split pane' }));
+      await waitFor(
+        () => {
+          if (
+            !window.__terms?.['filter-design']?.buffer.active
+              .getLine(2)
+              ?.translateToString(true)
+              .includes('README.md')
+          ) {
+            throw new Error('The second terminal has not rendered its output');
+          }
+        },
+        { timeout: 10_000 },
+      );
+    },
+  ],
+  settled: '.termhost:has(.termhost__close) .xterm-screen',
 });
