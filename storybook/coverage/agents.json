@@ -1,12 +1,4 @@
 {
-  "notYet": [
-    "webview/components/agent-setup-dialog.tsx#AgentSetupDialog",
-    "webview/components/agent-setup-group.tsx#AgentSetupGroup",
-    "webview/components/session-bar.tsx#SessionBar",
-    "webview/components/session-pill.tsx#LiveSessionPill",
-    "webview/components/term-search-bar.tsx#TermSearchBar",
-    "webview/components/terminal-pane.tsx#TerminalPane",
-    "webview/components/timed-message-dialog.tsx#TimedMessageDialog"
-  ],
+  "notYet": [],
   "exempt": []
 }
