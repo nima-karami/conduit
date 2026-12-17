@@ -304,7 +304,7 @@ export function mergeSpaces(
         entry.ids.length === tombstone.ids.length &&
         entry.ids.every((id, i) => id === tombstone.ids[i]),
     );
-    if (!previous) next.tombstones.push(tombstone);
+    if (!previous) next.tombstones.push({ ...tombstone });
     else if (compareStamp(tombstone.stamp, previous.stamp) > 0) previous.stamp = tombstone.stamp;
   }
   settle(next, o, changes);

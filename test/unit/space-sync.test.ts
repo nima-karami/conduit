@@ -197,6 +197,21 @@ describe('mergeSpaces', () => {
     expect(renamed.book.tombstones).toEqual([]);
   });
 
+  it('uses the original incoming tombstone ids to exclude partial-delete targets from a name match', () => {
+    const a = book(space('local', 'Work', ['x', 'y']));
+    const frame = body(
+      { ...dead, ids: ['x'], stamp: { n: 1, by: 'peer' } },
+      { ...live, ids: ['z'] },
+    );
+    const result = apply(a, frame);
+    expect(result.book.spaces.map(({ id, sharedIds }) => [id, sharedIds])).toEqual([
+      ['local', ['x', 'y']],
+      ['added-1', ['z']],
+    ]);
+    expect(result.book.tombstones).toEqual([]);
+    expect(frame.records[0]?.ids).toEqual(['x']);
+  });
+
   it('keeps overlapping tombstones distinct', () => {
     const result = apply(book(), body({ ...dead, ids: ['a', 'b'] }, { ...dead, ids: ['b', 'c'] }));
     expect(result.book.tombstones.map((t) => t.ids)).toEqual([
@@ -296,11 +311,14 @@ it('converges after seeded offline edits and reordered deliveries', () => {
     });
     const apply = ({ from, to, frame }: ReturnType<typeof snapshot>) => {
       const before = books[to]!;
+      const serialized = JSON.stringify(frame);
       const result = mergeSpaces(before, String(from), frame, {
         newLocalId: () => `local-${++id}`,
         mustKeep: () => false,
         hash: (input) => createHash('sha256').update(input).digest('hex'),
       });
+      if (JSON.stringify(frame) !== serialized)
+        throw new Error(`seed ${seed}: merge changed frame ${serialized}\n${history.join('\n')}`);
       for (const old of before.spaces) {
         if (result.book.spaces.some((space) => space.id === old.id)) continue;
         const covering = [
