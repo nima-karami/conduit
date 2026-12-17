@@ -11,6 +11,7 @@ import {
   isCompatibleCore,
 } from '../../src/contracts/hc';
 import schema from '../../src/contracts/hc/hc.openrpc.json';
+import { REMOTE_SETTINGS_KEYS } from '../../src/contracts/machine-config';
 import type { NativeLaunchEvidence } from '../../src/contracts/native-launch';
 import type {
   AttentionPort,
@@ -730,4 +731,18 @@ describe('C2 wire wrappers', () => {
     expect(err.code).toBe(-32000);
     expectTypeOf(err.data.kind).toEqualTypeOf<ServerErrorKind>();
   });
+});
+
+it('limits remotely editable server settings to the owner settings allowlist', () => {
+  expect(REMOTE_SETTINGS_KEYS).toEqual([
+    'conduitMcp',
+    'autoResume',
+    'autoRelaunchStale',
+    'restoreSessions',
+    'scrollbackPersistence',
+    'trackCwd',
+    'networkSelfName',
+    'defaultAgentId',
+  ]);
+  expect(SERVER_SETTINGS_KEYS).toContain('defaultAgentId');
 });
