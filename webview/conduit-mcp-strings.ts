@@ -27,10 +27,11 @@ import type {
   ToolErrorCode,
 } from '../src/conduit-mcp/types';
 import type { AskSummary, McpGateState } from '../src/conduit-mcp/ui-types';
+// Only the tools whose On bypasses every prompt get a line under their row (spec §8).
+import { machineSharingNotice } from '../src/contracts/machines';
 import { countNoun } from '../src/menu-selection';
 import { plural } from '../src/plural';
 
-// Only the tools whose On bypasses every prompt get a line under their row (spec §8).
 const ON_WARNING: Partial<Record<ToolName, string>> = {
   open_terminal: 'Runs without asking. Codex never asks on its own.',
   close_session: 'Runs without asking: closes sessions and deletes their scrollback.',
@@ -572,7 +573,7 @@ export const MCP_STR = {
       list_machines: () => 'List your machines',
       connect_machine: (s) =>
         s.newMachine
-          ? `Add ${s.machine} and install Conduit on it over ssh`
+          ? `Add ${s.machine} and install Conduit on it over SSH. ${s.sharingNotice ?? machineSharingNotice(s.machine)}`
           : `Connect ${s.machine}`,
       disconnect_machine: (s) => `Disconnect ${s.machine}; its sessions keep running`,
     } satisfies { [K in AskSummary['tool']]: (s: Extract<AskSummary, { tool: K }>) => string },

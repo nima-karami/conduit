@@ -72,3 +72,6 @@ export type MachineActionResult =
   | { ok: false; error: MachineError };
 /** An owner's agent-CLI setup step on a machine, each run in a visible terminal (spec F2, RS-D12). */
 export type AgentSetupStep = 'install' | 'login';
+
+export const machineSharingNotice = (machine: string) =>
+  `This shares your spaces and gives this computer full control of ${machine}.`;
