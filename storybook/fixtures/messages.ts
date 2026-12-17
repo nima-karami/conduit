@@ -1,6 +1,7 @@
-import type { McpThreadView, McpUiState } from '../../src/conduit-mcp/ui-types';
+import type { McpThreadView, McpUiState, RemotePolicyUi } from '../../src/conduit-mcp/ui-types';
 import type { LibraryCollection, LibraryUiState } from '../../src/contracts/library';
 import type { StoryHostSpec } from '../host/story-host';
+import { agentSetupStatus, previewMachine } from './agents';
 import { demoHome } from './base';
 import { orchardRequest, orchardThread, workMcpState } from './screens-work';
 
@@ -11,7 +12,7 @@ export const catalogueAttachment = {
   name: 'inventory.txt',
   mime: 'text/plain',
   bytes: attachmentText.length,
-  sha256: '80cd035c7e515a573ca05adab31d614c5cf0dc0a69396443fc7cea1aec62dc911',
+  sha256: '0147f9044ce6f4c3687841b7f3435c06ac9b0fd5c72feae056268a136eb00be7',
 };
 export const catalogueThread: McpThreadView = {
   threadId: orchardThread.threadId,
@@ -63,6 +64,16 @@ export function messagesHost(
 ): StoryHostSpec {
   const enabled = state !== 'disabled';
   return {
+    bridge: {
+      mcpInstall: {
+        async status() {
+          return { clis: agentSetupStatus.clis };
+        },
+        async act() {
+          return { ok: false, status: agentSetupStatus.clis[0], errorCode: 'EACCES' };
+        },
+      },
+    },
     messages: [
       {
         type: 'mcp:state',
@@ -107,6 +118,29 @@ export function messagesHost(
         });
       },
     },
+  };
+}
+
+export function linkedRulesHost(status: 'waiting' | 'conflict'): StoryHostSpec {
+  const policy = { ...workMcpState.policy, editToken: 'catalogue-permissions-draft' };
+  const machine: RemotePolicyUi = {
+    machineId: previewMachine.id,
+    name: previewMachine.name,
+    link: status === 'waiting' ? 'down' : 'up',
+    rev: 4,
+    status,
+    nativeSupport: true,
+    nativeReviewRequired: false,
+    refusal: null,
+    policy,
+    conflict:
+      status === 'conflict' ? { ...policy, editToken: 'catalogue-permissions-current' } : null,
+    grants: [],
+  };
+  return {
+    messages: [
+      { type: 'mcp:state', state: { ...workMcpState, policy: { ...policy, machines: [machine] } } },
+    ],
   };
 }
 

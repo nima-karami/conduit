@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
+import { McpInstallRow } from '../../../webview/components/mcp-install-row';
 import { McpSection } from '../../../webview/components/mcp-section';
+import { agentSetupStatus, linkedMachines, previewMachine } from '../../fixtures/agents';
 import { demoSessions } from '../../fixtures/base';
-import { messagesHost } from '../../fixtures/messages';
+import { linkedRulesHost, messagesHost } from '../../fixtures/messages';
 
 const meta = {
   title: 'Components/Messages/McpSection',
@@ -11,7 +13,14 @@ const meta = {
 
   args: {
     tab: 'settings',
-    settings: <p>Set up messaging for the catalogue workspace.</p>,
+    settings: (
+      <McpInstallRow
+        cli="codex"
+        status={agentSetupStatus.clis[0]}
+        onAct={fn(async () => null)}
+        onRecheck={fn()}
+      />
+    ),
     sessions: demoSessions,
     onTabChange: fn(),
     onOpenLibrary: fn(),
@@ -25,7 +34,19 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Settings: Story = { parameters: { host: messagesHost() } };
-export const Offline: Story = { args: { serverConnected: false } };
+export const Offline: Story = {
+  args: { machineName: previewMachine.name, serverConnected: false, settings: null },
+  parameters: { host: linkedRulesHost('waiting') },
+};
+export const Conflict: Story = {
+  args: { machineName: previewMachine.name },
+  parameters: { host: linkedRulesHost('conflict') },
+};
 export const OlderPeer: Story = {
-  args: { machineName: 'Orchard archive', activityAvailable: false, sessionRulesWritable: false },
+  args: {
+    machineName: linkedMachines[2].name,
+    activityAvailable: false,
+    sessionRulesWritable: false,
+    settings: null,
+  },
 };
