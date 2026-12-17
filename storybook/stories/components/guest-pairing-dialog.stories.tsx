@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { GuestPairingDialog } from '../../../webview/components/guest-pairing-dialog';
 import { guestConnection, guestInvite, inviteHost } from '../../fixtures/links';
 
@@ -14,17 +14,17 @@ type Story = StoryObj<typeof meta>;
 
 export const Starting: Story = {
   parameters: { host: inviteHost() },
-  play: async ({ canvasElement }) =>
-    expect(
-      await within(canvasElement.ownerDocument.body).findByText('Starting invite…'),
-    ).toBeVisible(),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await waitFor(() => expect(page.getByText('Starting invite…')).toBeVisible());
+  },
 };
 export const InviteCode: Story = {
   parameters: { host: inviteHost(guestInvite) },
-  play: async ({ canvasElement }) =>
-    expect(
-      await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'Copy invite' }),
-    ).toBeVisible(),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await waitFor(() => expect(page.getByRole('button', { name: 'Copy invite' })).toBeVisible());
+  },
 };
 export const JoinBlank: Story = {
   args: { mode: 'join' },
@@ -39,7 +39,7 @@ export const InvalidInvite: Story = {
     const page = within(canvasElement.ownerDocument.body);
     await userEvent.type(page.getByRole('textbox'), 'Orchard workshop');
     await userEvent.click(page.getByRole('button', { name: 'Join' }));
-    await expect(await page.findByRole('alert')).toBeVisible();
+    await waitFor(() => expect(page.getByRole('alert')).toBeVisible());
   },
 };
 const exchanged = {
@@ -53,7 +53,7 @@ export const CompareWords: Story = {
   parameters: { host: inviteHost({ ...exchanged, state: 'confirm' }) },
   play: async ({ canvasElement }) => {
     const input = await within(canvasElement.ownerDocument.body).findByRole('textbox');
-    await expect(input).toHaveFocus();
+    await waitFor(() => expect(input).toHaveFocus());
   },
 };
 export const WaitingForPeer: Story = {
@@ -65,10 +65,10 @@ export const Expired: Story = {
 };
 export const StartFailed: Story = {
   parameters: { host: inviteHost(undefined, 'The workshop could not start an invite.') },
-  play: async ({ canvasElement }) =>
-    expect(
-      await within(canvasElement.ownerDocument.body).findByText(
-        'The workshop could not start an invite.',
-      ),
-    ).toBeVisible(),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(page.getByText('The workshop could not start an invite.')).toBeVisible(),
+    );
+  },
 };

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import type { MachineActionResult } from '../../../src/contracts/machines';
 import { AddMachineDialog } from '../../../webview/components/add-machine-dialog';
 import { machineView, workshop } from '../../fixtures/settings-machines';
@@ -87,6 +87,6 @@ export const MutualLinkRefused: Story = {
   play: async (context) => {
     await startConnection(context);
     const page = within(context.canvasElement.ownerDocument.body);
-    await expect(await page.findByRole('alert')).toBeVisible();
+    await waitFor(() => expect(page.getByRole('alert')).toBeVisible());
   },
 };

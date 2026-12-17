@@ -68,7 +68,7 @@ const editFile: NonNullable<Story['play']> = async ({ canvas }) => {
   const editor = canvas.getByRole('textbox');
   await waitFor(() => expect(editor).toHaveValue(file.text));
   await userEvent.clear(editor);
-  await userEvent.type(editor, '[]');
+  await userEvent.paste('[]');
   await expect(canvas.getByRole('button', { name: 'Save' })).toBeEnabled();
 };
 

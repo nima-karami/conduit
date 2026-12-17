@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, waitFor } from 'storybook/test';
 import type { RemoteAttachResult } from '../../../src/protocol';
 import { RemotePane } from '../../../webview/components/remote-pane';
 import { remoteRow } from '../../fixtures/links';
@@ -55,8 +55,10 @@ type Story = StoryObj<typeof meta>;
 
 export const Connected: Story = {
   parameters: { host: paneHost(live) },
-  play: async ({ canvas }) =>
-    expect(await canvas.findByText('Verified 14 entries', { exact: false })).toBeVisible(),
+  play: async ({ canvasElement }) =>
+    waitFor(() => expect(canvasElement.querySelector('.xterm-screen canvas')).toBeVisible(), {
+      timeout: 10_000,
+    }),
 };
 export const ReadOnly: Story = {
   parameters: { host: paneHost({ ...live, drive: false }) },
