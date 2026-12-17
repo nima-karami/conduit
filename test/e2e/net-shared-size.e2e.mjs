@@ -202,6 +202,48 @@ const lastProgramGrid = async (page, key) =>
     ?.flatMap((line) => [...line.matchAll(/GRID (\d+x\d+)/g)].map((m) => m[1]))
     .at(-1);
 
+async function focusVisibleTerminal(pane, diagnostics) {
+  const point = await pane.evaluate((node) => {
+    const screen = node.querySelector('.xterm-screen');
+    const scroller = node.querySelector('.terminal-grid-scroll');
+    if (!screen || !scroller) return null;
+    const grid = screen.getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    const left = Math.max(grid.left, viewport.left, 0);
+    const top = Math.max(grid.top, viewport.top, 0);
+    const right = Math.min(grid.right, viewport.right, window.innerWidth);
+    const bottom = Math.min(grid.bottom, viewport.bottom, window.innerHeight);
+    const bounds = {
+      pane: node.getBoundingClientRect().toJSON(),
+      grid: grid.toJSON(),
+      viewport: viewport.toJSON(),
+    };
+    if (right <= left || bottom <= top) return { terminal: false, bounds };
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
+    const hit = document.elementFromPoint(x, y);
+    return {
+      x,
+      y,
+      bounds,
+      hit: hit?.getAttribute('class'),
+      terminal: hit?.closest('.xterm') === screen.closest('.xterm'),
+    };
+  });
+  assert(
+    point?.terminal,
+    `the click target is outside the visible xterm: ${JSON.stringify(point)}`,
+  );
+  await pane.page().mouse.click(point.x, point.y);
+  const focused = await pane
+    .locator('.xterm-helper-textarea')
+    .evaluate((node) => node === document.activeElement);
+  if (!focused) {
+    const detail = diagnostics ? await diagnostics() : JSON.stringify(point);
+    throw new Error(`the click did not focus the terminal: ${detail}`);
+  }
+}
+
 async function run() {
   const h = await launchSharedSize();
   const { local, remote, localPane, remotePane, sessionId, remoteKey, controller } = h;
@@ -265,38 +307,6 @@ async function run() {
       lastDriveRefusal,
     });
   };
-  const focusAt = async (pane) => {
-    const point = await pane.evaluate((node) => {
-      const screen = node.querySelector('.xterm-screen');
-      const scroller = node.querySelector('.terminal-grid-scroll');
-      if (!screen || !scroller) return null;
-      const grid = screen.getBoundingClientRect();
-      const viewport = scroller.getBoundingClientRect();
-      const left = Math.max(grid.left, viewport.left, 0);
-      const top = Math.max(grid.top, viewport.top, 0);
-      const right = Math.min(grid.right, viewport.right, window.innerWidth);
-      const bottom = Math.min(grid.bottom, viewport.bottom, window.innerHeight);
-      if (right <= left || bottom <= top) return null;
-      const x = (left + right) / 2;
-      const y = (top + bottom) / 2;
-      const hit = document.elementFromPoint(x, y);
-      return {
-        x,
-        y,
-        hit: hit?.getAttribute('class'),
-        terminal: hit?.closest('.xterm') === screen.closest('.xterm'),
-      };
-    });
-    assert(
-      point?.terminal,
-      `the click target is outside the visible xterm: ${JSON.stringify(point)}`,
-    );
-    await pane.page().mouse.click(point.x, point.y);
-    const focused = await pane
-      .locator('.xterm-helper-textarea')
-      .evaluate((node) => node === document.activeElement);
-    if (!focused) throw new Error(`the click did not focus the terminal: ${await diagnostics()}`);
-  };
   const clickClaim = async (pane) => {
     const button = pane.getByRole('button', { name: 'Use this size', exact: true });
     const [buttonBox, paneBox, gridBox, scrollerBox] = await Promise.all([
@@ -335,7 +345,7 @@ async function run() {
       `fixture must offer distinct grids: local=${JSON.stringify(localBox)} remote=${JSON.stringify(remoteBox)}`,
     );
     phase('only typing takes the grid');
-    await focusAt(remotePane);
+    await focusVisibleTerminal(remotePane, diagnostics);
     const firstKey = Date.now();
     await remote.page.keyboard.press('a');
     const claimed = await pollUntil(
@@ -370,7 +380,7 @@ async function run() {
       'both xterms show the same logical lines',
     );
 
-    await focusAt(localPane);
+    await focusVisibleTerminal(localPane, diagnostics);
     await local.page.keyboard.press('b');
     if (!(await gridsAgree(initial)))
       throw new Error(
@@ -428,7 +438,7 @@ async function run() {
         .evaluate((node) => node === document.activeElement),
       'Ctrl+Backquote focuses the remote terminal from its file tab',
     );
-    await focusAt(localPane);
+    await focusVisibleTerminal(localPane, diagnostics);
     await local.page.keyboard.press('z');
     assert(
       await pollUntil(
@@ -439,7 +449,7 @@ async function run() {
       ),
       'the mirror received the alternate buffer',
     );
-    await focusAt(remotePane);
+    await focusVisibleTerminal(remotePane, diagnostics);
     await remote.page.mouse.wheel(0, 160);
     assert(
       await pollUntil(
@@ -453,7 +463,7 @@ async function run() {
       'xterm forwarded the alternate-buffer wheel as a cursor report',
     );
     assert(await mirrors(remotePane), 'alternate-buffer wheel left the remote as a mirror');
-    await focusAt(localPane);
+    await focusVisibleTerminal(localPane, diagnostics);
     await local.page.keyboard.press('q');
     await sizeWindow(local.app, ...LOCAL_SIZE);
     assert(
@@ -478,7 +488,7 @@ async function run() {
       'program reached the local grid',
     );
     await sizeWindow(remote.app, 760, 560);
-    await focusAt(remotePane);
+    await focusVisibleTerminal(remotePane, diagnostics);
     await remote.page.mouse.wheel(0, 160);
     assert(
       await pollUntil(
@@ -498,7 +508,7 @@ async function run() {
     );
 
     phase('a wide grid scrolls by wheel and by keyboard');
-    await focusAt(localPane);
+    await focusVisibleTerminal(localPane, diagnostics);
     await local.page.keyboard.press('n');
     await remote.page.waitForFunction(
       (id) => window.__terms?.[id]?.modes.mouseTrackingMode === 'none',
@@ -657,13 +667,7 @@ async function runLegacy() {
   try {
     phase('minor 11 refits on the first counted input after a mirror resizes');
     const { local, remote, remotePane, sessionId, remoteKey } = h;
-    await remotePane.locator('.xterm-screen').click({ position: { x: 8, y: 8 } });
-    assert(
-      await remotePane
-        .locator('.xterm-helper-textarea')
-        .evaluate((node) => node === document.activeElement),
-      'the click focused the minor-11 terminal',
-    );
+    await focusVisibleTerminal(remotePane);
     await remote.page.keyboard.press('a');
     assert(
       await pollUntil(
