@@ -166,6 +166,24 @@ describe('remote attention edges', () => {
     ]);
   });
 
+  it('keeps a stuck session silent until a legacy handleless request opens', () => {
+    const { snapshot, events } = setup();
+    const stuck = session();
+    stuck.attention.attentionReason = 'stuck';
+    snapshot(stuck);
+    vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS);
+    expect(events).toEqual([]);
+    snapshot(stuck, [{ ...request('old-peer', null), type: 'choose' }]);
+    vi.advanceTimersByTime(REMOTE_ATTENTION_MERGE_MS);
+    expect(events).toHaveLength(1);
+  });
+
+  it('uses the agent type for a whitespace-only session label', () => {
+    const { snapshot, events } = setup();
+    snapshot({ ...session(1), label: ' \r\n\t ', agent: 'codex' });
+    expect(events[0]).toMatchObject({ kind: 'run-end', label: 'codex' });
+  });
+
   it('raises a generic needs-you alert if a usage-limited session has no handle', () => {
     const { snapshot, events } = setup();
     const stuck = { ...session(), handle: null };
@@ -195,6 +213,19 @@ describe('remote attention edges', () => {
       expect(events).toEqual([]);
     },
   );
+
+  it('disposes a held request burst when muting so unmuting cannot replay it', () => {
+    const { attention, machine, snapshot, events } = setup();
+    snapshot(session(), [request('one'), request('two')]);
+    expect(events).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(1);
+    machine.muted = true;
+    attention.muted(machineId);
+    expect(vi.getTimerCount()).toBe(0);
+    machine.muted = false;
+    vi.advanceTimersByTime(REQUEST_NOTICE_WINDOW_MS);
+    expect(events).toHaveLength(1);
+  });
 
   it('tracks muted transitions without replaying them when unmuted', () => {
     const { machine, snapshot, events } = setup();

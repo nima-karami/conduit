@@ -2508,8 +2508,8 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only the trigger
   useEffect(() => setActiveRemote(null), [activeId]);
   const shownLinkSession = useCallback(() => activeIdRef.current ?? '', []);
-  const showLinkTab = useCallback(() => {
-    setActiveRemote(null);
+  const showLinkTab = useCallback((keepSelection: boolean) => {
+    if (!keepSelection) setActiveRemote(null);
     setCenterView('editor');
   }, []);
   const messageLink = useCallback(
@@ -2574,18 +2574,14 @@ export function App() {
         );
         if (match) {
           selectRemote(match.key);
-        } else if (connections.some(({ id, kind }) => kind === 'machine' && id === msg.machineId)) {
-          setCenterView('editor');
-          dispatchDocs({
-            type: 'open',
-            kind: 'connection',
-            path: msg.machineId,
-            sessionId: docOwnerId,
-            shown: docOwnerId,
-          });
+        } else {
+          const machine = connections.find(
+            ({ id, kind }) => kind === 'machine' && id === msg.machineId,
+          );
+          if (machine) openConnection(machine, docOwnerId);
         }
       }),
-    [connections, docOwnerId, selectRemote],
+    [connections, docOwnerId, openConnection, selectRemote],
   );
   // The request pop-up and tab reach the doc state and the terminal only through these openers.
   useEffect(() => {

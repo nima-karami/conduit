@@ -32,7 +32,8 @@ export function remoteTrayNeeds(state: NetworkState): RemoteTrayNeeds {
     const unmatched = link.snapshot.sessions.filter(
       (session) =>
         session.status === 'running' &&
-        session.attention.attentionReason !== null &&
+        (session.attention.attentionReason === 'blocked' ||
+          session.attention.attentionReason === 'bell') &&
         (session.handle === null || !requests.has(session.handle)),
     ).length;
     const handleless = link.snapshot.requests.filter(

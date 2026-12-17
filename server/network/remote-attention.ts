@@ -16,6 +16,7 @@ type Pending = ReturnType<typeof setTimeout>;
 interface Baseline {
   sessions: Map<string, MonitorSession>;
   requests: Set<string>;
+  hasHandlelessRequest: boolean;
   recentRequests: Map<string, number>;
   pendingBlocks: Map<string, Pending>;
   notices: RequestNotices<RequestKind | undefined> | null;
@@ -35,9 +36,9 @@ function knownKind(type: string): RequestKind | undefined {
   }
 }
 
-function needsPerson(session: MonitorSession | undefined): boolean {
+function needsPerson(session: MonitorSession | undefined, hasHandlelessRequest: boolean): boolean {
   const reason = session?.attention.attentionReason;
-  return reason === 'blocked' || reason === 'stuck';
+  return reason === 'blocked' || (reason === 'stuck' && hasHandlelessRequest);
 }
 
 function cancelBlock(state: Baseline, sessionId: string): void {
@@ -85,7 +86,7 @@ export function createRemoteAttention(deps: {
       machineId,
       sessionId: session.sessionId,
       machineName: machine.name,
-      label: session.label,
+      label: session.label.trim() || session.agent,
       kind,
       ...(requestKind ? { requestKind } : {}),
       ...(count > 1 ? { count } : {}),
@@ -124,11 +125,14 @@ export function createRemoteAttention(deps: {
       }
       const sessions = new Map(snapshot.sessions.map((session) => [session.sessionId, session]));
       const requests = new Set(snapshot.requests.map((request) => request.requestId));
+      const openHandles = new Set(snapshot.requests.map((request) => request.sessionHandle));
+      const hasHandlelessRequest = openHandles.has(null);
       const state = baselines.get(machineId);
       if (!state) {
         baselines.set(machineId, {
           sessions,
           requests,
+          hasHandlelessRequest,
           recentRequests: new Map(),
           pendingBlocks: new Map(),
           notices: null,
@@ -137,8 +141,10 @@ export function createRemoteAttention(deps: {
       }
       const previousSessions = state.sessions;
       const previousRequests = state.requests;
+      const hadHandlelessRequest = state.hasHandlelessRequest;
       state.sessions = sessions;
       state.requests = requests;
+      state.hasHandlelessRequest = hasHandlelessRequest;
       if (machine.muted) muted(machineId);
 
       const now = deps.now();
@@ -147,14 +153,13 @@ export function createRemoteAttention(deps: {
           state.recentRequests.delete(id);
       }
       for (const id of state.pendingBlocks.keys()) {
-        if (!needsPerson(sessions.get(id))) cancelBlock(state, id);
+        if (!needsPerson(sessions.get(id), hasHandlelessRequest)) cancelBlock(state, id);
       }
       const byHandle = new Map(
         snapshot.sessions.flatMap((session) =>
           session.handle ? [[session.handle, session] as const] : [],
         ),
       );
-      const openHandles = new Set(snapshot.requests.map((request) => request.sessionHandle));
       for (const request of snapshot.requests) {
         if (previousRequests.has(request.requestId) || !request.sessionHandle) continue;
         const session = byHandle.get(request.sessionHandle);
@@ -176,8 +181,8 @@ export function createRemoteAttention(deps: {
           emit(machineId, session, 'run-end');
         if (
           machine.muted ||
-          !needsPerson(session) ||
-          needsPerson(previous) ||
+          !needsPerson(session, hasHandlelessRequest) ||
+          needsPerson(previous, hadHandlelessRequest) ||
           state.recentRequests.has(id) ||
           (session.handle !== null && openHandles.has(session.handle))
         )

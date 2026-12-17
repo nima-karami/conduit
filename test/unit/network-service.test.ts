@@ -79,6 +79,8 @@ interface ServerOpts {
   policySink?: () => ReturnType<typeof createRemotePolicy> | null;
   sshConfig?: () => string | null;
   sessions?: LocalMonitorSession[];
+  ownerPresence?: NetworkDeps['monitor']['ownerPresence'];
+  requests?: NetworkDeps['monitor']['requests'];
   log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
@@ -624,9 +626,9 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     monitor: {
       sessions: () => opts.sessions ?? [],
       spaceIds: () => ({ ids: opts.spaceIds ?? new Set(), complete: true }),
-      requests: () => [],
+      requests: opts.requests ?? (() => []),
       youUnread: () => 0,
-      ownerPresence: () => 'here',
+      ownerPresence: opts.ownerPresence ?? (() => 'here'),
       agents: () => [],
     },
   });
@@ -1555,6 +1557,69 @@ describe('machines C2 methods', () => {
 });
 
 describe('a linked machine seen from the owner side', () => {
+  it.skipIf(process.platform === 'win32')(
+    'uses local Away for remote request notices and ignores messaging-only snapshots for attention',
+    async () => {
+      const createAttention = remoteAttention.createRemoteAttention;
+      const received = vi.fn();
+      const spy = vi
+        .spyOn(remoteAttention, 'createRemoteAttention')
+        .mockImplementationOnce((deps) => {
+          const attention = createAttention(deps);
+          const snapshot = attention.snapshot;
+          attention.snapshot = (...args) => {
+            received(...args);
+            snapshot(...args);
+          };
+          return attention;
+        });
+      cleanup.push(() => spy.mockRestore());
+
+      const emitAttention = vi.fn();
+      const session = monitoredSession('remote-build', '/work');
+      const requests: ReturnType<NetworkDeps['monitor']['requests']> = [];
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: { emitAttention, ownerPresence: () => 'away' },
+        b: { requests: () => requests, sessions: [session] },
+      });
+      const view = () => a.net.state().links.find(({ machineId }) => machineId === bId);
+      await until(() => view()?.snapshot?.sessions.length === 1);
+
+      requests.push({
+        requestId: 'normal',
+        sessionHandle: session.handle,
+        type: 'confirm',
+        summary: 'Build',
+        createdAt: 'now',
+      });
+      b.net.localChanged();
+      await until(() => view()?.snapshot?.requests.length === 1);
+      expect(emitAttention).not.toHaveBeenCalled();
+
+      requests.push({ ...requests[0], requestId: 'urgent', priority: 'urgent' });
+      b.net.localChanged();
+      await until(() => view()?.snapshot?.requests.length === 2);
+      expect(emitAttention).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          kind: 'needs-you',
+          requestKind: 'confirm',
+        }),
+      );
+
+      received.mockClear();
+      await call(b.net, 'link.setCapability', {
+        machineId: a.net.state().machineId,
+        capability: 'monitor',
+        on: false,
+      });
+      await until(
+        () =>
+          view()?.peerCapabilities?.monitor === false && view()?.snapshot?.requests.length === 0,
+      );
+      expect(received).not.toHaveBeenCalled();
+    },
+  );
+
   it.skipIf(process.platform === 'win32')(
     'baselines completions after a disconnected interval and when monitoring resumes',
     async () => {

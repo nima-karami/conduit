@@ -16,7 +16,7 @@ import {
 import type { NetworkState } from '../../src/contracts/network-state';
 import { TRAY_LIMITS } from '../../src/contracts/tray-protocol';
 
-import { remoteTrayNeeds } from '../../src/tray-counts';
+import { remoteTrayNeeds, trayCounts } from '../../src/tray-counts';
 
 type Sent = { type: string; [key: string]: unknown };
 type SendCallback = (error: Error | null) => void;
@@ -260,6 +260,30 @@ describe('tray channel', () => {
     expect(remoteTrayNeeds(state).waitingAgents).toBe(1);
     snapshot.requests.push({ ...snapshot.requests[0], requestId: 'r2' });
     expect(remoteTrayNeeds(state).waitingAgents).toBe(0);
+  });
+
+  it('counts a stuck agent with no open request the same way locally and remotely', () => {
+    const state = remoteNetwork();
+    const snapshot = state.links[0].snapshot;
+    if (!snapshot) throw new Error('missing remote snapshot');
+    snapshot.sessions = [
+      {
+        ...snapshot.sessions[0],
+        attention: { attentionReason: 'stuck', completions: 0 },
+      },
+    ];
+    snapshot.requests = [];
+    const noRequests = { openRequests: [], waitingAsks: 0 };
+    const local = trayCounts(
+      [{ id: 'local', status: 'running', needsAttention: false, attentionReason: 'stuck' }],
+      'ready',
+      null,
+      noRequests,
+    );
+    expect(local.needsYou).toBe(0);
+    expect(trayCounts([], 'ready', null, noRequests, remoteTrayNeeds(state)).needsYou).toBe(
+      local.needsYou,
+    );
   });
 
   it('only counts waiting running agents on dialed own SSH links', () => {
