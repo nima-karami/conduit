@@ -107,7 +107,7 @@ import {
 } from '../../src/session-command';
 import { presentRoots } from '../../src/session-folders';
 import { SessionManager } from '../../src/session-manager';
-import { buildStartupModel } from '../../src/session-migration';
+import { buildStartupModel, PROJECTS_PRE_IDS_BACKUP } from '../../src/session-migration';
 import { createSessionOps } from '../../src/session-ops';
 import { expandShortNames, hostShortNameDeps } from '../../src/short-names';
 import type { SpaceBook } from '../../src/space-sync';
@@ -1884,7 +1884,7 @@ export function createDomain(deps: DomainDeps): Domain {
     );
     if (
       filled &&
-      (!backupFile('projects.json', 'projects.pre-sync.bak.json', false) ||
+      (!backupFile('projects.json', PROJECTS_PRE_IDS_BACKUP, false) ||
         !writeSync('projects.json', serializeProjects(book)))
     )
       return false;

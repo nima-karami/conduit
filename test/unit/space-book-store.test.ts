@@ -21,7 +21,7 @@ describe('space book persistence', () => {
     });
     expect(first.backups).toContainEqual({
       from: 'projects.json',
-      to: 'projects.pre-sync.bak.json',
+      to: 'projects.pre-ids.bak.json',
       overwrite: false,
     });
     expect(first.writeProjects).toBe(true);
@@ -99,4 +99,49 @@ describe('space book persistence', () => {
       { ids: space.sharedIds, stamp: { n: 3, by: 'self' } },
     ]);
   });
+});
+
+it('retains the highest tombstone stamps and deduplicates persisted peers', () => {
+  const tombstones = Array.from({ length: 1001 }, (_, i) => ({
+    ids: [String(i)],
+    stamp: { n: Math.max(1, i), by: i === 0 ? 'a' : 'b' },
+  }));
+  const parsed = file(
+    JSON.stringify({ version: 1, projects: [], tombstones, peers: ['a', 'b', 'a'] }),
+  );
+  expect(parsed).toMatchObject({ kind: 'ok', peers: ['a', 'b'] });
+  if (parsed.kind !== 'ok') throw new Error('missing parsed book');
+  expect(parsed.tombstones).toHaveLength(1000);
+  expect(parsed.tombstones.at(0)?.ids).toEqual(['1000']);
+  expect(parsed.tombstones.at(-1)?.ids).toEqual(['1']);
+});
+
+it('replaces a tombstone for exactly the same ids when deleting a held space', () => {
+  const stamp = { n: 5, by: 'peer' };
+  const store = new ProjectStore(
+    {
+      spaces: [
+        {
+          id: 'local',
+          order: 0,
+          name: 'Work',
+          sharedIds: ['x', 'z'],
+          stamp,
+          fresh: false,
+          held: { by: 'peer' },
+        },
+      ],
+      peers: [],
+      tombstones: [
+        { ids: ['x', 'z'], stamp },
+        { ids: ['x'], stamp },
+      ],
+    },
+    { newId: () => 'unused', machineId, newSharedId },
+  );
+  expect(store.delete('local')).toBe(true);
+  expect(store.book().tombstones).toEqual([
+    { ids: ['x'], stamp },
+    { ids: ['x', 'z'], stamp: { n: 6, by: 'self' } },
+  ]);
 });

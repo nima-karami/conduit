@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { listFolders } from '../../server/network/folder-list';
 
+const entry = (name: string, directory: boolean, symlink = false) => ({
+  name,
+  isDirectory: () => directory,
+  isSymbolicLink: () => symlink,
+});
+
 function fixture(home: string, entries: string[], links = new Map<string, string>()) {
   const folders = new Set(entries);
   const paths = new Set([home, ...entries, ...links.keys(), `${home}/file`, `${home}/private`]);
   const opens: string[] = [];
+  const resolved: string[] = [];
   const io = {
     home,
     async realpath(path: string) {
+      resolved.push(path);
       if (!paths.has(path)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
       if (path.endsWith('/private'))
         throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
@@ -16,15 +24,17 @@ function fixture(home: string, entries: string[], links = new Map<string, string
     async stat(path: string) {
       return { isDirectory: () => path === home || folders.has(path) };
     },
-    async readdir(path: string) {
+    async readdir(path: string, options: { withFileTypes: true }) {
+      expect(options).toEqual({ withFileTypes: true });
       opens.push(path);
       return [...paths]
         .filter((candidate) => candidate.startsWith(`${path}/`))
         .map((candidate) => candidate.slice(path.length + 1))
-        .filter((name) => !name.includes('/'));
+        .filter((name) => !name.includes('/'))
+        .map((name) => entry(name, folders.has(`${path}/${name}`), links.has(`${path}/${name}`)));
     },
   };
-  return { io, opens };
+  return { io, opens, resolved };
 }
 
 describe('linked folder listing', () => {
@@ -44,7 +54,7 @@ describe('linked folder listing', () => {
   });
 
   it('neither lists nor opens denied folders or links to them', async () => {
-    const { io, opens } = fixture(
+    const { io, opens, resolved } = fixture(
       '/home',
       ['/home/work', '/home/.ssh', '/home/.env.local'],
       new Map([
@@ -60,6 +70,8 @@ describe('linked folder listing', () => {
       await expect(listFolders(denied, io)).resolves.toBeNull();
     }
     expect(opens).toEqual(['/home']);
+    expect(resolved).not.toContain('/home/.ssh');
+    expect(resolved).not.toContain('/home/.env.local');
   });
 
   it.each(['/home/file', '/home/missing', '/home/private'])('returns null for %s', async (path) => {
@@ -77,4 +89,63 @@ describe('linked folder listing', () => {
       truncated: false,
     });
   });
+});
+
+it('does not resolve ordinary files and bounds entry inspection', async () => {
+  const { io, resolved } = fixture('/home', []);
+  let inspected = 0;
+  io.readdir = async () =>
+    Array.from({ length: 50_000 }, (_, i) => ({
+      ...entry(`file-${i}`, false),
+      isDirectory: () => {
+        inspected++;
+        return false;
+      },
+    }));
+  expect(await listFolders(null, io)).toMatchObject({ names: [], truncated: true });
+  expect(resolved).toEqual(['/home']);
+  expect(inspected).toBeGreaterThan(0);
+  expect(inspected).toBeLessThan(50_000);
+});
+
+it('rejects a relative target before resolving it', async () => {
+  const { io, resolved } = fixture('/home', [], new Map([['a', '/home']]));
+  await expect(listFolders('a', io)).resolves.toBeNull();
+  expect(resolved).toEqual([]);
+});
+
+it('rejects names that the directory enumeration cannot return as a leaf', async () => {
+  const { io, resolved } = fixture('/home', ['/home/work/nested']);
+  io.readdir = async () => [entry('work/nested', true)];
+  await expect(listFolders(null, io)).resolves.toMatchObject({ names: [] });
+  expect(resolved).toEqual(['/home']);
+});
+
+it('rejects a path whose canonical case reveals a deny-listed directory', async () => {
+  const { io } = fixture('/home', ['/home/.ssh'], new Map([['/home/.SSH', '/home/.ssh']]));
+  await expect(listFolders('/home/.SSH', io)).resolves.toBeNull();
+  await expect(listFolders(null, io)).resolves.toMatchObject({ names: [] });
+});
+
+it.each([
+  new TypeError('unexpected'),
+  Object.assign(new Error('descriptor limit'), { code: 'EMFILE' }),
+])('propagates an unexpected IO failure from both folder reads and resolution', async (failure) => {
+  const { io } = fixture('/home', []);
+  await expect(
+    listFolders(null, {
+      ...io,
+      readdir: async () => {
+        throw failure;
+      },
+    }),
+  ).rejects.toBe(failure);
+  await expect(
+    listFolders(null, {
+      ...io,
+      realpath: async () => {
+        throw failure;
+      },
+    }),
+  ).rejects.toBe(failure);
 });

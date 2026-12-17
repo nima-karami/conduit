@@ -117,7 +117,7 @@ export type RemoteApplyResult =
     };
 
 export interface PolicyService {
-  spaceRuleChanges(from: string | null, to: string | null): SpaceRuleChange[];
+  spaceRuleChanges(from: string | null, to: string | null): SpaceRuleChange[] | null;
   profileFor(principal: AssignmentPrincipal): Profile;
   start(): void;
   stop(): Promise<void>;
@@ -1239,7 +1239,8 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     },
 
     spaceRuleChanges(from, to) {
-      if (from === to || failClosed) return [];
+      if (from === to) return [];
+      if (failClosed) return null;
       const state = stateNow();
       const target = (projectId: string | null): PolicyTarget => ({
         projectId,

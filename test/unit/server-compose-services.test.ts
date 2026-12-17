@@ -923,6 +923,49 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     ).resolves.toEqual({});
   });
 
+  it('retains the legacy projects file when its migration backup cannot be written', async () => {
+    const dir = dirFor();
+    const file = path.join(dir, 'projects.json');
+    const legacy = JSON.stringify({
+      version: 1,
+      projects: [{ id: 'local', name: 'Work', order: 0 }],
+    });
+    fs.writeFileSync(file, legacy);
+    const write = atomicWrite.atomicWriteFileSync;
+    vi.spyOn(atomicWrite, 'atomicWriteFileSync').mockImplementation((target, ...args) => {
+      if (target === path.join(dir, 'projects.pre-ids.bak.json'))
+        throw new Error('backup unavailable');
+      return write(target, ...args);
+    });
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
+    await expect(
+      rpcResult(h.services, 'projects.rename', { id: 'local', name: 'Home' }),
+    ).rejects.toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
+  });
+
+  it('fills and backs up a legacy project book when a blocked file becomes readable', async () => {
+    const dir = dirFor();
+    const file = path.join(dir, 'projects.json');
+    fs.writeFileSync(file, JSON.stringify({ version: 999, projects: [] }));
+    const h = await harness({}, dir);
+    await h.services.core.start();
+    const legacy = JSON.stringify({
+      version: 1,
+      projects: [{ id: 'local', name: 'Work', order: 0 }],
+    });
+    fs.writeFileSync(file, legacy);
+    await rpcResult(h.services, 'projects.reorder', { ids: ['local'] });
+    expect(fs.readFileSync(path.join(dir, 'projects.pre-ids.bak.json'), 'utf8')).toBe(legacy);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({
+      projects: [{ id: 'local', name: 'Work', fresh: true, sharedIds: [expect.any(String)] }],
+    });
+  });
+
   it.each([1, 999, 'unreadable'])(
     'only prunes a missing space when projects version %s is known',
     async (version) => {

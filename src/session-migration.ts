@@ -6,6 +6,8 @@ import { sessionNameFromPath } from './session-name';
 import type { SpaceBook } from './space-sync';
 import type { Session } from './types';
 
+export const PROJECTS_PRE_IDS_BACKUP = 'projects.pre-ids.bak.json';
+
 export interface StartupBackup {
   from: 'sessions.json' | 'projects.json';
   to: string;
@@ -83,7 +85,7 @@ export function buildStartupModel(input: {
 
   const { book, filled } = bookOf({ ...loaded, projects }, input);
   if (load.kind === 'ok' && filled) {
-    backups.push({ from: 'projects.json', to: 'projects.pre-sync.bak.json', overwrite: false });
+    backups.push({ from: 'projects.json', to: PROJECTS_PRE_IDS_BACKUP, overwrite: false });
   }
 
   return {

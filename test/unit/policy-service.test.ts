@@ -4177,6 +4177,59 @@ describe('space rule changes', () => {
     expect(service.spaceRuleChanges('work', null)).toEqual([]);
   });
 
+  it('reports unknown changes when policy is unreadable without a saved copy', () => {
+    const { service } = harness({ policy: '{broken' });
+    service.start();
+    expect(service.spaceRuleChanges(null, 'work')).toBeNull();
+  });
+
+  it('ignores an expired destination grant', () => {
+    const service = serviceWith(
+      [],
+      [
+        grant({
+          tool: 'close_session',
+          on: { kind: 'space', projectId: 'work' },
+          expiresAt: iso(T0 - 1),
+          for: '1h',
+        }),
+      ],
+    );
+    expect(service.spaceRuleChanges(null, 'work')).toEqual([]);
+  });
+
+  it('attributes deny-to-ask only to the stopped limit when the baseline allows', () => {
+    const service = serviceWith([
+      { ...rule('source', 'allow'), scope: { kind: 'anywhere' } },
+      rule('source', 'deny'),
+      rule('destination', 'ask'),
+    ]);
+    expect(service.spaceRuleChanges('source', 'destination')).toEqual([
+      { tool: 'open_session', effect: 'limit_stops', key: expect.any(String) },
+    ]);
+  });
+
+  it('attributes ask-to-allow only to the destination when the baseline denies', () => {
+    const service = serviceWith([
+      { ...rule('source', 'deny'), scope: { kind: 'anywhere' } },
+      rule('source', 'ask'),
+      rule('destination', 'allow'),
+    ]);
+    expect(service.spaceRuleChanges('source', 'destination')).toEqual([
+      { tool: 'open_session', effect: 'allow_starts', key: expect.any(String) },
+    ]);
+  });
+
+  it('attributes field changes only to the space rule that differs from the baseline', () => {
+    const service = serviceWith([
+      { ...rule('source', 'ask'), rule: { move: 'no' } },
+      { ...rule('destination', 'ask'), rule: { move: 'yes' } },
+    ]);
+    expect(service.spaceRuleChanges('source', 'destination')).toEqual([
+      { tool: 'open_session', effect: 'limit_stops', key: expect.any(String) },
+    ]);
+  });
+
   it('ignores anywhere and folder rules and detects changes in unranked fields', () => {
     const service = serviceWith([
       { ...rule('other', 'ask'), scope: { kind: 'anywhere' } },
