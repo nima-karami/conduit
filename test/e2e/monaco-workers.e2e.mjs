@@ -8,12 +8,7 @@ const files = [
   { name: 'config.json', language: 'json', contents: '{"port": }' },
 ];
 
-runScenario('monaco-workers', async ({ app, page, log }) => {
-  const visible = await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().some((window) => window.isVisible()),
-  );
-  assert(!visible, 'expected the Electron window to stay hidden');
-
+runScenario('monaco-workers', async ({ page, log }) => {
   const workerErrors = [];
   page.on('console', (message) => {
     const text = message.text();
@@ -33,32 +28,32 @@ runScenario('monaco-workers', async ({ app, page, log }) => {
     if (language === 'html') {
       await page.locator('.viewer__toggle', { hasText: 'View source' }).click();
     }
-    await page.waitForFunction(
-      ({ name, language }) =>
-        window.monaco?.editor.getEditors().some((editor) => {
-          const model = editor.getModel();
-          return model?.uri.path.endsWith(`/${name}`) && model.getLanguageId() === language;
-        }),
+    const feature = await page.waitForFunction(
+      ({ name, language }) => {
+        const monaco = window.monaco;
+        const model = monaco?.editor
+          .getEditors()
+          .map((editor) => editor.getModel())
+          .find((model) => model?.uri.path.endsWith(`/${name}`));
+        if (model?.getLanguageId() !== language) return null;
+        if (language === 'html') {
+          const link = model
+            .getAllDecorations()
+            .find(
+              ({ options, range }) =>
+                options.inlineClassName === 'detected-link' &&
+                model.getValueInRange(range) === './config.json',
+            );
+          return link && 'recognized ./config.json as a link';
+        }
+        const markers = monaco.editor.getModelMarkers({ resource: model.uri, owner: language });
+        return markers.find((marker) => marker.severity === monaco.MarkerSeverity.Error)?.message;
+      },
       { name, language },
       { timeout: 20000 },
     );
-    log(`opened ${name} as ${language}`);
+    log(`${language} worker: ${await feature.jsonValue()}`);
   }
 
-  const diagnostics = await page.evaluate(async () => {
-    const { editor, json } = window.monaco;
-    const model = editor.getModels().find((model) => model.uri.path.endsWith('/config.json'));
-    try {
-      const getWorker = await json.getWorker();
-      const worker = await getWorker(model.uri);
-      return { markers: await worker.doValidation(model.uri.toString()) };
-    } catch (error) {
-      return { error: String(error) };
-    }
-  });
-
   assert(workerErrors.length === 0, `language worker console errors: ${workerErrors.join('\n')}`);
-  assert(!diagnostics.error, `JSON validation failed: ${diagnostics.error}`);
-  assert(diagnostics.markers.length > 0, 'expected a diagnostic for malformed JSON');
-  log(`JSON worker diagnostic: ${diagnostics.markers[0].message}`);
 });

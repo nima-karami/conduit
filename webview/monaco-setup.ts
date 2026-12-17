@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor';
 import { typescript as monacoTypescript } from 'monaco-editor';
 import { BASE_COMPILER_OPTIONS } from '../src/tsconfig-map';
 
+// Must run before any monaco-editor import is used.
 type MonacoEnv = { getWorker: (workerId: string, label: string) => Worker };
 (self as unknown as { MonacoEnvironment: MonacoEnv }).MonacoEnvironment = {
   getWorker: (_workerId: string, label: string) => {
