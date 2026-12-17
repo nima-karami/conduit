@@ -959,6 +959,10 @@ export function App() {
     [toggleSidebar, toggleExplorer],
   );
 
+  const selectRemote = useCallback((key: RemoteKey) => {
+    setActiveRemote(key);
+    setCenterView('editor');
+  }, []);
   useEffect(() => {
     return subscribe((msg) => {
       if (msg.type === 'state') {
@@ -1006,6 +1010,8 @@ export function App() {
         // Host requests the renderer to bring a session into focus — e.g. after the
         // user clicks an OS notification for a backgrounded session (T1A).
         setActiveId(msg.sessionId);
+      } else if (msg.type === 'activateRemote') {
+        selectRemote({ machineId: msg.machineId, sessionId: msg.sessionId });
       } else if (msg.type === 'suppressAutoSwitch') {
         // Sent before the state post that introduces the session, so the autoSwitch effect sees
         // the id when that session first appears (control-tools spec §3.1, focus).
@@ -1071,7 +1077,7 @@ export function App() {
         responder.onQuitAborted(msg.requestId);
       }
     });
-  }, [hydrate, showConfirm, responder, settleServerPatch, applySidebarUi]);
+  }, [hydrate, showConfirm, responder, settleServerPatch, applySidebarUi, selectRemote]);
 
   // `ready` is the handshake the host answers with the whole startup burst (state, win:list,
   // restoreDocs, review:marks), so it must not be posted before this subscription exists. It used
@@ -2561,10 +2567,6 @@ export function App() {
     if (activeRemote && !remoteRows.some((r) => r.id === remoteKeyId(activeRemote)))
       setActiveRemote(null);
   }, [activeRemote, remoteRows]);
-  const selectRemote = useCallback((key: RemoteKey) => {
-    setActiveRemote(key);
-    setCenterView('editor');
-  }, []);
   // The request pop-up and tab reach the doc state and the terminal only through these openers.
   useEffect(() => {
     setRequestOpeners({

@@ -123,7 +123,7 @@ import {
 } from '../src/module-resolver-fs';
 import { seedNewSession } from '../src/new-session-seed';
 import { openWithCommand } from '../src/open-with';
-import { attentionBody } from '../src/os-attention';
+import { attentionBody, remoteAttentionBody } from '../src/os-attention';
 import { hasNautilusPython, linuxIntegration, linuxRoots } from '../src/os-integration/linux';
 import { fileManagerPreference } from '../src/os-integration/preference';
 import { windowsIntegration } from '../src/os-integration/windows';
@@ -2534,6 +2534,20 @@ app.whenReady().then(() => {
     osAttention: () => settings.osAttention,
     anyWindowFocused: () => BrowserWindow.getFocusedWindow() !== null,
     notifyAttention,
+    notifyRemoteAttention: (edge) => {
+      focusedWindow()?.flashFrame(true);
+      if (!Notification.isSupported()) return;
+      const notif = new Notification({ title: 'Conduit', body: remoteAttentionBody(edge) });
+      notif.on('click', () => {
+        const w = windows.get(lastFocusedWindowId) ?? windows.values().next().value;
+        if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return;
+        if (!e2e) w.show();
+        w.focus();
+        const { machineId, sessionId } = edge;
+        w.webContents.send('to-webview', { type: 'activateRemote', machineId, sessionId });
+      });
+      notif.show();
+    },
     flash: (sessionId) => {
       const w = windowFor(sessionId);
       if (w && !w.isFocused()) w.flashFrame(true);
@@ -4366,6 +4380,25 @@ app.whenReady().then(() => {
             }
           }
           replyHere({ type: 'network:capabilityResult', requestId: m.requestId, result });
+          break;
+        }
+        case 'network:setAlertsMuted': {
+          const { requestId, machineId, muted } = m;
+          let ok = false;
+          if (
+            typeof machineId === 'string' &&
+            typeof muted === 'boolean' &&
+            windows.get(senderId) === senderWin &&
+            presence.isReady(senderId)
+          ) {
+            try {
+              await callServer('link.setAlertsMuted', { machineId, muted });
+              ok = true;
+            } catch (error) {
+              log.warn('network', 'set alerts muted failed', { error: String(error) });
+            }
+          }
+          replyHere({ type: 'network:alertsMutedResult', requestId, ok });
           break;
         }
         case 'network:guest': {

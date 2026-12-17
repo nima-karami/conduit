@@ -61,6 +61,7 @@ function rig(over: Partial<ServerEventRouterDeps> = {}) {
     osAttention: () => osAttention,
     anyWindowFocused: () => false,
     notifyAttention: (id, edge) => trace.push(`notify:${id}:${edge.kind}`),
+    notifyRemoteAttention: (edge) => trace.push(`remote:${edge.sessionId}:${edge.kind}`),
     flash: (id) => trace.push(`flash:${id}`),
     place: (e) => {
       owners.set(e.sessionId, 2);

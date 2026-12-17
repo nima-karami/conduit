@@ -141,6 +141,7 @@ export interface LinkManager {
   forget(machineId: string): boolean;
   /** True for an ssh record the peer dialed to us: a controller, with no endpoint of ours to dial. */
   isSshController(machineId: string): boolean;
+  setAlertsMuted(machineId: string, muted: boolean): 'ok' | 'not-found' | 'refused';
   setCapability(
     machineId: string,
     capability: Capability,
@@ -1185,6 +1186,18 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       p.conn?.send({ t: 'revoked' });
       finishRevoke(p);
       return true;
+    },
+    setAlertsMuted(machineId, muted) {
+      const p = peerOf(machineId);
+      const record = deps.store.get(machineId);
+      if (!p || terminal(p) || !record) return 'not-found';
+      if (record.trust !== 'own' || record.transport !== 'ssh' || record.ssh === null)
+        return 'refused';
+      const updated = deps.store.update(machineId, { alertsMuted: muted });
+      if (!updated) return 'not-found';
+      p.record = updated;
+      deps.changed();
+      return 'ok';
     },
     setCapability(machineId, capability, on, expectedToken) {
       const p = peerOf(machineId);

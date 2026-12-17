@@ -652,7 +652,7 @@ where `RemoteSessionRowModel` is the type `RemoteSessionRow` from `webview/remot
 - Modify: `src/contracts/server-protocol.ts`, `src/contracts/network-state.ts`, `src/protocol.ts`, `src/network/link-file.ts` (own branch of `parseLink` :239), `server/network/link-store.ts` (the `update` patch's `Pick` gains `alertsMuted`), `server/network/link-manager.ts` (own view), `server/network/c2.ts`, `electron/server-events.ts`, `electron/main.ts` (:2471 and the message switch), `src/os-attention.ts`, `webview/app.tsx` (`activateRemote` → `selectRemote`), `webview/machines-strings.ts` (`muteAlerts` "Mute alerts", `muteFailed` "Couldn't change alerts. Try again.")
 - Test: `test/unit/network-link-file.test.ts`, `test/unit/network-link-store.test.ts`, `test/unit/os-attention.test.ts`
 
-**Interfaces:** Produces C3, and `remoteAttentionBody(e: Pick<ServerEvents['remote.attention'], 'label' | 'machineName' | 'kind' | 'requestKind'>): string` in `src/os-attention.ts`. `alertsMuted` is in the `LinkStore.update` patch as `alertsMuted?: boolean`, stored only when true.
+**Interfaces:** `LinkManager.setAlertsMuted(machineId, muted)` returns `ok`, `not-found`, or `refused` and updates the live record with the stored value without sending a frame. Electron event-router fixtures include its remote notification callback. Produces C3, and `remoteAttentionBody(e: Pick<ServerEvents['remote.attention'], 'label' | 'machineName' | 'kind' | 'requestKind'>): string` in `src/os-attention.ts`. `alertsMuted` is in the `LinkStore.update` patch as `alertsMuted?: boolean`, stored only when true.
 
 **Steps:**
 - [ ] 'a links file without the key reads as not muted, and true survives a rewrite'. The file's version stays 3.

@@ -92,6 +92,8 @@ const PANE_ERROR: Record<string, string> = {
 };
 
 export const MACHINES_STR = {
+  muteAlerts: 'Mute alerts',
+  muteFailed: "Couldn't change alerts. Try again.",
   sizedFor: (name: string) => `Sized for ${name}`,
   sizedForOther: 'Sized for another window',
   useThisSize: 'Use this size',
