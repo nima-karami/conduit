@@ -329,14 +329,21 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
     await Promise.all([waitForSpace(a, 'Three machines'), waitForSpace(b, 'Three machines')]);
 
     phase('a remote start into a shared space requires exact placement consent');
-    const bLink = (await networkState(b)).links.find((link) => link.machineId === aId);
-    assert(bLink, 'the controller link is present on B');
-    await b.c2.call('link.setCapability', {
-      machineId: aId,
-      capability: 'drive',
-      on: true,
-      expectedToken: bLink.editToken,
-    });
+    assert(
+      await pollUntil(
+        async () =>
+          (await networkState(b)).links.some(
+            (link) =>
+              link.machineId === aId &&
+              link.transport === 'ssh' &&
+              link.state === 'up' &&
+              link.capabilities.drive,
+          ),
+        WAIT,
+        40,
+      ),
+      'B did not grant drive to its authenticated SSH controller',
+    );
     const shared = nameOf(a, 'Three machines')[0]?.sharedIds?.[0];
     assert(shared, 'the destination space has a shared id');
     const remoteStart = (rules) =>
