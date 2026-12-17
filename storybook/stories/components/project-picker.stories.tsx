@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn, userEvent } from 'storybook/test';
+import { fn, userEvent, within } from 'storybook/test';
 import { ProjectPicker } from '../../../webview/components/project-picker';
 import { demoProjects, demoSessions, LONG_TEXT } from '../../fixtures/base';
 
@@ -22,8 +22,11 @@ type Story = StoryObj<typeof meta>;
 export const AvailableSpaces: Story = {};
 export const NoSpaces: Story = { args: { projects: [] } };
 export const FilteredToNothing: Story = {
-  play: async ({ canvas }) => {
-    await userEvent.type(canvas.getByRole('combobox'), 'warehouse-reconciliation');
+  play: async ({ canvasElement }) => {
+    await userEvent.type(
+      within(canvasElement.ownerDocument.body).getByRole('combobox'),
+      'warehouse-reconciliation',
+    );
   },
 };
 export const LongSpaceName: Story = {

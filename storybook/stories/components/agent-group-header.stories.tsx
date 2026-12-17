@@ -20,7 +20,7 @@ const meta = {
     folded: false,
     tabbable: true,
     onToggle: fn(),
-    onFocus: fn(),
+    onFocus: () => {},
   },
 } satisfies Meta<typeof AgentGroupHeader>;
 export default meta;
