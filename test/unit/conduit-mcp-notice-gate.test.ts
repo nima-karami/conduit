@@ -28,6 +28,7 @@ const OPEN: GateInput = {
   busy: false,
   midTurnQueue: false,
   lastOutputAt: NOW - IDLE_QUIET_MS,
+  lastInputAt: undefined,
   screen: 'empty-input',
   hasDraft: false,
   lastNoticeAt: NOW - NOTICE_SPACING_MS,

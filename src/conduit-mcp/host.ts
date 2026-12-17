@@ -1585,6 +1585,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       busy: deps.attention.statusOf(sessionId).busy,
       midTurnQueue: queuesMidTurn(adapter),
       lastOutputAt: deps.attention.lastOutputAt(sessionId),
+      lastInputAt: r.lastInputAt,
       screen,
       hasDraft: r.hasDraft,
       lastNoticeAt: r.lastNoticeAt,

@@ -1,11 +1,20 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
-import { callTool, fakeAgentProfile, openFake, tapMcp, until } from './conduit-mcp-helpers.mjs';
+import {
+  callTool,
+  fakeAgentProfile,
+  keys,
+  openFake,
+  records,
+  resultAfter,
+  tapMcp,
+  until,
+} from './conduit-mcp-helpers.mjs';
 import {
   assert,
   launchApp,
@@ -14,6 +23,7 @@ import {
   pollUntil,
   profileDir,
   showRightView,
+  waitForOutput,
 } from './harness.mjs';
 import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
 import { defaultShellAgent } from './platform.mjs';
@@ -564,7 +574,7 @@ export async function driveGuestLinks(
     }
 
     if (capture) {
-      // Fake MCP's stdin has no line editor to distinguish PTY notices from a typed command.
+      // Keep unsolicited terminal output out of capture scenes.
       await card.locator('.session__name').click({ button: 'right' });
       await ann.getByRole('menuitem', { name: `Pause notices for ${agent.handle}` }).click();
     }
@@ -585,15 +595,48 @@ export async function driveGuestLinks(
     }, binaryPath);
     await button(compose, 'Attach files…').click();
     await shot(sam, compose.getByRole('list', { name: 'Attached files' }), '10-compose-files');
+    const readArgs = { unread_only: false };
+    const before = records(agent.sessionId, 'RESULT').length;
+    if (!capture) {
+      // Keep Ann's draft in the prompt across Sam's send so the notice gate must respect it.
+      await card.locator('.session__select').click();
+      const command = `call read_inbox ${JSON.stringify(readArgs)}`;
+      await keys(ann, agent.sessionId, command);
+      await waitForOutput(ann, agent.sessionId, command, 1);
+    }
     await button(sam, 'Send').click();
     await compose.waitFor({ state: 'hidden', timeout });
 
     let message;
-    const received = await until(async () => {
-      const inbox = await callTool(ann, agent.sessionId, 'read_inbox', { unread_only: false });
-      message = inbox.messages?.find((item) => item.body.includes('Please send a PNG back'));
-      return Boolean(message);
-    }, timeout);
+    let received;
+    try {
+      let preparedInbox;
+      if (!capture) {
+        await keys(ann, agent.sessionId, '\r');
+        preparedInbox = await resultAfter(agent.sessionId, before, timeout);
+        assert(preparedInbox, 'Ann did not get a result from her drafted inbox command');
+      }
+      received = await until(async () => {
+        const inbox =
+          preparedInbox ?? (await callTool(ann, agent.sessionId, 'read_inbox', readArgs));
+        preparedInbox = undefined;
+        message = inbox.messages?.find((item) => item.body.includes('Please send a PNG back'));
+        return Boolean(message);
+      }, timeout);
+    } catch (error) {
+      for (const kind of ['INPUT', 'CALL', 'INBOX', 'RESULT']) {
+        log(`Ann fake ${kind} tail:`, JSON.stringify(records(agent.sessionId, kind).slice(-3)));
+      }
+      for (const [who, profile] of [
+        ['Ann', userDataDir],
+        ['Sam', samProfile],
+      ]) {
+        const file = join(profile, 'server.log');
+        if (existsSync(file))
+          log(`${who} server.log tail:\n`, readFileSync(file, 'utf8').slice(-8000));
+      }
+      throw error;
+    }
     assert(received, 'Ann did not receive the composed guest message');
     const attachment = message.attachments.find((item) => item.name === 'request.bin');
     assert(attachment, 'Ann did not receive the binary attachment');
