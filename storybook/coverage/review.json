@@ -1,14 +1,11 @@
 {
   "notYet": [
-    "webview/components/branch-chip.tsx#BranchChip",
-    "webview/components/branch-switcher-menu.tsx#BranchSwitcherList",
     "webview/components/change-peek.tsx#ChangePeek",
     "webview/components/changes-view.tsx#ChangesView",
     "webview/components/commit-picker-menu.tsx#CommitPickerMenu",
     "webview/components/commit-view.tsx#CommitDiffView",
     "webview/components/commit-view.tsx#CommitView",
     "webview/components/compare-dialog.tsx#CompareDialog",
-    "webview/components/diff-viewer.tsx#DiffViewer",
     "webview/components/git-history-view.tsx#GitHistoryView",
     "webview/components/image-diff.tsx#ImageDiff",
     "webview/components/image-stage.tsx#ImageStage",
