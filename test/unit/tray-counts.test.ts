@@ -6,7 +6,11 @@ import { runningSessions } from '../../src/quit-guard';
 import { trayCounts } from '../../src/tray-counts';
 
 const NO_NEEDS = { openRequests: [], waitingAsks: 0 };
-const request = (session: string | null, source: RequestSource) => ({ session, source });
+const request = (session: string | null, source: RequestSource) => ({
+  session,
+  source,
+  machine: 'local',
+});
 
 describe('trayCounts', () => {
   it('a waiting ask counts once in needsYou, with no request in the open list', () => {
@@ -66,6 +70,32 @@ describe('trayCounts', () => {
       waitingAsks: 0,
     };
     expect(trayCounts(twoAttention, 'ready', null, needs)).toMatchObject({ needsYou: 3 });
+  });
+
+  it('excludes stale and muted mirror requests without deduplicating local agents against them', () => {
+    const needs = {
+      openRequests: [
+        {
+          session: 'a',
+          machine: 'muted',
+          remote: { stale: false, machineName: 'Muted', permission: null },
+        },
+        {
+          session: 'f',
+          machine: 'stale',
+          remote: { stale: true, machineName: 'Stale', permission: null },
+        },
+        {
+          session: 'a',
+          machine: 'live',
+          remote: { stale: false, machineName: 'Live', permission: null },
+        },
+      ],
+      waitingAsks: 0,
+    };
+    expect(
+      trayCounts(twoAttention, 'ready', null, needs, { muted: ['muted'], waitingAgents: 1 }),
+    ).toMatchObject({ needsYou: 4, running: 2 });
   });
 
   it('a question message request counts once', () => {

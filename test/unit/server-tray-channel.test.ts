@@ -13,6 +13,7 @@ import {
   type TrayProc,
   type TraySeed,
 } from '../../server/tray-channel';
+import type { NetworkState } from '../../src/contracts/network-state';
 import { TRAY_LIMITS, type TrayCounts } from '../../src/contracts/tray-protocol';
 
 type Sent = { type: string; [key: string]: unknown };
@@ -73,7 +74,12 @@ const sessionsChanged = (...s: ReturnType<typeof session>[]): TrayEvent =>
   ['sessions.changed', { sessions: s }] as unknown as TrayEvent;
 
 const mcpState = (
-  open: Array<{ session: string | null; source: string }>,
+  open: Array<{
+    session: string | null;
+    source: string;
+    machine?: string;
+    remote?: { stale: boolean };
+  }>,
   waitingAsks: number,
 ): TrayEvent =>
   [
@@ -130,6 +136,113 @@ describe('tray channel', () => {
     x.emit('runtime.changed', { state: 'ready', hcVersion: 'x' });
     vi.advanceTimersByTime(WINDOW);
     expect(x.sent[1]).toMatchObject({ counts: { health: 'ready' } });
+  });
+
+  it('counts a remote request open at connect once and removes muted or stale requests', () => {
+    const x = harness();
+    const network = (alertsMuted?: true): NetworkState => ({
+      machineId: 'local',
+      selfName: 'Local',
+      listening: [],
+      pairing: null,
+      pendingInvite: null,
+      machines: [
+        {
+          machine: 'Awby',
+          machine_id: 'awby',
+          state: 'up',
+          target: 'awby',
+          mode: 'full',
+          os: null,
+          arch: null,
+          conduit_version: null,
+          agents: [],
+          sessions: 1,
+          last_seen: null,
+          survives_logout: null,
+        },
+      ],
+      links: [
+        {
+          machineId: 'awby',
+          linkId: 'awby-link',
+          trust: 'own',
+          transport: 'ssh',
+          name: 'Awby',
+          state: 'up',
+          ...(alertsMuted ? { alertsMuted } : {}),
+          since: '',
+          lastActivity: null,
+          revokedBy: null,
+          editToken: '',
+          addresses: [],
+          capabilities: { drive: true, messaging: true, monitor: true },
+          peerCapabilities: null,
+          unsupported: [],
+          fingerprint: '',
+          snapshot: {
+            seq: 1,
+            ownerPresence: 'here',
+            youUnread: 0,
+            agents: [],
+            requests: [
+              { requestId: 'r1', type: 'confirm', summary: '', sessionHandle: 'h1', createdAt: '' },
+            ],
+            sessions: [
+              {
+                sessionId: 'remote-id',
+                handle: 'h1',
+                label: 'build',
+                agent: 'codex',
+                presence: 'idle',
+                messaging: 'connected',
+                messageable: true,
+                notices: 'typed',
+                home: '/repo',
+                roots: [],
+                status: 'running',
+                attention: { attentionReason: 'blocked', completions: 0 },
+                completions: 0,
+                limit: null,
+              },
+              {
+                sessionId: 'other-id',
+                handle: 'h2',
+                label: 'test',
+                agent: 'codex',
+                presence: 'idle',
+                messaging: 'connected',
+                messageable: true,
+                notices: 'typed',
+                home: '/repo',
+                roots: [],
+                status: 'running',
+                attention: { attentionReason: 'blocked', completions: 0 },
+                completions: 0,
+                limit: null,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const request = { session: null, source: 'agent', machine: 'awby', remote: { stale: false } };
+    x.emit('network.changed', network());
+    x.emit(...mcpState([request], 0));
+    x.channel.ready();
+    expect(x.sent.at(-1)).toMatchObject({ counts: { running: 1, needsYou: 2 } });
+
+    x.emit('network.changed', network(true));
+    vi.advanceTimersByTime(WINDOW);
+    expect(x.sent.at(-1)).toMatchObject({ counts: { running: 1, needsYou: 0 } });
+
+    const offline = network();
+    offline.machines[0].state = 'down';
+    offline.links[0].state = 'down';
+    x.emit('network.changed', offline);
+    x.emit(...mcpState([{ ...request, remote: { stale: true } }], 0));
+    vi.advanceTimersByTime(WINDOW);
+    expect(x.sent.at(-1)).toMatchObject({ counts: { running: 1, needsYou: 0 } });
   });
 
   it('flushes a stopping reason at once because the server exits right after', () => {
