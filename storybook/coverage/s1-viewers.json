@@ -1,9 +1,0 @@
-{
-  "notYet": [
-    "webview/components/markdown-viewer.tsx#MarkdownViewer",
-    "webview/components/mermaid-diagram.tsx#MermaidDiagram",
-    "webview/components/pdf-viewer.tsx#PdfViewer",
-    "webview/components/plan-editor.tsx#PlanEditor"
-  ],
-  "exempt": []
-}
