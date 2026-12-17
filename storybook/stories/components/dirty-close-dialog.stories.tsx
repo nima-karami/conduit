@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 import { dirtyCloseCopy } from '../../../src/quit-guard';
 import { DirtyCloseDialog } from '../../../webview/components/dirty-close-dialog';
 
@@ -57,6 +57,7 @@ export const GroupedQuit: Story = {
   },
   play: async ({ canvasElement }) => {
     const preview = within(canvasElement.ownerDocument.body);
-    await expect(await preview.findByRole('list', { name: 'Catalogue review' })).toBeVisible();
+    const group = await preview.findByRole('list', { name: 'Catalogue review' });
+    await waitFor(() => expect(group).toBeVisible());
   },
 };
