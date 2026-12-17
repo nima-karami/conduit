@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The editor checks CSS and JSON for mistakes and recognizes links in HTML source again.
+
 ## [0.80.3] — 2026-12-17
 
 ### Fixed
