@@ -455,7 +455,7 @@ describe('applyRemoteAnswer', () => {
     expect(await first).toEqual({ ok: true });
     expect(h.service.mirrorOf()[0]).toMatchObject({
       state: 'answered',
-      answer: { outcome: 'answered', by: 'machine', byName: 'm-2', text: 'yes' },
+      answer: { outcome: 'answered', by: 'machine', byMachineId: 'm-2', text: 'yes' },
     });
     expect(h.deps.replyToQuestion).toHaveBeenCalledOnce();
   });
@@ -1038,4 +1038,39 @@ describe('owner permission detail', () => {
       });
     },
   );
+});
+
+it('checks the receiving machine’s choices before attempting to save a grant', async () => {
+  const h = harness();
+  const permission = h.service.createRemotePermission(bob, permFields(), EXPIRY);
+  const save = vi.fn(() => ({ ok: true as const, createdGrantIds: [] }));
+  h.deps.onRemotePermissionAnswer = save;
+  const result = await h.service.applyRemoteAnswer(
+    permission.id,
+    { outcome: 'allowed', grantChoice: { who: 'peer', on: 'anywhere', for: '1h' } },
+    'unoffered',
+    bob.machineId,
+    15,
+  );
+  expect(result).toMatchObject({ ok: false, reason: 'invalid_args' });
+  expect(save).not.toHaveBeenCalled();
+  expect(h.service.mirrorOf()[0]?.state).toBe('open');
+});
+
+it('refuses a session-scoped denial for another machine’s routed request', async () => {
+  const h = harness();
+  const permission = h.service.createRemotePermission(bob, permFields(), EXPIRY);
+  const apply = vi.fn(() => ({ ok: true as const, createdGrantIds: [] }));
+  h.deps.onRemotePermissionAnswer = apply;
+  expect(
+    await h.service.applyRemoteAnswer(
+      permission.id,
+      { outcome: 'denied', scope: 'session' },
+      'scoped',
+      bob.machineId,
+      15,
+    ),
+  ).toMatchObject({ ok: false, reason: 'invalid_args' });
+  expect(apply).not.toHaveBeenCalled();
+  expect(h.service.mirrorOf()[0]?.state).toBe('open');
 });

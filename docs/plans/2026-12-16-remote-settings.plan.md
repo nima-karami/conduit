@@ -86,7 +86,7 @@ export interface ConfigFiles {
 export const LINK_PROTOCOL = { major: 1, minor: 15 } as const;   export const OWNER_ANSWER_MIN_MINOR = 15;
 // RequestMirror.permission gains  detail?: string; choices?: GrantChoice[]; canDenySession?: boolean       (own controllers only; stripped below 15)
 // RequestMirror gains             sessionId?: string     (one of its own sessions, and only while a ready Conduit window there shows it; stripped below 15)
-// RequestMirror.answer gains      by?: 'you' | 'machine' | 'default'; byName?: string     (stripped below 15)
+// RequestMirror.answer gains      by?: 'you' | 'machine' | 'default'; byMachineId?: string; byName?: string     (stripped below 15)
 // RequestAnswerBody gains         grantChoice?: GrantChoice; scope?: 'session'            (sent only to 15 and above)
 // src/conduit-mcp/ask-detail.ts  (new)
 export const ASK_DETAIL_MAX_BYTES = 4096;
@@ -98,6 +98,8 @@ answerPermission(askId: string, answer: PermissionAnswer, from: AnswerFrom): Pro
 // src/conduit-mcp/request-service.ts, src/conduit-mcp/remote-routing.ts
 applyRemoteAnswer(requestId: string, answer: RequestAnswerBody, answerId: string, machineId: string, minor: number | null): Promise<RemoteAnswerResult>;   // minor: the controller's; null counts as below 15
 ```
+The controller resolves an answering machine's display name from its own link records using `byMachineId`. It ignores any name received in `byName`.
+
 `detail` is never cut: a partial one would hide what is allowed, so it is left out. It is kept in memory beside the open request, never written to `requests.json`, and gone once the request ends. `mirrorOf()` sends at most 1 MiB of descriptions, oldest request first; one that doesn't fit counts as having none, so the request service always knows what can be allowed. **Allow once** and **Always allow** show only when it is present; `grantChoice` must be one of `choices`. Without it there is **Deny**, and with a `sessionId` also **Open on {machine}**, which opens that agent's terminal here, under "The full request is only in Conduit on {machine}. Answer it there." Without a `sessionId` (no Conduit window there, a lead's routed call, or an older machine) there is only **Deny**, under "The full request can't be shown here, and no Conduit window on {machine} shows it. Open Conduit there to read and answer it." For an older machine the line is "Update Conduit on {machine} to allow this from here."
 ### E3 — configuration on the wire (link minor 15)
 ```ts

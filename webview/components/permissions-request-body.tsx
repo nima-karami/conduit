@@ -7,6 +7,7 @@ import type {
   RemoteRequestFacts,
   RequestAnswerResult,
 } from '../../src/conduit-mcp/request-types';
+import { REQ_STR } from '../request-strings';
 
 export type PermissionsRequestBodyProps =
   | {
@@ -62,7 +63,8 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
     (canAllow && remote?.permission.grantable ? (remote.permission.choices ?? []) : []);
   const [selection, setSelection] = useState<Partial<GrantChoice>>(
     () =>
-      choices.find((c) => sameChoice(c, narrowGrant)) ?? (choices.length === 1 ? choices[0] : {}),
+      choices.find((c) => sameChoice(c, narrowGrant)) ??
+      (remote && choices.length === 1 ? choices[0] : {}),
   );
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -76,13 +78,14 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
   const available = answerable && !remote?.stale;
   const disabled = !available || pending || receipt !== null || !!p.guarded;
   const selected = choices.find((c) => sameChoice(c, selection));
+  const remoteCopy = REQ_STR.reqTpl.remotePermission;
   const unavailableDetail =
     remote && !canAllow
       ? !remote.ownerAnswerSupported
-        ? `Update Conduit on ${remote.machineName} to allow this from here.`
+        ? remoteCopy.update(remote.machineName)
         : remote.onOpenTerminal
-          ? `The full request is only in Conduit on ${remote.machineName}. Answer it there.`
-          : `The full request can't be shown here, and no Conduit window on ${remote.machineName} shows it. Open Conduit there to read and answer it.`
+          ? remoteCopy.shownThere(remote.machineName)
+          : remoteCopy.noWindow(remote.machineName)
       : null;
 
   const submit = async (answer: PermissionAnswer) => {
@@ -174,7 +177,7 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
               disabled={remote.stale}
               onClick={remote.onOpenTerminal}
             >
-              Open on {remote.machineName}
+              {remoteCopy.open(remote.machineName)}
             </button>
           )}
           {canAllow && (

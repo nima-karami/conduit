@@ -1227,7 +1227,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   });
 
   // A's mirror of remote requests: B writes it over the link, nothing is stored (CON-42 decision 2).
-  const remoteRequests = createRemoteRequests({ onChanged: () => scheduleBroadcast() });
+  const remoteRequests = createRemoteRequests({
+    onChanged: () => scheduleBroadcast(),
+    machineNameOf: (machineId) =>
+      machineId === deps.machineId ? deps.network?.selfName() : knownMachineName(machineId),
+  });
   // A's copy of each dialed machine's rules and its drafts (CON-46 L4). Its in-memory edits run on
   // the same clock and timers as the local policy.
   const remotePolicy = createRemotePolicy({
@@ -2267,8 +2271,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       projectId: session.projectId ?? null,
     };
   };
-  const machineName = (machineId: string): string =>
-    deps.network?.listMachines().find((m) => m.machine_id === machineId)?.machine ?? machineId;
+  const knownMachineName = (machineId: string): string | undefined =>
+    deps.network?.listMachines().find((m) => m.machine_id === machineId)?.machine;
+  const machineName = (machineId: string): string => knownMachineName(machineId) ?? machineId;
   const policyService = createPolicyService({
     policyIo: deps.policyIo ?? createPolicyIo(path.join(deps.dir, 'policy.json')),
     lastGoodIo: createPolicyIo(path.join(deps.dir, 'policy.last-good.json')),

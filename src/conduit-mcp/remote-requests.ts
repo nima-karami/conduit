@@ -52,10 +52,16 @@ const splitId = (id: string): { requestId: string; machineId: string } | null =>
 
 // A permission is answered as an approve/deny, so it is an `attend` blocked on permission (the
 // shape typeOf already reads as 'approve'). Its tool and grant detail stay in the mirror.
-function viewOf(machineId: string, set: MachineSet, m: RequestMirror): RemoteRequestView {
+function viewOf(
+  machineId: string,
+  set: MachineSet,
+  m: RequestMirror,
+  machineNameOf: (id: string) => string | undefined,
+): RemoteRequestView {
   const permission = m.permission !== null;
   const by = set.ownerAnswerSupported ? m.answer?.by : undefined;
-  const byName = by === 'machine' ? m.answer?.byName : undefined;
+  const byMachineId = by === 'machine' ? m.answer?.byMachineId : undefined;
+  const byName = byMachineId === undefined ? undefined : machineNameOf(byMachineId);
   const answeredOn = by === 'you' ? set.name : byName;
   const visiblePermission =
     m.permission === null || set.ownerAnswerSupported
@@ -108,11 +114,16 @@ function viewOf(machineId: string, set: MachineSet, m: RequestMirror): RemoteReq
   };
 }
 
-export function createRemoteRequests(deps: { onChanged(): void }): RemoteRequests {
+export function createRemoteRequests(deps: {
+  onChanged(): void;
+  machineNameOf(id: string): string | undefined;
+}): RemoteRequests {
   const machines = new Map<string, MachineSet>();
 
   const views = (): RemoteRequestView[] =>
-    [...machines].flatMap(([machineId, set]) => set.requests.map((m) => viewOf(machineId, set, m)));
+    [...machines].flatMap(([machineId, set]) =>
+      set.requests.map((m) => viewOf(machineId, set, m, deps.machineNameOf)),
+    );
 
   return {
     apply(machineId, seq, requests, machineName, minor) {
@@ -157,7 +168,7 @@ export function createRemoteRequests(deps: { onChanged(): void }): RemoteRequest
         machineId: parts.machineId,
         requestId: parts.requestId,
         mirror,
-        view: viewOf(parts.machineId, set, mirror),
+        view: viewOf(parts.machineId, set, mirror, deps.machineNameOf),
       };
     },
   };

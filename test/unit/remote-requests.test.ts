@@ -35,7 +35,7 @@ const perm = (grantable: boolean): NonNullable<RequestMirror['permission']> => (
 
 function store() {
   const onChanged = vi.fn();
-  return { s: createRemoteRequests({ onChanged }), onChanged };
+  return { s: createRemoteRequests({ onChanged, machineNameOf: () => undefined }), onChanged };
 }
 
 describe('remote request mirror: apply and seq', () => {
@@ -212,7 +212,7 @@ describe('mergeRemoteRequests', () => {
   };
 
   it('appends open remote rows after local open rows and ended rows after local ended', () => {
-    const s = createRemoteRequests({ onChanged: () => {} });
+    const s = createRemoteRequests({ onChanged: () => {}, machineNameOf: () => undefined });
     s.apply(
       'm-aaaa1111',
       1,
@@ -227,7 +227,7 @@ describe('mergeRemoteRequests', () => {
   });
 
   it('keeps stale rows, marked stale', () => {
-    const s = createRemoteRequests({ onChanged: () => {} });
+    const s = createRemoteRequests({ onChanged: () => {}, machineNameOf: () => undefined });
     s.apply('m-aaaa1111', 1, [mirror({ id: 'o' })], 'win-box', 15);
     s.setLinkState('m-aaaa1111', 'down');
     const [row] = mergeRemoteRequests(local, s.views()).open as RemoteRequestView[];
@@ -253,7 +253,7 @@ describe('mergeListRequests', () => {
       ],
     },
   };
-  const s = createRemoteRequests({ onChanged: () => {} });
+  const s = createRemoteRequests({ onChanged: () => {}, machineNameOf: () => undefined });
   s.apply(
     'm-aaaa1111',
     1,
@@ -301,7 +301,7 @@ describe('mergeListRequests', () => {
 
 describe('checkRemoteAnswer', () => {
   const GRANT = { who: 'session', on: 'target', for: '1h' } as const;
-  const s = createRemoteRequests({ onChanged: () => {} });
+  const s = createRemoteRequests({ onChanged: () => {}, machineNameOf: () => undefined });
   s.apply(
     'm-aaaa1111',
     1,
@@ -406,4 +406,31 @@ describe('checkRemoteAnswer', () => {
       reason: 'invalid_answer',
     });
   });
+});
+
+it('resolves the answering machine locally and ignores the mirror’s display name', () => {
+  const s = createRemoteRequests({
+    onChanged: () => {},
+    machineNameOf: (id) => (id === 'm-known' ? 'Workshop' : undefined),
+  });
+  const answer = {
+    outcome: 'approved',
+    at: '2026-11-16T10:30:00.000Z',
+    by: 'machine' as const,
+    byName: 'Office laptop',
+  };
+  s.apply(
+    'm-source',
+    1,
+    [
+      mirror({ id: 'known', state: 'answered', answer: { ...answer, byMachineId: 'm-known' } }),
+      mirror({ id: 'unknown', state: 'answered', answer: { ...answer, byMachineId: 'm-unknown' } }),
+    ],
+    'Source',
+    15,
+  );
+  const [known, unknown] = s.views();
+  expect(known.answeredOn).toBe('Workshop');
+  expect(unknown.answeredOn).toBeUndefined();
+  expect(JSON.stringify(s.views())).not.toContain('Office laptop');
 });

@@ -17,7 +17,7 @@ import type {
 } from '../../src/conduit-mcp/request-types';
 import type { Session } from '../../src/types';
 import type { PendingAskView } from '../mcp-ask-store';
-import { REQ_STR } from '../request-strings';
+import { answeredRequestLabel, REQ_STR } from '../request-strings';
 import {
   ageLabel,
   applyFilters,
@@ -122,10 +122,7 @@ function filterNames(
 function endedWord(r: RequestView): string {
   switch (r.state) {
     case 'answered':
-      if (r.answeredOn) return `Answered on ${r.answeredOn}`;
-      return r.answer?.answeredBy.kind === 'default' || r.remote?.by === 'default'
-        ? REQ_STR.wentWithDefault
-        : REQ_STR.answered;
+      return answeredRequestLabel(r);
     case 'expired':
       return REQ_STR.expired;
     case 'withdrawn':

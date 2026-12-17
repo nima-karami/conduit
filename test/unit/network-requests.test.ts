@@ -746,6 +746,7 @@ describe('owner answer version compatibility', () => {
       at: '2026-12-17T00:00:00.000Z',
       by: 'machine',
       byName: 'New machine',
+      byMachineId: 'm-new-machine',
     },
     permission: {
       tool: 'send_input',

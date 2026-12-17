@@ -160,7 +160,7 @@ export function createRequests(deps: RequestsDeps): Requests {
   const legacyMirror = (request: RequestMirror): RequestMirror => {
     const { sessionId: _sessionId, ...legacy } = request;
     if (legacy.answer) {
-      const { by: _by, byName: _byName, ...answer } = legacy.answer;
+      const { by: _by, byName: _byName, byMachineId: _byMachineId, ...answer } = legacy.answer;
       legacy.answer = answer;
     }
     if (legacy.permission) {

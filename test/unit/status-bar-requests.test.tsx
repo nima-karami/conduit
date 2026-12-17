@@ -207,7 +207,7 @@ describe('linked permission request', () => {
       answer: { outcome: 'approved', at: new Date().toISOString(), by: 'you' },
       permission: null,
     };
-    const views = createRemoteRequests({ onChanged: noop });
+    const views = createRemoteRequests({ onChanged: noop, machineNameOf: () => undefined });
     views.apply('awby', 1, [request], 'Awby', 15);
     const [row] = views.views();
     const host = mount(

@@ -768,7 +768,13 @@ describe('request.mirror, request.answer and request.answered frames (protocol 1
         {
           ...PERMISSION_MIRROR,
           sessionId: 'session-1',
-          answer: { outcome: 'allowed', at: '2026-11-16', by: 'machine', byName: 'Laptop' },
+          answer: {
+            outcome: 'allowed',
+            at: '2026-11-16',
+            by: 'machine',
+            byMachineId: 'm-laptop',
+            byName: 'Laptop',
+          },
           permission: {
             tool: 'send_input',
             why: 'needs consent',

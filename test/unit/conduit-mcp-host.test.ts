@@ -5351,7 +5351,7 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
     expect(h.opens).toHaveLength(1);
     expect(port.mirrorOf().find((row) => row.id === request.id)).toMatchObject({
       state: 'answered',
-      answer: { by: 'machine', byName: 'm-0123abcd' },
+      answer: { by: 'machine', byMachineId: 'm-0123abcd' },
     });
   });
 

@@ -328,7 +328,7 @@ describe('reviewed machine settings', () => {
     const mcpToolPolicy = { send_input: { access: 'ask' } };
     const original = {
       version: 1,
-      extra: 'keep',
+      extra: { opaque: [' keep spacing ', 0, false, null] },
       settings: { mcpToolPolicy, autoResumeOnLimit: false, trackCwd: 'wrong type' },
     };
     writeFileSync(file, JSON.stringify(original));

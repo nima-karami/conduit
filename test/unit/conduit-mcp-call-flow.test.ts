@@ -122,6 +122,7 @@ function setup() {
     sendThrows: false,
     denialFails: false,
     denialRechecks: false,
+    onDenialSave: () => {},
   };
   const uiSent: Array<{ windowId: number; msg: HostToWebview }> = [];
   const notReady = new Set<number>();
@@ -136,6 +137,7 @@ function setup() {
     },
     saveSessionDenial: (_id, _session, _tool, callback) => {
       if (state.denialFails) return { ok: false, error: 'save-failed' };
+      state.onDenialSave();
       callback();
       if (state.denialRechecks) {
         policies.set(CALLER, { ...ASK, decision: 'deny' });
@@ -1632,5 +1634,50 @@ describe('mcp:ui waits (spec 2026-10-30-conduit-mcp-app-control §2.3)', () => {
     expect(t.asks()).toHaveLength(0);
     expect(ui.spies.release).toBe(1);
     expect(t.timers.size).toBe(0);
+  });
+});
+
+describe('linked owner races', () => {
+  it('reports already ended when the local card answered first', async () => {
+    const t = setup();
+    const call = t.call();
+    await t.flush();
+    expect(t.flow.answer('perm-1', 1, 'approve')).toBe(true);
+    expect(
+      await t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'denied' },
+        { kind: 'owner-link', machineId: 'm-controller' },
+      ),
+    ).toMatchObject({ ok: false, reason: 'already_ended' });
+    await call.promise;
+    expect(call.spies.run).toBe(1);
+  });
+
+  it('rejects a second answer even before the first session denial settles the wait', async () => {
+    const t = setup();
+    const call = t.call();
+    await t.flush();
+    let replay: ReturnType<typeof t.flow.answerPermission> | undefined;
+    t.state.onDenialSave = () => {
+      replay = t.flow.answerPermission(
+        'perm-1',
+        { outcome: 'allowed' },
+        { kind: 'owner-link', machineId: 'm-controller' },
+      );
+    };
+    const first = t.flow.answerPermission(
+      'perm-1',
+      { outcome: 'denied', scope: 'session' },
+      { kind: 'window', windowId: 1 },
+    );
+    const [won, lost] = await Promise.allSettled([first, replay]);
+    expect(lost).toMatchObject({
+      status: 'fulfilled',
+      value: { ok: false, reason: 'already_ended' },
+    });
+    expect(won).toEqual({ status: 'fulfilled', value: { ok: true } });
+    await call.promise;
+    expect(call.spies.run).toBe(0);
   });
 });

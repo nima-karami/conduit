@@ -173,15 +173,8 @@ export async function linkedPermissionUi(a, b, bId, ba, capture) {
       `[data-agent-tree] .session[data-sessionid="${ba.sessionId}"] [data-agent-action="select"]`,
     );
     await session.click();
-    await setSessionPolicy(bPage, ba.sessionId, 'send_input', {
-      access: 'ask',
-      when: 'always',
-      reach: 'any',
-    });
-    await setSessionPolicy(bPage, ba.sessionId, 'open_session', {
-      access: 'ask',
-      when: 'always',
-    });
+    await setSessionPolicy(bPage, ba.sessionId, 'send_input', { when: 'always', reach: 'any' });
+    await setSessionPolicy(bPage, ba.sessionId, 'open_session', { when: 'always' });
     const target = await startAgent(b);
     await session.click();
     const permissionBox = page.locator('.reqtpl .permissions-request-body');

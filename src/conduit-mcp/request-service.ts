@@ -13,7 +13,6 @@ import {
   type RequestAnswerBody,
   type RequestMirror,
 } from '../contracts/link-protocol';
-import { MAX_NAME_CHARS } from '../network/addresses';
 import { isAskDetail } from './ask-detail';
 import type { GrantChoice } from './grant-store';
 import type { PermissionAnswer, PolicyEditResult, PolicyTarget } from './policy-types';
@@ -121,12 +120,9 @@ const sanitizeText = (s: string, maxBytes: number): string =>
     maxBytes,
   );
 
-const mirrorAnswerOf = (
-  a: RequestAnswer,
-  machineName: (id: string) => string,
-): RequestMirror['answer'] => ({
+const mirrorAnswerOf = (a: RequestAnswer): RequestMirror['answer'] => ({
   ...(a.answeredBy.kind === 'remote'
-    ? { by: 'machine', byName: sanitizeLine(machineName(a.answeredBy.machineId), MAX_NAME_CHARS) }
+    ? { by: 'machine', byMachineId: a.answeredBy.machineId }
     : { by: a.answeredBy.kind }),
   outcome: a.outcome,
   ...(a.text === undefined ? {} : { text: sanitizeText(a.text, REQUEST_BODY_MAX_BYTES) }),
@@ -142,7 +138,7 @@ const mirrorAnswerOf = (
 // See the remote-settings plan, E2, for the only permission facts that cross the link.
 const mirrorOfRecord = (
   r: RequestRecord,
-  deps: Pick<RequestServiceDeps, 'machineName' | 'sessionShown' | 'permissionChoices'>,
+  deps: Pick<RequestServiceDeps, 'sessionShown' | 'permissionChoices'>,
   detail: string | undefined,
 ): RequestMirror => ({
   id: r.id,
@@ -163,7 +159,7 @@ const mirrorOfRecord = (
   requester: sanitizeLine(r.requester, REQUESTER_MAX),
   state: r.state,
   ...(r.session && deps.sessionShown(r.session) ? { sessionId: r.session } : {}),
-  answer: r.answer === null ? null : mirrorAnswerOf(r.answer, deps.machineName),
+  answer: r.answer === null ? null : mirrorAnswerOf(r.answer),
   permission:
     r.permission === null
       ? null

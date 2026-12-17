@@ -164,6 +164,7 @@ export const REQUEST_OPTION_LABEL_MAX = 256;
 export const REQUEST_OPTION_DESCRIPTION_MAX = 1024;
 const REQUEST_TIMESTAMP_MAX = 64;
 const ANSWER_OUTCOME_MAX = 64;
+const ANSWER_MACHINE_ID_MAX = 64;
 export const ANSWER_VALUES_MAX = 8;
 export const ANSWER_VALUE_MAX = 256;
 export const ANSWER_REASON_MAX = 200;
@@ -440,6 +441,7 @@ export interface RequestMirror {
     at: string;
     by?: 'you' | 'machine' | 'default';
     byName?: string;
+    byMachineId?: string;
   } | null;
   permission: {
     tool: string;
@@ -1650,11 +1652,12 @@ function isRequestAnswerBody(v: unknown): boolean {
 
 function isRequestMirrorAnswer(v: unknown): boolean {
   return (
-    hasKeys(v, ['outcome', 'at'], ['text', 'values', 'reason', 'by', 'byName']) &&
+    hasKeys(v, ['outcome', 'at'], ['text', 'values', 'reason', 'by', 'byName', 'byMachineId']) &&
     isAnswerFields(v) &&
     isPrintableCapped(v.at, REQUEST_TIMESTAMP_MAX) &&
     (v.by === undefined || oneOf(v.by, ['you', 'machine', 'default'])) &&
-    (v.byName === undefined || isPrintableCapped(v.byName, MAX_NAME_CHARS))
+    (v.byName === undefined || isPrintableCapped(v.byName, MAX_NAME_CHARS)) &&
+    (v.byMachineId === undefined || isPrintableCapped(v.byMachineId, ANSWER_MACHINE_ID_MAX))
   );
 }
 

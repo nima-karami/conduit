@@ -752,18 +752,23 @@ export function createCallFlow(deps: CallFlowDeps): CallFlow {
     },
 
     answerPermission(askId, answer, from) {
-      if (receipts.has(askId)) {
-        return Promise.resolve({
+      const alreadyEnded = (): Promise<PermissionAnswerResult> =>
+        Promise.resolve({
           ok: false,
           reason: 'already_ended',
           message: 'this request already has an answer',
         });
-      }
+      if (receipts.has(askId)) return alreadyEnded();
+
       const w = waits.pending().find((x) => x.id === askId);
+      if (w === undefined) {
+        return from.kind === 'owner-link'
+          ? alreadyEnded()
+          : Promise.resolve(refusedAnswer('nothing is waiting on this request'));
+      }
       if (
-        w === undefined ||
-        (from.kind === 'window' &&
-          (from.windowId === NO_OWNER_WINDOW || w.windowId !== from.windowId))
+        from.kind === 'window' &&
+        (from.windowId === NO_OWNER_WINDOW || w.windowId !== from.windowId)
       ) {
         return Promise.resolve(refusedAnswer('nothing is waiting on this request'));
       }
