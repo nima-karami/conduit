@@ -188,8 +188,10 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
         tipBox.y + tipBox.height <= viewport.height,
       'the remote space tooltip must fit in the viewport',
     );
-    await remoteRow.locator('xpath=preceding-sibling::button[1]').click();
+    await spaceRow(page, 'All').click();
     await tooltip.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Tab');
+    if (capture) await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await remoteRow.and(page.locator(':focus-visible')).waitFor({ state: 'visible' });
     await tooltip.waitFor({ state: 'visible' });
@@ -222,7 +224,8 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
         page,
         'Kept work, Deleted on another machine. Kept here because a rule needs it.',
       );
-      await spaceRow(page, 'OS consent').click();
+      await spaceRow(page, 'All').click();
+      await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await held.and(page.locator(':focus-visible')).waitFor({ state: 'visible' });
       await page
