@@ -17,6 +17,7 @@ import {
   type LinkState,
   MUTUAL_LINK_MIN_MINOR,
   OWN_DEFAULT_CAPABILITIES,
+  SPACE_SYNC_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
 import type { GuestSessionDirectoryRow, NetworkLinkView } from '../../src/contracts/network-state';
 import type {
@@ -167,6 +168,7 @@ export interface LinkManager {
   messagingView(machineId: string): LinkView | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
   peerMinor(machineId: string, channel?: LinkChannel): number | null;
+  spaceSyncMinor(machineId: string): number | null;
   peerHasFeature(machineId: string, feature: LinkFeature, channel?: LinkChannel): boolean;
   onRevoked(listener: (machineId: string, removed: LinkRecord) => void): () => void;
 }
@@ -224,6 +226,12 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       accepted: !terminal(p, p.channels.accepted) && p.channels.accepted.conn !== null,
     });
     return selected === null ? null : p.channels[selected].conn;
+  };
+  const spaceSyncMinor = (p: Peer): number | null => {
+    const selected = connectionFor(p, 'space.sync');
+    if (selected === null) return null;
+    const channel = channels.find((id) => p.channels[id].conn === selected);
+    return channel === undefined ? null : (p.channels[channel].peerHello?.protocol.minor ?? null);
   };
   const freshChannel = (): PeerChannel => ({
     sm: initialLinkState(deps.now()),
@@ -992,7 +1000,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           p.record = deps.store.update(p.record.machineId, { ownerTransfer: null }) ?? p.record;
         return;
       default:
-        if (!linkPolicy(p.record).admits(f.t)) return;
+        // Space sync's trust and version refusals are audited by its receiver.
+        if (f.t !== 'space.sync' && !linkPolicy(p.record).admits(f.t)) return;
         deps.onFrame(p.record.machineId, f, p.record.transport === 'ssh' ? direction : null);
     }
   };
@@ -1352,6 +1361,11 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       if (!p || retired(p) || !linkPolicy(p.record).admits(frame.t)) return null;
       const conn = connectionFor(p, frame.t);
       if (!conn) return null;
+      if (
+        frame.t === 'space.sync' &&
+        (p.record.transport !== 'ssh' || (spaceSyncMinor(p) ?? 0) < SPACE_SYNC_MIN_MINOR)
+      )
+        return null;
       if (frame.t !== 'guest.directory') return conn.send(frame);
       const directory = JSON.stringify(frame.sessions);
       if (directory === p.lastGuestDirectory) return true;
@@ -1371,6 +1385,10 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       const conn = connectionFor(p, 'msg');
       const accepted = p.channels.accepted;
       return viewOf(p, conn !== null && conn === accepted.conn ? accepted : primary(p));
+    },
+    spaceSyncMinor(machineId) {
+      const p = peerOf(machineId);
+      return p ? spaceSyncMinor(p) : null;
     },
     peerMinor(machineId, channel) {
       const p = peerOf(machineId);

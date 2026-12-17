@@ -169,10 +169,10 @@ export function createSpaceSync(deps: SpaceSyncDeps) {
       connectionOf(id);
       pump();
     },
-    frame(id: string, frame: SyncFrame): void {
+    frame(id: string, frame: SyncFrame, supportedChannel = true): void {
       if (closed) return;
       const peer = peerOf(id);
-      if (!canSync(peer)) {
+      if (!supportedChannel || !canSync(peer)) {
         const now = deps.now();
         if (now - (denied.get(id) ?? -Infinity) >= REFUSAL_MS) {
           denied.set(id, now);

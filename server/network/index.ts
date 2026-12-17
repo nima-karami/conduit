@@ -18,6 +18,7 @@ import {
   type MonitorSnapshot,
   OWN_DEFAULT_CAPABILITIES,
   type RequestAnswerBody,
+  SPACE_SYNC_MIN_MINOR,
 } from '../../src/contracts/link-protocol';
 import type {
   GuestAccessLevel,
@@ -44,6 +45,7 @@ import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
 import { ensurePrivateSocketDirectory } from '../../src/private-socket-directory';
 import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
+import type { SpacePort } from '../../src/space-sync';
 import {
   createTerminalAttachmentStore,
   terminalAttachmentRoot,
@@ -94,6 +96,7 @@ import {
 } from './requests';
 import { sha256Of } from './sha256';
 import { createSnapshotCoalescer } from './snapshot-coalescer';
+import { createSpaceSync } from './space-sync';
 import { createSshDial, prepareControlDir } from './ssh-dialer';
 import { sshExec } from './ssh-exec';
 import { listenStdioLink, type StdioLinkEndpoint } from './stdio-link-endpoint';
@@ -134,6 +137,7 @@ export interface NetworkDeps {
   hostname?: () => string;
   /** This server's sessions, asks and agents as linked peers may see them (monitor push). */
   monitor: MonitorSource;
+  spaces?: SpacePort;
   observe: TerminalRuntime['observe'];
   /** The server's side of drive: the human input path, sessions and folders. */
   drive: Pick<
@@ -320,10 +324,34 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   };
   const capsKey = (c: Capabilities): string => `${c.messaging}/${c.monitor}/${c.drive}`;
 
+  let spaceLinksUp = new Set<string>();
+  const spacePeers = () =>
+    manager.views().map((view) => ({
+      machineId: view.machineId,
+      own: view.trust === 'own',
+      ssh: view.transport === 'ssh',
+      up: live(manager.messagingView(view.machineId)?.state),
+      minor: manager.spaceSyncMinor(view.machineId),
+    }));
+  const refreshSpaceLinks = () => {
+    if (!spaceSync) return;
+    const previous = spaceLinksUp;
+    spaceLinksUp = new Set(
+      spacePeers()
+        .filter(
+          (peer) => peer.own && peer.ssh && peer.up && (peer.minor ?? 0) >= SPACE_SYNC_MIN_MINOR,
+        )
+        .map((peer) => peer.machineId),
+    );
+    for (const id of previous) if (!spaceLinksUp.has(id)) spaceSync.forget(id);
+    for (const id of spaceLinksUp) if (!previous.has(id)) spaceSync.linkUp(id);
+  };
+
   // Runs on every link change, synchronously, so remote rows and the outbox follow at once;
   // only the C2 broadcast below is coalesced.
   const onLinksChanged = (): void => {
     const views = manager.views();
+    refreshSpaceLinks();
     const ids = new Set([...grantEligibilitySeen.keys(), ...views.map((v) => v.machineId)]);
     let eligibilityChanged = false;
     for (const id of ids) {
@@ -532,7 +560,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     onMalformedMessage: (machineId, envelope) => messaging.onMalformedMessage(machineId, envelope),
     onFrame: (machineId, f, channel) => {
-      if (f.t === 'guest.directory') {
+      if (f.t === 'space.sync') {
+        spaceSync?.frame(
+          machineId,
+          f,
+          channel !== null && (manager.peerMinor(machineId, channel) ?? 0) >= SPACE_SYNC_MIN_MINOR,
+        );
+      } else if (f.t === 'guest.directory') {
         const link = store.get(machineId);
         if (link?.trust === 'guest')
           guestDirectories.offer(machineId, {
@@ -606,6 +640,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     connectionReplaced: (machineId, channel, cause) => {
       if (channel === 'dialed') resetSnapshotConnection(machineId);
       if (cause !== 'replacement') return;
+      if (
+        spaceLinksUp.has(machineId) &&
+        (channel === 'dialed' || !live(manager.channelState(machineId, 'dialed') ?? undefined))
+      ) {
+        spaceSync?.forget(machineId);
+        spaceSync?.linkUp(machineId);
+      }
       policy.connectionReplaced(machineId, channel);
       if (mutualSsh(machineId)) {
         relay.connectionReplaced(machineId, channel);
@@ -965,6 +1006,19 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     send: (machineId, frame) => manager.send(machineId, frame),
     after,
   });
+  const spaceSync = deps.spaces
+    ? createSpaceSync({
+        spaces: deps.spaces,
+        machineId: () => identity.machineId,
+        now,
+        peers: spacePeers,
+        send: (id, frame) => manager.send(id, frame) === true,
+        audit,
+        setTimer: after,
+        warn: (message) => deps.log.warn(message),
+      })
+    : null;
+  const unsubscribeSpacePublisher = deps.spaces?.onChange(publisher.changed);
   manager.onRevoked((machineId, revoked) => {
     pruneLibrarySessions(machineId);
     messaging.revoked(machineId);
@@ -1369,6 +1423,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       gitClient.stop();
       requests.stop();
       policy.stop();
+      spaceSync?.close();
+      unsubscribeSpacePublisher?.();
       publisher.stop();
       messaging.stop();
       await manager.stop();

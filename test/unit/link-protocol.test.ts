@@ -122,6 +122,7 @@ const GRANT_VIEW: RemoteGrantView = {
 
 /** One valid sample per frame `t`; the mapped type fails to compile if a frame is missing. */
 const SAMPLES: { [K in LinkFrame['t']]: Extract<LinkFrame, { t: K }> } = {
+  'space.sync': { t: 'space.sync', first: true, records: [] },
   hello: {
     t: 'hello',
     protocol: { major: 1, minor: 0 },

@@ -85,6 +85,7 @@ interface ServerOpts {
   requests?: NetworkDeps['monitor']['requests'];
   log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
+  spaces?: NetworkDeps['spaces'];
   observe?: TerminalRuntime['observe'];
   emitAttention?: (event: ServerEvents['remote.attention']) => void;
   sizeViewing?: NetworkDeps['sizeOwner']['viewing'];
@@ -586,6 +587,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
     appVersion: TEST_APP_VERSION,
     secret: () => secret,
     identity,
+    spaces: opts.spaces,
     settings: () => ({ networkBindHost: '127.0.0.1', networkPort: 0, networkSelfName: name }),
     readSshConfig: opts.sshConfig ?? (() => null),
     sessionRoots: () => null,
@@ -922,6 +924,39 @@ async function mutualViewPeer(opts: ServerOpts = {}) {
 }
 
 describe('network service over C2 calls', { timeout: 60_000 }, () => {
+  it('uses one wire for space sync across both up channels of a mutual SSH link', async () => {
+    const apply = vi.fn(async () => ({ ok: true as const, changes: [], refused: [] }));
+    const fixture = await mutualViewPeer({
+      spaces: {
+        frame: () => ({ first: false, records: [] }),
+        apply,
+        sharedOf: () => null,
+        localOf: () => null,
+        onChange: () => () => {},
+      },
+    });
+    await until(() => fixture.dialed.frames.some((frame) => frame.t === 'space.sync'));
+    fixture.accepted.connection.send({
+      t: 'space.sync',
+      first: false,
+      records: [
+        {
+          name: 'Remote',
+          ids: ['remote'],
+          stamp: { n: 1, by: 'peer' },
+          fresh: false,
+          deleted: false,
+        },
+      ],
+    });
+    await until(() => apply.mock.calls.length === 1);
+    expect(
+      [...fixture.dialed.frames, ...fixture.accepted.frames].filter(
+        (frame) => frame.t === 'space.sync',
+      ),
+    ).toHaveLength(1);
+  });
+
   it('resends the policy snapshot when a one-way controller replaces its accepted stream', async () => {
     const local = server('served', undefined, {
       policySnapshot: { rev: 7, doc: { profiles: [], assignments: [] }, grants: [] },

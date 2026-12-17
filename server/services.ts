@@ -507,6 +507,7 @@ export function createServices(o: ServicesOptions) {
           linkSocketDir: o.names.linkSocketDir,
           secret: o.secret,
           identity: loaded.identity,
+          spaces: domain.spaces,
           settings: () => domain.settings(),
           // A peer reads a session's own folders only (fs-serve.ts), never an arbitrary path.
           sessionRoots: (sessionId) => {
@@ -631,7 +632,11 @@ export function createServices(o: ServicesOptions) {
 
   /** Local sessions with a handle, joined with their attention facts, as a peer sees them. */
   const monitorSessions = () =>
-    monitorRows(domain.snapshot().sessions, mcp?.networkPort().localDirectory() ?? []);
+    monitorRows(
+      domain.snapshot().sessions,
+      mcp?.networkPort().localDirectory() ?? [],
+      domain.spaces.sharedOf,
+    );
 
   const agentRuntime = agentRuntimePaths(o.userData);
   const runtimeReady = refreshAgentRuntime({

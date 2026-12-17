@@ -429,3 +429,46 @@ it('space is null', () => {
     icon: detail.icon,
   });
 });
+
+it('exposes a shared space only to supported peers and keeps the local ID off the wire', () => {
+  const peer = (minor: number): PublisherLink => ({
+    machineId: String(minor),
+    state: 'up',
+    trust: 'own',
+    peerMinor: minor,
+    capabilities: caps(true, true, false),
+  });
+  let name = 'Work';
+  const view = { ...viewOf('s1'), projectId: 'local-secret' };
+  const sent: LinkFrame[] = [];
+  let flush: (() => void) | undefined;
+  const pub = createMonitorPublisher({
+    source: {
+      ...source,
+      sessions: () => monitorRows([view], [], () => ({ sharedId: 'shared', name })),
+    },
+    links: () => [peer(13), peer(14)],
+    guestSessions: () => [],
+    send: (_peer, frame) => {
+      sent.push(frame);
+      return true;
+    },
+    after: (fn) => {
+      flush = fn;
+      return () => {};
+    },
+  });
+  pub.pushTo('13');
+  pub.pushTo('14');
+  expect(sent[0]).toMatchObject({ snapshot: { sessions: [{ space: null }] } });
+  expect(sent[1]).toMatchObject({
+    snapshot: { sessions: [{ space: { sharedId: 'shared', name: 'Work' } }] },
+  });
+  expect(JSON.stringify(sent)).not.toContain('local-secret');
+  name = 'Renamed';
+  pub.changed();
+  flush?.();
+  expect(sent.at(-1)).toMatchObject({
+    snapshot: { sessions: [{ space: { sharedId: 'shared', name: 'Renamed' } }] },
+  });
+});
