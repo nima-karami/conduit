@@ -1698,6 +1698,11 @@ describe('domain space sync', () => {
     expect(
       h.logs.filter((line) => line.includes('Only the first 500 spaces are shared')),
     ).toHaveLength(1);
+    await h.call('projects.rename', { id: 'local-0', name: 'Renamed above the cap' });
+    expect(h.domain.snapshot().stores.projects[0]?.name).toBe('Renamed above the cap');
+    expect(
+      h.logs.filter((line) => line.includes('Only the first 500 spaces are shared')),
+    ).toHaveLength(1);
     await h.call('projects.delete', { id: 'local-500' });
     await h.call('projects.create', { name: 'Over the cap again' });
     expect(
