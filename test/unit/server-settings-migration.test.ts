@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ServerSettingsStore } from '../../server/domain/server-settings';
@@ -142,5 +142,118 @@ describe('legacy global migration provenance', () => {
     const settings = store({ send_input: { access: 'ask' } });
     expect(settings.explicitGlobal).toEqual({ send_input: { access: 'ask' } });
     expect(settings.resolvedGlobal).toBeUndefined();
+  });
+});
+
+function remoteSettings(settings: ServerSettingsStore) {
+  const view = settings.remoteView();
+  if ('error' in view) throw new Error(view.error);
+  return view;
+}
+
+describe('machine settings', () => {
+  it('migrates the app default agent only once', () => {
+    const dir = roots.root();
+    const app = join(dir, 'settings.json');
+    const server = join(dir, 'server-settings.json');
+    writeFileSync(app, JSON.stringify({ version: 1, settings: { defaultAgentId: 'claude' } }));
+    writeFileSync(server, JSON.stringify({ version: 1, settings: { trackCwd: false } }));
+    expect(new ServerSettingsStore(dir, () => {}).get()).toMatchObject({
+      defaultAgentId: 'claude',
+      trackCwd: false,
+    });
+    writeFileSync(app, JSON.stringify({ version: 1, settings: { defaultAgentId: 'codex' } }));
+    expect(new ServerSettingsStore(dir, () => {}).get().defaultAgentId).toBe('claude');
+    expect(new ServerSettingsStore(roots.root(), () => {}).get().defaultAgentId).toBe('');
+  });
+
+  it('refuses stale and invalid patches without changing settings', () => {
+    const settings = new ServerSettingsStore(roots.root(), () => {});
+    const { rev, values } = remoteSettings(settings);
+    expect(settings.setChecked(rev, { trackCwd: !values.trackCwd })).toEqual({
+      ok: true,
+      rev: remoteSettings(settings).rev,
+    });
+    const current = remoteSettings(settings);
+    expect(settings.setChecked(rev, { trackCwd: values.trackCwd })).toEqual({
+      ok: false,
+      error: 'stale',
+    });
+    for (const [key, value] of [
+      ['autoResume', 'unknown'],
+      ['networkSelfName', 'invalid\nname'],
+      ['trackCwd', 1],
+      ['autoResumeMessage', 'hidden'],
+    ]) {
+      expect(settings.setChecked(current.rev, { [key]: value })).toEqual({
+        ok: false,
+        error: 'invalid_value',
+        key,
+      });
+    }
+    expect(settings.remoteView()).toEqual(current);
+  });
+
+  it('keeps memory unchanged when the settings file cannot be written', () => {
+    const dir = roots.root();
+    const file = join(dir, 'server-settings.json');
+    const errors: string[] = [];
+    const settings = new ServerSettingsStore(dir, (error) => errors.push(error));
+    const before = remoteSettings(settings);
+    unlinkSync(file);
+    mkdirSync(file);
+    expect(settings.setChecked(before.rev, { trackCwd: !before.values.trackCwd })).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    expect(settings.remoteView()).toEqual(before);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('recovers corrupt settings locally but refuses remote access until restart', () => {
+    const dir = roots.root();
+    const file = join(dir, 'server-settings.json');
+    const corrupt = '{ corrupt';
+    writeFileSync(file, corrupt);
+    const settings = new ServerSettingsStore(dir, () => {});
+    expect(settings.get().defaultAgentId).toBe('');
+    expect(readFileSync(join(dir, 'server-settings.corrupt.json'), 'utf8')).toBe(corrupt);
+    const recovered = readFileSync(file, 'utf8');
+    expect(settings.remoteView()).toEqual({ error: 'unavailable' });
+    expect(settings.setChecked('any', { defaultAgentId: 'claude' })).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    expect(readFileSync(file, 'utf8')).toBe(recovered);
+    expect(remoteSettings(new ServerSettingsStore(dir, () => {})).values.defaultAgentId).toBe('');
+  });
+
+  it('refuses an unreadable file without replacing it', () => {
+    const dir = roots.root();
+    const file = join(dir, 'server-settings.json');
+    mkdirSync(file);
+    const errors: string[] = [];
+    const settings = new ServerSettingsStore(dir, (error) => errors.push(error));
+    expect(settings.remoteView()).toEqual({ error: 'unavailable' });
+    expect(settings.setChecked('any', { defaultAgentId: 'claude' })).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    settings.patch({ defaultAgentId: 'claude' });
+    expect(errors).toEqual([expect.stringContaining('is unreadable')]);
+    expect(() => writeFileSync(join(file, 'still-a-directory'), '')).not.toThrow();
+  });
+
+  it('leaves settings from a newer server untouched', () => {
+    const dir = roots.root();
+    const file = join(dir, 'server-settings.json');
+    const original = JSON.stringify({ version: 999, settings: {} });
+    writeFileSync(file, original);
+    const settings = new ServerSettingsStore(dir, () => {});
+    expect(settings.setChecked('any', { defaultAgentId: 'claude' })).toEqual({
+      ok: false,
+      error: 'unavailable',
+    });
+    expect(readFileSync(file, 'utf8')).toBe(original);
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFileSync } from '../../src/atomic-write';
@@ -9,9 +10,11 @@ import {
   TOOL_NAMES,
   TOOL_SPECS,
 } from '../../src/conduit-mcp/tool-policy';
-import { readBlob } from '../../src/config';
+import { readBlob, readFileState } from '../../src/config';
+import { REMOTE_SETTINGS_KEYS, type RemoteSettings } from '../../src/contracts/machine-config';
 import { SERVER_SETTINGS_KEYS, type ServerSettings } from '../../src/contracts/server-protocol';
 import { judgePersistedVersion, SERVER_FILE_VERSION } from '../../src/contracts/session-identity';
+import { printableName } from '../../src/network/addresses';
 import { type AppSettings, coerceSettings, restoreSettings } from '../../src/settings';
 
 const FILE = 'server-settings.json';
@@ -42,6 +45,7 @@ export class ServerSettingsStore {
   readonly explicitGlobal: PolicyLayer | undefined;
   readonly resolvedGlobal: PolicyLayer | undefined;
   private readonly writable: boolean;
+  private readonly remoteAvailable: boolean;
   private readonly file: string;
 
   constructor(
@@ -49,8 +53,9 @@ export class ServerSettingsStore {
     private readonly onError: (message: string) => void,
   ) {
     this.file = join(userData, FILE);
-    let parsed: { version?: unknown; settings?: unknown } | undefined;
-    const blob = readBlob(this.file);
+    let parsed: unknown;
+    const sourceFile = readFileState(this.file);
+    const blob = sourceFile.kind === 'text' ? sourceFile.text : undefined;
     try {
       parsed = blob === undefined ? undefined : JSON.parse(blob);
     } catch {
@@ -64,8 +69,11 @@ export class ServerSettingsStore {
     } catch {
       appPayload = undefined;
     }
-    const judged = judgePersistedVersion(FILE, parsed?.version);
-    const source = judged === 'read' ? parsed?.settings : appPayload;
+    const envelope = isRecord(parsed) ? parsed : undefined;
+    const judged = judgePersistedVersion(FILE, envelope?.version);
+    const stored = envelope?.settings;
+    const readable = judged === 'read' && isRecord(stored);
+    const source = readable ? stored : appPayload;
     const raw =
       typeof source === 'object' && source !== null ? (source as Record<string, unknown>) : {};
     const globalLayer = coercePolicyLayer(raw.mcpToolPolicy);
@@ -99,12 +107,22 @@ export class ServerSettingsStore {
             ),
           )
         : undefined;
-    if (judged === 'read') {
+    this.remoteAvailable = readable || sourceFile.kind === 'absent';
+    if (readable) {
       this.writable = true;
-      this.value = pick(keysOf(parsed?.settings, [...SERVER_SETTINGS_KEYS, ...LEGACY_READ_KEYS]));
+      const rawSettings = keysOf(stored, [...SERVER_SETTINGS_KEYS, ...LEGACY_READ_KEYS]);
+      const needsDefaultAgent = !Object.hasOwn(rawSettings, 'defaultAgentId');
+      if (needsDefaultAgent) rawSettings.defaultAgentId = restoreSettings(appBlob).defaultAgentId;
+      this.value = pick(rawSettings);
+      if (needsDefaultAgent) this.write(rawSettings);
       return;
     }
-    this.writable = judged !== 'newer' && (blob === undefined || this.backUp(userData, blob));
+    if (sourceFile.kind === 'unreadable') {
+      this.onError(`${FILE} is unreadable (${sourceFile.code}); not writing it`);
+    }
+    this.writable =
+      sourceFile.kind === 'absent' ||
+      (judged !== 'newer' && blob !== undefined && this.backUp(userData, blob));
     // Missing or corrupt: seeded from the app's file, which mirrors these keys (D7). A newer file
     // is unreadable for this run and is never replaced, so the seed only lives in memory.
     this.value = serverPart(restoreSettings(appBlob));
@@ -113,6 +131,46 @@ export class ServerSettingsStore {
 
   get(): ServerSettings {
     return this.value;
+  }
+
+  remoteView(): { rev: string; values: RemoteSettings } | { error: 'unavailable' } {
+    if (!this.remoteAvailable) return { error: 'unavailable' };
+    return this.remoteSnapshot(this.value);
+  }
+
+  setChecked(
+    baseRev: string,
+    patch: unknown,
+  ):
+    | { ok: true; rev: string }
+    | { ok: false; error: 'stale' | 'unavailable' }
+    | { ok: false; error: 'invalid_value'; key: string } {
+    const current = this.remoteView();
+    if ('error' in current) return { ok: false, error: current.error };
+    if (baseRev !== current.rev) return { ok: false, error: 'stale' };
+    if (!isRecord(patch)) return { ok: false, error: 'invalid_value', key: '' };
+
+    const next = pick({ ...this.value, ...patch });
+    for (const [key, value] of Object.entries(patch)) {
+      if (
+        !Object.hasOwn(current.values, key) ||
+        Reflect.get(next, key) !== value ||
+        (key === 'networkSelfName' && typeof value === 'string' && !printableName(value))
+      ) {
+        return { ok: false, error: 'invalid_value', key };
+      }
+    }
+    if (!this.write(next)) return { ok: false, error: 'unavailable' };
+    this.value = next;
+    return { ok: true, rev: this.remoteSnapshot(next).rev };
+  }
+
+  private remoteSnapshot(settings: ServerSettings): { rev: string; values: RemoteSettings } {
+    const values = Object.fromEntries(
+      REMOTE_SETTINGS_KEYS.map((key) => [key, settings[key]]),
+    ) as RemoteSettings;
+    const rev = createHash('sha256').update(JSON.stringify(values)).digest('hex');
+    return { rev, values };
   }
 
   /** Only server keys, coerced; returns whether anything changed. */
@@ -142,15 +200,17 @@ export class ServerSettingsStore {
     }
   }
 
-  private write(): void {
-    if (!this.writable) return;
+  private write(settings: object = this.value): boolean {
+    if (!this.writable) return false;
     try {
       atomicWriteFileSync(
         this.file,
-        JSON.stringify({ version: SERVER_FILE_VERSION[FILE], settings: this.value }),
+        JSON.stringify({ version: SERVER_FILE_VERSION[FILE], settings }),
       );
+      return true;
     } catch (e) {
       this.onError(`${FILE} write failed: ${String(e)}`);
+      return false;
     }
   }
 }

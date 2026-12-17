@@ -71,7 +71,7 @@ export type ConfigFile = 'agents' | 'limits';                       // agents.js
 export const CONFIG_FILE_MAX_BYTES = 256 * 1024;
 export type Consequence = 'agents_lose_access' | 'native_launch';
 // server/domain/server-settings.ts   ServerSettingsStore gains
-remoteView(): { rev: string; values: RemoteSettings };
+remoteView(): { rev: string; values: RemoteSettings } | { error: 'unavailable' };
 setChecked(baseRev: string, patch: unknown): { ok: true; rev: string } | { ok: false; error: 'stale' | 'unavailable' } | { ok: false; error: 'invalid_value'; key: string };
 // server/domain/config-files.ts  (new)
 export interface ConfigFiles {
@@ -164,7 +164,7 @@ export function useSettingsTarget(): SettingsTarget;
 | An agent tries to change settings | No tool or routed call produces these frames. An agent with a shell already runs as the owner (accepted in spec §3) | 3.4 |
 | A guest, a TLS peer or a machine I dialed sends one | Refused and recorded as `config.refused`, at most once a minute per peer | 3.2 |
 | Link drops during a save | "Not saved" with **Try again**; the page re-reads first, so a change that did land shows as landed | 3.3, 4.2 |
-| Settings file there is corrupt or newer | `unavailable`; the page says "{machine} can't save settings" and is read-only. Nothing is written | 1.2 |
+| Settings file there is corrupt or newer | `unavailable`; the page says "{machine} can't save settings" and is read-only. Startup still backs up and recovers a corrupt file locally; remote reads and writes stay unavailable until a restart reads a good file. A newer or unreadable file stays untouched | 1.2 |
 | Two windows answer one request | First wins. The other gets `already_ended` and shows "Answered on {machine}" | 2.2, 2.3, 2.4 |
 | Machine offline | Last-known values, disabled, with **Reconnect**. After a restart here nothing is known yet: "Reconnect to see {machine}'s settings" | 4.2 |
 ## Producer/consumer map
