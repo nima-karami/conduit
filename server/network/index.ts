@@ -212,6 +212,7 @@ export interface NetworkService {
   setLibrary(server: LibraryServer): void;
   /** Something local a peer may see changed: sessions, asks, unread, presence. */
   localChanged(deletedSpaceId?: string): void;
+  monitorChanged(): void;
   projectMoveRefusal(
     sessionId: string,
     spaceId: string,
@@ -1429,6 +1430,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       library = server;
     },
     localChanged,
+    monitorChanged: publisher.changed,
     projectMoveRefusal: guestAccess.projectMoveRefusal,
     answerRemoteRequest: (machineId, requestId, answer) =>
       requests.answerRemote(machineId, requestId, answer),

@@ -1,6 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { assert, phase, pollUntil, REPO, runScenario, windowsOnlyScenario } from './harness.mjs';
+import {
+  assert,
+  clickNotification,
+  getSpyCalls,
+  phase,
+  pollUntil,
+  REPO,
+  runScenario,
+  spyMain,
+  windowsOnlyScenario,
+} from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
 import { linkView, startAgent, startServer } from './net-helpers.mjs';
 import { matchesMessage, seamOut, waitForMessage } from './tray-helpers.mjs';
@@ -9,7 +19,7 @@ const NAME = 'net-remote-alerts';
 const WAIT_MS = 30_000;
 const FAKE_SSH = join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
 
-async function recordNotifications(app) {
+async function recordWindowFocus(app) {
   await app.evaluate((electron) => {
     const window = electron.BrowserWindow.getAllWindows()[0];
     const focus = window.focus.bind(window);
@@ -18,31 +28,13 @@ async function recordNotifications(app) {
       globalThis.__remoteAlertFocuses++;
       focus();
     };
-    globalThis.__remoteAlerts = [];
-    class Recorder {
-      static isSupported() {
-        return true;
-      }
-
-      constructor(options) {
-        this.options = options;
-      }
-
-      on(event, listener) {
-        if (event === 'click') this.click = listener;
-        return this;
-      }
-
-      show() {
-        globalThis.__remoteAlerts.push({ options: this.options, click: this.click });
-      }
-    }
-    Object.defineProperty(electron, 'Notification', { configurable: true, value: Recorder });
   });
 }
 
-const bodies = (app) =>
-  app.evaluate(() => globalThis.__remoteAlerts.map(({ options }) => options.body));
+const bodies = async (app) =>
+  (await getSpyCalls(app))
+    .filter(({ api }) => api === 'Notification')
+    .map(({ args }) => args[0].body);
 
 async function eventually(description, check) {
   assert(await pollUntil(check, WAIT_MS, 100), `timed out waiting for ${description}`);
@@ -67,7 +59,8 @@ await runScenario(
     let b;
     let barrier;
     try {
-      await recordNotifications(app);
+      await spyMain(app, [{ api: 'Notification' }]);
+      await recordWindowFocus(app);
       b = await startServer('alerts');
       const { bId, bName } = await addSshMachine(a, b, WAIT_MS);
       const remote = await startAgent(b);
@@ -109,12 +102,10 @@ await runScenario(
         (await bodies(app)).filter((body) => body === finished).length === 1,
         'duplicate finish notification',
       );
-      const focused = await app.evaluate((_, body) => {
-        const before = globalThis.__remoteAlertFocuses;
-        globalThis.__remoteAlerts.find((entry) => entry.options.body === body).click();
-        return globalThis.__remoteAlertFocuses === before + 1;
-      }, finished);
-      assert(focused, 'click did not focus the app window');
+      const focuses = () => app.evaluate(() => globalThis.__remoteAlertFocuses);
+      const beforeClick = await focuses();
+      await clickNotification(app, finished);
+      assert((await focuses()) === beforeClick + 1, 'click did not focus the app window');
       const pane = page.locator('.remote-pane');
       await onScreen(page, pane.locator('.xterm'), 'remote terminal');
       await page.waitForFunction(
@@ -192,9 +183,9 @@ await runScenario(
       const mutedTitle = 'Approve the next build?';
       request(mutedTitle);
       await waitForRequest(mutedTitle);
-      send('permit');
+      send('report blocked');
       await eventually(
-        'the linked session blocks at a prompt',
+        'the linked session reports a permission block',
         async () => (await agent())?.attention.attentionReason === 'blocked',
       );
       await eventually('the remote row still needs you', async () =>
@@ -250,9 +241,7 @@ await runScenario(
       );
       await barrierRow.click();
       await pane.locator('.xterm').waitFor({ state: 'visible', timeout: WAIT_MS });
-      await app.evaluate((_, body) => {
-        globalThis.__remoteAlerts.find((entry) => entry.options.body === body).click();
-      }, finished);
+      await clickNotification(app, finished);
       await page
         .locator('.link-page')
         .getByRole('heading', { name: bName, exact: true })

@@ -8,6 +8,7 @@ import { ServerAttention } from '../../server/attention';
 import { compose } from '../../server/compose';
 import { loadIdentity } from '../../server/network/identity';
 import { openLinkStore } from '../../server/network/link-store';
+import * as monitorPublisher from '../../server/network/monitor-publisher';
 import { createServices, type Services, type ServicesOptions } from '../../server/services';
 import { type Peer, PipeTransport, type RpcAnswer } from '../../server/transport/pipe';
 import * as atomicWrite from '../../src/atomic-write';
@@ -1378,12 +1379,10 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     await checkSizeOwner();
   });
 
-  it('a link revoke on this server reaches the MCP side with the peer machine', async () => {
-    const a = await harness({}, dirFor());
-    const b = await harness({}, dirFor());
-    await a.services.core.start();
-    await b.services.core.start();
-    const peerRevoked = vi.spyOn(a.services.mcp, 'peerRevoked');
+  const pairOwn = async (
+    a: Awaited<ReturnType<typeof harness>>,
+    b: Awaited<ReturnType<typeof harness>>,
+  ) => {
     const started = await rpcResult<{
       pairingId: string;
       code: string[];
@@ -1401,6 +1400,63 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     await eventually(() =>
       Boolean(lastNetState(a.sent)?.links.some((l) => l.machineId === bId && l.state === 'up')),
     );
+    return bId;
+  };
+
+  it('publishes an attention-only completion to a linked machine', async () => {
+    const a = await harness({}, dirFor());
+    const onChange = vi.spyOn(ServerAttention.prototype, 'onChange');
+    const createPublisher = monitorPublisher.createMonitorPublisher;
+    const schedule = vi.fn();
+    vi.spyOn(monitorPublisher, 'createMonitorPublisher').mockImplementationOnce((deps) => {
+      const publisher = createPublisher(deps);
+      return {
+        ...publisher,
+        changed() {
+          schedule();
+          publisher.changed();
+        },
+      };
+    });
+    const b = await harness({}, dirFor());
+    await a.services.core.start();
+    await b.services.core.start();
+    const { sessionId } = await rpcResult<{ sessionId: string }>(b.services, 'sessions.create', {
+      agentId: SHELL.id,
+      home: b.userData,
+    });
+    const bId = await pairOwn(a, b);
+    const remoteCompletion = () =>
+      lastNetState(a.sent)
+        ?.links.find((link) => link.machineId === bId)
+        ?.snapshot?.sessions.find((session) => session.sessionId === sessionId)?.completions;
+    await vi.waitFor(() => expect(remoteCompletion()).toBe(0), { timeout: 3000 });
+
+    vi.spyOn(b.services.attention, 'statusOf').mockReturnValue({
+      busy: false,
+      needsAttention: false,
+      completedRun: true,
+      attentionReason: null,
+      completions: 1,
+    });
+    schedule.mockClear();
+    for (const [listener] of onChange.mock.calls) listener();
+    expect(schedule).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(of(b.sent, 'sessions.changed').at(-1)?.sessions).toContainEqual(
+        expect.objectContaining({ id: sessionId, completions: 1 }),
+      ),
+    );
+    await vi.waitFor(() => expect(remoteCompletion()).toBe(1), { timeout: 3000 });
+  });
+
+  it('a link revoke on this server reaches the MCP side with the peer machine', async () => {
+    const a = await harness({}, dirFor());
+    const b = await harness({}, dirFor());
+    await a.services.core.start();
+    await b.services.core.start();
+    const peerRevoked = vi.spyOn(a.services.mcp, 'peerRevoked');
+    const bId = await pairOwn(a, b);
     await rpcResult(a.services, 'link.revoke', { machineId: bId });
     expect(peerRevoked).toHaveBeenCalledWith(bId);
   });

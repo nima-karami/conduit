@@ -587,7 +587,7 @@ export function createServices(o: ServicesOptions) {
 
   /** Local sessions with a handle, joined with their attention facts, as a peer sees them. */
   const monitorSessions = () =>
-    monitorRows(domain.snapshot().sessions, mcp?.networkPort().localDirectory() ?? []);
+    monitorRows(withStatus(domain.snapshot().sessions), mcp?.networkPort().localDirectory() ?? []);
 
   const agentRuntime = agentRuntimePaths(o.userData);
   const runtimeReady = refreshAgentRuntime({
@@ -753,7 +753,10 @@ export function createServices(o: ServicesOptions) {
   network?.setAuditTap(activityAuditSink(server.recordNote));
   network?.onRevoked((machineId) => server.peerRevoked(machineId));
 
-  const offChange = attention.onChange(invalidateSessions);
+  const offChange = attention.onChange(() => {
+    invalidateSessions();
+    network?.monitorChanged();
+  });
   const offEdge = attention.onEdge((edge) => emit('attention.edge', edge));
   let started = false;
   // Startup's own health is the start() verdict; forwarding reconcile's publish would report
