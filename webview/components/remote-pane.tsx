@@ -17,6 +17,7 @@ import { terminalGpu } from '../terminal-gpu';
 import {
   bindGridInput,
   createGridView,
+  fitInOwnerLayout,
   type GridView,
   legacyOwner,
   registerGridView,
@@ -298,6 +299,7 @@ export function RemotePane({
       grid = createGridView({
         term: t,
         fit,
+        fitAsOwner: () => fitInOwnerLayout(host, fit),
         visible: () => visibleRef.current && host.offsetWidth > 0 && host.offsetHeight > 0,
         chosenFontSize: () => settingsRef.current.terminalFontSize,
         initialOwner: NO_OWNER,

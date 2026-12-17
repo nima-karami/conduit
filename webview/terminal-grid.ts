@@ -51,6 +51,7 @@ export interface GridView {
 export function createGridView(o: {
   term: Pick<Terminal, 'cols' | 'rows' | 'resize' | 'options'>;
   fit: Pick<FitAddon, 'fit' | 'proposeDimensions'>;
+  fitAsOwner?(): void;
   visible(): boolean;
   chosenFontSize(): number;
   initialOwner: SizeOwnerState;
@@ -94,7 +95,8 @@ export function createGridView(o: {
 
   const fitAndReport = (claim: boolean) => {
     term.options.fontSize = o.chosenFontSize();
-    fit.fit();
+    if (claim && o.fitAsOwner) o.fitAsOwner();
+    else fit.fit();
     o.report({ cols: term.cols, rows: term.rows }, claim);
   };
 
@@ -156,6 +158,22 @@ export function createGridView(o: {
       alive = false;
     },
   };
+}
+
+export function fitInOwnerLayout(host: HTMLElement, fit: Pick<FitAddon, 'fit'>): void {
+  const scroller = host.closest<HTMLElement>('.terminal-grid-scroll');
+  const hint = scroller?.parentElement?.querySelector<HTMLElement>(':scope > .terminal-size-hint');
+  const display = hint?.style.display ?? '';
+  const overflowX = scroller?.style.overflowX ?? '';
+  // Measure the grid the new owner will have, before the server accepts the claim and React clears the hint.
+  if (hint) hint.style.display = 'none';
+  if (scroller) scroller.style.overflowX = 'hidden';
+  try {
+    fit.fit();
+  } finally {
+    if (hint) hint.style.display = display;
+    if (scroller) scroller.style.overflowX = overflowX;
+  }
 }
 
 export function bindGridInput(

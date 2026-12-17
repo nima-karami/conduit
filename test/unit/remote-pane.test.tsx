@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   terms: [] as FakeTerm[],
   fits: 0,
   fitTo: { cols: 120, rows: 40 },
+  measuredRows: null as (() => number) | null,
   roCallbacks: [] as (() => void)[],
   settings: { terminalFontSize: 13, fontMono: '', theme: 'dark', surfaceColor: '#000' },
 }));
@@ -101,7 +102,7 @@ vi.mock('@xterm/addon-fit', () => ({
     fit() {
       h.fits++;
       const t = h.terms[h.terms.length - 1];
-      t.resize(h.fitTo.cols, h.fitTo.rows);
+      t.resize(h.fitTo.cols, h.measuredRows?.() ?? h.fitTo.rows);
     }
   },
 }));
@@ -201,6 +202,7 @@ beforeEach(() => {
   h.terms.length = 0;
   h.fits = 0;
   h.fitTo = { cols: 120, rows: 40 };
+  h.measuredRows = null;
   h.roCallbacks.length = 0;
   h.settings.terminalFontSize = 13;
 });
@@ -390,6 +392,31 @@ describe('RemotePane', () => {
     expect(inputs()).toEqual(['\x1b[A', '\x1b[D']);
     await act(async () => term.dataHandler?.('\x1b[A'));
     expect(sent('remote:resize')).toHaveLength(1);
+  });
+
+  it('the size button measures without the hint or mirror scrollbar and sends one claim', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Mac' } });
+    const hint = host.querySelector<HTMLElement>('.terminal-size-hint');
+    const scroller = host.querySelector<HTMLElement>('.terminal-grid-scroll');
+    if (!hint || !scroller) throw new Error('missing mirror chrome');
+    h.measuredRows = () =>
+      hint.style.display === 'none' && scroller.style.overflowX === 'hidden' ? 40 : 38;
+    await act(async () => hint.querySelector('button')?.click());
+    expect(sent('remote:resize')).toEqual([
+      {
+        type: 'remote:resize',
+        viewId: 'v1',
+        machineId: REMOTE.machineId,
+        sessionId: REMOTE.sessionId,
+        claim: true,
+        cols: 120,
+        rows: 40,
+      },
+    ]);
+    expect(hint.style.display).toBe('');
+    expect(scroller.style.overflowX).toBe('');
   });
 
   it('a minor-11 mirror owner refits on the first counted input after a layout change', async () => {

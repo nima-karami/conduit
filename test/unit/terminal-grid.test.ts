@@ -156,6 +156,7 @@ describe('grid, PTY sizing gate and ownership together', () => {
     const link = { kind: 'link', machineId: 'mac', viewId: 'v1' } as const;
     let pty = OWN;
     let rows = OWN.rows;
+    const applied: TermGeometry[] = [];
     let connected = true;
     const term = {
       ...OWN,
@@ -169,6 +170,7 @@ describe('grid, PTY sizing gate and ownership together', () => {
     const arbiter = createSizeArbiter({
       apply: (_id, size) => {
         pty = size;
+        applied.push(size);
       },
       announce: (_id, size, owner) => {
         rows = owner?.kind === 'app' ? OWN.rows : OWN.rows - 2;
@@ -198,6 +200,7 @@ describe('grid, PTY sizing gate and ownership together', () => {
     const view = createGridView({
       term,
       fit: { fit: () => term.resize(OWN.cols, rows), proposeDimensions: geometry },
+      fitAsOwner: () => term.resize(OWN.cols, OWN.rows),
       visible: () => true,
       chosenFontSize: () => 14,
       initialOwner: YOU,
@@ -217,6 +220,7 @@ describe('grid, PTY sizing gate and ownership together', () => {
       arbiter,
       id,
       pty: () => pty,
+      applied,
       advance: () => {
         now += 500;
       },
@@ -230,18 +234,23 @@ describe('grid, PTY sizing gate and ownership together', () => {
     };
   }
 
-  it('refitting after the hint disappears sends the same full grid again', () => {
-    const h = wired();
-    h.view.refit();
-    h.advance();
-    h.remote();
-    h.advance();
-    h.view.input('a');
-    expect(h.pty()).toEqual({ cols: OWN.cols, rows: OWN.rows - 2 });
-    h.view.refit();
-    expect(h.pty()).toEqual(OWN);
-    expect([h.term.cols, h.term.rows]).toEqual([OWN.cols, OWN.rows]);
-  });
+  it.each(['typing', 'explicit claim'] as const)(
+    '%s claims the full grid once even when the hint is shown',
+    (mode) => {
+      const h = wired();
+      h.view.refit();
+      h.advance();
+      h.remote();
+      h.advance();
+      h.applied.length = 0;
+      if (mode === 'typing') h.view.input('a');
+      else h.view.claim();
+      expect(h.pty()).toEqual(OWN);
+      h.view.refit();
+      expect(h.applied).toEqual([OWN]);
+      expect([h.term.cols, h.term.rows]).toEqual([OWN.cols, OWN.rows]);
+    },
+  );
 
   it('a dropped claim during disconnect does not block the next counted input', () => {
     const h = wired();

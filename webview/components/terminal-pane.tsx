@@ -73,7 +73,13 @@ import {
 } from '../terminal-drop';
 import { terminalFontFamily } from '../terminal-fonts';
 import { terminalGpu } from '../terminal-gpu';
-import { bindGridInput, createGridView, type GridView, registerGridView } from '../terminal-grid';
+import {
+  bindGridInput,
+  createGridView,
+  fitInOwnerLayout,
+  type GridView,
+  registerGridView,
+} from '../terminal-grid';
 import { lastPick, notePick } from '../terminal-link-picks';
 import {
   detectCommitTokens,
@@ -1145,6 +1151,10 @@ export function TerminalPane({
     const grid = createGridView({
       term,
       fit,
+      fitAsOwner: () => {
+        const host = ref.current;
+        if (host) fitInOwnerLayout(host, fit);
+      },
       visible: () =>
         visibleRef.current && !!ref.current?.offsetWidth && !!ref.current?.offsetHeight,
       chosenFontSize: () => termFontRef.current,
