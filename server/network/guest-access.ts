@@ -68,6 +68,8 @@ function effective(link: Rules, session: LocalMonitorSession | undefined) {
   return { level, label, viaSpace: !!space && (!row || row.level === 'inherit') };
 }
 
+export type GuestProjectMoveRefusal = ProjectMoveRefusal | { reason: 'unknown-session' };
+
 export function createGuestAccess(deps: {
   store: LinkStore;
   monitor: MonitorSource;
@@ -297,14 +299,9 @@ export function createGuestAccess(deps: {
       sessionId: string | null,
       spaceId: string,
       confirmed: readonly string[],
-    ): ProjectMoveRefusal | null {
+    ): GuestProjectMoveRefusal | null {
       const current = sessionId === null ? undefined : sessions().get(sessionId);
-      if (sessionId !== null && !current) {
-        return {
-          reason: 'links-unavailable',
-          message: 'Space access is not ready yet. Try again.',
-        };
-      }
+      if (sessionId !== null && !current) return { reason: 'unknown-session' };
       if (current?.spaceId === spaceId) return null;
       const status = store.status('guest');
       if (!status.known)

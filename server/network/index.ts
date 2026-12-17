@@ -44,7 +44,7 @@ import { selfSignedCert } from '../../src/network/self-signed-cert';
 import { controlDir } from '../../src/network/ssh-argv';
 import { parseSshConfigHosts } from '../../src/network/ssh-config-hosts';
 import { ensurePrivateSocketDirectory } from '../../src/private-socket-directory';
-import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
+import type { TermGeometry } from '../../src/protocol';
 import type { SpacePort } from '../../src/space-sync';
 import {
   createTerminalAttachmentStore,
@@ -74,7 +74,7 @@ import { createFsClient } from './fs-client';
 import { createFsServe } from './fs-serve';
 import { createGitClient } from './git-client';
 import { createGitOps, createGitServe } from './git-serve';
-import { createGuestAccess } from './guest-access';
+import { createGuestAccess, type GuestProjectMoveRefusal } from './guest-access';
 import { adoptOwnerKey, type Identity, setOwnerKey } from './identity';
 import { createLibraryLink, type LibraryLink } from './library-link';
 import { createLinkManager, type LinkManager } from './link-manager';
@@ -221,7 +221,7 @@ export interface NetworkService {
     sessionId: string | null,
     spaceId: string,
     confirmed: string[],
-  ): ProjectMoveRefusal | null;
+  ): GuestProjectMoveRefusal | null;
   /** Answers a request of a machine I dialed over ssh (CON-42); never re-sent. */
   answerRemoteRequest(
     machineId: string,

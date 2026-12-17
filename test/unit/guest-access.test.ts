@@ -74,8 +74,8 @@ function accessBeforeMonitor(known: boolean) {
   });
 }
 
-it('refuses a fast move into a shared space until the new session is in the monitor', () => {
+it('reports an unknown session when a move has no current row', () => {
   expect(accessBeforeMonitor(true).projectMoveRefusal('new-session', 'Work', [])).toMatchObject({
-    reason: 'links-unavailable',
+    reason: 'unknown-session',
   });
 });

@@ -393,6 +393,9 @@ export function createServices(o: ServicesOptions) {
       if (spaceId !== null) {
         const guest = network?.projectMoveRefusal(sessionId, spaceId, []);
         if (guest?.reason === 'links-unavailable') return guest;
+        // The domain already checked that the moving session exists.
+        if (guest?.reason === 'unknown-session')
+          return { reason: 'links-unavailable', message: LINKS_MOVE_UNAVAILABLE_MESSAGE };
         if (guest?.reason === 'needs_confirmation') gains = guest.gains;
         if (!network) {
           try {

@@ -906,3 +906,35 @@ it('shows an OS-open placement refusal as a prompt and restores Start focus on c
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   expect(document.querySelector('[aria-label="Space: RMB pipeline"]')).not.toBeNull();
 });
+
+it('retries a refused start with the guest and rule ids the user confirmed', async () => {
+  await render({ home: '/work', projectId: 'p1', agentId: 'shell:pwsh' });
+  await answerProbes();
+  await answerPreview();
+  await answerBriefPreview();
+  await click(startBtn());
+  const first = last('openRepo');
+  expect(first?.confirm).toEqual({ guests: [], rules: [] });
+  await emit({
+    type: 'openRepo:result',
+    requestId: first?.requestId ?? -1,
+    droppedRoots: [],
+    refusal: {
+      reason: 'needs_confirmation',
+      gains: [{ linkId: 'guest-17', name: 'Sam' }],
+      rules: [{ key: 'close-scope-11', tool: 'close_session', effect: 'allow_starts' }],
+    },
+  });
+  expect(postedOf('openRepo')).toHaveLength(1);
+  const prompt = q('[role="alertdialog"]');
+  const confirm = [...(prompt?.querySelectorAll('button') ?? [])].find(
+    (button) => button.textContent === 'Start session',
+  );
+  await click(confirm);
+  expect(postedOf('openRepo')).toHaveLength(2);
+  expect(last('openRepo')).toMatchObject({
+    path: '/work',
+    projectId: 'p1',
+    confirm: { guests: ['guest-17'], rules: ['close-scope-11'] },
+  });
+});
