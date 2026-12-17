@@ -1124,7 +1124,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       since: iso(current.sm.since),
       revokedBy: p.revokedBy,
       addresses: [...p.record.addresses],
-      capabilities: { ...p.record.capabilities },
+      capabilities: { ...ownLinkCapabilities(p.record) },
       peerCapabilities: peerHello ? { ...peerHello.capabilities } : null,
       unsupported:
         peerFeatures === null ? [] : LINK_FEATURES.filter((f) => !peerFeatures.includes(f)),

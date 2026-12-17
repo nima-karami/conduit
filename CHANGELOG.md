@@ -18,7 +18,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Changed
 
-- Messaging and monitoring between your own linked machines are always on. Manage a linked machine’s agent roles and permissions under **Settings → MCP**.
+- Messages and session monitoring, including alerts, are always on between your own linked machines. Existing links restore messaging and monitoring at startup. Manage a linked machine’s agent roles and permissions under **Settings → MCP**.
 
 ### Fixed
 

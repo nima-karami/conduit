@@ -320,6 +320,11 @@ describe('link manager', { timeout: 60_000 }, () => {
     conn.send({ t: 'drive.open', requestId: 'guest-drive', agentId: 'test', folder: '/tmp' });
     conn.send(snapshot);
     await until(() => a.manager.view(b.id.machineId)?.state === 'up');
+    const token = a.manager.view(b.id.machineId)?.editToken ?? '';
+    for (const capability of ['drive', 'monitor', 'messaging'] as const) {
+      expect(a.manager.setCapability(b.id.machineId, capability, true, token)).toBe('refused');
+    }
+    expect(a.audit.some(({ kind }) => kind === 'link.capability')).toBe(false);
     const changesBeforeCaps = a.changes;
     for (let i = 0; i < 10; i++) {
       conn.send({ t: 'caps', capabilities: { messaging: false, monitor: true, drive: true } });
@@ -367,6 +372,41 @@ describe('link manager', { timeout: 60_000 }, () => {
     ]);
   });
 
+  it('exposes the required own capabilities even when the startup restore cannot be saved', async () => {
+    const owner = identity();
+    const sharedKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
+    const a = await node(identity(sharedKey), 'linux-box');
+    const b = await node(identity(sharedKey), 'win-box');
+    const stored = { messaging: false, monitor: false, drive: false };
+    a.link(record(b, 'win-box', { addresses: [], capabilities: stored }));
+    vi.spyOn(a.store, 'update').mockImplementationOnce(() => {
+      throw new Error('disk unavailable');
+    });
+    a.manager.start();
+    expect(a.store.get(b.id.machineId)?.capabilities).toEqual(stored);
+    expect(a.manager.view(b.id.machineId)?.capabilities).toEqual(OWN_DEFAULT_CAPABILITIES);
+    const { sock } = await dial({
+      address: a.address,
+      cert: b.cert,
+      key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      peerCert: a.cert,
+      peerMachineId: a.id.machineId,
+      expectKeyRaw: a.id.serverKeyRaw,
+      timeoutMs: 5000,
+    });
+    cleanup.push(() => {
+      sock.destroy();
+    });
+    const connection = await openConnection(sock, {
+      hello: { ...helloOf(b), ownerKey: ownerPub(b.id) },
+      now: Date.now,
+      log: quiet,
+    });
+    if ('error' in connection) throw new Error(connection.error);
+    expect(connection.peerHello.capabilities).toEqual(a.manager.view(b.id.machineId)?.capabilities);
+    expect(a.audit.filter(({ kind }) => kind === 'link.capability')).toEqual([]);
+  });
+
   it.each(['messaging', 'monitor'] as const)('refuses turning own %s off', async (capability) => {
     const { a, b } = await linkedPair();
     const id = a.id.machineId;
@@ -377,9 +417,32 @@ describe('link manager', { timeout: 60_000 }, () => {
   });
 
   it('keeps capability flags advertised by a legacy own peer', async () => {
-    const { a, b } = await linkedPair();
+    const owner = identity();
+    const sharedKey = { publicKey: owner.serverPublicKey, privateKey: owner.serverPrivateKey };
+    const a = await node(identity(sharedKey), 'linux-box');
+    const b = await node(identity(sharedKey), 'win-box');
+    a.link(record(b, 'win-box', { addresses: [] }));
+    a.manager.start();
+    const { sock } = await dial({
+      address: a.address,
+      cert: b.cert,
+      key: b.id.serverPrivateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      peerCert: a.cert,
+      peerMachineId: a.id.machineId,
+      expectKeyRaw: a.id.serverKeyRaw,
+      timeoutMs: 5000,
+    });
+    cleanup.push(() => {
+      sock.destroy();
+    });
+    const connection = await openConnection(sock, {
+      hello: helloOf(b),
+      now: Date.now,
+      log: quiet,
+    });
+    if ('error' in connection) throw new Error(connection.error);
     expect(
-      b.manager.send(a.id.machineId, {
+      connection.send({
         t: 'caps',
         capabilities: { messaging: false, monitor: false, drive: false },
       }),
