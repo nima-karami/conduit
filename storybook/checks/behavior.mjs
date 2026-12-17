@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
@@ -146,7 +146,7 @@ async function controlsPropagate(page, origin) {
   }
 }
 
-async function primaryActions(page, origin) {
+async function watchActions(page) {
   await page.addInitScript((eventName) => {
     if (window.top !== window) return;
     window.__conduitBehaviorActions = [];
@@ -162,6 +162,10 @@ async function primaryActions(page, origin) {
       if (event?.type === eventName) window.__conduitBehaviorActions.push(event.args);
     });
   }, action);
+}
+
+async function primaryActions(page, origin) {
+  await watchActions(page);
   await visitManager(page, origin, off, 'all');
   const frames = children(page);
   await Promise.all(frames.map(ready));
@@ -182,6 +186,40 @@ async function primaryActions(page, origin) {
   assert.ok(primaryAction, 'The primary switch must produce an action locally');
   await page.waitForFunction(() => window.__conduitBehaviorActions.length > 0);
   assert.deepEqual(await page.evaluate(() => window.__conduitBehaviorActions), [primaryAction]);
+}
+
+async function rejectForeignAction(page, origin, foreignOrigin) {
+  await watchActions(page);
+  await page.route(`${foreignOrigin}/conduit-origin-probe`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<script>
+        parent.postMessage(JSON.stringify({
+          key: 'storybook-channel',
+          event: { type: '${action}', from: 'foreign-probe', args: [{ id: 'foreign-probe', count: 0, data: { name: 'foreign-probe', args: [] }, options: { limit: 50 } }] }
+        }), ${JSON.stringify(origin)});
+        parent.postMessage({ conduitOriginProbe: true }, ${JSON.stringify(origin)});
+      </script>`,
+    }),
+  );
+  const shell = await visitManager(page, origin, off, 'all');
+  await ready(children(page)[0]);
+  await shell.locator('[data-side-by-side-frame="aero-dark"]').evaluate((frame, foreignOrigin) => {
+    const source = frame.contentWindow;
+    window.addEventListener('message', (message) => {
+      if (
+        message.source === source &&
+        message.origin === foreignOrigin &&
+        message.data?.conduitOriginProbe === true
+      ) {
+        document.documentElement.dataset.foreignOriginProbe = 'true';
+      }
+    });
+    frame.src = `${foreignOrigin}/conduit-origin-probe`;
+  }, foreignOrigin);
+  await shell.locator('html[data-foreign-origin-probe="true"]').waitFor({ state: 'attached' });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  assert.deepEqual(await page.evaluate(() => window.__conduitBehaviorActions), []);
 }
 
 async function primaryPanels(page, origin) {
@@ -271,14 +309,20 @@ async function portAllocation() {
   }
 }
 
-async function liveDevServers() {
+function startDevServer() {
+  return spawn('npm', ['run', 'storybook'], {
+    cwd: repo,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
+  });
+}
+
+export async function liveDevServers(startProcess = startDevServer) {
   const processes = [];
+  let stopping;
+
   function start() {
-    const proc = spawn('npm', ['run', 'storybook'], {
-      cwd: repo,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
-    });
+    const proc = startProcess();
     processes.push(proc);
     return new Promise((resolve, reject) => {
       let output = '';
@@ -307,20 +351,42 @@ async function liveDevServers() {
     });
   }
 
+  const stop = () => {
+    stopping ??= Promise.all(
+      processes.map(async (proc) => {
+        if (proc.pid === undefined) return;
+        const running = proc.exitCode === null && proc.signalCode === null;
+        const exited = running ? once(proc, 'exit') : undefined;
+        try {
+          if (process.platform !== 'win32') process.kill(-proc.pid, 'SIGTERM');
+          else if (running) proc.kill('SIGTERM');
+        } catch (error) {
+          if (error.code !== 'ESRCH') throw error;
+        }
+        await exited;
+      }),
+    );
+    return stopping;
+  };
+  function interrupt(code) {
+    void stop()
+      .catch((error) => console.error(error))
+      .finally(() => process.exit(code));
+  }
+  const onInterrupt = () => interrupt(130);
+  const onTerminate = () => interrupt(143);
+  process.on('SIGINT', onInterrupt);
+  process.on('SIGTERM', onTerminate);
   try {
     const first = await start();
-    assert.notEqual(await start(), first);
+    if (!stopping) assert.notEqual(await start(), first);
   } finally {
-    await Promise.all(
-      processes
-        .filter((proc) => proc.exitCode === null && proc.signalCode === null)
-        .map(async (proc) => {
-          const exited = once(proc, 'exit');
-          if (process.platform === 'win32') proc.kill();
-          else process.kill(-proc.pid, 'SIGTERM');
-          await exited;
-        }),
-    );
+    try {
+      await stop();
+    } finally {
+      process.off('SIGINT', onInterrupt);
+      process.off('SIGTERM', onTerminate);
+    }
   }
 }
 
@@ -498,6 +564,7 @@ async function main() {
         ['Toggle Controls follow a click', toggleControls],
         ['Controls reach all three frames', controlsPropagate],
         ['Actions follow Primary', primaryActions],
+        ['Primary ignores messages from another origin', rejectForeignAction],
         ['Accessibility and Composition follow Primary', primaryPanels],
         ['comparison frames recover after Reload', frameRecovery],
         ['only the child canvases play the screen story', comparisonPlaysScreen],
@@ -509,7 +576,7 @@ async function main() {
           });
           page.setDefaultTimeout(15_000);
           try {
-            await run(page, storybook.origin);
+            await run(page, storybook.origin, app.origin);
           } finally {
             await page.close();
           }
@@ -529,7 +596,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
