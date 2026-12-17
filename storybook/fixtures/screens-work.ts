@@ -1,0 +1,242 @@
+import { userEvent, waitFor, within } from 'storybook/test';
+import { emptyPolicyUi, type McpUiState } from '../../src/conduit-mcp/ui-types';
+import type { FileContentDTO, FileDiffDTO, HostToWebview, RepoSnapshot } from '../../src/protocol';
+import { baseHandlers } from '../host/base-handlers';
+import type { StoryHandlers, StoryHostSpec } from '../host/story-host';
+import { connected, demoActiveSessionId, demoHome, demoSessions, stateMessage } from './base';
+import { reviewChanges, reviewRepo } from './review';
+
+const activeSession = demoSessions.find(({ id }) => id === demoActiveSessionId);
+if (!activeSession) throw new Error('The active demo session is missing');
+const session = activeSession;
+
+export function workHost(
+  options: {
+    on?: StoryHandlers;
+    snapshot?: RepoSnapshot | null;
+    mcp?: McpUiState;
+    missingHome?: boolean;
+  } = {},
+): StoryHostSpec {
+  const snapshot = options.snapshot;
+  const delta = (sessionId: string): Extract<HostToWebview, { type: 'repoDelta' }> => ({
+    type: 'repoDelta',
+    sessionId,
+    full: true,
+    repos: snapshot && sessionId === demoActiveSessionId ? { [demoHome]: snapshot } : {},
+  });
+  return {
+    on: {
+      ready(_, emit) {
+        emit(
+          stateMessage({
+            sessions: [
+              {
+                ...session,
+                id: demoActiveSessionId,
+                home: demoHome,
+                roots: [],
+                homeMissing: options.missingHome,
+                repos: [{ ...reviewRepo, folder: demoHome, tag: 'home' }],
+                activeRepoRoot: demoHome,
+                repoGit: { [demoHome]: { kind: 'branch', branch: 'main' } },
+                mcpHandle: 'orchard-1',
+              },
+            ],
+          }),
+        );
+        emit(connected());
+        if (options.mcp) emit({ type: 'mcp:state', state: options.mcp });
+      },
+      ...(snapshot !== undefined
+        ? ({
+            visible({ ids }, emit) {
+              for (const id of ids) emit(delta(id));
+            },
+            'changes:subscribe'({ sessionIds }, emit) {
+              for (const id of sessionIds) emit(delta(id));
+            },
+            requestProject({ sessionId }, emit) {
+              emit(delta(sessionId ?? demoActiveSessionId));
+            },
+          } satisfies StoryHandlers)
+        : {}),
+      ...options.on,
+    },
+  };
+}
+
+export async function openRight(
+  page: HTMLElement,
+  name: 'Files' | 'Changes' | 'Messages' | 'Needs you',
+) {
+  const ui = within(page);
+  const region = page.querySelector('#right-pane');
+  if (region?.getAttribute('aria-label') === name) return;
+  await userEvent.click(
+    await ui.findByRole('button', { name: new RegExp(`^${name}(?:$|[·:, (])`, 'i') }),
+  );
+}
+
+export function openDocument(path: string) {
+  return async (page: HTMLElement) => {
+    await openRight(page, 'Files');
+    const parts = path.slice(demoHome.length + 1).split('/');
+    let current = demoHome;
+    for (const name of parts) {
+      current = `${current}/${name}`;
+      const row = await waitFor(() => {
+        const item = page.querySelector<HTMLElement>(
+          `#right-pane [role="treeitem"][data-path="${CSS.escape(current)}"]`,
+        );
+        if (!item) throw new Error(`The file tree has not shown ${current}`);
+        return item;
+      });
+      await userEvent.click(row);
+    }
+  };
+}
+
+export function documentHost(path: string, doc: FileContentDTO | null): StoryHostSpec {
+  return workHost({
+    on: {
+      readDir(message, emit) {
+        if (!path.startsWith(`${message.path}/`)) {
+          baseHandlers.readDir?.(message, emit);
+          return;
+        }
+        const remainder = path.slice(message.path.length + 1);
+        const [name, ...children] = remainder.split('/');
+        emit({
+          type: 'dirEntries',
+          path: message.path,
+          entries: [{ name, kind: children.length ? 'dir' : 'file' }],
+        });
+      },
+      readFile(message, emit) {
+        if (message.path === path && doc) emit({ type: 'fileContent', doc });
+      },
+    },
+  });
+}
+
+export function missingDocument(file: FileContentDTO): FileContentDTO {
+  return {
+    path: file.path,
+    language: file.language,
+    binary: false,
+    truncated: false,
+    content: '',
+    error: 'This file no longer exists. It was moved or deleted.',
+  };
+}
+
+export const workSnapshot: RepoSnapshot = {
+  changes: reviewChanges.changes,
+  lines: reviewChanges.lines,
+  refreshedAt: reviewChanges.refreshedAt,
+};
+
+export function diffHost(doc: FileDiffDTO | null, deleted = false): StoryHostSpec {
+  return workHost({
+    snapshot: deleted
+      ? {
+          ...workSnapshot,
+          changes: [{ path: 'src/auth.ts', kind: 'D', added: 0, removed: 1, staged: false }],
+        }
+      : workSnapshot,
+    on: {
+      readDiff(message, emit) {
+        if (doc) emit({ type: 'fileDiff', doc, base: message.base, side: message.side });
+      },
+    },
+  });
+}
+
+export async function openChangedFile(page: HTMLElement) {
+  await openRight(page, 'Changes');
+  const label = await within(page).findByText('auth.ts', { selector: '#right-pane .change__file' });
+  await userEvent.click(label);
+}
+
+const createdAt = '2026-01-15T09:58:00Z';
+
+export const workMcpState: McpUiState = {
+  native: {},
+  nativeImpact: null,
+  enabled: true,
+  storeError: null,
+  loading: false,
+  sessions: {},
+  threads: [],
+  attention: [],
+  youUnread: 0,
+  youUrgent: 0,
+  youUnreadByThread: [],
+  switchable: [],
+  notConnected: {},
+  awaitingApproval: [],
+  waitingAsks: 0,
+  requests: {
+    open: [],
+    ended: [],
+    presence: { state: 'here', since: createdAt, until: null, lastAway: null },
+  },
+  policy: emptyPolicyUi(),
+};
+
+export const orchardThread: McpUiState['threads'][number] = {
+  threadId: 'catalogue-preview',
+  subject: 'Orchard catalogue preview',
+  firstLine: 'The new catalogue is ready to review.',
+  participants: ['orchard-1', 'you'],
+  topPriority: 'normal',
+  lastAt: createdAt,
+  messageCount: 1,
+  unreadFor: ['you'],
+  paused: false,
+  unreadForYou: true,
+};
+
+export const orchardRequest: McpUiState['requests']['open'][number] = {
+  id: 'check-catalogue',
+  origin: 'orchard-demo',
+  source: 'agent',
+  kind: 'confirm',
+  requester: 'orchard-1',
+  session: demoActiveSessionId,
+  space: 'compass',
+  lead: null,
+  machine: 'Local',
+  title: 'Publish the orchard catalogue?',
+  body: 'The preview now includes the latest harvest totals.',
+  options: [],
+  multi: false,
+  draft: null,
+  thread: null,
+  messageId: null,
+  blocked: 'question',
+  priority: 'normal',
+  createdAt,
+  expiresAt: null,
+  default: null,
+  contentKey: 'publish-orchard',
+  state: 'open',
+  endedAt: null,
+  answer: null,
+  withdrawnBy: null,
+  withdrawReason: null,
+  supersededBy: null,
+  deliveredAt: null,
+  permission: null,
+  waiting: true,
+  waitingUntil: '2026-01-15T10:05:00Z',
+};
+
+export function showDocumentNotice(text: string | RegExp) {
+  return async (page: HTMLElement) => {
+    await within(page).findByText(text, {
+      selector: '.docpanel .viewer__notice, .docpanel .viewer__notice > div',
+    });
+  };
+}
