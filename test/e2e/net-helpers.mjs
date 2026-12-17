@@ -210,6 +210,8 @@ export async function startServer(
         names.supervisorName,
         '--label',
         'conduit.role=server',
+        '--label',
+        `conduit.instance=${names.instance}`,
         '--',
         process.execPath,
         supervise,

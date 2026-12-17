@@ -7,6 +7,7 @@ import {
   finishScenario,
   launchApp,
   logicalLines,
+  ownHc,
   phase,
   pollUntil,
   REPO,
@@ -550,8 +551,33 @@ async function run() {
     await remote.page.evaluate((id) => {
       window.__sizeBeforeReconnect = window.__terms?.[id];
     }, remoteKey);
-    await controller.c2.call('server.restart', { reason: 'user' });
+    const supervisor = () => {
+      const found = ownHc(controller.userData, ['get', controller.names.supervisorName, '--json'], {
+        timeout: 5_000,
+      });
+      return found.status === 0 ? found.json() : null;
+    };
+    const oldSupervisor = supervisor();
+    assert(
+      oldSupervisor?.state === 'live' &&
+        oldSupervisor.labels?.['conduit.instance'] === controller.names.instance,
+      'the mirror supervisor must be visible to the app’s instance subscription',
+    );
+    await controller.c2.call('server.restart', { reason: 'user' }).catch((error) => {
+      if (!controller.c2.closed) throw error;
+    });
     assert(await pollUntil(() => controller.c2.closed, WAIT, 30), 'mirror server stopped');
+    assert(
+      await pollUntil(
+        () => {
+          const current = supervisor();
+          return current?.state === 'live' && current.address !== oldSupervisor.address;
+        },
+        45_000,
+        500,
+      ),
+      'the app did not start a replacement mirror supervisor',
+    );
     const replacement = await appServerClient(controller.userData);
     try {
       await remote.page.waitForFunction(
@@ -631,7 +657,7 @@ async function runLegacy() {
   try {
     phase('minor 11 refits on the first counted input after a mirror resizes');
     const { local, remote, remotePane, sessionId, remoteKey } = h;
-    await remotePane.locator('.xterm').click();
+    await remotePane.locator('.xterm-screen').click({ position: { x: 8, y: 8 } });
     assert(
       await remotePane
         .locator('.xterm-helper-textarea')
@@ -644,6 +670,7 @@ async function runLegacy() {
         async () => {
           const grid = await terminalGrid(remote.page, remoteKey);
           return (
+            grid &&
             grid === (await lastProgramGrid(local.page, sessionId)) &&
             !(await remotePane.getByRole('button', { name: 'Use this size' }).isVisible())
           );
