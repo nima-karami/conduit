@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Add a machine works from a Mac again. Conduit couldn't find a short enough folder for its SSH connection socket on macOS, so it never ran ssh and reported "Couldn't reach it over ssh".
+
 ## [0.80.2] — 2026-12-16
 
 ### Fixed

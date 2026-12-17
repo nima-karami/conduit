@@ -393,6 +393,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   let listening: Promise<string[]> | null = null;
 
   const sshControlDir = controlDir({
+    platform: process.platform,
     userData: deps.userData,
     tmpdir: os.tmpdir(),
     xdgRuntimeDir: process.env.XDG_RUNTIME_DIR,

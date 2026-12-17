@@ -173,6 +173,7 @@ describe('controlDir', () => {
   // The expanded ControlPath (dir + '/' + 40-hex hash) must be at most 90 bytes, so the dir at most
   // 49. Measured on the Linux VM: 49 binds, 50 fails with "unix_listener: path … too long".
   const base = {
+    platform: 'linux' as NodeJS.Platform,
     tmpdir: '/tmp',
     xdgRuntimeDir: undefined,
     uid: 1000,
@@ -218,8 +219,47 @@ describe('controlDir', () => {
     );
   });
 
-  it('returns null when no candidate fits', () => {
-    expect(controlDir({ ...base, tmpdir: 'T'.repeat(30), userData: at(60), join })).toBeNull();
+  it('falls back to /tmp on Linux when TMPDIR is too long', () => {
+    expect(controlDir({ ...base, tmpdir: 'T'.repeat(30), userData: at(60), join })).toBe(
+      '/tmp/conduit-ssh-1000-abc',
+    );
+  });
+
+  it('returns null on Windows when no candidate fits, since it has no /tmp fallback', () => {
+    expect(
+      controlDir({ ...base, platform: 'win32', tmpdir: 'T'.repeat(30), userData: at(60), join }),
+    ).toBeNull();
+  });
+
+  describe('on macOS', () => {
+    // Darwin's sun_path holds 103 bytes before its NUL, four fewer than Linux, so the dir is at
+    // most 45 bytes. userData and TMPDIR below are shaped like a real Mac's, and both are too long.
+    const mac = {
+      ...base,
+      platform: 'darwin' as const,
+      uid: 501,
+      instance: '0123456789abcdef',
+      userData: '/Users/someone/Library/Application Support/Conduit',
+      tmpdir: '/var/folders/5k/9j8x3zwd1bq1w0x0q3k8l2hw0000gn/T',
+      join,
+    };
+
+    it('falls back to a per-user dir under /tmp when userData and TMPDIR are too long', () => {
+      expect(controlDir(mac)).toBe('/tmp/conduit-ssh-501-0123456789abcdef');
+    });
+
+    it('still prefers XDG_RUNTIME_DIR when it is set and fits', () => {
+      expect(controlDir({ ...mac, xdgRuntimeDir: '/tmp/cx' })).toBe(
+        '/tmp/cx/conduit-ssh-0123456789abcdef',
+      );
+    });
+
+    it('uses <userData>/ssh at 45 bytes and moves on at 46, where Linux would still bind', () => {
+      expect(controlDir({ ...mac, userData: at(45) })).toBe(`${at(45)}/ssh`);
+      expect(controlDir({ ...mac, userData: at(46) })).toBe(
+        '/tmp/conduit-ssh-501-0123456789abcdef',
+      );
+    });
   });
 
   it('counts bytes, not characters', () => {

@@ -116,27 +116,33 @@ export function setupSshArgv(o: {
 
 // OpenSSH's mux listener binds `<ControlPath>.<16 random chars>` and renames it into place, so the
 // bound path is 17 bytes longer than the expanded ControlPath. Measured on the Linux VM: a 49-byte
-// dir binds, a 50-byte one fails with "unix_listener: path … too long" (plan decision 8).
-const SOCKET_PATH_MAX_BYTES = 107;
+// dir binds, a 50-byte one fails with "unix_listener: path … too long" (plan decision 8). Darwin's
+// sun_path is four bytes shorter than Linux's, the same 103/107 split hc uses (instance-names.ts).
 const MUX_BIND_SUFFIX_BYTES = 17;
-const EXPANDED_CONTROL_PATH_MAX_BYTES = SOCKET_PATH_MAX_BYTES - MUX_BIND_SUFFIX_BYTES;
 // '/' plus the 40-hex hash that %C expands to.
 const CONTROL_HASH_SUFFIX_BYTES = 41;
 
-function fitsControlPath(dir: string): boolean {
+function socketPathMaxBytes(platform: NodeJS.Platform): number {
+  return platform === 'darwin' ? 103 : 107;
+}
+
+function fitsControlPath(dir: string, platform: NodeJS.Platform): boolean {
   // Bytes, not characters: the kernel measures a socket path in bytes.
   return (
-    new TextEncoder().encode(dir).length + CONTROL_HASH_SUFFIX_BYTES <=
-    EXPANDED_CONTROL_PATH_MAX_BYTES
+    new TextEncoder().encode(dir).length + CONTROL_HASH_SUFFIX_BYTES + MUX_BIND_SUFFIX_BYTES <=
+    socketPathMaxBytes(platform)
   );
 }
 
 /**
  * The first candidate directory whose ControlPath fits, or null. Candidates are ordered so the
- * per-user location wins: userData, then XDG_RUNTIME_DIR (per-user and 0700), then tmpdir, where
- * the uid keeps another local user from pre-creating our name.
+ * per-user location wins: userData, then XDG_RUNTIME_DIR (per-user and 0700), then tmpdir, then
+ * /tmp on posix, where macOS's long per-user TMPDIR leaves nothing else that fits. In both
+ * shared dirs the uid keeps another local user from pre-creating our name, and the dialer's
+ * owner check refuses one that is not ours.
  */
 export function controlDir(o: {
+  platform: NodeJS.Platform;
   userData: string;
   tmpdir: string;
   xdgRuntimeDir: string | undefined;
@@ -144,12 +150,17 @@ export function controlDir(o: {
   instance: string;
   join: (...p: string[]) => string;
 }): string | null {
+  const shared = `conduit-ssh-${o.uid}-${o.instance}`;
   const candidates: (string | null)[] = [
     o.join(o.userData, 'ssh'),
     o.xdgRuntimeDir?.startsWith('/') ? o.join(o.xdgRuntimeDir, `conduit-ssh-${o.instance}`) : null,
-    o.join(o.tmpdir, `conduit-ssh-${o.uid}-${o.instance}`),
+    o.join(o.tmpdir, shared),
+    o.platform === 'win32' ? null : `/tmp/${shared}`,
   ];
-  return candidates.find((dir): dir is string => dir !== null && fitsControlPath(dir)) ?? null;
+  return (
+    candidates.find((dir): dir is string => dir !== null && fitsControlPath(dir, o.platform)) ??
+    null
+  );
 }
 
 export type E2eSshArgsPrefix =
