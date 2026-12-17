@@ -30,7 +30,7 @@ export const Empty = screenStory('sidebar-agents/empty', {
 
 export const FilteredToNothing = screenStory('sidebar-agents/filtered-to-nothing', {
   host: sideHost(),
-  open: [filterSidebar('Search agents', 'Filter sessions')],
+  open: [filterSidebar('Search agents', 'Filter sessions', '.sidebar [data-sessionid]')],
   settled: '.agents__nomatch',
 });
 
