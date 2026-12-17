@@ -1257,7 +1257,12 @@ export function MarkdownViewer({
             </div>
           </div>
         ) : (
-          <div className="markdown" ref={mdFocusRef} tabIndex={-1} onContextMenu={openMarkdownMenu}>
+          <div
+            className="markdown viewer__markdown-scroll"
+            ref={mdFocusRef}
+            tabIndex={-1}
+            onContextMenu={openMarkdownMenu}
+          >
             {doc.content.trim().length === 0 ? (
               <EmptyState
                 variant="inline"

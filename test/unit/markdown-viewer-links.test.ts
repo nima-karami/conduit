@@ -5,8 +5,8 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { FileContentDTO } from '../../src/protocol';
 import { MarkdownViewer, openMarkdownHref } from '../../webview/components/markdown-viewer';
-
 import { requestDocFocus } from '../../webview/focus-targets';
+import { MD_EDIT_COPY } from '../../webview/md-edit-copy';
 
 vi.mock('../../webview/components/code-viewer', () => ({ CodeViewer: () => null }));
 vi.mock('../../webview/components/mermaid-diagram', () => ({
@@ -197,3 +197,16 @@ it.each([
     }
   },
 );
+
+it.each([
+  [
+    'parse-back mismatch',
+    "Couldn't save this change: Conduit can't write it to the file exactly as it shows.",
+  ],
+  [
+    'block count mismatch at 7',
+    "Couldn't save this change: Conduit couldn't match the edited block to its place in the file.",
+  ],
+])('uses plain language for the %s refusal', (reason, message) => {
+  expect(MD_EDIT_COPY.refused(reason)).toBe(message);
+});

@@ -2,7 +2,10 @@
 export const MD_EDIT_COPY = {
   readOnlyNote: (reason: string) => `Read-only: ${reason}`,
   openSource: 'Open source',
-  refused: (reason: string) => `Couldn't save this change: ${reason}`,
+  refused: (reason: string) =>
+    reason.startsWith('block count mismatch at ')
+      ? "Couldn't save this change: Conduit couldn't match the edited block to its place in the file."
+      : "Couldn't save this change: Conduit can't write it to the file exactly as it shows.",
   undoLastChange: 'Undo last change',
   copyBlockText: 'Copy block text',
   saveFailed: (reason: string | null) => `Could not save: ${reason ?? ''}`,

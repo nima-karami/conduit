@@ -934,7 +934,7 @@ body {
 /* The clipped panes and controls need the ring inside their edges. */
 .gh:focus-visible,
 .review__scroll:focus-visible,
-.markdown:focus-visible,
+.viewer__markdown-scroll:focus-visible,
 .htmlview__body:focus-visible,
 .plan__body:focus-visible,
 .imgstage__stage:focus-visible,
