@@ -28,8 +28,8 @@ const pick = (raw: Record<string, unknown>): ServerSettings => serverPart(coerce
 
 /**
  * Retired server keys a stored file may still hold. They reach coerceSettings on read so it can
- * migrate them (autoResumeOnLimit → autoResume, spec 2026-11-13 §3 "Settings"), and are never
- * written back.
+ * migrate them (autoResumeOnLimit → autoResume, spec 2026-11-13 §3 "Settings"). A settings patch
+ * drops them; the default-agent migration keeps the original policy provenance.
  */
 const LEGACY_READ_KEYS: readonly string[] = ['autoResumeOnLimit', 'mcpTools'];
 
@@ -115,7 +115,12 @@ export class ServerSettingsStore {
       const needsDefaultAgent = !Object.hasOwn(rawSettings, 'defaultAgentId');
       if (needsDefaultAgent) rawSettings.defaultAgentId = restoreSettings(appBlob).defaultAgentId;
       this.value = pick(rawSettings);
-      if (needsDefaultAgent) this.write();
+      if (needsDefaultAgent) {
+        this.writeDocument({
+          ...envelope,
+          settings: { ...stored, defaultAgentId: this.value.defaultAgentId },
+        });
+      }
       return;
     }
     if (sourceFile.kind === 'unreadable') {
@@ -211,12 +216,13 @@ export class ServerSettingsStore {
   }
 
   private write(settings = this.value): boolean {
+    return this.writeDocument({ version: SERVER_FILE_VERSION[FILE], settings });
+  }
+
+  private writeDocument(document: object): boolean {
     if (!this.writable) return false;
     try {
-      atomicWriteFileSync(
-        this.file,
-        JSON.stringify({ version: SERVER_FILE_VERSION[FILE], settings }),
-      );
+      atomicWriteFileSync(this.file, JSON.stringify(document));
       return true;
     } catch (e) {
       this.onError(`${FILE} write failed: ${String(e)}`);

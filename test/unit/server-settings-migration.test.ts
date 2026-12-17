@@ -322,20 +322,23 @@ describe('reviewed machine settings', () => {
     });
   });
 
-  it('does not persist raw legacy keys during default-agent migration', () => {
+  it('preserves sparse explicit policy when adding the default agent to the file', () => {
     const dir = roots.root();
     const file = join(dir, 'server-settings.json');
-    writeFileSync(
-      file,
-      JSON.stringify({
-        version: 1,
-        settings: { autoResumeOnLimit: false, trackCwd: 'wrong type' },
-      }),
-    );
-    const settings = new ServerSettingsStore(dir, () => {});
-    const written = JSON.parse(readFileSync(file, 'utf8')).settings;
-    expect(written).toEqual(settings.get());
-    expect(written).not.toHaveProperty('autoResumeOnLimit');
-    expect(written.trackCwd).toBeTypeOf('boolean');
+    const mcpToolPolicy = { send_input: { access: 'ask' } };
+    const original = {
+      version: 1,
+      extra: 'keep',
+      settings: { mcpToolPolicy, autoResumeOnLimit: false, trackCwd: 'wrong type' },
+    };
+    writeFileSync(file, JSON.stringify(original));
+    const first = new ServerSettingsStore(dir, () => {});
+    expect(first.explicitGlobal).toEqual(mcpToolPolicy);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      ...original,
+      settings: { ...original.settings, defaultAgentId: '' },
+    });
+    const restarted = new ServerSettingsStore(dir, () => {});
+    expect(restarted.explicitGlobal).toEqual(mcpToolPolicy);
   });
 });

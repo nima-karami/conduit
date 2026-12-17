@@ -276,6 +276,7 @@ One task, because the return type changes through all of these at once. Three co
 - [ ] 'turning the master switch off and turning on a native launch mode each need their own confirmation; nothing else does'. 'with the master switch off every op still works'.
 - [ ] 'stale carries the current value'. 'a saved agents.json is live at once'. 'sessionRules.set is limited to a session on this machine, and refuses a rule for another point'.
 - [ ] 'each change is one config.set with the key or file name and the controller's name; the value, the file text and the message text appear in no log line'. 'a local change sends config.changed to every controller, at most every 250 ms, and to none below 15'.
+- [ ] 'the domain's checked settings port refuses a made-up default agent id and accepts an id from the live registry'.
 #### Task 3.3: Sending (G2)
 **Files:** Create `server/network/config-client.ts`. Test `test/unit/network-config-client.test.ts`.
 **Produces:** `createConfigClient(deps): { request(machineId: string, op: ConfigOp): Promise<ConfigReply>; result(machineId: string, f): void; changed(machineId: string, f): void; linkDown(machineId: string): void }`.
