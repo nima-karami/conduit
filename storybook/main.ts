@@ -19,6 +19,8 @@ const config: StorybookConfig & { resolvedReact: { react: string; reactDom: stri
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
   viteFinal: (config) => ({
     ...config,
+    // Keep token values exact for the built-app comparison in checks/behavior.mjs.
+    build: { ...config.build, cssMinify: false },
     server: {
       ...config.server,
       fs: { ...config.server?.fs, allow: [repo, appPackage('')] },
