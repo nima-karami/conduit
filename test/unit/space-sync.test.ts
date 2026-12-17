@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clockOf,
   isSpaceSyncBody,
+  type MergeOptions,
   mergeSpaces,
   recordsOf,
   type SpaceBook,
@@ -132,7 +133,11 @@ describe('mergeSpaces', () => {
     peers: [],
     tombstones: [],
   });
-  const apply = (local: SpaceBook, frame: SpaceSyncBody, mustKeep = () => false) => {
+  const apply = (
+    local: SpaceBook,
+    frame: SpaceSyncBody,
+    mustKeep: MergeOptions['mustKeep'] = () => false,
+  ) => {
     let nextId = local.spaces.length;
     return mergeSpaces(local, 'peer', frame, {
       newLocalId: () => `added-${nextId++}`,
