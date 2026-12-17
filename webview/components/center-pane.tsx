@@ -271,6 +271,8 @@ export function CenterPane({
   /** The remote session shown in place of the local terminal, when one is selected. */
   activeRemote?: RemoteKey | null;
   remoteRows?: readonly RemoteSessionRow[];
+  activeRemoteGone?: RemoteSessionRow | null;
+  onReconnectMachine?: (machineId: string) => void;
   /** The remote pane's session was closed on its machine; the app clears that selection only. */
   onRemoteClosed?: (remote: RemoteKey) => void;
   /** Asks about the remote session's unsaved file tabs before it closes; false keeps it open. */

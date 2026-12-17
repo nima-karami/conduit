@@ -54,7 +54,8 @@ export function RemoteSessionRow({
       aria-selected={selected}
       aria-label={MACHINES_STR.remoteRowLabel({
         label,
-        presence: session.presence,
+        state: MACHINES_STR.presence(session.presence),
+        offline: row.machineState !== 'up' && row.machineState !== 'degraded',
         machine: row.machineName,
       })}
       tabIndex={tabbable ? 0 : -1}

@@ -133,8 +133,13 @@ export const MACHINES_STR = {
   // Remote session rows.
   badge: (machine: string) => `on ${machine}`,
   presence: (p: Presence) => PRESENCE[p],
-  remoteRowLabel: (o: { label: string; presence: Presence; machine: string }) =>
-    `${o.label}, ${PRESENCE[o.presence]}, on ${o.machine}`,
+  onMachine: (name: string) => `On ${name}`,
+  onMachineOffline: (name: string) => `On ${name}, offline`,
+  offline: 'Offline',
+  paneOffline: (name: string) => `${name} is offline`,
+  reconnect: 'Reconnect',
+  remoteRowLabel: (o: { label: string; state: string; machine: string; offline: boolean }) =>
+    `${o.label}, ${o.offline ? 'Offline' : o.state}, on ${o.machine}`,
   // Add dialog.
   addTitle: 'Add a machine',
   hostsLabel: 'Hosts in your ssh config',

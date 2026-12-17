@@ -301,6 +301,7 @@ import {
   syncLanguageFor,
   syncSkipCause,
 } from './lsp-sync';
+import { connectMachine } from './machines-store';
 import { MACHINES_STR } from './machines-strings';
 import { requestAskFocus, useAsks } from './mcp-ask-store';
 import { planCloseFiles, runCloseFiles, useMcpUi } from './mcp-ui';
@@ -2556,11 +2557,26 @@ export function App() {
         .filter((m, i, all) => all.findIndex((x) => x.id === m.id) === i),
     [remoteRows],
   );
-  // A remote pane whose session or machine went away has nothing left to show.
-  useEffect(() => {
-    if (activeRemote && !remoteRows.some((r) => r.id === remoteKeyId(activeRemote)))
-      setActiveRemote(null);
-  }, [activeRemote, remoteRows]);
+  const activeRemoteRow = activeRemote
+    ? remoteRows.find((row) => row.id === remoteKeyId(activeRemote))
+    : undefined;
+  const lastActiveRemoteRow = useRef<RemoteSessionRow | null>(null);
+  useLayoutEffect(() => {
+    if (!activeRemote || activeRemoteRow) lastActiveRemoteRow.current = activeRemoteRow ?? null;
+  }, [activeRemote, activeRemoteRow]);
+  const activeRemoteGone =
+    activeRemote &&
+    !activeRemoteRow &&
+    lastActiveRemoteRow.current?.id === remoteKeyId(activeRemote)
+      ? lastActiveRemoteRow.current
+      : null;
+  const reconnectMachine = useCallback(
+    (machineId: string) => {
+      const machine = network?.machines.find((entry) => entry.machine_id === machineId);
+      if (machine) void connectMachine(machine.machine);
+    },
+    [network],
+  );
   const selectRemote = useCallback((key: RemoteKey) => {
     setActiveRemote(key);
     setCenterView('editor');
@@ -5053,6 +5069,32 @@ export function App() {
     });
   }, [navBack, navForward]);
 
+  const onRemoteClosed = useCallback(
+    (key: RemoteKey) => {
+      const owner = remoteKeyId(key);
+      setActiveRemote((cur) => (cur && remoteKeyId(cur) === owner ? null : cur));
+      for (const doc of docsRef.current) if (doc.sessionId === owner) forceCloseDoc(doc.id);
+    },
+    [forceCloseDoc],
+  );
+
+  const closeRemoteFromSidebar = useCallback(
+    async (key: RemoteKey) => {
+      if (!(await confirmRemoteClose(key))) return;
+      const reply = await requestHost(
+        (requestId) => ({ type: 'remote:close', requestId, ...key }),
+        ['remote:closed'],
+        15_000,
+      );
+      if (!reply || reply.error) {
+        pushToast({ message: MACHINES_STR.paneError(reply?.error ?? 'timeout'), variant: 'error' });
+        return;
+      }
+      onRemoteClosed(key);
+    },
+    [confirmRemoteClose, onRemoteClosed],
+  );
+
   // Omni-search set (R4.13): sessions (by title) + agents (by name) + files (by path).
   // Routing: a session activates it; an agent opens the new-session flow preselected;
   // a file opens it. Group order (Sessions, Agents, Files) mirrors the pure ranker in
@@ -5851,14 +5893,9 @@ export function App() {
               activeId={activeId}
               activeRemote={activeRemote}
               remoteRows={remoteRows}
-              onRemoteClosed={(key) => {
-                setActiveRemote((cur) =>
-                  cur && remoteKeyId(cur) === remoteKeyId(key) ? null : cur,
-                );
-                // The session is gone on its machine, so its tabs can't read or save: they close too.
-                const owner = remoteKeyId(key);
-                for (const d of docsRef.current) if (d.sessionId === owner) forceCloseDoc(d.id);
-              }}
+              activeRemoteGone={activeRemoteGone}
+              onReconnectMachine={reconnectMachine}
+              onRemoteClosed={onRemoteClosed}
               confirmRemoteClose={confirmRemoteClose}
               layout={layout}
               files={files}
@@ -6111,6 +6148,7 @@ export function App() {
             }
             activeRemoteId={activeRemote ? remoteKeyId(activeRemote) : null}
             onSelectRemote={selectRemote}
+            onCloseRemote={closeRemoteFromSidebar}
             onMoveSession={moveSessionToSpace}
             onSessionDragEnd={(sessionId, screenX, screenY) => {
               const drop = () => post({ type: 'session:dragEnd', sessionId, screenX, screenY });

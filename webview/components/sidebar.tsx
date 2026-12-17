@@ -298,6 +298,7 @@ export function Sidebar({
   linksPanel: React.ReactNode;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
+  onCloseRemote?: (key: RemoteKey) => void;
   onMoveSession: MoveSession;
 }) {
   const tree = useSidebarTreeState();

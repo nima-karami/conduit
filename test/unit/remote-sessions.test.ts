@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MonitorSession, MonitorSnapshot } from '../../src/contracts/link-protocol';
 import type { MachineState, MachineView } from '../../src/contracts/machines';
 import type { NetworkLinkView, NetworkState } from '../../src/contracts/network-state';
+import { MACHINES_STR } from '../../webview/machines-strings';
 import { remoteAgentLabel, remoteNode, remoteSessionRows } from '../../webview/remote-sessions';
 
 const LOCAL = 'm-00000001';
@@ -203,4 +204,10 @@ describe('remoteNode', () => {
       expect(remoteNode({ ...row, machineState }).remote?.offline).toBe(states[machineState]);
     }
   });
+});
+
+it('the row label names the machine and announces Offline', () => {
+  const row = { label: 'build', state: 'Working', machine: 'Awby' };
+  expect(MACHINES_STR.remoteRowLabel({ ...row, offline: false })).toBe('build, Working, on Awby');
+  expect(MACHINES_STR.remoteRowLabel({ ...row, offline: true })).toBe('build, Offline, on Awby');
 });
