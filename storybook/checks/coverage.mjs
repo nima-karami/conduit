@@ -13,12 +13,22 @@ function listedIds(list) {
   return [...list.notYet, ...list.exempt.map(({ id }) => id)];
 }
 
-export function coverageProblems({ components, screens, stories, lists, baseline }) {
+export function coverageProblems({
+  components,
+  screens,
+  stories,
+  lists,
+  baseline,
+  baselineScreens,
+  historicalCoverage = [],
+}) {
   const exported = components.filter((entry) => entry.exported);
   const required = new Set([...exported.map(({ id }) => id), ...screens]);
   const covered = new Set(stories.flatMap(({ covers }) => covers));
+  const historical = new Set(historicalCoverage);
   for (const { file, id } of exported) {
     if (covered.has(`file:${file}`)) covered.add(id);
+    if (historical.has(`file:${file}`)) historical.add(id);
   }
   const allowed = baseline && new Set(baseline);
   const seen = new Map();
@@ -31,10 +41,16 @@ export function coverageProblems({ components, screens, stories, lists, baseline
       if (covered.has(id)) problems.push(`${id} is listed in ${file} and has a story`);
       if (allowed && !allowed.has(id))
         problems.push(`${id} was added to ${file} after the coverage baseline`);
+      else if (!covered.has(id) && historical.has(id))
+        problems.push(`${id} is listed in ${file} but had a story earlier`);
     }
     for (const { id, reason } of list.exempt) {
       if (!reason.trim()) problems.push(`${id} has an empty reason in ${file}`);
     }
+  }
+  const currentScreens = new Set(screens);
+  for (const id of baselineScreens ?? []) {
+    if (!currentScreens.has(id)) problems.push(`${id} was removed after the coverage baseline`);
   }
   for (const id of required) {
     if (!covered.has(id) && !seen.has(id)) problems.push(`${id} has no story`);
@@ -65,64 +81,119 @@ function property(object, name) {
   );
 }
 
-function* calls(node) {
-  if (!node || typeof node !== 'object') return;
-  if (Array.isArray(node)) {
-    for (const child of node) yield* calls(child);
-    return;
-  }
-  if (typeof node.type !== 'string') return;
-  if (node.type === 'CallExpression') yield node;
-  for (const child of Object.values(node)) yield* calls(child);
+function matchesName(pattern, name) {
+  if (pattern?.type === 'ArrayExpression')
+    return pattern.elements.some((entry) => entry?.value === name);
+  if (pattern?.type === 'Literal' && pattern.regex)
+    return new RegExp(pattern.regex.pattern, pattern.regex.flags).test(name);
+  return false;
 }
+
+const storyExpressions = new Set([
+  'ObjectExpression',
+  'ArrowFunctionExpression',
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'CallExpression',
+]);
 
 export function storyCovers(source, file) {
   const path = slash(file);
   const { body } = parseSource(source, path);
   const imports = new Map();
   const variables = new Map();
+  const exports = new Map();
   let defaultExport;
   for (const node of body) {
     if (node.type === 'ExportDefaultDeclaration') defaultExport = unwrap(node.declaration);
-    if (node.type === 'VariableDeclaration') {
-      for (const { id, init } of node.declarations) variables.set(id.name, unwrap(init));
+    const exported = node.type === 'ExportNamedDeclaration' && node.exportKind !== 'type';
+    const declaration = exported ? node.declaration : node;
+    if (declaration?.type === 'VariableDeclaration') {
+      for (const { id, init } of declaration.declarations) {
+        if (id.type !== 'Identifier') continue;
+        variables.set(id.name, unwrap(init));
+        if (exported) exports.set(id.name, id.name);
+      }
+    }
+    if (declaration?.type === 'FunctionDeclaration' && declaration.id) {
+      variables.set(declaration.id.name, declaration);
+      if (exported) exports.set(declaration.id.name, declaration.id.name);
+    }
+    if (exported && !node.source) {
+      for (const spec of node.specifiers) {
+        if (spec.exportKind !== 'type')
+          exports.set(spec.exported.name ?? spec.exported.value, spec.local.name);
+      }
     }
     if (node.type !== 'ImportDeclaration' || node.importKind === 'type') continue;
     const from = node.source.value;
     if (!from.startsWith('.')) continue;
     for (const spec of node.specifiers) {
       if (spec.importKind !== 'type') {
+        const name = spec.type === 'ImportDefaultSpecifier' ? 'default' : spec.imported?.name;
         imports.set(spec.local.name, {
           file: posix.join(posix.dirname(path), from),
-          name: spec.imported?.name ?? spec.local.name,
+          name,
         });
       }
     }
   }
 
+  const resolveBinding = (node) => {
+    const seen = new Set();
+    while (node?.type === 'Identifier' && !seen.has(node.name)) {
+      seen.add(node.name);
+      node = variables.get(node.name);
+    }
+    return node;
+  };
+  const meta = resolveBinding(defaultExport);
+  const includes = property(meta, 'includeStories');
+  const excludes = property(meta, 'excludeStories');
+  const stories = [...exports].flatMap(([name, local]) => {
+    const node = resolveBinding(variables.get(local));
+    return storyExpressions.has(node?.type) &&
+      !name.startsWith('__') &&
+      (!includes || matchesName(includes, name)) &&
+      !matchesName(excludes, name)
+      ? [node]
+      : [];
+  });
+
   const covers = new Set();
-  const meta =
-    defaultExport?.type === 'Identifier' ? variables.get(defaultExport.name) : defaultExport;
+  if (!stories.length || meta?.type !== 'ObjectExpression') return [];
   const component = property(meta, 'component');
   const imported = imports.get(component?.name);
-  if (imported?.file.startsWith('webview/')) {
+  if (imported?.file.startsWith('webview/') && imported.name) {
     covers.add(`${imported.file.replace(/(?:\.tsx?|\.js)?$/, '.tsx')}#${imported.name}`);
   }
 
   const coversFile = property(property(meta, 'parameters'), 'coversFile');
-  if (coversFile?.type === 'Literal' && typeof coversFile.value === 'string') {
-    covers.add(`file:${slash(coversFile.value)}`);
+  if (coversFile) {
+    if (coversFile.type !== 'Literal' || coversFile.value !== 'webview/icons.tsx') {
+      throw new Error(`${path}: coversFile is reserved for webview/icons.tsx`);
+    }
+    covers.add('file:webview/icons.tsx');
   }
 
-  for (const call of calls(body)) {
-    const target = imports.get(call.callee.name);
-    if (target?.name !== 'screenStory' || !/\/screen-story(?:\.[jt]s)?$/.test(target.file))
-      continue;
-    const state = call.arguments[0];
-    if (state?.type !== 'Literal' || typeof state.value !== 'string') {
-      throw new Error(`${path}: screenStory requires a literal state id`);
+  for (const node of stories) {
+    const candidates =
+      node.type === 'ObjectExpression'
+        ? node.properties
+            .filter((prop) => prop.type === 'SpreadElement')
+            .map((prop) => resolveBinding(unwrap(prop.argument)))
+        : [node];
+    for (const call of candidates) {
+      if (call?.type !== 'CallExpression') continue;
+      const target = imports.get(call.callee.name);
+      if (target?.name !== 'screenStory' || !/\/screen-story(?:\.[jt]s)?$/.test(target.file))
+        continue;
+      const state = call.arguments[0];
+      if (state?.type !== 'Literal' || typeof state.value !== 'string') {
+        throw new Error(`${path}: screenStory requires a literal state id`);
+      }
+      covers.add(`screen:${state.value}`);
     }
-    covers.add(`screen:${state.value}`);
   }
   return [...covers];
 }
@@ -142,38 +213,89 @@ function listsAt(root, commit) {
     .filter((file) => file.endsWith('.json'));
 }
 
+function baselineScreensAt(root, commit) {
+  const file = 'storybook/checks/screen-states.mjs';
+  if (!git(root, 'ls-tree', '--name-only', commit, '--', file)) return null;
+  const code = git(root, 'show', `${commit}:${file}`);
+  for (const item of parseSource(code, file).body) {
+    const declarations = item.declaration?.declarations ?? [];
+    const entry = declarations.find(({ id }) => id.name === 'SCREEN_STATES');
+    if (entry?.init?.type === 'ArrayExpression') {
+      return entry.init.elements.map((element) => {
+        if (element?.type !== 'Literal' || typeof element.value !== 'string') {
+          throw new Error(`Non-literal SCREEN_STATES entry at ${commit}`);
+        }
+        return `screen:${element.value}`;
+      });
+    }
+  }
+  throw new Error(`Cannot read SCREEN_STATES at ${commit}`);
+}
+
+function historicalStories(root, anchor, baseline) {
+  const path = 'storybook/stories';
+  const head = git(root, 'rev-parse', 'HEAD');
+  const commits = new Set([
+    anchor,
+    baseline,
+    ...git(root, 'log', '--full-history', '--format=%H', `${anchor}..${head}`, '--', path).split(
+      '\n',
+    ),
+  ]);
+  commits.delete('');
+  commits.delete(head);
+  const seen = new Set();
+  const covers = new Set();
+  for (const commit of commits) {
+    for (const row of git(root, 'ls-tree', '-r', commit, '--', path).split('\n')) {
+      const [metadata, file] = row.split('\t');
+      if (!file?.endsWith('.stories.tsx') || seen.has(row)) continue;
+      seen.add(row);
+      const sha = metadata.split(' ')[2];
+      for (const id of storyCovers(git(root, 'show', sha), file)) covers.add(id);
+    }
+  }
+  return [...covers];
+}
+
 export function coverageBaseline(root) {
+  if (git(root, 'rev-parse', '--is-shallow-repository') === 'true') {
+    throw new Error('The coverage baseline requires full history. Run git fetch --unshallow.');
+  }
+  const head = git(root, 'rev-parse', 'HEAD');
   let commit;
   try {
-    commit = git(root, 'merge-base', 'HEAD', 'origin/main');
+    commit = git(root, 'merge-base', head, 'origin/main');
   } catch {
     throw new Error(
       'No merge base with origin/main. Run git fetch origin main and use a full clone.',
     );
   }
-  let files = listsAt(root, commit);
+  if (commit === head) {
+    [commit] = git(root, 'show', '-s', '--format=%P', head).split(' ');
+  }
+
+  const [seed] = git(
+    root,
+    'log',
+    '--reverse',
+    '--format=%H',
+    '--diff-filter=A',
+    head,
+    '--',
+    exemptFile,
+  ).split('\n');
+  let files = commit ? listsAt(root, commit) : [];
   if (!files.length) {
-    [commit] = git(
-      root,
-      'log',
-      '--reverse',
-      '--format=%H',
-      '--diff-filter=A',
-      'HEAD',
-      '--',
-      exemptFile,
-    ).split('\n');
-    if (!commit) {
-      if (git(root, 'rev-parse', '--is-shallow-repository') === 'true') {
-        throw new Error('The coverage seed requires full history. Run git fetch --unshallow.');
-      }
-      return { commit: null, ids: null };
-    }
+    if (!seed) return { commit: null, ids: null, screens: null, historicalCoverage: [] };
+    commit = seed;
     files = listsAt(root, commit);
   }
   return {
     commit,
     ids: files.flatMap((file) => listedIds(JSON.parse(git(root, 'show', `${commit}:${file}`)))),
+    screens: baselineScreensAt(root, commit),
+    historicalCoverage: historicalStories(root, seed || commit, commit),
   };
 }
 
@@ -206,6 +328,8 @@ function main() {
     stories,
     lists,
     baseline: baseline.ids,
+    baselineScreens: baseline.screens,
+    historicalCoverage: baseline.historicalCoverage,
     screens: SCREEN_STATES.map((state) => `screen:${state}`),
   });
   for (const problem of problems) console.error(problem);

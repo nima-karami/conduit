@@ -181,7 +181,7 @@ export interface ComponentEntry {
 export function componentsIn(source: string, file: string): Omit<ComponentEntry, 'importedBy'>[];
 export function catalogue(root: string): ComponentEntry[];
 ```
-A component is a top-level function, class, or `memo`/`forwardRef` constant in a `webview/**/*.tsx` file, with a capitalised name and JSX in its body. It is also a top-level capitalised constant initialised by calling a function declared in the same file whose body returns a component (a function containing JSX), such as `glyph(...)` in `webview/icons.tsx`. The factory itself is not a component. Contexts and `X.Provider` aliases are not components. It parses with `oxc-parser`, an exact direct dependency of `storybook/package.json`. `virtual:conduit-components` exports `components: ComponentEntry[]`, declared in `storybook/virtual.d.ts`.
+The catalogue recognizes top-level functions and classes that render JSX or create React elements, React wrappers such as `memo`, `forwardRef` and `lazy`, aliases of components, and component factories such as `glyph`. It includes private PascalCase declarations as well as public exports. A public entry is keyed by its exported name, including `default`; a capitalized runtime export that cannot be classified fails coverage by name. Type-only declarations, React contexts and `X.Provider` aliases are excluded. The catalogue parses TSX with `oxc-parser`, an exact direct dependency of `storybook/package.json`. `virtual:conduit-components` exports `components: ComponentEntry[]`, declared in `storybook/virtual.d.ts`.
 
 **C7. Coverage lists** — `storybook/coverage/<lane>.json`, one per lane, so lanes never share a file
 ```json
@@ -198,14 +198,16 @@ export interface CoverageInput {
   screens: readonly string[];              // 'screen:<place>/<state>'
   stories: { file: string; covers: string[] }[];
   lists: Record<string, CoverageList>;     // keyed by file name
-  baseline: string[] | null;               // ids listed at the merge-base; null when there were no lists
+  baseline: string[] | null;               // ids listed at the baseline; null before the seed
+  baselineScreens?: readonly string[] | null;
+  historicalCoverage?: readonly string[];
 }
 export function coverageProblems(i: CoverageInput): string[]; // one line per problem; empty = pass
 export function storyCovers(source: string, file: string): string[];
 ```
-- A story file covers the component its meta's `component` is imported from, each `screenStory` id, or every export of the file named by the literal `parameters.coversFile`. Only the icon gallery uses that last form.
-- Problems: no story and not listed; listed but has a story; listed but doesn't exist; listed twice; empty reason; any listed id absent from the baseline. Moving an id from `notYet` to `exempt` is allowed.
-- Run as a script, it reads the baseline with `git show <merge-base origin/main>:storybook/coverage/…` and exits 1 with `git fetch origin main` advice if that ref is missing. When the merge-base has no lists, the baseline is the commit on this branch that first added `storybook/coverage/exempt.json` (the seed commit, which adds all 19 lists). It is `null` only until that commit exists. The script prints which commit it used. A shallow clone that can't see it is an error, not a pass.
+- Coverage requires a named story export. It counts the component its meta imports, an exported `screenStory` with a literal id, or the gallery's literal `parameters.coversFile: 'webview/icons.tsx'`.
+- Problems include missing coverage, stale or duplicate listings, empty exemption reasons, listings added after the baseline, removed screen states and re-listing a previously covered id. Moving an id from `notYet` to `exempt` is allowed.
+- The CLI reads the baseline from the merge base with `origin/main`. When that is HEAD, use its first parent. If the baseline has no lists, use the branch commit that first added `storybook/coverage/exempt.json` and seeded all 19 lists. It prints that commit and checks story history from the seed through the branch. A shallow clone or missing merge base fails with fetch advice.
 
 **C8. Story files.** One per exported component: `storybook/stories/<source folder under webview>/<component-in-kebab>.stories.tsx`, such as `stories/components/commit-diff-view.stories.tsx`. Titles: `Foundations/…`, `Primitives/<Name>`, `Components/<Area>/<Name>`, `Surfaces/<Name>`, `Screens/<Place>`. Every file has one story per meaningful state, a long-text story where it takes text, and an empty one where it takes a list. Callbacks use `fn()` from `storybook/test`.
 

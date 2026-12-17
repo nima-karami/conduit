@@ -10,7 +10,14 @@ export interface CoverageInput {
   stories: { file: string; covers: string[] }[];
   lists: Record<string, CoverageList>;
   baseline: string[] | null;
+  baselineScreens?: readonly string[] | null;
+  historicalCoverage?: readonly string[];
 }
 export function coverageProblems(input: CoverageInput): string[];
 export function storyCovers(source: string, file: string): string[];
-export function coverageBaseline(root: string): { commit: string | null; ids: string[] | null };
+export function coverageBaseline(root: string): {
+  commit: string | null;
+  ids: string[] | null;
+  screens: string[] | null;
+  historicalCoverage: string[];
+};
