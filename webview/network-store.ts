@@ -12,12 +12,48 @@ let state: NetworkState | null = null;
 let started = false;
 const listeners = new Set<() => void>();
 
+function keepAwaitingSnapshots(next: NetworkState): NetworkState {
+  if (state?.machineId !== next.machineId || !state.links.length) return next;
+  const previous = new Map(state.links.map((link) => [link.machineId, link]));
+  const retained = new Set<string>();
+  const links = next.links.map((link) => {
+    if (
+      link.trust !== 'own' ||
+      link.transport !== 'ssh' ||
+      link.snapshot !== null ||
+      link.state === 'revoked' ||
+      link.state === 'identity-changed' ||
+      link.state === 'incompatible' ||
+      link.peerCapabilities?.monitor === false
+    )
+      return link;
+    const before = previous.get(link.machineId);
+    if (
+      !before?.snapshot ||
+      before.linkId !== link.linkId ||
+      before.peerCapabilities?.monitor === false
+    )
+      return link;
+    // A restarted controller publishes its link state before it receives the first monitor snapshot.
+    retained.add(link.machineId);
+    const awaiting = link.state === 'up' || link.state === 'degraded';
+    return { ...link, state: awaiting ? ('down' as const) : link.state, snapshot: before.snapshot };
+  });
+  if (!retained.size) return next;
+  const machines = next.machines.map((machine) =>
+    retained.has(machine.machine_id) && (machine.state === 'up' || machine.state === 'degraded')
+      ? { ...machine, state: 'down' as const }
+      : machine,
+  );
+  return { ...next, links, machines };
+}
+
 function start(): void {
   if (started) return;
   started = true;
   subscribeHost((m) => {
     if (m.type !== 'network:state') return;
-    state = m.state;
+    state = keepAwaitingSnapshots(m.state);
     for (const l of [...listeners]) l();
   });
   post({ type: 'network:get' });

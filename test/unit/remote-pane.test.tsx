@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NetworkState } from '../../src/contracts/network-state';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 
 const h = vi.hoisted(() => ({
@@ -10,7 +11,9 @@ const h = vi.hoisted(() => ({
   listeners: new Set<(m: HostToWebview) => void>(),
   terms: [] as FakeTerm[],
   fits: 0,
+  writeBarriers: [] as (() => void)[],
   fitTo: { cols: 120, rows: 40 },
+  measuredRows: null as (() => number) | null,
   roCallbacks: [] as (() => void)[],
   settings: { terminalFontSize: 13, fontMono: '', theme: 'dark', surfaceColor: '#000' },
 }));
@@ -72,13 +75,15 @@ vi.mock('@xterm/xterm', () => ({
     }
     write(data: string, cb?: () => void) {
       this.written.push(data);
-      cb?.();
+      if (cb) h.writeBarriers.push(cb);
     }
     reset() {
       this.resets++;
     }
     focus() {
+      if (this.element?.closest('[style*="display: none"]')) return;
       this.focused++;
+      this.textarea?.focus();
     }
     resize(cols: number, rows: number) {
       this.cols = cols;
@@ -96,12 +101,12 @@ vi.mock('@xterm/xterm', () => ({
 vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
     proposeDimensions() {
-      return h.fitTo;
+      return { ...h.fitTo, rows: h.measuredRows?.() ?? h.fitTo.rows };
     }
     fit() {
       h.fits++;
       const t = h.terms[h.terms.length - 1];
-      t.resize(h.fitTo.cols, h.fitTo.rows);
+      t.resize(h.fitTo.cols, h.measuredRows?.() ?? h.fitTo.rows);
     }
   },
 }));
@@ -120,7 +125,14 @@ vi.mock('../../webview/settings', () => ({
 }));
 
 import { RemotePane, type RemotePaneProps } from '../../webview/components/remote-pane';
+import {
+  asKeyboardLanding,
+  cancelDocFocus,
+  requestDocFocus,
+  terminalFocusKey,
+} from '../../webview/focus-targets';
 import { MACHINES_STR } from '../../webview/machines-strings';
+import { remoteKeyId } from '../../webview/remote-sessions';
 
 const REMOTE = { machineId: 'm-0000000b', sessionId: 'r1' };
 const emit = async (m: HostToWebview) => {
@@ -203,11 +215,13 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  h.writeBarriers.length = 0;
   h.posted.length = 0;
   h.pasteIntoTerminal.mockClear();
   h.terms.length = 0;
   h.fits = 0;
   h.fitTo = { cols: 120, rows: 40 };
+  h.measuredRows = null;
   h.roCallbacks.length = 0;
   h.settings.terminalFontSize = 13;
 });
@@ -220,6 +234,36 @@ afterEach(async () => {
 });
 
 describe('RemotePane', () => {
+  it('the mounted but hidden terminal takes the pending keyboard focus when shown', async () => {
+    await renderPane(false);
+    await emit(attached(true));
+    const editor = document.body.appendChild(document.createElement('textarea'));
+    editor.focus();
+    try {
+      asKeyboardLanding(() => requestDocFocus(terminalFocusKey(remoteKeyId(REMOTE))));
+      expect(document.activeElement).toBe(editor);
+      await updatePane({ visible: true });
+      expect(document.activeElement).toBe(host.querySelector('.remote-pane textarea'));
+    } finally {
+      cancelDocFocus();
+      editor.remove();
+    }
+  });
+
+  it('a keyboard focus request waits for a visible remote terminal to attach', async () => {
+    await renderPane(true);
+    const editor = document.body.appendChild(document.createElement('textarea'));
+    editor.focus();
+    try {
+      asKeyboardLanding(() => requestDocFocus(terminalFocusKey(remoteKeyId(REMOTE))));
+      await emit(attached(true));
+      expect(document.activeElement).toBe(host.querySelector('.remote-pane textarea'));
+    } finally {
+      cancelDocFocus();
+      editor.remove();
+    }
+  });
+
   it('creates the terminal only after attach and writes firstPaint', async () => {
     await renderPane();
     expect(sent('remote:attach')).toHaveLength(1);
@@ -366,6 +410,13 @@ describe('RemotePane', () => {
     const term = h.terms[0];
     expect(host.textContent).toContain(MACHINES_STR.sizedFor('bee'));
     await act(async () => term.dataHandler?.('a'));
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 120, rows: 40 },
+    });
     expect(host.textContent).not.toContain(MACHINES_STR.sizedFor('bee'));
     await emit({
       type: 'remote:state',
@@ -376,6 +427,288 @@ describe('RemotePane', () => {
     });
     expect(host.textContent).toContain(MACHINES_STR.sizedFor('bee'));
     expect([term.cols, term.rows]).toEqual([90, 20]);
+  });
+
+  it('routes pointer-generated cursor bytes without taking the size', async () => {
+    await renderPane();
+    await emit(attached(true));
+    const term = h.terms[0];
+    const target = host.querySelector('.remote-pane-body');
+    if (!target) throw new Error('missing xterm host');
+    target.addEventListener('wheel', () => term.dataHandler?.('\x1b[A'));
+    document.addEventListener('mouseup', () => term.dataHandler?.('\x1b[D'), { once: true });
+    await act(async () =>
+      target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -140 })),
+    );
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, altKey: true }));
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, altKey: true }));
+    });
+    expect(sent('remote:resize')).toEqual([]);
+    expect(inputs()).toEqual(['\x1b[A', '\x1b[D']);
+    await act(async () => term.dataHandler?.('\x1b[A'));
+    expect(sent('remote:resize')).toHaveLength(1);
+  });
+
+  it('the size button measures without the hint or mirror scrollbar and sends one claim', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Mac' } });
+    const hint = host.querySelector<HTMLElement>('.terminal-size-hint');
+    const scroller = host.querySelector<HTMLElement>('.terminal-grid-scroll');
+    if (!hint || !scroller) throw new Error('missing mirror chrome');
+    h.measuredRows = () =>
+      hint.style.display === 'none' && scroller.style.overflowX === 'hidden' ? 40 : 38;
+    await act(async () => hint.querySelector('button')?.click());
+    expect(sent('remote:resize')).toEqual([
+      {
+        type: 'remote:resize',
+        viewId: 'v1',
+        machineId: REMOTE.machineId,
+        sessionId: REMOTE.sessionId,
+        claim: true,
+        cols: 120,
+        rows: 40,
+      },
+    ]);
+    expect(hint.style.display).toBe('');
+    expect(scroller.style.overflowX).toBe('');
+  });
+
+  it('Ctrl+C reaches the PTY during view resync without a size claim', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:state', viewId: 'v1', state: 'resyncing', since: null, size: null });
+    h.terms[0].dataHandler?.('\x03');
+    expect(inputs()).toEqual(['\x03']);
+    expect(sent('remote:resize')).toEqual([]);
+  });
+
+  it('reports a resize back to the last echoed size while a newer report is outstanding', async () => {
+    await renderPane();
+    await emit(attached(true));
+    h.fitTo = { cols: 100, rows: 30 };
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+    const resize = async (cols: number) => {
+      h.fitTo = { cols, rows: 30 };
+      await act(async () => {
+        for (const cb of h.roCallbacks) cb();
+      });
+    };
+    await resize(125);
+    await resize(100);
+    expect(sent('remote:resize').map((m) => m.type === 'remote:resize' && m.cols)).toEqual([
+      125, 100,
+    ]);
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 125, rows: 30 },
+    });
+    expect(h.terms[0].cols).toBe(100);
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 100, rows: 30 },
+    });
+    expect(h.terms[0].cols).toBe(100);
+  });
+
+  const online: NetworkState = {
+    machineId: 'local',
+    selfName: 'Local',
+    listening: [],
+    machines: [],
+    pairing: null,
+    pendingInvite: null,
+    links: [
+      {
+        machineId: REMOTE.machineId,
+        trust: 'own',
+        name: 'bee',
+        transport: 'ssh',
+        state: 'up',
+        editToken: 'test',
+        linkId: 'link-a',
+        since: '',
+        revokedBy: null,
+        addresses: [],
+        capabilities: { messaging: true, monitor: true, drive: true },
+        peerCapabilities: { messaging: true, monitor: true, drive: true },
+        unsupported: [],
+        fingerprint: '',
+        lastActivity: null,
+        snapshot: null,
+      },
+    ],
+  };
+
+  it('requests link state and reattaches after its server reconnects', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    expect(host.querySelector('.remote-pane-note')?.textContent).toBe(
+      MACHINES_STR.paneServerRestart,
+    );
+    expect(host.querySelector('[data-reconnect-machine]')).toBeNull();
+
+    await emit({ type: 'server:state', state: { state: 'connected' } });
+    expect(sent('network:get')).toHaveLength(1);
+    await emit({ type: 'network:state', state: online });
+    expect(sent('remote:attach')).toHaveLength(2);
+    expect(h.terms[0].disposed).toBe(true);
+  });
+
+  it('preserves the last screen of an ended pane after its server reconnects', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:state', viewId: 'v1', state: 'exited', since: null, size: null });
+    await updatePane({ peerExited: true });
+    await emit({ type: 'server:state', state: { state: 'reconnecting' } });
+    await emit({ type: 'server:state', state: { state: 'connected' } });
+    await emit({ type: 'network:state', state: online });
+    expect(sent('remote:attach')).toHaveLength(1);
+    expect(h.terms[0].disposed).toBe(false);
+    expect(h.terms[0].written.at(-1)).toContain(MACHINES_STR.processExited);
+  });
+
+  it('a first writable view refits when the serving server grants the grid', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+    expect(sent('remote:resize')).toEqual([
+      expect.objectContaining({ viewId: 'v1', cols: 120, rows: 40, claim: false }),
+    ]);
+  });
+
+  it('a held claim reports the proposal while leaving the live buffer at the shared grid', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Mac' } });
+    const term = h.terms[0];
+    term.dataHandler?.('a');
+    term.dataHandler?.('b');
+    expect(sent('remote:resize')).toEqual([
+      expect.objectContaining({ cols: 120, rows: 40, claim: true }),
+    ]);
+    expect(inputs()).toEqual(['a', 'b']);
+    expect([term.cols, term.rows]).toEqual([100, 30]);
+  });
+
+  it('retries an unanswered claim after 1.5 seconds', async () => {
+    await renderPane();
+    await emit(attached(true));
+    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Mac' } });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10000);
+    try {
+      h.terms[0].dataHandler?.('a');
+      clock.mockReturnValue(11499);
+      h.terms[0].dataHandler?.('b');
+      expect(sent('remote:resize')).toHaveLength(1);
+      clock.mockReturnValue(11500);
+      h.terms[0].dataHandler?.('c');
+      expect(sent('remote:resize')).toHaveLength(2);
+      expect(inputs()).toEqual(['a', 'b', 'c']);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('accepts an unchanged legacy claim without waiting for a size echo', async () => {
+    await renderPane();
+    await emit(attached(true));
+    h.fitTo = { cols: 100, rows: 30 };
+    await act(async () => h.terms[0].dataHandler?.('a'));
+    expect(sent('remote:resize')).toEqual([
+      expect.objectContaining({ cols: 100, rows: 30, claim: true }),
+    ]);
+    expect(host.querySelector('.terminal-size-hint')).toBeNull();
+  });
+
+  it.each(['you', 'other'] as const)(
+    'preserves the resync paint grid until ownership is %s',
+    async (owner) => {
+      await renderPane();
+      h.fitTo = { cols: 100, rows: 30 };
+      await emit(attached(true));
+      await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+      await emit({
+        type: 'remote:state',
+        viewId: 'v1',
+        state: 'resyncing',
+        since: null,
+        size: null,
+      });
+      h.fitTo = { cols: 120, rows: 35 };
+      const live = {
+        type: 'remote:state',
+        viewId: 'v1',
+        state: 'live',
+        since: null,
+        size: { cols: 200, rows: 30 },
+      } as const;
+      await emit(live);
+      await act(async () => {
+        for (const callback of h.roCallbacks) callback();
+      });
+      const term = h.terms[0];
+      expect(term.cols).toBe(200);
+      expect(sent('remote:resize')).toHaveLength(0);
+      await emit({ type: 'remote:data', viewId: 'v1', data: 'recovery paint' });
+      await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner, name: null } });
+      expect(term.written).toContain('recovery paint');
+      expect(term.cols).toBe(200);
+      expect(sent('remote:resize')).toHaveLength(0);
+      await act(async () => {
+        for (const complete of h.writeBarriers.splice(0)) complete();
+      });
+      if (owner === 'you') {
+        expect(term.cols).toBe(120);
+        expect(sent('remote:resize')).toEqual([
+          expect.objectContaining({ cols: 120, rows: 35, claim: false }),
+        ]);
+      } else {
+        expect(term.cols).toBe(200);
+        expect(sent('remote:resize')).toHaveLength(0);
+      }
+    },
+  );
+
+  it('a minor-11 mirror owner refits on the first counted input after a layout change', async () => {
+    await renderPane();
+    await emit(attached(true));
+    const term = h.terms[0];
+    await act(async () => term.dataHandler?.('a'));
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 120, rows: 40 },
+    });
+    h.fitTo = { cols: 105, rows: 35 };
+    await act(async () => {
+      for (const callback of h.roCallbacks) callback();
+      term.dataHandler?.('\x1b[I');
+    });
+    expect(sent('remote:resize')).toHaveLength(1);
+    await act(async () => term.dataHandler?.('b'));
+    expect(h.posted.slice(-2)).toEqual([
+      {
+        type: 'remote:resize',
+        machineId: REMOTE.machineId,
+        sessionId: REMOTE.sessionId,
+        viewId: 'v1',
+        claim: true,
+        cols: 105,
+        rows: 35,
+      },
+      { type: 'remote:input', machineId: REMOTE.machineId, sessionId: REMOTE.sessionId, data: 'b' },
+    ]);
   });
 
   it('no input after exited', async () => {

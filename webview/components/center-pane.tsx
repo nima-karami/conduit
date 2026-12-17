@@ -1,5 +1,12 @@
 import type { ReactNode } from 'react';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { adapterFor } from '../../src/conduit-mcp/adapters';
 import type { AgentCli } from '../../src/conduit-mcp/install-types';
 import type { McpNotConnected } from '../../src/conduit-mcp/ui-types';
@@ -25,10 +32,10 @@ import { type OpenDoc, type OpenMode, type ReviewSource, requestIdOfPath } from 
 import { tabStateKey } from '../editor-group-context';
 import { useFileSaveStatuses } from '../file-saves';
 import {
-  registerFocusTarget,
   requestDocFocus,
   terminalFocusKey,
   terminalTabFocusKey,
+  useTerminalFocusTarget,
 } from '../focus-targets';
 import type { GitActionIntent } from '../git-intent';
 import { IconClock } from '../icons';
@@ -331,20 +338,14 @@ export function CenterPane({
   const localHidden = groupOne.activeDocId !== null || remoteRow !== null;
   // The remote pane registers its own xterm; "Focus terminal" reaches it through the local key.
   const remoteFocusId = remoteRow && activeRemote ? remoteKeyId(activeRemote) : null;
-  // A layout effect: the terminal stack is shown in this same commit, and xterm cannot take focus
-  // while it is display:none.
-  useLayoutEffect(() => {
-    if (!activeId || groupOne.activeDocId !== null) return;
-    if (remoteFocusId !== null) {
-      const remoteKey = terminalFocusKey(remoteFocusId);
-      return registerFocusTarget(terminalFocusKey(activeId), {
-        focus: () => requestDocFocus(remoteKey),
-      });
-    }
-    return registerFocusTarget(terminalFocusKey(activeId), {
-      focus: () => requestTerminalFocus(activeId),
-    });
-  }, [activeId, groupOne.activeDocId, remoteFocusId]);
+  const focusTerminal = useCallback(() => {
+    if (remoteFocusId !== null) requestDocFocus(terminalFocusKey(remoteFocusId));
+    else if (activeId) requestTerminalFocus(activeId);
+  }, [activeId, remoteFocusId]);
+  useTerminalFocusTarget(
+    activeId && groupOne.activeDocId === null ? activeId : undefined,
+    focusTerminal,
+  );
   const shownDocs = layout.groups.flatMap((v) => v.docs.filter((d) => d.id === v.activeDocId));
   // A diff tab keeps showing what it last rendered while its key is re-read or evicted, so a
   // refresh never flashes "Loading diff…" (spec 2026-09-22-scoped-diff-tabs §2 "Refreshing").

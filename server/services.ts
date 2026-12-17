@@ -32,7 +32,7 @@ import type {
 import type { RuntimeHealth, SessionView, WindowPresence } from '../src/contracts/server-protocol';
 import type { InstanceNames } from '../src/contracts/session-identity';
 import type { AdoptedTerminal } from '../src/contracts/terminal-runtime';
-import type { SizeOwnerState } from '../src/contracts/terminal-size';
+import type { SizeOwnerState, SizeViewer } from '../src/contracts/terminal-size';
 import { folderKey } from '../src/folder-key';
 import { HcDisconnectedError } from '../src/hc-client';
 import type { HostPlatform } from '../src/lsp-binary';
@@ -308,21 +308,34 @@ export function createServices(o: ServicesOptions) {
     machineId = loaded.identity.machineId;
   }
   const appViewer = { kind: 'app' } as const;
-  const apps = new Set<object>();
+  const appViews = new Map<object, Set<string>>();
+  const viewOnApp = (peer: object, sessionId: string): boolean => {
+    let sessions = appViews.get(peer);
+    if (!sessions) {
+      sessions = new Set();
+      appViews.set(peer, sessions);
+    }
+    if (sessions.has(sessionId)) return false;
+    sessions.add(sessionId);
+    sizeOwner.viewing(sessionId, appViewer);
+    return true;
+  };
+  const currentSize = (sessionId: string) =>
+    runtime.lastSizeOf(sessionId) ?? runtime.get(sessionId)?.size;
+  const appOwner = (owner: SizeViewer | null): SizeOwnerState =>
+    owner?.kind === 'link'
+      ? { owner: 'other', name: network?.sizeOwnerName(owner) ?? null }
+      : { owner: owner ? 'you' : 'none', name: null };
   const sizeOwner = createSizeArbiter({
     announce(sessionId, size, owner) {
-      const appOwner: SizeOwnerState =
-        owner?.kind === 'link'
-          ? { owner: 'other', name: network?.sizeOwnerName(owner) ?? null }
-          : { owner: owner ? 'you' : 'none', name: null };
-      o.emit('term.size', { sessionId, size, owner: appOwner });
+      o.emit('term.size', { sessionId, size, owner: appOwner(owner) });
       network?.sizeAnnounced(sessionId, size);
     },
     apply(sessionId, size) {
       runtime.resize(sessionId, size);
       domain.resized(sessionId, size);
     },
-    currentSize: (sessionId) => runtime.lastSizeOf(sessionId) ?? runtime.get(sessionId)?.size,
+    currentSize,
     now: Date.now,
     after(fn, ms) {
       const timer = setTimeout(fn, ms);
@@ -349,6 +362,7 @@ export function createServices(o: ServicesOptions) {
       async onSessionDeleted(sessionId) {
         await m().launch.onSessionDeleted(sessionId);
         sizeOwner.forget(sessionId);
+        for (const sessions of appViews.values()) sessions.delete(sessionId);
         runtime.forgetSession(sessionId);
         attention.forgetSession(sessionId);
       },
@@ -457,7 +471,14 @@ export function createServices(o: ServicesOptions) {
           },
           emit: (state) => o.emit('network.changed', state),
           emitTo: o.emitTo,
-          sizeOwner,
+          sizeOwner: {
+            ...sizeOwner,
+            viewing(sessionId, viewer, initialSize) {
+              sizeOwner.viewing(sessionId, viewer);
+              if (initialSize && !runtime.lastSizeOf(sessionId) && !sizeOwner.ownerOf(sessionId))
+                sizeOwner.report(sessionId, viewer, { size: initialSize, claim: true });
+            },
+          },
           observe: (sessionId, events) => runtime.observe(sessionId, events),
           log: {
             debug: (msg, data) => log.debug('network', msg, data),
@@ -871,13 +892,23 @@ export function createServices(o: ServicesOptions) {
         const size = { cols: int(p, 'cols'), rows: int(p, 'rows') };
         if (p.claim !== undefined && typeof p.claim !== 'boolean')
           throw new RpcFault('invalid', 'Expected claim');
-        apps.add(peer);
+        viewOnApp(peer, sessionId);
         sizeOwner.report(sessionId, appViewer, { size, claim: p.claim === true });
         return { result: {} };
       }
       case 'term.facts': {
         if (!isFacts(p.facts)) throw new RpcFault('invalid', 'Expected facts');
-        runtime.facts(str(p, 'sessionId'), p.facts);
+        const sessionId = str(p, 'sessionId');
+        runtime.facts(sessionId, p.facts);
+        if (viewOnApp(peer, sessionId)) {
+          const size = currentSize(sessionId);
+          if (size)
+            o.emitTo(peer, 'term.size', {
+              sessionId,
+              size,
+              owner: appOwner(sizeOwner.ownerOf(sessionId)),
+            });
+        }
         return { result: {} };
       }
       case 'ui.presence': {
@@ -942,8 +973,11 @@ export function createServices(o: ServicesOptions) {
     closeSession,
     connected: () => domain.reloadAgents(),
     disconnected: (peer: object) => {
-      if (apps.delete(peer) && !apps.size)
-        sizeOwner.leftEverywhere((viewer) => viewer.kind === 'app');
+      const sessions = appViews.get(peer);
+      appViews.delete(peer);
+      for (const id of sessions ?? []) {
+        if (![...appViews.values()].some((views) => views.has(id))) sizeOwner.left(id, appViewer);
+      }
       network?.disconnected(peer);
       server.appDisconnected(peer);
     },

@@ -141,3 +141,20 @@ describe('routeAttention', () => {
     expect(to.openThread).not.toHaveBeenCalled();
   });
 });
+
+it('selects the terminal in a remote-only document group without closing its file', () => {
+  const remote = { machineId: 'machine-b', sessionId: 'agent-b' };
+  const remoteOwner = `remote:${remote.machineId}:${remote.sessionId}`;
+  const withFile = docsReducer(initialDocs, {
+    type: 'open',
+    kind: 'remote-file',
+    path: '/work/size-note.txt',
+    sessionId: remoteOwner,
+    machine: remote,
+  });
+  const oldLocalTarget = docsReducer(withFile, { type: 'activate', id: null, sessionId: '' });
+  expect(groupActive(oldLocalTarget, remoteOwner, 1)).toBe(withFile.activeId);
+  const shownTarget = docsReducer(withFile, { type: 'activate', id: null, sessionId: remoteOwner });
+  expect(groupActive(shownTarget, remoteOwner, 1)).toBeNull();
+  expect(shownTarget.docs).toEqual(withFile.docs);
+});
