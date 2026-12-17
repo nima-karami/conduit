@@ -60,7 +60,7 @@ function rowWith(
     machineName: 'box',
     machineState,
     session,
-    parentSessionId: null,
+    parentId: null,
   };
 }
 

@@ -646,9 +646,27 @@ describe('coerceSettings — sidebar panel views', () => {
       runningOnly: false,
       needsYou: false,
       kinds: [],
+      machines: [],
     });
     expect(r.sidebarSpacesView).toEqual({ sort: 'manual', hideEmpty: false });
     expect(r.sidebarLinksView).toEqual({ sort: 'online', show: 'everyone' });
+  });
+
+  it('restores a saved Agents view from before machine filters', () => {
+    const sidebarAgentsView = {
+      sort: 'created',
+      group: 'space',
+      runningOnly: true,
+      needsYou: true,
+      kinds: ['codex'],
+    };
+    expect(
+      restoreSettings(JSON.stringify({ version: 1, settings: { sidebarAgentsView } }))
+        .sidebarAgentsView,
+    ).toEqual({
+      ...sidebarAgentsView,
+      machines: [],
+    });
   });
 
   it('survive a restart: serialize then restore', () => {
@@ -660,6 +678,7 @@ describe('coerceSettings — sidebar panel views', () => {
         runningOnly: true,
         needsYou: false,
         kinds: ['claude', 'cursor'],
+        machines: ['m-00000002', 'local'],
       },
       sidebarSpacesView: { sort: 'recent', hideEmpty: true },
       sidebarLinksView: { sort: 'name', show: 'machines' },
@@ -670,6 +689,7 @@ describe('coerceSettings — sidebar panel views', () => {
         group: 'type',
         runningOnly: true,
         kinds: ['claude', 'cursor'],
+        machines: ['local', 'm-00000002'],
       },
       sidebarSpacesView: { sort: 'recent', hideEmpty: true },
       sidebarLinksView: { sort: 'name', show: 'machines' },

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,6 +10,7 @@ import {
 } from 'react';
 import { resolveAgentIcon } from '../../src/agent-icon';
 import { sessionAgentLabel } from '../../src/agent-label';
+import type { AgentNode } from '../../src/agent-node';
 import {
   type AgentTreeGroup,
   type AgentTreeModel,
@@ -33,7 +35,13 @@ import {
   type SidebarUiState,
   type SpaceSelection,
 } from '../../src/sidebar-state';
-import { agentKindOf, hasAgentFilters, viewSpaceRows } from '../../src/sidebar-view';
+import {
+  agentKindOf,
+  effectiveAgentsView,
+  hasAgentFilters,
+  machineGroupKey,
+  viewSpaceRows,
+} from '../../src/sidebar-view';
 import { staleSessionIds } from '../../src/stale-sessions';
 import type { AgentDefinition, Project, Session } from '../../src/types';
 import { post } from '../bridge';
@@ -41,10 +49,12 @@ import { agentRowTooltip } from '../card-fields';
 import { MCP_STR } from '../conduit-mcp-strings';
 import { requestHost } from '../host-request';
 import { IconBoard, IconPencil, IconPlus, IconSearch, IconSettings, IconTrash } from '../icons';
+import { MACHINES_STR } from '../machines-strings';
 import { cardMcpStatus } from '../mcp-card-status';
 import { type MoveGrip, panelMoveDragProps } from '../panel-move-grip';
 import { type MoveSession, projectAnnouncer } from '../project-announcer';
-import type { RemoteKey, RemoteSessionRow as RemoteRow } from '../remote-sessions';
+import { type RemoteKey, type RemoteSessionRow as RemoteRow, remoteNode } from '../remote-sessions';
+import { computeWindow } from '../review-window';
 import {
   applyRowClick,
   descendantIds,
@@ -69,7 +79,7 @@ import {
   SpaceRow,
 } from './project-group-header';
 import type { RefusalChipData } from './refusal-chip';
-import { RemoteSessionRow } from './remote-session-row';
+import { RemoteSessionRow, remoteSessionIcon } from './remote-session-row';
 import { AgentRow, RenameInput, type RowGuides } from './session-card';
 import { ViewMenu } from './view-menu';
 
@@ -84,80 +94,31 @@ interface FlatRow {
   lastChild: boolean;
 }
 
-/** One remote session drawn under its lead (plan decision 8). */
-interface FlatRemote {
-  remote: RemoteRow;
-  depth: number;
-  guides: RowGuides;
-  lastChild: boolean;
-}
-
-/** The tree's direct children, in pointer and keyboard order. */
 type TreeItem =
   | { kind: 'group'; key: AgentGroupKey; navId: string; group: AgentTreeGroup }
-  | { kind: 'row'; key: string; navId: string; row: FlatRow; group: AgentGroupKey }
-  | { kind: 'remote'; key: string; navId: string; flat: FlatRemote; group: AgentGroupKey };
+  | { kind: 'row'; key: string; navId: string; row: FlatRow; group: AgentGroupKey };
 
-const REMOTE_NAV = 'remote:';
-const isRemoteNavId = (id: string) => id.startsWith(REMOTE_NAV);
+const WINDOW_THRESHOLD = 100;
+const EMPTY_MEASUREMENTS = new Map<number, number>();
 
 /**
  * Depth-first over each unfolded group, iteratively (ancestry comes from persisted, possibly
  * malformed records). Guides say, per ancestor level, whether that ancestor has a later sibling,
- * so its vertical connector carries on past this row. A lead's remote sessions are its last
- * children, so they follow its local subtree.
+ * so its vertical connector carries on past this row.
  */
-function flattenGroup(
-  model: AgentTreeModel,
-  rootIds: readonly string[],
-  remoteByLead: ReadonlyMap<string, readonly RemoteRow[]>,
-): (FlatRow | FlatRemote)[] {
-  type Entry = {
-    id: string;
-    remote: RemoteRow | null;
-    guides: boolean[];
-    last: boolean;
-    depth: number;
-  };
-  const out: (FlatRow | FlatRemote)[] = [];
-  const stack: Entry[] = rootIds
-    .map((id) => ({
-      id,
-      remote: null,
-      guides: [] as boolean[],
-      last: true,
-      depth: model.rows[id]?.depth ?? 0,
-    }))
-    .reverse();
+function flattenGroup(model: AgentTreeModel, rootIds: readonly string[]): FlatRow[] {
+  const out: FlatRow[] = [];
+  const stack: FlatRow[] = rootIds.map((id) => ({ id, guides: [], lastChild: true })).reverse();
   while (stack.length > 0) {
-    const cur = stack.pop() as Entry;
-    if (cur.remote) {
-      out.push({ remote: cur.remote, depth: cur.depth, guides: cur.guides, lastChild: cur.last });
-      continue;
-    }
-    const row = model.rows[cur.id];
+    const curr = stack.pop();
+    if (!curr) break;
+    const row = model.rows[curr.id];
     if (!row) continue;
-    out.push({ id: cur.id, guides: cur.guides, lastChild: cur.last });
+    out.push(curr);
     if (row.folded) continue;
-    const kidGuides = row.depth === 0 ? [] : [...cur.guides, !cur.last];
-    const kids: Entry[] = [
-      ...row.childIds.map((id) => ({
-        id,
-        remote: null,
-        guides: kidGuides,
-        last: false,
-        depth: row.depth + 1,
-      })),
-      ...(remoteByLead.get(cur.id) ?? []).map((r) => ({
-        id: r.id,
-        remote: r,
-        guides: kidGuides,
-        last: false,
-        depth: row.depth + 1,
-      })),
-    ];
-    for (let i = kids.length - 1; i >= 0; i--)
-      stack.push({ ...kids[i], last: i === kids.length - 1 });
+    const guides = row.depth === 0 ? [] : [...curr.guides, !curr.lastChild];
+    for (let i = row.childIds.length - 1; i >= 0; i--)
+      stack.push({ id: row.childIds[i], guides, lastChild: i === row.childIds.length - 1 });
   }
   return out;
 }
@@ -244,6 +205,7 @@ export function Sidebar({
   linksPanel,
   activeRemoteId,
   onSelectRemote,
+  onCloseRemote,
   onMoveSession,
   externalTreeParentIds,
   expandTreeParent,
@@ -292,11 +254,11 @@ export function Sidebar({
   onSessionDragEnd?: (sessionId: string, screenX: number, screenY: number) => void;
   // The panel is rendered barless, so the Spaces header doubles as the panel-move drag surface.
   moveGrip?: MoveGrip;
-  /** Remote sessions over ssh links, each with its lead's local id (plan decision 6). */
   remoteRows: readonly RemoteRow[];
   linksPanel: React.ReactNode;
   activeRemoteId: string | null;
   onSelectRemote: (key: RemoteKey) => void;
+  onCloseRemote?: (key: RemoteKey) => void;
   onMoveSession: MoveSession;
 }) {
   const tree = useSidebarTreeState();
@@ -305,6 +267,7 @@ export function Sidebar({
   const baseId = useId();
   const filterId = `${baseId}-filter`;
   const treeRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLButtonElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const newAgentRef = useRef<HTMLButtonElement>(null);
@@ -352,15 +315,43 @@ export function Sidebar({
   );
   const labelFor = useCallback((s: Session) => sessionAgentLabel(agents, s), [agents]);
 
+  const nodes = useMemo<AgentNode[]>(
+    () => [...sessions, ...remoteRows.map(remoteNode)],
+    [sessions, remoteRows],
+  );
+  const remoteById = useMemo(() => new Map(remoteRows.map((r) => [r.id, r])), [remoteRows]);
+  const linkedMachines = useMemo(
+    () =>
+      (machines ?? [])
+        .map((m) => ({
+          id: m.machine_id,
+          name: m.machine,
+          offline: m.state !== 'up' && m.state !== 'degraded',
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [machines],
+  );
+  const machineGroup = new Map<string, { name: string; offline: boolean }>(
+    linkedMachines.map((m) => [machineGroupKey(m.id), m]),
+  );
+  for (const node of nodes) {
+    if (node.remote) {
+      const key = machineGroupKey(node.remote.machineId);
+      if (!machineGroup.has(key))
+        machineGroup.set(key, { name: node.remote.machineName, offline: node.remote.offline });
+    }
+  }
+  const currentView = effectiveAgentsView(agentsView, new Set(linkedMachines.map((m) => m.id)));
+
   const spaceRows = useMemo(
     () =>
       buildSpaceRows({
         projects,
-        sessions,
+        sessions: nodes,
         runtime,
         askSessionIds,
       }),
-    [projects, sessions, runtime, askSessionIds],
+    [projects, nodes, runtime, askSessionIds],
   );
   const visibleSpaceRows = useMemo(
     () =>
@@ -519,64 +510,51 @@ export function Sidebar({
   const matchingIds = useMemo(
     () =>
       new Set(
-        sessions
-          .filter((s) =>
-            sessionMatchesFilter(s, filter, {
-              projectName: projectName(s.projectId),
-              agentLabel: labelFor(s),
-            }),
-          )
-          .map((s) => s.id),
+        nodes
+          .filter((node) => {
+            const local = sessionsById.get(node.id);
+            const remote = remoteById.get(node.id);
+            const machine = remote && machines?.find((m) => m.machine_id === remote.key.machineId);
+            return sessionMatchesFilter(node, filter, {
+              projectName: projectName(node.projectId),
+              agentLabel: local ? labelFor(local) : (remote?.session.agent ?? ''),
+              machineName: machine?.machine ?? remote?.machineName,
+            });
+          })
+          .map((node) => node.id),
       ),
-    [sessions, filter, projectName, labelFor],
+    [nodes, filter, projectName, labelFor, sessionsById, remoteById, machines],
   );
   const kindOf = useCallback(
-    (s: Session) =>
-      agentKindOf(
+    (node: AgentNode) => {
+      const remote = remoteById.get(node.id);
+      if (remote) return agentKindOf(remoteSessionIcon(remote.session));
+      const s = sessionsById.get(node.id);
+      if (!s) return 'other';
+      return agentKindOf(
         resolveAgentIcon({
           session: s,
           agents,
           boundCli: bindings[s.id]?.cli,
           handle: bindings[s.id]?.handle,
         }),
-      ),
-    [agents, bindings],
+      );
+    },
+    [agents, bindings, remoteById, sessionsById],
   );
   // The By space groups follow the order the Spaces panel shows.
   const groupSpaces = useMemo(
     () => visibleSpaceRows.flatMap((r) => (r.projectId === null ? [] : [{ id: r.projectId }])),
     [visibleSpaceRows],
   );
-  // A remote session is drawn under its local lead only; with no lead it lives under its machine.
-  const remoteByLead = useMemo(() => {
-    const byLead = new Map<string, RemoteRow[]>();
-    for (const r of remoteRows) {
-      if (r.parentSessionId === null) continue;
-      const list = byLead.get(r.parentSessionId) ?? [];
-      list.push(r);
-      byLead.set(r.parentSessionId, list);
-    }
-    return byLead;
-  }, [remoteRows]);
-  const remoteChildren = useMemo(
-    () => new Map([...remoteByLead].map(([id, list]) => [id, list.length] as const)),
-    [remoteByLead],
-  );
-  const remoteById = useMemo(() => new Map(remoteRows.map((r) => [r.id, r])), [remoteRows]);
-  // Each remote row's lead as last seen, so a row that vanishes still hands focus to its lead.
-  const leadOfRemote = useRef(new Map<string, string>());
-  useEffect(() => {
-    for (const r of remoteRows)
-      if (r.parentSessionId !== null) leadOfRemote.current.set(r.id, r.parentSessionId);
-  }, [remoteRows]);
   const knownSessionIds = useMemo(
-    () => new Set([...sessionsById.keys(), ...(externalTreeParentIds ?? [])]),
-    [sessionsById, externalTreeParentIds],
+    () => new Set([...nodes.map((node) => node.id), ...(externalTreeParentIds ?? [])]),
+    [nodes, externalTreeParentIds],
   );
   const model = useMemo(
     () =>
       buildAgentTree({
-        sessions,
+        sessions: nodes,
         knownSessionIds,
         runtime,
         ui,
@@ -585,10 +563,10 @@ export function Sidebar({
         view: agentsView,
         kindOf,
         spaces: groupSpaces,
-        remoteChildren,
+        machines: linkedMachines,
       }),
     [
-      sessions,
+      nodes,
       knownSessionIds,
       runtime,
       ui,
@@ -597,21 +575,23 @@ export function Sidebar({
       agentsView,
       kindOf,
       groupSpaces,
-      remoteChildren,
+      linkedMachines,
     ],
   );
+  const activeTreeId = activeRemoteId ?? activeId;
   // Reveal once per change of the active agent, as soon as its session exists and the saved fold
   // state has landed; a fold the user makes afterwards stays folded.
   const revealedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!tree.hydrated || activeId === undefined || revealedRef.current === activeId) return;
-    if (!sessions.some((s) => s.id === activeId)) return;
+    if (!tree.hydrated || activeTreeId === undefined || revealedRef.current === activeTreeId)
+      return;
+    if (!knownSessionIds.has(activeTreeId)) return;
     // A Space or search that hides the active row consumes the reveal; switching Space later must
     // not unfold what the user folded.
-    revealedRef.current = activeId;
-    const next = revealActive(ui, model, activeId);
+    revealedRef.current = activeTreeId;
+    const next = revealActive(ui, model, activeTreeId);
     if (next !== ui) updateUi(next);
-  }, [tree.hydrated, activeId, sessions, model, ui, updateUi]);
+  }, [tree.hydrated, activeTreeId, knownSessionIds, model, ui, updateUi]);
   // One flat list of direct children of the tree — group headers and rows alike — so a row whose
   // state moves it to another group keeps its DOM node, its focus and an open rename.
   const items = useMemo(() => {
@@ -621,14 +601,11 @@ export function Sidebar({
       if (g.key !== 'flat')
         out.push({ kind: 'group', key: g.key, navId: groupNavId(g.key), group: g });
       if (g.folded) continue;
-      for (const f of flattenGroup(model, g.rootIds, remoteByLead)) {
-        if ('remote' in f)
-          out.push({ kind: 'remote', key: f.remote.id, navId: f.remote.id, flat: f, group: g.key });
-        else out.push({ kind: 'row', key: f.id, navId: f.id, row: f, group: g.key });
-      }
+      for (const row of flattenGroup(model, g.rootIds))
+        out.push({ kind: 'row', key: row.id, navId: row.id, row, group: g.key });
     }
     return out;
-  }, [model, remoteByLead]);
+  }, [model]);
   const navIds = useMemo(() => items.map((it) => it.navId), [items]);
   const groupOfRow = useMemo(
     () =>
@@ -638,8 +615,8 @@ export function Sidebar({
   const visibleIds = model.visibleIds;
   // Visible session rows in order: the axis a Shift+click range is cut from.
   const visibleRowIds = useMemo(
-    () => items.flatMap((it) => (it.kind === 'row' ? [it.key] : [])),
-    [items],
+    () => items.flatMap((it) => (it.kind === 'row' && sessionsById.has(it.key) ? [it.key] : [])),
+    [items, sessionsById],
   );
   const visibleRowSet = useMemo(() => new Set(visibleRowIds), [visibleRowIds]);
   useEffect(() => {
@@ -668,7 +645,9 @@ export function Sidebar({
     const selected = new Set(ids);
     return {
       selectedIds: selection.ids.includes(id) ? ids : [],
-      subAgentIds: descendantIds((x) => model.rows[x]?.childIds ?? [], id),
+      subAgentIds: descendantIds((x) => model.rows[x]?.childIds ?? [], id).filter((x) =>
+        sessionsById.has(x),
+      ),
       move: {
         targets: sessions.filter((s) => !wouldCreateTreeCycle(sessionsById, selected, s.id)),
         run: (parentId) => void reparent(ids, parentId),
@@ -686,8 +665,12 @@ export function Sidebar({
   }, [visibleIds, reportVisibleIds]);
 
   const sinces = useMemo(
-    () => visibleIds.map((id) => model.rows[id].stateSince),
-    [visibleIds, model],
+    () =>
+      visibleIds.flatMap((id) => {
+        const since = model.rows[id].stateSince;
+        return since === 0 && remoteById.has(id) ? [] : [since];
+      }),
+    [visibleIds, model, remoteById],
   );
   const now = useAgeClock(sinces);
 
@@ -697,25 +680,109 @@ export function Sidebar({
   const tabId =
     focusId !== null && navIds.includes(focusId)
       ? focusId
-      : activeId !== undefined && navIds.includes(activeId)
-        ? activeId
+      : activeTreeId !== undefined && navIds.includes(activeTreeId)
+        ? activeTreeId
         : (navIds[0] ?? null);
-  const activeShown = activeId !== undefined && navIds.includes(activeId);
-  useEffect(() => {
-    if (activeId === undefined || !activeShown) return;
-    treeRef.current
-      ?.querySelector(`[role="treeitem"][data-sessionid="${cssId(activeId)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [activeId, activeShown]);
-  const focusItem = useCallback((navId: string) => {
-    setFocusId(navId);
-    const sel = isGroupNavId(navId)
-      ? `[role="treeitem"][data-agent-group="${cssId(navId.slice(GROUP_NAV.length))}"]`
-      : isRemoteNavId(navId)
-        ? `[role="treeitem"][data-remote-id="${cssId(navId)}"]`
-        : `[role="treeitem"][data-sessionid="${cssId(navId)}"]`;
-    treeRef.current?.querySelector<HTMLElement>(sel)?.focus();
+  const windowed = items.length > WINDOW_THRESHOLD;
+  const [scroll, setScroll] = useState({ top: 0, height: 600, root: 30, child: 26 });
+  const readScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || !windowed) return;
+    const css = getComputedStyle(el);
+    setScroll({
+      top: el.scrollTop,
+      height: el.clientHeight || 600,
+      root: Number.parseFloat(css.getPropertyValue('--density-agent-row-h')) || 30,
+      child: Number.parseFloat(css.getPropertyValue('--density-agent-child-h')) || 26,
+    });
+  }, [windowed]);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !windowed) return;
+    readScroll();
+    const observer = new ResizeObserver(readScroll);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [readScroll, windowed]);
+  const rowHeight = (index: number) => {
+    const item = items[index];
+    return (
+      (item.kind === 'group' || model.rows[item.key].depth === 0 ? scroll.root : scroll.child) + 1
+    );
+  };
+  const slice = windowed
+    ? computeWindow({
+        count: items.length,
+        scrollTop: scroll.top,
+        viewportHeight: scroll.height,
+        overscanPx: scroll.height / 2,
+        estimate: rowHeight,
+        measured: EMPTY_MEASUREMENTS,
+      })
+    : { startIndex: 0, endIndex: items.length - 1, padTop: 0, padBottom: 0 };
+  const renderedTreeItems: (TreeItem | { kind: 'gap'; key: string; height: number })[] = [];
+  let gap = 0;
+  for (const [index, item] of items.entries()) {
+    const kept =
+      (index >= slice.startIndex && index <= slice.endIndex) ||
+      item.navId === tabId ||
+      item.key === renamingId ||
+      dragIds?.has(item.key);
+    if (!kept) {
+      gap += rowHeight(index);
+      continue;
+    }
+    if (gap > 0) renderedTreeItems.push({ kind: 'gap', key: `gap:${item.navId}`, height: gap - 1 });
+    gap = 0;
+    renderedTreeItems.push(item);
+  }
+  if (gap > 0) renderedTreeItems.push({ kind: 'gap', key: 'gap:end', height: gap - 1 });
+  const itemElement = useCallback((navId: string) => {
+    const selector = isGroupNavId(navId)
+      ? `[data-agent-group="${cssId(navId.slice(GROUP_NAV.length))}"]`
+      : `[data-sessionid="${cssId(navId)}"], [data-remote-id="${cssId(navId)}"]`;
+    return treeRef.current?.querySelector<HTMLElement>(selector);
   }, []);
+  const pendingFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = pendingFocus.current;
+    if (id === null) return;
+    const element = itemElement(id);
+    if (element) {
+      pendingFocus.current = null;
+      element.focus();
+    }
+  });
+  const ensureWindow = (id: string) => {
+    const index = navIds.indexOf(id);
+    const el = scrollRef.current;
+    if (!el || index < 0 || !windowed || itemElement(id)) return;
+    let offset = 0;
+    for (let i = 0; i < index; i++) offset += rowHeight(i);
+    el.scrollTop = offset;
+    readScroll();
+  };
+  const activeWindowRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (
+      activeTreeId === undefined ||
+      !navIds.includes(activeTreeId) ||
+      activeWindowRef.current === activeTreeId
+    )
+      return;
+    activeWindowRef.current = activeTreeId;
+    if (itemElement(activeTreeId)) itemElement(activeTreeId)?.scrollIntoView({ block: 'nearest' });
+    else ensureWindow(activeTreeId);
+  });
+  const focusItem = (navId: string) => {
+    setFocusId(navId);
+    const element = itemElement(navId);
+    if (element) element.focus();
+    else {
+      pendingFocus.current = navId;
+      ensureWindow(navId);
+    }
+  };
 
   const [focusAfterMove, setFocusAfterMove] = useState<readonly string[] | null>(null);
   useEffect(() => {
@@ -723,7 +790,7 @@ export function Sidebar({
     const id = focusAfterMove.find((candidate) => visibleRowSet.has(candidate));
     if (id !== undefined) focusItem(id);
     setFocusAfterMove(null);
-  }, [focusAfterMove, focusItem, visibleRowSet]);
+  });
 
   async function reparent(ids: readonly string[], parentId: string | null) {
     const reply = await requestHost(
@@ -785,9 +852,12 @@ export function Sidebar({
     const active = document.activeElement;
     if (active && active !== document.body && !treeRef.current?.contains(active)) return;
     let next: string | undefined;
-    let p = isRemoteNavId(focusId)
-      ? (remoteById.get(focusId)?.parentSessionId ?? leadOfRemote.current.get(focusId) ?? null)
-      : (model.rows[focusId]?.parentId ?? null);
+    const vanishedRemote = !knownSessionIds.has(focusId) && focusId.startsWith('remote:');
+    let p = model.rows[focusId]?.parentId ?? null;
+    if (vanishedRemote) {
+      const index = prev.indexOf(focusId);
+      next = prev.slice(index + 1).find((id) => navIds.includes(id) && !isGroupNavId(id));
+    }
     while (p !== null && next === undefined) {
       if (navIds.includes(p)) next = p;
       else p = model.rows[p]?.parentId ?? null;
@@ -810,7 +880,7 @@ export function Sidebar({
       treeHadFocusRef.current = false;
       newAgentRef.current?.focus();
     }
-  }, [navIds, groupOfRow, focusId, model, remoteById, focusItem]);
+  });
 
   const toggleFold = (id: string) => {
     const folded = ui.foldedSessions.includes(id);
@@ -834,6 +904,24 @@ export function Sidebar({
   const noteMenuRow = (id: string) => {
     setFocusId(id);
     treeHadFocusRef.current = true;
+  };
+
+  const openRemoteMenu = (
+    row: RemoteRow,
+    at: Pick<MenuState, 'x' | 'y' | 'anchor' | 'keyboard'>,
+  ) => {
+    noteMenuRow(row.id);
+    const items: MenuItem[] = [
+      { label: SIDEBAR_STR.viewMenu.openRemote, onClick: () => onSelectRemote(row.key) },
+    ];
+    if (row.session.status === 'running' && onCloseRemote) {
+      items.push({
+        label: SIDEBAR_STR.menu.close,
+        disabled: row.machineState !== 'up' && row.machineState !== 'degraded',
+        onClick: () => onCloseRemote(row.key),
+      });
+    }
+    setMenu({ ...at, items });
   };
 
   const onTreeKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -903,24 +991,11 @@ export function Sidebar({
       // Enter and Space are the header button's own click.
       return;
     }
-    if (isRemoteNavId(navId)) {
-      const r = remoteById.get(navId);
-      if (!r) return;
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        if (r.parentSessionId !== null && navIds.includes(r.parentSessionId))
-          focusItem(r.parentSessionId);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        setFocusId(navId);
-        onSelectRemote(r.key);
-      }
-      return;
-    }
     const id = navId;
     const row = model.rows[id];
     if (!row) return;
-    const hasKids = row.childIds.length > 0 || row.remoteChildCount > 0;
+    const hasKids = row.childIds.length > 0;
+    const remote = remoteById.get(id);
     switch (e.key) {
       case 'ArrowRight': {
         if (!hasKids) return;
@@ -929,7 +1004,7 @@ export function Sidebar({
           toggleFold(id);
           return;
         }
-        const first = row.childIds[0] ?? remoteByLead.get(id)?.[0]?.id;
+        const first = row.childIds[0];
         if (first !== undefined) focusItem(first);
         return;
       }
@@ -944,20 +1019,31 @@ export function Sidebar({
       }
       case 'Enter':
         e.preventDefault();
-        setSelection(selectPlain(id));
-        onSelect(id);
+        if (remote) onSelectRemote(remote.key);
+        else {
+          setSelection(selectPlain(id));
+          onSelect(id);
+        }
         return;
       case ' ':
         e.preventDefault();
+        if (remote) return;
         setSelection((cur) => applyRowClick(cur, id, { ctrl: true, shift: false }, visibleRowIds));
         return;
       case 'F2':
+        if (remote) return;
         e.preventDefault();
         onSetRenaming(id);
         return;
       case 'ContextMenu':
       case 'F10': {
         if (e.key === 'F10' && !e.shiftKey) return;
+        if (remote) {
+          e.preventDefault();
+          const anchor = el.getBoundingClientRect();
+          openRemoteMenu(remote, { x: anchor.left, y: anchor.bottom, anchor, keyboard: true });
+          return;
+        }
         const s = sessionsById.get(id);
         if (!onRowMenu || !s) return;
         // Claimed here, so the browser's own contextmenu event never opens a second menu.
@@ -981,26 +1067,43 @@ export function Sidebar({
   // Status changes into Needs you or Done are announced once; ages never are (spec §9).
   const [treeAnnouncement, setTreeAnnouncement] = useState('');
   const lastStatesRef = useRef<Map<string, AgentState> | null>(null);
+  const lastMachineStates = useRef(new Map<string, { offline: boolean; hasConnected: boolean }>());
   useEffect(() => {
     const next = new Map(Object.values(model.rows).map((r) => [r.sessionId, r.state]));
     const prev = lastStatesRef.current;
     lastStatesRef.current = next;
-    if (!prev) return;
     const said: string[] = [];
+    const previousMachines = lastMachineStates.current;
+    lastMachineStates.current = new Map();
+    for (const [id, machine] of machineGroup) {
+      const previous = previousMachines.get(id);
+      lastMachineStates.current.set(id, {
+        offline: machine.offline,
+        hasConnected: !machine.offline || previous?.hasConnected === true,
+      });
+      if (previous?.hasConnected && previous.offline !== machine.offline) {
+        said.push(
+          machine.offline
+            ? MACHINES_STR.paneOffline(machine.name)
+            : MACHINES_STR.machineReconnected(machine.name),
+        );
+      }
+    }
     for (const [id, st] of next) {
-      if (prev.get(id) === undefined || prev.get(id) === st) continue;
+      if (prev?.get(id) === undefined || prev.get(id) === st) continue;
       if (st !== 'blocked' && st !== 'done') continue;
-      const s = sessionsById.get(id);
+      const s = nodes.find((node) => node.id === id);
       if (s) {
         const statusText = agentRowStatusText(s, st, askSessionIds.has(id));
-        const state = `${s.name}: ${SIDEBAR_STR.state(st)}`;
+        const name = s.remote ? `${s.name} on ${s.remote.machineName}` : s.name;
+        const state = `${name}: ${SIDEBAR_STR.state(st)}`;
         said.push(statusText ? `${state}. ${SIDEBAR_STR.agentSays(statusText)}` : state);
       }
     }
     // A live region speaks only on a change, so a repeat differs by a zero-width space.
     const text = said.join('. ');
     if (said.length > 0) setTreeAnnouncement((cur) => (cur === text ? `${text}${ZWSP}` : text));
-  }, [model, sessionsById, askSessionIds]);
+  });
 
   // ---- Search ---------------------------------------------------------------------------------
   // Bumped on every reveal, so a reveal of an already open filter still moves focus to it.
@@ -1156,34 +1259,41 @@ export function Sidebar({
     );
   };
 
-  const renderRemote = (f: FlatRemote) => (
-    <RemoteSessionRow
-      key={f.remote.id}
-      row={f.remote}
-      depth={f.depth}
-      level={f.depth + 2}
-      guides={f.guides}
-      lastChild={f.lastChild}
-      selected={activeRemoteId === f.remote.id}
-      tabbable={f.remote.id === tabId}
-      onSelect={() => {
-        setFocusId(f.remote.id);
-        onSelectRemote(f.remote.key);
-      }}
-      onFocus={() => {
-        setFocusId(f.remote.id);
-        treeHadFocusRef.current = true;
-      }}
-    />
-  );
-
-  const liveCount = sessions.filter((s) => s.status === 'running').length;
+  const renderRemote = (f: FlatRow, remote: RemoteRow) => {
+    const row = model.rows[f.id];
+    return (
+      <RemoteSessionRow
+        key={remote.id}
+        row={remote}
+        tree={row}
+        now={now}
+        level={row.depth + 2}
+        guides={f.guides}
+        lastChild={f.lastChild}
+        selected={activeRemoteId === remote.id}
+        tabbable={remote.id === tabId}
+        onSelect={() => {
+          setFocusId(remote.id);
+          onSelectRemote(remote.key);
+        }}
+        onToggleFold={() => toggleFold(remote.id)}
+        onTooltipEscape={() => setSelection(NO_SELECTION)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openRemoteMenu(remote, { x: e.clientX, y: e.clientY });
+        }}
+        onFocus={() => {
+          setFocusId(remote.id);
+          treeHadFocusRef.current = true;
+        }}
+      />
+    );
+  };
+  const liveCount = nodes.filter((s) => s.status === 'running' && !s.remote?.offline).length;
   const agentsMenu = buildAgentsViewMenu(
     agentsView,
-    agentViewCounts(sessions, runtime, askSessionIds, {
-      selection: ui.selection,
-      matchingIds,
-    }),
+    agentViewCounts(nodes, runtime, askSessionIds, { selection: ui.selection, matchingIds }),
+    linkedMachines,
     setAgentsView,
   );
   const selected = selectionKey(ui.selection);
@@ -1191,7 +1301,7 @@ export function Sidebar({
 
   let empty: React.ReactNode = null;
   if (!sessionsLoaded) empty = <EmptyState role="status" title={SIDEBAR_STR.loading} />;
-  else if (sessions.length === 0)
+  else if (nodes.length === 0)
     empty = (
       <EmptyState
         variant="panel"
@@ -1204,26 +1314,26 @@ export function Sidebar({
         }
       />
     );
-  else if (!shown && filter.trim() !== '')
-    empty = (
-      <EmptyState
-        title={SIDEBAR_STR.noMatch(filter.trim())}
-        action={
-          <button type="button" className="btn" onClick={() => setFilter('')}>
-            {SIDEBAR_STR.clearFilter}
-          </button>
-        }
-      />
-    );
-  else if (!shown && hasAgentFilters(agentsView))
+  else if (!shown && (filter.trim() !== '' || hasAgentFilters(currentView)))
     empty = (
       <p className="agents__nomatch" role="status">
         {SIDEBAR_STR.viewMenu.noAgentsMatch}
-        {agentsMenu.reset && (
-          <button type="button" className="viewmenu__reset" onClick={agentsMenu.reset}>
-            {SIDEBAR_STR.viewMenu.reset}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn--sm"
+          onClick={() => {
+            setFilter('');
+            setAgentsView({
+              ...agentsView,
+              kinds: [],
+              machines: [],
+              runningOnly: false,
+              needsYou: false,
+            });
+          }}
+        >
+          {SIDEBAR_STR.viewMenu.clearFilters}
+        </button>
       </p>
     );
   else if (!shown) empty = <EmptyState title={SIDEBAR_STR.emptySpace} />;
@@ -1376,14 +1486,16 @@ export function Sidebar({
       )}
 
       <div
-        className={`sidebar__scroll${sessions.length === 0 ? ' sidebar__scroll--empty' : ''}`}
+        ref={scrollRef}
+        onScroll={readScroll}
+        className={`sidebar__scroll${nodes.length === 0 ? ' sidebar__scroll--empty' : ''}`}
         onContextMenu={onPaneContextMenu}
       >
         {empty}
         {shown && (
           <div
             ref={treeRef}
-            className="agents"
+            className={windowed ? 'agents agents--windowed' : 'agents'}
             data-agent-tree=""
             role="tree"
             aria-label={SIDEBAR_STR.agents}
@@ -1396,31 +1508,39 @@ export function Sidebar({
                 treeHadFocusRef.current = false;
             }}
           >
-            {items.map((it) =>
-              it.kind === 'group' ? (
-                <AgentGroupHeader
-                  key={`group:${it.key}`}
-                  group={it.group.key}
-                  spaceName={
-                    it.group.key.startsWith('space:')
-                      ? projectName(it.group.key.slice('space:'.length))
-                      : undefined
-                  }
-                  roots={it.group.rootIds.length}
-                  folded={it.group.folded}
-                  tabbable={it.navId === tabId}
-                  onToggle={() => toggleGroup(it.group.key)}
-                  onFocus={() => {
-                    setFocusId(it.navId);
-                    treeHadFocusRef.current = true;
-                  }}
-                />
-              ) : it.kind === 'row' ? (
-                renderRow(it.row)
-              ) : (
-                renderRemote(it.flat)
-              ),
-            )}
+            {renderedTreeItems.map((it) => {
+              if (it.kind === 'gap')
+                return (
+                  <div key={it.key} aria-hidden style={{ height: it.height, flexShrink: 0 }} />
+                );
+              if (it.kind === 'group')
+                return (
+                  <AgentGroupHeader
+                    key={`group:${it.key}`}
+                    group={it.group.key}
+                    spaceName={
+                      it.group.key.startsWith('space:')
+                        ? projectName(it.group.key.slice('space:'.length))
+                        : undefined
+                    }
+                    machine={
+                      it.group.key.startsWith('machine:')
+                        ? machineGroup.get(it.group.key)
+                        : undefined
+                    }
+                    roots={it.group.rootIds.length}
+                    folded={it.group.folded}
+                    tabbable={it.navId === tabId}
+                    onToggle={() => toggleGroup(it.group.key)}
+                    onFocus={() => {
+                      setFocusId(it.navId);
+                      treeHadFocusRef.current = true;
+                    }}
+                  />
+                );
+              const remote = remoteById.get(it.key);
+              return remote ? renderRemote(it.row, remote) : renderRow(it.row);
+            })}
           </div>
         )}
       </div>

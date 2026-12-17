@@ -164,6 +164,9 @@ export function CenterPane({
   onRetryLaunch,
   onDiscardLaunch,
   activeRemote = null,
+  activeRemoteGone = null,
+  activeRemoteState,
+  onReconnectMachine,
   remoteRows = [],
   onRemoteClosed,
   confirmRemoteClose,
@@ -278,6 +281,9 @@ export function CenterPane({
   /** The remote session shown in place of the local terminal, when one is selected. */
   activeRemote?: RemoteKey | null;
   remoteRows?: readonly RemoteSessionRow[];
+  activeRemoteGone?: RemoteSessionRow | null;
+  activeRemoteState?: import('../remote-sessions').MissingRemoteState;
+  onReconnectMachine?: (machineId: string) => void;
   /** The remote pane's session was closed on its machine; the app clears that selection only. */
   onRemoteClosed?: (remote: RemoteKey) => void;
   /** Asks about the remote session's unsaved file tabs before it closes; false keeps it open. */
@@ -323,7 +329,7 @@ export function CenterPane({
     );
   });
   const remoteRow = activeRemote
-    ? (remoteRows.find((r) => r.id === remoteKeyId(activeRemote)) ?? null)
+    ? (remoteRows.find((r) => r.id === remoteKeyId(activeRemote)) ?? activeRemoteGone)
     : null;
   const exitedCard = (s: Session) => s.status === 'exited' && !s.homeMissing && !s.startRefusal;
   const groupOne = layout.groups[0];
@@ -693,6 +699,19 @@ export function CenterPane({
               agentId={remoteRow.session.agent}
               machineName={remoteRow.machineName}
               label={remoteRow.session.label}
+              folder={remoteRow.session.home}
+              offline={
+                activeRemoteState === 'offline' ||
+                (remoteRow.machineState !== 'up' && remoteRow.machineState !== 'degraded')
+              }
+              ended={activeRemoteState === 'ended'}
+              peerExited={remoteRow !== activeRemoteGone && remoteRow.session.status === 'exited'}
+              unavailable={
+                activeRemoteState === 'server' || activeRemoteState === 'removed'
+                  ? activeRemoteState
+                  : undefined
+              }
+              onReconnect={() => onReconnectMachine?.(remoteRow.key.machineId)}
               visible={groupOne.activeDocId === null}
               confirmClose={confirmRemoteClose}
               onClosed={(key) => onRemoteClosed?.(key)}
