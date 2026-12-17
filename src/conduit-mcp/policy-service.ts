@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { NativeFamily, NativeSelection } from '../contracts/native-launch';
 import type { RemoteGrantView, RemotePolicyDoc } from '../contracts/remote-policy';
+import type { SpaceRuleChange } from '../placement';
 import {
   ACTIVITY_RETENTION_MS,
   type ActivityIo,
@@ -42,7 +43,13 @@ import {
 import { POLICY_MAX_BYTES, type PolicyIo } from './policy-file-fs';
 import { type LegacyPolicy, migrateLegacyPolicy } from './policy-migration';
 import { assignmentMap, nativeProjection, selectNative } from './policy-native';
-import { BUILT_IN_PROFILES, OBSERVER, pointKey, profileById } from './policy-profiles';
+import {
+  BUILT_IN_PROFILES,
+  effectiveRule,
+  OBSERVER,
+  pointKey,
+  profileById,
+} from './policy-profiles';
 import { legacyLowerPoint, projectLegacyLayer, propagateLegacyPatch } from './policy-projection';
 import type {
   ActivityDecisionTraceV1,
@@ -76,6 +83,7 @@ import {
   type CliKind,
   type CliPolicyLayers,
   type PolicyLayer,
+  TOOL_NAMES,
   type ToolName,
   type ToolPolicyPatch,
 } from './tool-policy';
@@ -109,6 +117,7 @@ export type RemoteApplyResult =
     };
 
 export interface PolicyService {
+  spaceRuleChanges(from: string | null, to: string | null): SpaceRuleChange[] | null;
   profileFor(principal: AssignmentPrincipal): Profile;
   start(): void;
   stop(): Promise<void>;
@@ -1229,6 +1238,77 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
       return legacyLowerPoint(stateNow(), launchedCli);
     },
 
+    spaceRuleChanges(from, to) {
+      if (from === to) return [];
+      if (failClosed) return null;
+      const state = stateNow();
+      const target = (projectId: string | null): PolicyTarget => ({
+        projectId,
+        sessionId: null,
+        path: null,
+        folder: null,
+      });
+      const changes = new Map<string, SpaceRuleChange>();
+      const add = (tool: ToolName, effect: SpaceRuleChange['effect'], identity: unknown) => {
+        const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+        changes.set(key, { key, tool, effect });
+      };
+      for (const { point, assignment } of file.assignments) {
+        const profile = profileById(state, assignment.profileId) ?? OBSERVER;
+        for (const tool of TOOL_NAMES) {
+          const relevant = assignment.exceptions.filter(
+            (exception) =>
+              exception.tool === tool &&
+              exception.scope.kind === 'space' &&
+              (exception.scope.projectId === from || exception.scope.projectId === to),
+          );
+          if (relevant.length === 0) continue;
+          const before = effectiveRule(profile, assignment, tool, target(from));
+          const after = effectiveRule(profile, assignment, tool, target(to));
+          const baseline = effectiveRule(profile, assignment, tool, target(null));
+          const looser = DECISION_RANK[after.decision] > DECISION_RANK[before.decision];
+          const fields = (['when', 'reach', 'move'] as const).filter(
+            (field) => before[field] !== after[field],
+          );
+          if (!looser && fields.length === 0) continue;
+          for (const { scope, rule } of relevant) {
+            if (scope.kind !== 'space') continue;
+            const entering = scope.projectId === to;
+            const side = entering ? after : before;
+            const decides =
+              looser &&
+              rule.decision === side.decision &&
+              (entering
+                ? DECISION_RANK[after.decision] > DECISION_RANK[baseline.decision]
+                : DECISION_RANK[before.decision] < DECISION_RANK[baseline.decision]);
+            const changesField = fields.some(
+              (field) => rule[field] === side[field] && side[field] !== baseline[field],
+            );
+            if (decides || changesField) {
+              add(tool, entering ? 'allow_starts' : 'limit_stops', [
+                pointKey(point),
+                tool,
+                scope.projectId,
+                rule.decision,
+                rule.when,
+                rule.reach,
+                rule.move,
+              ]);
+            }
+          }
+        }
+      }
+      for (const grant of state.grants) {
+        if (
+          grant.on.kind === 'space' &&
+          grant.on.projectId === to &&
+          isLiveGrant(grant, deps.now())
+        ) {
+          add(grant.tool, 'allow_starts', ['grant', grant.id]);
+        }
+      }
+      return [...changes.values()];
+    },
     profileFor(principal) {
       const state = stateNow();
       return profileById(state, assignmentFor(state, principal).assignment.profileId) ?? OBSERVER;

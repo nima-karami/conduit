@@ -98,6 +98,8 @@ export interface Project {
   id: string;
   name: string;
   order: number;
+  sharedIds?: string[];
+  held?: { by: string };
 }
 
 export type BriefState = 'pending' | 'sent';

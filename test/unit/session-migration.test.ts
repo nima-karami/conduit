@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { SessionsParse } from '../../src/persistence';
 import type { ProjectsLoad } from '../../src/project-store';
-import { buildStartupModel } from '../../src/session-migration';
+import { buildStartupModel as startup } from '../../src/session-migration';
 import type { Project, Session } from '../../src/types';
 
 const pid = (key: string) => `p-${createHash('sha1').update(key).digest('hex').slice(0, 12)}`;
@@ -26,7 +26,25 @@ const parsed = (sessions: Session[], legacyIds: string[] = []): SessionsParse =>
   dropped: 0,
 });
 
-const ok = (projects: Project[]): ProjectsLoad => ({ kind: 'ok', projects });
+const ok = (projects: Project[]): ProjectsLoad => ({
+  kind: 'ok',
+  tombstones: [],
+  peers: [],
+  projects: projects.map((project) => ({
+    ...project,
+    sharedIds: [project.id],
+    stamp: { n: 0, by: 'self' },
+    fresh: true,
+  })),
+});
+const buildStartupModel = (
+  input: Omit<Parameters<typeof startup>[0], 'machineId' | 'newSharedId'>,
+) => {
+  let next = 0;
+  return startup({ ...input, machineId: 'self', newSharedId: () => `shared-${next++}` });
+};
+const localProjects = (model: ReturnType<typeof startup>) =>
+  model.book.spaces.map(({ id, name, order }) => ({ id, name, order }));
 
 describe('buildStartupModel', () => {
   it('C:\\r\\a ×2 and c:/r/b/ legacy → 2 projects a, b in first-seen order', () => {
@@ -37,7 +55,7 @@ describe('buildStartupModel', () => {
       ),
       projects: { kind: 'absent' },
     });
-    expect(m.projects).toEqual([
+    expect(localProjects(m)).toEqual([
       { id: pid('c:/r/a'), name: 'a', order: 0 },
       { id: pid('c:/r/b'), name: 'b', order: 1 },
     ]);
@@ -53,7 +71,7 @@ describe('buildStartupModel', () => {
       sessions: parsed([sess('1', '/Work/x'), sess('2', '/work/x')], ['1', '2']),
       projects: { kind: 'absent' },
     });
-    expect(m.projects.map((p) => p.id)).toEqual([pid('/Work/x'), pid('/work/x')]);
+    expect(localProjects(m).map((p) => p.id)).toEqual([pid('/Work/x'), pid('/work/x')]);
   });
 
   it('legacy + existing deterministic project reuses it — no duplicate', () => {
@@ -65,7 +83,7 @@ describe('buildStartupModel', () => {
       sessions: parsed([sess('1', '/w/a'), sess('2', '/w/b')], ['1', '2']),
       projects: ok(existing),
     });
-    expect(m.projects).toEqual([...existing, { id: pid('/w/b'), name: 'b', order: 2 }]);
+    expect(localProjects(m)).toEqual([...existing, { id: pid('/w/b'), name: 'b', order: 2 }]);
     expect(m.sessions[0].projectId).toBe(pid('/w/a'));
   });
 
@@ -74,7 +92,7 @@ describe('buildStartupModel', () => {
       sessions: parsed([sess('1', 'C:\\'), sess('2', 'D:')], ['1', '2']),
       projects: { kind: 'absent' },
     });
-    expect(m.projects.map((p) => p.name)).toEqual(['C:\\', 'D:']);
+    expect(localProjects(m).map((p) => p.name)).toEqual(['C:\\', 'D:']);
   });
 
   it('legacy → backup sessions.pre-mf.bak.json overwrite:false; writeProjects && writeSessions', () => {
@@ -106,7 +124,7 @@ describe('buildStartupModel', () => {
       sessions: parsed([sess('1', 'C:\\w\\a', { projectId: pid('c:/w/a') })]),
       projects: { kind: 'absent' },
     });
-    expect(m.projects).toEqual([{ id: pid('c:/w/a'), name: 'a', order: 0 }]);
+    expect(localProjects(m)).toEqual([{ id: pid('c:/w/a'), name: 'a', order: 0 }]);
     expect(m.sessions[0].projectId).toBe(pid('c:/w/a'));
     expect(m.writeProjects).toBe(true);
     expect(m.writeSessions).toBe(false);
@@ -117,7 +135,7 @@ describe('buildStartupModel', () => {
       sessions: parsed([sess('1', '/w/a', { projectId: 'p-random' })]),
       projects: { kind: 'absent' },
     });
-    expect(m.projects).toEqual([]);
+    expect(localProjects(m)).toEqual([]);
     expect('projectId' in m.sessions[0]).toBe(false);
   });
 
@@ -139,7 +157,7 @@ describe('buildStartupModel', () => {
       projects: { kind: 'corrupt' },
     });
     expect(m.sessions[0].projectId).toBe('p-random');
-    expect(m.projects).toEqual([]);
+    expect(localProjects(m)).toEqual([]);
     expect(m.projectsWritable).toBe(true);
     expect(m.backups).toEqual([
       { from: 'projects.json', to: 'projects.corrupt.json', overwrite: true },
@@ -153,7 +171,7 @@ describe('buildStartupModel', () => {
       projects: { kind: 'unreadable', code: 'EBUSY' },
     });
     expect(m.projectsWritable).toBe(false);
-    expect(m.projects).toEqual([]);
+    expect(localProjects(m)).toEqual([]);
     expect(m.writeProjects).toBe(false);
     expect(m.sessions[0].projectId).toBe(pid('/w/a'));
     expect(m.sessions[1].projectId).toBe('p-random');
@@ -169,7 +187,7 @@ describe('buildStartupModel', () => {
       projects: { kind: 'future', version: 2 },
     });
     expect(m.projectsWritable).toBe(false);
-    expect(m.projects).toEqual([]);
+    expect(localProjects(m)).toEqual([]);
     expect(m.writeProjects).toBe(false);
     expect(m.sessions[0].projectId).toBe(pid('/w/a'));
     expect(m.sessions[1].projectId).toBe('p-random');
@@ -182,7 +200,7 @@ describe('buildStartupModel', () => {
       projects: ok([{ id: 'p-1', name: 'One', order: 0 }]),
     });
     expect(m.sessions).toEqual([]);
-    expect(m.projects).toEqual([{ id: 'p-1', name: 'One', order: 0 }]);
+    expect(localProjects(m)).toEqual([{ id: 'p-1', name: 'One', order: 0 }]);
     expect(m.backups).toEqual([]);
     expect(m.writeSessions).toBe(false);
     expect(m.writeProjects).toBe(false);

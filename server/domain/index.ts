@@ -88,7 +88,7 @@ import { isInsideAnyRealRoot } from '../../src/path-guard';
 import { userRootsOf } from '../../src/path-link-roots';
 import { parseSessions, serializeSessions } from '../../src/persistence';
 import { PROJECT_DELETE_ERRORS } from '../../src/project-delete-errors';
-import { ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
+import { bookOf, ProjectStore, parseProjects, serializeProjects } from '../../src/project-store';
 import type { ProjectMoveRefusal, TermGeometry } from '../../src/protocol';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../../src/role-brief-host';
 import { Scheduler, toTimedMessage } from '../../src/scheduler';
@@ -107,9 +107,10 @@ import {
 } from '../../src/session-command';
 import { presentRoots } from '../../src/session-folders';
 import { SessionManager } from '../../src/session-manager';
-import { buildStartupModel } from '../../src/session-migration';
+import { buildStartupModel, PROJECTS_PRE_IDS_BACKUP } from '../../src/session-migration';
 import { createSessionOps } from '../../src/session-ops';
 import { expandShortNames, hostShortNameDeps } from '../../src/short-names';
+import type { SpaceBook } from '../../src/space-sync';
 import {
   PASTE_MODE_OFF,
   type PasteModeState,
@@ -389,25 +390,41 @@ export function createDomain(deps: DomainDeps): Domain {
   if (!sessionsWritable)
     log.warn('persist', 'sessions.json has a newer version; writes blocked this run');
   const projectsDisk = parseProjects(readFileState(file('projects.json')));
-  const startup = buildStartupModel({ sessions: sessionsDisk, projects: projectsDisk });
+  const projectOptions = {
+    newId: () => `p-${randomBytes(6).toString('hex')}`,
+    newSharedId: () => randomBytes(16).toString('hex'),
+    machineId: deps.identityMachineId ?? (() => deps.instance),
+  };
+  const startup = buildStartupModel({
+    sessions: sessionsDisk,
+    projects: projectsDisk,
+    machineId: projectOptions.machineId(),
+    newSharedId: projectOptions.newSharedId,
+  });
   for (const warning of startup.warnings) log.warn('persist', warning);
-  for (const backup of startup.backups) {
-    const to = file(backup.to);
-    if (!backup.overwrite && existsSync(to)) continue;
+  const backupFile = (from: string, destination: string, overwrite: boolean): boolean => {
+    const to = file(destination);
+    if (!overwrite && existsSync(to)) return true;
     try {
-      atomicWriteFileSync(to, readFileSync(file(backup.from)));
+      atomicWriteFileSync(to, readFileSync(file(from)));
+      return true;
     } catch (err) {
-      log.warn('persist', `backup to ${backup.to} failed`, { err: String(err) });
+      log.warn('persist', `backup to ${destination} failed`, { err: String(err) });
+      return false;
+    }
+  };
+  let projectsWritable = startup.projectsWritable;
+  for (const backup of startup.backups) {
+    if (!backupFile(backup.from, backup.to, backup.overwrite) && backup.from === 'projects.json') {
+      projectsWritable = false;
     }
   }
-  let projectsWritable = startup.projectsWritable;
   let projectsKnown = projectsDisk.kind === 'ok' || projectsDisk.kind === 'absent';
   let projectsDirty = startup.writeProjects;
-  const projectStore = new ProjectStore(
-    startup.projects,
-    () => `p-${randomBytes(6).toString('hex')}`,
-  );
-  if (startup.writeProjects) writeSync('projects.json', serializeProjects(startup.projects));
+  const projectStore = new ProjectStore(startup.book, projectOptions);
+  if (projectsWritable && startup.writeProjects) {
+    projectsDirty = !writeSync('projects.json', serializeProjects(startup.book));
+  }
 
   const roleBriefs = createRoleBriefHost({
     userData,
@@ -521,7 +538,7 @@ export function createDomain(deps: DomainDeps): Domain {
           )
         : null,
     projects: () =>
-      projectsWritable && projectsDirty ? serializeProjects(projectStore.list()) : null,
+      projectsWritable && projectsDirty ? serializeProjects(projectStore.book()) : null,
   };
   const fileOf = {
     sessions: 'sessions.json',
@@ -1861,9 +1878,19 @@ export function createDomain(deps: DomainDeps): Domain {
     if (projectsWritable) return true;
     const load = parseProjects(readFileState(file('projects.json')));
     if (load.kind !== 'ok' && load.kind !== 'absent') return false;
+    const { book, filled } = bookOf(
+      load.kind === 'ok' ? load : { projects: [], tombstones: [], peers: [] },
+      { machineId: projectOptions.machineId(), newSharedId: projectOptions.newSharedId },
+    );
+    if (
+      filled &&
+      (!backupFile('projects.json', PROJECTS_PRE_IDS_BACKUP, false) ||
+        !writeSync('projects.json', serializeProjects(book)))
+    )
+      return false;
     projectsWritable = true;
     projectsKnown = true;
-    projectStore.replaceAll(load.kind === 'ok' ? load.projects : []);
+    projectStore.replaceBook(book);
     return true;
   };
 
@@ -1872,6 +1899,28 @@ export function createDomain(deps: DomainDeps): Domain {
     monitor.onModeChanged();
     return true;
   };
+
+  async function removeSpaces(ids: string[], next: SpaceBook): Promise<void> {
+    const removing = new Set(ids);
+    const originalSessions = persistedSessions();
+    const sessions = originalSessions.map((session) =>
+      session.projectId && removing.has(session.projectId)
+        ? { ...session, projectId: undefined }
+        : session,
+    );
+    // A folder-derived project could be restored from stale membership on the next launch.
+    if (!sessionsWriteAllowed() || !writeSync('sessions.json', serializeSessions(sessions)))
+      throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.saveSessions);
+    if (!writeSync('projects.json', serializeProjects(next))) {
+      if (writeSync('sessions.json', serializeSessions(originalSessions)))
+        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.restored);
+      for (const id of ids) mgr.clearProject(id);
+      throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.partial);
+    }
+    for (const id of ids) mgr.clearProject(id);
+    projectStore.replaceBook(next);
+    for (const id of ids) deps.projectDeleted(id);
+  }
 
   const methods: Handlers = {
     'sessions.create': (p) => createFromApp(p),
@@ -1962,27 +2011,8 @@ export function createDomain(deps: DomainDeps): Domain {
       // An older coalesced sessions write must land before the membership removal.
       while (pendingWrites.size > 0) await Promise.all(pendingWrites);
       if (!projectsAvailable()) throw new RpcFault('unavailable', 'store-unavailable');
-      if (!projectStore.has(id)) return {};
-      const originalSessions = persistedSessions();
-      const sessions = originalSessions.map((session) =>
-        session.projectId === id ? { ...session, projectId: undefined } : session,
-      );
-      // A folder-derived project could be restored from stale membership on the next launch.
-      if (!sessionsWriteAllowed() || !writeSync('sessions.json', serializeSessions(sessions)))
-        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.saveSessions);
-      const remaining = projectStore
-        .list()
-        .filter((project) => project.id !== id)
-        .map((project, order) => ({ ...project, order }));
-      if (!writeSync('projects.json', serializeProjects(remaining))) {
-        if (writeSync('sessions.json', serializeSessions(originalSessions)))
-          throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.restored);
-        mgr.clearProject(id);
-        throw new RpcFault('unavailable', PROJECT_DELETE_ERRORS.partial);
-      }
-      mgr.clearProject(id);
-      projectStore.delete(id);
-      deps.projectDeleted(id);
+      const candidate = new ProjectStore(projectStore.book(), projectOptions);
+      if (candidate.delete(id)) await removeSpaces([id], candidate.book());
       return {};
     },
     'projects.reorder': (p) => {
