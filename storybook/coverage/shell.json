@@ -1,8 +1,5 @@
 {
   "notYet": [
-    "webview/components/center-pane.tsx#CenterPane",
-    "webview/components/command-palette.tsx#CommandPalette",
-    "webview/components/empty-state.tsx#CenterEmptyState",
     "webview/components/files-view.tsx#FilesView",
     "webview/components/folder-bar.tsx#FolderBar",
     "webview/components/folder-section.tsx#FolderSection",
@@ -14,8 +11,6 @@
     "webview/components/settings-page.tsx#CustomShaderEditor",
     "webview/components/settings-page.tsx#SettingsPage",
     "webview/components/shortcuts-tab.tsx#ShortcutsTab",
-    "webview/components/status-bar.tsx#StatusBar",
-    "webview/components/top-bar.tsx#TopBar",
     "webview/components/update-card.tsx#UpdateCard",
     "webview/components/whats-new-dialog.tsx#WhatsNewDialog"
   ],
