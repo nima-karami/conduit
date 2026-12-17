@@ -472,9 +472,9 @@ export function PermissionsAssignments({
   const listReadOnly = policy.readOnly || !serverConnected;
   const remote = machineName ? mcp.state?.policy.machines[0] : undefined;
   const displayedSave = accepted?.token === remote?.policy.editToken ? accepted : null;
-  // Peer assignments never change native launch modes, and have their own portable revision.
+  // Only session assignments depend on the session rules revision.
   const tokenFor = (point: AssignmentPoint) =>
-    point.kind === 'peer' ? (remote?.policy.editToken ?? policy.editToken) : policy.editToken;
+    point.kind === 'session' ? policy.editToken : (remote?.policy.editToken ?? policy.editToken);
   const portableBusy = Boolean(displayedSave || remote?.status === 'pushing');
   const points: AssignmentPoint[] = [
     { kind: 'default' },

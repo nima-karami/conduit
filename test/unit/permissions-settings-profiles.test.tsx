@@ -305,22 +305,26 @@ const customRole = (): Profile => ({
   builtIn: false,
 });
 
-async function mountRoles() {
+async function mountRoles(portableEditToken?: string) {
+  const targetProps = { portableEditToken };
   const registerBack = vi.fn();
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <PermissionsRoles
-        onViewAgents={() => {}}
-        serverConnected
-        mcp={api as never}
-        sessions={[]}
-        registerBack={registerBack}
-      />,
-    ),
-  );
+  const render = () =>
+    act(async () =>
+      root.render(
+        <PermissionsRoles
+          {...targetProps}
+          onViewAgents={() => {}}
+          serverConnected
+          mcp={api as never}
+          sessions={[]}
+          registerBack={registerBack}
+        />,
+      ),
+    );
+  await render();
   const back = () => (registerBack.mock.lastCall?.[0] as (() => boolean) | null)?.();
   const click = async (label: string) => {
     const button = [...host.querySelectorAll('button')].find(
@@ -329,7 +333,7 @@ async function mountRoles() {
     expect(button).toBeTruthy();
     await act(async () => button?.click());
   };
-  return { host, root, back, click };
+  return { host, root, back, click, render };
 }
 
 const reviewOf =
@@ -513,3 +517,42 @@ it('keeps focus in the side panel when Edit swaps the drawer for the editor', as
   expect(document.activeElement?.textContent).toBe('Edit role · Custom');
   await act(async () => root.unmount());
 });
+
+it.each([
+  ['Edit', 'Review and save', 'Confirm and save', 'saveProfile'],
+  ['Delete', 'Review deletion', 'Confirm deletion', 'deleteProfile'],
+] as const)(
+  'keeps a linked-machine %s review valid after session rules change',
+  async (action, review, confirmLabel, saveMethod) => {
+    const profile = customRole();
+    const portable = api.state.policy.editToken;
+    api.state.policy.profiles = [profile];
+    api.state.policy.editToken = JSON.stringify([portable, 'sessions-v1']);
+    api.reviewLocalPolicy.mockImplementation(
+      action === 'Edit'
+        ? reviewOf(profile)
+        : async () => ({ ok: true, requiresNativeReview: false }),
+    );
+    api[saveMethod].mockResolvedValue({ ok: true });
+    const { host, root, click, render } = await mountRoles(portable);
+    try {
+      await selectRole(host, 'Custom');
+      await click(action);
+      await click(review);
+      const confirmButton = () =>
+        [...host.querySelectorAll('button')].find(
+          (element) => element.textContent === confirmLabel,
+        );
+      expect(confirmButton()?.disabled).toBe(false);
+      api.state.policy.editToken = JSON.stringify([portable, 'sessions-v2']);
+      await render();
+      expect(confirmButton()?.disabled).toBe(false);
+      expect(host.textContent).not.toContain('Permissions changed');
+      expect(api.reviewLocalPolicy).toHaveBeenCalledWith(expect.anything(), portable);
+    } finally {
+      await act(async () => root.unmount());
+      api.state.policy.editToken = portable;
+      api.state.policy.profiles = [];
+    }
+  },
+);

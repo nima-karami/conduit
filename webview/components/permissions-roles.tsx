@@ -51,6 +51,7 @@ export function PermissionsRoles({
   registerBack,
   onViewAgents,
   onOpenLibrary,
+  portableEditToken,
 }: {
   serverConnected: boolean;
   mcp: ConduitMcpApi;
@@ -58,6 +59,7 @@ export function PermissionsRoles({
   registerBack(handler: BackHandler | null): void;
   onViewAgents(): void;
   onOpenLibrary?(): void;
+  portableEditToken?: string;
 }) {
   const policy = mcp.state?.policy;
   const libraryOrigin = useContext(LibraryNavigation);
@@ -115,6 +117,7 @@ export function PermissionsRoles({
   if (!policy) return <p>Loading permissions…</p>;
 
   const currentPolicy = policy;
+  const editToken = portableEditToken ?? currentPolicy.editToken;
   const readOnly = currentPolicy.readOnly || !serverConnected;
   function start(profile: Profile, copy: boolean) {
     const draft = structuredClone(profile);
@@ -126,7 +129,7 @@ export function PermissionsRoles({
     setEditing({
       draft,
       before: copy ? null : structuredClone(profile),
-      token: currentPolicy.editToken,
+      token: editToken,
     });
     setReview(null);
     setError(null);
@@ -151,7 +154,7 @@ export function PermissionsRoles({
   }
   async function save() {
     if (!review) return;
-    if (review.token !== currentPolicy.editToken) {
+    if (review.token !== editToken) {
       setError('Permissions changed while you were reviewing. Go back and reopen the role.');
       return;
     }
@@ -181,7 +184,7 @@ export function PermissionsRoles({
       !deletion.replacement ||
       inFlight.current ||
       readOnly ||
-      deletion.token !== currentPolicy.editToken
+      deletion.token !== editToken
     )
       return;
     const replacement = [...BUILT_IN_PROFILES, ...currentPolicy.profiles].find(
@@ -216,13 +219,7 @@ export function PermissionsRoles({
     }
   }
   async function confirmDeletion() {
-    if (
-      !deletion?.reviewed ||
-      inFlight.current ||
-      readOnly ||
-      deletion.token !== currentPolicy.editToken
-    )
-      return;
+    if (!deletion?.reviewed || inFlight.current || readOnly || deletion.token !== editToken) return;
     inFlight.current = true;
     setPending(true);
     setError(null);
@@ -249,7 +246,7 @@ export function PermissionsRoles({
     }
   }
   if (deletion) {
-    const stale = deletion.token !== currentPolicy.editToken;
+    const stale = deletion.token !== editToken;
     const options = [
       ...BUILT_IN_PROFILES,
       ...currentPolicy.profiles.filter((p) => !p.builtIn),
@@ -467,7 +464,7 @@ export function PermissionsRoles({
         {review.digest && (
           <p>Confirming authorizes these native mode changes for the reviewed role.</p>
         )}
-        {review.token !== currentPolicy.editToken && (
+        {review.token !== editToken && (
           <p role="alert">Permissions changed. Go back and reopen this role.</p>
         )}
         {error && <p role="alert">{error}</p>}
@@ -486,7 +483,7 @@ export function PermissionsRoles({
         <button
           className="btn btn--primary"
           type="button"
-          disabled={pending || readOnly || review.token !== currentPolicy.editToken}
+          disabled={pending || readOnly || review.token !== editToken}
           onClick={() => void save()}
         >
           {pending ? REVIEW.saving : REVIEW.confirm}
@@ -509,7 +506,7 @@ export function PermissionsRoles({
       }));
     setDeletion({
       profile: structuredClone(profile),
-      token: currentPolicy.editToken,
+      token: editToken,
       replacement: points.length ? '' : 'worker',
       points,
     });
@@ -543,7 +540,7 @@ export function PermissionsRoles({
             <PermissionsProfileEditor
               key={`${editing.draft.id}-${editing.token}`}
               draft={editing.draft}
-              readOnly={readOnly || editing.token !== currentPolicy.editToken}
+              readOnly={readOnly || editing.token !== editToken}
               onCancel={() => setEditing(null)}
               onReviewAndSave={requestReview}
               onDelete={
@@ -555,7 +552,7 @@ export function PermissionsRoles({
                   : undefined
               }
               notice={
-                editing.token !== currentPolicy.editToken && (
+                editing.token !== editToken && (
                   <p role="alert">
                     Permissions changed. Cancel and reopen the role to edit the current version.
                   </p>

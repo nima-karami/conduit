@@ -210,6 +210,7 @@ export function McpSection({
         {tab === 'roles' && (
           <PermissionsRoles
             mcp={mcp}
+            portableEditToken={remote?.policy.editToken}
             serverConnected={serverConnected}
             sessions={sessions}
             registerBack={registerBack}
