@@ -1,21 +1,4 @@
 {
-  "notYet": [
-    "webview/components/add-machine-dialog.tsx#AddMachineDialog",
-    "webview/components/guest-access.tsx#GuestAccess",
-    "webview/components/guest-pairing-dialog.tsx#GuestPairingDialog",
-    "webview/components/link-page.tsx#LinkPage",
-    "webview/components/links-panel.tsx#ConnectionTile",
-    "webview/components/links-panel.tsx#LinksPanel",
-    "webview/components/new-link-dialog.tsx#NewLinkDialog",
-    "webview/components/remote-changes-view.tsx#RemoteChangesView",
-    "webview/components/remote-conflict-banner.tsx#RemoteConflictBanner",
-    "webview/components/remote-diff-view.tsx#RemoteDiffView",
-    "webview/components/remote-doc-view.tsx#RemoteDocView",
-    "webview/components/remote-files-view.tsx#RemoteFilesView",
-    "webview/components/remote-history-view.tsx#RemoteHistoryView",
-    "webview/components/remote-pane.tsx#RemotePane",
-    "webview/components/remote-session-row.tsx#RemoteSessionRow",
-    "webview/components/server-banner.tsx#ServerBanner"
-  ],
+  "notYet": [],
   "exempt": []
 }
