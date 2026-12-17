@@ -843,6 +843,35 @@ describe('copyNodeIntoShimCommand (PowerShell output)', () => {
 });
 
 describe.skipIf(!posix || !hasSh())('ensure and value passing (sh)', () => {
+  function ensurePath(os: string) {
+    const nodeScript = join(dir, 'main.js');
+    const home = join(dir, 'home');
+    const initial = [fakeBin('uname', `echo ${os}`), process.env.PATH].join(':');
+    writeFileSync(nodeScript, 'console.log(process.env.PATH)');
+    const result = runSh(
+      ensureCommand('sh', {
+        node: process.execPath,
+        mainJs: nodeScript,
+        userData: home,
+        method: 'plain',
+        survivesLogout: false,
+      }),
+      { env: { PATH: initial, HOME: home } },
+    );
+    expect(result.code, result.stderr).toBe(0);
+    return { path: result.stdout.trim(), home, initial };
+  }
+
+  it('ensure on Darwin starts node with Homebrew on PATH', () => {
+    const { path, home, initial } = ensurePath('Darwin');
+    expect(path).toBe(`${home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${initial}`);
+  });
+
+  it('ensure on Linux leaves PATH alone', () => {
+    const { path, initial } = ensurePath('Linux');
+    expect(path).toBe(initial);
+  });
+
   it('passes --survives-logout and --shim-dir together, in the shim-dir branch', () => {
     const main = join(dir, 'echo-args.mjs');
     writeFileSync(main, 'console.log(JSON.stringify(process.argv.slice(2)));');

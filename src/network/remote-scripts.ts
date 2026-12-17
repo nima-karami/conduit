@@ -574,6 +574,10 @@ const SH_ENSURE = `${SH_HEADER}
   M=$(d "$4")
   SV=$(d "$5")
   SD=$(d "$6")
+  if [ "$(uname -s)" = Darwin ]; then
+    # A server started over SSH must see the same CLI install locations as the probe.
+    export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+  fi
   if [ -n "$SD" ]; then exec "$NODE" "$MAIN" --ensure-server --user-data "$UD" --start "$M" --survives-logout "$SV" --shim-dir "$SD"; fi
   exec "$NODE" "$MAIN" --ensure-server --user-data "$UD" --start "$M" --survives-logout "$SV"
 `;
