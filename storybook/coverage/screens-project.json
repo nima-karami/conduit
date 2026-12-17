@@ -1,11 +1,4 @@
 {
-  "notYet": [
-    "screen:board/drawer-open",
-    "screen:board/empty",
-    "screen:board/populated",
-    "screen:canvas/empty",
-    "screen:canvas/populated",
-    "screen:canvas/proposal-waiting"
-  ],
+  "notYet": ["screen:canvas/empty", "screen:canvas/populated", "screen:canvas/proposal-waiting"],
   "exempt": []
 }
