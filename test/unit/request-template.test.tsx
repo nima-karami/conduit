@@ -473,7 +473,14 @@ describe('RequestTemplate remote permission', () => {
     remote: {
       machineName: 'Studio PC',
       stale,
-      permission: { tool: 'open_session', why: 'a routed open', grantable },
+      ownerAnswerSupported: true,
+      permission: {
+        tool: 'open_session',
+        why: 'a routed open',
+        grantable,
+        detail: 'Tool: open_session',
+        choices: grantable ? [{ who: 'peer', on: 'target', for: 'until-revoked' }] : [],
+      },
     },
   });
 
@@ -499,12 +506,12 @@ describe('RequestTemplate remote permission', () => {
     });
   });
 
-  it('omits grant controls when unavailable or offline', async () => {
+  it('omits unavailable grants and disables answers while offline', async () => {
     const once = await mount(remoteAsk('perm-once', false));
     expect(buttonNamed('Allow…')).toBeUndefined();
     await once.unmount();
     await mount(remoteAsk('perm-stale', true, true));
-    expect(buttonNamed('Allow once')).toBeUndefined();
+    expect(buttonNamed('Allow once')?.disabled).toBe(true);
     expect(rootEl().textContent).toContain('Studio PC is offline');
   });
 

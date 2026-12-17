@@ -9,9 +9,18 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { until } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, makeLog, phase, REPO } from './harness.mjs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setSessionPolicy, until } from './conduit-mcp-helpers.mjs';
+import {
+  assert,
+  finishScenario,
+  launchApp,
+  makeLog,
+  phase,
+  REPO,
+  showRightView,
+} from './harness.mjs';
 import {
   agentRecords,
   callTool,
@@ -113,6 +122,173 @@ function dumpServerLog(server) {
     log(`${server.label} server.log tail:\n`, readFileSync(file, 'utf8').slice(-8000));
 }
 
+export async function linkRequestPair(a, b) {
+  const added = await a.c2.call('link.sshAdd', {
+    ssh: {
+      target: 'fake',
+      node: process.execPath,
+      mainJs: join(REPO, 'out', 'server', 'main.js'),
+      userData: b.userData,
+    },
+  });
+  const bId = (await networkState(b)).machineId;
+  const aId = (await networkState(a)).machineId;
+  assert(added?.ok === true && added.machineId === bId, `link.sshAdd: ${JSON.stringify(added)}`);
+  await eventually('A up to B over ssh', async () => {
+    const view = await linkView(a.c2, bId);
+    return view?.state === 'up' && view.transport === 'ssh';
+  });
+  return { aId, bId };
+}
+
+async function localPermissionAnswer(page, requestId, answer) {
+  return page.evaluate(
+    ({ requestId, answer }) =>
+      new Promise((resolveReply, reject) => {
+        const off = window.agentDeck.subscribe((message) => {
+          if (message.type !== 'mcp:permissionResult' || message.requestId !== requestId) return;
+          clearTimeout(timer);
+          off();
+          resolveReply(message);
+        });
+        const timer = setTimeout(() => {
+          off();
+          reject(new Error('local permission answer did not settle'));
+        }, 10_000);
+        window.agentDeck.post({ type: 'mcp:permissionAnswer', requestId, answer });
+      }),
+    { requestId, answer },
+  );
+}
+
+export async function linkedPermissionUi(a, b, bId, ba, { capture, beforeCleanup } = {}) {
+  let client;
+  let served;
+  try {
+    client = await launchApp({ userDataDir: a.userData, openFolder: false });
+    served = await launchApp({ userDataDir: b.userData, openFolder: false });
+    const { page } = client;
+    const bPage = served.page;
+    const session = bPage.locator(
+      `[data-agent-tree] .session[data-sessionid="${ba.sessionId}"] [data-agent-action="select"]`,
+    );
+    await session.click();
+    await setSessionPolicy(bPage, ba.sessionId, 'send_input', { when: 'always', reach: 'any' });
+    await setSessionPolicy(bPage, ba.sessionId, 'open_session', { when: 'always' });
+    const target = await startAgent(b);
+    await session.click();
+    const permissionBox = page.locator('.reqtpl .permissions-request-body');
+
+    const openPermission = async (tool) => {
+      await showRightView(page, 'needs');
+      await page.locator('.needs-list [role="option"]', { hasText: tool }).click();
+      await permissionBox.waitFor({ state: 'visible' });
+    };
+    const openArgs = { path: b.work, agent: ECHO_AGENT, focus: false };
+    const waitResult = async (count, what) => {
+      await eventually(what, () => resultsOf(b, ba).length > count);
+      return resultsOf(b, ba).at(-1).result;
+    };
+
+    phase('A reads the complete command and approves by keyboard');
+    const command = 'echo linked permission';
+    const beforeTyping = resultsOf(b, ba).length;
+    typeCall(b, ba, 'send_input', { session: target.sessionId, text: command });
+    await openPermission('send_input');
+    const detail = await permissionBox.locator('pre').textContent();
+    assert(detail.includes(`text: "${command}"`), 'A did not display the full command');
+    const allow = permissionBox.getByRole('button', { name: 'Allow once', exact: true });
+    await eventually('Allow once accepts keyboard focus', () => allow.isEnabled());
+    if (capture) {
+      await permissionBox.getByRole('button', { name: 'Allow…' }).click();
+      await capture(client, 'links-request-remote-choices');
+      await permissionBox.getByRole('button', { name: 'Cancel', exact: true }).click();
+    }
+    await allow.focus();
+    await page.keyboard.press('Enter');
+    const typed = await waitResult(beforeTyping, 'the local B agent continues after A approves');
+    assert(
+      typed?.sent_chars === command.length,
+      `approved command failed: ${JSON.stringify(typed)}`,
+    );
+    await permissionBox.waitFor({ state: 'hidden' });
+
+    await showRightView(bPage, 'needs');
+    await bPage.getByRole('button', { name: 'History', exact: true }).click();
+    const controllerName = (await a.c2.call('events.subscribe')).settings.networkSelfName;
+    await bPage
+      .locator('.needs-list [role="option"]', { hasText: `Answered on ${controllerName}` })
+      .first()
+      .waitFor({ state: 'visible' });
+    if (capture) await capture(served, 'links-request-answered');
+
+    if (capture) {
+      const beforeDeny = resultsOf(b, ba).length;
+      typeCall(b, ba, 'open_session', { ...openArgs, message: 'x'.repeat(5000) });
+      await openPermission('open_session');
+      assert((await permissionBox.locator('pre').count()) === 0, 'a partial description was shown');
+      await permissionBox.getByRole('button', { name: 'Open on net-b', exact: true }).waitFor();
+      await capture(client, 'links-request-no-detail');
+      await permissionBox.getByRole('button', { name: 'Deny', exact: true }).click();
+      const denied = await waitResult(beforeDeny, 'the permission without detail can be denied');
+      assert(denied?.error?.code === 'denied', 'the local B caller did not get the denial');
+      await permissionBox.waitFor({ state: 'hidden' });
+      return;
+    }
+
+    phase('A saves a grant on B and the next matching call runs without another request');
+    const beforeGrant = resultsOf(b, ba).length;
+    typeCall(b, ba, 'open_session', openArgs);
+    await openPermission('open_session');
+    await eventually('grant controls are enabled', () =>
+      permissionBox.getByRole('button', { name: 'Allow…' }).isEnabled(),
+    );
+    await permissionBox.getByRole('button', { name: 'Allow…' }).click();
+    await permissionBox.getByLabel('Who', { exact: true }).selectOption('session');
+    await permissionBox.getByLabel('On', { exact: true }).selectOption('target');
+    await permissionBox.getByLabel('For', { exact: true }).selectOption('1h');
+    await permissionBox.getByRole('button', { name: 'Allow', exact: true }).click();
+    const granted = await waitResult(beforeGrant, 'the granted local call runs');
+    assert(typeof granted?.session_id === 'string', `grant result: ${JSON.stringify(granted)}`);
+    const beforeRepeat = resultsOf(b, ba).length;
+    typeCall(b, ba, 'open_session', openArgs);
+    const repeated = await waitResult(beforeRepeat, 'the grant covers the next local call');
+    assert(typeof repeated?.session_id === 'string', `repeat result: ${JSON.stringify(repeated)}`);
+    assert((await permissionRow(a, bId)) === null, 'the matching call asked for permission again');
+
+    phase('one answer wins when A and B both answer the same request');
+    const raceFolder = join(b.work, 'race');
+    mkdirSync(raceFolder);
+    const beforeRace = resultsOf(b, ba).length;
+    typeCall(b, ba, 'open_session', { ...openArgs, path: raceFolder });
+    let race;
+    await eventually('A mirrors the race permission', async () => {
+      race = await permissionRow(a, bId);
+      return race !== null;
+    });
+    const localId = race.id.slice(0, race.id.lastIndexOf('@'));
+    const replies = await Promise.all([
+      answer(a, race.id, { outcome: 'allowed' }),
+      localPermissionAnswer(bPage, localId, { outcome: 'denied' }),
+    ]);
+    assert(replies.filter((reply) => reply.ok).length === 1, `race: ${JSON.stringify(replies)}`);
+    assert(
+      replies.find((reply) => !reply.ok)?.reason === 'already_ended',
+      `the second answer did not report already_ended: ${JSON.stringify(replies)}`,
+    );
+    const raced = await waitResult(beforeRace, 'the raced call settles');
+    assert(
+      replies[0].ok ? typeof raced?.session_id === 'string' : raced?.error?.code === 'denied',
+      `race applied the wrong answer: ${JSON.stringify(raced)}`,
+    );
+    assert(resultsOf(b, ba).length === beforeRace + 1, 'the raced request settled twice');
+    await beforeCleanup?.();
+  } finally {
+    await served?.cleanup();
+    await client?.cleanup();
+  }
+}
+
 async function run() {
   const sshDir = mkdtempSync(join(tmpdir(), 'requests-ssh-'));
   const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -121,25 +297,11 @@ async function run() {
     // Both servers inherit this; only A dials, so B never reads the stand-in settings.
     process.env.CONDUIT_SSH_PATH = process.execPath;
     process.env.CONDUIT_E2E_SSH_ARGS_PREFIX = JSON.stringify([FAKE_SSH]);
-    pair = await startServerPair();
+    pair = await startServerPair({ electronProfile: true });
     const { a, b } = pair;
 
     phase('0. A adds B over fake-ssh; the link is up and A has its Lead agent');
-    const added = await a.c2.call('link.sshAdd', {
-      ssh: {
-        target: 'fake',
-        node: process.execPath,
-        mainJs: join(REPO, 'out', 'server', 'main.js'),
-        userData: b.userData,
-      },
-    });
-    const bId = (await networkState(b)).machineId;
-    const aId = (await networkState(a)).machineId;
-    assert(added?.ok === true && added.machineId === bId, `link.sshAdd: ${JSON.stringify(added)}`);
-    await eventually('A up to B over ssh', async () => {
-      const view = await linkView(a.c2, bId);
-      return view?.state === 'up' && view.transport === 'ssh';
-    });
+    const { aId, bId } = await linkRequestPair(a, b);
     const aa = await startAgent(a);
     const ba = await startAgent(b);
     await assignProfile(a, aa.sessionId, 'lead');
@@ -437,32 +599,36 @@ async function run() {
       )}\n`,
     );
 
-    phase('4. an answer while the link is down is refused on A as peer_unreachable');
-    typeCall(a, aa, 'open_session', {
-      machine: bId,
-      agent: ECHO_AGENT,
-      path: b.work,
-      focus: false,
+    await linkedPermissionUi(a, b, bId, ba, {
+      beforeCleanup: async () => {
+        phase('4. an answer while the link is down is refused on A as peer_unreachable');
+        typeCall(a, aa, 'open_session', {
+          machine: bId,
+          agent: ECHO_AGENT,
+          path: b.work,
+          focus: false,
+        });
+        let third = null;
+        await eventually("A shows B's third permission ask", async () => {
+          third = await permissionRow(a, bId);
+          return third !== null && third.id !== second.id;
+        });
+        // A second Lead agent takes B down: the first is still waiting on its routed call.
+        const aa2 = await startAgent(a);
+        await assignProfile(a, aa2.sessionId, 'lead');
+        const down = await callTool(a, aa2, 'disconnect_machine', { machine: bId });
+        assert(down.state === 'down', `disconnect_machine: ${JSON.stringify(down)}`);
+        await eventually('A no longer has B up', async () => {
+          const view = await linkView(a.c2, bId);
+          return view !== null && view.state !== 'up';
+        });
+        const refused = await answer(a, third.id, { outcome: 'allowed' });
+        assert(
+          refused.ok === false && refused.reason === 'peer_unreachable',
+          `an answer over a down link must be refused: ${JSON.stringify(refused)}`,
+        );
+      },
     });
-    let third = null;
-    await eventually("A shows B's third permission ask", async () => {
-      third = await permissionRow(a, bId);
-      return third !== null && third.id !== second.id;
-    });
-    // A second Lead agent takes B down: the first is still waiting on its routed call.
-    const aa2 = await startAgent(a);
-    await assignProfile(a, aa2.sessionId, 'lead');
-    const down = await callTool(a, aa2, 'disconnect_machine', { machine: bId });
-    assert(down.state === 'down', `disconnect_machine: ${JSON.stringify(down)}`);
-    await eventually('A no longer has B up', async () => {
-      const view = await linkView(a.c2, bId);
-      return view !== null && view.state !== 'up';
-    });
-    const refused = await answer(a, third.id, { outcome: 'allowed' });
-    assert(
-      refused.ok === false && refused.reason === 'peer_unreachable',
-      `an answer over a down link must be refused: ${JSON.stringify(refused)}`,
-    );
   } catch (error) {
     if (pair) for (const server of [pair.a, pair.b]) dumpServerLog(server);
     throw error;
@@ -476,12 +642,14 @@ async function run() {
   }
 }
 
-let code = 0;
-try {
-  await run();
-  log('PASS ✓');
-} catch (error) {
-  code = error?.name === 'AssertionError' ? 1 : 2;
-  log('FAIL ✗', error?.stack || error?.message || String(error));
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let code = 0;
+  try {
+    await run();
+    log('PASS ✓');
+  } catch (error) {
+    code = error?.name === 'AssertionError' ? 1 : 2;
+    log('FAIL ✗', error?.stack || error?.message || String(error));
+  }
+  await finishScenario(code);
 }
-await finishScenario(code);

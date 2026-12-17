@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_TEXT_LIMIT } from '../../src/agent-status-text';
+import { ASK_DETAIL_MAX_BYTES } from '../../src/conduit-mcp/ask-detail';
 import {
   FS_MIN_MINOR,
   FS_WRITE_DATA_MAX,
@@ -14,6 +15,7 @@ import {
   type MonitorSession,
   type MonitorSnapshot,
   OWN_DEFAULT_CAPABILITIES,
+  OWNER_ANSWER_MIN_MINOR,
   POLICY_MIN_MINOR,
   parseLinkFrame,
   REQUEST_MIRROR_MIN_MINOR,
@@ -541,7 +543,7 @@ describe('call and call.result frames (protocol 1.2)', () => {
   });
 
   it('exposes the minor version and the seven routed tools', () => {
-    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 14 });
+    expect(LINK_PROTOCOL).toEqual({ major: 1, minor: 15 });
     expect([...ROUTED_TOOLS]).toEqual([
       'list_agents',
       'open_session',
@@ -753,6 +755,47 @@ describe('request.mirror, request.answer and request.answered frames (protocol 1
 
   it('round-trips the mirror with an answered permission, a draft and an expiry', () => {
     expect(parseLinkFrame(structuredClone(MIRROR_FRAME))).toEqual(MIRROR_FRAME);
+  });
+
+  it('parses optional owner answer and description fields from minor 15', () => {
+    expect(OWNER_ANSWER_MIN_MINOR).toBe(15);
+    const grantChoice = { who: 'session', on: 'target', for: 'session-end' };
+    const answer = { ...ANSWER, answer: { outcome: 'allowed', grantChoice, scope: 'session' } };
+    expect(parseLinkFrame(answer)).toEqual(answer);
+
+    const mirror = {
+      ...MIRROR_FRAME,
+      requests: [
+        {
+          ...PERMISSION_MIRROR,
+          sessionId: 'session-1',
+          answer: {
+            outcome: 'allowed',
+            at: '2026-11-16',
+            by: 'machine',
+            byMachineId: 'm-laptop',
+            byName: 'Laptop',
+          },
+          permission: {
+            tool: 'send_input',
+            why: 'needs consent',
+            grantable: true,
+            detail: 'text: "hello"',
+            choices: [grantChoice],
+            canDenySession: true,
+          },
+        },
+      ],
+    };
+    expect(parseLinkFrame(mirror)).toEqual(mirror);
+    expect(
+      parseLinkFrame({
+        ...answer,
+        answer: { ...answer.answer, grantChoice: { ...grantChoice, for: 'always' } },
+      }),
+    ).toBeNull();
+    mirror.requests[0].permission.detail = 'x'.repeat(ASK_DETAIL_MAX_BYTES + 1);
+    expect(parseLinkFrame(mirror)).toBeNull();
   });
 
   it('round-trips an answered request.answered with an error and a hint', () => {

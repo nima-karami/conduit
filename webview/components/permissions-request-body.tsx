@@ -7,8 +7,7 @@ import type {
   RemoteRequestFacts,
   RequestAnswerResult,
 } from '../../src/conduit-mcp/request-types';
-
-type RemoteAnswer = { outcome: 'allowed'; grant?: GrantChoice } | { outcome: 'denied' };
+import { REQ_STR } from '../request-strings';
 
 export type PermissionsRequestBodyProps =
   | {
@@ -24,12 +23,14 @@ export type PermissionsRequestBodyProps =
       machineName: string;
       stale: boolean;
       answerable: boolean;
-      answer(requestId: string, answer: RemoteAnswer): Promise<RequestAnswerResult>;
+      guarded?: boolean;
+      ownerAnswerSupported: boolean;
+      onOpenTerminal?(): void;
+      answer(requestId: string, answer: PermissionAnswer): Promise<RequestAnswerResult>;
     };
 
-const remoteGrant: GrantChoice = { who: 'peer', on: 'target', for: 'until-revoked' };
 const narrowGrant: GrantChoice = { who: 'session', on: 'target', for: 'session-end' };
-const sameChoice = (a: GrantChoice, b: GrantChoice) =>
+const sameChoice = (a: GrantChoice, b: Partial<GrantChoice>) =>
   a.who === b.who && a.on === b.on && a.for === b.for;
 const whoLabel: Record<GrantChoice['who'], string> = {
   session: 'This session',
@@ -52,24 +53,40 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
   const reasonId = useId();
   const [panel, setPanel] = useState<'allow' | 'deny' | null>(null);
   const [reason, setReason] = useState('');
-  const [selection, setSelection] = useState<GrantChoice | null>(() =>
-    p.kind === 'local' && p.request.choices.some((c) => sameChoice(c, narrowGrant))
-      ? narrowGrant
-      : null,
+  const local = p.kind === 'local' ? p.request : null;
+  const remote = p.kind === 'remote' ? p : null;
+  const detail = remote?.ownerAnswerSupported ? remote.permission.detail : undefined;
+  const canAllow = local !== null || detail !== undefined;
+  const canDenySession = local !== null || (canAllow && remote?.permission.canDenySession);
+  const choices =
+    local?.choices ??
+    (canAllow && remote?.permission.grantable ? (remote.permission.choices ?? []) : []);
+  const [selection, setSelection] = useState<Partial<GrantChoice>>(
+    () =>
+      choices.find((c) => sameChoice(c, narrowGrant)) ??
+      (remote && choices.length === 1 ? choices[0] : {}),
   );
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
-  const local = p.kind === 'local' ? p.request : null;
   const late = local?.state === 'expired';
-  const available =
+  const answerable =
     p.kind === 'local'
       ? p.request.answerable && (p.request.state === 'open' || late)
-      : p.answerable && !p.stale;
-  const disabled = !available || pending || receipt !== null || (p.kind === 'local' && !!p.guarded);
-  const choices = local?.choices ?? [];
-  const selected = selection && choices.find((c) => sameChoice(c, selection));
+      : p.answerable;
+  const available = answerable && !remote?.stale;
+  const disabled = !available || pending || receipt !== null || !!p.guarded;
+  const selected = choices.find((c) => sameChoice(c, selection));
+  const remoteCopy = REQ_STR.reqTpl.remotePermission;
+  const unavailableDetail =
+    remote && !canAllow
+      ? !remote.ownerAnswerSupported
+        ? remoteCopy.update(remote.machineName)
+        : remote.onOpenTerminal
+          ? remoteCopy.shownThere(remote.machineName)
+          : remoteCopy.noWindow(remote.machineName)
+      : null;
 
   const submit = async (answer: PermissionAnswer) => {
     if (disabled || inFlight.current) return;
@@ -80,14 +97,7 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
       const result =
         p.kind === 'local'
           ? await p.answer(p.request.id, answer)
-          : await p.answer(
-              p.requestId,
-              answer.outcome === 'denied'
-                ? { outcome: 'denied' }
-                : answer.grant
-                  ? { outcome: 'allowed', grant: remoteGrant }
-                  : { outcome: 'allowed' },
-            );
+          : await p.answer(p.requestId, answer);
       if (!result.ok) setFailure(result.message);
       else
         setReceipt(
@@ -103,12 +113,6 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
     }
   };
 
-  const update = (key: keyof GrantChoice, value: string) => {
-    const base = selection ?? { who: '', on: '', for: '' };
-    const next = { ...base, [key]: value };
-    setSelection(next as GrantChoice);
-  };
-
   return (
     <section className="permissions-request-body" aria-label="Permission decision">
       <p className="permissions-request-body__why">
@@ -117,6 +121,18 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
       </p>
       {p.kind === 'remote' && (
         <p className="permissions-request-body__remote">On {p.machineName}</p>
+      )}
+      {detail !== undefined && (
+        <pre
+          aria-label="Full permission request"
+          tabIndex={0}
+          style={{ maxBlockSize: '12lh', overflow: 'auto', whiteSpace: 'pre' }}
+        >
+          {detail}
+        </pre>
+      )}
+      {unavailableDetail && (
+        <p className="permissions-request-body__unavailable">{unavailableDetail}</p>
       )}
       {!available && (
         <p className="permissions-request-body__unavailable">
@@ -136,7 +152,7 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
           This request expired. A grant applies only next time; the agent must retry.
         </p>
       )}
-      {available && !late && (
+      {answerable && !late && (
         <div
           className="permissions-request-body__actions"
           role="group"
@@ -146,20 +162,35 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
             type="button"
             className="btn btn--sm"
             disabled={disabled}
-            aria-expanded={panel === 'deny'}
-            onClick={() => setPanel(panel === 'deny' ? null : 'deny')}
+            aria-expanded={canAllow ? panel === 'deny' : undefined}
+            onClick={() => {
+              if (canAllow) setPanel(panel === 'deny' ? null : 'deny');
+              else void submit({ outcome: 'denied' });
+            }}
           >
-            Deny ▾
+            {canAllow ? 'Deny ▾' : 'Deny'}
           </button>
-          <button
-            type="button"
-            className="btn btn--sm btn--primary"
-            disabled={disabled}
-            onClick={() => void submit({ outcome: 'allowed' })}
-          >
-            Allow once
-          </button>
-          {(p.kind === 'local' ? choices.length > 0 : p.permission.grantable) && (
+          {!canAllow && remote?.ownerAnswerSupported && remote.onOpenTerminal && (
+            <button
+              type="button"
+              className="btn btn--sm"
+              disabled={remote.stale}
+              onClick={remote.onOpenTerminal}
+            >
+              {remoteCopy.open(remote.machineName)}
+            </button>
+          )}
+          {canAllow && (
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={disabled}
+              onClick={() => void submit({ outcome: 'allowed' })}
+            >
+              Allow once
+            </button>
+          )}
+          {choices.length > 0 && (
             <button
               type="button"
               className="btn btn--sm"
@@ -183,9 +214,9 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
           Allow next time
         </button>
       )}
-      {panel === 'deny' && available && !late && (
+      {panel === 'deny' && answerable && canAllow && !late && (
         <div className="permissions-request-body__panel">
-          {p.kind === 'local' && (
+          {canAllow && (
             <>
               <label htmlFor={reasonId}>Reason for the agent (optional)</label>
               <textarea
@@ -210,9 +241,9 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
                 })
               }
             >
-              Deny{reason.trim() && p.kind === 'local' ? ' and send reason' : ''}
+              Deny{reason.trim() ? ' and send reason' : ''}
             </button>
-            {p.kind === 'local' && (
+            {canDenySession && (
               <button
                 type="button"
                 className="btn btn--sm"
@@ -231,91 +262,66 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
           </div>
         </div>
       )}
-      {panel === 'allow' && available && (
+      {panel === 'allow' && choices.length > 0 && answerable && (
         <div className="permissions-request-body__panel">
-          {p.kind === 'local' ? (
-            <>
-              {(['who', 'on', 'for'] as const).map((key) => {
-                const labels = key === 'who' ? whoLabel : key === 'on' ? onLabel : forLabel;
-                const values = [...new Set(choices.map((c) => c[key]))];
-                const fieldId = `${reasonId}-${key}`;
-                return (
-                  <div key={key} className="permissions-request-body__field">
-                    <label htmlFor={fieldId}>
-                      {key === 'who' ? 'Who' : key === 'on' ? 'On' : 'For'}
-                    </label>
-                    <select
-                      id={fieldId}
-                      value={selection?.[key] ?? ''}
-                      disabled={disabled}
-                      onChange={(e) => update(key, e.target.value)}
-                    >
-                      <option value="">Choose…</option>
-                      {values.map((value) => (
-                        <option key={value} value={value}>
-                          {(labels as Record<string, string>)[value]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
-              {selected ? (
-                <p className="permissions-request-body__grant">
-                  Creates a grant for {whoLabel[selected.who].toLowerCase()}, on{' '}
-                  {onLabel[selected.on].toLowerCase()}, {forLabel[selected.for].toLowerCase()}.
-                </p>
-              ) : (
-                <p className="permissions-request-body__grant">
-                  Choose an available combination to see the grant.
-                </p>
-              )}
-              <div className="permissions-request-body__actions">
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  onClick={() => setPanel(null)}
+          {(['who', 'on', 'for'] as const).map((key) => {
+            const labels = key === 'who' ? whoLabel : key === 'on' ? onLabel : forLabel;
+            const values = [...new Set(choices.map((c) => c[key]))];
+            const fieldId = `${reasonId}-${key}`;
+            return (
+              <div key={key} className="permissions-request-body__field">
+                <label htmlFor={fieldId}>
+                  {key === 'who' ? 'Who' : key === 'on' ? 'On' : 'For'}
+                </label>
+                <select
+                  id={fieldId}
+                  value={selection[key] ?? ''}
                   disabled={disabled}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--primary"
-                  disabled={disabled || !selected}
-                  onClick={() => {
-                    if (selected) void submit({ outcome: 'allowed', grant: selected });
+                  onChange={(e) => {
+                    const value = values.find((option) => option === e.target.value);
+                    setSelection({ ...selection, [key]: value });
                   }}
                 >
-                  {late ? 'Create grant' : 'Allow'}
-                </button>
+                  <option value="">Choose…</option>
+                  {values.map((value) => (
+                    <option key={value} value={value}>
+                      {(labels as Record<string, string>)[value]}
+                    </option>
+                  ))}
+                </select>
               </div>
-            </>
+            );
+          })}
+          {selected ? (
+            <p className="permissions-request-body__grant">
+              Creates a grant for {whoLabel[selected.who].toLowerCase()}, on{' '}
+              {onLabel[selected.on].toLowerCase()}, {forLabel[selected.for].toLowerCase()}.
+            </p>
           ) : (
-            <>
-              <p className="permissions-request-body__grant">
-                Creates a grant for this peer on this target until revoked on {p.machineName}.
-              </p>
-              <div className="permissions-request-body__actions">
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  disabled={disabled}
-                  onClick={() => setPanel(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--primary"
-                  disabled={disabled}
-                  onClick={() => void submit({ outcome: 'allowed', grant: remoteGrant })}
-                >
-                  Allow
-                </button>
-              </div>
-            </>
+            <p className="permissions-request-body__grant">
+              Choose an available combination to see the grant.
+            </p>
           )}
+          <div className="permissions-request-body__actions">
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => setPanel(null)}
+              disabled={disabled}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={disabled || !selected}
+              onClick={() => {
+                if (selected) void submit({ outcome: 'allowed', grant: selected });
+              }}
+            >
+              {late ? 'Create grant' : 'Allow'}
+            </button>
+          </div>
         </div>
       )}
       {pending && (

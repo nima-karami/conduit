@@ -560,7 +560,7 @@ export function createServices(o: ServicesOptions) {
               },
               // An owner's answer lands on the host's applyRemoteAnswer. Until the host is up there is
               // nothing to apply it to, so it is refused, never taken silently.
-              applyRemoteAnswer: async (requestId, answer, answerId, machineId) => {
+              applyRemoteAnswer: async (requestId, answer, answerId, machineId, minor) => {
                 const port = mcp?.networkPort();
                 if (port === undefined) {
                   return {
@@ -572,7 +572,13 @@ export function createServices(o: ServicesOptions) {
                     },
                   };
                 }
-                const res = port.applyRemoteAnswer(requestId, answer, answerId, machineId);
+                const res = await port.applyRemoteAnswer(
+                  requestId,
+                  answer,
+                  answerId,
+                  machineId,
+                  minor,
+                );
                 if (res.ok) return { ok: true };
                 return {
                   ok: false,
@@ -581,8 +587,11 @@ export function createServices(o: ServicesOptions) {
               },
             },
             a: {
-              apply: (machineId, seq, requests, machineName) => {
-                mcp?.networkPort().remoteRequests().apply(machineId, seq, requests, machineName);
+              apply: (machineId, seq, requests, machineName, minor) => {
+                mcp
+                  ?.networkPort()
+                  .remoteRequests()
+                  .apply(machineId, seq, requests, machineName, minor);
               },
               setLinkState: (machineId, state) =>
                 mcp?.networkPort().remoteRequests().setLinkState(machineId, state),

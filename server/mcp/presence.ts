@@ -10,6 +10,7 @@ export interface PresenceMirror {
   disconnect(conn: AppConnection): void;
   ownerWindowOf(sessionId: string): number | null;
   windowReady(windowId: number): boolean;
+  sessionShown(sessionId: string): boolean;
   onScreen(windowId: number, sessionId: string): boolean;
   /** The app's own id for a namespaced one; null once that window or its connection is gone. */
   localOf(windowId: number): { conn: AppConnection; windowId: number } | null;
@@ -35,7 +36,11 @@ export function createPresenceMirror(deps: {
   attention: Pick<AttentionPort, 'setVisible' | 'dropWindow' | 'clearAll'>;
   onSessionMoved(sessionId: string): void;
   onWindowReset(windowId: number): void;
+  onReadyChange(): void;
 }): PresenceMirror {
+  const sameSessions = (left: readonly string[], right: readonly string[]) =>
+    left.length === right.length && left.every((id, index) => id === right[index]);
+
   const ids = new Map<AppConnection, Map<number, number>>();
   const windows = new Map<number, Known>();
   let nextId = 1;
@@ -78,18 +83,30 @@ export function createPresenceMirror(deps: {
       const before = owners();
       const seen = new Set<number>();
       const resets: number[] = [];
+      let readyChanged = false;
       for (const p of next) {
         const g = globalOf(conn, p.windowId);
         seen.add(g);
         const w = windows.get(g);
         if (!w) continue;
-        if (w.state?.ready && !p.ready) resets.push(g);
+        const previous = w.state;
+        if (previous?.ready && !p.ready) resets.push(g);
+        if (
+          (previous?.ready === true) !== p.ready ||
+          (previous?.ready &&
+            p.ready &&
+            (!sameSessions(previous.visibleSessionIds, p.visibleSessionIds) ||
+              !sameSessions(previous.ownedSessionIds, p.ownedSessionIds)))
+        ) {
+          readyChanged = true;
+        }
         w.state = p;
         deps.attention.setVisible(g, p.visibleSessionIds);
       }
       for (const [g, w] of [...windows]) {
         if (w.conn !== conn || seen.has(g)) continue;
         if (w.state) resets.push(g);
+        if (w.state?.ready) readyChanged = true;
         forget(conn, g);
         deps.attention.dropWindow(g);
       }
@@ -99,20 +116,28 @@ export function createPresenceMirror(deps: {
         const now = after.get(s);
         if (now !== undefined && now !== was) deps.onSessionMoved(s);
       }
+      if (readyChanged) deps.onReadyChange();
     },
 
     disconnect(conn) {
+      let readyChanged = false;
       for (const [g, w] of [...windows]) {
         if (w.conn !== conn) continue;
+        if (w.state?.ready) readyChanged = true;
         windows.delete(g);
         deps.attention.dropWindow(g);
       }
       ids.delete(conn);
       if (ids.size === 0) deps.attention.clearAll();
+      if (readyChanged) deps.onReadyChange();
     },
 
     ownerWindowOf,
     windowReady: (g) => windows.get(g)?.state?.ready === true,
+    sessionShown: (sessionId) =>
+      [...windows.values()].some(
+        ({ state }) => state?.ready === true && state.visibleSessionIds.includes(sessionId),
+      ),
     onScreen: (g, sessionId) => {
       const s = windows.get(g)?.state;
       return s?.ready === true && s.visibleSessionIds.includes(sessionId);
