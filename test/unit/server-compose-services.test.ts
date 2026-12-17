@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerAttention } from '../../server/attention';
 import { compose } from '../../server/compose';
+import { disposeHarnesses, harness as domainHarness } from '../../server/domain/testing/fakes';
 import { loadIdentity } from '../../server/network/identity';
 import { openLinkStore } from '../../server/network/link-store';
 import { createServices, type Services, type ServicesOptions } from '../../server/services';
@@ -1517,4 +1518,142 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     await rpcResult(a.services, 'link.revoke', { machineId: bId });
     expect(peerRevoked).toHaveBeenCalledWith(bId);
   });
+});
+
+describe('domain space sync', () => {
+  afterEach(disposeHarnesses);
+  const initial = JSON.stringify({
+    version: 1,
+    projects: [
+      {
+        id: 'local',
+        name: 'Work',
+        order: 0,
+        sharedIds: ['x'],
+        fresh: false,
+        stamp: { n: 1, by: 'self' },
+      },
+    ],
+    tombstones: [],
+    peers: [],
+  });
+  const deleted = {
+    first: false,
+    records: [{ ids: ['x'], name: '', deleted: true, fresh: false, stamp: { n: 2, by: 'peer' } }],
+  };
+
+  it('backs up the source, deletes the space, clears membership and announces share removal', async () => {
+    const h = domainHarness({ files: { 'projects.json': initial } });
+    const removed: string[] = [];
+    h.deps.projectDeleted = (id) => removed.push(id);
+    const sessionId = await h.create({ projectId: 'local' });
+    expect(h.domain.spaces.sharedOf('local')).toEqual({ sharedId: 'x', name: 'Work' });
+    expect(await h.domain.spaces.apply('peer', deleted)).toMatchObject({
+      ok: true,
+      changes: [{ kind: 'deleted', localId: 'local', name: 'Work' }],
+    });
+    expect(fs.readFileSync(path.join(h.userData, 'projects.pre-sync.bak.json'), 'utf8')).toBe(
+      initial,
+    );
+    expect(
+      h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+    ).toBeUndefined();
+    expect(h.domain.snapshot().stores.projects).toEqual([]);
+    expect(removed).toEqual(['local']);
+  });
+
+  it('holds the space and its membership when an occupied space still has a limit', async () => {
+    const h = domainHarness({ files: { 'projects.json': initial } });
+    h.deps.spaceRuleChanges = () => [{ key: 'deny', tool: 'close_session', effect: 'limit_stops' }];
+    const sessionId = await h.create({ projectId: 'local' });
+    expect(await h.domain.spaces.apply('peer', deleted)).toMatchObject({
+      ok: true,
+      changes: [{ kind: 'held', localId: 'local', name: 'Work' }],
+    });
+    expect(
+      h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+    ).toBe('local');
+    expect(h.domain.spaces.sharedOf('local')).toBeNull();
+  });
+
+  it('keeps an uncovered space and its session on a partial delete', async () => {
+    const input = initial.replace('"sharedIds":["x"]', '"sharedIds":["x","y"]');
+    const h = domainHarness({ files: { 'projects.json': input } });
+    const remove = vi.fn();
+    h.deps.projectDeleted = remove;
+    const sessionId = await h.create({ projectId: 'local' });
+    expect(await h.domain.spaces.apply('peer', deleted)).toMatchObject({ ok: true, changes: [] });
+    expect(h.domain.spaces.localOf('y')).toBe('local');
+    expect(
+      h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+    ).toBe('local');
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('reports capacity once to the sender for each peer', async () => {
+    const projects = Array.from({ length: 500 }, (_, order) => ({
+      id: `local-${order}`,
+      name: 'Work',
+      order,
+    }));
+    const h = domainHarness({
+      files: { 'projects.json': JSON.stringify({ version: 1, projects }) },
+    });
+    const frame = {
+      first: false,
+      records: [
+        {
+          ids: ['remote'],
+          name: 'Different',
+          deleted: false,
+          fresh: false,
+          stamp: { n: 1, by: 'peer' },
+        },
+      ],
+    };
+    expect(await h.domain.spaces.apply('one', frame)).toMatchObject({
+      ok: true,
+      refused: [{ reason: 'capacity' }],
+    });
+    expect(await h.domain.spaces.apply('one', frame)).toMatchObject({ ok: true, refused: [] });
+    expect(await h.domain.spaces.apply('two', frame)).toMatchObject({
+      ok: true,
+      refused: [{ reason: 'capacity' }],
+    });
+  });
+
+  it.each(['{corrupt', '{"version":999,"projects":[]}'])(
+    'refuses a blocked project file %s',
+    async (text) => {
+      const h = domainHarness({ files: { 'projects.json': text } });
+      expect(h.domain.spaces.frame('peer')).toBeNull();
+      expect(await h.domain.spaces.apply('peer', deleted)).toEqual({ ok: false });
+      expect(fs.readFileSync(path.join(h.userData, 'projects.json'), 'utf8')).toBe(text);
+    },
+  );
+
+  it.each(['projects.json', 'projects.pre-sync.bak.json'])(
+    'keeps the book and membership on a failed %s write',
+    async (fail) => {
+      const h = domainHarness({ files: { 'projects.json': initial } });
+      const sessionId = await h.create({ projectId: 'local' });
+      const write = atomicWrite.atomicWriteFileSync;
+      const spy = vi
+        .spyOn(atomicWrite, 'atomicWriteFileSync')
+        .mockImplementation((file, ...args) => {
+          if (file === path.join(h.userData, fail)) throw new Error('write unavailable');
+          return write(file, ...args);
+        });
+      try {
+        expect(await h.domain.spaces.apply('peer', deleted)).toEqual({ ok: false });
+        expect(
+          h.domain.snapshot().sessions.find((session) => session.id === sessionId)?.projectId,
+        ).toBe('local');
+        expect(h.domain.spaces.sharedOf('local')).toEqual({ sharedId: 'x', name: 'Work' });
+        expect(fs.readFileSync(path.join(h.userData, 'projects.json'), 'utf8')).toBe(initial);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 });
