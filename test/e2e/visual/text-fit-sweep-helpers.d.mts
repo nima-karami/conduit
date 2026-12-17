@@ -38,11 +38,11 @@ export function captureSweepCrop(
   path: string,
   options: { clip: Clip },
   log?: (message: string) => void,
-): Promise<Clip>;
+): Promise<Clip | null>;
 export function captureSweepCrop(
   page: CropPage,
   finding: Finding,
   path: string,
   options?: { clip?: Clip },
   log?: (message: string) => void,
-): Promise<Clip>;
+): Promise<Clip | null>;

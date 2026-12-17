@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import { cropFinding } from './text-fit.mjs';
 
 const CROP_TIMEOUT_MS = 5000;
@@ -13,10 +14,15 @@ export async function withSweepPass({ launch, release, signal, log = console.err
   signal.throwIfAborted();
   const opening = launch();
   let closing;
-  const close = () => (closing ??= opening.then(release, () => undefined));
+  const close = () =>
+    (closing ??= opening
+      .then(release, () => undefined)
+      .catch((error) => {
+        log(`  ! pass cleanup failed: ${messageOf(error)}`);
+      }));
   const interrupt = () => {
     // A pending screenshot may not settle until its window closes.
-    void close().catch((error) => log(`  ! interrupted pass cleanup failed: ${messageOf(error)}`));
+    void close();
   };
   signal.addEventListener('abort', interrupt, { once: true });
   try {
@@ -33,6 +39,13 @@ export async function captureSweepCrop(page, finding, path, { clip } = {}, log =
   return cropFinding(page, finding, path, {
     clip,
     timeout: CROP_TIMEOUT_MS,
-    onError: (error) => log(`  ! crop failed for ${path}: ${messageOf(error).split('\n')[0]}`),
+    onError: async (error) => {
+      log(`  ! crop failed for ${path}: ${messageOf(error).split('\n')[0]}`);
+      try {
+        await rm(path, { force: true });
+      } catch (removeError) {
+        log(`  ! could not remove failed crop ${path}: ${messageOf(removeError)}`);
+      }
+    },
   });
 }

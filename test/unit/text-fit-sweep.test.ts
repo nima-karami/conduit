@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { captureSweepCrop, withSweepPass } from '../e2e/visual/text-fit-sweep-helpers.mjs';
 
@@ -14,6 +17,26 @@ describe('text-fit pass cleanup', () => {
       ),
     ).rejects.toThrow('findings output failed');
     expect(release).toHaveBeenCalledExactlyOnceWith(session);
+  });
+
+  it('logs cleanup failure without masking the scene error', async () => {
+    const log = vi.fn();
+    await expect(
+      withSweepPass(
+        {
+          launch: async () => ({}),
+          release: async () => {
+            throw new Error('profile removal failed');
+          },
+          signal: new AbortController().signal,
+          log,
+        },
+        async () => {
+          throw new Error('scene failed');
+        },
+      ),
+    ).rejects.toThrow('scene failed');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('profile removal failed'));
   });
 
   it('closes a running pass on interruption so a blocked capture can settle', async () => {
@@ -81,7 +104,15 @@ describe('text-fit crop isolation', () => {
     const log = vi.fn();
     const clip = { x: 1, y: 2, width: 100, height: 20 };
     const options = { clip };
-    await expect(captureSweepCrop(page, null, 'first.png', options, log)).resolves.toEqual(clip);
+    const dir = mkdtempSync(join(tmpdir(), 'text-fit-crop-test-'));
+    const first = join(dir, 'first.png');
+    try {
+      writeFileSync(first, 'stale crop');
+      await expect(captureSweepCrop(page, null, first, options, log)).resolves.toBeNull();
+      expect(existsSync(first)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     await expect(captureSweepCrop(page, null, 'second.png', options, log)).resolves.toEqual(clip);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('first.png'));
     expect(log).toHaveBeenCalledWith(expect.stringContaining('screenshot timed out'));

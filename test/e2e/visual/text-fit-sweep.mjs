@@ -712,7 +712,9 @@ async function capturePass({
     }
     for (const f of recropFor(name)) {
       signal.throwIfAborted();
-      await captureSweepCrop(page, f, join(crops, `${f.id}.png`), { clip: f.clip });
+      const clip = await captureSweepCrop(page, f, join(crops, `${f.id}.png`), { clip: f.clip });
+      const current = findings.find(({ id }) => id === f.id);
+      if (current) current.clip = clip;
     }
     console.log(`  ${pass}/${name}.png  (${found.length} finding${found.length === 1 ? '' : 's'})`);
   };
