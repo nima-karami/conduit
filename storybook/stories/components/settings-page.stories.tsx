@@ -104,5 +104,10 @@ export const SkillsInProject: Story = {
 };
 export const MessagingOffline: Story = {
   args: { initialTab: 'mcp', serverConnected: false },
+  parameters: {
+    host: {
+      bridge: { mcpInstall: { status: async () => ({ clis: [] }), act: fn() } },
+    } satisfies StoryHostSpec,
+  },
 };
 export const Library: Story = { args: { initialTab: 'library' } };
