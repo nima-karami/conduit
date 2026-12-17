@@ -1,0 +1,53 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, fn } from 'storybook/test';
+import { FilesView } from '../../../webview/components/files-view';
+import { LONG_TEXT } from '../../fixtures/base';
+import {
+  fileActions,
+  filesHost,
+  shellEntries,
+  shellFolders,
+  shellSession,
+} from '../../fixtures/shell';
+import type { StoryHostSpec } from '../../host/story-host';
+
+const meta = {
+  title: 'Components/Shell/Files view',
+  component: FilesView,
+  parameters: { host: filesHost() },
+  decorators: [
+    (Story) => (
+      <div className="rightpane" style={{ width: 340, height: 440 }}>
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    ...fileActions,
+    sessionId: shellSession.id,
+    sections: shellFolders.slice(0, 1),
+    rowChanges: new Map(),
+    osDropSeam: false,
+    folderUi: { treeCache: new Map(), collapsed: new Set() },
+    activeTarget: null,
+    onOpenMatch: fn(),
+    onDelete: fn(),
+    onRenamed: fn(),
+    filesPaneRef: { current: null },
+    searchPaneRef: { current: null },
+  },
+} satisfies Meta<typeof FilesView>;
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+export const Populated: Story = {
+  play: async ({ canvas }) => expect(await canvas.findByText('catalogue.md')).toBeVisible(),
+};
+export const Empty: Story = { parameters: { host: filesHost([]) } };
+export const WaitingForDirectory: Story = {
+  parameters: { host: { on: { readDir: fn() } } satisfies StoryHostSpec },
+};
+export const MissingAttachedFolder: Story = { args: { sections: shellFolders } };
+export const LongFilename: Story = {
+  parameters: { host: filesHost([...shellEntries, { name: `${LONG_TEXT}.md`, kind: 'file' }]) },
+};
