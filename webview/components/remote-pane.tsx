@@ -149,7 +149,7 @@ export function RemotePane({
     let announcedOwner: SizeOwnerState | undefined;
     let claimed: TermGeometry | null = null;
     let legacyStale = false;
-    let resyncing = false;
+    let resync: { live: boolean } | null = null;
     let reconnecting = false;
     let localServerUp = true;
     let linkUp = false;
@@ -189,7 +189,17 @@ export function RemotePane({
         announcedOwner = m.owner;
         legacyStale = false;
         if (currentSize) acceptSize(currentSize, m.owner);
-        if (fitOnAdoption) grid.refit();
+        if (resync?.live) {
+          const recovery = resync;
+          const recoveredGrid = grid;
+          // The relay announces the owner after it queues the replacement paint at the shared grid.
+          term.write('', () => {
+            if (cancelled || ended || resync !== recovery) return;
+            resync = null;
+            recoveredGrid.setConnected(true);
+            if (recoveredGrid.owner.owner === 'you') recoveredGrid.refit();
+          });
+        } else if (!resync && fitOnAdoption) grid.refit();
         return;
       }
       if (m.type === 'remote:data') {
@@ -203,12 +213,17 @@ export function RemotePane({
       switch (m.state) {
         case 'live':
           pasteReady.current = driveOn && !ended;
-          grid.setConnected(true);
-          if (resyncing && grid.owner.owner === 'you') refit();
-          resyncing = false;
+          if (resync && announcedOwner) {
+            resync.live = true;
+          } else {
+            grid.setConnected(true);
+            if (resync && grid.owner.owner === 'you') legacyStale = true;
+            resync = null;
+          }
           setFrozen(false);
           return;
         case 'frozen':
+          resync = null;
           pasteReady.current = false;
           grid.setConnected(false);
           setFrozen(true);
@@ -220,7 +235,7 @@ export function RemotePane({
           term.write(`\r\n\x1b[2m${MACHINES_STR.processExited}\x1b[0m\r\n`);
           return;
         case 'resyncing':
-          resyncing = true;
+          resync = { live: false };
           pasteReady.current = false;
           grid.setConnected(false);
           // The relay re-opens this same view: its fresh first paint follows as remote:data.
@@ -239,6 +254,7 @@ export function RemotePane({
           localServerUp = m.state.state === 'connected';
           if (!localServerUp) {
             reconnecting = true;
+            resync = null;
             linkUp = false;
             pasteReady.current = false;
             grid?.setConnected(false);

@@ -230,6 +230,7 @@ import {
   asKeyboardLanding,
   dropDocFocusUnless,
   requestDocFocus,
+  shownFocusKeys,
   terminalFocusKey,
   terminalTabFocusKey,
 } from './focus-targets';
@@ -539,18 +540,6 @@ function releaseFileTab(path: string): void {
 /** Spec §10: a user activation lands keyboard focus in the view of tab `id` (null: the Terminal). */
 function focusView(sessionId: string, group: GroupIndex, id: string | null): void {
   requestDocFocus(id === null ? terminalFocusKey(sessionId) : tabStateKey(id, group));
-}
-
-/** The focus keys `focusView` would name for what each session's groups show. */
-function shownFocusKeys(state: DocsState, sessionIds: readonly string[]): Set<string> {
-  const keys = new Set<string>();
-  for (const s of sessionIds) {
-    layoutOf(state, s).groups.forEach((g, i) => {
-      if (g.active !== null) keys.add(tabStateKey(g.active, i === 0 ? 1 : 2));
-      else if (i === 0) keys.add(terminalFocusKey(s));
-    });
-  }
-  return keys;
 }
 
 /** A file tab's per-path state follows its file to a new path, without a React render between.
@@ -2179,7 +2168,11 @@ export function App() {
   // A layout effect: a passive one can be flushed at the start of the NEXT event's render, and
   // would then judge the focus request that event just made against this older render.
   useLayoutEffect(() => {
-    const shown = shownFocusKeys(docState, [...sessions.map((s) => s.id), docOwnerId]);
+    const shown = shownFocusKeys(
+      docState,
+      sessions.map((s) => s.id),
+      docOwnerId,
+    );
     dropDocFocusUnless((key) => shown.has(key));
   }, [docState, sessions, docOwnerId]);
   const activeDoc = visibleDocs.find((d) => d.id === docState.activeId) ?? null;

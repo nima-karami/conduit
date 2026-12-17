@@ -36,11 +36,14 @@ function keepAwaitingSnapshots(next: NetworkState): NetworkState {
       return link;
     // A restarted controller publishes its link state before it receives the first monitor snapshot.
     retained.add(link.machineId);
-    return { ...link, state: 'down' as const, snapshot: before.snapshot };
+    const awaiting = link.state === 'up' || link.state === 'degraded';
+    return { ...link, state: awaiting ? ('down' as const) : link.state, snapshot: before.snapshot };
   });
   if (!retained.size) return next;
   const machines = next.machines.map((machine) =>
-    retained.has(machine.machine_id) ? { ...machine, state: 'down' as const } : machine,
+    retained.has(machine.machine_id) && (machine.state === 'up' || machine.state === 'degraded')
+      ? { ...machine, state: 'down' as const }
+      : machine,
   );
   return { ...next, links, machines };
 }

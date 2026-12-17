@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   listeners: new Set<(m: HostToWebview) => void>(),
   terms: [] as FakeTerm[],
   fits: 0,
+  writeBarriers: [] as (() => void)[],
   fitTo: { cols: 120, rows: 40 },
   measuredRows: null as (() => number) | null,
   roCallbacks: [] as (() => void)[],
@@ -74,7 +75,7 @@ vi.mock('@xterm/xterm', () => ({
     }
     write(data: string, cb?: () => void) {
       this.written.push(data);
-      cb?.();
+      if (cb) h.writeBarriers.push(cb);
     }
     reset() {
       this.resets++;
@@ -211,6 +212,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  h.writeBarriers.length = 0;
   h.posted.length = 0;
   h.pasteIntoTerminal.mockClear();
   h.terms.length = 0;
@@ -592,7 +594,7 @@ describe('RemotePane', () => {
     await renderPane();
     await emit(attached(true));
     await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Mac' } });
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(10000);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10000);
     try {
       h.terms[0].dataHandler?.('a');
       clock.mockReturnValue(11499);
@@ -618,30 +620,54 @@ describe('RemotePane', () => {
     expect(host.querySelector('.terminal-size-hint')).toBeNull();
   });
 
-  it('refits once when an owner resyncs after the window resized', async () => {
-    await renderPane();
-    h.fitTo = { cols: 100, rows: 30 };
-    await emit(attached(true));
-    await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
-    const live = {
-      type: 'remote:state',
-      viewId: 'v1',
-      state: 'live',
-      since: null,
-      size: { cols: 100, rows: 30 },
-    } as const;
-    await emit({ ...live, state: 'resyncing', size: null });
-    h.fitTo = { cols: 110, rows: 35 };
-    await act(async () => {
-      for (const callback of h.roCallbacks) callback();
-    });
-    expect(sent('remote:resize')).toHaveLength(0);
-    await emit(live);
-    await emit(live);
-    expect(sent('remote:resize')).toEqual([
-      expect.objectContaining({ cols: 110, rows: 35, claim: false }),
-    ]);
-  });
+  it.each(['you', 'other'] as const)(
+    'preserves the resync paint grid until ownership is %s',
+    async (owner) => {
+      await renderPane();
+      h.fitTo = { cols: 100, rows: 30 };
+      await emit(attached(true));
+      await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+      await emit({
+        type: 'remote:state',
+        viewId: 'v1',
+        state: 'resyncing',
+        since: null,
+        size: null,
+      });
+      h.fitTo = { cols: 120, rows: 35 };
+      const live = {
+        type: 'remote:state',
+        viewId: 'v1',
+        state: 'live',
+        since: null,
+        size: { cols: 200, rows: 30 },
+      } as const;
+      await emit(live);
+      await act(async () => {
+        for (const callback of h.roCallbacks) callback();
+      });
+      const term = h.terms[0];
+      expect(term.cols).toBe(200);
+      expect(sent('remote:resize')).toHaveLength(0);
+      await emit({ type: 'remote:data', viewId: 'v1', data: 'recovery paint' });
+      await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner, name: null } });
+      expect(term.written).toContain('recovery paint');
+      expect(term.cols).toBe(200);
+      expect(sent('remote:resize')).toHaveLength(0);
+      await act(async () => {
+        for (const complete of h.writeBarriers.splice(0)) complete();
+      });
+      if (owner === 'you') {
+        expect(term.cols).toBe(120);
+        expect(sent('remote:resize')).toEqual([
+          expect.objectContaining({ cols: 120, rows: 35, claim: false }),
+        ]);
+      } else {
+        expect(term.cols).toBe(200);
+        expect(sent('remote:resize')).toHaveLength(0);
+      }
+    },
+  );
 
   it('a minor-11 mirror owner refits on the first counted input after a layout change', async () => {
     await renderPane();

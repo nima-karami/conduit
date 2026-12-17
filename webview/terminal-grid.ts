@@ -113,7 +113,7 @@ export function createGridView(o: {
       term.options.fontSize = previousFont;
     }
     if (!size) return;
-    claimUntil = Date.now() + CLAIM_TIMEOUT_MS;
+    claimUntil = performance.now() + CLAIM_TIMEOUT_MS;
     o.report(size, true);
   };
 
@@ -156,14 +156,14 @@ export function createGridView(o: {
     refit() {
       if (!alive || !connected || !o.visible()) return false;
       if (owner.owner === 'you') return fitAndReport();
-      if (Date.now() >= claimUntil) mirror();
+      if (performance.now() >= claimUntil) mirror();
       return false;
     },
     input(data, source) {
       if (!alive) return;
       if (
         owner.owner !== 'you' &&
-        Date.now() >= claimUntil &&
+        performance.now() >= claimUntil &&
         source !== 'pointer' &&
         isCountedInput(data)
       )

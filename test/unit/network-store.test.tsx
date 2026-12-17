@@ -113,7 +113,10 @@ it('keeps the remote pane discoverable while its controller reconnects and await
       ],
     },
   };
-  const publish = async (links: NetworkState['links']) =>
+  const publish = async (
+    links: NetworkState['links'],
+    machineState: NetworkState['machines'][number]['state'] = 'up',
+  ) =>
     act(async () => {
       const state: NetworkState = {
         machineId: 'm-00000001',
@@ -127,7 +130,7 @@ it('keeps the remote pane discoverable while its controller reconnects and await
             machine: link.name,
             machine_id: link.machineId,
             target: 'studio',
-            state: 'up',
+            state: machineState,
             mode: null,
             os: null,
             arch: null,
@@ -144,10 +147,13 @@ it('keeps the remote pane discoverable while its controller reconnects and await
   await publish([link]);
   await publish([{ ...link, state: 'connecting', snapshot: null, peerCapabilities: null }]);
   expect(observed.at(-1)?.links[0]).toMatchObject({
-    state: 'down',
+    state: 'connecting',
     snapshot: { sessions: [{ sessionId: 'worker' }] },
   });
   expect(observed.at(-1)?.machines[0]?.state).toBe('down');
+  await publish([{ ...link, snapshot: null }], 'disabled');
+  expect(observed.at(-1)?.links[0]?.state).toBe('down');
+  expect(observed.at(-1)?.machines[0]?.state).toBe('disabled');
   await publish([
     {
       ...link,
