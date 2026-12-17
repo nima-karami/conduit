@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { MarkdownViewer } from '../../../webview/components/markdown-viewer';
 import { diagramSource, longMarkdownDoc, markdownDoc } from '../../fixtures/viewers';
+import type { StoryHostSpec } from '../../host/story-host';
 
 const meta = {
   title: 'Surfaces/Markdown viewer',
@@ -57,5 +58,36 @@ export const WithDiagram: StoryObj<typeof meta> = {
       () => expect(canvasElement.querySelector('.mermaid-diagram__svg svg')).toBeVisible(),
       { timeout: 10_000 },
     );
+  },
+};
+
+export const LinksAndImages: StoryObj<typeof meta> = {
+  args: {
+    doc: {
+      ...markdownDoc,
+      content:
+        '# Release resources\n\n[Inventory notes](./inventory.md)\n\n![Packing shed](./packing.svg)',
+    },
+  },
+  parameters: {
+    host: {
+      on: {
+        'md:image': ({ requestId }, emit) =>
+          emit({
+            type: 'md:imageResult',
+            requestId,
+            dataUrl:
+              'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2260%22%3E%3Crect width=%22120%22 height=%2260%22 fill=%22seagreen%22/%3E%3C/svg%3E',
+          }),
+      },
+    } satisfies StoryHostSpec,
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Inventory notes')).toBeVisible();
+    await waitFor(() => {
+      const image = canvas.getByRole('img', { name: 'Packing shed' });
+      expect(image).toHaveAttribute('src', expect.stringContaining('data:image/svg+xml'));
+      expect(image).toBeVisible();
+    });
   },
 };

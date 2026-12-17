@@ -46,11 +46,13 @@ function pdfFixture() {
   const content =
     '0.15 0.35 0.23 rg 36 136 248 12 re f\nBT /F1 22 Tf 36 96 Td (Orchard harvest report) Tj ET\n';
   const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 180] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
     `<< /Length ${content.length} >>\nstream\n${content}endstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>',
+    '<< /Title (Harvest report) /Parent 6 0 R /Dest [3 0 R /Fit] >>',
   ];
   let pdf = '%PDF-1.4\n';
   const offsets = objects.map((object, index) => {

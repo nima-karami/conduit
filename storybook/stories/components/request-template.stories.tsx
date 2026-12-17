@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import type { RequestTemplateProps } from '../../../webview/components/request-template';
 import { RequestTemplate } from '../../../webview/components/request-template';
 import { LONG_TEXT } from '../../fixtures/base';
@@ -37,4 +37,27 @@ export const StaleLinkedRequest: Story = { args: { request: linkedRequest } };
 export const Withdrawn: Story = { args: { request: endedRequest } };
 export const LongTab: Story = {
   args: { mode: 'tab', request: { ...orchardRequest, body: LONG_TEXT }, moreCount: 2 },
+};
+
+const reviewDraft = {
+  ...orchardRequest,
+  kind: 'review',
+  draft: 'Publish the inventory after reconciling the totals.',
+} as const;
+
+export const ReviewDraft: Story = {
+  args: { mode: 'tab', request: reviewDraft },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.reqtpl-draft__gutter')).toBeVisible());
+  },
+};
+
+export const DraftChanges: Story = {
+  args: ReviewDraft.args,
+  play: async ({ canvas }) => {
+    const draft = await canvas.findByDisplayValue(reviewDraft.draft);
+    await userEvent.type(draft, ' Include the packing report.');
+    await userEvent.click(await canvas.findByRole('button', { name: 'Changes' }));
+    await expect(await canvas.findByText('1 line changed')).toBeVisible();
+  },
 };

@@ -61,3 +61,17 @@ export function indexedStoryIds(entries, modulePaths, selectedPaths, all) {
     })
     .sort();
 }
+
+export function unseenPrivateComponents(components, visits) {
+  const seen = new Set();
+  for (const ids of visits) {
+    for (const id of ids) seen.add(id);
+  }
+  return components.filter(({ id, exported }) => !exported && !seen.has(id)).map(({ id }) => id);
+}
+
+export function motionSettings(motion) {
+  return motion === 'allowed'
+    ? { media: 'no-preference', global: 'off' }
+    : { media: 'reduce', global: 'on' };
+}

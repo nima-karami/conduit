@@ -8,10 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
+import { catalogue } from './components.mjs';
 import {
   indexedStoryIds,
   judgeVisit,
+  motionSettings,
   storiesToVisit,
+  unseenPrivateComponents,
   visitProblemDetail,
 } from './render-judge.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
@@ -93,10 +96,13 @@ async function selectedStories() {
       : [];
     files = storiesToVisit({ stories, preview, changed, all: values.all });
   }
-  return indexedStoryIds(entries, Object.keys(stories), files, values.all);
+  return {
+    ids: indexedStoryIds(entries, Object.keys(stories), files, values.all),
+    all: values.all === true,
+  };
 }
 
-function createVisitor(page, origin, session) {
+function createVisitor(page, origin, session, all) {
   let result;
   const requests = page.route('**/*', (route) => {
     const url = route.request().url();
@@ -136,16 +142,53 @@ function createVisitor(page, origin, session) {
     const render = async () => {
       await Promise.all([requests, routes]);
       await page.context().clearCookies();
-      const params = new URLSearchParams({
-        id,
-        viewMode: 'story',
-        globals: `theme:${theme};reduceMotion:on`,
-      });
-      await page.goto(`${origin}/iframe.html?${params}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => {
-        const { storyReady, storyError } = document.documentElement.dataset;
-        return storyReady === 'true' || storyError !== undefined;
-      });
+      const clearOrigin = async () => {
+        await page.goto('about:blank', { timeout: deadline });
+        await session.send('Storage.clearDataForOrigin', {
+          origin,
+          storageTypes: 'indexeddb,cache_storage',
+        });
+      };
+      const load = async (motion) => {
+        const settings = motionSettings(motion);
+        await page.emulateMedia({ reducedMotion: settings.media });
+        const params = new URLSearchParams({
+          id,
+          viewMode: 'story',
+          globals: `theme:${theme};reduceMotion:${settings.global}`,
+        });
+        await page.goto(`${origin}/iframe.html?${params}`, { waitUntil: 'domcontentloaded' });
+        const ready = await page.waitForFunction(
+          ({ id, motion }) => {
+            const { storyReady, storyError } = document.documentElement.dataset;
+            const story = globalThis.__STORYBOOK_PREVIEW__?.storyRenders.find(
+              (item) => item.id === id,
+            )?.story;
+            if (motion !== 'allowed' && story?.parameters.motion === 'allowed') return 'animate';
+            return storyReady === 'true' || storyError !== undefined;
+          },
+          { id, motion },
+        );
+        try {
+          return (await ready.jsonValue()) === 'animate';
+        } finally {
+          await ready.dispose();
+        }
+      };
+
+      // The prepared story supplies the opt-in before its reduced-motion render can be judged.
+      if (await load()) {
+        await clearOrigin();
+        await page.context().clearCookies();
+        for (const evidence of [
+          visitResult.consoleErrors,
+          visitResult.pageErrors,
+          visitResult.foreignRequests,
+          visitResult.faults,
+        ])
+          evidence.length = 0;
+        await load('allowed');
+      }
       await delay(300);
       const state = await page.evaluate((id) => {
         const { storyReady, storyError } = document.documentElement.dataset;
@@ -159,12 +202,13 @@ function createVisitor(page, origin, session) {
         };
       }, id);
       Object.assign(visitResult, state);
+      if (all && visitResult.ready) {
+        visitResult.renderedComponentIds = await page.evaluate(() =>
+          globalThis.__conduitRenderedComponentIds(),
+        );
+      }
       const findings = visitResult.ready ? await auditTextFit(page) : [];
-      await page.goto('about:blank', { timeout: deadline });
-      await session.send('Storage.clearDataForOrigin', {
-        origin,
-        storageTypes: 'indexeddb,cache_storage',
-      });
+      await clearOrigin();
       return findings;
     };
 
@@ -190,6 +234,7 @@ function createVisitor(page, origin, session) {
       problems: judgeVisit(visitResult),
       duration: performance.now() - started,
       label: `${id} [${theme}]`,
+      renderedComponentIds: visitResult.renderedComponentIds ?? [],
       textFit: findings.map(
         ({ kind, path, text }) =>
           `${id} [${theme}] text fit (${kind}) at ${path}: ${JSON.stringify(text)}`,
@@ -199,7 +244,7 @@ function createVisitor(page, origin, session) {
 }
 
 async function main() {
-  const ids = await selectedStories();
+  const { ids, all } = await selectedStories();
   if (!ids.length) {
     console.log('No affected stories');
     return;
@@ -236,7 +281,7 @@ async function main() {
               if (location.origin === origin) sessionStorage.clear();
             }, origin);
             const session = await page.context().newCDPSession(page);
-            const visit = createVisitor(page, origin, session);
+            const visit = createVisitor(page, origin, session, all);
             return {
               visit: ({ id, theme }) => visit(id, theme),
               close: () => page.close(),
@@ -252,6 +297,7 @@ async function main() {
             `${id} [${theme}] ${(error instanceof Error ? error.message : String(error)).replace(/\s*\r?\n\s*/g, ' ')}`,
           ],
           textFit: [],
+          renderedComponentIds: [],
           duration,
         }),
       );
@@ -268,7 +314,14 @@ async function main() {
         .slice(0, 10)) {
         console.log(`  ${(duration / 1000).toFixed(2)} s  ${label}`);
       }
-      if (results.some(({ problems }) => problems.length)) process.exitCode = 1;
+      const unseen = all
+        ? unseenPrivateComponents(
+            catalogue(repo),
+            results.map(({ renderedComponentIds }) => renderedComponentIds),
+          )
+        : [];
+      for (const id of unseen) console.error(`Private component never rendered: ${id}`);
+      if (unseen.length || results.some(({ problems }) => problems.length)) process.exitCode = 1;
     } finally {
       await browser.close();
     }

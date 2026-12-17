@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import { NeedsYouPane } from '../../../webview/components/needs-you-pane';
 import { NO_FILTERS } from '../../../webview/request-view-model';
 import { demoSessions } from '../../fixtures/base';
@@ -36,4 +36,25 @@ export const History: Story = { args: { historySignal: 1 } };
 export const Legend: Story = { args: { legendOpen: true } };
 export const FilteredToNothing: Story = {
   args: { filters: { ...NO_FILTERS, machines: ['orchard-workshop'] } },
+};
+
+export const TerminalAttention: Story = {
+  args: {
+    requests: {
+      ...requestList,
+      open: [
+        {
+          ...requestList.open[0],
+          kind: 'attend',
+          title: 'Check the running catalogue import',
+          body: 'The import paused before publishing the updated inventory.',
+        },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByText('The import paused before publishing the updated inventory.'),
+    ).toBeVisible();
+  },
 };

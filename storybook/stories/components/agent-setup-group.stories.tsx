@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import type { SetupPlan } from '../../../src/conduit-mcp/setup-types';
 import { AgentSetupGroup } from '../../../webview/components/agent-setup-group';
 import { agentSetupStatus } from '../../fixtures/agents';
 
@@ -26,4 +27,41 @@ export const Failed: Story = {
 };
 export const Offline: Story = {
   args: { connected: false, setup: { ...meta.args.setup, status: null } },
+};
+
+export const ReviewSetup: Story = {
+  parameters: {
+    host: {
+      bridge: {
+        mcpSetup: {
+          async status() {
+            return agentSetupStatus;
+          },
+          async plan(): Promise<SetupPlan> {
+            return {
+              id: 'repair-codex-hook',
+              home: agentSetupStatus.home,
+              permissions: [],
+              entries: [
+                {
+                  cli: 'codex',
+                  item: 'hook',
+                  action: 'add',
+                  path: agentSetupStatus.clis[0].items.hook.path,
+                },
+              ],
+            };
+          },
+        },
+      },
+    },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Set up all' }));
+    const preview = within(canvasElement.ownerDocument.body);
+    const dialog = await preview.findByRole('dialog', { name: 'Review agent setup' });
+    await waitFor(() =>
+      expect(within(dialog).getByText(/^~\/\.codex\/hooks\.json$/)).toBeVisible(),
+    );
+  },
 };

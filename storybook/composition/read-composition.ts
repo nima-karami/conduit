@@ -8,7 +8,7 @@ const exported = new Map(
     .filter((entry) => entry.exported && entry.id !== 'webview/settings.tsx#SettingsProvider')
     .map((entry) => [entry.id, entry]),
 );
-const exportedIds = new Set(exported.keys());
+const catalogueIds = new Set(components.map(({ id }) => id));
 const storyIds = new Map<string, string>();
 
 export function indexCompositionStories(
@@ -55,39 +55,45 @@ function* matches() {
       const ids = compositionIds(
         bindings.get(fiber.type) ?? [],
         bindings.get(fiber.elementType) ?? [],
-        exportedIds,
+        catalogueIds,
       );
-      for (const id of ids) {
-        const entry = exported.get(id);
-        if (entry) yield { entry, fiber, depth };
-      }
+      for (const id of ids) yield { id, fiber, depth };
     }
   }
 }
 
+export function readRenderedComponentIds(): string[] {
+  const ids = new Set<string>();
+  for (const { id } of matches()) ids.add(id);
+  return [...ids];
+}
+
 export function readComposition(): CompositionItem[] {
   const items = new Map<string, CompositionItem>();
-  for (const { entry, depth } of matches()) {
-    const item = items.get(entry.id);
+  for (const { id, depth } of matches()) {
+    const entry = exported.get(id);
+    if (!entry) continue;
+    const item = items.get(id);
     if (item) {
       item.count++;
       item.depth = Math.min(item.depth, depth);
     } else
-      items.set(entry.id, {
-        id: entry.id,
+      items.set(id, {
+        id,
         name: entry.name,
         count: 1,
         depth,
-        storyId: storyIds.get(entry.id) ?? null,
+        storyId: storyIds.get(id) ?? null,
       });
   }
   return [...items.values()];
 }
 
 export function compositionElements(id: string): Element[] {
+  if (!exported.has(id)) return [];
   const elements = new Set<Element>();
-  for (const { entry, fiber } of matches()) {
-    if (entry.id === id) {
+  for (const { id: matchedId, fiber } of matches()) {
+    if (matchedId === id) {
       for (const element of nearestElements(fiber.child)) elements.add(element);
     }
   }

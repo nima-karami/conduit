@@ -32,3 +32,12 @@ export const More: Story = {
 export const SelectedExtra: Story = {
   args: { selectedId: demoAgents[2].id, extraPillId: demoAgents[2].id },
 };
+
+export const CustomCommand: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /More/ }));
+    const preview = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await preview.findByRole('menuitem', { name: /Custom command/ }));
+    await expect(await preview.findByRole('textbox', { name: 'Command' })).toBeVisible();
+  },
+};

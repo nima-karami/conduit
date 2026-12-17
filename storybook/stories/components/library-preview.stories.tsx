@@ -3,10 +3,12 @@ import { expect, fn, userEvent } from 'storybook/test';
 import { LibraryPreview, LibraryTree } from '../../../webview/components/library-preview';
 import { catalogueLibrary, libraryHost } from '../../fixtures/messages';
 
+const libraryPreviewHost = libraryHost();
+
 const meta = {
   title: 'Components/Messages/LibraryPreview',
   component: LibraryPreview,
-  parameters: { layout: 'centered', host: libraryHost() },
+  parameters: { layout: 'centered', host: libraryPreviewHost },
   decorators: [
     (Story) => (
       <div style={{ width: 650 }}>
@@ -41,3 +43,22 @@ export const MissingSource: Story = {
   args: { statuses: { 's-14b956af': { state: 'missing', files: 0, capped: false } } },
 };
 export const RoleView: Story = { args: { view: { role: 'Worker', readable: true } } };
+
+export const EmptySource: Story = {
+  parameters: {
+    host: {
+      ...libraryPreviewHost,
+      bridge: {
+        library: {
+          ...libraryPreviewHost.bridge.library,
+          async preview() {
+            return { ok: true as const, value: [] };
+          },
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('No files to show.')).toBeVisible();
+  },
+};
