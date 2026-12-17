@@ -31,7 +31,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isE2eIrrelevant, parseNameStatus } from '../test/e2e/ci-affected.mjs';
-import { previousReleaseBase } from '../test/e2e/ci-full-proof.mjs';
+import { previousReleaseBase, rerunOnTree, treeEvidence } from '../test/e2e/ci-full-proof.mjs';
 import {
   checkExclusions,
   exitCodeFor,
@@ -154,7 +154,31 @@ async function rerunSelection(runId) {
     process.exit(0);
   }
   say(`rerun of ${runId}: ${names.join(' ')}`);
+  noteEarlierReruns(headTree, names);
   return names;
+}
+
+/** The release proof counts only the first rerun of a scenario on a tree (ci-full-proof scopeProof). */
+function noteEarlierReruns(tree, names) {
+  try {
+    const repo = sh('gh', [
+      'repo',
+      'view',
+      '--json',
+      'nameWithOwner',
+      '--jq',
+      '.nameWithOwner',
+    ]).stdout.trim();
+    const done = new Set(rerunOnTree(treeEvidence(repo, tree)));
+    const again = names.filter((n) => done.has(n));
+    if (again.length) {
+      say(
+        `note: already rerun on this tree, so this rerun won't count for the release: ${again.join(' ')}`,
+      );
+    }
+  } catch (error) {
+    say(`could not check earlier reruns on this tree: ${error.message}`);
+  }
 }
 
 /** A tree from before `--rerun` existed has no `rerun` input, and a dispatch with it would be refused. */

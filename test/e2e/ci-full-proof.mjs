@@ -177,54 +177,65 @@ export function boundToTree(run, result, { repo, tree }) {
 /**
  * Release proof by scope: an `--affected` run on the release tree diffed from the previous release
  * (`base`), where every scenario it selected has a clean first-attempt row. A scenario not clean in
- * that run may be cleared once, by the first rerun in its `rerunOf` chain that ran it; a later rerun
- * of the same scenario does not count. Cleared names are returned as flaky on this release. An
- * empty set proves nothing.
+ * that run may be cleared once per tree: only the earliest rerun on the tree that ran it counts,
+ * whichever run it repeated. Every selected scenario with a non-clean row anywhere on the tree (any
+ * scope run or rerun) is returned in `rerunCleared`, so a second `--release` can't hide a flake.
+ * An empty set proves nothing.
  *
  * @param {{ run: { id: number }, result: any }[]} evidence already `boundToTree`
  * @returns {{ run: object, reruns: object[], rerunCleared: string[] } | null}
  */
 export function scopeProof(evidence, { base }, inventory = releaseInventory()) {
-  const cleanIn = (result) => {
-    const clean = new Set();
-    for (const row of Array.isArray(result.results) ? result.results : []) {
-      const kind = inventory.get(row?.name);
-      if (kind && eligibleRow(row, kind)) clean.add(row.name);
-    }
-    return clean;
+  const rowsOf = (result) => (Array.isArray(result.results) ? result.results : []);
+  const clean = (row) => {
+    const kind = inventory.get(row?.name);
+    return Boolean(kind && eligibleRow(row, kind));
   };
-  const ranIn = (result) =>
-    new Set((Array.isArray(result.results) ? result.results : []).map((row) => row?.name));
+  const cleanFor = (result, name) => {
+    const rows = rowsOf(result).filter((row) => row?.name === name);
+    return rows.length > 0 && rows.every(clean);
+  };
+  const dirty = new Set();
+  for (const { result } of evidence) {
+    for (const row of rowsOf(result)) if (row?.name && !clean(row)) dirty.add(row.name);
+  }
+  const firstRerun = new Map();
+  for (const e of evidence.filter((x) => x.result.rerunOf).sort((a, b) => a.run.id - b.run.id)) {
+    for (const row of rowsOf(e.result))
+      if (row?.name && !firstRerun.has(row.name)) firstRerun.set(row.name, e);
+  }
   for (const scope of evidence) {
     const { result } = scope;
     if (result.selection !== 'affected' || !base || result.base !== base) continue;
     const names = result.affected?.names;
     if (result.affected?.kind === 'none' || !Array.isArray(names) || !names.length) continue;
-    const chain = [scope];
-    for (let i = 0; i < chain.length; i++) {
-      for (const e of evidence) {
-        if (e.result.rerunOf === chain[i].run.id && !chain.includes(e)) chain.push(e);
-      }
-    }
-    const reruns = chain.slice(1).sort((a, b) => a.run.id - b.run.id);
-    const first = cleanIn(result);
-    const rerunCleared = [];
+    const used = new Set();
     const proven = names.every((name) => {
-      if (first.has(name)) return true;
-      const once = reruns.find((e) => ranIn(e.result).has(name));
-      if (!once || !cleanIn(once.result).has(name)) return false;
-      rerunCleared.push(name);
+      if (cleanFor(result, name)) return true;
+      const once = firstRerun.get(name);
+      if (!once || !cleanFor(once.result, name)) return false;
+      used.add(once);
       return true;
     });
     if (proven) {
       return {
         run: scope.run,
-        reruns: reruns.map((e) => e.run),
-        rerunCleared: rerunCleared.sort(),
+        reruns: [...used].sort((a, b) => a.run.id - b.run.id).map((e) => e.run),
+        rerunCleared: names.filter((name) => dirty.has(name)).sort(),
       };
     }
   }
   return null;
+}
+
+/** Scenarios some rerun on this tree already ran: a further rerun of them won't count. */
+export function rerunOnTree(evidence) {
+  const names = new Set();
+  for (const { result } of evidence) {
+    if (!result.rerunOf || !Array.isArray(result.results)) continue;
+    for (const row of result.results) if (row?.name) names.add(row.name);
+  }
+  return [...names].sort();
 }
 
 /** The line `release -- tag` and release.yml print for scenarios a rerun had to clear. */
@@ -234,13 +245,8 @@ export function flakyReleaseLine(proof) {
     : null;
 }
 
-export function findReleaseScopeProof(
-  repo,
-  tree,
-  base,
-  gh = runGh,
-  inventory = releaseInventory(),
-) {
+/** Every scope-evidence run on `tree` (affected runs and reruns), bound to it. */
+export function treeEvidence(repo, tree, gh = runGh) {
   if (!/^[0-9a-f]{40}$/.test(tree)) throw new Error('Expected a Git tree SHA');
   const name = scopeArtifactName(tree);
   const pages = JSON.parse(
@@ -263,7 +269,17 @@ export function findReleaseScopeProof(
       console.warn(`Could not read release scope artifact ${artifact.id}: ${error.message}`);
     }
   }
-  return scopeProof(evidence, { base }, inventory);
+  return evidence;
+}
+
+export function findReleaseScopeProof(
+  repo,
+  tree,
+  base,
+  gh = runGh,
+  inventory = releaseInventory(),
+) {
+  return scopeProof(treeEvidence(repo, tree, gh), { base }, inventory);
 }
 
 /** Either proof the release tree may carry: today's full run, else the scope proof from `base`. */

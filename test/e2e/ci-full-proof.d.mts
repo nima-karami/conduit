@@ -72,3 +72,9 @@ export function findReleaseProof(
   rerunCleared: string[];
 } | null;
 export function flakyReleaseLine(proof: { rerunCleared: string[] }): string | null;
+export function rerunOnTree(evidence: { result: unknown }[]): string[];
+export function treeEvidence(
+  repo: string,
+  tree: string,
+  gh?: (args: string[]) => string,
+): { run: ReleaseRun & { html_url: string }; result: unknown }[];

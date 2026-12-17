@@ -13,6 +13,7 @@ import {
   previousReleaseBase,
   provesFullTree,
   provesReleaseTree,
+  rerunOnTree,
   scopeProof,
 } from '../e2e/ci-full-proof.mjs';
 
@@ -317,14 +318,48 @@ describe('release proof by scope', () => {
     expect(split?.rerunCleared).toEqual(['cwd', 'platform']);
   });
 
-  it('ignores a rerun of some other run, and a repeat run row', () => {
+  it('counts the earliest rerun on the tree whatever run it repeated, but never a repeat row', () => {
     const first = scope([flaky, ...fullRows.slice(1)]);
     expect(
       proof([first, rerun(101, 55, [{ name: 'cwd', status: 'PASS', attempts: 1 }])]),
-    ).toBeNull();
+    ).toMatchObject({ reruns: [{ id: 101 }], rerunCleared: ['cwd'] });
     expect(
       proof([first, rerun(101, 100, [{ name: 'cwd', status: 'PASS', attempts: 1, attempt: 1 }])]),
     ).toBeNull();
+  });
+
+  it('a second scope run on the tree cannot hide a flake from the first', () => {
+    const flakyScope = scope([flaky, ...fullRows.slice(1)]);
+    const cleanScope = { run: { id: 200 }, result: { ...scope(fullRows).result, runId: 200 } };
+    const found = proof([flakyScope, cleanScope]);
+    expect(found).toEqual({ run: { id: 200 }, reruns: [], rerunCleared: ['cwd'] });
+    expect(found && flakyReleaseLine(found)).toBe('flaky on this release, needs a fix: cwd');
+  });
+
+  it('a rerun in a second chain does not reset the once-per-tree count', () => {
+    const clean = { name: 'cwd', status: 'PASS', attempts: 1 };
+    const second = {
+      run: { id: 200 },
+      result: { ...scope([flaky, ...fullRows.slice(1)]).result, runId: 200 },
+    };
+    expect(
+      proof([
+        scope([flaky, ...fullRows.slice(1)]),
+        rerun(101, 100, [flaky]),
+        second,
+        rerun(201, 200, [clean]),
+      ]),
+    ).toBeNull();
+  });
+
+  it('lists the scenarios already rerun on the tree', () => {
+    expect(
+      rerunOnTree([
+        scope([flaky]),
+        rerun(101, 100, [flaky, { name: 'platform', status: 'PASS', attempts: 1 }]),
+        rerun(102, 55, [{ name: 'cwd', status: 'PASS', attempts: 1 }]),
+      ]),
+    ).toEqual(['cwd', 'platform']);
   });
 
   it('accepts with a FLAKY scenario outside the set', () => {
