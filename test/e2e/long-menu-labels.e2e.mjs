@@ -1,13 +1,9 @@
 import { copyFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { isolatedHome } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, launchElectron, profileDir } from './harness.mjs';
+import { assert, finishScenario, launchApp, profileDir, REPO } from './harness.mjs';
 
-const repo = fileURLToPath(new URL('../..', import.meta.url));
-const require = createRequire(import.meta.url);
 const profile = profileDir('long-menu-labels');
 const fixture = join(profile, 'fixture.html');
 
@@ -129,7 +125,7 @@ async function checkMenu(page, { pairedLabelWraps }) {
 
 let code = 0;
 try {
-  copyFileSync(join(repo, 'webview/styles.css'), join(profile, 'fixture.css'));
+  copyFileSync(join(REPO, 'webview/styles.css'), join(profile, 'fixture.css'));
   writeFileSync(
     fixture,
     '<!doctype html><meta charset="utf-8"><title>Long menu labels</title>' +
@@ -137,22 +133,17 @@ try {
       '<script defer src="./fixture.js"></script>',
   );
   await build({
-    stdin: { contents: source, loader: 'tsx', resolveDir: repo },
+    stdin: { contents: source, loader: 'tsx', resolveDir: REPO },
     bundle: true,
     jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"' },
     outfile: join(profile, 'fixture.js'),
   });
-  const app = await launchElectron(
-    {
-      executablePath: require('electron'),
-      args: [`--user-data-dir=${profile}`, repo],
-      cwd: repo,
-      env: { ...process.env, ...isolatedHome(profile).env, CONDUIT_E2E: '1' },
-    },
-    { headless: true },
-  );
-  await app.firstWindow();
+  const { app } = await launchApp({
+    userDataDir: profile,
+    env: { ...isolatedHome(profile).env, CONDUIT_E2E: '1' },
+    openFolder: false,
+  });
   const [page] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(async ({ BrowserWindow }, path) => {
