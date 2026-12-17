@@ -220,9 +220,15 @@ async function typeInRemote(page, peerId, sessionId, marker) {
   await terminal.click();
   await page.keyboard.type(marker);
   await page.keyboard.press('Enter');
-  await eventually('remote input was not echoed', async () =>
-    (await logicalLines(page, `remote:${peerId}:${sessionId}`))?.join('').includes(marker),
-  );
+  await eventually('remote input was not echoed', async () => {
+    const lines = await logicalLines(page, `remote:${peerId}:${sessionId}`);
+    // The raw PTY fixture emits an ECHO line per input chunk.
+    return lines
+      ?.filter((line) => line.startsWith('ECHO:'))
+      .map((line) => line.slice('ECHO:'.length))
+      .join('')
+      .includes(marker);
+  });
 }
 
 async function bothOnline(a, b, aId, bId, aSession, bSession) {
