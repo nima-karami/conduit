@@ -1101,6 +1101,7 @@ it('a folded linked lead exposes its blocked descendant in its label', async () 
   expect(row.querySelector('.agentmark__spin')).not.toBeNull();
   await click(row.querySelector('[data-agent-action=fold]'));
   expect(q(`[data-remote-id="${helper.id}"]`)).not.toBeNull();
+  expect(row.classList.contains('remote-session--attention')).toBe(true);
 });
 
 it('announces linked agent attention and machine connectivity changes', async () => {
@@ -1130,17 +1131,22 @@ it('consumes Space on a linked row without selecting or renaming it', async () =
   const onSetRenaming = vi.fn();
   const onSelectRemote = vi.fn();
   await render({
-    sessions: [session('local')],
+    sessions: [session('local'), session('another')],
     remote: [remoteRow('one', null)],
     onSetRenaming,
     onSelectRemote,
   });
   await click(rowEl('local').querySelector('[data-agent-action=select]'));
+  const selectedIds = () =>
+    qa('[data-agent-tree] [aria-selected=true]').map(
+      (item) => item.dataset.sessionid ?? item.dataset.remoteId,
+    );
+  expect(selectedIds()).toEqual(['local']);
   const row = q('[data-remote-id]');
   const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
   await act(async () => row.dispatchEvent(space));
   expect(space.defaultPrevented).toBe(true);
-  expect(rowEl('local').getAttribute('aria-selected')).toBe('true');
+  expect(selectedIds()).toEqual(['local']);
   await key(row, 'F2');
   expect(onSetRenaming).not.toHaveBeenCalled();
   expect(onSelectRemote).not.toHaveBeenCalled();

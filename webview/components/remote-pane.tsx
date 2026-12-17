@@ -135,7 +135,7 @@ export function RemotePane({
 
   const focusTerminal = useCallback(() => termRef.current?.focus(), []);
   useTerminalFocusTarget(
-    visible && !attaching && !attachError ? remoteId : undefined,
+    visible && !attaching && !attachError && termRef.current ? remoteId : undefined,
     focusTerminal,
   );
 
@@ -215,8 +215,6 @@ export function RemotePane({
     const handle = (m: RemoteMessage) => {
       if (!term || !grid) return;
       if (m.type === 'remote:owner') {
-        const fitOnAdoption =
-          claimed === null && grid.owner.owner !== 'you' && m.owner.owner === 'you';
         announcedOwner = m.owner;
         legacyStale = false;
         if (currentSize) acceptSize(currentSize, m.owner);
@@ -228,9 +226,9 @@ export function RemotePane({
             if (cancelled || relayExited || terminalGone.current || resync !== recovery) return;
             resync = null;
             recoveredGrid.setConnected(true);
-            if (recoveredGrid.owner.owner === 'you') recoveredGrid.refit();
+            recoveredGrid.refit();
           });
-        } else if (!resync && fitOnAdoption) grid.refit();
+        } else if (!resync) grid.refit();
         return;
       }
       if (m.type === 'remote:data') {
@@ -502,7 +500,8 @@ export function RemotePane({
     term.write(`\r\n\x1b[2m${MACHINES_STR.processExited}\x1b[0m\r\n`);
   }, [peerExited, unavailableReason, attaching]);
 
-  const stopped = ended || exited || peerExited;
+  const offlineBeforeAttach = offline && termRef.current === null;
+  const stopped = ended || exited || (peerExited && !offlineBeforeAttach);
   const serverRestart = controllerRestarting || unavailableReason === 'server';
   const disconnected = !stopped && (offline || frozen || serverRestart || !!unavailableReason);
   const note =

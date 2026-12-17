@@ -389,6 +389,13 @@ describe('RemotePane', () => {
     await act(async () => term.dataHandler?.('a'));
     expect(sent('remote:resize')).toHaveLength(1);
     expect(sent('remote:resize')[0]).toMatchObject({ claim: true });
+    await emit({
+      type: 'remote:state',
+      viewId: 'v1',
+      state: 'live',
+      since: null,
+      size: { cols: 120, rows: 40 },
+    });
     await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
     h.fitTo = { cols: 125, rows: 45 };
     await resize();
@@ -891,3 +898,89 @@ it.each([{ offline: true }, { ended: true }])(
     expect(sent('remote:close')).toHaveLength(0);
   },
 );
+
+it('offers Reconnect when a stopped session is opened offline without a screen', async () => {
+  await renderPane(true, { offline: true, peerExited: true, folder: '/remote/work' });
+  expect(sent('remote:attach')).toHaveLength(0);
+  expect(host.querySelector('[role=status]')?.textContent).toBe('bee is offline');
+  expect(host.querySelector('[data-reconnect-machine]')).not.toBeNull();
+  expect(host.textContent).toContain('/remote/work');
+});
+
+it('refits on an owner announcement even when this window already owns the grid', async () => {
+  await renderPane();
+  h.fitTo = { cols: 100, rows: 30 };
+  await emit(attached(true));
+  const owner = {
+    type: 'remote:owner',
+    viewId: 'v1',
+    owner: { owner: 'you', name: null },
+  } as const;
+  await emit(owner);
+  h.fitTo = { cols: 113, rows: 36 };
+  await emit(owner);
+  expect(sent('remote:resize')).toEqual([
+    expect.objectContaining({ cols: 113, rows: 36, claim: false }),
+  ]);
+});
+
+it('a legacy owner proposes its current layout after resync without a resize event', async () => {
+  await renderPane();
+  h.fitTo = { cols: 100, rows: 30 };
+  await emit(attached());
+  const term = h.terms[0];
+  await act(async () => term.dataHandler?.('a'));
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'resyncing', since: null, size: null });
+  await emit({
+    type: 'remote:state',
+    viewId: 'v1',
+    state: 'live',
+    since: null,
+    size: { cols: 100, rows: 30 },
+  });
+  await emit({ type: 'remote:data', viewId: 'v1', data: 'fresh' });
+  h.fitTo = { cols: 113, rows: 36 };
+  await act(async () => term.dataHandler?.('b'));
+  expect(h.posted.slice(-2)).toEqual([
+    expect.objectContaining({ type: 'remote:resize', cols: 113, rows: 36, claim: true }),
+    expect.objectContaining({ type: 'remote:input', data: 'b' }),
+  ]);
+});
+
+it('an old paint callback cannot reconnect the grid during a newer resync', async () => {
+  await renderPane();
+  h.fitTo = { cols: 100, rows: 30 };
+  await emit(attached());
+  const owner = {
+    type: 'remote:owner',
+    viewId: 'v1',
+    owner: { owner: 'you', name: null },
+  } as const;
+  const resync = {
+    type: 'remote:state',
+    viewId: 'v1',
+    state: 'resyncing',
+    since: null,
+    size: null,
+  } as const;
+  const live = (cols: number): HostToWebview => ({
+    type: 'remote:state',
+    viewId: 'v1',
+    state: 'live',
+    since: null,
+    size: { cols, rows: 30 },
+  });
+  await emit(owner);
+  await emit(resync);
+  await emit(live(200));
+  await emit({ type: 'remote:data', viewId: 'v1', data: 'first paint' });
+  await emit(owner);
+  const finishOldPaint = h.writeBarriers.shift();
+  expect(finishOldPaint).toBeTypeOf('function');
+  await emit(resync);
+  await emit(live(240));
+  h.fitTo = { cols: 113, rows: 36 };
+  await act(async () => finishOldPaint?.());
+  expect(h.terms[0].cols).toBe(240);
+  expect(sent('remote:resize')).toEqual([]);
+});
