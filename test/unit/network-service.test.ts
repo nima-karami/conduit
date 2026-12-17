@@ -79,6 +79,7 @@ interface ServerOpts {
   log?: NetworkDeps['log'];
   spaceIds?: Set<string>;
   observe?: TerminalRuntime['observe'];
+  sizeViewing?: NetworkDeps['sizeOwner']['viewing'];
   emitTo?: (peer: object, ...event: Parameters<ServerEventSink>) => void;
 }
 
@@ -424,7 +425,7 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
       noDownload: false,
     },
     sizeOwner: {
-      viewing: () => {},
+      viewing: opts.sizeViewing ?? (() => {}),
       left: () => {},
       leftEverywhere: () => {},
       ownerOf: () => null,
@@ -1488,6 +1489,56 @@ describe('a linked machine seen from the owner side', () => {
       expect(driveOf()).toBe(true);
       await call(a.net, 'link.setCapability', { machineId: bId, capability: 'drive', on: false });
       expect(driveOf()).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'a dialed SSH peer may view but never contends for the local size',
+    async () => {
+      const sizeViewing = vi.fn();
+      const session: LocalMonitorSession = {
+        spaceId: null,
+        sessionId: 'local-session',
+        handle: 'claude-a',
+        label: 'Claude A',
+        agent: 'claude',
+        presence: 'idle',
+        messaging: 'connected',
+        messageable: true,
+        notices: 'typed',
+        home: '/home/x',
+        roots: [],
+        limit: null,
+        status: 'running',
+        attention: { attentionReason: null, completions: 0 },
+        completions: 0,
+      };
+      const { a, b, bId } = await linkedOverSsh([], cleanup, {
+        a: {
+          sessions: [session],
+          sizeViewing,
+          observe: async () => ({
+            firstPaint: 'local paint',
+            size: { cols: 80, rows: 24 },
+            close() {},
+          }),
+        },
+      });
+      const aId = a.net.state().machineId;
+      await call(a.net, 'link.setCapability', { machineId: bId, capability: 'drive', on: true });
+      await until(() =>
+        b.net
+          .state()
+          .links.some((link) => link.machineId === aId && link.peerCapabilities?.drive === true),
+      );
+      const attached = b.net.handle(
+        'remote.attach',
+        { machineId: aId, sessionId: session.sessionId },
+        {},
+      );
+      if (!attached) throw new Error('remote.attach missing');
+      await expect(attached).resolves.toMatchObject({ firstPaint: 'local paint' });
+      expect(sizeViewing).not.toHaveBeenCalled();
     },
   );
 

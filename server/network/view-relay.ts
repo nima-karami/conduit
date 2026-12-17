@@ -43,8 +43,13 @@ export interface ViewRelayDeps {
   sessions(): Pick<MonitorSession, 'sessionId'>[];
   observe: TerminalRuntime['observe'];
   peerMinor(machineId: string): number | null;
-  viewing(sessionId: string, viewer: { machineId: string; viewId: string }): void;
-  left(sessionId: string, viewer: { machineId: string; viewId: string }): void;
+  canDrive(machineId: string): boolean;
+  viewing(
+    sessionId: string,
+    viewer: { machineId: string; viewId: string },
+    initialSize?: TermGeometry,
+  ): void;
+  left(sessionId: string, viewer: { machineId: string; viewId: string | null }): void;
   ownerFor(sessionId: string, viewer: { machineId: string; viewId: string }): SizeOwnerState;
   windowsPty(): WindowsPtyInfo | null;
   send(machineId: string, frame: LinkFrame): boolean | null;
@@ -63,6 +68,8 @@ interface Served {
   sessionId: string;
   observer: Observer | null;
   opened: boolean;
+  resyncing: boolean;
+  sizeViewer: boolean;
 }
 interface Viewed {
   peer: object;
@@ -90,18 +97,41 @@ export function createViewRelay(deps: ViewRelayDeps) {
     reason: 'refused' | 'resync' | 'closed' | 'exited',
     exitCode: number | null = null,
   ) => deps.send(machineId, { t: 'view.end', viewId, reason, exitCode });
+  const viewerOf = (v: Served) => ({ machineId: v.machineId, viewId: v.viewId });
+  const leaveSize = (v: Served) => {
+    if (!v.sizeViewer) return;
+    v.sizeViewer = false;
+    deps.left(v.sessionId, viewerOf(v));
+    const hasOtherView = [...served.values()].some(
+      (view) => view.sizeViewer && view.machineId === v.machineId && view.sessionId === v.sessionId,
+    );
+    if (!hasOtherView) deps.left(v.sessionId, { machineId: v.machineId, viewId: null });
+  };
+  const registerSize = (v: Served, size: TermGeometry) => {
+    if (v.sizeViewer || !deps.canDrive(v.machineId)) return;
+    v.sizeViewer = true;
+    deps.viewing(v.sessionId, viewerOf(v), size);
+  };
   const removeServed = (v: Served, reason?: 'refused' | 'resync') => {
     if (served.get(key(v.machineId, v.viewId)) !== v) return;
     served.delete(key(v.machineId, v.viewId));
-    if (v.opened) deps.left(v.sessionId, { machineId: v.machineId, viewId: v.viewId });
+    leaveSize(v);
     v.observer?.close();
     if (reason) endFrame(v.machineId, v.viewId, reason);
   };
   const push = (v: Served, frame: LinkFrame) => {
-    if (served.get(key(v.machineId, v.viewId)) !== v) return;
+    if (served.get(key(v.machineId, v.viewId)) !== v || v.resyncing) return;
     const result = deps.send(v.machineId, frame);
-    if (result === false) removeServed(v, 'resync');
-    else if (result === null) removeServed(v);
+    if (result === false) {
+      if (v.opened) {
+        v.resyncing = true;
+        v.observer?.close();
+        v.observer = null;
+        endFrame(v.machineId, v.viewId, 'resync');
+      } else {
+        removeServed(v, 'resync');
+      }
+    } else if (result === null) removeServed(v);
     return result;
   };
   const announceOwner = (v: Served) => {
@@ -113,7 +143,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
     const peer = link(machineId);
     const k = key(machineId, frame.viewId);
     const previous = served.get(k);
-    if (previous) {
+    if (previous && (!previous.resyncing || previous.sessionId !== frame.sessionId)) {
       removeServed(previous, 'refused');
       return;
     }
@@ -122,9 +152,11 @@ export function createViewRelay(deps: ViewRelayDeps) {
       !live(peer.state) ||
       !peer.capabilities.monitor ||
       !deps.sessions().some((s) => s.sessionId === frame.sessionId) ||
-      [...served.values()].filter((v) => v.machineId === machineId).length >= MAX_VIEWS_PER_PEER
+      (!previous &&
+        [...served.values()].filter((v) => v.machineId === machineId).length >= MAX_VIEWS_PER_PEER)
     ) {
-      endFrame(machineId, frame.viewId, 'refused');
+      if (previous) removeServed(previous, 'refused');
+      else endFrame(machineId, frame.viewId, 'refused');
       return;
     }
     const v: Served = {
@@ -132,7 +164,9 @@ export function createViewRelay(deps: ViewRelayDeps) {
       viewId: frame.viewId,
       sessionId: frame.sessionId,
       observer: null,
-      opened: false,
+      opened: previous?.opened ?? false,
+      resyncing: false,
+      sizeViewer: previous?.sizeViewer ?? false,
     };
     served.set(k, v);
     try {
@@ -145,7 +179,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
           endFrame(machineId, v.viewId, reason, exitCode);
         },
       });
-      if (served.get(k) !== v) {
+      if (served.get(k) !== v || v.resyncing) {
         observer?.close();
         return;
       }
@@ -168,7 +202,7 @@ export function createViewRelay(deps: ViewRelayDeps) {
       });
       if (sent === true) {
         v.opened = true;
-        deps.viewing(v.sessionId, { machineId, viewId: v.viewId });
+        registerSize(v, observer.size);
         announceOwner(v);
       }
     } catch (error) {
@@ -241,10 +275,13 @@ export function createViewRelay(deps: ViewRelayDeps) {
     },
     linkChanged(machineId: string): void {
       const l = link(machineId);
-      for (const v of served.values())
-        if (v.machineId === machineId && (!l?.capabilities.monitor || l.state === 'revoked'))
-          removeServed(v, 'refused');
-        else if (v.machineId === machineId && !live(l?.state)) removeServed(v);
+      for (const v of served.values()) {
+        if (v.machineId !== machineId) continue;
+        if (!l?.capabilities.monitor || l.state === 'revoked') removeServed(v, 'refused');
+        else if (!live(l.state)) removeServed(v);
+        else if (!deps.canDrive(machineId)) leaveSize(v);
+        else if (v.opened && v.observer) registerSize(v, v.observer.size);
+      }
       for (const v of viewed.values()) {
         if (v.machineId !== machineId) continue;
         if (!l || l.state === 'revoked' || (l.peerCapabilities && !l.peerCapabilities.monitor)) {

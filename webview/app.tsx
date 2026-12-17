@@ -230,6 +230,7 @@ import {
   asKeyboardLanding,
   dropDocFocusUnless,
   requestDocFocus,
+  shownFocusKeys,
   terminalFocusKey,
   terminalTabFocusKey,
 } from './focus-targets';
@@ -541,18 +542,6 @@ function focusView(sessionId: string, group: GroupIndex, id: string | null): voi
   requestDocFocus(id === null ? terminalFocusKey(sessionId) : tabStateKey(id, group));
 }
 
-/** The focus keys `focusView` would name for what each session's groups show. */
-function shownFocusKeys(state: DocsState, sessionIds: readonly string[]): Set<string> {
-  const keys = new Set<string>();
-  for (const s of sessionIds) {
-    layoutOf(state, s).groups.forEach((g, i) => {
-      if (g.active !== null) keys.add(tabStateKey(g.active, i === 0 ? 1 : 2));
-      else if (i === 0) keys.add(terminalFocusKey(s));
-    });
-  }
-  return keys;
-}
-
 /** A file tab's per-path state follows its file to a new path, without a React render between.
  *  View state is keyed per group (split-editor plan P5), so both groups' keys move. */
 function moveFileTab(from: string, to: string): boolean {
@@ -599,6 +588,7 @@ export function App() {
   // A remote session is never a local Session id: it is shown through its own state, so no local
   // file or git code ever sees it (plan CON-41 decision 7).
   const [activeRemote, setActiveRemote] = useState<RemoteKey | null>(null);
+  const docOwnerId = activeRemote ? remoteKeyId(activeRemote) : (activeId ?? '');
   const [messagesFilterHandle, setMessagesFilterHandle] = useState<Handle | null>(null);
   const [snapshots, setSnapshots] = useState<SessionSnapshots>({});
   // Read by the once-registered subscribe below; assigned where `visible` is posted.
@@ -1990,7 +1980,7 @@ export function App() {
         const active = document.activeElement;
         if (!(active instanceof HTMLElement) || !isTerminalEntry(active)) {
           setCenterView('editor');
-          activate(null);
+          activateDocByUser(null, docOwnerId);
           return;
         }
         const editors = active
@@ -2018,6 +2008,7 @@ export function App() {
     openGitHistoryTab,
     openSettingsAt,
     settings.htmlDefaultView,
+    docOwnerId,
     activateDocByUser,
     splitRight,
     moveTabToGroup,
@@ -2155,7 +2146,6 @@ export function App() {
   // session's remembered view (its last active doc, or the Terminal).
   // A remote session owns its own tabs (remote-file docs carry its row id), so while one is shown
   // the centre shows its docs, never the local session's behind it (plan CON-43 decision 10).
-  const docOwnerId = activeRemote ? remoteKeyId(activeRemote) : (activeId ?? '');
   const visibleDocs = useMemo(
     () => docState.docs.filter((d) => d.sessionId === docOwnerId),
     [docState.docs, docOwnerId],
@@ -2181,9 +2171,10 @@ export function App() {
     const shown = shownFocusKeys(
       docState,
       sessions.map((s) => s.id),
+      docOwnerId,
     );
     dropDocFocusUnless((key) => shown.has(key));
-  }, [docState, sessions]);
+  }, [docState, sessions, docOwnerId]);
   const activeDoc = visibleDocs.find((d) => d.id === docState.activeId) ?? null;
   const activeDocKind = activeDoc?.kind;
   const activeDocPath = activeDoc?.path;
@@ -5869,9 +5860,7 @@ export function App() {
               onSplitRatioCommit={(editorSplitRatio) => update({ editorSplitRatio })}
               // A pointer click on the Terminal button leaves focus on the button (main's behaviour,
               // pinned by editor-nav-history-lifecycle); a keyboard landing on it focuses xterm.
-              onSelectDoc={(id, group) =>
-                activateDocByUser(id, activeIdRef.current ?? '', group, id !== null)
-              }
+              onSelectDoc={(id, group) => activateDocByUser(id, docOwnerId, group, id !== null)}
               onCloseDoc={(id, group) => void closeTabsByUser([id], group, 'button')}
               onRelaunch={(id) => post({ type: 'relaunch', id })}
               onOpenTimedMessages={openTimedMessages}
