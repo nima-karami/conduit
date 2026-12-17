@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent } from 'storybook/test';
-import { LibraryPreview } from '../../../webview/components/library-preview';
+import { LibraryPreview, LibraryTree } from '../../../webview/components/library-preview';
 import { catalogueLibrary, libraryHost } from '../../fixtures/messages';
 
 const meta = {
@@ -10,7 +10,11 @@ const meta = {
   decorators: [
     (Story) => (
       <div style={{ width: 650 }}>
-        <Story />
+        <LibraryTree>
+          <tbody>
+            <Story />
+          </tbody>
+        </LibraryTree>
       </div>
     ),
   ],
@@ -22,7 +26,10 @@ type Story = StoryObj<typeof meta>;
 export const Populated: Story = {};
 export const ExpandedSource: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: /Release guides/ }));
+    const source = await canvas.findByRole('button', { name: /^Release guides/, expanded: true });
+    await userEvent.click(source);
+    await expect(source).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(source);
     await expect(await canvas.findByText('release-checklist.md')).toBeVisible();
   },
 };
