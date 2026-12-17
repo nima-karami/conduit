@@ -233,7 +233,7 @@ Not changed: `package-lock.json`, `biome.json`, `tsconfig.json`, `tsconfig.webvi
 ## File map
 | Path | Action | Responsibility |
 |---|---|---|
-| `storybook/package.json`, `package-lock.json`, `.npmrc`, `tsconfig.json` | create | The isolated package (C1) |
+| `storybook/package.json`, `package-lock.json`, `.npmrc`, `tsconfig.json`, `storybook.lock` | create | The isolated package (C1); `storybook.lock` is written by the Storybook CLI |
 | `storybook/main.ts` | create | Storybook and Vite config |
 | `storybook/preview.tsx` | create | Decorators, toolbar, page reset, docs page |
 | `storybook/manager.ts` | create | Neutral frame; registers Composition |
