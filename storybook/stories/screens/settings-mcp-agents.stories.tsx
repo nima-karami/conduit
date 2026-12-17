@@ -71,8 +71,8 @@ export const Conflict = screenStory('settings-mcp-agents/conflict', {
         await ui.findByRole('combobox', { name: new RegExp(selectedSessionName) }),
         'p-catalogue',
       );
-      await userEvent.click(await ui.findByRole('button', { name: /^Review$/ }));
+      await userEvent.click(await ui.findByRole('button', { name: 'Review changes' }));
     },
   ],
-  settled: '.permissions-roles [role="alert"]',
+  settled: '.permissions-stack [role="alert"]',
 });

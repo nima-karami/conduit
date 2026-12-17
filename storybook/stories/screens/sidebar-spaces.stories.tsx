@@ -30,7 +30,7 @@ export const FilteredToNothing = screenStory('sidebar-spaces/filtered-to-nothing
       const ui = within(page);
       await userEvent.click(await ui.findByRole('button', { name: 'Spaces view options' }));
       await userEvent.click(await ui.findByRole('menuitemcheckbox', { name: 'Hide empty spaces' }));
-      await userEvent.keyboard('{Escape}');
+      await ui.findByRole('menuitemcheckbox', { name: 'Hide empty spaces', checked: true });
     },
   ],
   settled: allOnly,
