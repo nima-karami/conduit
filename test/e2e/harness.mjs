@@ -1011,49 +1011,16 @@ export async function spyMain(app, apiSpecs) {
       if (!global.__spyCalls) global.__spyCalls = [];
       const record = (api, args) => global.__spyCalls.push({ api, args, ts: Date.now() });
 
-      const { BrowserWindow, Notification, shell, app: electronApp } = electron;
+      const { BrowserWindow, shell, app: electronApp } = electron;
 
       for (const { api } of specs) {
-        if (api === 'Notification') {
-          if (global.__spyNotificationPatched) continue;
-          global.__spyNotificationPatched = true;
-          const OrigNotif = Notification;
-          // Wrap the constructor so `new Notification(opts)` is recorded.
-          // eslint-disable-next-line no-global-assign
-          global.Notification = class extends OrigNotif {
-            constructor(opts) {
-              super(opts);
-              record('Notification', [opts]);
-            }
+        if (api === 'Notification' && !global.__conduitE2eNotification) {
+          const clicks = new Map();
+          global.__notificationClicks = clicks;
+          global.__conduitE2eNotification = (options, onClick) => {
+            record('Notification', [options]);
+            if (!clicks.has(options.body)) clicks.set(options.body, onClick);
           };
-          // Best-effort: also try to patch the module-level Notification that
-          // main.ts references as `electron.Notification` (esbuild emits
-          // `new import_electron.Notification(...)`). The module property may be
-          // non-configurable in some Electron builds, in which case defineProperty
-          // throws — Notification spying is then unavailable and scenarios fall
-          // back to flashFrame (the reliable, prototype-patchable attention signal).
-          if (!electron.__spyNotifPatched) {
-            try {
-              const orig = electron.Notification;
-              Object.defineProperty(electron, 'Notification', {
-                configurable: true,
-                get() {
-                  return class SpyNotification extends orig {
-                    constructor(opts) {
-                      super(opts);
-                      record('Notification', [opts]);
-                    }
-                    static isSupported() {
-                      return orig.isSupported();
-                    }
-                  };
-                },
-              });
-              electron.__spyNotifPatched = true;
-            } catch {
-              /* Notification property non-configurable — best-effort only */
-            }
-          }
         }
         if (api === 'flashFrame') {
           if (global.__spyFlashPatched) continue;
@@ -1137,6 +1104,14 @@ export async function getSpyCalls(app) {
   return app.evaluate(() => global.__spyCalls || []);
 }
 
+export async function clickNotification(app, body) {
+  await app.evaluate((_, text) => {
+    const click = global.__notificationClicks?.get(text);
+    if (!click) throw new Error(`No recorded notification with body: ${text}`);
+    click();
+  }, body);
+}
+
 /**
  * Clear recorded spy calls.
  * @param {object} app
@@ -1144,6 +1119,7 @@ export async function getSpyCalls(app) {
 export async function clearSpyCalls(app) {
   await app.evaluate(() => {
     global.__spyCalls = [];
+    global.__notificationClicks?.clear();
   });
 }
 

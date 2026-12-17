@@ -119,21 +119,13 @@ try {
     JSON.stringify(callsAfterBlur.map((c) => ({ api: c.api, args: c.args }))),
   );
 
-  // On Windows, flashFrame is the most reliable attention signal. Notification
-  // requires OS notification support — assert it if present, tolerate if not
-  // (some headless/CI-like environments suppress notifications).
   const flashTrue = callsAfterBlur.find((c) => c.api === 'flashFrame' && c.args[0] === true);
   assert(flashTrue, 'Expected flashFrame(true) when window is blurred and session goes idle');
   log('PASS: flashFrame(true) recorded ✓');
 
   const notifCall = callsAfterBlur.find((c) => c.api === 'Notification');
-  if (notifCall) {
-    log('PASS: Notification recorded ✓', notifCall.args[0]);
-  } else {
-    log(
-      'NOTE: Notification not recorded (may be suppressed on this machine — flashFrame is the gate)',
-    );
-  }
+  assert(notifCall, 'Expected a recorded notification when a background session finishes');
+  log('PASS: Notification recorded ✓', notifCall.args[0]);
 
   // ── Part 2: re-focus should clear the flash ─────────────────────────────────
   await clearSpyCalls(app);
