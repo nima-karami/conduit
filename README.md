@@ -19,7 +19,7 @@ side in **real embedded terminals**, grouped into Spaces, with git, review and a
 
 </div>
 
-> **Status:** early but functional, Windows and Linux releases (`v0.80.3`). Conduit is also an
+> **Status:** early but functional, Windows and Linux releases (`v0.81.0`). Conduit is also an
 > experiment in agentic development — see [How this project is built](#how-this-project-is-built).
 
 ## Why

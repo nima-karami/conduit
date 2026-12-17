@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.81.0] — 2026-12-17
+
 ### Added
 
 - Add an Apple silicon Mac over SSH from Linux or Windows. If the Mac already runs Conduit, the link uses the desktop app’s existing server.
