@@ -179,10 +179,16 @@ export function createGridView(o: {
 }
 
 export function followGridBottom(
-  viewport: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>,
+  viewport: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'> & {
+    classList: Pick<DOMTokenList, 'contains'>;
+  },
 ): () => void {
   let previousBottom = 0;
   return () => {
+    if (!viewport.classList.contains('terminal-grid-scroll--mirror')) {
+      previousBottom = 0;
+      return;
+    }
     const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
     // The previous extent distinguishes following output from reading an older row.
     if (isViewportAtBottom(Math.ceil(viewport.scrollTop), previousBottom))
@@ -234,11 +240,13 @@ export function proposeInOwnerLayout(
   const display = hint?.style.display ?? '';
   const overflowX = scroller?.style.overflowX ?? '';
   const overflowY = scroller?.style.overflowY ?? '';
+  const scrollbarGutter = scroller?.style.scrollbarGutter ?? '';
   // Measure the grid the new owner will have, before the server accepts the claim and React clears the hint.
   if (hint) hint.style.display = 'none';
   if (scroller) {
     scroller.style.overflowX = 'hidden';
     scroller.style.overflowY = 'hidden';
+    scroller.style.scrollbarGutter = 'auto';
   }
   try {
     return fit.proposeDimensions();
@@ -247,6 +255,7 @@ export function proposeInOwnerLayout(
     if (scroller) {
       scroller.style.overflowX = overflowX;
       scroller.style.overflowY = overflowY;
+      scroller.style.scrollbarGutter = scrollbarGutter;
     }
   }
 }

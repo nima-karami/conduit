@@ -63,7 +63,12 @@ function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
 }
 
 it('starts a tall mirror at the bottom and follows growth only at the bottom', () => {
-  const viewport = { scrollTop: 0, scrollHeight: 432, clientHeight: 320 };
+  const viewport = {
+    scrollTop: 0,
+    scrollHeight: 432,
+    clientHeight: 320,
+    classList: { contains: () => true },
+  };
   const update = followGridBottom(viewport);
   update();
   expect(viewport.scrollTop).toBe(112);
@@ -78,6 +83,22 @@ it('starts a tall mirror at the bottom and follows growth only at the bottom', (
   viewport.clientHeight = 280;
   update();
   expect(viewport.scrollTop).toBe(248);
+});
+
+it('leaves an owning viewport alone and pins the grid when it becomes a mirror', () => {
+  let mirror = false;
+  const viewport = {
+    scrollTop: 0,
+    scrollHeight: 432,
+    clientHeight: 320,
+    classList: { contains: () => mirror },
+  };
+  const update = followGridBottom(viewport);
+  update();
+  expect(viewport.scrollTop).toBe(0);
+  mirror = true;
+  update();
+  expect(viewport.scrollTop).toBe(112);
 });
 
 it.each([
