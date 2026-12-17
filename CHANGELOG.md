@@ -34,6 +34,7 @@ All notable user-facing changes to Conduit. Format follows
 - Reconnect finds a linked machine’s running server after the old runtime folder has been cleaned up.
 - A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.
 - Linked machine sessions refresh as soon as the machine reconnects after a restart.
+- A terminal that takes a moment to start no longer interrupts typing in a dialog or another pane.
 
 ## [0.80.3] — 2026-12-17
 
