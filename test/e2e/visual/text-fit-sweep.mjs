@@ -21,7 +21,7 @@
  * shape, with a hand-picked `clip`); the merge carries them, so a re-crop covers them too.
  *
  * Shares shoot.mjs's rules: hidden window, theme pre-seeded into settings.json (an in-app switch
- * leaves a hidden window's compositor on the previous theme), one app at a time, closeApp.
+ * leaves a hidden window's compositor on the previous theme), one app at a time.
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FAKE_AGENT, FAKE_AGENT_ID, isolatedHome } from '../conduit-mcp-helpers.mjs';
 import {
-  closeApp,
+  finishScenario,
   launchApp,
   openChangesTab,
   openHistory,
@@ -40,8 +40,9 @@ import {
   showRightView,
   tapBridge,
 } from '../harness.mjs';
-import { auditTextFit, cropFinding } from './text-fit.mjs';
+import { auditTextFit } from './text-fit.mjs';
 import { buildStressFixture, NOSPACE_FILE } from './text-fit-fixture.mjs';
+import { applyRecropClips, captureSweepCrop, withSweepPass } from './text-fit-sweep-helpers.mjs';
 import { auditVCenter } from './v-center.mjs';
 
 const THEMES = ['aero', 'aero-dark', 'neon'];
@@ -54,6 +55,7 @@ const flag = (name, fallback) => {
 const outDir = flag('out', join(tmpdir(), 'claude-scratch', 'text-fit-sweep'));
 const recropFile = flag('recrop', '');
 const recrop = recropFile ? JSON.parse(readFileSync(recropFile, 'utf8')) : null;
+const recropClips = new Map();
 const recropPasses = recrop ? [...new Set(recrop.map((f) => f.pass))] : [];
 const themeArg = flag('theme', '');
 const sizeArg = flag('size', '');
@@ -561,7 +563,7 @@ function seedProfile(theme) {
   return dir;
 }
 
-async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
+async function runPass({ theme, width, height, panels }, sceneNames, fixture, signal) {
   const pass = `${theme}-${width}x${height}-${panels}`;
   const dest = join(outDir, pass);
   const crops = join(outDir, 'crops');
@@ -570,13 +572,51 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
   console.log(`[text-fit] pass ${pass}`);
 
   const userDataDir = seedProfile(theme);
-  // The MCP tab reads the agent CLIs' configs: an isolated home keeps them off the real files.
-  const { app, page } = await launchApp({
-    env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
-    userDataDir,
-    // The pass opens its own sessions; an argv folder only adds a cold-open picker to settle.
-    openFolder: false,
-  });
+  return withSweepPass(
+    {
+      signal,
+      // The MCP tab reads agent CLI configs, so it needs an isolated home.
+      launch: () =>
+        launchApp({
+          env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
+          userDataDir,
+          openFolder: false,
+        }),
+      release: async ({ cleanup }) => {
+        await cleanup();
+        await removeDir(userDataDir, { budgetMs: 10_000 });
+      },
+    },
+    ({ app, page }) =>
+      capturePass({
+        app,
+        page,
+        pass,
+        dest,
+        crops,
+        width,
+        height,
+        panels,
+        sceneNames,
+        fixture,
+        signal,
+      }),
+  );
+}
+
+async function capturePass({
+  app,
+  page,
+  pass,
+  dest,
+  crops,
+  width,
+  height,
+  panels,
+  sceneNames,
+  fixture,
+  signal,
+}) {
   const findings = [];
   const covered = [];
 
@@ -654,6 +694,7 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
     (recrop ?? []).filter((f) => f.pass === pass && f.shot === shotName && f.clip);
 
   const shot = async (name) => {
+    signal.throwIfAborted();
     await sleep(300);
     await settle(page);
     await page.screenshot({ path: join(dest, `${name}.png`), scale: 'css' });
@@ -665,12 +706,15 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
       console.log(`  ! audit failed on ${name}: ${e.message}`);
     }
     for (const f of found) {
+      signal.throwIfAborted();
       const id = `${pass}__${name}__${f.kind}__${hash(`${f.path}|${f.text}|${f.detail?.other ?? ''}`)}`;
-      const clip = await cropFinding(page, f, join(crops, `${id}.png`));
+      const clip = await captureSweepCrop(page, f, join(crops, `${id}.png`));
       findings.push({ id, pass, shot: name, source: 'detector', ...f, clip });
     }
     for (const f of recropFor(name)) {
-      await page.screenshot({ path: join(crops, `${f.id}.png`), clip: f.clip, scale: 'css' });
+      signal.throwIfAborted();
+      const clip = await captureSweepCrop(page, f, join(crops, `${f.id}.png`), { clip: f.clip });
+      recropClips.set(f.id, clip);
     }
     console.log(`  ${pass}/${name}.png  (${found.length} finding${found.length === 1 ? '' : 's'})`);
   };
@@ -794,6 +838,7 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
       fixture,
     };
     for (const name of sceneNames) {
+      signal.throwIfAborted();
       const scene = SCENES[name];
       if (!scene) {
         console.log(`  ! unknown scene "${name}" — known: ${Object.keys(SCENES).join(', ')}`);
@@ -802,6 +847,7 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
       try {
         await scene(ctx);
       } catch (e) {
+        signal.throwIfAborted();
         console.log(`  ! scene "${name}" failed: ${e.message.split('\n')[0]}`);
         await dismiss().catch(() => {});
       }
@@ -812,12 +858,9 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture) {
     const kept = existsSync(file)
       ? JSON.parse(readFileSync(file, 'utf8')).filter((f) => !covered.includes(f.shot))
       : [];
-    writeFileSync(file, JSON.stringify([...kept, ...findings], null, 2));
-    await closeApp(app, page).catch(() => {});
-    await app.close().catch(() => {});
-    await removeDir(userDataDir, { budgetMs: 10_000 }).catch((e) =>
-      console.log(`  ! could not remove ${userDataDir}: ${e.message}`),
-    );
+    const passFindings = [...kept, ...findings];
+    applyRecropClips(passFindings, recropClips);
+    writeFileSync(file, JSON.stringify(passFindings, null, 2));
   }
   return { pass, covered, count: findings.length };
 }
@@ -844,24 +887,50 @@ if (recrop && !themeArg && !sizeArg && !panelsArg) {
 }
 const scenes = wanted.length ? wanted : DEFAULT_ORDER;
 
-console.log(`[text-fit] ${passes.length} pass(es) × ${scenes.length} scene(s) → ${outDir}`);
-mkdirSync(outDir, { recursive: true });
-const results = [];
-for (const p of passes) {
-  const fixture = buildStressFixture();
-  results.push(await runPass(p, scenes, fixture));
+async function sweep(signal) {
+  console.log(`[text-fit] ${passes.length} pass(es) × ${scenes.length} scene(s) → ${outDir}`);
+  mkdirSync(outDir, { recursive: true });
+  const results = [];
+  for (const p of passes) {
+    signal.throwIfAborted();
+    const fixture = buildStressFixture();
+    results.push(await runPass(p, scenes, fixture, signal));
+  }
+
+  // Merge every pass present in <out>, not only this run's — passes are run one invocation at a
+  // time as often as all at once.
+  const merged = [];
+  const eye = join(outDir, 'eye-findings.json');
+  if (existsSync(eye)) merged.push(...JSON.parse(readFileSync(eye, 'utf8')));
+  for (const d of readdirSync(outDir, { withFileTypes: true })) {
+    const f = join(outDir, d.name, 'findings.json');
+    if (d.isDirectory() && existsSync(f)) merged.push(...JSON.parse(readFileSync(f, 'utf8')));
+  }
+  applyRecropClips(merged, recropClips);
+  writeFileSync(join(outDir, 'findings.json'), JSON.stringify(merged, null, 2));
+  for (const r of results)
+    console.log(`[text-fit] ${r.pass}: ${r.covered.length} shots, ${r.count} findings`);
+  console.log(`[text-fit] merged ${merged.length} findings → ${join(outDir, 'findings.json')}`);
 }
 
-// Merge every pass present in <out>, not only this run's — passes are run one invocation at a
-// time as often as all at once.
-const merged = [];
-const eye = join(outDir, 'eye-findings.json');
-if (existsSync(eye)) merged.push(...JSON.parse(readFileSync(eye, 'utf8')));
-for (const d of readdirSync(outDir, { withFileTypes: true })) {
-  const f = join(outDir, d.name, 'findings.json');
-  if (d.isDirectory() && existsSync(f)) merged.push(...JSON.parse(readFileSync(f, 'utf8')));
+const controller = new AbortController();
+let exitCode = 0;
+function interrupt(code) {
+  if (controller.signal.aborted) return;
+  exitCode = code;
+  controller.abort();
 }
-writeFileSync(join(outDir, 'findings.json'), JSON.stringify(merged, null, 2));
-for (const r of results)
-  console.log(`[text-fit] ${r.pass}: ${r.covered.length} shots, ${r.count} findings`);
-console.log(`[text-fit] merged ${merged.length} findings → ${join(outDir, 'findings.json')}`);
+const onTerminate = () => interrupt(143);
+const onInterrupt = () => interrupt(130);
+process.on('SIGTERM', onTerminate);
+process.on('SIGINT', onInterrupt);
+try {
+  await sweep(controller.signal);
+} catch (error) {
+  if (error !== controller.signal.reason) console.error(error);
+  if (exitCode === 0) exitCode = 2;
+} finally {
+  process.off('SIGTERM', onTerminate);
+  process.off('SIGINT', onInterrupt);
+}
+await finishScenario(exitCode);
