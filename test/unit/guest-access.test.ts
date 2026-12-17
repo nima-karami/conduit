@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
+import { createGuestAccess } from '../../server/network/guest-access';
+import { openLinkStore } from '../../server/network/link-store';
 import type { GuestAccessLevel, GuestSessionLevel } from '../../src/contracts/network-state';
 import { effectiveGuestLevel } from '../../src/network/guest-access';
+import { guestLinkRecord } from '../helpers/guest-link-record';
 
 const cases: [GuestSessionLevel | undefined, boolean | undefined, GuestAccessLevel][] = [
   [undefined, undefined, 'none'],
@@ -20,3 +23,49 @@ it.each(cases)('resolves session level %s with space tasks %s to %s', (level, ta
   const space = tasks === undefined ? undefined : { spaceId: 'b', tasks, createdAt: '' };
   expect(effectiveGuestLevel(row, space)).toBe(expected);
 });
+
+it.each([
+  ['Work', true, [{ linkId: 'link', name: 'Guest' }]],
+  ['Home', true, []],
+  ['Work', false, null],
+])(
+  'reports who gains access to %s when the guest file is known: %s',
+  (spaceId, known, expected) => {
+    const store = openLinkStore('/fixture/links.json', {
+      io: {
+        read: (file) => {
+          if (file.endsWith('guest-links.json') && !known)
+            throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
+          return null;
+        },
+        write: () => {},
+        rename: () => {},
+      },
+      now: () => 0,
+      log: { error: () => {} },
+    });
+    const guest = guestLinkRecord({
+      name: 'Guest',
+      linkId: 'link',
+      spaceGrants: [{ spaceId: 'Work', tasks: false, createdAt: '' }],
+    });
+    const access = createGuestAccess({
+      store,
+      monitor: {
+        sessions: () => [],
+        spaceIds: () => ({ ids: new Set(), complete: true }),
+        requests: () => [],
+        youUnread: () => 0,
+        ownerPresence: () => 'away',
+        agents: () => [],
+      },
+      audit: { record: () => {} },
+      now: () => 0,
+      changed: () => {},
+      after: () => () => {},
+      log: { info: () => {}, error: () => {} },
+      activeGuestLinks: () => [guest],
+    });
+    expect(access.startGains(spaceId)).toEqual(expected);
+  },
+);

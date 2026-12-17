@@ -18,7 +18,7 @@ import {
 import type { GuestLinkRecord } from '../../src/network/link-file';
 import { backoffMs } from '../../src/network/link-state';
 import { realPathLeaf } from '../../src/path-guard';
-import type { ProjectMoveRefusal } from '../../src/protocol';
+import type { MoveAccessGain, ProjectMoveRefusal } from '../../src/protocol';
 import { RpcFault } from '../transport/pipe';
 import type { AuditSink } from './audit-log';
 import { GUEST_LINK_BACKUP_HINT, type LinkStore } from './link-store';
@@ -283,6 +283,13 @@ export function createGuestAccess(deps: {
         });
       }
       return byLinkId;
+    },
+    startGains(spaceId: string): MoveAccessGain[] | null {
+      if (!store.status('guest').known) return null;
+      return deps
+        .activeGuestLinks()
+        .filter((link) => hasSpaceGrant(link.spaceGrants, spaceId))
+        .map(({ linkId, name }) => ({ linkId, name }));
     },
     projectMoveRefusal(
       sessionId: string,

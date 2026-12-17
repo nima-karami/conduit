@@ -4124,3 +4124,68 @@ it('persists and acknowledges captured migration summary without an on-screen of
   restarted.service.start();
   expect(restarted.service.ui([]).migration).toMatchObject({ summary, acknowledged: true });
 });
+
+describe('space rule changes', () => {
+  const rule = (projectId: string, decision: 'deny' | 'ask' | 'allow'): Exception => ({
+    tool: 'open_session',
+    scope: { kind: 'space', projectId },
+    rule: { decision },
+  });
+  const serviceWith = (exceptions: Exception[], grants: Grant[] = []) => {
+    const { service } = harness({
+      policy: policyText({
+        assignments: [
+          {
+            point: { kind: 'default' },
+            assignment: { profileId: 'worker', exceptions, onScreenOnly: false },
+          },
+        ],
+      }),
+      grants: serializeGrantsFile({ version: 1, grants }),
+    });
+    service.start();
+    return service;
+  };
+
+  it.each(['deny', 'ask'] as const)(
+    'leaving a %s for No space reports the stopped limit',
+    (decision) => {
+      const service = serviceWith([
+        { ...rule('work', 'allow'), scope: { kind: 'anywhere' } },
+        rule('work', decision),
+      ]);
+      expect(service.spaceRuleChanges(null, 'work')).toEqual([]);
+      expect(service.spaceRuleChanges('work', null)).toEqual([
+        {
+          tool: 'open_session',
+          effect: 'limit_stops',
+          key: expect.stringMatching(/^[a-f0-9]{64}$/),
+        },
+      ]);
+    },
+  );
+
+  it('reports an allow or an active grant that starts in the destination', () => {
+    const service = serviceWith(
+      [rule('work', 'allow')],
+      [grant({ tool: 'close_session', on: { kind: 'space', projectId: 'work' } })],
+    );
+    expect(service.spaceRuleChanges(null, 'work')).toEqual([
+      { tool: 'open_session', effect: 'allow_starts', key: expect.any(String) },
+      { tool: 'close_session', effect: 'allow_starts', key: expect.any(String) },
+    ]);
+    expect(service.spaceRuleChanges('work', null)).toEqual([]);
+  });
+
+  it('ignores anywhere and folder rules and detects changes in unranked fields', () => {
+    const service = serviceWith([
+      { ...rule('other', 'ask'), scope: { kind: 'anywhere' } },
+      { ...rule('other', 'deny'), scope: { kind: 'folder', path: '/work' } },
+      { ...rule('work', 'ask'), rule: { move: 'no' } },
+    ]);
+    expect(service.spaceRuleChanges('other', null)).toEqual([]);
+    expect(service.spaceRuleChanges(null, 'work')).toEqual([
+      { tool: 'open_session', effect: 'allow_starts', key: expect.any(String) },
+    ]);
+  });
+});
