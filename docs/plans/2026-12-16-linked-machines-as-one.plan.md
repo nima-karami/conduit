@@ -181,8 +181,10 @@ Lanes, as an exhaustive `Record<LinkFrame['t'], FrameLane>` so a new frame can't
 | Lane | Frames | Sent on | Accepted from |
 |---|---|---|---|
 | control | `call`, `drive.input`, `drive.resize`, `drive.size`, `drive.open`, `drive.close`, `drive.stage`, `drive.discard`, `fs.req`, `fs.write`, `fs.watch`, `fs.unwatch`, `git.req`, `request.answer`, `policy.push`, `policy.revoke`, `library.result` | dialed | accepted |
-| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call` | accepted | dialed |
-| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `snapshot`, `guest.directory`, `view.*` | dialed if up, else accepted | both |
+| served | `call.result`, `drive.result`, `drive.staged`, `fs.res`, `fs.changed`, `git.res`, `request.mirror`, `request.answered`, `policy.changed`, `policy.pushed`, `library.call`, `snapshot` | accepted | dialed |
+| either | everything else: handshake and keep-alive, `caps`, `msg`, `ack`, `receipt`, `guest.directory`, `view.*` | dialed if up, else accepted | both |
+
+A mutual peer publishes its session snapshot on the connection its controller opened.
 
 The table applies only while a record has both directions (`ssh !== null && isController(r)`). With one direction, today's per-module checks and their audited refusals are unchanged. M2's space sync will be an `either` frame; M3's settings frames will be `control` with `served` answers.
 
@@ -802,7 +804,7 @@ export function trayCounts<T extends SessionStateFields & { id: string }>(sessio
 #### Task 5.5: Wiring and removal (lead, serial)
 **Files:**
 - Modify: `server/network/link-manager.ts`, `server/network/index.ts`, `server/network/c2.ts`, `server/network/machines.ts` (`remove` :380, `machineErrorOf` :143), `webview/machines-strings.ts`
-- Test: `test/unit/network-machines.test.ts`
+- Test: `test/unit/network-machines.test.ts`, `test/unit/network-service.test.ts`, `test/unit/add-machine-dialog.test.tsx`
 
 **Interfaces:** `LinkManager.forgetDialed(machineId)` clears the endpoint and machine metadata and closes only the dialed stream. Full forget and revoke still close the relationship. `drive`'s `dialedSsh` becomes `isDialedSsh(r) && !isInboundSsh(r)`, since the manager has already checked the direction. `servedState` is `manager.channelState(id, 'accepted')` for a controller.
 

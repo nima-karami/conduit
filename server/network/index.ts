@@ -280,8 +280,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
   /** The last state each link was seen in, to act once on up and down. */
   const seen = new Map<string, LinkState>();
   /** My capabilities per link as last seen, to push a fresh snapshot when they change. */
+  const servedSeen = new Map<string, LinkState>();
+  const waitingForSnapshot = new Set<string>();
   const capsSeen = new Map<string, string>();
   const live = (st: LinkState | undefined) => st === 'up' || st === 'degraded';
+  const snapshotChannel = (machineId: string) => {
+    const record = store.get(machineId);
+    return isDialedSsh(record) && isInboundSsh(record) ? 'accepted' : undefined;
+  };
   const capsKey = (c: Capabilities): string => `${c.messaging}/${c.monitor}/${c.drive}`;
 
   // Runs on every link change, synchronously, so remote rows and the outbox follow at once;
@@ -297,10 +303,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       else grantEligibilitySeen.delete(id);
     }
     if (eligibilityChanged) for (const listener of grantEligibilityListeners) listener();
-    directory.setLinks(views, selfName());
+    directory.setLinks(
+      views.map((v) => manager.messagingView(v.machineId) ?? v),
+      selfName(),
+    );
     for (const v of views) {
       const before = seen.get(v.machineId);
-      seen.set(v.machineId, v.state);
+      const messageState = manager.messagingView(v.machineId)?.state ?? v.state;
+      seen.set(v.machineId, messageState);
       if (v.trust === 'guest' && v.state === 'identity-changed' && before !== v.state) {
         try {
           const link = store.get(v.machineId);
@@ -314,12 +324,17 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const capsBefore = capsSeen.get(v.machineId);
       const capsNow = capsKey(v.capabilities);
       capsSeen.set(v.machineId, capsNow);
-      if (live(v.state) && !live(before)) {
-        messaging.linkUp(v.machineId);
-        publisher.pushTo(v.machineId);
-      } else if (!live(v.state) && live(before)) messaging.linkDown(v.machineId);
-      // What the peer sees depends on these, so a change is pushed at once, not only on up.
-      else if (live(v.state) && capsBefore !== undefined && capsBefore !== capsNow)
+      if (live(messageState) && !live(before)) messaging.linkUp(v.machineId);
+      else if (!live(messageState) && live(before)) messaging.linkDown(v.machineId);
+
+      const servedBefore = servedSeen.get(v.machineId);
+      const channel = snapshotChannel(v.machineId);
+      if (!channel) waitingForSnapshot.delete(v.machineId);
+      else if (!live(v.state) && directory.snapshotOf(v.machineId))
+        waitingForSnapshot.add(v.machineId);
+      const servedNow = channel ? (manager.channelState(v.machineId, channel) ?? 'down') : v.state;
+      servedSeen.set(v.machineId, servedNow);
+      if (live(servedNow) && (!live(servedBefore) || capsBefore !== capsNow))
         publisher.pushTo(v.machineId);
       relay.linkChanged(v.machineId);
       drive.linkChanged(v.machineId);
@@ -343,6 +358,8 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       pruneLibrarySessions(machineId);
       seen.delete(machineId);
       capsSeen.delete(machineId);
+      servedSeen.delete(machineId);
+      waitingForSnapshot.delete(machineId);
       if (live(before)) messaging.linkDown(machineId);
       relay.linkChanged(machineId);
       deps.sizeOwner.leftEverywhere(
@@ -353,8 +370,11 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       libraryLink.linkChanged(machineId, false);
     }
     calls.settleAbsent(views.map((v) => v.machineId));
-    fsClient.linksChanged(views);
-    gitClient.linksChanged(views);
+    const dialed = views.filter(
+      (view) => view.transport !== 'ssh' || isDialedSsh(store.get(view.machineId)),
+    );
+    fsClient.linksChanged(dialed);
+    gitClient.linksChanged(dialed);
     requests.linksChanged();
     policy.linksChanged();
     for (const l of portListeners) l();
@@ -377,8 +397,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       const previous = directory.snapshotOf(machineId);
       directory.apply(machineId, snapshot);
       const current = directory.snapshotOf(machineId);
-      if (current && current !== previous && isDialedSsh(store.get(machineId)))
-        pruneLibrarySessions(machineId, new Set(current.sessions.map((s) => s.sessionId)));
+      if (current && current !== previous && isDialedSsh(store.get(machineId))) {
+        if (live(manager.view(machineId)?.state)) waitingForSnapshot.delete(machineId);
+        pruneLibrarySessions(
+          machineId,
+          new Set(current.sessions.map((session) => session.sessionId)),
+        );
+      }
       for (const l of portListeners) l();
       changed();
     },
@@ -522,7 +547,9 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     },
     changed,
     onOwnerKey: (pair) => onOwnerKey(pair),
-    connectionReplaced: (machineId) => policy.connectionReplaced(machineId),
+    connectionReplaced: (machineId, channel, cause) => {
+      if (channel === 'dialed' && cause === 'replacement') policy.connectionReplaced(machineId);
+    },
     reconnected: (machineId) => {
       messaging.reconnected(machineId);
       publisher.pushTo(machineId);
@@ -827,7 +854,7 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return disk.bavail * disk.bsize;
     },
     machineId: () => identity.machineId,
-    links: linkInfo,
+    links: () => linkInfo().map((link) => manager.messagingView(link.machineId) ?? link),
     send: (machineId, frame) => manager.send(machineId, frame),
     guestPace: (machineId, bytes) => manager.guestPace(machineId, bytes),
     waitWritable: (machineId) => manager.waitWritable(machineId),
@@ -844,7 +871,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       return link?.trust === 'guest' ? guestAccess.directory(link) : [];
     },
     links: () =>
-      linkInfo().map((l) => ({ ...l, peerMinor: manager.peerMinor(l.machineId) ?? undefined })),
+      linkInfo().map((link) => {
+        const channel = snapshotChannel(link.machineId);
+        return {
+          ...link,
+          state: channel ? (manager.channelState(link.machineId, channel) ?? 'down') : link.state,
+          peerMinor: manager.peerMinor(link.machineId, channel) ?? undefined,
+        };
+      }),
     send: (machineId, frame) => manager.send(machineId, frame),
     after,
   });
@@ -1113,7 +1147,13 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       listening: listener?.addresses() ?? [],
       links: views.map((v) =>
         v.trust === 'own'
-          ? { ...v, snapshot: directory.snapshotOf(v.machineId) }
+          ? {
+              ...v,
+              snapshot:
+                v.transport === 'ssh' && !isDialedSsh(store.get(v.machineId))
+                  ? null
+                  : directory.snapshotOf(v.machineId),
+            }
           : {
               ...v,
               access: byLinkId.get(v.linkId) ?? null,
@@ -1123,7 +1163,14 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
       ),
       pairing: pairing.view(),
       pendingInvite: pairing.pending(),
-      machines: machines.list(),
+      machines: machines
+        .list()
+        .map((machine) =>
+          waitingForSnapshot.has(machine.machine_id) &&
+          live(machine.state === 'disabled' ? undefined : machine.state)
+            ? { ...machine, state: 'down' }
+            : machine,
+        ),
     };
   };
 

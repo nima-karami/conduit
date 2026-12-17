@@ -91,7 +91,11 @@ export interface LinkManagerDeps {
   onOwnerKey(pair: { publicKey: string; privateKey: string }): boolean;
   /** A live connection was swapped for a new one: frames on the old one may never have landed. */
   reconnected(machineId: string): void;
-  connectionReplaced(machineId: string): void;
+  connectionReplaced(
+    machineId: string,
+    channel: LinkChannel,
+    cause: 'replacement' | 'fallback',
+  ): void;
   /** Opens the ssh child for an ssh peer; the bridge's preamble has already proved access. */
   sshDial: SshDial;
   dialTimeoutMs?: number;
@@ -103,7 +107,8 @@ export interface LinkManagerDeps {
  * record whose state the refusal moves, and `machine` the record a conflict names.
  */
 type ClaimRefusal =
-  | { reason: 'bad-hello' | 'incompatible' }
+  | { reason: 'bad-hello' }
+  | { reason: 'incompatible'; machine: string }
   | { reason: 'identity-changed'; markId: string }
   | { reason: 'identity-conflict'; machine: string };
 
@@ -141,6 +146,7 @@ export interface LinkManager {
    * tombstone. False for a machine this manager does not know.
    */
   forget(machineId: string): boolean;
+  forgetDialed(machineId: string): boolean;
   /** True for an SSH peer that has dialed us. */
   isSshController(machineId: string): boolean;
   setCapability(
@@ -157,6 +163,7 @@ export interface LinkManager {
   views(): LinkView[];
   view(machineId: string): LinkView | null;
   channelState(machineId: string, channel: LinkChannel): LinkState | null;
+  messagingView(machineId: string): LinkView | null;
   /** The protocol minor the peer's hello reported; null until its hello has landed. */
   peerMinor(machineId: string, channel?: LinkChannel): number | null;
   peerHasFeature(machineId: string, feature: LinkFeature, channel?: LinkChannel): boolean;
@@ -507,6 +514,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       sock.destroy();
       return;
     }
+    const endpoint = p.record.ssh;
     const sentCapabilities = capabilitiesFor(p.record, 'dialed');
     const guest = p.record.trust === 'guest';
     const ourHello = ownHello(sentCapabilities, guest);
@@ -522,9 +530,13 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       proof:
         dialed === undefined
           ? undefined
-          : sshProof(ourHello.nonce, (peer) => claimRefusal(peer, p.record.ssh, p.record)),
+          : sshProof(ourHello.nonce, (peer) => claimRefusal(peer, endpoint, p.record)),
     });
     if (opened === null) return;
+    if (dialed !== undefined && p.record.ssh === null) {
+      if (!('error' in opened)) opened.close('forgotten');
+      return;
+    }
     if ('error' in opened) {
       auditSshRefusal(opened);
       if (opened.error === 'refused') markRefused(opened.refusal);
@@ -605,7 +617,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
         return { reason: 'identity-conflict', machine: live.name };
       const bothDirections = ssh === null ? live.ssh !== null : isController(live);
       if (bothDirections && hello.protocol.minor < MUTUAL_LINK_MIN_MINOR)
-        return { reason: 'incompatible' };
+        return { reason: 'incompatible', machine: ssh?.target ?? live.name };
       return null;
     }
     if (deps.store.conflicts(hello.machineId, hello.serverKey))
@@ -670,7 +682,9 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   ): Extract<AddSshPeerResult, { ok: false }>['error'] =>
     refusal.reason === 'identity-conflict'
       ? { code: 'identity-conflict', machine: refusal.machine }
-      : { code: refusal.reason };
+      : refusal.reason === 'incompatible'
+        ? { code: 'incompatible', machine: refusal.machine }
+        : { code: refusal.reason };
 
   /**
    * Identity check, duplicate resolution and up, for a connection whose hello has arrived. TLS
@@ -749,7 +763,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       p.record = deps.store.update(p.record.machineId, { name: hello.selfName }) ?? p.record;
     }
     const moved = previousEither !== null && previousEither !== connectionFor(p, 'msg');
-    if (replaced || moved) deps.connectionReplaced(p.record.machineId);
+    if (replaced || moved)
+      deps.connectionReplaced(p.record.machineId, direction, replaced ? 'replacement' : 'fallback');
     event(p, { kind: 'up', at: deps.now() }, current);
     opened.start({
       onFrame: (f) => onFrame(p, direction, opened, f),
@@ -823,6 +838,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
   const adding = new Map<string, Promise<AddSshPeerResult>>();
 
   const dialSshPeer = async (ssh: SshEndpoint): Promise<AddSshPeerResult> => {
+    const previous = deps.store.links().find((record) => record.ssh?.target === ssh.target);
     const dialed = deps.sshDial(ssh);
     const sent = { ...OWN_DEFAULT_CAPABILITIES };
     const ourHello = ownHello(sent, false);
@@ -852,6 +868,10 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       return { ok: false, error: { code: 'ssh_failed', detail: 'not_adopted' } };
     }
     const hello = opened.peerHello;
+    if (previous && deps.store.get(previous.machineId)?.ssh === null) {
+      opened.close('forgotten');
+      return { ok: false, error: { code: 'ssh_failed', detail: 'not_adopted' } };
+    }
     const pinned = pinSshPeer(hello, ssh);
     if (!('record' in pinned)) {
       markRefused(pinned);
@@ -979,7 +999,7 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     current.dialer = null;
     if (retired(p) || terminal(p, current)) return;
     const moved = previousEither === conn && connectionFor(p, 'msg') !== null;
-    if (moved) deps.connectionReplaced(p.record.machineId);
+    if (moved) deps.connectionReplaced(p.record.machineId, 'dialed', 'fallback');
     event(p, { kind: 'closed', at: deps.now() }, current);
     if (moved) deps.reconnected(p.record.machineId);
     if (current !== primary(p)) return;
@@ -1043,9 +1063,9 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
     }
     return `${tokenNonce}:${deps.store.revision(p.record.machineId)}:${version}`;
   };
-  const viewOf = (p: Peer): LinkView => {
+  const viewOf = (p: Peer, current = primary(p)): LinkView => {
     p.record = deps.store.get(p.record.machineId) ?? p.record;
-    const peerHello = primary(p).peerHello;
+    const peerHello = current.peerHello;
     const peerFeatures = peerHello?.features ?? null;
     const view = {
       machineId: p.record.machineId,
@@ -1053,8 +1073,8 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       name: p.record.name,
       linkId: p.record.linkId,
       transport: p.record.transport,
-      state: primary(p).sm.state,
-      since: iso(primary(p).sm.since),
+      state: current.sm.state,
+      since: iso(current.sm.since),
       revokedBy: p.revokedBy,
       addresses: [...p.record.addresses],
       capabilities: { ...p.record.capabilities },
@@ -1233,6 +1253,26 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       const record = deps.store.get(machineId);
       return record !== null && isController(record);
     },
+    forgetDialed(machineId) {
+      const record = deps.store.get(machineId);
+      if (!record || record.ssh === null || !isController(record)) return false;
+      const updated = deps.store.update(machineId, { ssh: null, machine: null });
+      if (!updated) return false;
+      const p = ensurePeer(updated);
+      p.cancelRetry?.();
+      p.cancelRetry = null;
+      const current = p.channels.dialed;
+      const conn = current.conn;
+      p.channels.dialed = freshChannel();
+      conn?.close('forgotten');
+      if (conn && p.channels.accepted.conn) {
+        deps.connectionReplaced(machineId, 'dialed', 'fallback');
+        deps.reconnected(machineId);
+      }
+      deps.changed();
+      for (const wake of [...waiters]) wake();
+      return true;
+    },
     forget(machineId) {
       const p = peerOf(machineId);
       if (p) {
@@ -1305,7 +1345,14 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
       const p = peerOf(machineId);
       return p ? connectionFor(p, 'msg')?.waitWritable() : undefined;
     },
-    views: () => [...peers.values()].map(viewOf),
+    views: () => [...peers.values()].map((p) => viewOf(p)),
+    messagingView(machineId) {
+      const p = peerOf(machineId);
+      if (!p) return null;
+      const conn = connectionFor(p, 'msg');
+      const accepted = p.channels.accepted;
+      return viewOf(p, conn !== null && conn === accepted.conn ? accepted : primary(p));
+    },
     peerMinor(machineId, channel) {
       const p = peerOf(machineId);
       if (!p) return null;

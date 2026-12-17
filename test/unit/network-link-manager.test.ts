@@ -23,6 +23,7 @@ import {
   LINK_FRAME_MAX_BYTES,
   LINK_PROTOCOL,
   type LinkFrame,
+  type LinkState,
   OWN_DEFAULT_CAPABILITIES,
   parseLinkFrame,
   type WireMessage,
@@ -1469,7 +1470,14 @@ describe('ssh links', { timeout: 60_000 }, () => {
   it('losing one direction leaves the other up and the either lane moves', async () => {
     const { a, b, ssh } = await mutualPair();
     const replacements: string[] = [];
+    const observed: Array<[LinkState | null, LinkState | null]> = [];
     a.setReplacementSink((id) => replacements.push(id));
+    a.setStateSink(() => {
+      observed.push([
+        a.manager.channelState(b.id.machineId, 'dialed'),
+        a.manager.channelState(b.id.machineId, 'accepted'),
+      ]);
+    });
     a.reconnects.length = 0;
     ssh.dropLast();
     await until(() => a.manager.channelState(b.id.machineId, 'dialed') === 'down');
@@ -1486,6 +1494,10 @@ describe('ssh links', { timeout: 60_000 }, () => {
     expect(received).toEqual([marker]);
     expect(replacements).toEqual([b.id.machineId]);
     expect(a.reconnects).toEqual([b.id.machineId]);
+    expect(a.manager.messagingView(b.id.machineId)?.state).toBe('up');
+    await until(() => a.manager.channelState(b.id.machineId, 'dialed') === 'up');
+    expect(observed).toContainEqual(['down', 'up']);
+    expect(observed).toContainEqual(['up', 'up']);
   });
 
   it('a back-link with a peer below minor 13 is refused before our proof is sent, as incompatible', async () => {
@@ -1502,12 +1514,30 @@ describe('ssh links', { timeout: 60_000 }, () => {
     await until(() => a.manager.view(b.id.machineId)?.state === 'up');
     expect(await a.manager.addSshPeer(ENDPOINT)).toEqual({
       ok: false,
-      error: { code: 'incompatible' },
+      error: { code: 'incompatible', machine: ENDPOINT.target },
     });
     if (!reply) throw new Error('missing reply');
     expect(proofFrames(reply.sent)).toEqual([]);
     expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('up');
     expect(a.store.get(b.id.machineId)?.ssh).toBeNull();
+  });
+
+  it('forgetting the dialed endpoint keeps accepted state and never schedules an SSH dial after restart', async () => {
+    const { a, b, ssh } = await mutualPair();
+    expect(a.manager.forgetDialed(b.id.machineId)).toBe(true);
+    expect(a.manager.channelState(b.id.machineId, 'accepted')).toBe('up');
+    expect(a.manager.channelState(b.id.machineId, 'dialed')).toBe('down');
+    const send = { t: 'drive.input', sessionId: 's1', data: 'typed' } as const;
+    const received: LinkFrame[] = [];
+    a.setFrameSink((_machineId, frame) => received.push(frame));
+    expect(b.manager.send(a.id.machineId, send)).toBe(true);
+    await until(() => received.some((frame) => frame.t === 'drive.input'));
+    expect(received).toContainEqual(send);
+    await a.manager.stop();
+    a.scheduledDelays.length = 0;
+    a.manager.start();
+    expect(a.scheduledDelays).not.toContain(0);
+    expect(ssh.args).toHaveLength(1);
   });
 
   it('revoke closes both', async () => {

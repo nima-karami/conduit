@@ -59,7 +59,7 @@ export type AddSshPeerResult =
         | { code: 'identity-conflict'; machine: string }
         | { code: 'bad-hello' }
         | { code: 'bad-proof' }
-        | { code: 'incompatible' }
+        | { code: 'incompatible'; machine?: string }
         | { code: 'timeout' };
     };
 

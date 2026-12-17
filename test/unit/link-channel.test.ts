@@ -34,6 +34,7 @@ const served = [
   'policy.changed',
   'policy.pushed',
   'library.call',
+  'snapshot',
 ] satisfies LinkFrame['t'][];
 
 it('every control frame is admitted only from a connection the peer opened', () => {

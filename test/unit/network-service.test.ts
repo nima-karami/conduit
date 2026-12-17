@@ -67,6 +67,7 @@ afterEach(async () => {
 
 /** What a test server's ports answer with: its ssh config, its sessions, and its observer and events. */
 interface ServerOpts {
+  applyHumanInput?: (sessionId: string, data: string) => boolean;
   now?: () => number;
   identity?: Identity;
   seedSsh?: boolean;
@@ -430,9 +431,9 @@ function server(name: string, endpointIn?: (root: string) => string, opts: Serve
       ownerOf: () => null,
     },
     drive: {
-      applyHumanInput: () => false,
+      applyHumanInput: opts.applyHumanInput ?? (() => false),
       reportSize: () => {},
-      liveSession: () => false,
+      liveSession: () => opts.applyHumanInput !== undefined,
       agentExists: () => false,
       isDirectory: async () => false,
       openSession: async () => {
@@ -512,7 +513,12 @@ async function linkedOverSsh(
     aDirectory?: McpNetworkPort['localDirectory'];
     bCall?: McpNetworkPort['callAsRemote'];
   } = {},
-): Promise<{ a: ReturnType<typeof server>; b: ReturnType<typeof server>; bId: string }> {
+): Promise<{
+  a: ReturnType<typeof server>;
+  b: ReturnType<typeof server>;
+  bId: string;
+  bridge: string;
+}> {
   const work = mkdtempSync(join(tmpdir(), 'ssh-add-'));
   cleanup.push(() => rmSync(work, { recursive: true, force: true }));
   const fakeSsh = join(process.cwd(), 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
@@ -599,7 +605,7 @@ async function linkedOverSsh(
   const bId = b.net.state().machineId;
   expect(added).toEqual({ ok: true, machineId: bId });
   await until(() => a.net.state().links.some((l) => l.machineId === bId && l.state === 'up'));
-  return { a, b, bId };
+  return { a, b, bId, bridge };
 }
 
 async function until(check: () => boolean, ms = 20_000): Promise<void> {
@@ -1447,6 +1453,92 @@ describe('a linked machine seen from the owner side', () => {
       await until(() => rows().length === ids.length);
       expect(rows().map((r) => r.sessionId)).toEqual(ids);
       expect(rows().every((r) => r.openedBy === null)).toBe(true);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'removing the dialed channel hides its rows and keeps inbound terminal drive',
+    async () => {
+      const messages: string[] = [];
+      const pidLog = join(testTempDir('mutual-bridge-pids-'), 'pids.log');
+      vi.stubEnv('FAKE_SSH_STDERR_LOG', pidLog);
+      const session: LocalMonitorSession = {
+        spaceId: null,
+        sessionId: 'remote-row',
+        handle: 'echo-1',
+        label: 'remote row',
+        agent: 'echo',
+        presence: 'idle',
+        messaging: 'connected',
+        messageable: true,
+        notices: 'pull',
+        home: '/work',
+        roots: [],
+        attention: { attentionReason: null, completions: 0 },
+        completions: 0,
+        limit: null,
+        status: 'running',
+      };
+      const { a, b, bId, bridge } = await linkedOverSsh([], cleanup, {
+        a: {
+          applyHumanInput: (_sessionId, data) => {
+            messages.push(data);
+            return true;
+          },
+        },
+        b: { sessions: [session] },
+      });
+      const aId = a.net.state().machineId;
+      expect(
+        await call(b.net, 'link.sshAdd', {
+          ssh: {
+            target: 'reverse',
+            node: process.execPath,
+            mainJs: bridge,
+            userData: dirname(a.dir),
+          },
+        }),
+      ).toEqual({ ok: true, machineId: aId });
+      const aView = () => a.net.state().links.find((link) => link.machineId === bId);
+      await until(
+        () => aView()?.snapshot?.sessions.some((row) => row.sessionId === 'remote-row') === true,
+      );
+      const bridgePid = /fake-ssh: pid (\d+)/.exec(readFileSync(pidLog, 'utf8'))?.[1];
+      if (!bridgePid) throw new Error('missing dialed fixture bridge PID');
+      process.kill(Number(bridgePid), 'SIGKILL');
+      await until(() => aView()?.state === 'down');
+      expect(a.net.state().machines.find((machine) => machine.machine_id === bId)?.state).toBe(
+        'down',
+      );
+      expect(a.net.port().remoteEntries()).toEqual([
+        expect.objectContaining({ machineId: bId, handle: 'echo-1', link: 'up' }),
+      ]);
+      const offlineSeq = aView()?.snapshot?.seq ?? 0;
+      await until(
+        () =>
+          (aView()?.snapshot?.seq ?? 0) > offlineSeq &&
+          a.net.state().machines.find((machine) => machine.machine_id === bId)?.state === 'up',
+      );
+      await expect(
+        call(a.net, 'link.setCapability', { machineId: bId, capability: 'drive', on: false }),
+      ).rejects.toThrow();
+      await call(a.net, 'machines.remove', { machineId: bId });
+      expect(a.net.state().machines).toEqual([]);
+      expect(aView()).toMatchObject({ state: 'up', snapshot: null });
+      expect(a.net.port().remoteEntries()).toEqual([
+        expect.objectContaining({ machineId: bId, handle: 'echo-1', link: 'up' }),
+      ]);
+      await call(b.net, 'remote.input', { machineId: aId, sessionId: 'sid-on-b', data: 'kept' });
+      await until(() => messages.includes('kept'));
+      const saved = readFileSync(join(a.dir, 'links.json'), 'utf8');
+      expect(JSON.parse(saved).links).toEqual([
+        expect.objectContaining({
+          machineId: bId,
+          controller: true,
+          ssh: null,
+          machine: null,
+        }),
+      ]);
     },
   );
 

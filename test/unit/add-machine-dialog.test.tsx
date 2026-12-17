@@ -53,6 +53,19 @@ const buttonNamed = (text: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent === text) ?? null;
 
 describe('AddMachineDialog', () => {
+  it('names the target in the mutual-link update alert', async () => {
+    await render({
+      onSubmit: async () => ({
+        ok: false,
+        error: { code: 'peer_incompatible', detail: { mutualMachine: 'archive-workstation' } },
+      }),
+    });
+    await act(async () => buttonNamed('alpha')?.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'Update Conduit on archive-workstation to link both ways.',
+    );
+  });
+
   it('submits a typed target and shows the needs-person action', async () => {
     const onSubmit = vi.fn((_m: string) => Promise.resolve(needsPassword));
     const onOpenNeedsPerson = vi.fn();
