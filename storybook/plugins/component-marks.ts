@@ -24,7 +24,9 @@ export function markComponents(source: string, id: string, file: string) {
       else {
         const name = binding();
         locals.set('default', name);
-        source = `${source.slice(0, node.start)}const ${name} = ${source.slice(declaration.start, declaration.end)};\n${source.slice(node.end)}`;
+        const prefix = source.slice(node.start, declaration.start).replace(/[^\r\n]+/g, '');
+        const suffix = source.slice(declaration.end, node.end).replace(/[^\r\n]+/g, '');
+        source = `${source.slice(0, node.start)}const ${name} = ${prefix}${source.slice(declaration.start, declaration.end)};${suffix}${source.slice(node.end)}`;
         defaultExport = `export default ${name};`;
       }
     }
@@ -48,7 +50,7 @@ export function markComponents(source: string, id: string, file: string) {
     }
   }
   const members = names.map((name) => `${JSON.stringify(name)}: ${locals.get(name) ?? name}`);
-  return `${imports.join('\n')}\n${source}\n${defaultExport}\nglobalThis.__conduitMark?.(${JSON.stringify(file)}, { ${members.join(', ')} });\n`;
+  return `${source}\n${imports.join('\n')}\n${defaultExport}\nglobalThis.__conduitMark?.(${JSON.stringify(file)}, { ${members.join(', ')} });\n`;
 }
 
 export function componentMarks(repo: string): Plugin {

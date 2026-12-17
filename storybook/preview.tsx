@@ -22,6 +22,7 @@ import {
 } from './composition/events';
 import { outlineComponent } from './composition/outline';
 import { indexCompositionStories, readComposition } from './composition/read-composition';
+import { createCompositionSubscription } from './composition/subscription';
 import { DocsPage } from './docs/docs-page';
 import { setStoryHost } from './host/story-host';
 import { DEFAULT_GLOBALS, GLOBAL_CHOICES, parseGlobals, settingsFor } from './lib/globals';
@@ -41,8 +42,7 @@ const viewport = (width: number, height: number) => ({
 let shown: string | undefined;
 let compositionReady = false;
 let compositionFrame = 0;
-let subscription: CompositionSubscription | undefined;
-let previousList: string | undefined;
+const subscription = createCompositionSubscription();
 let storyIndex: Promise<void> | undefined;
 
 function loadCompositionIndex() {
@@ -57,18 +57,16 @@ function loadCompositionIndex() {
 }
 
 async function publishComposition() {
-  if (!compositionReady || !subscription || subscription.storyId !== shown) return;
+  if (!compositionReady || !subscription.isActive(shown)) return;
   await loadCompositionIndex();
-  if (!compositionReady || !subscription || subscription.storyId !== shown) return;
+  if (!compositionReady || !subscription.isActive(shown)) return;
   const items = readComposition();
-  const serialized = JSON.stringify(items);
-  if (serialized === previousList) return;
-  previousList = serialized;
+  if (!subscription.changed(shown, items)) return;
   channel.emit(COMPOSITION_LIST, { storyId: shown, items });
 }
 
 function scheduleComposition() {
-  if (!subscription || !compositionReady || compositionFrame) return;
+  if (!subscription.isActive(shown) || !compositionReady || compositionFrame) return;
   compositionFrame = requestAnimationFrame(() => {
     compositionFrame = 0;
     void publishComposition();
@@ -78,13 +76,12 @@ function scheduleComposition() {
 onCompositionCommit(scheduleComposition);
 channel.on(COMPOSITION_REQUEST, (request: CompositionSubscription) => {
   if (request.storyId !== shown) return;
-  if (!request.active || !subscription) previousList = undefined;
-  subscription = request.active ? request : undefined;
-  outlineComponent(subscription?.id ?? null);
+  subscription.update(shown, request);
+  outlineComponent(subscription.outline(shown));
   scheduleComposition();
 });
 channel.on(COMPOSITION_OUTLINE, ({ id, storyId }: { id: string | null; storyId: string }) => {
-  if (subscription && storyId === shown) outlineComponent(id);
+  if (subscription.isActive(shown) && storyId === shown) outlineComponent(id);
 });
 channel.on(FORCE_REMOUNT, ({ storyId }: { storyId: string }) => {
   if (shown === storyId) location.reload();

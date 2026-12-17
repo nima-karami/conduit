@@ -83,6 +83,11 @@ it.each([
 
 it.each([
   'storybook/main.ts',
+  'storybook/checks/render.mjs',
+  'storybook/checks/render-judge.mjs',
+  'assets/icon.png',
+  'assets/icon-dev.png',
+  'storybook/.npmrc',
   'storybook/plugins/component-marks.ts',
   'package-lock.json',
   'storybook/package-lock.json',

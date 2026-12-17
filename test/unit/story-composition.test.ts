@@ -47,4 +47,28 @@ it('marks aliased and anonymous default exports by their public names', async ()
   expect(output).toContain('"Public": Local');
   expect(output).toMatch(/"default": __conduitComponent\d+/);
   expect(output).toMatch(/export default __conduitComponent\d+/);
+  const lines =
+    'export default (\n  () => <main />\n);\nexport function Later() { return <div />; }';
+  const marked = markComponents(lines, '/repo/webview/demo.tsx', 'webview/demo.tsx');
+  expect(marked?.split('\n').findIndex((line) => line.includes('function Later'))).toBe(3);
+});
+
+it('subscribes only to the current story, restores an outline and resets list deduplication when closed', async () => {
+  const { createCompositionSubscription } = await import(
+    '../../storybook/composition/subscription'
+  );
+  const state = createCompositionSubscription();
+  state.update('main', { storyId: 'other', active: true, id: 'wrong' });
+  expect(state.isActive('main')).toBe(false);
+  state.update('main', { storyId: 'main', active: true, id: 'AgentRow' });
+  expect(state.isActive('main')).toBe(true);
+  expect(state.outline('main')).toBe('AgentRow');
+  expect(state.changed('main', [])).toBe(true);
+  expect(state.changed('main', [])).toBe(false);
+  state.update('main', { storyId: 'main', active: false, id: 'AgentRow' });
+  expect(state.isActive('main')).toBe(false);
+  expect(state.outline('main')).toBeNull();
+  expect(state.changed('main', [])).toBe(false);
+  state.update('main', { storyId: 'main', active: true, id: 'AgentRow' });
+  expect(state.changed('main', [])).toBe(true);
 });

@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
 import { indexedStoryIds, judgeVisit, storiesToVisit } from './render-judge.mjs';
+import { renderPool, renderPoolSize } from './render-pool.mjs';
 
 const site = fileURLToPath(new URL('../out/site', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -90,7 +91,7 @@ async function selectedStories() {
   return indexedStoryIds(entries, Object.keys(stories), files, values.all);
 }
 
-function createVisitor(page, origin) {
+function createVisitor(page, origin, session) {
   let result;
   const requests = page.route('**/*', (route) => {
     const url = route.request().url();
@@ -126,9 +127,10 @@ function createVisitor(page, origin) {
     };
     result = visitResult;
     let timer;
-    let expired = false;
+    let onCrash;
     const render = async () => {
       await Promise.all([requests, routes]);
+      await page.context().clearCookies();
       const params = new URLSearchParams({
         id,
         viewMode: 'story',
@@ -140,7 +142,6 @@ function createVisitor(page, origin) {
         return storyReady === 'true' || storyError !== undefined;
       });
       await delay(300);
-      if (expired) return [];
       const state = await page.evaluate((id) => {
         const { storyReady, storyError } = document.documentElement.dataset;
         const render = globalThis.__STORYBOOK_PREVIEW__?.storyRenders.find(
@@ -153,23 +154,29 @@ function createVisitor(page, origin) {
         };
       }, id);
       Object.assign(visitResult, state);
-      return !expired && visitResult.ready ? auditTextFit(page) : [];
+      const findings = visitResult.ready ? await auditTextFit(page) : [];
+      await page.goto('about:blank', { timeout: deadline });
+      await session.send('Storage.clearDataForOrigin', {
+        origin,
+        storageTypes: 'indexeddb,cache_storage',
+      });
+      return findings;
     };
 
-    let findings = [];
+    let findings;
     try {
       findings = await Promise.race([
         render(),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error('visit exceeded 20 seconds')), deadline);
+          onCrash = () => reject(new Error('Page crashed'));
+          page.once('crash', onCrash);
         }),
       ]);
-    } catch (error) {
-      expired = true;
-      visitResult.storyError = error.message;
     } finally {
       clearTimeout(timer);
-      await page.goto('about:blank', { timeout: deadline });
+      page.off('crash', onCrash);
+      result = undefined;
     }
     return {
       problems: judgeVisit(visitResult),
@@ -206,11 +213,11 @@ async function main() {
     try {
       const jobs = themes.flatMap((theme) => ids.map((id) => ({ id, theme })));
       const started = performance.now();
-      const workers = Math.min(jobs.length, 8, Math.max(2, Math.floor(availableParallelism() / 2)));
-      const results = [];
-      let next = 0;
-      await Promise.all(
-        Array.from({ length: workers }, async () => {
+      const workers = renderPoolSize(jobs.length, availableParallelism());
+      const results = await renderPool(
+        jobs,
+        workers,
+        async () => {
           const page = await browser.newPage({
             viewport: { width: 1440, height: 900 },
             reducedMotion: 'reduce',
@@ -220,14 +227,24 @@ async function main() {
             await page.addInitScript((origin) => {
               if (location.origin === origin) sessionStorage.clear();
             }, origin);
-            const visit = createVisitor(page, origin);
-            for (let job = jobs[next++]; job; job = jobs[next++]) {
-              await page.context().clearCookies();
-              results.push(await visit(job.id, job.theme));
-            }
-          } finally {
+            const session = await page.context().newCDPSession(page);
+            const visit = createVisitor(page, origin, session);
+            return {
+              visit: ({ id, theme }) => visit(id, theme),
+              close: () => page.close(),
+            };
+          } catch (error) {
             await page.close();
+            throw error;
           }
+        },
+        ({ id, theme }, error, duration) => ({
+          label: `${id} [${theme}]`,
+          problems: [
+            `${id} [${theme}] ${(error instanceof Error ? error.message : String(error)).replace(/\s*\r?\n\s*/g, ' ')}`,
+          ],
+          textFit: [],
+          duration,
         }),
       );
       for (const result of results) {
@@ -238,7 +255,7 @@ async function main() {
         `Visited ${jobs.length} story/theme combinations in ${((performance.now() - started) / 1000).toFixed(1)} s using ${workers} pages`,
       );
       console.log('Slowest visits');
-      for (const { label, duration } of results
+      for (const { label, duration } of [...results]
         .sort((a, b) => b.duration - a.duration)
         .slice(0, 10)) {
         console.log(`  ${(duration / 1000).toFixed(2)} s  ${label}`);

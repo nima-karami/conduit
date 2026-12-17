@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Button } from 'storybook/internal/components';
+import { Button, Form } from 'storybook/internal/components';
 import { useChannel, useStorybookApi, useStorybookState } from 'storybook/manager-api';
 import { styled } from 'storybook/theming/emotion';
 import {
@@ -67,7 +67,7 @@ export function CompositionPanel() {
       <Message as="div">
         <label>
           Filter components{' '}
-          <input
+          <Form.Input
             type="search"
             value={filter}
             onChange={(event) => setFilter(event.currentTarget.value)}
