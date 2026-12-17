@@ -103,6 +103,7 @@ const snapshot = (sessions: SessionView[]): ServerSnapshot => ({
     networkBindHost: DEFAULT_SETTINGS.networkBindHost,
     networkPort: DEFAULT_SETTINGS.networkPort,
     networkSelfName: DEFAULT_SETTINGS.networkSelfName,
+    defaultAgentId: DEFAULT_SETTINGS.defaultAgentId,
   },
   stores: { agents: [], launchers: [], projects: [] },
   runtime: { state: 'starting' },
