@@ -11,7 +11,7 @@ import {
   profileDir,
 } from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
-import { ECHO_AGENT, readAudit, startServer } from './net-helpers.mjs';
+import { ECHO_AGENT, networkState, readAudit, startServer } from './net-helpers.mjs';
 import { linkedAgentsEnv } from './net-remote-agents.e2e.mjs';
 
 const WAIT = 15_000;
@@ -35,6 +35,37 @@ async function waitForSpace(host, name, count = 1, timeout = WAIT) {
   assert(
     await pollUntil(() => nameOf(host, name).length === count, timeout, 40),
     `${host.label} did not have ${count} space(s) named ${name}`,
+  );
+}
+
+function seedSpaceRule(userDataDir, projectId) {
+  const policyDir = join(userDataDir, 'conduit-mcp');
+  mkdirSync(policyDir, { recursive: true });
+  writeFileSync(
+    join(policyDir, 'policy.json'),
+    JSON.stringify({
+      version: 1,
+      profiles: [],
+      overrides: [],
+      migratedFrom: null,
+      notes: { onScreenOnlyOffered: [] },
+      assignments: [
+        {
+          point: { kind: 'default' },
+          assignment: {
+            profileId: 'worker',
+            onScreenOnly: false,
+            exceptions: [
+              {
+                tool: 'close_session',
+                scope: { kind: 'space', projectId },
+                rule: { decision: 'allow' },
+              },
+            ],
+          },
+        },
+      ],
+    }),
   );
 }
 
@@ -72,34 +103,7 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
       ],
     }),
   );
-  const policyDir = join(userDataDir, 'conduit-mcp');
-  mkdirSync(policyDir, { recursive: true });
-  writeFileSync(
-    join(policyDir, 'policy.json'),
-    JSON.stringify({
-      version: 1,
-      profiles: [],
-      overrides: [],
-      migratedFrom: null,
-      notes: { onScreenOnlyOffered: [] },
-      assignments: [
-        {
-          point: { kind: 'default' },
-          assignment: {
-            profileId: 'worker',
-            onScreenOnly: false,
-            exceptions: [
-              {
-                tool: 'close_session',
-                scope: { kind: 'space', projectId },
-                rule: { decision: 'allow' },
-              },
-            ],
-          },
-        },
-      ],
-    }),
-  );
+  seedSpaceRule(userDataDir, projectId);
   let launched;
   let a;
   let b;
@@ -130,7 +134,7 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
     phase('first link: one Conduit on both machines, with keyboard renames');
     await createSpace(a, 'Conduit');
     const { id: bSpace } = await createSpace(b, 'Conduit');
-    const { bId, bName } = await addSshMachine(a.c2, b, WAIT);
+    const { aId, bId, bName } = await addSshMachine(a.c2, b, WAIT);
     await Promise.all([waitForSpace(a, 'Conduit'), waitForSpace(b, 'Conduit')]);
     assert(
       await pollUntil(() => nameOf(b, 'Conduit')[0]?.sharedIds?.length === 2, WAIT, 40),
@@ -303,6 +307,7 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
         name: 'Conduit rebuilt',
       });
       writeFileSync(file, JSON.stringify(book));
+      seedSpaceRule(b.userData, 'offline-rebuilt');
     });
     await Promise.all([waitForSpace(a, 'Conduit rebuilt'), waitForSpace(b, 'Conduit rebuilt')]);
     assert(
@@ -322,6 +327,83 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
     await Promise.all([waitForSpace(a, 'Three machines'), waitForSpace(b, 'Three machines')]);
     await addSshMachine(a.c2, b, WAIT);
     await Promise.all([waitForSpace(a, 'Three machines'), waitForSpace(b, 'Three machines')]);
+
+    phase('a remote start into a shared space requires exact placement consent');
+    const bLink = (await networkState(b)).links.find((link) => link.machineId === aId);
+    assert(bLink, 'the controller link is present on B');
+    await b.c2.call('link.setCapability', {
+      machineId: aId,
+      capability: 'drive',
+      on: true,
+      expectedToken: bLink.editToken,
+    });
+    const shared = nameOf(a, 'Three machines')[0]?.sharedIds?.[0];
+    assert(shared, 'the destination space has a shared id');
+    const remoteStart = (rules) =>
+      a.c2.call('remote.agent', {
+        machineId: bId,
+        requestId: 'shared-space-start',
+        op: {
+          op: 'start',
+          agentId: ECHO_AGENT,
+          folder: b.work,
+          roots: [],
+          name: 'Confirmed remote start',
+          space: shared,
+          brief: { kind: 'none' },
+          confirm: { guests: [], rules },
+        },
+      });
+    const countSessions = async () =>
+      (await b.c2.call('events.subscribe')).sessions.filter(
+        (session) => session.name === 'Confirmed remote start',
+      );
+    const refused = await remoteStart([]);
+    assert(
+      refused.error === 'needs_confirmation',
+      `expected placement refusal, got ${JSON.stringify(refused)}`,
+    );
+    assert(refused.confirm?.rules.length === 1, 'expected exactly one placement rule');
+    assert((await countSessions()).length === 0, 'a refused start created an agent');
+    const stale = await remoteStart(['expired-rule']);
+    assert(stale.error === 'needs_confirmation', 'stale consent should still require confirmation');
+    assert((await countSessions()).length === 0, 'stale consent created an agent');
+    const rules = refused.confirm.rules.map(({ key }) => key);
+    const started = await remoteStart(rules);
+    assert(
+      started.ok && started.result.op === 'start',
+      `remote start failed: ${JSON.stringify(started)}`,
+    );
+    const replay = await remoteStart(rules);
+    assert(
+      replay.ok && replay.result.sessionId === started.result.sessionId,
+      'retry changed the session id',
+    );
+    const sessions = await countSessions();
+    const [bSpaceAfter] = nameOf(b, 'Three machines');
+    assert(
+      sessions.length === 1 && sessions[0].projectId === bSpaceAfter.id,
+      'expected exactly one session in B’s space',
+    );
+    assert(sessions[0].status === 'running', 'the confirmed agent is not running');
+    const startedView = await a.c2.call('remote.attach', {
+      machineId: bId,
+      sessionId: started.result.sessionId,
+    });
+    const echoMessages = () =>
+      a.c2.events
+        .filter(({ type, data }) => type === 'remote.data' && data.viewId === startedView.viewId)
+        .map(({ data }) => data.data)
+        .join('');
+    assert(
+      await pollUntil(
+        () => (startedView.firstPaint + echoMessages()).includes('E2E-READY'),
+        WAIT,
+        40,
+      ),
+      'the confirmed agent did not emit its ready marker',
+    );
+    await a.c2.call('remote.detach', { viewId: startedView.viewId });
   } catch (error) {
     if (launched) await captureFailure();
     throw error;

@@ -66,7 +66,8 @@ export function createRemoteAgents(deps: {
           op.op === 'start' ? AGENT_START_MS : AGENT_OP_MS,
         );
         requests.set(id, { op: op.op, cancel, resolve });
-        if (deps.send(machineId, { t: 'agent.req', id, op }) !== true)
+        // A false send can mean the frame was queued under backpressure.
+        if (deps.send(machineId, { t: 'agent.req', id, op }) === null)
           finish(machineId, id, unreachable);
       });
     },

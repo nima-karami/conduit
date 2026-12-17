@@ -58,6 +58,7 @@ import { activityAuditSink } from './mcp/activity-audit-sink';
 import { agentRuntimePaths, refreshAgentRuntime } from './mcp/hook-client-file';
 import type { PreviousShim } from './mcp/install';
 import { createNetwork, type NetworkBootstrapDeps, type NetworkService } from './network';
+import { createAndStart } from './network/agent-serve';
 import { loadIdentity, readOnlyMachineId } from './network/identity';
 import { monitorRows } from './network/monitor-publisher';
 import { createRuntimeServices } from './runtime';
@@ -453,29 +454,23 @@ export function createServices(o: ServicesOptions) {
     return delivered;
   };
 
-  /** C2 `sessions.create` then `sessions.start`, the same domain handlers the app's open runs. */
-  const createAndStart = async (params: Record<string, unknown>): Promise<string> => {
-    const created = await domain.handle({ id: 0, method: 'sessions.create', params });
-    if (!created || !('result' in created))
+  const openFromNetwork = async (params: Record<string, unknown>): Promise<string> => {
+    const opened = await createAndStart(domain.agents, params).catch(() => {
       throw new RpcFault('refused', 'could not create the session');
-    const result =
-      created.result as import('../src/contracts/server-protocol').ServerMethods['sessions.create']['result'];
-    if (result.refusal) {
-      if (result.refusal.reason === 'links-unavailable')
-        throw new RpcFault('unavailable', result.refusal.message);
+    });
+    if ('refusal' in opened) {
+      if (opened.refusal.reason === 'links-unavailable')
+        throw new RpcFault('unavailable', opened.refusal.message);
       throw new RpcFault('needs_confirmation', 'Confirm the change in space access first');
     }
-    const { sessionId } = result;
-    // A start that refused or failed still leaves the session in its pane, as an app open does.
-    const started = await domain.handle({ id: 0, method: 'sessions.start', params: { sessionId } });
-    if (!started || 'error' in started) log.warn('drive', 'session created but did not start');
-    return sessionId;
+    // Drive's existing open leaves failed launches in their panes.
+    if (opened.started === null) log.warn('drive', 'session created but did not start');
+    return opened.created.sessionId;
   };
   const openSession = (agentId: string, folder: string): Promise<string> =>
-    createAndStart({ agentId, home: folder });
-  /** A command session the app opens the same way (sessions.create with a command). */
+    openFromNetwork({ agentId, home: folder });
   const openCommandSession = (command: SessionCommand, folder: string): Promise<string> =>
-    createAndStart({ agentId: COMMAND_AGENT_ID, home: folder, command });
+    openFromNetwork({ agentId: COMMAND_AGENT_ID, home: folder, command });
 
   /** C2 `sessions.remove`, the server-local close that kills or retires the terminal. */
   const closeSession = async (sessionId: string): Promise<void> => {
@@ -511,6 +506,7 @@ export function createServices(o: ServicesOptions) {
           secret: o.secret,
           identity: loaded.identity,
           spaces: domain.spaces,
+          agents: domain.agents,
           settings: () => domain.settings(),
           // A peer reads a session's own folders only (fs-serve.ts), never an arbitrary path.
           sessionRoots: (sessionId) => {

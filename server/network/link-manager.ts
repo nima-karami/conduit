@@ -1025,8 +1025,9 @@ export function createLinkManager(deps: LinkManagerDeps): LinkManager {
           p.record = deps.store.update(p.record.machineId, { ownerTransfer: null }) ?? p.record;
         return;
       default:
-        // Space sync's trust and version refusals are audited by its receiver.
-        if (f.t !== 'space.sync' && !linkPolicy(p.record).admits(f.t)) return;
+        // Their receivers audit these trust and version refusals.
+        if (f.t !== 'space.sync' && f.t !== 'agent.req' && !linkPolicy(p.record).admits(f.t))
+          return;
         deps.onFrame(p.record.machineId, f, p.record.transport === 'ssh' ? direction : null);
     }
   };

@@ -1,5 +1,6 @@
 import type { Dirent } from 'node:fs';
 import { posix, win32 } from 'node:path';
+import { FOLDER_NAMES_MAX } from '../../src/contracts/link-protocol';
 import { isDenied } from '../../src/network/fs-deny';
 
 export interface FolderListing {
@@ -18,7 +19,6 @@ interface FolderIo {
 
 type FolderEntry = Pick<Dirent, 'name' | 'isDirectory' | 'isSymbolicLink'>;
 
-const MAX_FOLDERS = 1000;
 const MAX_ENTRIES = 4096;
 const inaccessible = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP', 'ENAMETOOLONG']);
 
@@ -36,7 +36,10 @@ function pathStyle(path: string): typeof posix {
   return /^[a-zA-Z]:[\\/]|^\\\\/.test(path) ? win32 : posix;
 }
 
-async function openFolder(path: string, io: FolderIo): Promise<string | null> {
+export async function openFolder(
+  path: string,
+  io: Pick<FolderIo, 'realpath' | 'stat'>,
+): Promise<string | null> {
   if (!pathStyle(path).isAbsolute(path) || isDenied(path)) return null;
   try {
     const real = await io.realpath(path);
@@ -70,9 +73,16 @@ export async function listFolders(
     .sort();
   let truncated = candidates.length > MAX_ENTRIES;
   for (const name of candidates.slice(0, MAX_ENTRIES)) {
-    if (name === '.' || name === '..' || name === '' || style.basename(name) !== name) continue;
+    if (
+      name === '.' ||
+      name === '..' ||
+      name === '' ||
+      style.basename(name) !== name ||
+      /[\p{Cc}\\]/u.test(name)
+    )
+      continue;
     if ((await openFolder(style.join(directory, name), io)) === null) continue;
-    if (names.length === MAX_FOLDERS) {
+    if (names.length === FOLDER_NAMES_MAX) {
       truncated = true;
       break;
     }

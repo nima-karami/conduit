@@ -17,7 +17,7 @@ const answer = { t: 'agent.res', id: 'attempt', ok: true, result: { op: 'rename'
 
 function fixture(initialMinor: number | null = 14) {
   vi.useFakeTimers();
-  const send = vi.fn<(machineId: string, frame: LinkFrame) => boolean>(() => true);
+  const send = vi.fn<(machineId: string, frame: LinkFrame) => boolean | null>(() => true);
   let minor = initialMinor;
   const client = createRemoteAgents({
     peerMinor: () => minor,
@@ -88,4 +88,12 @@ it('ends pending work on link loss and reuses the attempt id on an explicit retr
   client.result('peer', answer);
   await expect(retry).resolves.toMatchObject({ ok: true });
   expect(send).toHaveBeenCalledTimes(2);
+});
+
+it('waits for an answer when the outbound buffer is under pressure', async () => {
+  const { client, send } = fixture();
+  send.mockReturnValue(false);
+  const reply = client.request('peer', 'attempt', rename);
+  client.result('peer', answer);
+  await expect(reply).resolves.toMatchObject({ ok: true });
 });

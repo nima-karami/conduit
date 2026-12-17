@@ -9,6 +9,7 @@ import {
 import type { RequestPriority } from '../conduit-mcp/request-types';
 import { isToolName } from '../conduit-mcp/tool-policy';
 import type { MessageKind, Presence, Priority } from '../conduit-mcp/types';
+import { MAX_ROOTS } from '../folder-validation';
 import { MAX_NAME_CHARS } from '../network/addresses';
 import type { PlacementConfirm, SpaceRuleChange } from '../placement';
 import type {
@@ -21,6 +22,7 @@ import type {
   RepoSnapshot,
 } from '../protocol';
 import { BRIEF_MAX_BYTES } from '../role-brief';
+import { normalizeSessionLabel } from '../session-agent-identity';
 import { isSpaceSyncBody, type SpaceRecord } from '../space-sync';
 import type { TerminalImageWire } from '../terminal-attachments';
 import type { AgentStatusText, SessionAttentionFacts, SessionIconKind } from '../types';
@@ -1090,7 +1092,7 @@ type Rec = Record<string, unknown>;
 type FrameOf<T extends LinkFrame['t']> = Extract<LinkFrame, { t: T }>;
 
 const isAgentId = (v: unknown): boolean => isPrintableCapped(v, 128);
-const isAgentName = (v: unknown): boolean => isPrintableCapped(v, MAX_NAME_CHARS);
+const isAgentName = (v: unknown): boolean => str(v) && normalizeSessionLabel(v) !== undefined;
 const isAgentPath = (v: unknown): boolean =>
   str(v) && isFsPath(v) && /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/u.test(v);
 const isAgentSpaceId = (v: unknown): boolean => isPrintableCapped(v, 64);
@@ -1109,30 +1111,32 @@ function isAgentBrief(v: unknown): boolean {
   );
 }
 
-export function isAgentOp(v: unknown): v is AgentOp {
+function isAgentOp(v: unknown): v is AgentOp {
   if (!isRec(v)) return false;
   switch (v.op) {
     case 'rename':
       return (
-        hasKeys(v, ['op', 'sessionId', 'name']) && isAgentId(v.sessionId) && isAgentName(v.name)
+        hasKeys(v, ['op', 'sessionId', 'name']) &&
+        isWireSessionId(v.sessionId) &&
+        isAgentName(v.name)
       );
     case 'move':
       return (
         hasKeys(v, ['op', 'sessionId', 'space', 'confirm']) &&
-        isAgentId(v.sessionId) &&
+        isWireSessionId(v.sessionId) &&
         nullable(v.space, isAgentSpaceId) &&
         isPlacementConfirm(v.confirm)
       );
     case 'relaunch':
     case 'remove':
-      return hasKeys(v, ['op', 'sessionId']) && isAgentId(v.sessionId);
+      return hasKeys(v, ['op', 'sessionId']) && isWireSessionId(v.sessionId);
     case 'start':
       return (
         hasKeys(v, ['op', 'agentId', 'folder', 'roots', 'name', 'space', 'brief', 'confirm']) &&
         isAgentId(v.agentId) &&
         isAgentPath(v.folder) &&
         Array.isArray(v.roots) &&
-        v.roots.length <= 32 &&
+        v.roots.length <= MAX_ROOTS &&
         v.roots.every(isAgentPath) &&
         nullable(v.name, isAgentName) &&
         nullable(v.space, isAgentSpaceId) &&
@@ -1161,9 +1165,9 @@ function isAgentOpResult(v: unknown): boolean {
     case 'start':
       return (
         hasKeys(v, ['op', 'sessionId', 'droppedRoots']) &&
-        isAgentId(v.sessionId) &&
+        isWireSessionId(v.sessionId) &&
         Array.isArray(v.droppedRoots) &&
-        v.droppedRoots.length <= 32 &&
+        v.droppedRoots.length <= MAX_ROOTS &&
         v.droppedRoots.every(isAgentPath)
       );
     case 'folders':
