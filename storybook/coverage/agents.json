@@ -2,18 +2,11 @@
   "notYet": [
     "webview/components/agent-setup-dialog.tsx#AgentSetupDialog",
     "webview/components/agent-setup-group.tsx#AgentSetupGroup",
-    "webview/components/project-group-header.tsx#AgentGroupHeader",
-    "webview/components/project-group-header.tsx#SpaceRow",
-    "webview/components/project-picker.tsx#ProjectPicker",
     "webview/components/session-bar.tsx#SessionBar",
-    "webview/components/session-card.tsx#AgentRow",
-    "webview/components/session-card.tsx#AgentRowPreview",
     "webview/components/session-pill.tsx#LiveSessionPill",
-    "webview/components/sidebar.tsx#Sidebar",
     "webview/components/term-search-bar.tsx#TermSearchBar",
     "webview/components/terminal-pane.tsx#TerminalPane",
-    "webview/components/timed-message-dialog.tsx#TimedMessageDialog",
-    "webview/components/view-menu.tsx#ViewMenu"
+    "webview/components/timed-message-dialog.tsx#TimedMessageDialog"
   ],
   "exempt": []
 }
