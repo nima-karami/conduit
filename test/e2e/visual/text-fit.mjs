@@ -75,6 +75,7 @@ function auditInPage(opts) {
   };
 
   const visibleEl = (el) => {
+    if (el.closest('[inert]')) return false;
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     for (let n = el; n; n = n.parentElement) {
       const s = cs(n);
@@ -550,7 +551,7 @@ function auditInPage(opts) {
           !(o.c.classList[0] && o.c.classList[0] === it.c.classList[0]) &&
           (crushed ? o.w > Math.max(it.w * 2, 30) : o.w >= it.w * 0.6),
       );
-      if (!rival) continue;
+      if (!rival || !wasFlexShrunk(it.c, it.w)) continue;
       const r = it.c.getBoundingClientRect();
       if (r.right <= 0 || r.left >= VW || r.bottom <= 0 || r.top >= VH) continue;
       push(
@@ -574,7 +575,20 @@ function auditInPage(opts) {
       );
     }
   }
-  /** The width an item's content wants: its own, or the widest clipped descendant's overflow. */
+  function wasFlexShrunk(el, usedWidth) {
+    if (Number(cs(el).flexShrink) === 0) return false;
+    // Let layout resolve the unshrunk width, including auto/intrinsic bases and min/max sizes.
+    const original = el.getAttribute('style');
+    try {
+      el.style.flexShrink = '0';
+      return el.getBoundingClientRect().width > usedWidth + TOL;
+    } finally {
+      if (original === null) el.removeAttribute('style');
+      else el.setAttribute('style', original);
+    }
+  }
+
+  /** A descendant may clip the text before the overflow reaches the flex item. */
   function neededWidth(el) {
     let need = el.scrollWidth;
     for (const d of el.querySelectorAll('*')) {
@@ -609,8 +623,14 @@ async function cropClip(page, rect, pad = 24) {
 }
 
 /** Crop a screenshot to a finding's union rect (+ padding). Pass `clip` to reuse a stored one. */
-export async function cropFinding(page, finding, path, { pad = 24, clip } = {}) {
+export async function cropFinding(page, finding, path, { pad = 24, clip, timeout, onError } = {}) {
   const c = clip ?? (await cropClip(page, finding.union, pad));
-  await page.screenshot({ path, clip: c, scale: 'css' });
+  try {
+    await page.screenshot({ path, clip: c, scale: 'css', timeout });
+  } catch (error) {
+    if (!onError) throw error;
+    await onError(error);
+    return null;
+  }
   return c;
 }
