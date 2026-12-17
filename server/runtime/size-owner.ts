@@ -1,0 +1,131 @@
+import type { SizeReport, SizeViewer } from '../../src/contracts/terminal-size';
+import type { TermGeometry } from '../../src/protocol';
+
+export const SIZE_CLAIM_INTERVAL_MS = 500;
+
+export interface SizeArbiterDeps {
+  /** Told before `apply`, and after any report that was ignored. Must not throw. */
+  announce(sessionId: string, size: TermGeometry, owner: SizeViewer | null): void;
+  apply(sessionId: string, size: TermGeometry): void;
+  currentSize(sessionId: string): TermGeometry | undefined;
+  now(): number;
+  after(fn: () => void, ms: number): () => void;
+}
+
+export interface SizeArbiter {
+  report(sessionId: string, viewer: SizeViewer, report: SizeReport): void;
+  viewing(sessionId: string, viewer: SizeViewer): void;
+  left(sessionId: string, viewer: SizeViewer): void;
+  /** Every session the viewer was in: an app or a link that went away. */
+  leftEverywhere(match: (viewer: SizeViewer) => boolean): void;
+  ownerOf(sessionId: string): SizeViewer | null;
+  forget(sessionId: string): void;
+  stop(): void;
+}
+
+interface SessionSize {
+  viewers: Map<string, SizeViewer>;
+  owner: SizeViewer | null;
+  size?: TermGeometry;
+  lastTransfer: number | null;
+  pending?: { viewer: SizeViewer; cancel: () => void };
+}
+
+function viewerKey(viewer: SizeViewer): string {
+  return viewer.kind === 'app' ? 'app' : JSON.stringify([viewer.machineId, viewer.viewId]);
+}
+
+export function createSizeArbiter(deps: SizeArbiterDeps): SizeArbiter {
+  const sessions = new Map<string, SessionSize>();
+  const sessionFor = (id: string) => {
+    let session = sessions.get(id);
+    if (!session) {
+      session = { viewers: new Map(), owner: null, lastTransfer: null };
+      sessions.set(id, session);
+    }
+    return session;
+  };
+
+  const clearPending = (session: SessionSize) => {
+    session.pending?.cancel();
+    session.pending = undefined;
+  };
+
+  const announce = (id: string, session: SessionSize) => {
+    const size = session.size ?? deps.currentSize(id);
+    if (size) deps.announce(id, size, session.owner);
+  };
+
+  const accept = (id: string, session: SessionSize, viewer: SizeViewer, size: TermGeometry) => {
+    if (!session.owner || viewerKey(session.owner) !== viewerKey(viewer)) {
+      session.lastTransfer = deps.now();
+      session.owner = viewer;
+    }
+    session.size = size;
+    deps.announce(id, size, viewer);
+    deps.apply(id, size);
+  };
+
+  const left = (id: string, viewer: SizeViewer) => {
+    const session = sessions.get(id);
+    if (!session) return;
+    const key = viewerKey(viewer);
+    session.viewers.delete(key);
+    if (session.pending && viewerKey(session.pending.viewer) === key) clearPending(session);
+    if (session.owner && viewerKey(session.owner) === key) {
+      session.owner = null;
+      announce(id, session);
+    }
+  };
+
+  return {
+    report(id, viewer, report) {
+      const session = sessionFor(id);
+      const key = viewerKey(viewer);
+      session.viewers.set(key, viewer);
+      const owns = session.owner !== null && viewerKey(session.owner) === key;
+      const first = session.lastTransfer === null && session.viewers.size === 1;
+      if (!report.claim && !owns && !first) {
+        announce(id, session);
+        return;
+      }
+
+      if (report.claim) clearPending(session);
+      const remaining =
+        session.lastTransfer === null
+          ? 0
+          : session.lastTransfer + SIZE_CLAIM_INTERVAL_MS - deps.now();
+      if (report.claim && !owns && remaining > 0) {
+        const cancel = deps.after(() => {
+          session.pending = undefined;
+          accept(id, session, viewer, report.size);
+        }, remaining);
+        session.pending = { viewer, cancel };
+        announce(id, session);
+        return;
+      }
+      accept(id, session, viewer, report.size);
+    },
+    viewing(id, viewer) {
+      sessionFor(id).viewers.set(viewerKey(viewer), viewer);
+    },
+    left,
+    leftEverywhere(match) {
+      for (const [id, session] of sessions) {
+        for (const viewer of session.viewers.values()) {
+          if (match(viewer)) left(id, viewer);
+        }
+      }
+    },
+    ownerOf: (id) => sessions.get(id)?.owner ?? null,
+    forget(id) {
+      const session = sessions.get(id);
+      if (session) clearPending(session);
+      sessions.delete(id);
+    },
+    stop() {
+      for (const session of sessions.values()) clearPending(session);
+      sessions.clear();
+    },
+  };
+}
