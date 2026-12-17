@@ -2,11 +2,7 @@
   "notYet": [
     "screen:document-web/loading",
     "screen:document-web/missing",
-    "screen:document-web/populated",
-    "screen:right-needs-you/empty",
-    "screen:right-needs-you/error",
-    "screen:right-needs-you/loading",
-    "screen:right-needs-you/populated"
+    "screen:document-web/populated"
   ],
   "exempt": [
     {
