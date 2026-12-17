@@ -26,7 +26,7 @@ export const Loading = screenStory('document-diff/loading', {
 export const Missing = screenStory('document-diff/missing', {
   host: diffHost({ ...reviewDiff, work: '' }, true),
   open: [openChangedFile],
-  settled: '.docpanel .monaco-diff-editor',
+  settled: 'body:has(#right-pane .change--active .change__kind--D) .docpanel .monaco-diff-editor',
 });
 
 export const TooLarge = screenStory('document-diff/too-large', {

@@ -6,6 +6,7 @@ import {
   missingDocument,
   openDocument,
   showDocumentNotice,
+  showTruncatedDocumentBanner,
 } from '../../fixtures/screens-work';
 import { screenStory } from '../../lib/screen-story';
 
@@ -38,6 +39,6 @@ export const Missing = screenStory('document-file/missing', {
 
 export const TooLarge = screenStory('document-file/too-large', {
   host: documentHost(file.path, { ...file, truncated: true }),
-  open: [open],
+  open: [open, showTruncatedDocumentBanner],
   settled: '.docpanel .viewer__banner[role="note"]',
 });

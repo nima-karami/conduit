@@ -240,3 +240,9 @@ export function showDocumentNotice(text: string | RegExp) {
     });
   };
 }
+
+export async function showTruncatedDocumentBanner(page: HTMLElement) {
+  await within(page).findByText('Large file — showing the first 2 MB, read-only.', {
+    selector: '.docpanel .viewer__banner[role="note"]',
+  });
+}

@@ -6,6 +6,7 @@ import {
   missingDocument,
   openDocument,
   showDocumentNotice,
+  showTruncatedDocumentBanner,
 } from '../../fixtures/screens-work';
 import { markdownDoc as file } from '../../fixtures/viewers';
 import { screenStory } from '../../lib/screen-story';
@@ -44,6 +45,7 @@ export const TooLarge = screenStory('document-markdown/too-large', {
     async (page) => {
       await userEvent.click(await within(page).findByRole('button', { name: 'View source' }));
     },
+    showTruncatedDocumentBanner,
   ],
   settled: '.docpanel .viewer__banner[role="note"]',
 });

@@ -91,8 +91,11 @@ const here = {
 };
 export const Present: Story = {
   parameters: { chrome: { ...chrome, presence: here } },
-  play: async ({ canvas }) =>
-    expect(canvas.getByRole('button', { name: 'Away' })).toHaveAttribute('aria-expanded', 'false'),
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Away' });
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(button).not.toHaveClass('statusbar__away--on');
+  },
 };
 export const AwayIndefinitely: Story = {
   parameters: { chrome: { ...chrome, presence: { ...here, state: 'away' } } },
