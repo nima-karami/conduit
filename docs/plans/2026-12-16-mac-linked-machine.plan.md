@@ -197,13 +197,19 @@ No `StartMethod` is added: attach runs the *installed* version's `main.js`, and 
 
 **T3.1 Clean install on the macOS runner.** The lead dispatches `mac-remote` for the candidate ref. The runner has no system-wide Conduit.app. The T2.4 scenario uses its disposable home, downloads and verifies the actual pins, links the newly installed server, and confirms reuse on a second bootstrap. The teardown checks shutdown and remaining profile processes. A temporary HOME on a Mac with `/Applications/Conduit.app` still sees that bundle and therefore follows desktop protection.
 
-**T3.2 Measure the Keychain question.** Obtain explicit approval before work on a real Mac. Use a disposable test server in an approved environment with a login Keychain, separate from any app profile. In one session of that server, run `security show-keychain-info "/Users/<user>/Library/Keychains/login.keychain-db"`. Repeat with `SSH_CONNECTION`, `SSH_CLIENT` and `SSH_TTY` unset at start, which should make hc use launchd [A]. Record both exit codes and whether each server outlives its SSH connection.
+**T3.2 Deferred Keychain measurement.** Needs an approved disposable macOS user or a macOS runner. Leave setup to the owner and lead.
+- [ ] Start a disposable test server under SSH in that environment. In one of its sessions run `security show-keychain-info` against the test user's login Keychain. Record the exit code and whether the server is still up after SSH disconnects.
+- [ ] Repeat with `SSH_CONNECTION`, `SSH_CLIENT` and `SSH_TTY` unset at start. Record the same two results to decide whether T3.3 applies.
+- [ ] Shut down and remove only the disposable profile. Capture the exit codes and server liveness for both runs without saving Keychain output.
 
 **T3.3 Start in the login session — only if T3.2 fails directly and passes through launchd.** Files: `src/network/remote-scripts.ts`, `server/network/bootstrap.ts` and their tests. `loginSession: true` makes `SH_ENSURE` unset those three variables before `exec`; the bootstrap passes `probed.mac?.guiLogin === true`.
 - [ ] Failing: 'loginSession drops the SSH variables'; 'a Mac with nobody logged in keeps the direct start'.
 - If both fail: ship without it and say in the docs that such CLIs need Conduit open on the Mac.
 
-**T3.4 Desktop protection and attach on the real Mac.** Obtain explicit approval and arrange both app states with the owner. Use `/Applications/Conduit.app` and the SSH account's real profile. With the desktop server deliberately stopped, Add machine returns `remote_app_closed` and creates no runtime. With a compatible desktop server running, retry and expect `reused`, a live link with agents listed, and the same desktop server PID and runtime directory contents before and after. Run the attach check with a minor-13 or newer build after Slice 5.
+**T3.4 Deferred desktop protection and attach on the real Mac.** The owner and lead run this together with `/Applications/Conduit.app`, a compatible minor-13 or newer build, and the SSH account's real profile.
+- [ ] With the owner, record the build/version and runtime directory listing. Ask the owner to stop the desktop server and confirm it is down. From Linux or Windows, use **Add machine** and capture the `remote_app_closed` response and the unchanged runtime listing.
+- [ ] Ask the owner to open Conduit and confirm its server answers. Record its PID and runtime listing. Retry **Add machine** and capture `reused`, the link state and the agents visible from the controller.
+- [ ] Record the desktop server PID and runtime listing again. Both match the running-app baseline, and the desktop app still works.
 
 ## What Intel needs
 One row in `MachinePlatform` (`macos`/`x64`/`darwin-x64`) and one `darwin-x64` entry in `build/runtime-pins.json`. Both downloads exist `[M]`: Node `dfd0dbd3e721503434df7b7205e719f61b3a3a31b2bcf9729b8b91fea240f080`, hc `herdr-core-macos-x86_64.tar.gz` `e0fb56a1ed6209bfff082ad78344e2b5847fbe3122db55df355d5bbb4c2a8e33`. About two tasks, plus an Intel machine or runner to prove it. Packaging the desktop app for Intel is separate (`build/check-runtime.mjs:11`).
