@@ -59,6 +59,9 @@ it('delivers deferred replies and distinguishes story overrides from base reply 
         baseHandlers.visible = ({ ids }, emit) => {
           emit({ type: 'repoDelta', sessionId: ids[0], full: true, repos: {} });
         };
+        post({ type: 'searchFiles', sessionId: 'lead', root: '/demo/compass', query: '' });
+        await Promise.resolve();
+        assert.deepEqual(replies.pop(), { type: 'searchResults', root: '/demo/compass', results: [] });
         post({ type: 'visible', ids: ['lead', 'helper'] });
         post({ type: 'readFile', path: '/demo/compass/README.md' });
         await Promise.resolve();

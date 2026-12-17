@@ -58,6 +58,9 @@ export const baseHandlers: StoryHandlers = {
       },
     });
   },
+  searchFiles({ root }, emit) {
+    emit({ type: 'searchResults', root, results: [] });
+  },
   readDir({ path }, emit) {
     emit({
       type: 'dirEntries',
