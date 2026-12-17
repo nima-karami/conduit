@@ -17,6 +17,7 @@ export interface GateInput {
   midTurnQueue: boolean;
   /** SessionActivity's output clock (plan ruling 9). */
   lastOutputAt: number | undefined;
+  lastInputAt: number | undefined;
   screen: ScreenVerdict;
   hasDraft: boolean;
   lastNoticeAt: number | undefined;
@@ -42,6 +43,8 @@ export function evaluateGate(i: GateInput): GateVerdict {
   if (i.screen === 'blocking') return closed('blocking-prompt');
   if (i.screen !== 'empty-input') return closed('no-empty-input');
   if (i.hasDraft) return closed('draft');
+  // The screen can still show the old empty prompt just after input is submitted.
+  if (within(i.now, i.lastInputAt, IDLE_QUIET_MS)) return closed('recent-input');
   if (within(i.now, i.lastNoticeAt, NOTICE_SPACING_MS)) return closed('spacing');
   return OPEN;
 }

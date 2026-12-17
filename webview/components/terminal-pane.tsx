@@ -1207,13 +1207,13 @@ export function TerminalPane({
     // selected face is measured — see createPtySizeSync.
     const sync = () => {
       if (deferWhileReplaying(replayRef.current)) return;
-      grid.refit();
+      grid.refit(!started);
     };
     syncGridRef.current = sync;
 
     refitAfterFonts = () => {
       if (!fontsAlive || deferWhileReplaying(replayRef.current)) return;
-      if (grid.refit()) ptySize.afterFontRefresh();
+      if (grid.refit(!started)) ptySize.afterFontRefresh();
       scheduleFactsAfterFit();
     };
 

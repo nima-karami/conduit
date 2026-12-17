@@ -2544,7 +2544,7 @@ describe('createConduitMcpHost — notices', () => {
     expect(h.host.uiState().sessions.s2?.gate).toBe('blocking-prompt');
   });
 
-  it('renderer input "fix the" → no submit until "\\r"', async () => {
+  it('waits for input to settle after the renderer submits a draft', async () => {
     const h = harness();
     const { ca } = await pair(h);
     h.host.onRendererInput('s2', 'fix the');
@@ -2553,6 +2553,31 @@ describe('createConduitMcpHost — notices', () => {
     expect(writesTo(h, 's2')).toEqual([]);
     expect(h.host.uiState().sessions.s2?.gate).toBe('draft');
     h.host.onRendererInput('s2', '\r');
+    h.clock.t += 2_999;
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([]);
+    h.clock.t += 1;
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
+  });
+
+  it('waits for the CLI after programmatic input has been submitted', async () => {
+    const h = harness();
+    const { ca } = await pair(h);
+    h.host.noteHostInput('s2', 'helper command\r');
+    await ca.call('send_message', { to: ['fake-2'], body: 'see' });
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([]);
+    h.clock.t += 3_000;
+    await h.host.tick();
+    expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
+  });
+
+  it('does not hold a notice when programmatic input clears a draft without submitting', async () => {
+    const h = harness();
+    const { ca } = await pair(h);
+    h.host.noteHostInput('s2', 'helper draft\x03');
+    await ca.call('send_message', { to: ['fake-2'], body: 'see' });
     await h.host.tick();
     expect(writesTo(h, 's2')).toEqual([composeNotice(false), '\r']);
   });

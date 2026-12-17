@@ -44,7 +44,7 @@ export interface GridView {
   apply(size: TermGeometry, owner: SizeOwnerState): boolean;
   noteReport(size: TermGeometry): void;
   setConnected(connected: boolean): void;
-  refit(): boolean;
+  refit(starting?: boolean): boolean;
   input(data: string, source?: 'pointer'): void;
   claim(): void;
   dispose(): void;
@@ -154,10 +154,15 @@ export function createGridView(o: {
       lastReport = null;
       if (owner.owner !== 'you') mirror();
     },
-    refit() {
+    refit(starting = false) {
       if (!alive || !connected || !o.visible()) return false;
-      if (owner.owner === 'you') return fitAndReport();
+      if (owner.owner === 'you' || (starting && owner.owner === 'none')) return fitAndReport();
       if (performance.now() >= claimUntil) mirror();
+      // A known owner controls the dimensions, but the first local attach still needs its grid.
+      if (starting && grid) {
+        o.report(grid, false);
+        return true;
+      }
       return false;
     },
     input(data, source) {
