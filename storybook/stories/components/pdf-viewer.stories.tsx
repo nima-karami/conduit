@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, waitFor } from 'storybook/test';
+import { expect, spyOn, waitFor } from 'storybook/test';
 import { PdfViewer } from '../../../webview/components/pdf-viewer';
+import { PdfDocument } from '../../../webview/pdf-document';
 import { ViewerLifecycle } from '../../fixtures/viewer-lifecycle';
 import { pdfDoc } from '../../fixtures/viewers';
 
@@ -48,7 +49,26 @@ export const LoadError: StoryObj<typeof meta> = {
   args: { doc: { ...pdfDoc, pdf: undefined, error: 'The report exceeds the preview size limit.' } },
 };
 
-export const Loading: StoryObj<typeof meta> = {};
+const loadingPdf = {
+  ...pdfDoc.pdf,
+  dataUrl: pdfDoc.pdf.dataUrl.replace(';base64,', ';name=loading-report.pdf;base64,'),
+};
+
+export const Loading: StoryObj<typeof meta> = {
+  args: { doc: { ...pdfDoc, pdf: loadingPdf } },
+  beforeEach: () => {
+    const load = PdfDocument.load;
+    // The fixture holds this document at the load boundary without changing the worker.
+    const pending = new Promise<PdfDocument>(() => {});
+    const mock = spyOn(PdfDocument, 'load').mockImplementation((dataUrl) =>
+      dataUrl === loadingPdf.dataUrl ? pending : load(dataUrl),
+    );
+    return () => mock.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Loading PDF…')).toBeVisible();
+  },
+};
 
 const corruptPdf = '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>';
 

@@ -65,11 +65,11 @@ function pdfFixture() {
   return { dataUrl: `data:application/pdf;base64,${btoa(pdf)}`, bytes: pdf.length };
 }
 
-export const pdfDoc: FileContentDTO = {
+export const pdfDoc = {
   path: `${demoHome}/orchard/harvest-report.pdf`,
   content: '',
   language: 'plaintext',
   binary: true,
   truncated: false,
   pdf: pdfFixture(),
-};
+} satisfies FileContentDTO;
