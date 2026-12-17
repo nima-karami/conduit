@@ -4,9 +4,9 @@ import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { judgeAudit } from './audit-policy.mjs';
 
-function auditJson(args) {
+function auditJson(cwd, args) {
   try {
-    return JSON.parse(execSync(`npm audit --json ${args.join(' ')}`, { encoding: 'utf8' }));
+    return JSON.parse(execSync(`npm audit --json ${args.join(' ')}`, { cwd, encoding: 'utf8' }));
   } catch (err) {
     // npm audit exits non-zero whenever it finds anything; its JSON is still on stdout.
     if (err.stdout) return JSON.parse(err.stdout);
@@ -22,17 +22,19 @@ for (const entry of allowlist) {
   }).trim();
 }
 
-const { failures, allowed } = judgeAudit({
-  full: auditJson([]),
-  prod: auditJson(['--omit=dev']),
-  allowlist,
-  latest,
-  today: new Date().toISOString().slice(0, 10),
-});
+let failed = false;
+for (const folder of ['.', 'storybook']) {
+  const { failures, allowed } = judgeAudit({
+    full: auditJson(folder, []),
+    prod: auditJson(folder, ['--omit=dev']),
+    allowlist,
+    latest,
+    today: new Date().toISOString().slice(0, 10),
+  });
 
-for (const line of allowed) console.log(`⚠ allowed by exception: ${line}`);
-if (failures.length > 0) {
-  for (const line of failures) console.error(`✖ ${line}`);
-  process.exit(1);
+  for (const line of allowed) console.log(`[${folder}] ⚠ allowed by exception: ${line}`);
+  for (const line of failures) console.error(`[${folder}] ✖ ${line}`);
+  if (failures.length > 0) failed = true;
+  else console.log(`[${folder}] audit: no high or critical advisories outside approved exceptions`);
 }
-console.log('audit: no high or critical advisories outside approved exceptions');
+process.exitCode = failed ? 1 : 0;
