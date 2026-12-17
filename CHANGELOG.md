@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Long names and paths wrap inside confirmation dialogs.
+
 ## [0.80.3] — 2026-12-17
 
 ### Fixed

@@ -9929,11 +9929,13 @@ button.toggle--on .toggle__knob {
 .confirm__title {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: calc(15px * var(--font-scale));
 }
 .confirm__msg {
+  overflow-wrap: anywhere;
   color: var(--text-dim);
   font-size: calc(13px * var(--font-scale));
   line-height: 1.5;
