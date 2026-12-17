@@ -13,15 +13,14 @@ All notable user-facing changes to Conduit. Format follows
 - Linked machines can alert you when an agent finishes or needs you. Click the notification to open the session, or use **Mute alerts** on the machine’s page.
 - Agents from linked machines appear in the Agents tree and search. Group or filter them by machine, and open their terminals from the same list. Offline agents stay visible with their last known information.
 - Answer questions and permission requests from your linked machines in **Needs you**. Review the full action before allowing it, and see which machine answered.
-
+- Spaces sync across your linked SSH machines. Conduit asks before starting or moving a session into a space when the change grants guest access or loosens a rule.
+- Rename, move, close, relaunch, and start agents on your own SSH-linked machines from the Agents tree. Conduit asks before a move or start widens access.
 - Pick a linked machine in **Settings** to change its defaults, agents, launchers, and usage-limit rules. When a link drops, Settings keeps its last values visible until you reconnect.
 
 ### Fixed
 
 - Reconnect finds a linked machine’s running server after the old runtime folder has been cleaned up.
-
 - A terminal open on linked machines uses the same rows and columns in every window. Typing, pasting, or choosing **Use this size** gives that window control of the grid.
-
 - Linked machine sessions refresh as soon as the machine reconnects after a restart.
 
 ## [0.80.3] — 2026-12-17
