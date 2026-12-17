@@ -10,6 +10,7 @@ All notable user-facing changes to Conduit. Format follows
 
 - Add a machine works from a Mac again. Conduit couldn't find a short enough folder for its SSH connection socket on macOS, so it never ran ssh and reported "Couldn't reach it over ssh".
 - Add a machine works when Conduit's folder path contains a space or a %, as on Windows profiles like `C:\Users\First Last`. ssh split the socket path at the space, or read the % as one of its own codes, and refused to run.
+- Open on a linked machine's session shows its live terminal even when no session is open on this computer. It stayed on "Point an agent at a directory" before.
 
 ## [0.80.2] — 2026-12-16
 
