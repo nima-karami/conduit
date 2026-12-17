@@ -52,8 +52,10 @@ import {
   APP_HELLO_TIMEOUT_MS,
   type WindowPresence as C2WindowPresence,
   type DataStores,
+  SERVER_SETTINGS_KEYS,
   type ServerEvents,
   type ServerMethods,
+  type ServerSettings,
   type SessionMutation,
 } from '../src/contracts/server-protocol';
 import { SERVER_EXHAUSTED_FILE } from '../src/contracts/session-identity';
@@ -1471,6 +1473,7 @@ app.whenReady().then(() => {
   // User settings (theme/fonts/layout/behaviour), persisted to settings.json.
   const settingsFileExistedAtLoad = fs.existsSync(settingsFile());
   let settings: AppSettings = restoreSettings(readBlob(settingsFile()));
+  let missingServerKeys: (keyof ServerSettings)[] = [];
   const releaseNotesOffers = new Map<number, string>();
 
   // Diagnostics logger (Slice A): the host's sole disk writer. Constructed here — before
@@ -1609,6 +1612,7 @@ app.whenReady().then(() => {
         repos,
         launchers: stores.launchers,
         settings,
+        missingServerKeys,
         about: aboutInfo,
         windowId,
       } satisfies HostToWebview);
@@ -2528,8 +2532,14 @@ app.whenReady().then(() => {
     openFileInEditor: sendOpenFileInEditor,
     sessionsApplied,
     onServerSettings: (s) => {
+      const missing = SERVER_SETTINGS_KEYS.filter((key) => !Object.hasOwn(s, key));
+      const keysChanged = missing.join(',') !== missingServerKeys.join(',');
+      missingServerKeys = missing;
       const next = mirrorServerKeys(settings, s);
-      if (JSON.stringify(next) === JSON.stringify(settings)) return;
+      if (JSON.stringify(next) === JSON.stringify(settings)) {
+        if (keysChanged) postState();
+        return;
+      }
       settings = next;
       persistFile(settingsFile(), serializeSettings(settings), 'settings.json');
       postState();

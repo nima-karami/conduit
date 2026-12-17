@@ -23,16 +23,19 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-async function mount(onClose: () => void) {
-  const host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+async function mount(onClose: () => void, missingServerKeys?: 'defaultAgentId'[]) {
+  if (!root) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+  }
   await act(async () =>
     root?.render(
       <SettingsProvider>
         <SettingsPage
           onOpenConnection={() => {}}
           agents={[]}
+          missingServerKeys={missingServerKeys}
           onClose={onClose}
           onSetChangesView={() => {}}
         />
@@ -69,6 +72,20 @@ describe('SettingsPage shell', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the default terminal while the older server omits the setting', async () => {
+    await mount(() => {}, ['defaultAgentId']);
+    expect(
+      document.querySelector<HTMLButtonElement>('[aria-label="Default terminal"]')?.disabled,
+    ).toBe(true);
+    expect(document.body.textContent).toContain(
+      'Conduit’s background server is older. Restart it to change this.',
+    );
+    await mount(() => {}, []);
+    expect(
+      document.querySelector<HTMLButtonElement>('[aria-label="Default terminal"]')?.disabled,
+    ).toBe(false);
   });
 
   it('focus is on Back after open', async () => {

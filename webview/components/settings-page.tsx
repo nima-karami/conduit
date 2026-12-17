@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   Fragment,
   type RefObject,
   useCallback,
@@ -11,6 +12,7 @@ import {
 import type { AgentCli } from '../../src/conduit-mcp/install-types';
 import type { LibraryCollection } from '../../src/contracts/library';
 import type { AutoResumeMode } from '../../src/contracts/scheduler';
+import type { ServerSettings } from '../../src/contracts/server-protocol';
 import type { LogLevel } from '../../src/logging';
 import type { FileManagerStatus } from '../../src/os-integration/status';
 import type { AboutInfo } from '../../src/protocol';
@@ -47,6 +49,7 @@ import { LibraryNavigation } from '../library-browser';
 import { LIBRARY_STR } from '../library-strings';
 import { useNetworkState } from '../network-store';
 import { useSettings } from '../settings';
+import { SettingsTargetProvider, useSettingsTarget } from '../settings-target';
 import { DEFAULT_CUSTOM, validateShader } from '../shader-source';
 import { MONO_FONTS, THEMES, type ThemeDef, UI_FONTS } from '../themes';
 import { useAgentSetup } from '../use-agent-setup';
@@ -91,7 +94,15 @@ const BG_OPTS: { id: Background; label: string }[] = [
   { id: 'shader', label: 'Shader' },
 ];
 
-export function SettingsPage({
+export function SettingsPage(props: ComponentProps<typeof SettingsPageBody>) {
+  return (
+    <SettingsTargetProvider machineId={null}>
+      <SettingsPageBody {...props} />
+    </SettingsTargetProvider>
+  );
+}
+
+function SettingsPageBody({
   agents,
   initialTab = 'general',
   initialAboutReleaseNotes = false,
@@ -115,6 +126,7 @@ export function SettingsPage({
   updateStatus,
   onSetChangesView,
   serverConnected = true,
+  missingServerKeys,
   permissionSessions,
   activityExceptionSeed,
   onActivityExceptionSeedConsumed,
@@ -148,6 +160,7 @@ export function SettingsPage({
   /** The same path as the Changes header toggle, so switching to All unpins (spec D15). */
   onSetChangesView: (view: ChangesViewMode) => void;
   serverConnected?: boolean;
+  missingServerKeys?: readonly (keyof ServerSettings)[];
   permissionSessions?: Session[];
   activityExceptionSeed?: AssignmentExceptionSeed | null;
   onActivityExceptionSeedConsumed?: () => void;
@@ -293,6 +306,7 @@ export function SettingsPage({
               agents={agents}
               onSetChangesView={onSetChangesView}
               serverConnected={serverConnected}
+              defaultAgentMissing={missingServerKeys?.includes('defaultAgentId') ?? false}
             />
           )}
           {tab === 'mcp' && (
@@ -313,8 +327,6 @@ export function SettingsPage({
                 settings={
                   <McpTab
                     agentSetup={agentSetup}
-                    settings={settings}
-                    update={update}
                     projectPath={projectPath}
                     focusCli={focusCli}
                     onFocusCliSpent={spendFocusCli}
@@ -1115,31 +1127,29 @@ function Slider({
 
 function McpTab({
   agentSetup,
-  settings,
-  update,
   projectPath,
   focusCli,
   onFocusCliSpent,
   serverConnected,
 }: {
   agentSetup: ReturnType<typeof useAgentSetup>;
-  settings: AppSettings;
-  update: (p: Partial<AppSettings>) => void;
   projectPath: string | null;
   focusCli?: AgentCli;
   onFocusCliSpent: () => void;
   serverConnected: boolean;
 }) {
   const S = MCP_STR.install;
+  const { settings, update } = useSettings();
+  const target = useSettingsTarget();
   const install = useMcpInstall(projectPath);
   return (
     <>
       <SetGroup title={MCP_STR.settingsTitle}>
         <Section title={MCP_STR.settingsToggle} desc={MCP_STR.settingsDesc}>
           <Toggle
-            value={settings.conduitMcp}
+            value={target.values.conduitMcp}
             disabled={!serverConnected}
-            onChange={(v) => update({ conduitMcp: v })}
+            onChange={(v) => target.set('conduitMcp', v)}
           />
         </Section>
         {!serverConnected && (
@@ -1147,7 +1157,7 @@ function McpTab({
         )}
         <p className="settools__hint">{S.messagingNotices}</p>
         <p className="settools__hint">{S.singleGate}</p>
-        {!settings.conduitMcp && <p className="settools__hint">{S.masterOffHint}</p>}
+        {!target.values.conduitMcp && <p className="settools__hint">{S.masterOffHint}</p>}
       </SetGroup>
 
       <AgentSetupGroup
@@ -1251,28 +1261,36 @@ function General({
   agents,
   onSetChangesView,
   serverConnected,
+  defaultAgentMissing,
 }: {
   settings: AppSettings;
   update: (p: Partial<AppSettings>) => void;
   agents: AgentDefinition[];
   onSetChangesView: (view: ChangesViewMode) => void;
   serverConnected: boolean;
+  defaultAgentMissing: boolean;
 }) {
+  const target = useSettingsTarget();
   return (
     <>
       <SetGroup title="Sessions">
         <Section
           title="Default terminal"
-          desc="Pre-selected when opening a folder with no remembered shell"
+          desc={
+            defaultAgentMissing
+              ? 'Conduit’s background server is older. Restart it to change this.'
+              : 'Pre-selected when opening a folder with no remembered shell'
+          }
         >
           <SelectField
             ariaLabel="Default terminal"
-            value={settings.defaultAgentId}
+            disabled={!serverConnected || defaultAgentMissing}
+            value={target.values.defaultAgentId}
             options={[
               { value: '', label: 'Ask each time' },
               ...agents.map((a) => ({ value: a.id, label: a.label })),
             ]}
-            onChange={(v) => update({ defaultAgentId: v })}
+            onChange={(v) => target.set('defaultAgentId', v)}
           />
         </Section>
         <Section title="Ask how to open files and folders from the OS">
@@ -1287,9 +1305,9 @@ function General({
           desc="Reopen previous sessions (as stale) when the app starts"
         >
           <Toggle
-            value={settings.restoreSessions}
+            value={target.values.restoreSessions}
             disabled={!serverConnected}
-            onChange={(v) => update({ restoreSessions: v })}
+            onChange={(v) => target.set('restoreSessions', v)}
           />
         </Section>
         <Section
@@ -1297,9 +1315,9 @@ function General({
           desc="Automatically restart stale sessions when the app opens. Re-runs each session's command — only enable if that is safe for your workflow."
         >
           <Toggle
-            value={settings.autoRelaunchStale}
+            value={target.values.autoRelaunchStale}
             disabled={!serverConnected}
-            onChange={(v) => update({ autoRelaunchStale: v })}
+            onChange={(v) => target.set('autoRelaunchStale', v)}
           />
         </Section>
         <Section title="Auto-switch to new session" desc="Focus a session as soon as it's created">
@@ -1326,9 +1344,9 @@ function General({
           desc="Re-root the Files and Changes views when the terminal reports a new working directory via OSC escape sequences"
         >
           <Toggle
-            value={settings.trackCwd}
+            value={target.values.trackCwd}
             disabled={!serverConnected}
-            onChange={(v) => update({ trackCwd: v })}
+            onChange={(v) => target.set('trackCwd', v)}
           />
         </Section>
         <Section
@@ -1360,14 +1378,14 @@ function General({
         >
           <SelectField
             ariaLabel="Resume automatically after a usage limit"
-            value={settings.autoResume}
+            value={target.values.autoResume}
             disabled={!serverConnected}
             options={[
               { value: 'on', label: 'Arm it' },
               { value: 'ask', label: 'Ask me' },
               { value: 'off', label: 'Off' },
             ]}
-            onChange={(v) => update({ autoResume: v as AutoResumeMode })}
+            onChange={(v) => target.set('autoResume', v as AutoResumeMode)}
           />
         </Section>
       </SetGroup>

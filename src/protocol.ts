@@ -548,6 +548,7 @@ export type HostToWebview =
       /** Registry members joined with launchers.json usage, in `agents` order (mf-new-session §3.2). */
       launchers: LauncherDTO[];
       settings: AppSettings;
+      missingServerKeys?: (keyof ServerSettings)[];
       about: AboutInfo;
       // The id of the window receiving this state (multi-window Slice B). The renderer
       // uses it to exclude itself from the "Move to window…" picker (win:list).
