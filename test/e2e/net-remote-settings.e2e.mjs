@@ -264,7 +264,7 @@ async function selectStartLauncher(page, label) {
   const launcher = dialog.getByRole('radio', { name: label, exact: true });
   if (!(await launcher.isVisible())) {
     await dialog.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('menuitem', { name: new RegExp(`^${label}`) }).waitFor();
+    await page.getByRole('menuitemradio', { name: new RegExp(`^${label}`) }).waitFor();
     await page.keyboard.press('Escape');
   }
   await page.keyboard.press('Escape');

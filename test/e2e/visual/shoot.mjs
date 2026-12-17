@@ -35,6 +35,9 @@ import { fileURLToPath } from 'node:url';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
 import { selectScenes } from './shoot-selection.mjs';
 
+// Some imported scenarios use launchApp's inherited environment.
+process.env.CONDUIT_E2E = '1';
+
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const THEMES = ['aero', 'aero-dark', 'neon'];
 
@@ -1670,24 +1673,54 @@ async function captureSharedSize(theme, names) {
   };
   try {
     if (names.includes('links-size-scaled')) {
-      await remotePane.locator('.terminal-size-hint').waitFor({ state: 'visible' });
-      assert(
-        await until(
-          async () =>
-            remotePane.evaluate((node) => {
-              const screen = node.querySelector('.xterm-screen');
-              const scroller = node.querySelector('.terminal-grid-scroll');
-              return (
-                screen &&
-                scroller &&
-                screen.clientWidth > 0 &&
-                !scroller.classList.contains('terminal-grid-scroll--wide')
-              );
-            }),
-          5000,
-        ),
-        'the scaled grid fits the remote pane',
+      const sizing = (pane, key) =>
+        pane.evaluate((node, id) => {
+          const term = window.__terms?.[id];
+          const screen = node.querySelector('.xterm-screen');
+          const scroller = node.querySelector('.terminal-grid-scroll');
+          if (!(term && screen && scroller)) return null;
+          return {
+            windowWidth: window.innerWidth,
+            columns: term.cols,
+            rows: term.rows,
+            fontSize: term.options.fontSize,
+            gridWidth: screen.clientWidth,
+            viewportWidth: scroller.clientWidth,
+            horizontalScroll: scroller.classList.contains('terminal-grid-scroll--wide'),
+          };
+        }, key);
+      const localGrid = await sizing(localPane, fixture.sessionId);
+      const initial = await sizing(remotePane, fixture.remoteKey);
+      assert(localGrid && initial, 'The fixture must render both grids');
+      console.log(
+        `[shoot] ${theme} initial mirror: ${JSON.stringify({ owner: localGrid, mirror: initial })}`,
       );
+      // The sidebars take a fixed share of the window. Size the fixture by the pane shortfall
+      // so it lands above the scroll threshold even when Linux font metrics differ from Windows.
+      if (initial.horizontalScroll) {
+        const addWidth = Math.max(64, initial.gridWidth - initial.viewportWidth + 32);
+        const fitWidth = Math.min(localGrid.windowWidth - 16, initial.windowWidth + addWidth);
+        await sizeWindow(remote.app, fitWidth, Math.min(height, 690));
+      }
+      let fitted;
+      const fits = await until(async () => {
+        fitted = await sizing(remotePane, fixture.remoteKey);
+        return (
+          fitted &&
+          fitted.gridWidth > 0 &&
+          fitted.columns === localGrid.columns &&
+          fitted.rows === localGrid.rows &&
+          fitted.fontSize >= localGrid.fontSize * 0.7 &&
+          fitted.fontSize < localGrid.fontSize &&
+          !fitted.horizontalScroll &&
+          fitted.gridWidth <= fitted.viewportWidth
+        );
+      }, 5000);
+      assert(
+        fits,
+        `the scaled grid fits the remote pane at 70% or higher: ${JSON.stringify({ owner: localGrid, mirror: fitted })}`,
+      );
+      console.log(`[shoot] ${theme} fitted mirror: ${JSON.stringify(fitted)}`);
       await capture(remote, 'links-size-scaled');
     }
     if (names.includes('links-size-scroll')) {
