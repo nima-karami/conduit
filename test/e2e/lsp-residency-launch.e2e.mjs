@@ -14,9 +14,9 @@ import { openDoc } from './goto-matrix.mjs';
 import { assert, closeApp, launchApp, openSession, runScenario, tapBridge } from './harness.mjs';
 import {
   assertInstalled,
+  hostResolves,
   liveServers,
   lsp,
-  onPath,
   probeServer,
   trustViaHost,
 } from './lsp-fixture.mjs';
@@ -92,7 +92,7 @@ async function waitLive(page, languageId, ms) {
 runScenario('lsp-residency-launch', async ({ app, page, log }) => {
   assertInstalled(
     [
-      ['basedpyright-langserver', onPath('basedpyright-langserver')],
+      ['basedpyright-langserver', await hostResolves('python')],
       ['rust-analyzer', probeServer('rust-analyzer', ['--version'])],
     ],
     'lsp-residency-launch e2e needs basedpyright and rust-analyzer installed',

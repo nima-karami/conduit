@@ -11,10 +11,10 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clangdOnDisk, writeClangdFixture } from './clangd-fixture.mjs';
+import { writeClangdFixture } from './clangd-fixture.mjs';
 import { openDoc } from './goto-matrix.mjs';
 import { assert, openSession, runScenario } from './harness.mjs';
-import { assertInstalled, lsp, onPath, recordTree, waitServerState } from './lsp-fixture.mjs';
+import { assertInstalled, hostResolves, lsp, recordTree, waitServerState } from './lsp-fixture.mjs';
 import { writePythonFixture } from './python-fixture.mjs';
 import { writeRustFixture } from './rust-fixture.mjs';
 
@@ -40,9 +40,9 @@ async function runPalette(page, query, title) {
 runScenario('lsp-trust-multi', async ({ app, page, log }) => {
   assertInstalled(
     [
-      ['basedpyright-langserver', onPath('basedpyright-langserver')],
-      ['rust-analyzer', onPath('rust-analyzer')],
-      ['clangd', clangdOnDisk()],
+      ['basedpyright-langserver', await hostResolves('python')],
+      ['rust-analyzer', await hostResolves('rust')],
+      ['clangd', await hostResolves('cpp')],
     ],
     'lsp-trust-multi e2e needs basedpyright, rust-analyzer and clangd installed',
   );

@@ -17,9 +17,9 @@ import {
   assertInstalled,
   breadcrumbWith,
   endsWith,
+  hostResolves,
   hoverText,
   lsp,
-  onPath,
   trustViaHost,
   waitDefinition,
   waitObserved,
@@ -60,9 +60,9 @@ async function f12Lands(page, file, token, suffix, marker, log) {
 }
 
 runScenario('python-lsp', async ({ app, page, log }) => {
-  // `where`, not a run: the language server itself waits on stdin rather than exiting.
+  // The host's own lookup, not a run: the language server itself waits on stdin rather than exiting.
   assertInstalled(
-    [['basedpyright-langserver', onPath('basedpyright-langserver')]],
+    [['basedpyright-langserver', await hostResolves('python')]],
     'python-lsp e2e needs basedpyright: pip install basedpyright',
   );
   const dir = mkdtempSync(join(tmpdir(), 'conduit-py-'));

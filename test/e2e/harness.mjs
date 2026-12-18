@@ -937,8 +937,10 @@ export async function answerQuitAsks(app, { proceed }) {
         { windowId, proceed },
       );
     } catch (e) {
-      // A window that closed first has nothing to answer; any other miss leaves its ask open.
-      if (e?.name !== 'TargetClosedError') failures.push(e?.message || String(e));
+      // A window that closed first has nothing to answer; any other miss leaves its ask open. A close
+      // between app.windows() and browserWindow() throws a plain Error, so isClosed() counts too.
+      if (e?.name !== 'TargetClosedError' && !page.isClosed())
+        failures.push(e?.message || String(e));
     }
   };
   await Promise.all(app.windows().map(install));

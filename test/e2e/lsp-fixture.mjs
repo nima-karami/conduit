@@ -4,10 +4,14 @@
  * (docs/plans/2026-10-08-language-coverage.plan.md Task B5.1).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { promises as fsp, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { observe, openDoc, pointOn } from './goto-matrix.mjs';
-import { assert } from './harness.mjs';
+import { assert, REPO } from './harness.mjs';
+
+const require = createRequire(import.meta.url);
 
 export const lsp = (page, msg) => page.evaluate((m) => window.agentDeck.lsp(m), msg);
 
@@ -278,19 +282,69 @@ export function probeServer(binary, args) {
 
 export const serverInstalled = (binary, args) => probeServer(binary, args).ok;
 
-/** Whether `name` is an executable file in a PATH dir, looked up the way the host's findBinary
- *  does (src/lsp-binary.ts: `.exe` only on Windows). In-process, so it has no runner-speed
- *  deadline: spawning `where` for this timed out once on a stalled runner. Same shape as
- *  probeServer's result, for assertInstalled. */
-export function onPath(name) {
-  const file = process.platform === 'win32' ? `${name}.exe` : name;
-  for (const dir of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
-    const candidate = join(dir, file);
-    if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
-      return { ok: true, path: candidate, status: null, signal: null, ms: 0, error: null };
-    }
-  }
-  return { ok: false, status: null, signal: null, ms: 0, error: 'ENOENT' };
+/** The host's own resolver, bundled once per process: a second copy of its search rules drifts. */
+let hostLookup;
+function loadHostLookup() {
+  if (hostLookup) return hostLookup;
+  const dir = mkdtempSync(join(tmpdir(), 'conduit-lsp-lookup-'));
+  const bundle = join(dir, 'lookup.cjs');
+  require('esbuild').buildSync({
+    stdin: {
+      contents: [
+        "export { resolveServerBinary } from './src/lsp-binary.ts';",
+        "export { LANGUAGE_SERVERS } from './src/lsp-registry.ts';",
+        "export { execFileBounded } from './electron/exec-bounded.ts';",
+        "export { defaultTreeKillDeps } from './electron/process-tree.ts';",
+      ].join('\n'),
+      resolveDir: REPO,
+      loader: 'ts',
+    },
+    outfile: bundle,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    logLevel: 'silent',
+  });
+  hostLookup = require(bundle);
+  rmSync(dir, { recursive: true, force: true });
+  return hostLookup;
+}
+
+/**
+ * Whether the host would find `languageId`'s server, decided by the host's own
+ * `resolveServerBinary` with the SearchContext electron/main.ts builds (PATH, the spec's extra dirs
+ * such as ~/.cargo/bin or the fixed LLVM dirs, and its version probe). No deadline of the test's
+ * own: spawning `where` under one timed out on a stalled runner. Shaped like probeServer's result.
+ */
+export async function hostResolves(languageId) {
+  const { resolveServerBinary, LANGUAGE_SERVERS, execFileBounded, defaultTreeKillDeps } =
+    loadHostLookup();
+  const spec = LANGUAGE_SERVERS.find((s) => s.languageIds.includes(languageId));
+  assert(spec, `no language server registered for ${languageId}`);
+  const platform =
+    process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
+  const t0 = Date.now();
+  const found = await resolveServerBinary(spec, {
+    env: process.env,
+    platform,
+    homedir: homedir(),
+    tmpdir: tmpdir(),
+    isFile: (p) =>
+      fsp.stat(p).then(
+        (st) => st.isFile(),
+        () => false,
+      ),
+    realpath: (p) => fsp.realpath(p),
+    execFile: (file, args, o) =>
+      execFileBounded(file, args, o, {
+        spawn: (f, a, so) => require('node:child_process').spawn(f, a, so),
+        tree: defaultTreeKillDeps(),
+      }),
+  });
+  const ms = Date.now() - t0;
+  return found
+    ? { ok: true, path: found.binary, status: 0, signal: null, ms, error: null }
+    : { ok: false, status: null, signal: null, ms, error: 'ENOENT' };
 }
 
 /** Fails naming each `[name, probe]` that did not run and why, so a precheck says which binary. */
