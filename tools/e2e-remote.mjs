@@ -1,5 +1,5 @@
 /**
- * `npm run e2e:remote -- [--affected | --full | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify | --no-verify]
+ * `npm run e2e:remote -- [--affected | --release | --full | --rerun <runId> | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify | --no-verify]
  * [--out <dir>] [--timeout <min>]` — run e2e scenarios on GitHub-hosted Windows runners at the committed HEAD
  * and print run-smoke-style results. Spec: docs/specs/archive/2026-09-29-remote-e2e-lean-loop.md §A, §3.
  *
@@ -14,6 +14,11 @@
  * e2e-irrelevant files ends here, "no e2e needed", and pushes nothing. The run's `prepare` job
  * maps the rest to scenarios (test/e2e/ci-affected.mjs).
  *
+ * `--release` is `--affected` from the previous release tag, always dispatched: its result is the
+ * release proof by scope (test/e2e/ci-full-proof.mjs scopeProof). `--rerun <runId>` runs again only
+ * what that run did not finish clean (for an affected run, out of the set it selected), and only on
+ * the tree that run tested.
+ *
  * Read-only gh calls (run list/view/download) retry transient GitHub failures (5xx, 429, network);
  * the ref push and the dispatch do not, so either failing stays fatal.
  *
@@ -26,6 +31,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isE2eIrrelevant, parseNameStatus } from '../test/e2e/ci-affected.mjs';
+import { previousReleaseBase, rerunOnTree, treeEvidence } from '../test/e2e/ci-full-proof.mjs';
 import {
   checkExclusions,
   exitCodeFor,
@@ -34,6 +40,8 @@ import {
   makeNonce,
   matchInFlight,
   parseArgs,
+  rerunNames,
+  rerunRefusal,
   runState,
   selectionKey,
   supersededRuns,
@@ -79,7 +87,7 @@ function preconditions(o) {
   if (dirty) fail(`the working tree is not clean; commit or stash first:\n${dirty}`);
   const unknown = o.names.filter((n) => !existsSync(join('test', 'e2e', `${n}.e2e.mjs`)));
   if (unknown.length) fail(`unknown scenario(s): ${unknown.join(', ')}`);
-  if (o.full || o.affected) return;
+  if (o.full || o.affected || o.rerun) return;
   const exclusions = JSON.parse(
     readFileSync(join('test', 'e2e', 'remote-exclusions.json'), 'utf8'),
   );
@@ -101,6 +109,82 @@ function affectedBase() {
   }
   say(`affected: ${relevant.length} relevant change(s) since ${base.slice(0, 7)}`);
   return base;
+}
+
+/** The previous release tag's commit: the diff base of `--release`. */
+function releaseBase() {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  const base = previousReleaseBase(`v${version}`);
+  if (!base) fail('no previous release tag (run git fetch --tags origin)');
+  say(`release scope: affected since ${base.slice(0, 7)}, the previous release`);
+  return base;
+}
+
+function treeOf(sha) {
+  const local = sh('git', ['rev-parse', '--verify', '--quiet', `${sha}^{tree}`], {
+    allowFail: true,
+  });
+  if (local.status === 0) return local.stdout.trim();
+  const remote = sh(
+    'gh',
+    ['api', `repos/{owner}/{repo}/commits/${sha}`, '--jq', '.commit.tree.sha'],
+    {
+      allowFail: true,
+    },
+  );
+  return remote.status === 0 ? remote.stdout.trim() : null;
+}
+
+/** `--rerun`: the failed scenarios of that run, after refusing a run on another tree. */
+async function rerunSelection(runId) {
+  const result = await downloadResult(runId);
+  if (!result) fail(`run ${runId} has no e2e-result artifact`);
+  const headTree = sh('git', ['rev-parse', 'HEAD^{tree}']).stdout.trim();
+  const refusal = rerunRefusal({
+    runTree: result.sha ? treeOf(result.sha) : null,
+    headTree,
+    runId,
+  });
+  if (refusal) fail(refusal);
+  const selection = rerunNames(result);
+  if ('error' in selection) fail(`run ${runId}: ${selection.error}`);
+  const { names } = selection;
+  if (!names.length) {
+    say(`nothing to rerun: every scenario of run ${runId} finished clean`);
+    process.exit(0);
+  }
+  say(`rerun of ${runId}: ${names.join(' ')}`);
+  noteEarlierReruns(headTree, names);
+  return names;
+}
+
+/** The release proof counts only the first rerun of a scenario on a tree (ci-full-proof scopeProof). */
+function noteEarlierReruns(tree, names) {
+  try {
+    const repo = sh('gh', [
+      'repo',
+      'view',
+      '--json',
+      'nameWithOwner',
+      '--jq',
+      '.nameWithOwner',
+    ]).stdout.trim();
+    const done = new Set(rerunOnTree(treeEvidence(repo, tree)));
+    const again = names.filter((n) => done.has(n));
+    if (again.length) {
+      say(
+        `note: already rerun on this tree, so this rerun won't count for the release: ${again.join(' ')}`,
+      );
+    }
+  } catch (error) {
+    say(`could not check earlier reruns on this tree: ${error.message}`);
+  }
+}
+
+/** A tree from before `--rerun` existed has no `rerun` input, and a dispatch with it would be refused. */
+function workflowTakesRerun() {
+  const text = readFileSync(join('.github', 'workflows', WORKFLOW), 'utf8');
+  return /^ {6}rerun:\s*$/m.test(text);
 }
 
 async function inFlight() {
@@ -130,6 +214,10 @@ async function dispatch(o, sha, selKey, lane) {
     verify: String(o.verify),
     repeat: String(o.repeat ?? 1),
   };
+  if (o.rerun) {
+    if (workflowTakesRerun()) inputs.rerun = String(o.rerun);
+    else say("this tree's e2e.yml has no rerun input: the run is not linked to the one it repeats");
+  }
   // Not retried: a 5xx can land after GitHub accepted the dispatch, and a repeat would start a
   // second run on the same ref.
   sh('gh', [
@@ -216,7 +304,9 @@ async function main() {
   const o = parseArgs(process.argv.slice(2));
   if (o.error) fail(`${o.error}\n${USAGE}`);
   preconditions(o);
-  if (o.affected) o.base = affectedBase();
+  if (o.release) o.base = releaseBase();
+  else if (o.affected) o.base = affectedBase();
+  if (o.rerun) o.names = await rerunSelection(o.rerun);
   const sha = sh('git', ['rev-parse', 'HEAD']).stdout.trim();
   const selKey = selectionKey(o);
   const worktree = sh('git', ['rev-parse', '--absolute-git-dir']).stdout.trim();

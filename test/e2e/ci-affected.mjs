@@ -9,12 +9,22 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
+// Cross-cutting code: every scenario depends on it whether or not the coverage map credits it, and a
+// removed route or reshaped message breaks scenarios that never ran the changed lines (CON-25,
+// 2026-11-18). Shared shapes, host route tables, the app↔server channel, and launch/quit.
 const FULL = [
   /^electron\/main\.ts$/,
   /^(server|src)\/network\//,
-  /^src\/contracts\/(link-protocol|ssh-link)\.ts$/,
+  /^src\/contracts\//,
+  /^src\/(protocol|settings|session-migration|start-routes)\.ts$/,
+  /^webview\/(bridge|message-bus|host-request)\.ts$/,
   /^electron\/preload\.ts$/,
+  /^electron\/(server-(calls|client|events|lifecycle)|quit-stop|relaunch|window-session-close|runtime-layout|app-session-store|preview-protocol)\.ts$/,
+  /^server\/(main|compose|services|supervise)\.ts$/,
+  /^server\/domain\/index\.ts$/,
+  /^server\/(transport|lifecycle)\//,
   /^esbuild\.mjs$/,
   /^package(-lock)?\.json$/,
   /^\.github\/workflows\/e2e\.yml$/,
@@ -70,7 +80,8 @@ export function scenarioUsage(dir, toolNames = registeredToolNames(dir)) {
   return { imports, mcp: [...dependentFiles(imports, mcp)] };
 }
 
-function testSelection(path, { all, usage }) {
+function testSelection({ path, versionOnly }, { all, usage }) {
+  if (versionOnly) return all.filter((name) => UPDATES.test(name));
   const direct = SCENARIO_PATH.exec(path);
   if (direct) return all.includes(direct[1]) ? [direct[1]] : [];
   const helper = IMPORT_ONLY_HELPER.exec(path);
@@ -252,7 +263,7 @@ function scenariosForHunks(hunks, spans) {
  */
 export function selectAffected(changed, ctx) {
   const full = (reasons) => ({ kind: 'full', names: [...ctx.all].sort(), reasons });
-  const triggers = changed.filter((c) => isFullTrigger(c.path));
+  const triggers = changed.filter((c) => isFullTrigger(c.path) && !c.versionOnly);
   if (triggers.length) return full(triggers.map((c) => `${c.path}: always runs the full suite`));
   const relevant = changed.filter((c) => !isE2eIrrelevant(c.path));
   if (!relevant.length) {
@@ -260,11 +271,13 @@ export function selectAffected(changed, ctx) {
   }
   const names = new Set();
   const reasons = [];
-  const unmapped = relevant.filter(({ path }) => {
-    const owned = testSelection(path, ctx);
+  const unmapped = relevant.filter((change) => {
+    const { path } = change;
+    const owned = testSelection(change, ctx);
     if (!owned) return true;
     for (const name of owned) names.add(name);
-    reasons.push(`${path}: selects its ${owned.length} scenario(s)`);
+    const what = change.versionOnly ? 'only the release version changed; selects' : 'selects its';
+    reasons.push(`${path}: ${what} ${owned.length} scenario(s)`);
     return false;
   });
   if (unmapped.some(({ path }) => path.startsWith('test/e2e/'))) {
@@ -336,6 +349,31 @@ function selectionWithCore(names, reasons, core) {
   return { kind: 'names', names: [...names].sort(), reasons };
 }
 
+const PACKAGE_FILES = /^package(-lock)?\.json$/;
+
+/** The package files without the fields `npm run release` bumps (tools/release.mjs prepareRelease). */
+function withoutVersion(path, json) {
+  const { version: _version, ...rest } = json;
+  if (path !== 'package-lock.json' || !rest.packages?.['']) return rest;
+  const { version: _root, ...root } = rest.packages[''];
+  return { ...rest, packages: { ...rest.packages, '': root } };
+}
+
+/**
+ * Marks a package.json / package-lock.json change `versionOnly` when nothing but the release version
+ * moved: that selects what the version reaches (release notes, update scenarios), not the full suite.
+ */
+export function markVersionOnly(changed, base, cwd = process.cwd()) {
+  const from = gitIn(cwd, ['merge-base', base, 'HEAD']).trim();
+  const show = (rev, path) => JSON.parse(gitIn(cwd, ['show', `${rev}:${path}`]));
+  return changed.map((c) => {
+    if (c.status !== 'M' || !PACKAGE_FILES.test(c.path)) return c;
+    const before = withoutVersion(c.path, show(from, c.path));
+    const after = withoutVersion(c.path, show('HEAD', c.path));
+    return isDeepStrictEqual(before, after) ? { ...c, versionOnly: true } : c;
+  });
+}
+
 /** Every diff this file parses: the output format pinned against the user's and repo's git config. */
 const DIFF = [
   '-c',
@@ -395,8 +433,9 @@ function main([base, mapFile, outFile]) {
   let r;
   if (!base) r = { kind: 'full', names: [...all].sort(), reasons: ['no diff base given'] };
   else {
-    const changed = parseNameStatus(
-      gitIn(process.cwd(), [...DIFF, '--name-status', `${base}...HEAD`]),
+    const changed = markVersionOnly(
+      parseNameStatus(gitIn(process.cwd(), [...DIFF, '--name-status', `${base}...HEAD`])),
+      base,
     );
     r = selectAffected(map?.schema === MAP_SCHEMA ? withMapBuildHunks(changed, map) : changed, {
       map,

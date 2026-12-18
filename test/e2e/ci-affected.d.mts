@@ -6,6 +6,7 @@ export interface Change {
   path: string;
   status: 'A' | 'M' | 'D';
   hunks?: Hunk[];
+  versionOnly?: boolean;
 }
 export interface Affected {
   kind: 'none' | 'full' | 'names';
@@ -23,6 +24,7 @@ export function withMapBuildHunks(
   map: { builtFrom: string },
   cwd?: string,
 ): Change[];
+export function markVersionOnly(changed: Change[], base: string, cwd?: string): Change[];
 interface ScenarioUsage {
   imports: Record<string, string[]>;
   mcp: string[];

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_NAMES } from '../../src/conduit-mcp/tool-policy';
 import {
   isE2eIrrelevant,
+  markVersionOnly,
   parseNameStatus,
   parseZeroContextDiff,
   registeredToolNames,
@@ -83,11 +84,61 @@ describe('selectAffected: rule order', () => {
     'package.json',
     'package-lock.json',
     '.github/workflows/e2e.yml',
+    // Cross-cutting: shared shapes, host routes, the app↔server channel, launch and quit.
+    'src/contracts/server-protocol.ts',
+    'src/contracts/frames.ts',
+    'src/protocol.ts',
+    'webview/bridge.ts',
+    'electron/server-client.ts',
+    'electron/server-calls.ts',
+    'electron/server-events.ts',
+    'electron/server-lifecycle.ts',
+    'electron/quit-stop.ts',
+    'electron/relaunch.ts',
+    'electron/window-session-close.ts',
+    'electron/runtime-layout.ts',
+    'electron/app-session-store.ts',
+    'electron/preview-protocol.ts',
+    'webview/message-bus.ts',
+    'webview/host-request.ts',
+    'src/settings.ts',
+    'src/session-migration.ts',
+    'src/start-routes.ts',
+    'server/main.ts',
+    'server/compose.ts',
+    'server/services.ts',
+    'server/supervise.ts',
+    'server/domain/index.ts',
+    'server/transport/pipe.ts',
+    'server/lifecycle/stop-all.ts',
   ])('%s → full, even beside irrelevant changes', (path) => {
     const r = selectAffected([m('docs/a.md'), m(path)], ctx);
     expect(r.kind).toBe('full');
     expect(r.names).toEqual([...all].sort());
     expect(r.reasons.join('\n')).toContain(path);
+  });
+
+  it('a covered edit to a route table still runs the full suite (CON-25: removed routes broke unselected scenarios)', () => {
+    const covered = {
+      ...map,
+      scenarios: {
+        ...map.scenarios,
+        cwd: { builtFrom: 'nightly', files: { 'server/services.ts': [[1, 900]] } },
+      },
+    };
+    const r = selectAffected([m('server/services.ts', 'M', [lines(480)])], {
+      ...ctx,
+      map: covered,
+    });
+    expect(r.kind).toBe('full');
+  });
+
+  it('a sibling of a widened file is still selected by coverage', () => {
+    const r = selectAffected([m('src/pty.ts', 'M', [lines(10)])], ctx);
+    expect(r.kind).toBe('names');
+    expect(selectAffected([m('electron/server-clientx.ts')], ctx).reasons.join()).not.toContain(
+      'always runs the full suite',
+    );
   });
 
   it('a Markdown file the app ships (resources/skills/*/SKILL.md) is not irrelevant → full', () => {
@@ -618,5 +669,99 @@ describe('withMapBuildHunks and the CLI, against a real git repo', () => {
     const out = JSON.parse(readFileSync(join(repo, 'out.json'), 'utf8'));
     expect(out.kind).toBe('full');
     expect(out.reasons.join('\n')).toContain('src/f.ts:8');
+  });
+});
+
+describe('a release version bump, as npm run release prepares it', () => {
+  const RELEASE = join(__dirname, '..', '..', 'tools', 'release.mjs');
+  const updates = ['settings-release-notes', 'update-notice', 'markdown-viewer'];
+  const scenarios = [...updates, 'cwd', 'session-bootstrap', 'quit-guard'];
+  const release = { map: null, all: scenarios, core: ['session-bootstrap', 'quit-guard'] };
+  let repo = '';
+  let base = '';
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 't',
+    GIT_AUTHOR_EMAIL: 't@example.com',
+    GIT_COMMITTER_NAME: 't',
+    GIT_COMMITTER_EMAIL: 't@example.com',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+      cwd: repo,
+      env,
+      encoding: 'utf8',
+    }).trim();
+  const pkg = { name: 'conduit', version: '0.81.0', dependencies: { a: '1.0.0' } };
+  const lock = {
+    name: 'conduit',
+    version: '0.81.0',
+    lockfileVersion: 3,
+    packages: {
+      '': { name: 'conduit', version: '0.81.0' },
+      'node_modules/a': { version: '1.0.0' },
+    },
+  };
+  const changes = () =>
+    markVersionOnly(parseNameStatus(git('diff', '--name-status', `${base}...HEAD`)), base, repo);
+
+  beforeAll(() => {
+    repo = mkdtempSync(join(tmpdir(), 'ci-affected-release-'));
+    env.GIT_CONFIG_GLOBAL = join(repo, '.no-global-config');
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(repo, 'README.md'), '> **Status:** early releases (`v0.81.0`).\n');
+    writeFileSync(join(repo, 'CHANGELOG.md'), '## [Unreleased]\n\n- Ship a fix.\n');
+    writeFileSync(join(repo, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+    writeFileSync(join(repo, 'package-lock.json'), `${JSON.stringify(lock, null, 2)}\n`);
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    base = git('rev-parse', 'HEAD');
+    execFileSync(process.execPath, [RELEASE, 'patch', '--allow-non-main'], {
+      cwd: repo,
+      env,
+      encoding: 'utf8',
+    });
+  });
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  it('selects what the version reaches, not the full suite', () => {
+    const changed = changes();
+    expect(
+      changed
+        .filter((c) => c.versionOnly)
+        .map((c) => c.path)
+        .sort(),
+    ).toEqual(['package-lock.json', 'package.json']);
+    const r = selectAffected(changed, release);
+    expect(r.kind).toBe('names');
+    expect(r.names).toEqual([...updates, 'session-bootstrap', 'quit-guard'].sort());
+    expect(r.reasons.join('\n')).toContain('package.json: only the release version changed');
+  });
+
+  it.each([
+    ['package.json', (j: typeof pkg) => ({ ...j, dependencies: { a: '2.0.0' } })],
+    [
+      'package-lock.json',
+      (j: typeof lock) => ({
+        ...j,
+        packages: { ...j.packages, 'node_modules/a': { version: '2.0.0' } },
+      }),
+    ],
+  ] as const)('any other change in %s still runs the full suite', (file, edit) => {
+    const before = git('rev-parse', 'HEAD');
+    try {
+      const path = join(repo, file);
+      writeFileSync(
+        path,
+        `${JSON.stringify(edit(JSON.parse(readFileSync(path, 'utf8'))), null, 2)}\n`,
+      );
+      git('commit', '-qam', 'dependency change');
+      const changed = changes();
+      expect(changed.find((c) => c.path === file)?.versionOnly).toBeUndefined();
+      expect(selectAffected(changed, release).kind).toBe('full');
+    } finally {
+      git('reset', '-q', '--hard', before);
+    }
   });
 });

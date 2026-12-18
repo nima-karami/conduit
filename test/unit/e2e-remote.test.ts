@@ -10,6 +10,8 @@ import {
   matchInFlight,
   parseArgs,
   parseTitle,
+  rerunNames,
+  rerunRefusal,
   runState,
   selectionKey,
   supersededRuns,
@@ -80,6 +82,98 @@ describe('parseArgs', () => {
     expect(parseArgs(['--repeat', '20', '--full'])).toHaveProperty('error');
     expect(parseArgs(['--repeat', '1'])).toHaveProperty('error');
     expect(parseArgs(['--repeat', '51'])).toHaveProperty('error');
+  });
+});
+
+describe('--rerun and --release', () => {
+  it('--rerun takes a run id and nothing else as its selection', () => {
+    expect(parseArgs(['--rerun', '50169735293'])).toMatchObject({
+      rerun: 50169735293,
+      affected: false,
+      full: false,
+      names: [],
+      verify: false,
+    });
+    for (const argv of [
+      ['--rerun'],
+      ['--rerun', 'abc'],
+      ['--rerun', '0'],
+      ['--rerun', '1', 'cwd'],
+      ['--rerun', '1', '--full'],
+      ['--rerun', '1', '--affected'],
+      ['--rerun', '1', '--release'],
+      ['--rerun', '1', '--repeat', '3'],
+    ]) {
+      expect(parseArgs(argv)).toHaveProperty('error');
+    }
+  });
+
+  it('--release is an affected selection with verify', () => {
+    expect(parseArgs(['--release'])).toMatchObject({ release: true, affected: true, verify: true });
+    expect(parseArgs(['--release', '--full'])).toHaveProperty('error');
+    expect(parseArgs(['--release', 'cwd'])).toHaveProperty('error');
+  });
+
+  it('a rerun has its own selection key per run it repeats', () => {
+    const o = { full: false, names: ['a'], rerun: 7, verify: false };
+    expect(selectionKey(o)).toBe('r-7-nv');
+    expect(selectionKey({ ...o, rerun: 8 })).not.toBe(selectionKey(o));
+  });
+
+  it('reruns every scenario that did not finish clean', () => {
+    const result = {
+      results: [
+        { name: 'theme-first-paint', status: 'FLAKY', attempts: 2 },
+        { name: 'cwd', status: 'PASS', attempts: 1 },
+        { name: 'go-lsp', status: 'SKIP', attempts: 1 },
+        { name: 'tray', status: 'EXCLUDED', attempts: 0 },
+        { name: 'scrollback-inrun', status: 'QUARANTINED-FAIL', attempts: 1 },
+        { name: 'quit-guard', status: 'FAIL', attempts: 2 },
+        { name: 'net-c2', status: 'TIMEOUT', attempts: 1 },
+        { name: 'mf-files', status: 'INFRA', attempts: 0 },
+        { name: 'quit-guard', status: 'FAIL', attempts: 2 },
+      ],
+    };
+    expect(rerunNames(result)).toEqual({
+      names: ['mf-files', 'net-c2', 'quit-guard', 'theme-first-paint'],
+    });
+    expect(rerunNames({ results: [{ name: 'cwd', status: 'PASS', attempts: 1 }] })).toEqual({
+      names: [],
+    });
+  });
+
+  it('for an affected run, reruns its set minus the clean rows, including scenarios with no row', () => {
+    const result = {
+      affected: { kind: 'names', names: ['cwd', 'quit-guard', 'theme-first-paint'] },
+      results: [
+        { name: 'cwd', status: 'PASS', attempts: 1 },
+        { name: 'quit-guard', status: 'FLAKY', attempts: 2 },
+      ],
+    };
+    expect(rerunNames(result)).toEqual({ names: ['quit-guard', 'theme-first-paint'] });
+    expect(rerunNames({ ...result, results: [] })).toEqual({
+      names: ['cwd', 'quit-guard', 'theme-first-paint'],
+    });
+  });
+
+  it('refuses a run with no usable result instead of reporting nothing to rerun', () => {
+    for (const bad of [
+      null,
+      {},
+      { results: [] },
+      { results: [{ name: 'cwd', status: 'PASS', attempts: 1 }], prepare: 'failure' },
+    ]) {
+      expect(rerunNames(bad)).toHaveProperty('error');
+    }
+  });
+
+  it("refuses a run whose tree is not HEAD's", () => {
+    const tree = 'a'.repeat(40);
+    expect(rerunRefusal({ runTree: tree, headTree: tree, runId: 1 })).toBeNull();
+    expect(rerunRefusal({ runTree: 'b'.repeat(40), headTree: tree, runId: 1 })).toMatch(
+      /tested tree bbbbbbb, but HEAD's tree is aaaaaaa/,
+    );
+    expect(rerunRefusal({ runTree: null, headTree: tree, runId: 1 })).toMatch(/could not resolve/);
   });
 });
 
