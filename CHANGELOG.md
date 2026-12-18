@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.81.1] — 2026-12-18
+
 ### Fixed
 
 - A repo's branch no longer stays unknown in the Changes tab when git is slow to answer once; Conduit asks again on its own.
