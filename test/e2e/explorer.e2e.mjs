@@ -13,30 +13,10 @@
  * readDir/dirEntries host round-trips and the reveal expansion loop are exercised for real.
  */
 
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { assert, openSession, REPO, runScenario, showRightView } from './harness.mjs';
 
 const NAME_A = basename(REPO); // repo-root session label (e.g. "conduit")
-
-/**
- * Find-in-files stops at a 2s wall-clock budget, and on a fresh checkout (files never read since
- * they were written — a new worktree, a clean clone) reading this repo's ~1200 files takes longer
- * than that, so the search reports "Search stopped early" before it reaches webview/. Reading the
- * files once here puts the search this scenario depends on in the state any second search is in.
- */
-function warmProjectFiles() {
-  const tracked = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf8' });
-  for (const rel of tracked.split('\n').filter(Boolean)) {
-    try {
-      readFileSync(join(REPO, rel));
-    } catch {
-      // deleted in the working tree
-    }
-  }
-}
-warmProjectFiles();
 
 // Locator helpers (kept inline so the scenario reads top-to-bottom).
 const fileRowByName = (page, name) =>
@@ -101,11 +81,13 @@ runScenario('explorer', async ({ page, log }) => {
     .waitFor({ state: 'detached', timeout: 10000 })
     .catch(() => {});
 
-  // Search for a token that lives ONLY in webview/components/right-pane.tsx (two levels
-  // deep). If a refactor deletes it the wait below just times out, as if search hung — check
-  // `git grep -w` first. Built by concatenation so this test file doesn't itself contain the
-  // contiguous string (which would make it a search hit that sorts ahead of the intended target).
+  // Search for a token that lives in webview/components/right-pane.tsx (two levels deep). If a
+  // refactor deletes it the wait below just times out, as if search hung — check `git grep -w`.
   const token = ['nextStatus', 'Text'].join('');
+  // Scope the search to the target file: this checks reveal-on-open, not walk speed, and a
+  // whole-repo walk races the product's 2s search budget on a cold runner disk.
+  await page.locator('.search__filterstoggle').click();
+  await page.locator('.search__glob').first().fill('webview/components/right-pane.tsx');
   const input = page.locator('.search__inputbox textarea');
   await input.click();
   await input.fill(token);
@@ -119,7 +101,7 @@ runScenario('explorer', async ({ page, log }) => {
     .waitFor({ state: 'visible', timeout: 20000 });
   assert(
     !(await stoppedEarly.isVisible()),
-    'PRECONDITION (machine, not product): find-in-files hit its 2s time budget before reaching webview/ even after the files were pre-read — the disk is too slow or too contended right now. Re-run on a quiet machine.',
+    'find-in-files over one included file must not stop early',
   );
   log('search produced results ✓');
 

@@ -4,8 +4,14 @@
  * (docs/plans/2026-10-08-language-coverage.plan.md Task B5.1).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { observe, openDoc, pointOn } from './goto-matrix.mjs';
-import { assert } from './harness.mjs';
+import { assert, REPO } from './harness.mjs';
+
+const require = createRequire(import.meta.url);
 
 export const lsp = (page, msg) => page.evaluate((m) => window.agentDeck.lsp(m), msg);
 
@@ -276,6 +282,64 @@ export function probeServer(binary, args) {
 
 export const serverInstalled = (binary, args) => probeServer(binary, args).ok;
 
+/** The host's own resolver, bundled once per process: a second copy of its search rules drifts. */
+let hostLookup;
+function loadHostLookup() {
+  if (hostLookup) return hostLookup;
+  const dir = mkdtempSync(join(tmpdir(), 'conduit-lsp-lookup-'));
+  try {
+    const bundle = join(dir, 'lookup.cjs');
+    require('esbuild').buildSync({
+      stdin: {
+        contents: [
+          "export { resolveServerBinary } from './src/lsp-binary.ts';",
+          "export { LANGUAGE_SERVERS } from './src/lsp-registry.ts';",
+          "export { createLspSearchContext } from './electron/lsp-search-context.ts';",
+        ].join('\n'),
+        resolveDir: REPO,
+        loader: 'ts',
+      },
+      outfile: bundle,
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      logLevel: 'silent',
+    });
+    hostLookup = require(bundle);
+    return hostLookup;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Whether the host would find `languageId`'s server, decided by the host's own
+ * `resolveServerBinary` with the host's own SearchContext (electron/lsp-search-context.ts: PATH,
+ * the spec's extra dirs such as ~/.cargo/bin or the fixed LLVM dirs, and its version probe). No
+ * deadline of the test's own: spawning `where` under one timed out on a stalled runner. Shaped like
+ * probeServer's result; a binary found but failing its version probe is told apart from none.
+ */
+export async function hostResolves(languageId) {
+  const { resolveServerBinary, LANGUAGE_SERVERS, createLspSearchContext } = loadHostLookup();
+  const spec = LANGUAGE_SERVERS.find((s) => s.languageIds.includes(languageId));
+  assert(spec, `no language server registered for ${languageId}`);
+  const ctx = createLspSearchContext();
+  let probe = null;
+  const t0 = Date.now();
+  const found = await resolveServerBinary(spec, {
+    ...ctx,
+    execFile: (file, args, o) =>
+      ctx.execFile(file, args, o).catch((e) => {
+        probe = { path: file, detail: e?.message || String(e) };
+        throw e;
+      }),
+  });
+  const ms = Date.now() - t0;
+  if (found) return { ok: true, path: found.binary, status: 0, signal: null, ms, error: null };
+  if (probe) return { ok: false, status: null, signal: null, ms, error: 'PROBE', ...probe };
+  return { ok: false, status: null, signal: null, ms, error: 'ENOENT' };
+}
+
 /** Fails naming each `[name, probe]` that did not run and why, so a precheck says which binary. */
 export function assertInstalled(probes, what) {
   const failing = probes
@@ -287,6 +351,7 @@ export function assertInstalled(probes, what) {
 function describeProbe(p) {
   if (p.error === 'ETIMEDOUT') return `timed out after ${PROBE_TIMEOUT_MS} ms`;
   if (p.error === 'ENOENT') return 'not found';
+  if (p.error === 'PROBE') return `found at ${p.path}, but its version probe failed: ${p.detail}`;
   if (p.signal) return `killed by ${p.signal} after ${p.ms} ms`;
   return `exited ${p.status} after ${p.ms} ms`;
 }

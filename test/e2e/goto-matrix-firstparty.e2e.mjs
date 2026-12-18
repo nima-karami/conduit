@@ -61,7 +61,7 @@ runScenario('goto-matrix-firstparty', async ({ app, page, log }) => {
   );
   await clearTransients(page);
 
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
 
   // ── First-party resolution ────────────────────────────────────────────────────────────
   /** Open `file`, put the cursor on `token`, fire `kind`, expect to land on `marker`. */

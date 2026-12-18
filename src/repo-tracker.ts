@@ -20,6 +20,9 @@ export const FOCUS_STALE_MS = 30_000;
 /** Behind first fill and live edits. */
 export const FOCUS_PRIORITY = 1000;
 export const BACKGROUND_PRIORITY = FOCUS_PRIORITY + 1;
+/** First retry delay after an interrogation git never answered; doubles per failure. */
+export const META_RETRY_BASE_MS = 1000;
+export const META_RETRY_MAX_MS = FOCUS_STALE_MS;
 
 export interface TrackerUpdate {
   key: string;
@@ -103,6 +106,10 @@ interface Repo {
   readingLines?: boolean;
   /** The last interrogation got no answer from git: the next mark of any kind re-runs it. */
   metaOwed?: boolean;
+  /** Consecutive unanswered interrogations; paces the retry below. */
+  metaFailures?: number;
+  /** A quiet repo gets no next mark, so an owed interrogation retries on its own. */
+  metaRetry?: unknown;
   /** A failed lines read already re-marked once; cleared by the next good read. */
   linesRetried?: boolean;
 }
@@ -153,6 +160,23 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
     repo.pending = true;
     for (const kind of kinds) scheduler.mark(repo.key, kind, opts);
     if (repo.metaOwed && !kinds.includes('meta')) scheduler.mark(repo.key, 'meta', opts);
+  };
+
+  const cancelMetaRetry = (repo: Repo) => {
+    if (repo.metaRetry === undefined) return;
+    deps.clearTimer(repo.metaRetry);
+    repo.metaRetry = undefined;
+  };
+
+  const scheduleMetaRetry = (repo: Repo) => {
+    cancelMetaRetry(repo);
+    const failures = (repo.metaFailures ?? 0) + 1;
+    repo.metaFailures = failures;
+    const delay = Math.min(META_RETRY_BASE_MS * 2 ** (failures - 1), META_RETRY_MAX_MS);
+    repo.metaRetry = deps.setTimer(() => {
+      repo.metaRetry = undefined;
+      if (repos.get(repo.key) === repo && repo.metaOwed) mark(repo, ['meta']);
+    }, delay);
   };
 
   const isCovered = (key: string) => liveRoots.some((r) => isAncestorOf(r, key));
@@ -215,12 +239,15 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
         if (repos.get(key) !== repo || stopped) return;
         repo.metaOwed = it.failure !== undefined;
         // Wiping the dirs on a timeout would unmap the git dir and close its watch (spec §3 Errors).
-        if (it.failure)
+        if (it.failure) {
           deps.log('warn', '[repo-tracker] interrogation failed; last good kept', {
             root: repo.root,
             failure: it.failure,
           });
-        else {
+          scheduleMetaRetry(repo);
+        } else {
+          repo.metaFailures = 0;
+          cancelMetaRetry(repo);
           repo.gitDir = it.gitDir === undefined ? undefined : folderKey(it.gitDir);
           repo.commonDir = it.commonDir === undefined ? undefined : folderKey(it.commonDir);
           repo.branch = it.info.kind === 'branch' ? it.info.branch : undefined;
@@ -284,6 +311,7 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
   }
 
   const removeRepo = (repo: Repo, droppedBy: readonly string[]) => {
+    cancelMetaRetry(repo);
     scheduler.forget(repo.key);
     repos.delete(repo.key);
     deps.removed(repo.key, repo.root, droppedBy);
@@ -495,6 +523,7 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
     },
     stop() {
       stopped = true;
+      for (const repo of repos.values()) cancelMetaRetry(repo);
       scheduler.stop();
       reconcileWatches();
     },

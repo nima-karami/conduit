@@ -278,7 +278,14 @@ export async function callTool(page, sessionId, tool, args = {}) {
     result = recs[recs.length - 1].result;
     return true;
   }, 20_000);
-  if (!ok) throw new Error(`no RESULT for ${tool} in ${sessionId}`);
+  if (!ok) {
+    // Which hop dropped it: the typed line (INPUT), the MCP request (CALL) or its reply (RESULT).
+    // A `[conduit]` notice typed into the same prompt shows up here as a mixed INPUT line.
+    const tails = ['INPUT', 'CALL', 'RESULT', 'INBOX'].map(
+      (kind) => `${kind} ${JSON.stringify(records(sessionId, kind).slice(-3))}`,
+    );
+    throw new Error(`no RESULT for ${tool} in ${sessionId} within 20 s; ${tails.join('; ')}`);
+  }
   return result;
 }
 

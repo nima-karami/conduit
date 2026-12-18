@@ -72,7 +72,7 @@ runScenario('goto-matrix-cap', async ({ app, page, log }) => {
     },
   );
 
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
   // The previous on-demand navigation can still land after the index finishes.
   await page.waitForFunction(() => document.documentElement.dataset.navState !== 'running');
   await awaitNav(page, preIndexNav);

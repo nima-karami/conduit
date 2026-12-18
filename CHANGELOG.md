@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A repo's branch no longer stays unknown in the Changes tab when git is slow to answer once; Conduit asks again on its own.
+- A folder deleted right after you attach or relocate it now shows as missing instead of staying listed as present.
+
 ## [0.81.0] — 2026-12-17
 
 ### Added

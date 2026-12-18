@@ -134,18 +134,29 @@ export class FolderHealth {
         clearTimeout(deadline);
         resolve(new Map([...folders.keys()].map((k) => [k, got.get(k) ?? 'unknown'])));
       };
+      let expired = false;
       const deadline = setTimeout(() => {
+        expired = true;
         for (const key of folders.keys()) if (!issued.has(key)) settle(key, 'unknown');
       }, this.timeoutMs);
-      for (const [key, path] of folders) {
-        const onIssue = (result: Measured) => {
+      const join = (key: string, path: string, again: boolean) => {
+        const onIssue = (result: Measured, early: boolean) => {
           issued.add(key);
-          void result.then((state) => settle(key, state));
+          void result.then((state) => {
+            // A stat issued before this check began may have seen the folder before it was
+            // deleted; once it settles, one fresh stat is no longer piled onto it (S3).
+            if (early && again && state === 'present' && !expired) {
+              issued.delete(key);
+              join(key, path, false);
+            } else settle(key, state);
+          });
         };
+        const early = this.stats.get(key)?.result !== undefined;
         const stat = this.stat(key, path);
-        if (stat.result) onIssue(stat.result);
-        else stat.onIssue.push(onIssue);
-      }
+        if (stat.result) onIssue(stat.result, early);
+        else stat.onIssue.push((result) => onIssue(result, false));
+      };
+      for (const [key, path] of folders) join(key, path, true);
     });
   }
 

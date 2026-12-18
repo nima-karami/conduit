@@ -14,6 +14,7 @@
  *     expected to fail against the pre-fix build — the table is the deliverable.
  */
 
+import { realpathSync } from 'node:fs';
 import { assert, installUriPathKey, showRightView } from './harness.mjs';
 import { uriPathKey } from './platform.mjs';
 
@@ -62,6 +63,7 @@ export async function tapIndex(page) {
           total: m.supplemental ? (prev.total ?? 0) + m.total : m.total,
           skipped: m.skipped ?? 0,
           capped: m.capped ?? 0,
+          done: m.supplemental ? (prev.done ?? false) : m.done,
         },
       };
       const sum = (key) => Object.values(roots).reduce((n, r) => n + (r[key] ?? 0), 0);
@@ -79,8 +81,30 @@ export async function tapIndex(page) {
   });
 }
 
-export async function waitForIndexReady(page, log) {
-  await page.waitForFunction(() => window.__idx?.done === true, null, { timeout: INDEX_READY_MS });
+/**
+ * Wait until `root`'s own full index stream is done. Not the last chunk's `done`: the harness's
+ * session streams the app's repo too, and when that finishes last the fixture may not have been
+ * indexed at all (goto-matrix-config row 18 timed out on exactly that).
+ */
+export async function waitForIndexReady(page, log, root) {
+  const keys = [...new Set([root, realpathSync.native(root)])].map((p) =>
+    p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(),
+  );
+  try {
+    await page.waitForFunction(
+      (want) =>
+        Object.entries(window.__idx?.roots ?? {}).some(
+          ([r, v]) =>
+            v.done && want.includes(r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()),
+        ),
+      keys,
+      { timeout: INDEX_READY_MS },
+    );
+  } catch (e) {
+    if (e?.name !== 'TimeoutError') throw e;
+    const roots = await page.evaluate(() => window.__idx?.roots);
+    assert(false, `index of ${root} never finished (streamed roots ${JSON.stringify(roots)})`);
+  }
   const idx = await page.evaluate(() => window.__idx);
   log?.(
     `index complete: ${idx.total} files in ${idx.chunks} chunk(s) · skipped ${idx.skipped} · capped ${idx.capped} · roots ${JSON.stringify(idx.roots)}`,

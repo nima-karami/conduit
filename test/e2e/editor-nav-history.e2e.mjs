@@ -31,7 +31,7 @@ runScenario('editor-nav-history', async ({ app, page, log }) => {
   const root = makeNavFixture(['u.ts']);
   await tapIndex(page);
   await openSession(page, { path: root });
-  await waitForIndexReady(page, log);
+  await waitForIndexReady(page, log, root);
 
   const launch = await navDisabled(page);
   assert(
