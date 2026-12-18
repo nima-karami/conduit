@@ -897,7 +897,29 @@ export async function openHistory(page, { repo } = {}) {
 }
 
 /**
- * Answer every close-guard ask (`confirmQuit`) with `proceed`, in every current and future window.
+ * The Electron webContents type behind a Playwright page, per the main process: `window` for a
+ * Conduit app window, `webview` for a web-tab or preview guest; null once it is destroyed.
+ *
+ * @param {object} app Playwright Electron app handle.
+ * @param {object} page One of `app.windows()`.
+ * @returns {Promise<string | null>}
+ */
+export async function webContentsType(app, page) {
+  const cdp = await app.context().newCDPSession(page);
+  try {
+    const { targetInfo } = await cdp.send('Target.getTargetInfo');
+    return await app.evaluate(
+      ({ webContents }, id) => webContents.fromDevToolsTargetId(id)?.getType() ?? null,
+      targetInfo.targetId,
+    );
+  } finally {
+    await cdp.detach();
+  }
+}
+
+/**
+ * Answer every close-guard ask (`confirmQuit`) with `proceed`, in every current and future app
+ * window (guest pages are skipped).
  * The renderer's own dialog still opens; this hook's `quitDecision` settles the host's ask first.
  * `asks()` lists every ask seen since the call, in arrival order — it survives the windows closing.
  *
@@ -909,6 +931,8 @@ export async function answerQuitAsks(app, { proceed }) {
   const failures = [];
   const install = async (page) => {
     try {
+      // Web-tab and preview guests are pages too, but carry no bridge and are never asked.
+      if ((await webContentsType(app, page)) !== 'window') return;
       const windowId = await (await app.browserWindow(page)).evaluate((w) => w.id);
       page.on('console', (msg) => {
         const text = msg.text();
