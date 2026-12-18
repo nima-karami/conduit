@@ -110,7 +110,7 @@ import {
   wantsFullIndex,
 } from '../src/index-streams';
 import { coreStartEnv, instanceNames } from '../src/instance-names';
-import { type HostPlatform, resolveServerBinary, type SearchContext } from '../src/lsp-binary';
+import { resolveServerBinary } from '../src/lsp-binary';
 import { compileRootMarkers, compileWatchGlobs, LANGUAGE_SERVERS } from '../src/lsp-registry';
 import { resolveServerRoot } from '../src/lsp-root';
 import {
@@ -266,13 +266,13 @@ import {
   writeSpec,
 } from './conduit-fs';
 import { createDragOutHost } from './drag-out-host';
-import { execFileBounded } from './exec-bounded';
 import { createFolderPicker } from './folder-picker';
 import { createHcEvents } from './hc-events';
 import { writeClipboardPng } from './image-clipboard';
 import { jumpListTasks, runStopAllAgents, STOP_ALL_AGENTS_FLAG } from './jump-list';
 import { Logger } from './logger';
 import { LspManager } from './lsp-manager';
+import { createLspSearchContext, hostPlatformOf } from './lsp-search-context';
 import { startLanguageServer } from './lsp-server';
 import { watchServerRoot } from './lsp-watcher';
 import {
@@ -1224,8 +1224,7 @@ app.whenReady().then(() => {
     },
   });
 
-  const hostPlatform: HostPlatform =
-    process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
+  const hostPlatform = hostPlatformOf(process.platform);
 
   const outgoingPathDeps = nodeOutgoingPathDeps(process.platform);
   const dragIcon = nativeImage
@@ -4960,23 +4959,7 @@ app.whenReady().then(() => {
   // Language servers (ADR 0006). Built after writeRoots: a server's root must sit inside one.
   // Peek targets are read for the reply only — never a grant, never a fileContent (spec §3.2).
   const LSP_TARGET_MAX_BYTES = 2 * 1024 * 1024;
-  const lspSearch: SearchContext = {
-    env: process.env,
-    platform: hostPlatform,
-    homedir: os.homedir(),
-    tmpdir: os.tmpdir(),
-    isFile: (p) =>
-      fs.promises.stat(p).then(
-        (st) => st.isFile(),
-        () => false,
-      ),
-    realpath: (p) => fs.promises.realpath(p),
-    execFile: (file, args, o) =>
-      execFileBounded(file, args, o, {
-        spawn: (f, a, so) => spawn(f, a, so),
-        tree: defaultTreeKillDeps(),
-      }),
-  };
+  const lspSearch = createLspSearchContext(hostPlatform);
   // Workspace Trust lives in userData, never a repo (docs/specs/archive/2026-09-23-workspace-trust.md).
   const trustFile = path.join(userData(), 'workspace-trust.json');
   let trustRaw = '';

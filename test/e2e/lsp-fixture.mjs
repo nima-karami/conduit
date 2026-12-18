@@ -4,9 +4,9 @@
  * (docs/plans/2026-10-08-language-coverage.plan.md Task B5.1).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { promises as fsp, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { observe, openDoc, pointOn } from './goto-matrix.mjs';
 import { assert, REPO } from './harness.mjs';
@@ -287,64 +287,57 @@ let hostLookup;
 function loadHostLookup() {
   if (hostLookup) return hostLookup;
   const dir = mkdtempSync(join(tmpdir(), 'conduit-lsp-lookup-'));
-  const bundle = join(dir, 'lookup.cjs');
-  require('esbuild').buildSync({
-    stdin: {
-      contents: [
-        "export { resolveServerBinary } from './src/lsp-binary.ts';",
-        "export { LANGUAGE_SERVERS } from './src/lsp-registry.ts';",
-        "export { execFileBounded } from './electron/exec-bounded.ts';",
-        "export { defaultTreeKillDeps } from './electron/process-tree.ts';",
-      ].join('\n'),
-      resolveDir: REPO,
-      loader: 'ts',
-    },
-    outfile: bundle,
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    logLevel: 'silent',
-  });
-  hostLookup = require(bundle);
-  rmSync(dir, { recursive: true, force: true });
-  return hostLookup;
+  try {
+    const bundle = join(dir, 'lookup.cjs');
+    require('esbuild').buildSync({
+      stdin: {
+        contents: [
+          "export { resolveServerBinary } from './src/lsp-binary.ts';",
+          "export { LANGUAGE_SERVERS } from './src/lsp-registry.ts';",
+          "export { createLspSearchContext } from './electron/lsp-search-context.ts';",
+        ].join('\n'),
+        resolveDir: REPO,
+        loader: 'ts',
+      },
+      outfile: bundle,
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      logLevel: 'silent',
+    });
+    hostLookup = require(bundle);
+    return hostLookup;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /**
  * Whether the host would find `languageId`'s server, decided by the host's own
- * `resolveServerBinary` with the SearchContext electron/main.ts builds (PATH, the spec's extra dirs
- * such as ~/.cargo/bin or the fixed LLVM dirs, and its version probe). No deadline of the test's
- * own: spawning `where` under one timed out on a stalled runner. Shaped like probeServer's result.
+ * `resolveServerBinary` with the host's own SearchContext (electron/lsp-search-context.ts: PATH,
+ * the spec's extra dirs such as ~/.cargo/bin or the fixed LLVM dirs, and its version probe). No
+ * deadline of the test's own: spawning `where` under one timed out on a stalled runner. Shaped like
+ * probeServer's result; a binary found but failing its version probe is told apart from none.
  */
 export async function hostResolves(languageId) {
-  const { resolveServerBinary, LANGUAGE_SERVERS, execFileBounded, defaultTreeKillDeps } =
-    loadHostLookup();
+  const { resolveServerBinary, LANGUAGE_SERVERS, createLspSearchContext } = loadHostLookup();
   const spec = LANGUAGE_SERVERS.find((s) => s.languageIds.includes(languageId));
   assert(spec, `no language server registered for ${languageId}`);
-  const platform =
-    process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
+  const ctx = createLspSearchContext();
+  let probe = null;
   const t0 = Date.now();
   const found = await resolveServerBinary(spec, {
-    env: process.env,
-    platform,
-    homedir: homedir(),
-    tmpdir: tmpdir(),
-    isFile: (p) =>
-      fsp.stat(p).then(
-        (st) => st.isFile(),
-        () => false,
-      ),
-    realpath: (p) => fsp.realpath(p),
+    ...ctx,
     execFile: (file, args, o) =>
-      execFileBounded(file, args, o, {
-        spawn: (f, a, so) => require('node:child_process').spawn(f, a, so),
-        tree: defaultTreeKillDeps(),
+      ctx.execFile(file, args, o).catch((e) => {
+        probe = { path: file, detail: e?.message || String(e) };
+        throw e;
       }),
   });
   const ms = Date.now() - t0;
-  return found
-    ? { ok: true, path: found.binary, status: 0, signal: null, ms, error: null }
-    : { ok: false, status: null, signal: null, ms, error: 'ENOENT' };
+  if (found) return { ok: true, path: found.binary, status: 0, signal: null, ms, error: null };
+  if (probe) return { ok: false, status: null, signal: null, ms, error: 'PROBE', ...probe };
+  return { ok: false, status: null, signal: null, ms, error: 'ENOENT' };
 }
 
 /** Fails naming each `[name, probe]` that did not run and why, so a precheck says which binary. */
@@ -358,6 +351,7 @@ export function assertInstalled(probes, what) {
 function describeProbe(p) {
   if (p.error === 'ETIMEDOUT') return `timed out after ${PROBE_TIMEOUT_MS} ms`;
   if (p.error === 'ENOENT') return 'not found';
+  if (p.error === 'PROBE') return `found at ${p.path}, but its version probe failed: ${p.detail}`;
   if (p.signal) return `killed by ${p.signal} after ${p.ms} ms`;
   return `exited ${p.status} after ${p.ms} ms`;
 }
