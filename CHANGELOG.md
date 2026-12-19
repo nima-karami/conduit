@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - Closed terminal panes release their font listeners so the window can reclaim their memory.
+- Linked machines stop exchanging repeated status snapshots while idle.
 
 ## [0.82.0] — 2026-12-19
 

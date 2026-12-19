@@ -186,6 +186,7 @@ export function snapshotFor(
 export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPublisher {
   let seq = 0;
   let cancel: (() => void) | null = null;
+  const published = new Map<string, string>();
 
   const push = (link: PublisherLink): void => {
     if (!live(link.state)) return;
@@ -197,8 +198,7 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
         });
       return;
     }
-    seq += 1;
-    const snapshot = snapshotFor(link.capabilities, deps.source, seq);
+    const snapshot = snapshotFor(link.capabilities, deps.source, 0);
     if (!snapshot) return;
     const minor = link.peerMinor ?? 0;
     if (minor < SESSION_DETAIL_MIN_MINOR) {
@@ -212,10 +212,16 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
     )
       snapshot.sessions = snapshot.sessions.map((session) => ({ ...session, space: null }));
     if (minor < OPENER_MIN_MINOR) snapshot.sessions = snapshot.sessions.map(withoutOpeners);
-    deps.send(link.machineId, {
+    // A peer's snapshot can invalidate our MCP UI state without changing our monitor facts.
+    // Publishing that invalidation back would keep both peers broadcasting.
+    const payload = JSON.stringify(snapshot);
+    if (published.get(link.machineId) === payload) return;
+    snapshot.seq = ++seq;
+    const sent = deps.send(link.machineId, {
       t: 'snapshot',
       snapshot,
     });
+    if (sent !== null) published.set(link.machineId, payload);
   };
 
   return {
@@ -223,16 +229,25 @@ export function createMonitorPublisher(deps: MonitorPublisherDeps): MonitorPubli
       if (cancel) return;
       cancel = deps.after(() => {
         cancel = null;
-        for (const link of deps.links()) push(link);
+        const links = deps.links();
+        const liveIds = new Set(
+          links.filter((link) => live(link.state)).map((link) => link.machineId),
+        );
+        for (const machineId of published.keys()) {
+          if (!liveIds.has(machineId)) published.delete(machineId);
+        }
+        for (const link of links) push(link);
       }, deps.coalesceMs ?? COALESCE_MS);
     },
     pushTo(machineId) {
+      published.delete(machineId);
       const link = deps.links().find((l) => l.machineId === machineId);
       if (link) push(link);
     },
     stop() {
       cancel?.();
       cancel = null;
+      published.clear();
     },
   };
 }

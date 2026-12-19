@@ -174,6 +174,30 @@ describe('monitor publisher', () => {
     expect(seqs[1]).toBeGreaterThan(seqs[0] ?? 0);
   });
 
+  it('publishes changed monitor facts once and can resend them when the connection changes', () => {
+    let youUnread = 3;
+    const { pub, sent, fire } = setup(
+      [{ trust: 'own', machineId: 'peer', state: 'up', capabilities: caps(true, true, false) }],
+      { ...source, youUnread: () => youUnread },
+    );
+    pub.pushTo('peer');
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(1);
+
+    youUnread = 4;
+    pub.changed();
+    fire();
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(2);
+    expect(sent[1].frame).toMatchObject({ snapshot: { youUnread: 4 } });
+
+    pub.pushTo('peer');
+    expect(sent).toHaveLength(3);
+    expect(sent[2].frame).toMatchObject({ snapshot: { youUnread: 4 } });
+  });
+
   it('shows an opener only to a peer at protocol minor 2 or above', () => {
     const opened: MonitorSource = {
       ...source,
