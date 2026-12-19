@@ -73,6 +73,9 @@ vi.mock('@xterm/xterm', () => ({
       h.terms.push(this);
     }
     loadAddon() {}
+    onResize() {
+      return { dispose() {} };
+    }
     open(parent: HTMLElement) {
       this.element = document.createElement('div');
       this.textarea = document.createElement('textarea');
@@ -223,14 +226,6 @@ beforeAll(() => {
   }
   Object.defineProperty(globalThis, 'ResizeObserver', {
     value: StubResizeObserver,
-    configurable: true,
-  });
-  // jsdom has none; a pane that never reports leaving stays on screen.
-  Object.defineProperty(globalThis, 'IntersectionObserver', {
-    value: class {
-      observe() {}
-      disconnect() {}
-    },
     configurable: true,
   });
 });

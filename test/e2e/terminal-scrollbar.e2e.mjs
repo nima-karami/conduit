@@ -1,5 +1,6 @@
 /**
  * A terminal resized while it was hidden comes back at its latest output, with a scrollbar that fits.
+ * So does a terminal that was restored hidden and is shown for the first time.
  *
  * xterm pauses off screen and then postpones its canvas resize, but not its scrollbar's: a resize
  * that lands before xterm learns it is back leaves the scrollbar on the old height until the next
@@ -76,7 +77,7 @@ try {
   const sid = await openSession(page, { path: folder });
   await waitForShellPrompt(page, sid);
 
-  const measure = () =>
+  const measure = (session = sid) =>
     page.evaluate((id) => {
       const term = window.__terms[id];
       const bar = term.element.querySelector('.scrollbar.vertical');
@@ -90,7 +91,13 @@ try {
         baseY,
         viewportY,
       };
-    }, sid);
+    }, session);
+
+  /** Past the held-back report and xterm's own frame, so what is left is what stays. */
+  const settle = () =>
+    page.evaluate(async () => {
+      for (let i = 0; i < 8; i++) await new Promise((r) => requestAnimationFrame(r));
+    });
 
   /** Open a file over the terminal, resize the window, and come back to the terminal. */
   const resizeWhileHidden = async (height) => {
@@ -105,10 +112,7 @@ try {
       [sid, before.rows],
       { timeout: 15000 },
     );
-    // Past the held-back report and xterm's own frame, so what is left is what stays.
-    await page.evaluate(async () => {
-      for (let i = 0; i < 8; i++) await new Promise((r) => requestAnimationFrame(r));
-    });
+    await settle();
     return measure();
   };
 
@@ -135,6 +139,34 @@ try {
 
   if (shrunk.viewportY !== shrunk.baseY)
     failures.push(`it came back ${shrunk.baseY - shrunk.viewportY} lines above the latest output`);
+
+  const other = await openSession(page, { path: folder });
+  await waitForShellPrompt(page, other);
+  await page.reload();
+  await page.waitForFunction(
+    (ids) => ids.every((id) => window.__terms?.[id]?.element),
+    [sid, other],
+  );
+  await page.waitForFunction(
+    (ids) => ids.some((id) => window.__terms[id].element.offsetWidth),
+    [sid, other],
+  );
+  const hidden = await page.evaluate(
+    (ids) => ids.find((id) => !window.__terms[id].element.offsetWidth),
+    [sid, other],
+  );
+  const initialRows = (await measure(hidden)).rows;
+  await page.click(`.session[data-sessionid="${hidden}"] .session__name`);
+  await page.waitForFunction(
+    ([id, rows]) => window.__terms[id].rows !== rows,
+    [hidden, initialRows],
+    { timeout: 15000 },
+  );
+  await settle();
+  const restored = await measure(hidden);
+  log(`restored hidden, first shown: ${JSON.stringify(restored)}`);
+  if (restored.bar !== restored.screen)
+    failures.push(`a restored terminal has a stray scrollbar: ${JSON.stringify(restored)}`);
 
   assert(failures.length === 0, failures.join('\n'));
   code = 0;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HostToWebview, ServerUiState, WebviewToHost } from '../../src/protocol';
 import { TerminalPane } from '../../webview/components/terminal-pane';
 
@@ -147,17 +147,6 @@ afterEach(async () => {
   const r = root;
   root = null;
   if (r) await act(async () => r.unmount());
-});
-
-// jsdom has none; a pane that never reports leaving stays on screen.
-beforeEach(() => {
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
 });
 
 describe('TerminalPane GPU registration', () => {
@@ -366,6 +355,37 @@ describe('TerminalPane sizing wiring', () => {
       expect(gpu.state.fontRefresh).toBeTypeOf('function');
       await act(async () => gpu.state.fontRefresh?.());
       expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  // terminal-local-font on Windows: a throttled window draws once a second, so a fit that waits for
+  // the next frame leaves the terminal at 80x24, and its program unattached, for that second.
+  it('a restored terminal starts in the layout that shows it, not a frame later', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private report: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe() {
+          this.report([{ isIntersecting: false }]);
+        }
+        disconnect() {}
+      },
+    );
+    const h = await mount({ state: 'reconnecting' });
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(0);
+    try {
+      await h.render({ state: 'connected' });
+      expect(gpu.state.posted.some((m) => m.type === 'term:start')).toBe(false);
+      width.mockReturnValue(800);
+      await sync(109);
+      expect(gpu.state.term).toMatchObject({ cols: 109, rows: 40 });
+      expect(gpu.state.posted.filter((m) => m.type === 'term:start')).toEqual([
+        expect.objectContaining({ sessionId: id, cols: 109, rows: 40 }),
+      ]);
     } finally {
       await h.close();
     }

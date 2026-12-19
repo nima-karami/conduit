@@ -94,7 +94,6 @@ import {
   MAX_PATH_TOKENS,
 } from '../terminal-links';
 import { buildLogicalLine, offsetAtCell, toBufferRange } from '../terminal-logical-line';
-import { watchTerminalOnScreen } from '../terminal-on-screen';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
 import { pasteIntoTerminal, type TerminalPasteSource } from '../terminal-paste';
 import {
@@ -108,6 +107,7 @@ import {
   normalizeDisplayColor,
   registerTerminalQuerySwallowHandlers,
 } from '../terminal-query-replies';
+import { keepScrollbarInStep } from '../terminal-resize-off-screen';
 import { isViewportAtBottom, shouldHandleWheelLocally, wheelScrollLines } from '../terminal-scroll';
 import { attachScrollDiagnostics } from '../terminal-scroll-diagnostics';
 import { createPtySizeSync, terminalFaceLoaded } from '../terminal-size';
@@ -657,6 +657,7 @@ export function TerminalPane({
       searchRef.current = search;
       term.loadAddon(search);
       term.open(ref.current);
+      keepScrollbarInStep(term);
       if (exitDescriptionRef.current)
         term.textarea?.setAttribute('aria-description', exitDescriptionRef.current);
       term.element?.addEventListener('mousedown', suppressLinkMiddleDown, true);
@@ -1140,11 +1141,9 @@ export function TerminalPane({
         }
       },
     });
-    const onScreen = watchTerminalOnScreen(term, () => syncGridRef.current());
     const grid = createGridView({
       term,
       fit,
-      onScreen: () => onScreen.current,
       proposeAsOwner: () => (ref.current ? proposeInOwnerLayout(ref.current, fit) : undefined),
       visible: () =>
         visibleRef.current && !!ref.current?.offsetWidth && !!ref.current?.offsetHeight,
@@ -1233,7 +1232,6 @@ export function TerminalPane({
         onScrollFollow.dispose();
         onScrollPicker.dispose();
         detachScrollDiag();
-        onScreen.dispose();
         viewportEl?.removeEventListener('scroll', syncFollow);
       } catch {
         /* listener may already be gone */
