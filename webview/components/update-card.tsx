@@ -43,7 +43,8 @@ export function UpdateCard({ status, dismissed, onDismiss, onWhatsNew, hidden }:
     s === 'refused'
       ? CHROME_STR.update.refused(status.version)
       : s === 'error'
-        ? CHROME_STR.update.installFailed(status.version, status.message)
+        ? // The host's message is a whole sentence that already names the failure.
+          (status.message ?? CHROME_STR.update.installFailed(status.version))
         : null;
 
   return (

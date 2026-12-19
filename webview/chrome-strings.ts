@@ -76,8 +76,8 @@ export const CHROME_STR = {
     unsupported: "Updates aren't available in this build.",
     refused: (version: string | undefined) =>
       `macOS refused the update${version ? ` to v${version}` : ''}. Your installed version still works.`,
-    installFailed: (version: string | undefined, message: string | undefined) =>
-      `Couldn't install the update${version ? ` to v${version}` : ''}.${message ? ` ${message}` : ''}`,
+    installFailed: (version: string | undefined) =>
+      `Couldn't install the update${version ? ` to v${version}` : ''}.`,
     checkFailed: 'Check failed',
     releasesPage: 'Releases page',
   },

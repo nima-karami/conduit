@@ -49,7 +49,7 @@ export const InstallFailed: Story = {
       ...meta.args.status,
       status: 'error',
       installing: true,
-      message: 'The disk is full.',
+      message: "Conduit couldn't install the update. The details are in the log.",
     },
   },
 };

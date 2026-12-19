@@ -207,8 +207,9 @@ describe('update card: a refused update (mac-app spec §1)', () => {
 });
 
 describe('update card: an install that failed (mac-app spec §1)', () => {
+  const INSTALL_FAILED = "Conduit couldn't install the update. The details are in the log.";
   const failed = (extra: Partial<UpdateStatus> = {}) =>
-    st('error', { installing: true, version: '1.4.0', message: 'The disk is full.', ...extra });
+    st('error', { installing: true, version: '1.4.0', message: INSTALL_FAILED, ...extra });
 
   it('says what happened, links to the releases page and can be dismissed', async () => {
     const dismiss = vi.fn();
@@ -217,14 +218,22 @@ describe('update card: an install that failed (mac-app spec §1)', () => {
     );
     const el = document.querySelector('.update-card');
     expect(el?.getAttribute('data-update-state')).toBe('error');
-    expect(el?.querySelector('[role="status"]')?.textContent).toBe(
-      "Couldn't install the update to v1.4.0. The disk is full.",
-    );
+    expect(el?.querySelector('[role="status"]')?.textContent).toBe(INSTALL_FAILED);
     expect(el?.querySelector('.update-card__action')).toBeNull();
     await act(async () => el?.querySelector('a')?.click());
     expect(bridge.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES);
     await act(async () => el?.querySelector<HTMLButtonElement>('.update-card__dismiss')?.click());
     expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the version itself when the host gave no message', async () => {
+    const status = failed({ message: undefined });
+    await render(
+      <UpdateCard status={status} dismissed={false} onDismiss={noop} onWhatsNew={noop} />,
+    );
+    expect(document.querySelector('.update-card [role="status"]')?.textContent).toBe(
+      "Couldn't install the update to v1.4.0.",
+    );
   });
 
   it('reads well with no version or message', async () => {
