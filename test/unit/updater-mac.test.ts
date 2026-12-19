@@ -315,6 +315,27 @@ describe('the status for a new window', () => {
   });
 });
 
+describe('an update that is gone once the windows have closed', () => {
+  it('tells the window that comes back, even when a new download has started', () => {
+    start('darwin');
+    offer('2.0.0');
+    downloaded('2.0.0');
+    h.native.emit('update-downloaded');
+    h.delivered = false;
+    offer('3.0.0');
+    expect(quitAndInstall()).toBe(false);
+    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
+    h.updater.emit('download-progress', { percent: 10 });
+    expect(updateStatusForNewWindow()).toEqual({
+      type: 'updateStatus',
+      status: 'error',
+      message: "Conduit couldn't install the update. The details are in the log.",
+      installing: true,
+    });
+    expect(updateStatusForNewWindow()).toMatchObject({ status: 'downloading', version: '3.0.0' });
+  });
+});
+
 describe('after the updater stopped', () => {
   // AppUpdater has an error listener of its own, so a late error never throws.
   beforeEach(() => {

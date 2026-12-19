@@ -147,15 +147,15 @@ export interface ReadyQueue {
   drop(windowId: number): void;
 }
 
-/** Messages for a window that was just opened wait until its renderer subscribes. */
+/** Messages for a window that was just opened wait until its renderer can act on them. */
 export function createReadyQueue(d: {
-  isReady(windowId: number): boolean;
+  isReady(windowId: number, m: HostToWebview): boolean;
   send(windowId: number, m: HostToWebview): void;
 }): ReadyQueue {
   const waiting = new Map<number, HostToWebview[]>();
   return {
     post(windowId, m) {
-      if (d.isReady(windowId)) {
+      if (d.isReady(windowId, m)) {
         d.send(windowId, m);
         return;
       }
@@ -163,8 +163,10 @@ export function createReadyQueue(d: {
     },
     flush(windowId) {
       const messages = waiting.get(windowId) ?? [];
-      waiting.delete(windowId);
-      for (const m of messages) d.send(windowId, m);
+      const later = messages.filter((m) => !d.isReady(windowId, m));
+      if (later.length > 0) waiting.set(windowId, later);
+      else waiting.delete(windowId);
+      for (const m of messages) if (!later.includes(m)) d.send(windowId, m);
     },
     drop(windowId) {
       waiting.delete(windowId);
@@ -205,7 +207,7 @@ export function createPendingActivations(d: {
 
 export interface MacShellDeps {
   platform: string;
-  /** The window commands go to: the focused one, else the last focused. */
+  /** The window commands go to: the focused one, else the last focused. None while quitting. */
   openWindow(): number | undefined;
   /** Restores the last layout; opens nothing while the app is quitting. */
   reopen(): void;
@@ -265,8 +267,7 @@ export function createMacShell(d: MacShellDeps): MacShell {
       d.post(target, { type: 'menu:command', ...command });
     },
     checkForUpdates() {
-      ensureWindow();
-      d.checkForUpdate();
+      if (ensureWindow() !== undefined) d.checkForUpdate();
     },
     openExternal: d.openExternal,
     stopAllAgents: d.stopAllAgents,

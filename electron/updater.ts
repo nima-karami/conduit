@@ -33,6 +33,8 @@ let downloadedAt: number | null = null;
 let downloadedVersion: string | undefined;
 type UpdateStatus = Extract<HostToWebview, { type: 'updateStatus' }>;
 let lastStatus: UpdateStatus | null = null;
+// An install failure no window has shown yet. Apart from lastStatus, which a new download replaces.
+let untoldFailure: UpdateStatus | null = null;
 // macOS only: the downloaded update, and whether Squirrel has accepted it. electron-updater's own
 // `update-downloaded` comes before Squirrel checks the signature (mac-app spec §1).
 let macDownload: UpdateStatus | null = null;
@@ -242,7 +244,10 @@ export function initUpdater(
   const send = (msg: HostToWebview) => {
     const shown = deliver(msg);
     if (msg.type !== 'updateStatus') return;
-    lastStatus = shown && isInstallFailure(msg) ? null : msg;
+    if (isInstallFailure(msg)) {
+      untoldFailure = shown ? null : msg;
+      lastStatus = null;
+    } else lastStatus = msg;
   };
   lastSend = send;
 
@@ -448,6 +453,7 @@ export function initUpdater(
     macAccepted = false;
     macInstallRequested = false;
     lastStatus = null;
+    untoldFailure = null;
     lastSend = null;
     autoUpdater.logger = originalLogger;
   };
@@ -538,14 +544,22 @@ export function canInstallUpdate(): boolean {
 /** The status a window opened on a Mac missed; elsewhere a new window starts with none. */
 export function updateStatusForNewWindow(): HostToWebview | null {
   if (process.platform !== 'darwin') return null;
-  const status = lastStatus;
-  if (status && isInstallFailure(status)) lastStatus = null;
+  const status = untoldFailure ?? lastStatus;
+  untoldFailure = null;
   return status;
 }
 
 /** False when there was nothing to install; the app then stays open. */
 export function quitAndInstall(): boolean {
-  if (!canInstallUpdate()) return false;
+  if (!canInstallUpdate()) {
+    // Callers check first, so the accepted update was replaced while the windows were closing.
+    macInstallRequested = true;
+    autoUpdater.emit(
+      'error',
+      new Error('The accepted update was replaced before it could install'),
+    );
+    return false;
+  }
   // isSilent=true: with the one-click installer the update applies with no installer UI.
   // (The old `false` showed the full wizard.)
   const plan = installPlan(process.platform, process.env);

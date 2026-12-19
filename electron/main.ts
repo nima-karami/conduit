@@ -238,6 +238,7 @@ import type {
   TerminalPasteResult,
   TerminalPasteTarget,
 } from '../webview/terminal-paste';
+import { createAppMenu, isHeldCombo } from './app-menu';
 import { AppSessionStore, type SessionDiff } from './app-session-store';
 import { extractOpenTargets, gitRootOf, type OpenTarget } from './arg-utils';
 import { BoardWatcher } from './board-watcher';
@@ -295,6 +296,7 @@ import {
   openSetupPaneReply,
   probeAgentsReply,
 } from './machine-replies';
+import { createMenuStates, type MenuStates } from './menu-states';
 import { createNeedsCounts } from './needs-counts';
 import { NotesWatcher } from './notes-watcher';
 import { createOpenFileIntake } from './open-file-intake';
@@ -447,6 +449,8 @@ const sidebarUiByWindow = new Map<number, SidebarUiState>();
 let primaryWindowId = -1;
 // macOS only. Module-level because the createWindow factory places each window's traffic lights.
 let windowChrome: WindowChrome | null = null;
+// macOS only. Module-level because the createWindow factory reports each window's focus.
+let menuStates: MenuStates | null = null;
 // Stable 1-based display ordinal per window id, assigned in creation order. Used as the
 // fallback `win:list` title ("Window 2") for a window that owns no named session yet, so
 // the move picker stays stable even as windows open/close (multi-window Slice B).
@@ -1041,6 +1045,7 @@ function createWindow(opts: {
     focusedWindowId = w.id;
     lastFocusedWindowId = w.id;
     w.flashFrame(false);
+    menuStates?.focused(w.id);
     onWindowFocus?.();
     // The focused window changes the picker's "current" framing; cheap to re-broadcast.
     broadcastWinList?.();
@@ -2353,7 +2358,9 @@ app.whenReady().then(() => {
   };
 
   const readyQueue = createReadyQueue({
-    isReady: (id) => presence.isReady(id),
+    // The menu report is the sign that the renderer can run a command.
+    isReady: (id, m) =>
+      presence.isReady(id) && (m.type !== 'menu:command' || menuStates?.has(id) === true),
     send: sendToWindow,
   });
 
@@ -2361,6 +2368,7 @@ app.whenReady().then(() => {
   const macShell = createMacShell({
     platform: process.platform,
     openWindow: () => {
+      if (isQuitting) return undefined;
       const open = openWindows();
       return open.includes(lastFocusedWindowId) ? lastFocusedWindowId : open[0];
     },
@@ -5013,6 +5021,10 @@ app.whenReady().then(() => {
           replyHere({ type: 'validateCommitsResult', sessionId: m.sessionId, results, root });
           break;
         }
+        case 'menu:state':
+          menuStates?.report(senderId, m.state);
+          readyQueue.flush(senderId);
+          break;
         case 'win:new':
           // Multi-window Slice A: open an additional empty window (no sessions). Its
           // ready→postState shows it with zero owned sessions → empty-state CTA.
@@ -5678,6 +5690,7 @@ app.whenReady().then(() => {
     }
     tornDown = true;
     updateQuit.committed();
+    appMenu?.dispose();
     needsCounts?.dispose();
     statusItem?.dispose();
     dock?.dispose();
@@ -5732,6 +5745,7 @@ app.whenReady().then(() => {
       onClose: onWindowClose,
       onNavigationStart: (windowId) => {
         presence.startLoading(windowId);
+        menuStates?.loading(windowId);
         abandonOsPicker(windowId);
         schedulePresence();
       },
@@ -5739,6 +5753,7 @@ app.whenReady().then(() => {
         closeGuard.onWindowGone(windowId);
         // A crashed renderer that is not reloaded fires no navigation, so reset here too.
         presence.startLoading(windowId);
+        menuStates?.loading(windowId);
         abandonOsPicker(windowId);
         schedulePresence();
       },
@@ -5770,6 +5785,7 @@ app.whenReady().then(() => {
         remotePanes.windowClosed(windowId);
         remoteFiles.windowClosed(windowId);
         readyQueue.drop(windowId);
+        menuStates?.closed(windowId);
         reopenedWindows.delete(windowId);
         // Sessions that outlive their window (mac-app spec §3) must not keep streaming to it.
         if (process.platform === 'darwin')
@@ -5818,7 +5834,14 @@ app.whenReady().then(() => {
   // ── macOS surfaces (mac-app spec §4 and §5): created here once, disposed in before-quit ──
   const isMac = process.platform === 'darwin';
   const buildMenu = (t: Electron.MenuItemConstructorOptions[]) => Menu.buildFromTemplate(t);
-  Menu.setApplicationMenu(null);
+  const appMenu = isMac ? createAppMenu({ Menu, actions: macShell, appName: app.name }) : null;
+  if (appMenu)
+    menuStates = createMenuStates({
+      focusedWindow: () => focusedWindowId,
+      windowsLeft: () => windows.size,
+      apply: (state) => appMenu.setState(state),
+    });
+  else Menu.setApplicationMenu(null);
   // Before the first window, which asks it where the traffic lights go.
   if (isMac) windowChrome = createWindowChrome({ look: settings });
   const statusItem = isMac
@@ -5941,7 +5964,12 @@ app.whenReady().then(() => {
     });
     // Focus inside a guest page means the host renderer never sees these keydowns, and
     // <webview> exposes no DOM equivalent of before-input-event.
-    contents.on('before-input-event', (_ev, input) => {
+    contents.on('before-input-event', (ev, input) => {
+      // First: a held Close Tab must not reach the menu again from the next web tab.
+      if (menuStates && isHeldCombo(input, menuStates.closeTabCombo())) {
+        ev.preventDefault();
+        return;
+      }
       if (input.type !== 'keyDown' || !isPreviewGuest()) return;
       const key =
         input.key === 'Escape'

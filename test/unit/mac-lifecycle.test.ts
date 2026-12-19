@@ -342,6 +342,39 @@ describe('ready queue', () => {
     queue.flush(2);
     expect(send).toHaveBeenCalledTimes(3);
   });
+
+  it('holds a menu command past the first flush, until the window can run it', () => {
+    let runsCommands = false;
+    const send = vi.fn();
+    const queue = createReadyQueue({
+      isReady: (_id, m) => m.type !== 'menu:command' || runsCommands,
+      send,
+    });
+    const command: HostToWebview = { type: 'menu:command', command: 'newSession', byKey: false };
+    const activate: HostToWebview = { type: 'activateSession', sessionId: 'a' };
+    queue.post(1, command);
+    queue.post(1, activate);
+    queue.flush(1);
+    expect(send.mock.calls).toEqual([[1, activate]]);
+    runsCommands = true;
+    queue.flush(1);
+    queue.flush(1);
+    expect(send.mock.calls).toEqual([
+      [1, activate],
+      [1, command],
+    ]);
+  });
+
+  it('forgets a command whose window closed before it could run', () => {
+    let ready = false;
+    const send = vi.fn();
+    const queue = createReadyQueue({ isReady: () => ready, send });
+    queue.post(1, { type: 'menu:command', command: 'newSession', byKey: false });
+    queue.drop(1);
+    ready = true;
+    queue.flush(1);
+    expect(send).not.toHaveBeenCalled();
+  });
 });
 
 function shellSetup(open: number | undefined, over: Partial<MacShellDeps> = {}) {
@@ -425,6 +458,9 @@ describe('mac shell', () => {
     shell.activated();
     shell.openConduit();
     shell.runCommand({ command: 'newSession', byKey: false });
+    shell.newWindow();
+    // A check would replace the accepted update that is about to be installed.
+    shell.checkForUpdates();
     expect(calls).toEqual([]);
   });
 
