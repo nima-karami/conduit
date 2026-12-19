@@ -1,4 +1,8 @@
-export type Run = (command: string, args: string[], options?: { input?: string }) => string;
+export type Run = (
+  command: string,
+  args: string[],
+  options?: { input?: string; output?: 'stdout' | 'stderr' },
+) => string;
 export interface SigningRecord {
   commonName: string;
   sha256: string;

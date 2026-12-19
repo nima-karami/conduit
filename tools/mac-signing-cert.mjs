@@ -4,8 +4,6 @@
  */
 import { randomBytes, X509Certificate } from 'node:crypto';
 import {
-  constants,
-  copyFileSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -19,6 +17,12 @@ import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { certificateHashes, readSigningRecord, run } from '../build/mac-signature.mjs';
+import {
+  createEnvironment,
+  describeProtection,
+  ENVIRONMENT,
+  environmentState,
+} from './mac-environment.mjs';
 import { assertPassword } from './mac-keychain.mjs';
 
 const USAGE = `Usage:
@@ -81,6 +85,8 @@ function generate({ commonName, password, deps }, publish) {
         '',
       ].join('\n'),
     );
+    // LibreSSL creates files with the umask but keeps the mode of one that exists.
+    for (const name of ['key.pem', 'out.p12']) writeFileSync(at(name), '', { mode: 0o600 });
     const openssl = (args, input) => deps.run(opensslOf(deps), args, { input });
     openssl(
       [
@@ -113,7 +119,7 @@ function generate({ commonName, password, deps }, publish) {
 
 /** Writes both files or neither, and never replaces one. */
 function writePair({ from, p12, recordFile, record, mode }) {
-  copyFileSync(from, p12, constants.COPYFILE_EXCL);
+  writeFileSync(p12, readFileSync(from), { flag: 'wx', mode: 0o600 });
   try {
     writeFileSync(recordFile, `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx', mode });
   } catch (error) {
@@ -122,21 +128,32 @@ function writePair({ from, p12, recordFile, record, mode }) {
   }
 }
 
+function refuseTaken(names, where) {
+  const taken = SECRETS.filter((name) => names.split(/\s+/).includes(name));
+  if (taken.length) throw new Error(`${taken.join(' and ')} already exist in ${where}`);
+}
+
 async function offerSecrets(p12, password, deps) {
-  const answer = await deps.ask(
-    `Type "store" to save ${SECRETS.join(' and ')} as secrets of ${deps.repo}: `,
-  );
+  const { repo, run, log } = deps;
+  for (const line of describeProtection(repo)) log(line);
+  const answer = await deps.ask(`Type "store" to do this and save ${SECRETS.join(' and ')}: `);
   if (answer.trim() !== 'store') {
-    deps.log('No secrets stored. Run store-secrets when you are ready.');
+    log('Nothing changed on GitHub. Run store-secrets when you are ready.');
     return;
   }
-  const gh = (action, name, input) =>
-    deps.run('gh', ['secret', action, name, '--repo', deps.repo], { input });
-  const names = deps.run('gh', ['secret', 'list', '--repo', deps.repo]).split(/\s+/);
-  const taken = SECRETS.filter((name) => names.includes(name));
-  if (taken.length) {
-    throw new Error(`${taken.join(' and ')} already exist in ${deps.repo}. Delete them first.`);
+  const listed = run('gh', ['secret', 'list', '--repo', repo]);
+  refuseTaken(listed, `${repo} itself, where every workflow can read them. Delete them first`);
+  if (environmentState(repo, run) === 'missing') createEnvironment(repo, run);
+  if (environmentState(repo, run) !== 'protected') {
+    throw new Error(`GitHub did not create the environment ${ENVIRONMENT}`);
   }
+  const target = ['--env', ENVIRONMENT, '--repo', repo];
+  refuseTaken(
+    run('gh', ['secret', 'list', ...target]),
+    `the environment ${ENVIRONMENT}. Delete them first`,
+  );
+
+  const gh = (action, name, input) => run('gh', ['secret', action, name, ...target], { input });
   gh('set', SECRETS[0], readFileSync(p12).toString('base64'));
   try {
     gh('set', SECRETS[1], password);
@@ -144,7 +161,7 @@ async function offerSecrets(p12, password, deps) {
     gh('delete', SECRETS[0]);
     throw error;
   }
-  deps.log(`Stored ${SECRETS.join(' and ')} in ${deps.repo}.`);
+  log(`Stored ${SECRETS.join(' and ')} in the environment ${ENVIRONMENT} of ${repo}.`);
 }
 
 export async function createCertificate({ backup, dryRun }, deps) {
@@ -154,7 +171,8 @@ export async function createCertificate({ backup, dryRun }, deps) {
   if (dryRun) {
     deps.log(`Would create a 20-year certificate and write its encrypted backup to ${p12}`);
     deps.log(`Would record its fingerprint in ${signingFile}`);
-    deps.log(`Would then ask before storing ${SECRETS.join(' and ')} in ${deps.repo}`);
+    deps.log(`Would then ask before storing ${SECRETS.join(' and ')}:`);
+    for (const line of describeProtection(deps.repo)) deps.log(line);
     return;
   }
   const password = await deps.askHidden('New password for the certificate: ');
@@ -166,7 +184,7 @@ export async function createCertificate({ backup, dryRun }, deps) {
     writePair({ from, p12, recordFile: signingFile, record });
     deps.log(`Certificate fingerprint (SHA-256): ${record.sha256}`);
   });
-  deps.log(`Backup: ${p12}. Copy it and its password somewhere safe and offline.`);
+  deps.log(`Backup: ${p12}. Copy it to two safe places, check the copies, then delete it here.`);
   deps.log(`Commit ${signingFile}. It holds no secret.`);
   await offerSecrets(p12, password, deps);
 }
@@ -175,7 +193,8 @@ export async function storeSecrets({ backup, dryRun }, deps) {
   const p12 = p12Path(backup, deps);
   const { sha256 } = readSigningRecord(signingFileOf(deps));
   if (dryRun) {
-    deps.log(`Would check that ${p12} is ${sha256}, then ask before storing it in ${deps.repo}`);
+    deps.log(`Would check that ${p12} is ${sha256}, then ask before storing it:`);
+    for (const line of describeProtection(deps.repo)) deps.log(line);
     return;
   }
   const password = await deps.askHidden('Password of the certificate: ');

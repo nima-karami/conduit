@@ -118,7 +118,8 @@ describe('Mac signing hook', () => {
     for (const args of signing) {
       expect(args[args.indexOf('--sign') + 1]).toBe(SHA1);
       expect(args[args.indexOf('--keychain') + 1]).toBe(KEYCHAIN);
-      expect(args).not.toContain('runtime');
+      // The hardened runtime would block JIT code in node, which loses its entitlements here.
+      expect(args).not.toContain('--options');
     }
     const lastSign = codesign.lastIndexOf(signing[signing.length - 1]);
     const verify = codesign.findIndex((a) => a.includes('--verify') && a.includes('--deep'));
@@ -171,6 +172,11 @@ describe('Mac signing hook', () => {
     await signMacApp(context(platform), { env: SIGNED_ENV, run: mac.run, log: () => {} });
     expect(mac.calls).toEqual([]);
     expect(updateFeed()).toBe(true);
+  });
+
+  it('finds 64-bit universal binaries', () => {
+    put('Contents/Resources/universal', Buffer.from([0xca, 0xfe, 0xba, 0xbf, 0, 0, 0, 2]));
+    expect(signTargets(app)).toContain(join(app, 'Contents/Resources/universal'));
   });
 
   it('finds only real code', () => {

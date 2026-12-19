@@ -11,7 +11,7 @@ interface DocumentType {
 }
 const build: typeof pkg.build & {
   afterPack?: string;
-  mac: { extendInfo?: { CFBundleDocumentTypes: DocumentType[] } };
+  mac: { files?: string[]; extendInfo?: { CFBundleDocumentTypes: DocumentType[] } };
 } = pkg.build;
 const types = build.mac.extendInfo?.CFBundleDocumentTypes ?? [];
 
@@ -44,8 +44,9 @@ describe('Mac build config', () => {
     expect(extensions).toEqual(expect.arrayContaining(['ts', 'tsx', 'md', 'toml', 'rs', 'go']));
   });
 
-  it('packages the status icon', () => {
-    expect(build.files).toContain('assets/mac/*.png');
+  it('packages the status icon on the Mac only', () => {
+    expect(build.mac.files).toEqual(['assets/mac/*.png']);
+    expect(JSON.stringify([build.files, build.win, build.linux])).not.toContain('assets/mac');
   });
 
   it('keeps the Windows and Linux artifact names', () => {

@@ -40,9 +40,11 @@ export function createKeychain({ keychain, p12, password, sha256, run = runComma
     `import ${quoted(p12)} -k ${name} -f pkcs12 -P "${password}" -T /usr/bin/codesign`,
     `set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ${own} ${name}`,
   ];
+  const redact = (text) => text.replaceAll(password, '***').replaceAll(own, '***');
+  let complaints = '';
   try {
-    run('security', ['-i'], { input: `${script.join('\n')}\n` });
-    // `security -i` doesn't report a failed line, so check the result instead.
+    complaints = run('security', ['-i'], { input: `${script.join('\n')}\n`, output: 'stderr' });
+    // `security -i` can exit 0 after a failed line, so check the result too.
     const certificates = certificateHashes(
       run('security', ['find-certificate', '-a', '-p', keychain]),
     );
@@ -54,7 +56,8 @@ export function createKeychain({ keychain, p12, password, sha256, run = runComma
     }
   } catch (error) {
     deleteKeychain(keychain, run);
-    throw error;
+    // No `cause`: the original error may quote a password.
+    throw new Error(redact([error.message, complaints].filter(Boolean).join('\nsecurity: ')));
   }
 }
 

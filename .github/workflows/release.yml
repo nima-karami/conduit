@@ -188,11 +188,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  mac-signing-check:
+    # GitHub creates a missing environment, unprotected, when a job that names it runs. So this job,
+    # which names none, finds out first whether the protected one is there.
+    needs: build-linux
+    if: ${{ !cancelled() && needs.build-linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - id: check
+        run: node tools/mac-environment.mjs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build-mac:
     # Last, so a Mac failure can't touch the published Windows and Linux files.
     # See docs/specs/2026-12-18-mac-app.md §1 and docs/MACOS-SIGNING.md.
-    needs: build-linux
-    if: ${{ !cancelled() && needs.build-linux.result == 'success' }}
+    needs: mac-signing-check
+    if: ${{ !cancelled() && needs.mac-signing-check.result == 'success' && needs.mac-signing-check.outputs.ready == 'true' }}
+    environment: mac-signing
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

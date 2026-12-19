@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { assertPassword, createFromSecrets, createKeychain } from '../../tools/mac-keychain.mjs';
 
@@ -19,20 +20,30 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function fakeSecurity({ identity = true } = {}) {
+function fakeSecurity({
+  identity = true,
+  stderr = (_script: string): string => '',
+  exit = 0,
+} = {}) {
   const calls: { args: string[]; input: string }[] = [];
   let importedP12 = '';
   let p12Bytes = '';
   return {
     calls,
     imported: () => ({ path: importedP12, bytes: p12Bytes }),
-    run(_command: string, args: string[], options?: { input?: string }) {
+    run(
+      _command: string,
+      args: string[],
+      options?: { input?: string; output?: 'stdout' | 'stderr' },
+    ) {
       const input = options?.input ?? '';
       calls.push({ args, input });
       if (args[0] === '-i') {
         writeFileSync(keychain, '');
         importedP12 = /^import "([^"]+)"/m.exec(input)?.[1] ?? '';
         if (existsSync(importedP12)) p12Bytes = readFileSync(importedP12, 'utf8');
+        if (exit) throw new Error(`security -i exited ${exit}: ${stderr(input)}`);
+        return options?.output === 'stderr' ? stderr(input) : '';
       }
       if (args[0] === 'find-certificate') return PEM;
       if (args[0] === 'find-identity') return identity ? `1) ${SHA1.toUpperCase()} "Conduit"` : '';
@@ -75,6 +86,23 @@ describe('temporary Mac keychain', () => {
       createKeychain({ keychain, p12: '/x.p12', password: PASSWORD, sha256: SHA256, run: mac.run }),
     ).toThrow(/identity/);
     expect(existsSync(keychain)).toBe(false);
+  });
+
+  // `security` may quote the failing line back, so the worst case is the whole script.
+  it.each([0, 1])('reports what security said without the passwords (exit %i)', (exit) => {
+    const mac = fakeSecurity({ identity: false, exit, stderr: (script) => `bad line: ${script}` });
+    let caught: unknown;
+    try {
+      createKeychain({ keychain, p12: '/x.p12', password: PASSWORD, sha256: SHA256, run: mac.run });
+    } catch (error) {
+      caught = error;
+    }
+    const script = mac.calls.find((c) => c.args[0] === '-i')?.input ?? '';
+    const own = /^create-keychain -p (\S+)/.exec(script)?.[1] ?? 'missing';
+    const shown = inspect(caught, { depth: 10, showHidden: true });
+    expect(shown).toContain('bad line: create-keychain');
+    expect(shown).not.toContain(PASSWORD);
+    expect(shown).not.toContain(own);
   });
 
   it.each(['short', 'has a space in it here', 'has"quote"in-it-here', 'line\nbreak-in-password'])(

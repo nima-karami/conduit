@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,13 +10,18 @@ export const BUNDLED_BINARIES = [
   'Contents/Resources/runtime/hc/conduit-hc',
 ];
 
-export function run(command, args, { input } = {}) {
-  return execFileSync(command, args, {
+export function run(command, args, { input, output = 'stdout' } = {}) {
+  const result = spawnSync(command, args, {
     input,
     encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'],
     maxBuffer: 64 * 1024 * 1024,
   });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const status = result.status ?? result.signal;
+    throw new Error(`${command} ${args[0]} exited ${status}: ${result.stderr.trim()}`);
+  }
+  return result[output];
 }
 
 const hash = (algorithm, der) => createHash(algorithm).update(der).digest('hex');

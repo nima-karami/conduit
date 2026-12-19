@@ -15,6 +15,8 @@ interface Job {
   needs?: string | string[];
   if?: string;
   'runs-on'?: string;
+  environment?: unknown;
+  outputs?: Record<string, string>;
   env?: Record<string, string>;
   secrets?: unknown;
   steps?: Step[];
@@ -26,6 +28,7 @@ const workflow = (name: string) => {
 };
 const release = workflow('release.yml');
 const mac = release.jobs['build-mac'] ?? {};
+const readiness = release.jobs['mac-signing-check'] ?? {};
 const steps = mac.steps ?? [];
 const at = (pattern: RegExp) => steps.findIndex((s) => pattern.test(s.run ?? ''));
 const isEnabled = "steps.signing.outputs.enabled == 'true'";
@@ -33,11 +36,36 @@ const isEnabled = "steps.signing.outputs.enabled == 'true'";
 describe('Mac release job', () => {
   it('runs after the Windows and Linux files are published, and nothing waits for it', () => {
     expect(mac['runs-on']).toBe('macos-latest');
-    expect(mac.needs).toBe('build-linux');
-    expect(mac.if).toContain("needs.build-linux.result == 'success'");
+    expect(readiness.needs).toBe('build-linux');
+    expect(readiness.if).toContain("needs.build-linux.result == 'success'");
+    expect(mac.needs).toBe('mac-signing-check');
     for (const [name, job] of Object.entries(release.jobs)) {
+      if (name === 'build-mac') continue;
       expect([job.needs].flat(), name).not.toContain('build-mac');
+      if (name !== 'mac-signing-check') {
+        expect([job.needs].flat(), name).not.toContain('mac-signing-check');
+      }
     }
+  });
+
+  it('reads the secrets from a protected environment that no other job uses', () => {
+    expect(mac.environment).toBe('mac-signing');
+    for (const name of ['release.yml', 'build-mac.yml', 'e2e.yml', 'verify.yml']) {
+      for (const [id, job] of Object.entries(workflow(name).jobs)) {
+        if (name === 'release.yml' && id === 'build-mac') continue;
+        expect(job.environment, `${name} ${id}`).toBeUndefined();
+      }
+    }
+  });
+
+  // GitHub creates a missing environment, unprotected, when a job that names it runs.
+  it('names the environment only after a job without it found the setup complete', () => {
+    expect(mac.if).toContain("needs.mac-signing-check.result == 'success'");
+    expect(mac.if).toContain("needs.mac-signing-check.outputs.ready == 'true'");
+    expect(readiness.outputs?.ready).toBe('${{ steps.check.outputs.ready }}');
+    const check = readiness.steps?.find((s) => s.id === 'check');
+    expect(check?.run).toBe('node tools/mac-environment.mjs');
+    expect(check?.env).toEqual({ GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' });
   });
 
   it('gives MAC_ secrets to no other job', () => {

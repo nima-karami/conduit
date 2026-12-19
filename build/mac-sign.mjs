@@ -10,7 +10,7 @@ import {
 } from './mac-signature.mjs';
 
 const NESTED_BUNDLE = /\.(app|framework|xpc)$/;
-const MACH_O_MAGIC = new Set(['cffaedfe', 'cefaedfe', 'cafebabe']);
+const MACH_O_MAGIC = new Set(['cffaedfe', 'cefaedfe', 'cafebabe', 'cafebabf']);
 
 export function signingInput(env) {
   const keychain = env.CONDUIT_MAC_KEYCHAIN || '';
