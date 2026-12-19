@@ -34,6 +34,7 @@ import { constants, cpus, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { revealSessionRow } from '../harness.mjs';
+import { patchMain } from '../main-process-patch.mjs';
 import {
   assertInvariant,
   emitReport,
@@ -249,24 +250,28 @@ async function installRenderer(page, sid, floodSids) {
 
 /** Main side: term:input in and term:data out for the typing session. */
 async function installMain(app, sid) {
-  await app.evaluate(({ ipcMain, BrowserWindow }, s) => {
-    const { performance: perf } = process.getBuiltinModule('perf_hooks');
-    const now = () => perf.timeOrigin + perf.now();
-    const st = { ins: [], outs: [] };
-    globalThis.__tlMain = st;
-    ipcMain.on('to-host', (_e, m) => {
-      if (m?.type === 'term:input' && m.sessionId === s) st.ins.push({ t: now(), d: m.data });
-    });
-    for (const w of BrowserWindow.getAllWindows()) {
-      const wc = w.webContents;
-      const send = wc.send.bind(wc);
-      wc.send = (channel, msg, ...rest) => {
-        if (channel === 'to-webview' && msg?.type === 'term:data' && msg.sessionId === s)
-          st.outs.push({ t: now(), d: msg.data });
-        return send(channel, msg, ...rest);
-      };
-    }
-  }, sid);
+  await patchMain(
+    app,
+    ({ ipcMain, BrowserWindow }, s) => {
+      const { performance: perf } = process.getBuiltinModule('perf_hooks');
+      const now = () => perf.timeOrigin + perf.now();
+      const st = { ins: [], outs: [] };
+      globalThis.__tlMain = st;
+      ipcMain.on('to-host', (_e, m) => {
+        if (m?.type === 'term:input' && m.sessionId === s) st.ins.push({ t: now(), d: m.data });
+      });
+      for (const w of BrowserWindow.getAllWindows()) {
+        const wc = w.webContents;
+        const send = wc.send.bind(wc);
+        wc.send = (channel, msg, ...rest) => {
+          if (channel === 'to-webview' && msg?.type === 'term:data' && msg.sessionId === s)
+            st.outs.push({ t: now(), d: msg.data });
+          return send(channel, msg, ...rest);
+        };
+      }
+    },
+    sid,
+  );
 }
 
 // ─── typing driver ──────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@
  * Tab titles are compared EXACTLY ("both.ts" is a substring of "both.ts (Index)"), and diff
  * content is compared per CHANGED line: the unstaged side's context contains the staged marker.
  */
+
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +34,7 @@ import {
   profileDir,
   tapBridge,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 const NAME = 'scoped-diff-tabs';
 if (!e2ePlatformSupported()) {
@@ -472,7 +474,8 @@ async function restartKeepsScope(page, root) {
  * fail. Rewrite the host's `fileDiff` replies for `leaf` into error DTOs while the flag is set.
  */
 const setDiffFailure = (app, leaf, on) =>
-  app.evaluate(
+  patchMain(
+    app,
     (electron, [l, flag]) => {
       global.__failDiffLeaf = flag ? l : null;
       const wc = electron.BrowserWindow.getAllWindows()[0].webContents;

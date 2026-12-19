@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { showOsNotification } from '../../electron/os-notification';
+import type { PatchArguments } from '../e2e/main-process-patch.mjs';
 
 const native = vi.hoisted(() => ({
   on: vi.fn(),
@@ -21,9 +22,17 @@ const electron = Object.defineProperty({}, 'Notification', {
 const app = {
   evaluate: async (evaluate: (module: object, arg: unknown) => unknown, arg?: unknown) =>
     evaluate(electron, arg),
+  async evaluateHandle(
+    evaluate: (module: object, arg: PatchArguments) => Promise<void>,
+    arg: PatchArguments,
+  ) {
+    await evaluate(electron, arg);
+    return { dispose() {} };
+  },
 };
 
 afterEach(() => {
+  Reflect.deleteProperty(globalThis, '__conduitMainPatchAcknowledgement');
   Reflect.deleteProperty(globalThis, '__conduitE2eNotification');
   Reflect.deleteProperty(globalThis, '__notificationClicks');
   Reflect.deleteProperty(globalThis, '__spyCalls');

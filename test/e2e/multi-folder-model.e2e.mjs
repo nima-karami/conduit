@@ -23,6 +23,7 @@
  *   git (Slice 8): git:refs with a detected attached `repoRoot` reads that repo and echoes it;
  *     an unknown `repoRoot` is refused on refs, switch and history.
  */
+
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -48,6 +49,7 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 const NAME = 'multi-folder-model';
 const log = makeLog(NAME);
@@ -614,7 +616,8 @@ const PHASES = [
         assert(added.ok === true, `watch: addRoot WR (got ${JSON.stringify(added)})`);
         await new Promise((r) => setTimeout(r, 500));
         // A health check stats every folder, so a host stat of W or WR after a write is one.
-        await app.evaluate(
+        await patchMain(
+          app,
           (_electron, keys) => {
             const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
             const fsp = process.mainModule.require('node:fs').promises;
@@ -687,7 +690,7 @@ const PHASES = [
         log('watch: one write → one fsChanged → one requestProject, no health check');
 
         // The window is hidden, so no focus arrives: only the watch itself can notice the delete.
-        await app.evaluate(() => {
+        await patchMain(app, () => {
           globalThis.__mfmRequestProject = [];
           globalThis.__mfmGitStatus = 0;
           const cp = process.mainModule.require('node:child_process');

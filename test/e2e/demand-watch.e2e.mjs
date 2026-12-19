@@ -8,6 +8,7 @@
  * `child_process.execFile` are wrapped there (as background-resources does), keyed per repo.
  * Sessions are switched only by clicking their sidebar row, so the renderer posts `visible`.
  */
+
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +27,7 @@ import {
   waitForOutput,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('demand-watch', 'cmd.exe shell sessions');
 
@@ -84,7 +86,8 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   const park = join(fixtureRoot, 'park');
   mkdirSync(park);
 
-  await app.evaluate(
+  await patchMain(
+    app,
     (_electron, repos) => {
       const fs = process.getBuiltinModule('fs');
       const cp = process.getBuiltinModule('child_process');
