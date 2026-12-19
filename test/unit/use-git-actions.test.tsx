@@ -128,6 +128,18 @@ describe('a discard confirmed after the active session changed', () => {
     expect(edited(a)).toBe('committed\n');
   });
 
+  it.each<GitActionIntent>([
+    { op: 'discardTracked', path: 'edited.txt' },
+    { op: 'discardUntracked', path: 'new.txt' },
+    { op: 'discardAll' },
+  ])('asks nothing for $op with no session, so a later one can’t be hit', async (intent) => {
+    show(undefined);
+    await onGitAction(intent);
+    expect(dialog).toBeUndefined();
+    show(session('B', b));
+    expect([edited(b), hasNew(b)]).toEqual(['changed\n', true]);
+  });
+
   it('shows the refusal when the closed session’s repo is no longer a known root', async () => {
     show(session('A', a));
     await onGitAction({ op: 'discardTracked', path: 'edited.txt' });

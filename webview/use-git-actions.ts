@@ -77,11 +77,13 @@ export function useGitActions({
 
   // Entry point from the Changes tab. Destructive ops get a 2-way confirm first;
   // everything else runs immediately. The repo is settled here, not on confirm: the active
-  // session can change while the dialog is open.
+  // session can change while the dialog is open. With no repo to settle on, nothing is asked.
   const onGitAction = useStableCallback(async (intent: GitActionIntent): Promise<void> => {
     const { op, path, repoRoot, paths, targets } = intent;
     const root = repoRoot ?? (active && gitRootForSession(active));
     if (targets && (op === 'stageAll' || op === 'unstageAll')) return runGitFanOut(op, targets);
+    const discards = op === 'discardUntracked' || op === 'discardTracked' || op === 'discardAll';
+    if (discards && root === undefined) return;
     if (op === 'discardUntracked' && path) {
       showConfirm({
         title: 'Delete untracked file',
@@ -102,8 +104,7 @@ export function useGitActions({
       });
       return;
     }
-    if (op === 'discardAll') {
-      if (root === undefined) return;
+    if (op === 'discardAll' && root !== undefined) {
       const plan = discardAllPlan(changesOfRepo(repoRoot), paths);
       const n = plan.count;
       const repos = active?.repos ?? [];
