@@ -19,6 +19,7 @@ All notable user-facing changes to Conduit. Format follows
 - On a Mac, closing the last window keeps Conduit and its sessions running. Click the Dock icon to bring the window back.
 - The top bar on a Mac closes the gap for the window buttons in full screen.
 - A failed update explains what happened in plain words.
+- The search box, terminal tabs and every other button and field now use your theme’s font.
 
 ### Fixed
 

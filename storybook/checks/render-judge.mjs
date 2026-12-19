@@ -30,7 +30,7 @@ export function judgeVisit(visit) {
 }
 
 const buildInputs =
-  /^(?:package(?:-lock)?\.json|assets\/icon[^/]*\.png|storybook\/(?:main\.ts|run\.mjs|\.npmrc|package(?:-lock)?\.json|plugins\/.+|checks\/(?:components|ink-clip|render(?:-judge|-pool)?)\.mjs)|webview\/ts\.worker\.ts)$/;
+  /^(?:package(?:-lock)?\.json|assets\/icon[^/]*\.png|storybook\/(?:main\.ts|run\.mjs|\.npmrc|package(?:-lock)?\.json|plugins\/.+|checks\/(?:components|control-font|ink-clip|render(?:-judge|-pool)?)\.mjs)|webview\/ts\.worker\.ts)$/;
 
 export function storiesToVisit({ stories, preview, changed, all }) {
   const files = new Set(changed);

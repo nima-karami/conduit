@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
 import { catalogue } from './components.mjs';
+import { auditControlFont } from './control-font.mjs';
 import { auditInkClip } from './ink-clip.mjs';
 import {
   indexedStoryIds,
@@ -209,8 +210,12 @@ function createVisitor(page, origin, session, all) {
         );
       }
       const findings = visitResult.ready
-        ? { textFit: await auditTextFit(page), inkClip: await auditInkClip(page) }
-        : { textFit: [], inkClip: [] };
+        ? {
+            textFit: await auditTextFit(page),
+            inkClip: await auditInkClip(page),
+            controlFont: await auditControlFont(page),
+          }
+        : { textFit: [], inkClip: [], controlFont: [] };
       await clearOrigin();
       return findings;
     };
@@ -239,6 +244,10 @@ function createVisitor(page, origin, session, all) {
         ...findings.inkClip.map(
           ({ path, text, cut }) =>
             `${id} [${theme}] letters cut off by ${cut} px at ${path}: ${JSON.stringify(text)}`,
+        ),
+        ...findings.controlFont.map(
+          ({ path, font }) =>
+            `${id} [${theme}] control uses the browser's own font (${font}) at ${path}`,
         ),
       ],
       duration: performance.now() - started,
