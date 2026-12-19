@@ -34,6 +34,12 @@ export function isEditorEntry(el: Element | null): boolean {
   return !!el?.closest?.('.monaco-editor');
 }
 
+/** True when focus is inside a dialog, or a modal dialog is open over whatever has focus. */
+export function isDialogEntry(el: Element | null): boolean {
+  if (el?.closest?.('[role="dialog"], [role="alertdialog"]')) return true;
+  return document.querySelector('[aria-modal="true"]') !== null;
+}
+
 /**
  * Whether a combo may fire while typing in a form field. Only Mod+S (intentionally global)
  * and Escape (handled per-component via useEscapeKey) are allowed; everything else is

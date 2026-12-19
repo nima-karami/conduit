@@ -47,6 +47,7 @@ import {
   IconTerminal,
 } from '../icons';
 import { encodeKey, KittyKeyboardState, registerKittyKeyboardHandlers } from '../kitty-keyboard';
+import { serveTerminalEditMenu } from '../menu-bridge';
 import { isMiddleButton, terminalLinkMiddleAction } from '../middle-click';
 import { matchNativeFileDrop } from '../native-file-drag';
 import { chooseClickAction, rankCandidates } from '../path-candidate-rank';
@@ -1447,6 +1448,16 @@ export function TerminalPane({
       (message, variant = 'error') => pushToast({ message, variant }),
     );
   };
+
+  const pasteToPaneRef = useRef(pasteToPane);
+  pasteToPaneRef.current = pasteToPane;
+  useEffect(() => {
+    if (!IS_MAC || !ref.current) return;
+    return serveTerminalEditMenu(ref.current, {
+      paste: () => void pasteToPaneRef.current({ kind: 'clipboard' }),
+      selectAll: () => termRef.current?.selectAll(),
+    });
+  }, []);
 
   // Copy the current selection to the clipboard and clear it (so a following Ctrl+C
   // with no selection passes through to the shell as SIGINT). No-op without a selection.

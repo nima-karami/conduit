@@ -8,6 +8,9 @@ import {
 import type { ReviewNote } from '../../src/protocol';
 import { type AnchoredNote, MAX_NOTE_BODY } from '../../src/review-notes';
 import { relativeTime } from '../relative-time';
+import { formatComboInline, isMac } from '../shortcuts';
+
+const SAVE_KEY = isMac ? formatComboInline('Mod+Enter') : 'Ctrl/Cmd+Enter';
 
 /** ISO-8601 in the model, epoch ms in the shared formatter; a malformed stamp shows nothing. */
 function stampedAgo(iso: string): string {
@@ -179,7 +182,7 @@ export function NoteComposer({
             {refused}
           </span>
         ) : (
-          <span className="rnote-composer__hint">Ctrl/Cmd+Enter to save · Esc to cancel</span>
+          <span className="rnote-composer__hint">{SAVE_KEY} to save · Esc to cancel</span>
         )}
       </div>
     </div>

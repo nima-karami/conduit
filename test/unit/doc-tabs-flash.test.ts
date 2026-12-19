@@ -5,6 +5,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DocTabs } from '../../webview/components/doc-tabs';
 import type { OpenDoc } from '../../webview/docs';
 
+vi.mock('../../webview/settings', () => ({
+  useSettings: () => ({ settings: { shortcuts: {} } }),
+}));
+
 const docs: OpenDoc[] = [
   { id: 'file:/a.ts', kind: 'file', path: '/a.ts', title: 'a.ts', sessionId: 'S' },
   { id: 'file:/b.ts', kind: 'file', path: '/b.ts', title: 'b.ts', sessionId: 'S' },

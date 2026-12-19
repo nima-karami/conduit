@@ -123,6 +123,7 @@ import {
   post,
   subscribe,
   trayHintFromHost,
+  win,
 } from './bridge';
 import { closeAllIds, closeOthersIds } from './bulk-close';
 import { type CenterView, centerViewForAction, nextCenterView } from './center-view';
@@ -314,6 +315,13 @@ import { requestAskFocus, useAsks } from './mcp-ask-store';
 import { planCloseFiles, runCloseFiles, useMcpUi } from './mcp-ui';
 import { formatMention } from './mention';
 import { setMentionSink } from './mention-bus';
+import {
+  closeTabOrWindow,
+  createMenuReporter,
+  menuStateOf,
+  runHistoryCommand,
+  runMenuCommand,
+} from './menu-bridge';
 import { useMonacoNavKeybindings } from './monaco-nav-keybindings';
 import { registerConduitEditorOpener } from './monaco-opener';
 import { lastCursor, liveCursor, revealInNavEditor, setCursorJumpSink } from './nav-editors';
@@ -355,6 +363,7 @@ import {
   workingSource,
 } from './review-scope';
 import {
+  activeDocPath as activeSaveKey,
   getSaveEntry,
   onFileSaved,
   revertDocByPath,
@@ -374,6 +383,7 @@ import {
 import { sessionMcpLink, sessionSnoozeInput } from './session-menu-input';
 import { useSettings } from './settings';
 import {
+  comboHint,
   comboLabel,
   effectiveCombo,
   isMac,
@@ -433,7 +443,7 @@ import {
   setActiveIndexRoots,
   setCompilerOptionsRoot,
 } from './ts-project';
-import { isEditorEntry, isTerminalEntry, isTypingEntry } from './typing-guard';
+import { isDialogEntry, isEditorEntry, isTerminalEntry, isTypingEntry } from './typing-guard';
 import { sessionDirtyPaths } from './unsaved-files';
 import { useAgentRuntime } from './use-agent-runtime';
 import { useBackgroundOpenFeedback } from './use-background-open-feedback';
@@ -1073,10 +1083,14 @@ export function App() {
         setInstalledNotes(msg);
       } else if (msg.type === 'updateStatus') {
         setUpdateStatus(msg);
-        // A freshly-staged update un-dismisses the update toast (the user may have
-        // dismissed it during a prior download). The Settings → About row reflects the
-        // rest of the lifecycle inline, so no toast is needed.
-        if (msg.status === 'ready') setUpdateDismissed(false);
+        // These need the user even if they dismissed the card during the download. The
+        // Settings → About row reflects the rest of the lifecycle inline, so no card is needed.
+        if (
+          msg.status === 'ready' ||
+          msg.status === 'refused' ||
+          (msg.status === 'error' && msg.installing)
+        )
+          setUpdateDismissed(false);
         // An install that failed after "Restart to update" leaves the app running with no visible
         // change, so the one failure with a fix the user can run gets a toast that stays (CON-48).
         if (msg.status === 'error' && msg.command !== undefined && msg.message !== undefined)
@@ -1935,6 +1949,15 @@ export function App() {
       const cur = stops.indexOf(docStateRef.current.activeId);
       activate(stops[(cur + dir + stops.length) % stops.length]);
     };
+    // Off macOS the dispatcher reaches these only outside a field, an editor and a terminal.
+    const runHistory = (command: 'undo' | 'redo', explorer: () => void) =>
+      isMac
+        ? runHistoryCommand(command, {
+            focused: document.activeElement,
+            editors: monaco.editor.getEditors(),
+            explorer,
+          })
+        : explorer();
     return {
       openSearch: () => setPalette({ initialQuery: '' }),
       openCommands: () => setPalette({ initialQuery: '>' }),
@@ -1982,13 +2005,16 @@ export function App() {
       // first (marking the event defaultPrevented), so decideShortcut skips these — they
       // fire here only elsewhere (explorer, terminal). Invoked via stable refs to avoid
       // ordering issues (doUndo/doRedo are declared after this useMemo).
-      undo: () => doUndoRef.current(),
-      redo: () => doRedoRef.current(),
-      // Close the active editor tab (VS Code Mod+W). No-op when the Terminal is active.
-      closeTab: () => {
-        const id = docStateRef.current.activeId;
-        if (id) void closeTabsByUser([id], currentGroup());
-      },
+      undo: () => runHistory('undo', () => doUndoRef.current()),
+      redo: () => runHistory('redo', () => doRedoRef.current()),
+      // With no tab to close it is a no-op, except on a Mac (mac-app spec §2).
+      closeTab: () =>
+        closeTabOrWindow({
+          activeId: docStateRef.current.activeId,
+          mac: isMac,
+          closeTab: (id) => void closeTabsByUser([id], currentGroup()),
+          closeWindow: () => win?.close(),
+        }),
       // Reopen the most recently closed tab (VS Code Mod+Shift+T). Invoked via a stable ref
       // for the same ordering reason as undo/redo (openFile/openDiff are declared later).
       reopenClosedTab: () => reopenClosedTabRef.current(),
@@ -2079,6 +2105,8 @@ export function App() {
         if (!matchCombo(e, combo)) continue;
         const ctx = {
           ...where,
+          mac: isMac,
+          inDialog: isMac && isDialogEntry(e.target as Element | null),
           macCommand: isMac && e.metaKey && !e.ctrlKey,
           defaultPrevented: e.defaultPrevented,
           combo,
@@ -2835,6 +2863,72 @@ export function App() {
       installedNotes,
       installedToastDismissed,
     ],
+  );
+  const reportMenu = useMemo(
+    () => createMenuReporter((menu) => post({ type: 'menu:state', state: menu })),
+    [],
+  );
+  const reportMenuRef = useRef<() => void>(() => {});
+  reportMenuRef.current = () => {
+    const hasOther = (ids: readonly string[]) => ids.some((id) => id !== activeTreeId);
+    const live = [...sessions, ...remoteRows].map(({ id }) => id);
+    const noSession = activeId === undefined;
+    const { docs, activeId: docId } = docStateRef.current;
+    reportMenu(
+      menuStateOf({
+        shortcuts: settings.shortcuts,
+        focused: document.activeElement,
+        unavailable: {
+          openShell: !plainShellTarget(state?.repos ?? [], agents, settings.defaultAgentId),
+          reopenClosedTab: closedTabsRef.current.length === 0,
+          save: activeSaveKey(docs, docId) === null,
+          openGlobalSearch: noSession,
+          openBoard: noSession,
+          openArchitecture: noSession,
+          openGitHistory: noSession,
+          openReview: noSession,
+          navFocusTerminal: docOwnerId === '',
+          nextSession: !hasOther(live),
+          previousSession: !hasOther(live),
+          lastSession: !hasOther(sessionHistory.current.filter((id) => live.includes(id))),
+        },
+      }),
+    );
+  };
+  // Every render: the closed-tab stack and session history are refs, and the reporter drops repeats.
+  useEffect(() => {
+    if (isMac) reportMenuRef.current();
+  });
+  useEffect(() => {
+    if (!isMac) return;
+    const onFocusIn = () => reportMenuRef.current();
+    const onFocusOut = (e: FocusEvent) => {
+      if (!e.relatedTarget) reportMenuRef.current();
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
+  useEffect(
+    () =>
+      subscribe((msg) => {
+        if (msg.type !== 'menu:command') return;
+        runMenuCommand(msg, {
+          shortcuts: bindingsRef.current,
+          focused: document.activeElement,
+          run: (command) => {
+            if (command === 'openAbout') openSettingsAt('about');
+            else if (command === 'openReleaseNotes')
+              openSettingsAt('about', undefined, { releaseNotes: true });
+            else if (msg.byKey) asKeyboardLanding(actionMap[command]);
+            else actionMap[command]();
+          },
+        });
+      }),
+    [actionMap, openSettingsAt],
   );
   // A layout effect, so no commit the user (or the Back button) can observe has the new session's
   // tabs from `centerLayout` beside the old session's cached `activeId` (split-editor plan
@@ -3851,6 +3945,10 @@ export function App() {
       .catch((error: unknown) => {
         log.error('nav', 'reopen closed tab failed', { error: String(error) });
         announceReopen('Could not reopen the closed tab');
+      })
+      // A stack drained without opening anything doesn't render, so the menu wouldn't hear of it.
+      .then(() => {
+        if (isMac) reportMenuRef.current();
       });
   }, [announceReopen, openFile, openDiff, openWeb]);
   reopenClosedTabRef.current = reopenClosedTab;
@@ -6325,6 +6423,7 @@ export function App() {
             onRename={(id, name) => post({ type: 'rename', id, name })}
             onRelaunch={(id) => post({ type: 'relaunch', id })}
             onOpenSettings={() => openSettingsAt('general')}
+            settingsCombo={comboHint('openSettings', settings.shortcuts)}
             onContextMenu={onSessionContextMenu}
             onRowMenu={openSessionMenu}
             sessionsLoaded={sessionsLoaded}

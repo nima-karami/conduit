@@ -1,0 +1,241 @@
+import type { KeyboardEvent, MenuItem, MenuItemConstructorOptions } from 'electron';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAppMenu, toAccelerator } from '../../electron/app-menu';
+import {
+  type MacShellActions,
+  MENU_COMMAND_IDS,
+  type MenuState,
+} from '../../src/contracts/mac-shell';
+import { SHORTCUT_ACTIONS } from '../../webview/shortcuts';
+
+type Item = MenuItemConstructorOptions;
+const submenu = (i: Item): Item[] => (Array.isArray(i.submenu) ? i.submenu : []);
+
+function setup() {
+  const installed: (Item[] | null)[] = [];
+  const actions = {
+    newWindow: vi.fn(),
+    openConduit: vi.fn(),
+    runCommand: vi.fn(),
+    checkForUpdates: vi.fn(),
+    openExternal: vi.fn(),
+    stopAllAgents: vi.fn(),
+    quit: vi.fn(),
+  } satisfies MacShellActions;
+  const surface = createAppMenu<Item[]>({
+    Menu: {
+      buildFromTemplate: (t) => t,
+      setApplicationMenu: (m) => void installed.push(m),
+    },
+    actions,
+    appName: 'Conduit',
+  });
+  const menus = () => installed.at(-1) ?? [];
+  const menu = (label: string) => submenu(menus().find((m) => m.label === label) ?? {});
+  const item = (label: string): Item => {
+    const found = menus()
+      .flatMap(submenu)
+      .find((i) => i.label === label);
+    if (!found) throw new Error(`no menu item "${label}"`);
+    return found;
+  };
+  const choose = (label: string, byKey: boolean) => {
+    const event: KeyboardEvent = { triggeredByAccelerator: byKey };
+    item(label).click?.({} as MenuItem, undefined, event);
+  };
+  return { surface, actions, installed, menus, menu, item, choose };
+}
+
+const state = (over: Partial<MenuState> = {}): MenuState => ({
+  combos: Object.fromEntries(SHORTCUT_ACTIONS.map((a) => [a.id, a.defaultCombo])),
+  disabled: [],
+  ...over,
+});
+
+describe('toAccelerator', () => {
+  it.each([
+    ['Mod+N', 'Command+N'],
+    ['Mod+Shift+`', 'Command+Shift+`'],
+    ['Ctrl+Tab', 'Control+Tab'],
+    ['Mod+Alt+ArrowRight', 'Command+Alt+Right'],
+    ['Ctrl+PageDown', 'Control+PageDown'],
+    ['Mod+Enter', 'Command+Return'],
+    ['Mod+ ', 'Command+Space'],
+    ['Shift+F12', 'Shift+F12'],
+    ['Mod+,', 'Command+,'],
+  ])('%s becomes %s', (combo, accelerator) => {
+    expect(toAccelerator(combo)).toBe(accelerator);
+  });
+
+  it.each([[''], ['Ctrl+1…9'], ['Mod+é'], ['Mod+MediaPlayPause'], ['Mod++']])(
+    'offers none for %j',
+    (combo) => {
+      expect(toAccelerator(combo)).toBeUndefined();
+    },
+  );
+});
+
+describe('createAppMenu', () => {
+  let t: ReturnType<typeof setup>;
+  beforeEach(() => {
+    t = setup();
+    t.surface.setState(state());
+  });
+
+  it('builds the spec menus in order', () => {
+    const shape = t
+      .menus()
+      .map((m) => [m.label, submenu(m).map((i) => (i.type === 'separator' ? '-' : i.label))]);
+    expect(shape).toEqual([
+      [
+        'Conduit',
+        [
+          'About Conduit',
+          'Check for Updates…',
+          '-',
+          'Settings…',
+          '-',
+          'Services',
+          '-',
+          'Hide Conduit',
+          'Hide Others',
+          'Show All',
+          '-',
+          'Quit Conduit',
+        ],
+      ],
+      [
+        'File',
+        [
+          'New Session…',
+          'New Window',
+          'Open Shell',
+          '-',
+          'Reopen Closed Tab',
+          'Save',
+          '-',
+          'Close Tab',
+          'Close Window',
+        ],
+      ],
+      ['Edit', ['Undo', 'Redo', '-', 'Cut', 'Copy', 'Paste', 'Select All', '-', 'Find in Files']],
+      [
+        'View',
+        [
+          'Command Palette',
+          'Search',
+          'Sidebar',
+          'Explorer',
+          'Board',
+          'Architecture',
+          'Git History',
+          'Review Changes',
+          '-',
+          'Enter Full Screen',
+        ],
+      ],
+      [
+        'Session',
+        [
+          'Next Session',
+          'Previous Session',
+          'Last Session',
+          '-',
+          'Open Request That Needs You',
+          'Focus Terminal',
+        ],
+      ],
+      ['Window', ['Minimize', 'Zoom', '-', 'Bring All to Front']],
+      ['Help', ["What's New", 'Conduit on GitHub', 'Report an Issue']],
+    ]);
+  });
+
+  it('uses the system roles, which carry the open-windows list and Services', () => {
+    const roles = (label: string) => t.menu(label).flatMap((i) => (i.role ? [i.role] : []));
+    expect(roles('Conduit')).toEqual(['services', 'hide', 'hideOthers', 'unhide', 'quit']);
+    expect(roles('File')).toEqual(['close']);
+    expect(roles('Edit')).toEqual(['cut', 'copy', 'paste', 'selectAll']);
+    expect(roles('View')).toEqual(['togglefullscreen']);
+    expect(roles('Window')).toEqual(['minimize', 'zoom', 'front']);
+    expect(t.menus().flatMap((m) => (m.role ? [m.role] : []))).toEqual(['window', 'help']);
+    expect(t.item('Close Window').accelerator).toBe('Shift+Command+W');
+    expect(t.item('Enter Full Screen').accelerator).toBe('Control+Command+F');
+  });
+
+  it('offers every contract command exactly once', () => {
+    for (const i of t.menus().flatMap(submenu)) i.click?.({} as MenuItem, undefined, {});
+    const ran = t.actions.runCommand.mock.calls.map(([c]) => c.command);
+    expect([...ran].sort()).toEqual([...MENU_COMMAND_IDS, 'openAbout', 'openReleaseNotes'].sort());
+  });
+
+  it('shows the current binding and follows a rebind', () => {
+    expect(t.item('New Session…').accelerator).toBe('Command+N');
+    expect(t.item('New Window').accelerator).toBe('Command+Shift+N');
+    expect(t.item('Next Session').accelerator).toBeUndefined();
+    t.surface.setState(state({ combos: { newSession: 'Mod+Alt+J' } }));
+    expect(t.item('New Session…').accelerator).toBe('Command+Alt+J');
+    expect(t.item('New Window').accelerator).toBeUndefined();
+  });
+
+  it('disables what cannot run now', () => {
+    t.surface.setState(state({ disabled: ['save', 'undo'] }));
+    expect(t.item('Save').enabled).toBe(false);
+    expect(t.item('Undo').enabled).toBe(false);
+    expect(t.item('Redo').enabled).toBe(true);
+  });
+
+  it('says whether a key or a click chose the item', () => {
+    t.choose('Board', true);
+    t.choose('Board', false);
+    expect(t.actions.runCommand.mock.calls).toEqual([
+      [{ command: 'openBoard', byKey: true }],
+      [{ command: 'openBoard', byKey: false }],
+    ]);
+  });
+
+  it('runs the window, update and link items in main', () => {
+    t.choose('New Window', true);
+    t.choose('Check for Updates…', false);
+    t.choose('Conduit on GitHub', false);
+    t.choose('Report an Issue', false);
+    expect(t.actions.newWindow).toHaveBeenCalledOnce();
+    expect(t.actions.checkForUpdates).toHaveBeenCalledOnce();
+    expect(t.actions.openExternal.mock.calls).toEqual([
+      ['https://github.com/nima-karami/conduit'],
+      ['https://github.com/nima-karami/conduit/issues/new'],
+    ]);
+    expect(t.actions.runCommand).not.toHaveBeenCalled();
+  });
+
+  it('with no window keeps the bindings and only what can open one', () => {
+    t.surface.setState(null);
+    const enabled = t
+      .menus()
+      .flatMap(submenu)
+      .filter((i) => i.click && i.enabled !== false)
+      .map((i) => i.label);
+    expect(enabled).toEqual([
+      'About Conduit',
+      'Check for Updates…',
+      'Settings…',
+      'New Session…',
+      'New Window',
+      "What's New",
+      'Conduit on GitHub',
+      'Report an Issue',
+    ]);
+    expect(t.item('New Session…').accelerator).toBe('Command+N');
+  });
+
+  it('installs a menu at once, rebuilds only on a change, and removes it on dispose', () => {
+    expect(setup().installed).toHaveLength(1);
+    const before = t.installed.length;
+    t.surface.setState(state());
+    expect(t.installed).toHaveLength(before);
+    t.surface.dispose();
+    expect(t.installed.at(-1)).toBeNull();
+    const after = t.installed.length;
+    t.surface.setState(state({ disabled: ['save'] }));
+    expect(t.installed).toHaveLength(after);
+  });
+});

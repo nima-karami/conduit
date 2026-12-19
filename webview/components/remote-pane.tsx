@@ -9,8 +9,10 @@ import { useTerminalFocusTarget } from '../focus-targets';
 import { requestHost } from '../host-request';
 import { IconLink } from '../icons';
 import { MACHINES_STR } from '../machines-strings';
+import { serveTerminalEditMenu } from '../menu-bridge';
 import { type RemoteKey, remoteKeyId } from '../remote-sessions';
 import { useSettings } from '../settings';
+import { isMac } from '../shortcuts';
 import { terminalClipboardAction } from '../terminal-clipboard';
 import { matchConhostCellWidths, sizeDiffers } from '../terminal-conpty';
 import { isImageDropPath, terminalDropEffect } from '../terminal-drop';
@@ -479,6 +481,24 @@ export function RemotePane({
     );
   };
 
+  const copySelection = () => {
+    const term = termRef.current;
+    const selection = term?.getSelection();
+    if (!term || !selection) return;
+    void navigator.clipboard?.writeText(selection);
+    term.clearSelection();
+  };
+
+  const pasteRef = useRef(paste);
+  pasteRef.current = paste;
+  useEffect(() => {
+    if (!isMac || !hostRef.current) return;
+    return serveTerminalEditMenu(hostRef.current, {
+      paste: () => pasteRef.current({ kind: 'clipboard' }),
+      selectAll: () => termRef.current?.selectAll(),
+    });
+  }, []);
+
   const openPasteMenu = (x: number, y: number, keyboard = false) =>
     setMenu({
       x,
@@ -591,10 +611,15 @@ export function RemotePane({
             openPasteMenu(event.clientX, event.clientY);
           }}
           onKeyDownCapture={(event) => {
-            if (terminalClipboardAction(event, false, false) === 'paste') {
+            const clip = terminalClipboardAction(event, false, isMac);
+            if (clip === 'paste') {
               event.preventDefault();
               event.stopPropagation();
               paste({ kind: 'clipboard' });
+            } else if (clip === 'copy' && isMac) {
+              event.preventDefault();
+              event.stopPropagation();
+              copySelection();
             } else if (
               !event.ctrlKey &&
               !event.altKey &&
