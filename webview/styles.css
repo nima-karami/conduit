@@ -836,6 +836,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Browsers give controls their own font, so without this each class has to opt in to the theme's
+   (guard: storybook/checks/control-font.mjs). Zero specificity: any class that picks a font wins.
+   Monaco and xterm style their own controls; our peek inside an editor opts back in. */
+:where(button, input, select, textarea):where(
+  :not(.monaco-editor *, .monaco-diff-editor *, .xterm *),
+  .peekzone *
+) {
+  font-family: inherit;
+}
+
 ::-webkit-scrollbar {
   width: 9px;
   height: 9px;
@@ -1405,7 +1415,6 @@ body.resizing .panel__resize::after {
   border-radius: var(--r-ctl);
   background: transparent;
   color: var(--text-dim);
-  font-family: inherit;
   cursor: pointer;
   transition:
     background 0.12s,
@@ -3986,7 +3995,6 @@ pre.guest-dialog__code {
   color: var(--text-dim);
   cursor: pointer;
   font-size: inherit;
-  font-family: inherit;
   border-radius: var(--r-sm);
   white-space: nowrap;
   transition:
@@ -7698,9 +7706,8 @@ body.gh-resizing {
 }
 /* Click-to-load chip for a remote http(s) markdown image — privacy: we don't auto-fetch
    (tracking-pixel leak from agent/repo-authored markdown). Reuses the dashed .markdown-img-status
-   look; resets the button UA styles it doesn't inherit. */
+   look, minus a button's centred text. */
 .markdown-img-load {
-  font-family: inherit;
   text-align: left;
 }
 .markdown-img-load:hover {
@@ -8289,7 +8296,6 @@ body.gh-resizing {
   flex: 1;
   min-width: 0;
   font-size: calc(12.5px * var(--font-scale));
-  font-family: inherit;
   color: var(--text);
   background: var(--surface, var(--bg));
   border: 1px solid var(--accent, var(--border));
@@ -9016,7 +9022,6 @@ body.gh-resizing {
   border: 1px solid var(--border-2);
   border-radius: var(--r-badge);
   padding: 3px 8px;
-  font-family: inherit;
   color: var(--text-dim);
 }
 .setpin--btn:hover {
@@ -13941,6 +13946,8 @@ button.toggle--on .toggle__knob {
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
+  /* Monaco sets its own UI font on the editor around us. */
+  font-family: var(--font-ui);
   background: var(--change-peek-bg);
   border-left: 3px solid var(--change-deleted);
   animation: peek-in 110ms ease-out;
