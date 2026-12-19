@@ -266,6 +266,54 @@ describe('ServerScrollback', () => {
     expect(onDisk('b')).toEqual([{ data: 'b1b2', geometry: SIZE }]);
   });
 
+  it('retries an idle ring after ENOSPC on the next explicit flush', async () => {
+    const write = vi.fn(async (name: string, blob: string) => {
+      disk.set(name, blob);
+    });
+    write.mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
+    const s = make({ write });
+    s.append('a', 'idle output', SIZE);
+    await expect(s.flushPending()).rejects.toMatchObject({ code: 'ENOSPC' });
+    expect(onDisk('a')).toBeUndefined();
+    await s.flushPending();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(onDisk('a')).toEqual([{ data: 'idle output', geometry: SIZE }]);
+  });
+
+  it('retries at checkpoint cadence while a disk stays full and still fails a flush', async () => {
+    const error = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    const write = vi.fn(async () => {
+      throw error;
+    });
+    const s = make({ write });
+    s.append('a', 'idle output', SIZE);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(write).toHaveBeenCalledTimes(2);
+    await expect(s.flushPending()).rejects.toBe(error);
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(onDisk('a')).toBeUndefined();
+  });
+
+  it('retries the last enabled snapshot on stop without writing later disabled output', async () => {
+    const write = vi.fn(async (name: string, blob: string) => {
+      disk.set(name, blob);
+    });
+    write.mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
+    const s = make({ write });
+    s.append('a', 'enabled', SIZE);
+    recording = false;
+    s.recordingChanged();
+    s.append('a', '+disabled', SIZE);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(write).toHaveBeenCalledTimes(1);
+    await s.flushPending();
+    expect(onDisk('a')).toEqual([{ data: 'enabled', geometry: SIZE }]);
+  });
+
   it('writes only the newest pending checkpoint while a file write is stalled', async () => {
     let finishFirst!: () => void;
     const write = vi.fn<(name: string, blob: string) => void | Promise<void>>();

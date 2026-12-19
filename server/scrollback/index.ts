@@ -55,10 +55,15 @@ export interface ServerScrollbackDeps {
   log?(message: string): void;
 }
 
+interface SnapshotWrite {
+  blob: string;
+  onFailure: () => void;
+}
+
 interface PendingFile {
   done: Promise<void>;
   remove: boolean;
-  blob?: string;
+  snapshot?: SnapshotWrite;
 }
 
 /** The ring + files (D18). The runtime appends on its credit path; W4 uses the ScrollbackPort half. */
@@ -69,14 +74,14 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   private readonly hydrated = new Set<string>();
   private readonly forgotten = new Set<string>();
   private readonly pendingFiles = new Map<string, PendingFile>();
-  private readonly writeFailures = new Map<string, unknown>();
+  private readonly writeFailures = new Map<string, { error: unknown; snapshot: SnapshotWrite }>();
 
   constructor(private readonly deps: ServerScrollbackDeps) {
     this.gate = new ScrollbackWriteGate((name) => deps.files.read(name));
     this.store = new ScrollbackStore(
-      (sessionId, blob) => {
+      (sessionId, blob, onFailure) => {
         const name = scrollbackFileName(sessionId);
-        this.updateFile(name, blob);
+        this.updateFile(name, { blob, onFailure });
       },
       {
         send: (sessionId, data) => deps.emit('term.show', { sessionId, data }),
@@ -156,9 +161,15 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   }
 
   async flushPending(): Promise<void> {
+    if (!this.deps.recording()) {
+      // A failed final checkpoint is still owed, but the live ring can now contain off-record bytes.
+      for (const [name, { snapshot }] of this.writeFailures) {
+        if (!this.pendingFiles.has(name)) this.updateFile(name, snapshot);
+      }
+    }
     this.store.flushPending();
     await Promise.all(Array.from(this.pendingFiles.values(), (file) => file.done));
-    for (const error of this.writeFailures.values()) throw error;
+    for (const { error } of this.writeFailures.values()) throw error;
   }
 
   private hydrate(sessionId: string): boolean {
@@ -173,17 +184,21 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     return true;
   }
 
-  private updateFile(name: string, blob: string | undefined): void {
+  private updateFile(name: string, snapshot: SnapshotWrite | undefined): void {
     this.gate.run(name, () => {
       const pending = this.pendingFiles.get(name);
       if (pending) {
         // A delete invalidates queued snapshots from the old launch. A snapshot from a new
         // launch follows that delete and replaces any earlier snapshot from the new launch.
-        if (blob === undefined) pending.remove = true;
-        pending.blob = blob;
+        if (snapshot === undefined) pending.remove = true;
+        pending.snapshot = snapshot;
         return;
       }
-      const file: PendingFile = { done: Promise.resolve(), remove: blob === undefined, blob };
+      const file: PendingFile = {
+        done: Promise.resolve(),
+        remove: snapshot === undefined,
+        snapshot,
+      };
       this.pendingFiles.set(name, file);
       file.done = this.drainFile(name, file);
     });
@@ -191,19 +206,22 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
 
   private async drainFile(name: string, file: PendingFile): Promise<void> {
     try {
-      while (file.remove || file.blob !== undefined) {
-        const blob = file.remove ? undefined : file.blob;
+      while (file.remove || file.snapshot !== undefined) {
+        const snapshot = file.remove ? undefined : file.snapshot;
         if (file.remove) file.remove = false;
-        else file.blob = undefined;
+        else file.snapshot = undefined;
         try {
-          const pending =
-            blob === undefined ? this.deps.files.remove(name) : this.deps.files.write(name, blob);
+          const pending = snapshot
+            ? this.deps.files.write(name, snapshot.blob)
+            : this.deps.files.remove(name);
           if (pending) await pending;
-          if (blob !== undefined) this.writeFailures.delete(name);
+          if (snapshot) this.writeFailures.delete(name);
         } catch (error) {
-          if (blob === undefined)
-            this.deps.log?.(`scrollback: remove ${name} failed: ${String(error)}`);
-          else if (!file.remove) this.writeFailures.set(name, error);
+          if (!snapshot) this.deps.log?.(`scrollback: remove ${name} failed: ${String(error)}`);
+          else if (!file.remove) {
+            this.writeFailures.set(name, { error, snapshot });
+            snapshot.onFailure();
+          }
         }
       }
     } finally {
