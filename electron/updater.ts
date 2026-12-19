@@ -9,7 +9,15 @@ import { debInstallFailure } from './deb-install-failure';
 import { relaunchApp } from './relaunch';
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
+// A release's Mac files are uploaded last (mac-app spec §1), so the feed is often only minutes away.
+const MISSING_FEED_RETRY_MS = 20 * 60 * 1000;
 export const UPDATES_UNAVAILABLE_MSG = "Updates aren't available in this build.";
+const MAC_TRANSLOCATED_MSG =
+  "macOS is running Conduit from a temporary copy, so it can't update itself. Quit Conduit, move it to the Applications folder in Finder, then open it from there.";
+const MAC_DISK_IMAGE_MSG =
+  "Conduit is running from its disk image, so it can't update itself. Quit Conduit, drag it to the Applications folder, then open it from there.";
+const MAC_REFUSED_MSG =
+  "macOS refused the update because its signature doesn't match this copy of Conduit. The installed version still works.";
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 // The version offered by the most recent `update-available`. electron-updater's
@@ -23,6 +31,15 @@ let pendingDownloadedFile: string | null = null;
 let explicitInstallInProgress = false;
 let downloadedAt: number | null = null;
 let downloadedVersion: string | undefined;
+type UpdateStatus = Extract<HostToWebview, { type: 'updateStatus' }>;
+let lastStatus: UpdateStatus | null = null;
+// macOS only: the downloaded update, and whether Squirrel has accepted it. electron-updater's own
+// `update-downloaded` comes before Squirrel checks the signature (mac-app spec §1).
+let macDownload: UpdateStatus | null = null;
+let macAccepted = false;
+// The failure arrives as a later event there; elsewhere it comes inside the quitAndInstall call.
+let macInstallRequested = false;
+let missingFeedTimer: ReturnType<typeof setTimeout> | null = null;
 
 // An unpacked build (electron-builder --dir) is isPackaged but ships no
 // resources/app-update.yml; electron-updater then ENOENTs on every check.
@@ -32,6 +49,43 @@ export function updatesSupported(resourcesPath: string, exists: (p: string) => b
 
 function isSupported(): boolean {
   return updatesSupported(process.resourcesPath, fs.existsSync);
+}
+
+/** Why this copy can never replace itself, or null. Measured: a translocated copy stays as it is. */
+export function macUpdateBlock(
+  execPath: string,
+  isWritable: (dir: string) => boolean,
+): string | null {
+  if (execPath.includes('/AppTranslocation/')) return MAC_TRANSLOCATED_MSG;
+  const folder = /^(\/Volumes\/.*)\/[^/]+\.app\/Contents\/MacOS\//.exec(execPath)?.[1];
+  // An external disk is also under /Volumes, but it can be written to.
+  return folder !== undefined && !isWritable(folder) ? MAC_DISK_IMAGE_MSG : null;
+}
+
+function isWritableDir(dir: string): boolean {
+  try {
+    fs.accessSync(dir, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The status to show when this copy can't update, or null when it can. */
+function unsupportedStatus(): UpdateStatus | null {
+  const blocked =
+    process.platform === 'darwin' ? macUpdateBlock(process.execPath, isWritableDir) : null;
+  const message = blocked ?? (isSupported() ? null : UPDATES_UNAVAILABLE_MSG);
+  return message === null ? null : { type: 'updateStatus', status: 'unsupported', message };
+}
+
+function macErrorKind(err: unknown): 'missing-feed' | 'refused' | 'other' {
+  if (!(err instanceof Error)) return 'other';
+  if ('code' in err && err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') return 'missing-feed';
+  if ('domain' in err && err.domain === 'SQRLCodeSignatureErrorDomain') return 'refused';
+  return /did not pass validation|failed to satisfy specified code requirement/.test(err.message)
+    ? 'refused'
+    : 'other';
 }
 
 let lastSend: ((msg: HostToWebview) => void) | null = null;
@@ -103,7 +157,38 @@ const debInstallers = new Map([
 ]);
 
 function redactDiagnostic(message: unknown): string {
-  return String(message).split(os.homedir()).join('~').slice(0, 4000);
+  return (
+    String(message)
+      .split(os.homedir())
+      .join('~')
+      // A release download redirects to a signed URL, and electron-updater quotes it and the headers.
+      .replace(/(https?:\/\/[^\s"'?]+)\?[^\s"')]*/g, '$1?<redacted>')
+      .replace(
+        /"([\w-]*(?:cookie|authorization|token)[\w-]*)":\s*(?:\[[^\]]*\]|"(?:[^"\\]|\\.)*")/gi,
+        '"$1": "<redacted>"',
+      )
+      .slice(0, 4000)
+  );
+}
+
+/** electron-updater puts stacks, URLs and response headers in its messages; those go to the log. */
+function updateErrorMessage(err: unknown, installing: boolean): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (
+    /net::ERR_(?!CERT|HTTP)|\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b/.test(
+      message,
+    )
+  )
+    return "Conduit couldn't reach the update server. Check your connection and try again.";
+  const code = err instanceof Error && 'code' in err ? String(err.code) : '';
+  const status =
+    err instanceof Error && 'statusCode' in err
+      ? Number(err.statusCode)
+      : Number(/HttpError: (\d{3})\b/.exec(message)?.[1]);
+  if (status === 404 || /^ERR_UPDATER_(?:CHANNEL_FILE|ZIP_FILE|ASSET)_NOT_FOUND$/.test(code))
+    return "The update files aren't available yet. Try again later.";
+  if (status >= 400) return 'The update server returned an error. Try again later.';
+  return `Conduit couldn't ${installing ? 'install the update' : 'update'}. The details are in the log.`;
 }
 
 async function openSystemInstaller(
@@ -141,7 +226,7 @@ async function openSystemInstaller(
 }
 
 export function initUpdater(
-  send: (msg: HostToWebview) => void,
+  deliver: (msg: HostToWebview) => void,
   onEvent: (event: string, data?: Record<string, unknown>) => void = () => {},
   windowState: () => { focused: boolean; visible: boolean } = () => ({
     focused: false,
@@ -150,15 +235,22 @@ export function initUpdater(
 ): () => void {
   if (!app.isPackaged) return () => {};
 
+  const send = (msg: HostToWebview) => {
+    if (msg.type === 'updateStatus') lastStatus = msg;
+    deliver(msg);
+  };
   lastSend = send;
 
-  if (!isSupported()) {
-    onEvent('unsupported');
-    send({ type: 'updateStatus', status: 'error', message: UPDATES_UNAVAILABLE_MSG });
+  const unsupported = unsupportedStatus();
+  if (unsupported) {
+    onEvent('unsupported', { message: unsupported.message });
+    send(unsupported);
     return () => {
       lastSend = null;
+      lastStatus = null;
     };
   }
+  const isMac = process.platform === 'darwin';
 
   const originalLogger = autoUpdater.logger;
   let pkexecCommand: string | undefined;
@@ -200,6 +292,7 @@ export function initUpdater(
 
   autoUpdater.on('update-available', (info) => {
     pendingVersion = info.version;
+    macAccepted = false;
     onEvent('available', { version: info.version });
     send({
       type: 'updateStatus',
@@ -224,13 +317,31 @@ export function initUpdater(
     downloadedAt = Date.now();
     downloadedVersion = info.version;
     onEvent('downloaded', { version: info.version });
-    send({
+    const ready: UpdateStatus = {
       type: 'updateStatus',
       status: 'ready',
       version: info.version,
       releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined,
-    });
+    };
+    if (isMac) macDownload = ready;
+    else send(ready);
   });
+
+  const onMacAccepted = () => {
+    macAccepted = true;
+    onEvent('accepted', { version: macDownload?.version });
+    if (macDownload) send(macDownload);
+  };
+  if (isMac) electronAutoUpdater.on('update-downloaded', onMacAccepted);
+
+  const onMissingFeed = () => {
+    onEvent('no-mac-feed');
+    send(macAccepted && macDownload ? macDownload : { type: 'updateStatus', status: 'up-to-date' });
+    missingFeedTimer ??= setTimeout(() => {
+      missingFeedTimer = null;
+      void autoUpdater.checkForUpdates().catch(() => {});
+    }, MISSING_FEED_RETRY_MS);
+  };
 
   autoUpdater.on('update-not-available', () => {
     onEvent('up-to-date');
@@ -238,6 +349,21 @@ export function initUpdater(
   });
 
   autoUpdater.on('error', (err) => {
+    const kind = isMac ? macErrorKind(err) : 'other';
+    if (kind === 'missing-feed') {
+      onMissingFeed();
+      return;
+    }
+    if (kind === 'refused') {
+      onEvent('refused', { version: pendingVersion, message: redactDiagnostic(err.message) });
+      send({
+        type: 'updateStatus',
+        status: 'refused',
+        version: pendingVersion,
+        message: MAC_REFUSED_MSG,
+      });
+      return;
+    }
     const match =
       err instanceof Error ? /^Command pkexec exited with code (\d+)$/.exec(err.message) : null;
     if (
@@ -279,9 +405,11 @@ export function initUpdater(
       openInstaller: explicitInstallInProgress
         ? (file) => openSystemInstaller(file, onEvent)
         : undefined,
+      installing: explicitInstallInProgress || macInstallRequested,
       send,
       onEvent,
     });
+    macInstallRequested = false;
   });
 
   void autoUpdater.checkForUpdates().catch(() => {});
@@ -295,6 +423,15 @@ export function initUpdater(
       clearInterval(intervalId);
       intervalId = null;
     }
+    if (missingFeedTimer) {
+      clearTimeout(missingFeedTimer);
+      missingFeedTimer = null;
+    }
+    if (isMac) electronAutoUpdater.removeListener('update-downloaded', onMacAccepted);
+    macDownload = null;
+    macAccepted = false;
+    macInstallRequested = false;
+    lastStatus = null;
     lastSend = null;
     autoUpdater.logger = originalLogger;
   };
@@ -303,6 +440,8 @@ export function initUpdater(
 interface UpdaterErrorContext {
   platform: string;
   downloadedFile: string | null;
+  /** The user asked to install, so the renderer shows the failure instead of leaving it in About. */
+  installing?: boolean;
   openInstaller?: (file: string) => Promise<string | null>;
   send: (msg: HostToWebview) => void;
   onEvent: (event: string, data?: Record<string, unknown>) => void;
@@ -311,6 +450,7 @@ interface UpdaterErrorContext {
 // electron-updater emits `error` for install failures too (DebUpdater catches them and
 // dispatches), so an unrecognised failure must keep its plain message.
 export async function handleUpdaterError(err: unknown, ctx: UpdaterErrorContext): Promise<void> {
+  const installing = ctx.installing ? { installing: true } : {};
   const failure = debInstallFailure({
     platform: ctx.platform,
     downloadedFile: ctx.downloadedFile,
@@ -338,18 +478,24 @@ export async function handleUpdaterError(err: unknown, ctx: UpdaterErrorContext)
       status: 'error',
       message,
       command: failure.command,
+      ...installing,
     });
     return;
   }
-  const message = err instanceof Error ? err.message : String(err);
-  ctx.onEvent('error', { message });
-  ctx.send({ type: 'updateStatus', status: 'error', message });
+  ctx.onEvent('error', { message: redactDiagnostic(err instanceof Error ? err.message : err) });
+  ctx.send({
+    type: 'updateStatus',
+    status: 'error',
+    message: updateErrorMessage(err, ctx.installing === true),
+    ...installing,
+  });
 }
 
 export function checkForUpdate(): void {
   if (!app.isPackaged) return;
-  if (!isSupported()) {
-    lastSend?.({ type: 'updateStatus', status: 'error', message: UPDATES_UNAVAILABLE_MSG });
+  const unsupported = unsupportedStatus();
+  if (unsupported) {
+    lastSend?.(unsupported);
     return;
   }
   void autoUpdater.checkForUpdates().catch(() => {});
@@ -368,7 +514,19 @@ export function installPlan(
   return { forceRunAfter: !ownRelaunch, relaunchOurselves: ownRelaunch };
 }
 
-export function quitAndInstall(): void {
+/** On a Mac an earlier request would quit later, whenever Squirrel finished (MacUpdater.js). */
+export function canInstallUpdate(): boolean {
+  return process.platform !== 'darwin' || macAccepted;
+}
+
+/** The status a window opened on a Mac missed; elsewhere a new window starts with none. */
+export function updateStatusForNewWindow(): HostToWebview | null {
+  return process.platform === 'darwin' ? lastStatus : null;
+}
+
+/** False when there was nothing to install; the app then stays open. */
+export function quitAndInstall(): boolean {
+  if (!canInstallUpdate()) return false;
   // isSilent=true: with the one-click installer the update applies with no installer UI.
   // (The old `false` showed the full wizard.)
   const plan = installPlan(process.platform, process.env);
@@ -379,6 +537,7 @@ export function quitAndInstall(): void {
     electronAutoUpdater.once('before-quit-for-update', relaunchAfterInstall);
   }
   explicitInstallInProgress = true;
+  macInstallRequested = process.platform === 'darwin';
   try {
     autoUpdater.quitAndInstall(true, plan.forceRunAfter);
   } finally {
@@ -390,4 +549,5 @@ export function quitAndInstall(): void {
       );
     }
   }
+  return true;
 }

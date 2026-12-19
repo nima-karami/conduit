@@ -17,7 +17,8 @@ export interface CloseGuardDeps {
   windowIds(): number[];
   prepare(id: number): void;
   focus(id: number): void;
-  counts(id: number): { running: number; busy: number };
+  /** What proceeding affects: none when the close leaves every session running. */
+  counts(id: number, reason: GuardReason): { running: number; busy: number };
   ask(id: number, ask: GuardAsk): void;
   abort(id: number, requestId: number): void;
   confirmUnresponsive(id: number, signal: AbortSignal): Promise<boolean>;
@@ -119,7 +120,7 @@ export function createCloseGuard(deps: CloseGuardDeps): CloseGuard {
   function askWindow(id: number, reason: GuardReason): LiveAsk {
     deps.prepare(id);
     lastRequestId += 1;
-    const ask: GuardAsk = { requestId: lastRequestId, reason, ...deps.counts(id) };
+    const ask: GuardAsk = { requestId: lastRequestId, reason, ...deps.counts(id, reason) };
     const a: LiveAsk = { id, ask, phase: 'asked', timer: null, box: null };
     deps.ask(id, ask);
     startTimer(a, ACK_TIMEOUT_MS, 'ACK');
@@ -275,7 +276,8 @@ export interface CloseFallbackWindow {
 }
 /**
  * Destroys a window whose proceeded close is still pending after the grace period (its renderer is
- * stuck, e.g. in beforeunload). Destroy skips beforeunload, so the close cannot hang.
+ * stuck, e.g. in beforeunload). Destroy skips beforeunload, so the close cannot hang. Returns the
+ * disarm, for a quit that was called off.
  */
 export function armCloseFallback(
   w: CloseFallbackWindow,
@@ -284,7 +286,7 @@ export function armCloseFallback(
     clearTimer(h: unknown): void;
     log(m: string): void;
   },
-): void {
+): () => void {
   const timer = deps.setTimer(() => {
     if (w.isDestroyed()) return;
     deps.log(
@@ -293,6 +295,7 @@ export function armCloseFallback(
     w.destroy();
   }, CLOSE_DESTROY_GRACE_MS);
   w.once('closed', () => deps.clearTimer(timer));
+  return () => deps.clearTimer(timer);
 }
 
 export interface QuitGrant {
