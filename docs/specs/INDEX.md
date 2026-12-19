@@ -10,6 +10,7 @@ pollutes context; see ADR 0003). New specs are `YYYY-MM-DD-<slug>.md` with
 
 | Date | Spec |
 |------|------|
+| 2026-12-18 | [mac-app](2026-12-18-mac-app.md) — Conduit as a proper macOS app: self-signed releases that update themselves, application menus, status icon and Dock badge, full screen, closing the last window without losing sessions, Finder opens, Mac wording and keys. Biggest risk: whether macOS accepts a self-signed update. (FULL) |
 | 2026-12-16 | [linked-machines-as-one](2026-12-16-linked-machines-as-one.md) — agents and synced spaces from my SSH-linked machines in my own sidebar, one shared terminal size across windows, and a Settings machine picker with full control of each machine's settings and permissions. Proposed. (FULL) |
 | 2026-12-16 | [storybook](2026-12-16-storybook.md) — every exported component and each screen in Storybook, switchable by theme, density and text size, with a check that each component has a story. Proposed. (FULL) |
 | 2026-11-14 | [policy-and-permissions](2026-11-14-policy-and-permissions.md) — CON-18 shape spec: profiles, grants (who × on × for), Activity; cited by the request queue for the permission body. Profiles, grants and Activity shipped in v0.68.2. POL-D13 and POL-D15 remain open in the v1 shape. (FULL) |
