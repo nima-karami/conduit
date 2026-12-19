@@ -274,13 +274,20 @@ import { createDragOutHost } from './drag-out-host';
 import { createFolderPicker } from './folder-picker';
 import { createHcEvents } from './hc-events';
 import { writeClipboardPng } from './image-clipboard';
-import { jumpListTasks, runStopAllAgents, STOP_ALL_AGENTS_FLAG } from './jump-list';
+import {
+  claimStartup,
+  createStopAllRunner,
+  runStopAllAgents,
+  STOP_ALL_AGENTS_FLAG,
+  stopFromJumpList,
+} from './jump-list';
 import { Logger } from './logger';
 import { LspManager } from './lsp-manager';
 import { createLspSearchContext, hostPlatformOf } from './lsp-search-context';
 import { startLanguageServer } from './lsp-server';
 import { watchServerRoot } from './lsp-watcher';
 import {
+  createExtraWindowOpener,
   createHeldLayout,
   createLastWindowClose,
   createMacShell,
@@ -1206,18 +1213,14 @@ app.whenReady().then(() => {
   // Single-instance: a second launch (e.g. the "Open in Conduit" context menu while the
   // app is already running) must route its folder into THIS instance, not open a duplicate.
   // The loser instance quits immediately; the primary handles `second-instance` below.
-  if (!app.requestSingleInstanceLock()) {
-    app.quit();
-    return;
-  }
-
-  if (app.isPackaged && process.platform === 'win32')
-    app.setUserTasks(jumpListTasks(process.execPath));
-  if (process.argv.includes(STOP_ALL_AGENTS_FLAG)) {
-    void stopAllAgentsHeadless();
-    return;
-  }
-  let stopAllPending = false;
+  const startsNormally = claimStartup({
+    app,
+    platform: process.platform,
+    argv: process.argv,
+    execPath: process.execPath,
+    stopHeadless: () => void stopAllAgentsHeadless(),
+  });
+  if (!startsNormally) return;
 
   if (process.env.CONDUIT_E2E === '1') {
     const holding = new Set<E2eHoldPoint>();
@@ -2008,7 +2011,11 @@ app.whenReady().then(() => {
     }
     let destination = ownerWindowId;
     try {
-      if (job && osOpen?.window === 'new') destination = spawnWindow().id;
+      if (job && osOpen?.window === 'new') {
+        const opened = openExtraWindow();
+        if (!opened) throw new Error('the app is quitting');
+        destination = opened.id;
+      }
       const r = await openRepo(m.path, m.agentId, destination, {
         ...(m.confirm !== undefined ? { confirm: m.confirm } : {}),
         ...(Array.isArray(m.roots) ? { roots: m.roots } : {}),
@@ -2357,10 +2364,16 @@ app.whenReady().then(() => {
     w.focus();
   };
 
+  /** The menu report is the sign that the renderer can run a command. */
+  const canRunCommands = (id: number) => presence.isReady(id) && menuStates?.has(id) === true;
+
+  const openExtraWindow = createExtraWindowOpener({
+    isQuitting: () => isQuitting,
+    spawn: () => spawnWindow(),
+  });
+
   const readyQueue = createReadyQueue({
-    // The menu report is the sign that the renderer can run a command.
-    isReady: (id, m) =>
-      presence.isReady(id) && (m.type !== 'menu:command' || menuStates?.has(id) === true),
+    isReady: (id, m) => (m.type === 'menu:command' ? canRunCommands(id) : presence.isReady(id)),
     send: sendToWindow,
   });
 
@@ -2372,18 +2385,21 @@ app.whenReady().then(() => {
       const open = openWindows();
       return open.includes(lastFocusedWindowId) ? lastFocusedWindowId : open[0];
     },
+    focusedWindow: () => focusedWindowId,
+    isOpen: (id) => !isQuitting && openWindows().includes(id),
+    canRunCommands,
     reopen: () => {
       if (!isQuitting) heldLayout.reopen();
     },
     spawnEmpty: () => {
-      if (!isQuitting) spawnWindow();
+      openExtraWindow();
     },
     show: showWindow,
     post: (id, m) => readyQueue.post(id, m),
     checkForUpdate,
     openExternal: openExternalUrl,
     // The status icon has already asked.
-    stopAllAgents: () => stopAllAgents(() => Promise.resolve(true)),
+    stopAllAgents: () => stopAllRunner.run(() => Promise.resolve(true)),
     quit: () => app.quit(),
   });
 
@@ -5028,7 +5044,7 @@ app.whenReady().then(() => {
         case 'win:new':
           // Multi-window Slice A: open an additional empty window (no sessions). Its
           // ready→postState shows it with zero owned sessions → empty-state CTA.
-          spawnWindow();
+          openExtraWindow();
           break;
         case 'session:move': {
           // Multi-window Slice B: reassign a live session's owner window via the shared
@@ -5037,7 +5053,9 @@ app.whenReady().then(() => {
           if (!store.get(m.sessionId)) break;
           let targetId: number;
           if (m.target.kind === 'new') {
-            targetId = spawnWindow().id;
+            const opened = openExtraWindow();
+            if (!opened) break;
+            targetId = opened.id;
           } else {
             const tw = windows.get(m.target.windowId);
             // Reject a move to a window that is gone/closing (spec edge case): keep ownership
@@ -5073,7 +5091,8 @@ app.whenReady().then(() => {
           }
           // No window under the point → tear out a NEW window at the drop point.
           const display = screen.getDisplayNearestPoint(point).workArea;
-          const newWin = spawnWindow();
+          const newWin = openExtraWindow();
+          if (!newWin) break;
           newWin.setBounds(tearOutBounds(point, { width: 1440, height: 900 }, display));
           moveSessionToWindow(m.sessionId, newWin.id);
           log.info('window', 'drag-move', { sessionId: m.sessionId, targetId: 'tear-out' });
@@ -5838,8 +5857,8 @@ app.whenReady().then(() => {
   if (appMenu)
     menuStates = createMenuStates({
       focusedWindow: () => focusedWindowId,
-      windowsLeft: () => windows.size,
       apply: (state) => appMenu.setState(state),
+      rejected: (windowId) => log.warn('menu', 'malformed menu state ignored', { windowId }),
     });
   else Menu.setApplicationMenu(null);
   // Before the first window, which asks it where the traffic lights go.
@@ -6045,7 +6064,8 @@ app.whenReady().then(() => {
     const session = store.get(m.sessionId);
     if (!serverCalls.client() || !session || !offered.some((s) => s.id === session.id))
       return false;
-    const destination = m.window === 'new' ? spawnWindow().id : senderId;
+    const destination = m.window === 'new' ? openExtraWindow()?.id : senderId;
+    if (destination === undefined) return false;
     if (sessionOwner.get(session.id) !== destination) moveSessionToWindow(session.id, destination);
     completeOsOpen(job, session.id, {
       mode: 'existing',
@@ -6149,7 +6169,13 @@ app.whenReady().then(() => {
             openDocs: [],
             activeId: null,
           });
-      if (window === 'new') spawned = spawnWindow();
+      if (window === 'new') {
+        spawned = openExtraWindow();
+        if (!spawned) {
+          osOpenQueue.unshift(job);
+          return;
+        }
+      }
       const destination = spawned?.id ?? target.id;
       if (existing) {
         // With no saved destination, a file follows its existing session across windows.
@@ -6248,44 +6274,33 @@ app.whenReady().then(() => {
     };
   }
 
-  /** Stop all agents from outside a window: the Windows Jump List, or the macOS status icon. */
-  function stopAllAgents(confirm: () => Promise<boolean>): void {
-    if (stopAllPending) return;
-    stopAllPending = true;
-    void (async () => {
-      if (!(await confirm())) return;
-      if (!lifecycle) {
-        dialog.showErrorBox('Conduit', 'The background service is unavailable.');
-        return;
-      }
+  /** For the Windows Jump List and the macOS status icon. */
+  const stopAllRunner = createStopAllRunner({
+    stop: async () => {
+      if (!lifecycle) throw new Error('The background service is unavailable.');
       await lifecycle.stopAllAndContinue();
       // An open window shows this state itself.
       const after = lifecycle.current();
       if (process.platform === 'darwin' && windows.size === 0 && after.state === 'unavailable')
         throw new Error(after.detail ?? 'The background service did not respond.');
-    })()
-      .catch((error: unknown) => {
-        log.error('app', 'stop all agents failed', { err: String(error) });
-        dialog.showErrorBox('Conduit', error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        stopAllPending = false;
-      });
-  }
+    },
+    failed: (error) => {
+      log.error('app', 'stop all agents failed', { err: String(error) });
+      dialog.showErrorBox('Conduit', error instanceof Error ? error.message : String(error));
+    },
+  });
 
   app.on('second-instance', (_event, argv, cwd) => {
     log.info('app', 'second-instance');
     const target = focusedWindow();
-    if (argv.includes(STOP_ALL_AGENTS_FLAG)) {
-      if (stopAllPending) return;
-      if (target) {
-        if (target.isMinimized()) target.restore();
-        target.show();
-        target.focus();
-      }
-      stopAllAgents(() => confirmStopAllAgents(target));
+    if (
+      stopFromJumpList(argv, {
+        owner: target,
+        runner: stopAllRunner,
+        confirm: confirmStopAllAgents,
+      })
+    )
       return;
-    }
     void openArg(argv, target?.id ?? primaryWindowId, cwd || process.cwd());
     if (target && !activeOsOpen && process.env.CONDUIT_E2E !== '1') {
       if (target.isMinimized()) target.restore();
