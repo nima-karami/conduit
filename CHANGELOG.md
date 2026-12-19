@@ -6,6 +6,25 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Conduit for Apple silicon Macs updates itself: choose **Relaunch to update** and your sessions keep running. Install this version by hand once; later ones arrive in the app.
+- Conduit has a full Mac menu bar. Menu shortcuts follow the ones you set in **Settings**, and ⌘W closes only what is in front.
+- A menu bar icon on the Mac shows what needs you and opens it. Turn it off in **Settings › General**.
+- The Dock icon shows how many requests need you, and bounces once for an urgent alert.
+- Open a folder or file in Conduit from Finder, or drop it on the Dock icon.
+
+### Changed
+
+- On a Mac, closing the last window keeps Conduit and its sessions running. Click the Dock icon to bring the window back.
+- The top bar on a Mac closes the gap for the window buttons in full screen.
+- A failed update explains what happened in plain words.
+
+### Fixed
+
+- ⌘ shortcuts work on a Mac while an agent such as Claude Code has the terminal.
+- The editor menu names a change shortcut you rebound by its real keys, such as Ctrl+F7.
+
 ## [0.81.1] — 2026-12-18
 
 ### Fixed

@@ -6,7 +6,8 @@ import { searchIndexes } from '../../src/library/search';
 import { createSourceIndex } from '../../src/library/source-index';
 
 test('ranks skill metadata, paths and content in order, with path ties and bounded snippets', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'library-search-'));
+  // The store saves a source as its realpath, see docs/specs/archive/2026-12-11-library.md §3.
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'library-search-')));
   try {
     fs.mkdirSync(path.join(root, 'z-skill'));
     fs.writeFileSync(

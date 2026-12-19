@@ -314,12 +314,22 @@ export function readHook(
           output = deletePath(output, ['hooks']);
         if (before) backupOnce(fs, file + BACKUP_SUFFIX, before.raw);
         verify();
-        const target = before?.realPath ?? file;
-        if (remove && origin?.fileCreated && Object.keys(output).length === 0 && target === file) {
+        // Only a link at the file itself is the user's to keep; a linked parent (a linked home) is not.
+        if (
+          remove &&
+          origin?.fileCreated &&
+          Object.keys(output).length === 0 &&
+          !fs.lstatSync(file).isSymbolicLink()
+        ) {
           fs.unlinkSync(file);
         } else {
           const bom = before?.text.startsWith('\ufeff') ? '\ufeff' : '';
-          writeConfigAtomic(fs, target, bom + serializeJsonConfig(output), before?.mode);
+          writeConfigAtomic(
+            fs,
+            before?.realPath ?? file,
+            bom + serializeJsonConfig(output),
+            before?.mode,
+          );
         }
         return [];
       },

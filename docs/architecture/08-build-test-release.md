@@ -195,7 +195,7 @@ sequenceDiagram
 | Platform | State | Detail |
 |---|---|---|
 | Windows | Unsigned, signing-ready | [docs/WINDOWS-SIGNING.md](../WINDOWS-SIGNING.md) |
-| macOS | Ad-hoc signed test builds only, no auto-update | [docs/MACOS-TESTING.md](../MACOS-TESTING.md), [.github/workflows/build-mac.yml](../../.github/workflows/build-mac.yml) |
+| macOS | Self-signed with one long-lived certificate, updates itself; not notarized | [docs/MACOS-SIGNING.md](../MACOS-SIGNING.md), [.github/workflows/release.yml](../../.github/workflows/release.yml) |
 | Linux | No signing step | `.deb` and AppImage from the release workflow |
 
 ## Alternatives we rejected

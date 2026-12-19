@@ -8,6 +8,7 @@ import {
   createQuitGrant,
   GRANT_TTL_MS,
   type GuardAsk,
+  type GuardReason,
   openWindowIds,
   SHOWN_TIMEOUT_MS,
 } from '../../src/close-guard';
@@ -20,12 +21,16 @@ function setup(
 ) {
   const live = [...ids];
   const calls: Call[] = [];
+  const countedFor: GuardReason[] = [];
   const boxes: { id: number; signal: AbortSignal; resolve: (v: boolean) => void }[] = [];
   const deps: CloseGuardDeps = {
     windowIds: () => [...live],
     prepare: (id) => calls.push(['prepare', id]),
     focus: (id) => calls.push(['focus', id]),
-    counts: (id) => ({ running: id * 10, busy: id }),
+    counts: (id, reason) => {
+      countedFor.push(reason);
+      return { running: id * 10, busy: id };
+    },
     ask: (id, ask) => calls.push(['ask', id, { ...ask }]),
     abort: (id, requestId) => calls.push(['abort', id, requestId]),
     confirmUnresponsive: (id, signal) =>
@@ -67,7 +72,7 @@ function setup(
     live.push(id);
     guard.onWindowCreated(id);
   };
-  return { guard, calls, of, asks, lastAskOf, answer, show, gone, add, boxes };
+  return { guard, calls, countedFor, of, asks, lastAskOf, answer, show, gone, add, boxes };
 }
 
 beforeEach(() => {
@@ -75,6 +80,16 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('createCloseGuard — counts', () => {
+  it('asks for them with the reason, so a close that ends nothing can count nothing', () => {
+    const { guard, countedFor, answer } = setup([1]);
+    guard.requestWindowClose(1);
+    answer(1, false);
+    guard.requestAppQuit('quit');
+    expect(countedFor).toEqual(['windowClose', 'quit']);
+  });
 });
 
 describe('createCloseGuard — app quit', () => {

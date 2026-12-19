@@ -11,11 +11,13 @@ import {
   type IpcMainEvent,
   ipcMain,
   Menu,
+  autoUpdater as nativeAutoUpdater,
   nativeImage,
   powerMonitor,
   screen,
   session,
   shell,
+  Tray,
   type WebContents,
   webContents,
 } from 'electron';
@@ -161,7 +163,7 @@ import type {
   WebviewToHost,
 } from '../src/protocol';
 import { summarizeQueue } from '../src/queue-summary';
-import { busySessions, runningSessions } from '../src/quit-guard';
+import { busySessions, runningSessions, stopAgentsFailureCopy } from '../src/quit-guard';
 import { resolveRangePreset } from '../src/range-preset';
 import { createGrantStore, hostCanonical } from '../src/read-grants';
 import { releaseNotesAckVersion, releaseNotesDecision } from '../src/release-notes-decision';
@@ -209,6 +211,7 @@ import {
   validateTerminalImages,
 } from '../src/terminal-attachments';
 import { groundForTheme } from '../src/theme-ground';
+import { profileLabelOf } from '../src/tray-view';
 import { loadTsconfigChain } from '../src/tsconfig-discovery';
 import { type TsconfigDTO, toTsconfigDTO } from '../src/tsconfig-map';
 import type { BriefRequest, Session } from '../src/types';
@@ -235,6 +238,7 @@ import type {
   TerminalPasteResult,
   TerminalPasteTarget,
 } from '../webview/terminal-paste';
+import { createAppMenu, isHeldCombo } from './app-menu';
 import { AppSessionStore, type SessionDiff } from './app-session-store';
 import { extractOpenTargets, gitRootOf, type OpenTarget } from './arg-utils';
 import { BoardWatcher } from './board-watcher';
@@ -265,6 +269,7 @@ import {
   writeReviewNotesArtifactFile,
   writeSpec,
 } from './conduit-fs';
+import { createDock } from './dock';
 import { createDragOutHost } from './drag-out-host';
 import { createFolderPicker } from './folder-picker';
 import { createHcEvents } from './hc-events';
@@ -276,13 +281,25 @@ import { createLspSearchContext, hostPlatformOf } from './lsp-search-context';
 import { startLanguageServer } from './lsp-server';
 import { watchServerRoot } from './lsp-watcher';
 import {
+  createHeldLayout,
+  createLastWindowClose,
+  createMacShell,
+  createPendingActivations,
+  createReadyQueue,
+  createUpdateQuit,
+  type WindowSnapshot,
+} from './mac-lifecycle';
+import {
   disconnectOutcome,
   MACHINE_OK,
   machineActionReply,
   openSetupPaneReply,
   probeAgentsReply,
 } from './machine-replies';
+import { createMenuStates, type MenuStates } from './menu-states';
+import { createNeedsCounts } from './needs-counts';
 import { NotesWatcher } from './notes-watcher';
+import { createOpenFileIntake } from './open-file-intake';
 import { OpenFileWatcher } from './open-file-watcher';
 import { createOsFileClipboard, spawnPowerShell } from './os-file-clipboard';
 import { showOsNotification } from './os-notification';
@@ -320,10 +337,18 @@ import { createPendingAppCreateMatcher, createServerEventRouter } from './server
 import { createServerLifecycle } from './server-lifecycle';
 import { SessionFolderRuntime } from './session-folder-runtime';
 import { installSkill, listSkills } from './skills-service';
+import { createStatusItem } from './status-item';
 import { createTerminalHost } from './terminal-host';
 import { createTerminalLinkFactory } from './terminal-link';
 import { readTerminalPaste } from './terminal-paste';
-import { checkForUpdate, initUpdater, quitAndInstall } from './updater';
+import {
+  canInstallUpdate,
+  checkForUpdate,
+  initUpdater,
+  quitAndInstall,
+  updateStatusForNewWindow,
+} from './updater';
+import { createWindowChrome, type WindowChrome } from './window-chrome';
 import { closeWindowSessions, reconcileSessionOwners } from './window-session-close';
 
 function readBundledChangelog(): string | null {
@@ -405,6 +430,13 @@ if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', path.join(app.getPath('appData'), 'Conduit (dev)'));
 }
 
+// Registered before `ready`: a file that launches the app from Finder arrives first.
+const openFileIntake = createOpenFileIntake({ defer: (fn) => setImmediate(fn) });
+app.on('open-file', (ev, file) => {
+  ev.preventDefault();
+  openFileIntake.push(file);
+});
+
 // Multi-window registry (Slice A). One engine, many views: every BrowserWindow is a
 // view onto the subset of sessions it owns. `sessionOwner` maps a sessionId to its
 // owning window id; `windows` holds the live windows. The first window created at
@@ -415,6 +447,10 @@ const sessionOwner: OwnerMap = new Map();
 // window without one starts at defaults (sidebar-agent-tree spec §3).
 const sidebarUiByWindow = new Map<number, SidebarUiState>();
 let primaryWindowId = -1;
+// macOS only. Module-level because the createWindow factory places each window's traffic lights.
+let windowChrome: WindowChrome | null = null;
+// macOS only. Module-level because the createWindow factory reports each window's focus.
+let menuStates: MenuStates | null = null;
 // Stable 1-based display ordinal per window id, assigned in creation order. Used as the
 // fallback `win:list` title ("Window 2") for a window that owns no named session yet, so
 // the move picker stays stable even as windows open/close (multi-window Slice B).
@@ -966,15 +1002,7 @@ function createWindow(opts: {
     // (.winctl); on macOS the native traffic lights stay (titleBarStyle:'hidden' keeps
     // them) and the renderer omits .winctl.
     titleBarStyle: 'hidden',
-    // macOS only: nudge the native traffic lights to sit vertically centered in the
-    // default top bar. Offset is from the window's true top-left corner, so it
-    // includes --win-pad (12px) + the topbar's 1px border on top of half the 57px
-    // bar height (--density-topbar-h at default density) — tuned visually against
-    // real hardware, not computed from that alone. Compact density (~47px bar),
-    // fullscreen (lights hidden), and the neon theme (--win-pad: 0, bar sits 12px
-    // higher) are all knowingly imperfect here — see
-    // docs/specs/archive/2026-08-08-mac-topbar-layout.md Edge cases. No-op off-darwin.
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 28, y: 33 } } : {}),
+    ...(windowChrome ? { trafficLightPosition: windowChrome.lightsPosition() } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -995,6 +1023,7 @@ function createWindow(opts: {
   });
 
   windows.set(w.id, w);
+  windowChrome?.attach(w);
   windowOrdinal.set(w.id, nextWindowOrdinal++);
   if (opts.primary) primaryWindowId = w.id;
   lastFocusedWindowId = w.id;
@@ -1016,6 +1045,7 @@ function createWindow(opts: {
     focusedWindowId = w.id;
     lastFocusedWindowId = w.id;
     w.flashFrame(false);
+    menuStates?.focused(w.id);
     onWindowFocus?.();
     // The focused window changes the picker's "current" framing; cheap to re-broadcast.
     broadcastWinList?.();
@@ -1187,7 +1217,7 @@ app.whenReady().then(() => {
     void stopAllAgentsHeadless();
     return;
   }
-  let jumpListStopPending = false;
+  let stopAllPending = false;
 
   if (process.env.CONDUIT_E2E === '1') {
     const holding = new Set<E2eHoldPoint>();
@@ -1616,21 +1646,16 @@ app.whenReady().then(() => {
         windowId,
       } satisfies HostToWebview);
     }
-    flushPendingActivations();
+    pendingActivations.flush();
   };
 
-  // MCP opens with focus: activated once the session is in its owner's state, never before.
-  const pendingActivate = new Set<string>();
-  const flushPendingActivations = () => {
-    for (const id of pendingActivate) {
-      if (!store.get(id)) continue;
-      pendingActivate.delete(id);
-      windowFor(id)?.webContents.send('to-webview', {
-        type: 'activateSession',
-        sessionId: id,
-      } satisfies HostToWebview);
-    }
-  };
+  // MCP opens with focus: activated once the session is in its owner's state, never before. On a Mac
+  // the owner can be a window that just opened for it, whose renderer is still loading.
+  const pendingActivations = createPendingActivations({
+    ownerWindow: (id) => windowFor(id)?.id,
+    isListed: (id) => store.get(id) !== undefined,
+    post: (id, m) => (process.platform === 'darwin' ? readyQueue.post(id, m) : sendToWindow(id, m)),
+  });
 
   // win:list (multi-window Slice B): the open windows + owned-session counts for the
   // "Move to window…" picker. Broadcast to every window; each renderer filters out its own
@@ -1652,22 +1677,46 @@ app.whenReady().then(() => {
   // populated final state is captured by the non-debounced call in `before-quit`.
   // The current multi-window layout (bounds + owned session ids). Shared by the debounced
   // async persist and the synchronous quit-flush so the snapshot shape lives in one place.
-  const buildLayoutSnapshot = (): WindowLayout[] => {
+  const snapshotWindows = (): WindowSnapshot[] => {
     const all = store.list();
     return [...windows.values()].map((w) => {
       const sidebarUi = sidebarUiByWindow.get(w.id);
       return {
-        bounds: w.getBounds(),
-        sessionIds: sessionsOwnedBy(sessionOwner, w.id, all).map((s) => s.id),
-        ...(sidebarUi ? { sidebarUi } : {}),
+        windowId: w.id,
+        layout: {
+          bounds: w.getBounds(),
+          sessionIds: sessionsOwnedBy(sessionOwner, w.id, all).map((s) => s.id),
+          ...(sidebarUi ? { sidebarUi } : {}),
+        },
       };
     });
   };
 
+  // What a Mac brings back after its last window closed, whatever `restoreSessions` says: the app
+  // and its sessions never stopped (mac-app spec §3).
+  const heldLayout = createHeldLayout({
+    snapshot: snapshotWindows,
+    isOpen: (id) => openWindows().includes(id),
+    unownedSessions: () => {
+      const open = new Set(openWindows());
+      return store
+        .list()
+        .filter((s) => !open.has(sessionOwner.get(s.id) ?? -1) && !pendingCreates.isHeld(s.id))
+        .map((s) => s.id);
+    },
+    open: (plan) => {
+      for (const id of openLayout(plan)) reopenedWindows.add(id);
+      pendingActivations.flush();
+      log.info('window', 'layout-reopen', { windows: plan.length });
+    },
+  });
+  /** Their editor tabs come back too, like their sessions. */
+  const reopenedWindows = new Set<number>();
+
   const persistLayout = () => {
     // A quit has already written the final snapshot synchronously (flushStateSync).
     if (!settings.restoreSessions || isQuitting) return;
-    const snapshot = buildLayoutSnapshot();
+    const snapshot = heldLayout.current();
     if (snapshot.length === 0) return;
     log.debug('window', 'layout-persist', { windows: snapshot.length });
     persistFile(windowsLayoutFile(), serializeWindowLayout(snapshot), 'windows.json');
@@ -1692,7 +1741,7 @@ app.whenReady().then(() => {
     if (reviewMarksDirty)
       write(reviewMarksFile(), serializeMarksFile(reviewMarks), 'review-marks.json');
     if (settings.restoreSessions) {
-      const snapshot = buildLayoutSnapshot();
+      const snapshot = heldLayout.current();
       if (snapshot.length > 0)
         write(windowsLayoutFile(), serializeWindowLayout(snapshot), 'windows.json');
     }
@@ -2037,7 +2086,10 @@ app.whenReady().then(() => {
   // Auto-update lifecycle (no-op in dev; active only in packaged builds). Update events are
   // shared notifications — broadcast to every window.
   const stopUpdater = initUpdater(
-    broadcast,
+    (msg) => {
+      broadcast(msg);
+      return [...windows.keys()].some((id) => presence.isReady(id));
+    },
     (event, data) => log.info('updater', event, data),
     () => ({
       focused: BrowserWindow.getAllWindows().some((w) => w.isFocused()),
@@ -2078,10 +2130,28 @@ app.whenReady().then(() => {
     }
   >();
 
+  const lastWindowClose = createLastWindowClose({
+    platform: process.platform,
+    openWindows: () => openWindowCount(),
+  });
+
   const closeFallbackDeps = {
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimer: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>),
     log: (message: string) => log.warn('window', message),
+  };
+
+  /** The stop-failure question when no window is open to show it. */
+  const askStopFailure = async (reason: string): Promise<'retry' | 'leave' | 'cancel'> => {
+    const { message, buttons } = stopAgentsFailureCopy(reason);
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message,
+      buttons,
+      defaultId: 2,
+      cancelId: 2,
+    });
+    return response === 0 ? 'retry' : response === 1 ? 'leave' : 'cancel';
   };
 
   const closeGuard = createCloseGuard({
@@ -2094,7 +2164,8 @@ app.whenReady().then(() => {
       w.focus();
     },
     focus: (id) => liveWindow(id)?.focus(),
-    counts: (id) => {
+    counts: (id, reason) => {
+      if (reason === 'windowClose' && lastWindowClose.asked(id)) return { running: 0, busy: 0 };
       const sessions = sessionsOwnedBy(sessionOwner, id, store.list());
       return { running: runningSessions(sessions).length, busy: busySessions(sessions).length };
     },
@@ -2129,6 +2200,11 @@ app.whenReady().then(() => {
       const finish = () => {
         quitAsks.clear();
         stopAgentsOnQuit = false;
+        if (reason === 'update' && process.platform === 'darwin') {
+          if (canInstallUpdate()) updateQuit.begin();
+          else closeGuard.unlockAnswered();
+          return;
+        }
         quitGrant.issue();
         if (reason === 'update') quitAndInstall();
         else setImmediate(() => app.quit());
@@ -2141,7 +2217,7 @@ app.whenReady().then(() => {
         stop: () => lifecycle?.stopAll() ?? Promise.resolve({ ok: false }),
         failure: async (failureReason) => {
           const w = focusedWindow() ?? liveWindow(primaryWindowId);
-          if (!w) return 'cancel';
+          if (!w) return process.platform === 'darwin' ? askStopFailure(failureReason) : 'cancel';
           const requestId = ++stopFailureRequestId;
           return new Promise<'retry' | 'leave' | 'cancel'>((resolve) => {
             const closed = () => settle('cancel');
@@ -2180,21 +2256,40 @@ app.whenReady().then(() => {
       stopAgentsOnQuit = false;
       const ask = quitAsks.get(id);
       quitAsks.delete(id);
+      const close = () => {
+        windowConfirmed.add(id);
+        if (w.isDestroyed()) return;
+        armCloseFallback(w, closeFallbackDeps);
+        w.close();
+      };
+      const outcome = lastWindowClose.proceed(id);
+      if (outcome === 'askAgain') {
+        closeDecision(w);
+        return;
+      }
+      if (outcome === 'keep') {
+        heldLayout.hold();
+        persistLayout();
+        close();
+        return;
+      }
       windowClosing.add(id);
       void closeWindowSessions({
         sessionIds: sessionsOwnedBy(sessionOwner, id, store.list()).map((s) => s.id),
         remove: (sessionId) => callServer('sessions.remove', { sessionId }).then(() => {}),
         close: () => {
           windowClosing.delete(id);
-          windowConfirmed.add(id);
-          if (w.isDestroyed()) return;
-          armCloseFallback(w, closeFallbackDeps);
-          w.close();
+          close();
         },
         failed: (message) => {
           windowClosing.delete(id);
           log.warn('window', 'session removal on close failed', { windowId: id, message });
           if (!liveWindow(id)) return;
+          // A sibling that closed meanwhile as the last window left its sessions to this one.
+          if (heldLayout.release()) {
+            sessionsApplied([]);
+            postState();
+          }
           if (ask)
             w.webContents.send('to-webview', {
               type: 'quitAborted',
@@ -2221,6 +2316,75 @@ app.whenReady().then(() => {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     onExpire: () => closeGuard.unlockAnswered(),
+  });
+
+  const updateQuit = createUpdateQuit({
+    platform: process.platform,
+    setQuitting: (on) => {
+      isQuitting = on;
+    },
+    save: () => {
+      log.info('updater', 'installing');
+      heldLayout.hold();
+      flushStateSync();
+    },
+    openWindows: () => BrowserWindow.getAllWindows().length,
+    closeWindows: () => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        armCloseFallback(w, closeFallbackDeps);
+        w.close();
+      }
+    },
+    install: quitAndInstall,
+    reset: () => {
+      log.warn('updater', 'install failed; reopening');
+      closeGuard.unlockAnswered();
+      heldLayout.reopen();
+      macShell.openConduit();
+    },
+  });
+  if (process.platform === 'darwin') {
+    // Not a window's 'closed': Electron still counts the window while that runs.
+    app.on('window-all-closed', () => updateQuit.windowsClosed());
+    nativeAutoUpdater.on('error', () => updateQuit.failed());
+  }
+
+  const showWindow = (id: number) => {
+    const w = liveWindow(id);
+    if (!w) return;
+    if (w.isMinimized()) w.restore();
+    if (process.env.CONDUIT_E2E !== '1') w.show();
+    w.focus();
+  };
+
+  const readyQueue = createReadyQueue({
+    // The menu report is the sign that the renderer can run a command.
+    isReady: (id, m) =>
+      presence.isReady(id) && (m.type !== 'menu:command' || menuStates?.has(id) === true),
+    send: sendToWindow,
+  });
+
+  /** Commands the native macOS menus run; they work with no window open. */
+  const macShell = createMacShell({
+    platform: process.platform,
+    openWindow: () => {
+      if (isQuitting) return undefined;
+      const open = openWindows();
+      return open.includes(lastFocusedWindowId) ? lastFocusedWindowId : open[0];
+    },
+    reopen: () => {
+      if (!isQuitting) heldLayout.reopen();
+    },
+    spawnEmpty: () => {
+      if (!isQuitting) spawnWindow();
+    },
+    show: showWindow,
+    post: (id, m) => readyQueue.post(id, m),
+    checkForUpdate,
+    openExternal: openExternalUrl,
+    // The status icon has already asked.
+    stopAllAgents: () => stopAllAgents(() => Promise.resolve(true)),
+    quit: () => app.quit(),
   });
 
   // Closing the last window is a quit (its sessions are kept for restore); closing any other window
@@ -2400,7 +2564,7 @@ app.whenReady().then(() => {
         sessionId: e.sessionId,
       } satisfies HostToWebview);
     // An app open focuses through its own openRepo:result; an MCP open is activated here.
-    else if (e.openerSessionId !== undefined) pendingActivate.add(e.sessionId);
+    else if (e.openerSessionId !== undefined) pendingActivations.add(e.sessionId);
     if (store.get(e.sessionId)) {
       postState();
       broadcastWinList?.();
@@ -2433,7 +2597,7 @@ app.whenReady().then(() => {
     repoScanner.forget(id);
     repoTrackerHost.tracker.dropSession(id);
     removeOwner(sessionOwner, id);
-    pendingActivate.delete(id);
+    pendingActivations.forget(id);
     pendingOsActivations.delete(id);
     for (let i = editorOpens.length - 1; i >= 0; i--)
       if (editorOpens[i].sessionId === id) editorOpens.splice(i, 1);
@@ -2488,17 +2652,29 @@ app.whenReady().then(() => {
     schedulePresence();
   };
 
+  /** The Dock bounces for the whole app, so it needs no window. */
+  const alertUser = (w: BrowserWindow | undefined) => {
+    if (dock) dock.alert();
+    else w?.flashFrame(true);
+  };
+
   const notifyAttention = (sessionId: string, edge: ServerEvents['attention.edge']) => {
     const session = store.get(sessionId);
     if (!session) return;
-    windowFor(sessionId)?.flashFrame(true);
+    alertUser(windowFor(sessionId));
     showOsNotification(attentionBody(session.name, edge), () => {
       const w = windowFor(sessionId);
       if (w) {
         w.show();
         w.focus();
         sendToOwner(sessionId, { type: 'activateSession', sessionId });
+        return;
       }
+      macShell.ensureWindow();
+      const owner = sessionOwner.get(sessionId);
+      if (owner === undefined || !liveWindow(owner)) return;
+      showWindow(owner);
+      readyQueue.post(owner, { type: 'activateSession', sessionId });
     });
   };
 
@@ -2510,7 +2686,11 @@ app.whenReady().then(() => {
     broadcastState: () => postState(),
     broadcast: (m) => {
       if (m.type === 'timer:state') lastTimers = m;
-      if (m.type === 'mcp:state') lastMcp = m;
+      if (m.type === 'mcp:state') {
+        lastMcp = m;
+        needsCounts?.needs(m.state);
+      }
+      if (m.type === 'network:state') needsCounts?.network(m.state);
       broadcast(m);
     },
     sendToWindow: (id, m) => {
@@ -2529,7 +2709,10 @@ app.whenReady().then(() => {
       w.focus();
     },
     openFileInEditor: sendOpenFileInEditor,
-    sessionsApplied,
+    sessionsApplied: (diffs) => {
+      sessionsApplied(diffs);
+      needsCounts?.sessions(store.list());
+    },
     onServerSettings: (s) => {
       const missing = SERVER_SETTINGS_KEYS.filter((key) => !Object.hasOwn(s, key));
       const keysChanged = missing.join(',') !== missingServerKeys.join(',');
@@ -2552,25 +2735,32 @@ app.whenReady().then(() => {
       // Runtime health is per connection; a late event after a drop has no server behind it.
       if (serverUiState.state !== 'connected') return;
       serverUiState = { ...serverUiState, runtime: h };
+      needsCounts?.health(h.state);
       broadcast({ type: 'server:state', state: serverUiState });
     },
     osAttention: () => settings.osAttention,
     anyWindowFocused: () => BrowserWindow.getFocusedWindow() !== null,
     notifyAttention,
     notifyRemoteAttention: (edge) => {
-      focusedWindow()?.flashFrame(true);
+      alertUser(focusedWindow());
       showOsNotification(remoteAttentionBody(edge), () => {
+        const { machineId, sessionId } = edge;
         const w = windows.get(lastFocusedWindowId) ?? windows.values().next().value;
-        if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return;
+        if (!w) {
+          const opened = macShell.ensureWindow();
+          if (opened !== undefined)
+            readyQueue.post(opened, { type: 'activateRemote', machineId, sessionId });
+          return;
+        }
+        if (w.isDestroyed() || w.webContents.isDestroyed()) return;
         if (!e2e) w.show();
         w.focus();
-        const { machineId, sessionId } = edge;
         w.webContents.send('to-webview', { type: 'activateRemote', machineId, sessionId });
       });
     },
     flash: (sessionId) => {
       const w = windowFor(sessionId);
-      if (w && !w.isFocused()) w.flashFrame(true);
+      if (!w?.isFocused()) alertUser(w);
     },
     place,
     noteStopping: (reason) => lifecycle?.noteStopping(reason),
@@ -2683,6 +2873,7 @@ app.whenReady().then(() => {
     lifecycle.onState((s) => {
       log.info('server', `state ${s.state}`, { ...s });
       serverCalls.stateChanged(s);
+      needsCounts?.connection(s.state);
       serverUiState = s.state === 'connected' ? { state: 'connected' } : s;
       broadcast({ type: 'server:state', state: serverUiState });
     });
@@ -2702,6 +2893,11 @@ app.whenReady().then(() => {
           }
           if (lifecycle?.client() !== c) return;
           serverCalls.connected(c);
+          // The snapshot has no linked machines, and network.changed may be a long way off.
+          if (needsCounts)
+            c.call('link.list', {}).then(needsCounts.network, (err: unknown) =>
+              log.warn('server', 'link.list failed', { err: String(err) }),
+            );
           terminals.serverConnected();
           c.call('server.setLogging', {
             logging: settings.logging,
@@ -2767,7 +2963,7 @@ app.whenReady().then(() => {
           // One-shot tab restore (editor-tabs-persist): the renderer applies it once, after its
           // sessions land, and drops docs whose session this window doesn't own. Gated on the
           // same setting as session restore — off ⇒ no message ⇒ no tabs (spec §3.3 D5).
-          if (settings.restoreSessions && lastDocs.length > 0) {
+          if ((settings.restoreSessions || reopenedWindows.has(senderId)) && lastDocs.length > 0) {
             replyHere({ type: 'restoreDocs', docs: lastDocs });
           }
           // Reviewed marks, to the window that just loaded (like restoreDocs above). An EMPTY
@@ -2781,7 +2977,12 @@ app.whenReady().then(() => {
           // Before the first snapshot these arrive with it, as broadcasts.
           if (lastTimers) replyHere(lastTimers);
           if (lastMcp) replyHere(lastMcp);
+          {
+            const updateStatus = updateStatusForNewWindow();
+            if (updateStatus) replyHere(updateStatus);
+          }
           flushPendingOsOpens(senderId);
+          readyQueue.flush(senderId);
           break;
         case 'log': {
           // Back-compatible: a bare {type:'log', message} defaults to info / scope 'renderer'.
@@ -3817,6 +4018,8 @@ app.whenReady().then(() => {
             settings,
           );
           persistFile(settingsFile(), serializeSettings(settings), 'settings.json');
+          windowChrome?.setLook(settings);
+          statusItem?.setEnabled(settings.menuBarIcon);
           // Push the new diagnostics level to the live logger (no restart). Log AFTER the
           // level update so a just-enabled level captures its own enabling.
           log.setLevel(settings.logging ? settings.logLevel : 'off');
@@ -4818,6 +5021,10 @@ app.whenReady().then(() => {
           replyHere({ type: 'validateCommitsResult', sessionId: m.sessionId, results, root });
           break;
         }
+        case 'menu:state':
+          menuStates?.report(senderId, m.state);
+          readyQueue.flush(senderId);
+          break;
         case 'win:new':
           // Multi-window Slice A: open an additional empty window (no sessions). Its
           // ready→postState shows it with zero owned sessions → empty-state CTA.
@@ -4876,6 +5083,10 @@ app.whenReady().then(() => {
           checkForUpdate();
           break;
         case 'updateRelaunch':
+          if (!canInstallUpdate()) {
+            log.info('updater', 'install requested before the update was ready');
+            break;
+          }
           closeGuard.requestAppQuit('update', senderId);
           break;
         case 'server:retry':
@@ -5469,7 +5680,8 @@ app.whenReady().then(() => {
   let tornDown = false;
   app.on('before-quit', (ev) => {
     if (tornDown) return;
-    if (!quitGrant.consume()) {
+    // A Mac install asked before its windows closed, and that can outlast the grant.
+    if (!updateQuit.inProgress() && !quitGrant.consume()) {
       // Snapshot first: if the process dies while the guard waits, state is already on disk (B2).
       flushStateSync();
       ev.preventDefault();
@@ -5477,6 +5689,11 @@ app.whenReady().then(() => {
       return;
     }
     tornDown = true;
+    updateQuit.committed();
+    appMenu?.dispose();
+    needsCounts?.dispose();
+    statusItem?.dispose();
+    dock?.dispose();
     // Flag the quit BEFORE the cleanup below so the per-window close events fired during
     // teardown take the quit branch (preserve sessions for restore), not the per-window
     // dispose branch (Slice C).
@@ -5528,6 +5745,7 @@ app.whenReady().then(() => {
       onClose: onWindowClose,
       onNavigationStart: (windowId) => {
         presence.startLoading(windowId);
+        menuStates?.loading(windowId);
         abandonOsPicker(windowId);
         schedulePresence();
       },
@@ -5535,6 +5753,7 @@ app.whenReady().then(() => {
         closeGuard.onWindowGone(windowId);
         // A crashed renderer that is not reloaded fires no navigation, so reset here too.
         presence.startLoading(windowId);
+        menuStates?.loading(windowId);
         abandonOsPicker(windowId);
         schedulePresence();
       },
@@ -5565,6 +5784,13 @@ app.whenReady().then(() => {
         folders.windowClosed(windowId);
         remotePanes.windowClosed(windowId);
         remoteFiles.windowClosed(windowId);
+        readyQueue.drop(windowId);
+        menuStates?.closed(windowId);
+        reopenedWindows.delete(windowId);
+        // Sessions that outlive their window (mac-app spec §3) must not keep streaming to it.
+        if (process.platform === 'darwin')
+          for (const s of sessionsOwnedBy(sessionOwner, windowId, store.list()))
+            terminals.dispose(s.id);
         log.info('window', 'closed', { windowId });
         // A closed window drops out of the move picker (Slice B).
         broadcastWinList?.();
@@ -5593,7 +5819,78 @@ app.whenReady().then(() => {
     return w;
   }
 
-  Menu.setApplicationMenu(null);
+  /** Owners are assigned in the same turn, so they are in place before a window asks for state. */
+  function openLayout(plan: WindowLayout[]): number[] {
+    const workAreas = screen.getAllDisplays().map((d) => d.workArea);
+    return plan.map((planned, i) => {
+      const w = spawnWindow({ primary: i === 0 });
+      w.setBounds(clampBoundsToDisplays(planned.bounds, workAreas));
+      if (planned.sidebarUi) sidebarUiByWindow.set(w.id, planned.sidebarUi);
+      for (const id of planned.sessionIds) assignOwner(sessionOwner, id, w.id);
+      return w.id;
+    });
+  }
+
+  // ── macOS surfaces (mac-app spec §4 and §5): created here once, disposed in before-quit ──
+  const isMac = process.platform === 'darwin';
+  const buildMenu = (t: Electron.MenuItemConstructorOptions[]) => Menu.buildFromTemplate(t);
+  const appMenu = isMac ? createAppMenu({ Menu, actions: macShell, appName: app.name }) : null;
+  if (appMenu)
+    menuStates = createMenuStates({
+      focusedWindow: () => focusedWindowId,
+      windowsLeft: () => windows.size,
+      apply: (state) => appMenu.setState(state),
+    });
+  else Menu.setApplicationMenu(null);
+  // Before the first window, which asks it where the traffic lights go.
+  if (isMac) windowChrome = createWindowChrome({ look: settings });
+  const statusItem = isMac
+    ? createStatusItem({
+        createTray: () => {
+          // Electron picks up statusTemplate@2x.png by name.
+          const image = nativeImage.createFromPath(
+            path.join(__dirname, '..', 'assets', 'mac', 'statusTemplate.png'),
+          );
+          image.setTemplateImage(true);
+          return new Tray(image);
+        },
+        buildMenu,
+        confirm: async (copy) =>
+          (
+            await dialog.showMessageBox({
+              type: 'warning',
+              buttons: [copy.cancel, copy.confirm],
+              defaultId: 0,
+              cancelId: 0,
+              message: copy.title,
+              detail: copy.body,
+            })
+          ).response === 1,
+        onError: (err) => log.warn('tray', 'stop confirmation failed', { err: String(err) }),
+        actions: macShell,
+        profileLabel: profileLabelOf(userData(), app.getPath('appData'), '/'),
+      })
+    : null;
+  statusItem?.setEnabled(settings.menuBarIcon);
+  const dock =
+    isMac && app.dock
+      ? createDock({
+          dock: app.dock,
+          buildMenu,
+          actions: macShell,
+          osAttention: () => settings.osAttention,
+        })
+      : null;
+  const needsCounts = isMac
+    ? createNeedsCounts({
+        publish: (counts) => {
+          statusItem?.setCounts(counts);
+          dock?.setCounts(counts);
+        },
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      })
+    : null;
 
   // Restore the multi-window LAYOUT (Slice C, overrides Slice A D-4): the windows at their saved
   // bounds, each owning its saved sessions. The server's list arrives once connected; a session
@@ -5606,22 +5903,13 @@ app.whenReady().then(() => {
     savedLayout,
     savedLayout.flatMap((w) => w.sessionIds),
   );
-  const workAreas = screen.getAllDisplays().map((d) => d.workArea);
-  for (let i = 0; i < restorePlan.length; i++) {
-    const planned = restorePlan[i];
-    const w = spawnWindow({ primary: i === 0 });
-    w.setBounds(clampBoundsToDisplays(planned.bounds, workAreas));
-    if (planned.sidebarUi) sidebarUiByWindow.set(w.id, planned.sidebarUi);
-    for (const id of planned.sessionIds) assignOwner(sessionOwner, id, w.id);
-  }
+  openLayout(restorePlan);
   // planLayoutRestore always yields ≥1 window, but guard against an empty plan defensively.
   if (windows.size === 0) spawnWindow({ primary: true });
   log.info('window', 'layout-restore', { windows: windows.size });
   postState();
 
-  app.on('activate', () => {
-    if (windows.size === 0) spawnWindow({ primary: true });
-  });
+  app.on('activate', () => macShell.activated());
 
   // Harden every guest <webview>'s own webContents once (app-level, not per window): gate every
   // window-open (no guest ever gets a real window) and block non-http(s) navigation.
@@ -5676,7 +5964,12 @@ app.whenReady().then(() => {
     });
     // Focus inside a guest page means the host renderer never sees these keydowns, and
     // <webview> exposes no DOM equivalent of before-input-event.
-    contents.on('before-input-event', (_ev, input) => {
+    contents.on('before-input-event', (ev, input) => {
+      // First: a held Close Tab must not reach the menu again from the next web tab.
+      if (menuStates && isHeldCombo(input, menuStates.closeTabCombo())) {
+        ev.preventDefault();
+        return;
+      }
       if (input.type !== 'keyDown' || !isPreviewGuest()) return;
       const key =
         input.key === 'Escape'
@@ -5791,6 +6084,8 @@ app.whenReady().then(() => {
     const job = osOpenQueue[0];
     if (!job || activeOsOpen || holdOsOpenForTest || isQuitting) return;
     const target = liveWindow(job.windowId) ?? focusedWindow() ?? windows.values().next().value;
+    // The window this opens shows the job once it is ready.
+    if (!target) macShell.ensureWindow();
     if (!target || !presence.isReady(target.id)) return;
     job.windowId = target.id;
     activeOsOpen = job;
@@ -5953,29 +6248,42 @@ app.whenReady().then(() => {
     };
   }
 
+  /** Stop all agents from outside a window: the Windows Jump List, or the macOS status icon. */
+  function stopAllAgents(confirm: () => Promise<boolean>): void {
+    if (stopAllPending) return;
+    stopAllPending = true;
+    void (async () => {
+      if (!(await confirm())) return;
+      if (!lifecycle) {
+        dialog.showErrorBox('Conduit', 'The background service is unavailable.');
+        return;
+      }
+      await lifecycle.stopAllAndContinue();
+      // An open window shows this state itself.
+      const after = lifecycle.current();
+      if (process.platform === 'darwin' && windows.size === 0 && after.state === 'unavailable')
+        throw new Error(after.detail ?? 'The background service did not respond.');
+    })()
+      .catch((error: unknown) => {
+        log.error('app', 'stop all agents failed', { err: String(error) });
+        dialog.showErrorBox('Conduit', error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        stopAllPending = false;
+      });
+  }
+
   app.on('second-instance', (_event, argv, cwd) => {
     log.info('app', 'second-instance');
     const target = focusedWindow();
     if (argv.includes(STOP_ALL_AGENTS_FLAG)) {
-      if (jumpListStopPending) return;
-      jumpListStopPending = true;
+      if (stopAllPending) return;
       if (target) {
         if (target.isMinimized()) target.restore();
         target.show();
         target.focus();
       }
-      void (async () => {
-        if (!(await confirmStopAllAgents(target ?? undefined))) return;
-        if (lifecycle) await lifecycle.stopAllAndContinue();
-        else dialog.showErrorBox('Conduit', 'The background service is unavailable.');
-      })()
-        .catch((error: unknown) => {
-          log.error('app', 'Jump List stop failed', { err: String(error) });
-          dialog.showErrorBox('Conduit', error instanceof Error ? error.message : String(error));
-        })
-        .finally(() => {
-          jumpListStopPending = false;
-        });
+      stopAllAgents(() => confirmStopAllAgents(target));
       return;
     }
     void openArg(argv, target?.id ?? primaryWindowId, cwd || process.cwd());
@@ -5989,6 +6297,13 @@ app.whenReady().then(() => {
   const coldOpen = openArg(process.argv, primaryWindowId, process.cwd());
   // The harness settles the fixture's launch before a scenario can change the selection.
   if (process.env.CONDUIT_E2E === '1') (global as Record<string, unknown>).__coldOpen = coldOpen;
+
+  openFileIntake.connect((paths) => {
+    log.info('app', 'open-file', { count: paths.length });
+    // Like second-instance: a dialog already up for an earlier open keeps the focus.
+    const target = activeOsOpen ? macShell.ensureWindow() : macShell.frontWindow();
+    void openArg([process.execPath, ...paths], target ?? primaryWindowId, '/');
+  });
 
   startServer().catch((err: unknown) =>
     log.error('server', 'start failed', { err: err instanceof Error ? err.message : String(err) }),

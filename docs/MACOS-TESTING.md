@@ -1,10 +1,13 @@
 # Testing Conduit on macOS (unsigned build)
 
+Releases carry a signed Mac app that updates itself: see [MACOS-SIGNING.md](MACOS-SIGNING.md). This
+page is about the manual test build.
+
 CI produces an **ad-hoc-signed arm64** test build. It has no Developer ID signature or notarization, so macOS
 Gatekeeper blocks it on first launch until you bypass it once (steps below).
 
 > **arm64 (Apple Silicon) only.** This build will **not** launch on Intel Macs.
-> **No auto-update on macOS** while unsigned — updating means downloading a fresh build.
+> **No auto-update** in this build, because it is unsigned. Updating means downloading a fresh one.
 > Windows builds and auto-update are unaffected.
 
 ## 1. Get the build
@@ -12,7 +15,7 @@ Gatekeeper blocks it on first launch until you bypass it once (steps below).
 1. Go to the repo's **Actions** tab → **Build macOS (unsigned)** workflow.
 2. **Run workflow** (it's `workflow_dispatch` — build on demand) and wait for it to finish.
 3. Open the run and download the **`conduit-macos-arm64-unsigned`** artifact (a zip
-   containing `Conduit-<version>-arm64-unsigned.dmg`, `.zip` and blockmap files).
+   containing `Conduit-<version>-mac-arm64.dmg`, `.zip` and blockmap files).
 
 The `.zip` is the most resilient path — unzip and run, no disk image needed. Use the
 `.dmg` if you prefer the drag-to-Applications flow.
@@ -64,13 +67,11 @@ macOS may restrict access to protected folders such as Desktop, Documents, and D
 from processes started over SSH. A sleeping Mac appears offline until it wakes and SSH is
 reachable again.
 
-## Limitations (by design, until a future signing spec)
+## Limitations of this build
 
 - **arm64 only** — no Intel/universal build.
-- **No macOS auto-update** — unsigned apps can't use Squirrel.Mac; update by re-downloading.
-- **Not distributable** — this is a personal test build, not a public download. Signing +
-  notarization (Apple Developer ID) is a deliberate future step that would unlock both a
-  distributable download and mac auto-update.
+- **No auto-update**: macOS refuses updates to an unsigned app, so this build has no update feed.
+- **Not distributable**: this is a personal test build, not a public download.
 
 ## Build locally on Apple Silicon
 
