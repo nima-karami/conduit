@@ -5,10 +5,11 @@
  * never showed it; two arriving in turn did. So this sends changed copies of the app's own
  * messages in turn, each with a known weight, and counts how many outlive a forced collection.
  */
-import { mkdtempSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openSession, pollUntil, runScenario } from './harness.mjs';
+import { assert, openReview, openSession, pollUntil, runScenario } from './harness.mjs';
 
 const ROUNDS = 30;
 const WEIGHT = 256 * 1024;
@@ -25,6 +26,15 @@ const MIXES = [
 
 runScenario('app-render-retention', async ({ app, page, log }) => {
   const root = mkdtempSync(join(tmpdir(), 'conduit-retention-'));
+  const git = (...a) => execFileSync('git', a, { cwd: root });
+  git('init', '-q');
+  git('config', 'user.email', 'e2e@conduit.test');
+  git('config', 'user.name', 'e2e');
+  git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(root, 'a.txt'), 'line\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  writeFileSync(join(root, 'a.txt'), 'line\n'.repeat(2));
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await app.evaluate(({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
@@ -53,7 +63,9 @@ runScenario('app-render-retention', async ({ app, page, log }) => {
       if (turnsLeft > 0) port2.postMessage(turnsLeft - 1);
       else window.__rendered += 1;
     };
+    window.__deltas = 0;
     window.agentDeck.subscribe((m) => {
+      if (m.type === 'repoDelta') window.__deltas += 1;
       if (m.ballast || m.state?.ballast) port2.postMessage(2);
     });
   });
@@ -111,6 +123,28 @@ runScenario('app-render-retention', async ({ app, page, log }) => {
     log(line);
     if (kept > MAX_KEPT) failures.push(line);
   }
+  // Review has the same kind of callbacks over its file list and its hunk host, which change one
+  // after the other when a file changes on disk, and holding a host held the App render behind it.
+  await openReview(page);
+  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 20000 });
+  let lines = 2;
+  const editUnderReview = async (rounds) => {
+    for (let i = 0; i < rounds; i++) {
+      const seen = await page.evaluate(() => window.__deltas);
+      lines += 1;
+      writeFileSync(join(root, 'a.txt'), 'line\n'.repeat(lines));
+      await page.waitForFunction((n) => window.__deltas > n, seen, { polling: 20, timeout: 10000 });
+      await send(['mcp:state'], 1);
+    }
+  };
+  await editUnderReview(5);
+  const beforeEdits = await heldBytes();
+  await editUnderReview(ROUNDS);
+  const keptByReview = ((await heldBytes()) - beforeEdits) / WEIGHT;
+  const line = `mcp:state between edits, Review open: ${keptByReview.toFixed(1)} of ${ROUNDS} kept`;
+  log(line);
+  if (keptByReview > MAX_KEPT) failures.push(line);
+
   await cdp.detach();
   assert(failures.length === 0, `old snapshots outlive a collection: ${failures.join('; ')}`);
 });

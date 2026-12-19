@@ -97,3 +97,19 @@ describe('useStableCallback', () => {
     expect(seen[0]()).toBe(2);
   });
 });
+
+describe('useStableCallback with changesWith', () => {
+  it('changes identity with those values only, and an old one runs the latest version', () => {
+    const seen: (() => string)[] = [];
+    function Signal({ on, text }: { on: number; text: string }) {
+      seen.push(useStableCallback(() => text, [on]));
+      return null;
+    }
+    render(<Signal on={1} text="a" />);
+    render(<Signal on={1} text="b" />);
+    render(<Signal on={2} text="c" />);
+    expect(seen[1]).toBe(seen[0]);
+    expect(seen[2]).not.toBe(seen[0]);
+    expect(seen.map((f) => f())).toEqual(['c', 'c', 'c']);
+  });
+});

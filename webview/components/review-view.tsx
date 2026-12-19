@@ -176,6 +176,7 @@ import {
   planRowCap,
   REVIEW_GROUP_HEAD_H,
   type ReviewListItem,
+  type ReviewListItems,
   resolveReviewAnchor,
   reviewListItems,
   shouldCaptureReviewWidthAnchor,
@@ -195,6 +196,7 @@ import { useDebouncedFlush } from '../use-debounced-flush';
 import { useElementWidth } from '../use-element-width';
 import { useEscapeKey } from '../use-escape-key';
 import { retryRangeDiff, useRangeFiles } from '../use-range-files';
+import { useStableCallback } from '../use-stable-callback';
 import {
   acquireReviewListState,
   adoptReviewSource,
@@ -356,6 +358,25 @@ const NO_SEARCH_FILES: ReviewSearchFile[] = [];
 /** A file that HAS loaded but has no searchable lines (binary, image). Distinct from `null`,
  *  which is "not fetched yet" and is what "in N of M files" counts. */
 const NO_HUNKS: FileReview = { hunks: [], folds: [], added: 0, removed: 0 };
+
+// Called while rendering, so they can't be stable callbacks. Built out here instead: made in the
+// component they would hold its render (use-stable-callback.ts).
+const estimatedSlot = (c: ChangeDTO) => estimateCardHeight(c.added, c.removed) + GAP;
+const slotHeights =
+  (
+    list: ReviewListItems,
+    fileKeys: readonly string[],
+    files: readonly ReviewFile[],
+    measured: { readonly current: ReadonlyMap<string, number> },
+  ) =>
+  (i: number): number => {
+    const it = list.items[i];
+    if (it.kind === 'group') return REVIEW_GROUP_HEAD_H;
+    return measured.current.get(fileKeys[it.fileIndex]) ?? estimatedSlot(files[it.fileIndex]);
+  };
+const lookupIn = (index: ReadonlyMap<string, number>) => (key: string) => index.get(key);
+const markableIn = (loaded: boolean, hashes: ReadonlyMap<string, string>) => (f: ReviewFile) =>
+  loaded && f.repoRoot !== '' && hashes.has(reviewFileKey(f));
 
 export function ReviewView({
   reviewRepos,
@@ -519,9 +540,8 @@ export function ReviewView({
   );
 
   const scope = scopeOfSource(source);
-  const openDiffAtScope = useCallback(
-    (absPath: string, mode?: OpenMode) => onOpenDiff?.(absPath, scope, mode),
-    [onOpenDiff, scope],
+  const openDiffAtScope = useStableCallback((absPath: string, mode?: OpenMode) =>
+    onOpenDiff?.(absPath, scope, mode),
   );
   const commitMode = source?.kind === 'commit';
   const rangeMode = source?.kind === 'range';
@@ -748,33 +768,30 @@ export function ReviewView({
     getHunkActionHost,
   );
 
-  const runHunkOp = useCallback(
-    async (op: HunkOp, change: ReviewFile, hunk: ReviewHunk) => {
-      const abs = reviewFileKey(change);
-      const lineCount = hunk.lines.filter((l) => l.kind !== 'context').length;
-      const shown = effectiveDiffs.get(abs);
-      const outcome = await applyHunkAction(
-        { host: hunkHost, gitAction, toast: pushToast, announce: setAnnounce },
-        {
-          op,
-          absPath: abs,
-          relPath: change.path,
-          range: hunkRange(hunk),
-          lineCount,
-          untracked: change.kind === 'U',
-          ...(shown
-            ? { expect: { head: contentHash(shown.head), work: contentHash(shown.work) } }
-            : {}),
-        },
-      );
-      // The card re-requests its diff: app.tsx dropped the cached entry, and clearing the
-      // request-once guard is what lets the card's mount effect ask again (§2 Lane E "the card
-      // re-requests its diff"). The reviewed mark prunes itself — Lane B keys it by content hash.
-      if (outcome.kind === 'done' || outcome.kind === 'failed') requestedRef.current.delete(abs);
-      if (outcome.kind === 'unsupported') setAnnounce(UNTRACKED_DISCARD_TOOLTIP);
-    },
-    [effectiveDiffs, hunkHost],
-  );
+  const runHunkOp = useStableCallback(async (op: HunkOp, change: ReviewFile, hunk: ReviewHunk) => {
+    const abs = reviewFileKey(change);
+    const lineCount = hunk.lines.filter((l) => l.kind !== 'context').length;
+    const shown = effectiveDiffs.get(abs);
+    const outcome = await applyHunkAction(
+      { host: hunkHost, gitAction, toast: pushToast, announce: setAnnounce },
+      {
+        op,
+        absPath: abs,
+        relPath: change.path,
+        range: hunkRange(hunk),
+        lineCount,
+        untracked: change.kind === 'U',
+        ...(shown
+          ? { expect: { head: contentHash(shown.head), work: contentHash(shown.work) } }
+          : {}),
+      },
+    );
+    // The card re-requests its diff: app.tsx dropped the cached entry, and clearing the
+    // request-once guard is what lets the card's mount effect ask again (§2 Lane E "the card
+    // re-requests its diff"). The reviewed mark prunes itself — Lane B keys it by content hash.
+    if (outcome.kind === 'done' || outcome.kind === 'failed') requestedRef.current.delete(abs);
+    if (outcome.kind === 'unsupported') setAnnounce(UNTRACKED_DISCARD_TOOLTIP);
+  });
 
   const { settings, update } = useSettings();
   const ignoreWhitespace = settings.reviewIgnoreWhitespace;
@@ -869,30 +886,24 @@ export function ReviewView({
   }, [markRoots, marks.byRoot, sourceKey]);
 
   /** A mark can only be made once we can hash what is being marked (Lane B plan, assumption 8). */
-  const canMark = useCallback(
-    (f: ReviewFile) => marks.loaded && f.repoRoot !== '' && hashes.has(reviewFileKey(f)),
-    [marks.loaded, hashes],
-  );
+  const canMark = useMemo(() => markableIn(marks.loaded, hashes), [marks.loaded, hashes]);
 
-  const onToggleReviewed = useCallback(
-    (f: ReviewFile) => {
-      const key = reviewFileKey(f);
-      const hash = hashes.get(key);
-      if (!canMark(f) || hash === undefined) {
-        // The control is disabled, but `m` reaches this path from the keyboard too.
-        if (marks.loaded && f.repoRoot !== '') setAnnounce(`Still loading the diff for ${f.path}`);
-        return;
-      }
-      const on = !reviewed.has(key);
-      setReviewMark(
-        normalizeRoot(f.repoRoot),
-        { source: sourceKey, path: f.path, contentHash: hash, at: new Date().toISOString() },
-        on,
-      );
-      setAnnounce(on ? `Marked ${f.path} reviewed` : `Unmarked ${f.path}`);
-    },
-    [hashes, canMark, reviewed, sourceKey, marks.loaded],
-  );
+  const onToggleReviewed = useStableCallback((f: ReviewFile) => {
+    const key = reviewFileKey(f);
+    const hash = hashes.get(key);
+    if (!canMark(f) || hash === undefined) {
+      // The control is disabled, but `m` reaches this path from the keyboard too.
+      if (marks.loaded && f.repoRoot !== '') setAnnounce(`Still loading the diff for ${f.path}`);
+      return;
+    }
+    const on = !reviewed.has(key);
+    setReviewMark(
+      normalizeRoot(f.repoRoot),
+      { source: sourceKey, path: f.path, contentHash: hash, at: new Date().toISOString() },
+      on,
+    );
+    setAnnounce(on ? `Marked ${f.path} reviewed` : `Unmarked ${f.path}`);
+  });
 
   // A mark whose file has changed since is RETIRED, not merely hidden (§2 Lane B). The host has
   // no file text, so the side that can tell is the one that does it.
@@ -957,7 +968,7 @@ export function ReviewView({
   const refusedFor = (root: string): string | undefined =>
     canAddNote(notesFor(notesSnapshot, normalizeRoot(root))) ? undefined : NOTE_CAP_MESSAGE;
 
-  const openComposer = useCallback(
+  const openComposer = useStableCallback(
     (
       key: string,
       side: NoteSide,
@@ -976,77 +987,64 @@ export function ReviewView({
       composerDirtyRef.current = false;
       setComposer({ key, root: f.repoRoot, path: f.path, side, line, snippet, anchor });
     },
-    [pathIndex, files, notesSnapshot],
   );
 
-  const saveNote = useCallback(
-    (body: string) => {
-      const target = composerRef.current;
-      if (!target) return;
-      const norm = normalizeRoot(target.root);
-      // `applyNotePatch` is the one authority on whether an add lands (the open-note cap, an
-      // over-long body). Announcing "Note added" before asking it would tell a screen reader the
-      // opposite of what happened.
-      if (!canAddNote(notesFor(notesSnapshot, norm))) {
-        setAnnounce(NOTE_CAP_MESSAGE);
-        return;
-      }
-      patchNotes(norm, {
-        op: 'add',
-        note: {
-          id: newNoteId(),
-          path: target.path,
-          side: target.side,
-          line: target.line,
-          anchor: target.anchor,
-          snippet: target.snippet,
-          body,
-          createdAt: new Date().toISOString(),
-        },
-      });
-      setAnnounce(`Note added on line ${target.line} of ${target.path}`);
-      closeComposer();
-    },
-    [notesSnapshot, closeComposer],
-  );
+  const saveNote = useStableCallback((body: string) => {
+    const target = composerRef.current;
+    if (!target) return;
+    const norm = normalizeRoot(target.root);
+    // `applyNotePatch` is the one authority on whether an add lands (the open-note cap, an
+    // over-long body). Announcing "Note added" before asking it would tell a screen reader the
+    // opposite of what happened.
+    if (!canAddNote(notesFor(notesSnapshot, norm))) {
+      setAnnounce(NOTE_CAP_MESSAGE);
+      return;
+    }
+    patchNotes(norm, {
+      op: 'add',
+      note: {
+        id: newNoteId(),
+        path: target.path,
+        side: target.side,
+        line: target.line,
+        anchor: target.anchor,
+        snippet: target.snippet,
+        body,
+        createdAt: new Date().toISOString(),
+      },
+    });
+    setAnnounce(`Note added on line ${target.line} of ${target.path}`);
+    closeComposer();
+  });
 
-  const editNote = useCallback(
-    (id: string, body: string) => {
-      const norm = noteRootOf.get(id);
-      if (norm) patchNotes(norm, { op: 'edit', id, body });
-    },
-    [noteRootOf],
-  );
+  const editNote = useStableCallback((id: string, body: string) => {
+    const norm = noteRootOf.get(id);
+    if (norm) patchNotes(norm, { op: 'edit', id, body });
+  });
 
-  const resolveNote = useCallback(
-    (id: string, resolved: boolean) => {
-      const norm = noteRootOf.get(id);
-      if (!norm) return;
-      patchNotes(norm, { op: 'resolve', id, resolved, at: new Date().toISOString() });
-      setAnnounce(resolved ? 'Note resolved' : 'Note reopened');
-    },
-    [noteRootOf],
-  );
+  const resolveNote = useStableCallback((id: string, resolved: boolean) => {
+    const norm = noteRootOf.get(id);
+    if (!norm) return;
+    patchNotes(norm, { op: 'resolve', id, resolved, at: new Date().toISOString() });
+    setAnnounce(resolved ? 'Note resolved' : 'Note reopened');
+  });
 
   // Destructive, so it confirms — the same dialog the Changes panel uses (D10).
-  const deleteNote = useCallback(
-    (note: ReviewNote) => {
-      const norm = noteRootOf.get(note.id);
-      if (!norm) return;
-      setConfirm({
-        title: 'Delete this note?',
-        message: `The note on line ${note.line} of ${note.path} will be removed. This can’t be undone.`,
-        confirmLabel: 'Delete',
-        danger: true,
-        focusCancel: true,
-        onConfirm: () => {
-          patchNotes(norm, { op: 'delete', id: note.id });
-          setAnnounce('Note deleted');
-        },
-      });
-    },
-    [noteRootOf],
-  );
+  const deleteNote = useStableCallback((note: ReviewNote) => {
+    const norm = noteRootOf.get(note.id);
+    if (!norm) return;
+    setConfirm({
+      title: 'Delete this note?',
+      message: `The note on line ${note.line} of ${note.path} will be removed. This can’t be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+      focusCancel: true,
+      onConfirm: () => {
+        patchNotes(norm, { op: 'delete', id: note.id });
+        setAnnounce('Note deleted');
+      },
+    });
+  });
 
   const onComposerDirty = useCallback((dirty: boolean) => {
     composerDirtyRef.current = dirty;
@@ -1132,7 +1130,7 @@ export function ReviewView({
     for (let i = 0; i < itemKeys.length; i++) m.set(itemKeys[i], i);
     return m;
   }, [itemKeys]);
-  const indexOfKey = useCallback((key: string) => itemIndexOfKey.get(key), [itemIndexOfKey]);
+  const indexOfKey = useMemo(() => lookupIn(itemIndexOfKey), [itemIndexOfKey]);
 
   const onHandoff = useCallback(() => {
     if (pending.length === 0) return;
@@ -1294,18 +1292,10 @@ export function ReviewView({
     setScrollTop(0);
   }, [fileFilter]);
 
-  const estimateSlot = useCallback(
-    (c: ChangeDTO) => estimateCardHeight(c.added, c.removed) + GAP,
-    [],
-  );
   // Window items are group headers and cards (spec §2.4); a header is one fixed, unmeasured height.
-  const heightOf = useCallback(
-    (i: number) => {
-      const it = list.items[i];
-      if (it.kind === 'group') return REVIEW_GROUP_HEAD_H;
-      return measuredRef.current.get(fileKeys[it.fileIndex]) ?? estimateSlot(files[it.fileIndex]);
-    },
-    [list, fileKeys, files, estimateSlot],
+  const heightOf = useMemo(
+    () => slotHeights(list, fileKeys, files, measuredRef),
+    [list, fileKeys, files],
   );
 
   // Restore the saved anchor BEFORE the first paint, or the list paints at the top and then jumps
@@ -1344,8 +1334,8 @@ export function ReviewView({
   // Navigator click → scroll a file's card to the top of the viewport. Routed through the SAME
   // offset math the windower/anchor use (resolveReviewAnchor sums heightOf up to the target), so
   // setting scrollTop mounts + positions the card; the reveal nonce expands it if collapsed.
-  const scrollToFile = useCallback(
-    (key: string, showAll = false) => {
+  const scrollToFile = useStableCallback(
+    (key: string, showAll?: boolean) => {
       const el = scrollerRef.current;
       if (!el || itemIndexOfKey.get(key) === undefined) return;
       const top = resolveReviewAnchor({ topPath: key, offset: 0 }, itemCount, heightOf, indexOfKey);
@@ -1355,7 +1345,7 @@ export function ReviewView({
       scrollRestoredRef.current = true;
       el.scrollTop = top;
       setScrollTop(top);
-      setReveal((r) => ({ path: key, nonce: r.nonce + 1, showAll }));
+      setReveal((r) => ({ path: key, nonce: r.nonce + 1, showAll: showAll === true }));
     },
     [itemCount, heightOf, itemIndexOfKey, indexOfKey],
   );
@@ -1449,7 +1439,7 @@ export function ReviewView({
     return () => obs.disconnect();
   }, [memory.measuredByWidth]);
 
-  const onMeasure = useCallback(
+  const onMeasure = useStableCallback(
     (key: string, cardHeight: number) => {
       const slot = cardHeight + GAP;
       const fi = pathIndex.get(key);
@@ -1477,7 +1467,7 @@ export function ReviewView({
         setViewportWidth(actualWidth);
       }
       const table = measuredRef.current;
-      const prev = table.get(key) ?? estimateSlot(files[fi]);
+      const prev = table.get(key) ?? estimatedSlot(files[fi]);
       if (table.get(key) === slot) return;
       table.set(key, slot);
 
@@ -1518,7 +1508,6 @@ export function ReviewView({
       pathIndex,
       itemIndexOfKey,
       itemCount,
-      estimateSlot,
       heightOf,
       indexOfKey,
       itemKeys,
@@ -1530,18 +1519,15 @@ export function ReviewView({
   // onMeasure's shift assumes the offset still belongs to the layout before the card resized.
   // A scrollIntoView lands against the live layout, so a card that grew in this commit (cap lifted,
   // card expanded) is measured first; its ResizeObserver report then finds nothing new.
-  const syncCardHeight = useCallback(
-    (inside: HTMLElement, key: string) => {
-      const card = inside.closest<HTMLElement>('.rcard');
-      if (card) onMeasure(key, card.offsetHeight);
-    },
-    [onMeasure],
-  );
+  const syncCardHeight = useStableCallback((inside: HTMLElement, key: string) => {
+    const card = inside.closest<HTMLElement>('.rcard');
+    if (card) onMeasure(key, card.offsetHeight);
+  });
 
   // Request-once diff fetch: a card requests its diff when it mounts (enters the window) if
   // not already requested. Only windowed cards mount, so in-flight fetches are bounded by the
   // window size — no explicit concurrency cap needed (Decision D1).
-  const requestOnce = useCallback(
+  const requestOnce = useStableCallback(
     (abs: string) => {
       if (requestedRef.current.has(abs)) return;
       requestedRef.current.add(abs);
@@ -1549,49 +1535,40 @@ export function ReviewView({
     },
     [effectiveRequestDiff, scope],
   );
-  const retryDiff = useCallback(
-    (abs: string) => {
-      requestedRef.current.delete(abs);
-      requestOnce(abs);
-    },
-    [requestOnce],
-  );
+  const retryDiff = useStableCallback((abs: string) => {
+    requestedRef.current.delete(abs);
+    requestOnce(abs);
+  });
 
-  const setCardUi = useCallback(
-    (key: string, next: CardUiState) => {
-      const previous = uiCacheRef.current.get(key);
-      uiCacheRef.current.set(key, next);
-      if (
-        !previous ||
-        previous.collapsed !== next.collapsed ||
-        previous.showRemaining !== next.showRemaining ||
-        previous.folds !== next.folds
-      ) {
-        invalidateReviewMeasurementPath(memory.measuredByWidth, key, viewportWidth);
-      }
-    },
-    [memory.measuredByWidth, viewportWidth],
-  );
+  const setCardUi = useStableCallback((key: string, next: CardUiState) => {
+    const previous = uiCacheRef.current.get(key);
+    uiCacheRef.current.set(key, next);
+    if (
+      !previous ||
+      previous.collapsed !== next.collapsed ||
+      previous.showRemaining !== next.showRemaining ||
+      previous.folds !== next.folds
+    ) {
+      invalidateReviewMeasurementPath(memory.measuredByWidth, key, viewportWidth);
+    }
+  });
 
   // A bulk toggle has to reach cards the window hasn't mounted, so it writes the per-path cache
   // (which a fresh mount seeds from) AND bumps a nonce the mounted cards react to.
   const [bulk, setBulk] = useState<{ collapsed: boolean; nonce: number }>(memory.bulk);
 
-  const setAllCollapsed = useCallback(
-    (collapsed: boolean) => {
-      for (const key of fileKeys) {
-        const prev = uiCacheRef.current.get(key) ?? emptyUi(collapsed);
-        uiCacheRef.current.set(key, { ...prev, collapsed });
-        if (prev.collapsed !== collapsed) {
-          invalidateReviewMeasurementPath(memory.measuredByWidth, key, viewportWidth);
-        }
+  const setAllCollapsed = useStableCallback((collapsed: boolean) => {
+    for (const key of fileKeys) {
+      const prev = uiCacheRef.current.get(key) ?? emptyUi(collapsed);
+      uiCacheRef.current.set(key, { ...prev, collapsed });
+      if (prev.collapsed !== collapsed) {
+        invalidateReviewMeasurementPath(memory.measuredByWidth, key, viewportWidth);
       }
-      keepInViewRef.current = activePathRef.current;
-      setBulk((b) => ({ collapsed, nonce: b.nonce + 1 }));
-      setAnnounce(collapsed ? 'Collapsed every file' : 'Expanded every file');
-    },
-    [fileKeys, memory.measuredByWidth, viewportWidth],
-  );
+    }
+    keepInViewRef.current = activePathRef.current;
+    setBulk((b) => ({ collapsed, nonce: b.nonce + 1 }));
+    setAnnounce(collapsed ? 'Collapsed every file' : 'Expanded every file');
+  });
 
   // The two caches above ARE the store's own objects, but React state cannot be aliased —
   // so the rest of the tab's memory is mirrored after every render. Unconditional on purpose:
@@ -1703,26 +1680,20 @@ export function ReviewView({
     setMatchIndex(0);
   }, [queryKey]);
 
-  const cardSelectorOf = useCallback(
-    (key: string): string | null => {
-      const i = pathIndex.get(key);
-      return i === undefined ? null : cardSelector(files[i]);
-    },
-    [pathIndex, files],
-  );
+  const cardSelectorOf = useStableCallback((key: string): string | null => {
+    const i = pathIndex.get(key);
+    return i === undefined ? null : cardSelector(files[i]);
+  });
 
   // No height-cache invalidation here (the Lane F plan's "Lane C collision surface" #6 expects a
   // shared `invalidateHeight`): expanding a card or lifting its cap resizes it, so the card's own
   // ResizeObserver re-reports through `onMeasure`. A bare delete would be worse than nothing —
   // nothing else fires, so the entry would never come back and the slot would stay on its estimate.
   const [rowTarget, setRowTarget] = useState({ path: '', seq: -1, nonce: 0 });
-  const revealMatch = useCallback(
-    (m: ReviewMatch) => {
-      scrollToFile(m.path, true);
-      setRowTarget((t) => ({ path: m.path, seq: m.seq, nonce: t.nonce + 1 }));
-    },
-    [scrollToFile],
-  );
+  const revealMatch = useStableCallback((m: ReviewMatch) => {
+    scrollToFile(m.path, true);
+    setRowTarget((t) => ({ path: m.path, seq: m.seq, nonce: t.nonce + 1 }));
+  });
 
   // Locate the row by `data-seq`, never by index × row height: folds, the cap and (Lane F) note
   // rows all interleave non-diff rows into the card (Lane F plan, collision surface #1).
@@ -1746,18 +1717,15 @@ export function ReviewView({
   // which is far too much work to redo on every keystroke. So the first Enter on a query lands
   // on the match the count already points at, and only then does Enter step.
   const revealedQueryRef = useRef<string | null>(null);
-  const stepSearch = useCallback(
-    (dir: 1 | -1) => {
-      const n = results.matches.length;
-      if (n === 0) return;
-      const from = currentMatch < 0 ? 0 : currentMatch;
-      const next = revealedQueryRef.current === queryKey ? stepMatch(from, n, dir) : from;
-      revealedQueryRef.current = queryKey;
-      setMatchIndex(next);
-      revealMatch(results.matches[next]);
-    },
-    [currentMatch, queryKey, results, revealMatch],
-  );
+  const stepSearch = useStableCallback((dir: 1 | -1) => {
+    const n = results.matches.length;
+    if (n === 0) return;
+    const from = currentMatch < 0 ? 0 : currentMatch;
+    const next = revealedQueryRef.current === queryKey ? stepMatch(from, n, dir) : from;
+    revealedQueryRef.current = queryKey;
+    setMatchIndex(next);
+    revealMatch(results.matches[next]);
+  });
 
   // Repainted after EVERY render: a card mounting, a fold opening or the cap lifting all change
   // which rows exist, and none of them is a dependency this effect could name. Cost is bounded
@@ -1877,13 +1845,10 @@ export function ReviewView({
 
   // A clicked header is already on screen, so this moves the ring WITHOUT bumping `reveal` —
   // scrolling to what the user just clicked would only jerk the viewport.
-  const setCurrentFromCard = useCallback(
-    (key: string, hunkIndex: number) => {
-      const fileIndex = pathIndex.get(key);
-      if (fileIndex !== undefined) setCursor((cur) => ({ ...cur, ref: { fileIndex, hunkIndex } }));
-    },
-    [pathIndex],
-  );
+  const setCurrentFromCard = useStableCallback((key: string, hunkIndex: number) => {
+    const fileIndex = pathIndex.get(key);
+    if (fileIndex !== undefined) setCursor((cur) => ({ ...cur, ref: { fileIndex, hunkIndex } }));
+  });
 
   // A glyph click in the editor asked for THIS note; app.tsx opened Review, this lands on it.
   const noteTarget = useSyncExternalStore(subscribeNoteTarget, getNoteTarget, getNoteTarget);
@@ -1902,62 +1867,49 @@ export function ReviewView({
     setAnnounce(`Opened the note on line ${noteTarget.line} of ${noteTarget.path}`);
   }, [noteTarget, fileOfDomKey, fileKeys, scrollToFile, viewportHeight]);
 
-  const jumpToCurrent = useCallback(() => {
+  const jumpToCurrent = useStableCallback(() => {
     if (patchMode || !current || !currentFile) return;
     const el = scrollerRef.current?.querySelector<HTMLElement>(
       `${cardSelector(currentFile)} .rhunk__jump[data-hunk="${current.hunkIndex}"]`,
     );
     // The header button already knows its own work line; clicking it is the same path a mouse takes.
     el?.click();
-  }, [patchMode, current, currentFile]);
+  });
 
   // `s` runs whichever primary action the header is actually showing; binding it to a button
   // that is not on screen would be worse than binding it to the one that is (Lane E plan, 14).
-  const runCurrentHunkOp = useCallback(
-    (op: HunkOp) => {
-      if (!current || current.hunkIndex < 0 || !currentFile) return;
-      const key = reviewFileKey(currentFile);
-      const diff = effectiveDiffs.get(key);
-      if (!diff) return;
-      // The SAME hunks the card renders, or the index this ref names is not the hunk the user
-      // is looking at.
-      const hunk = reviewOfDiff(diff, ignoreWhitespace)?.hunks[current.hunkIndex];
-      if (!hunk) return;
-      if (!hunkOpsAvailable) {
-        setAnnounce(NO_HUNK_OPS_TOOLTIP);
-        return;
-      }
-      const mode = hunkButtonMode(
-        scope,
-        stagedSide.has(key),
-        conflictedSide.has(key) || diff.unmerged === true,
-        ignoreWhitespace,
-      );
-      if (mode === 'blocked' || mode === 'unmerged' || mode === 'whitespace') {
-        setAnnounce(blockedReason(mode));
-        return;
-      }
-      if (op === 'discardHunk' && (mode === 'unstage' || currentFile.kind === 'U')) {
-        setAnnounce(discardTitle(mode, currentFile.kind === 'U'));
-        return;
-      }
-      // `s` means "the primary action this header is showing", so the mode rule is applied HERE
-      // and nowhere else — the switch below stays a plain key→op mapping.
-      const effective = op === 'stageHunk' && mode === 'unstage' ? 'unstageHunk' : op;
-      void runHunkOp(effective, currentFile, hunk);
-    },
-    [
-      current,
-      currentFile,
-      effectiveDiffs,
-      conflictedSide,
-      hunkOpsAvailable,
-      runHunkOp,
+  const runCurrentHunkOp = useStableCallback((op: HunkOp) => {
+    if (!current || current.hunkIndex < 0 || !currentFile) return;
+    const key = reviewFileKey(currentFile);
+    const diff = effectiveDiffs.get(key);
+    if (!diff) return;
+    // The SAME hunks the card renders, or the index this ref names is not the hunk the user
+    // is looking at.
+    const hunk = reviewOfDiff(diff, ignoreWhitespace)?.hunks[current.hunkIndex];
+    if (!hunk) return;
+    if (!hunkOpsAvailable) {
+      setAnnounce(NO_HUNK_OPS_TOOLTIP);
+      return;
+    }
+    const mode = hunkButtonMode(
       scope,
+      stagedSide.has(key),
+      conflictedSide.has(key) || diff.unmerged === true,
       ignoreWhitespace,
-      stagedSide,
-    ],
-  );
+    );
+    if (mode === 'blocked' || mode === 'unmerged' || mode === 'whitespace') {
+      setAnnounce(blockedReason(mode));
+      return;
+    }
+    if (op === 'discardHunk' && (mode === 'unstage' || currentFile.kind === 'U')) {
+      setAnnounce(discardTitle(mode, currentFile.kind === 'U'));
+      return;
+    }
+    // `s` means "the primary action this header is showing", so the mode rule is applied HERE
+    // and nowhere else — the switch below stays a plain key→op mapping.
+    const effective = op === 'stageHunk' && mode === 'unstage' ? 'unstageHunk' : op;
+    void runHunkOp(effective, currentFile, hunk);
+  });
 
   const onKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -2051,7 +2003,7 @@ export function ReviewView({
   );
   const nothingToStage = grouped && stageTargets.length === 0;
   const [bulkBusy, setBulkBusy] = useState(false);
-  const onStageAll = useCallback(async () => {
+  const onStageAll = useStableCallback(async () => {
     if (!onGitAction || nothingToStage) return;
     setBulkBusy(true);
     try {
@@ -2068,9 +2020,9 @@ export function ReviewView({
     } finally {
       setBulkBusy(false);
     }
-  }, [onGitAction, nothingToStage, grouped, stageTargets, requestRoot]);
+  });
 
-  const pickFile = useCallback((f: ReviewFile) => scrollToFile(reviewFileKey(f)), [scrollToFile]);
+  const pickFile = useStableCallback((f: ReviewFile) => scrollToFile(reviewFileKey(f)));
   const navModel = useMemo<ReviewNavModel>(
     () => ({
       source,

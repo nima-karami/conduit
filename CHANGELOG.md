@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - Conduit’s window no longer uses more and more memory the longer it stays open with another machine linked.
+- A Review tab left open while files change no longer uses more memory with every change.
 
 ## [0.82.0] — 2026-12-19
 

@@ -11,7 +11,6 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { activeCwd, gitRootForSession } from '../src/active-cwd';
-import { repoForPath } from '../src/active-repo';
 import type { AttentionEntry } from '../src/attention';
 import { needYouEntries, presentationSessions, visibleSessionIds } from '../src/attention';
 import {
@@ -55,7 +54,6 @@ import { sessionPaletteFields } from '../src/palette-state';
 import { PLANS_DIR } from '../src/plan-path';
 import { platformWords, rendererPlatform } from '../src/platform-words';
 import type {
-  ChangeDTO,
   CommitNode,
   DiffTabScope,
   FileContentDTO,
@@ -248,7 +246,8 @@ import {
 import { requestHistoryReveal } from './history-reveal';
 import { requestHost } from './host-request';
 import { bumpHtmlReload, getHtmlView, toggleHtmlView } from './html-view-store';
-import { type HunkActionHost, setHunkActionHost } from './hunk-actions';
+import { createHunkActionHost } from './hunk-action-host';
+import { setHunkActionHost } from './hunk-actions';
 import {
   IconBoard,
   IconBranch,
@@ -349,7 +348,6 @@ import { loadNotesFor } from './review-notes-store';
 import { reviewRepoChangesFor } from './review-repos';
 import {
   diffKey,
-  REVIEW_SCOPES,
   type ReviewScope,
   scopeDiffArgs,
   scopeFromDiffArgs,
@@ -3380,41 +3378,15 @@ export function App() {
   // See webview/hunk-actions.ts and spec 2026-08-27-review-supercharge §2 Lane E.
   // biome-ignore lint/correctness/useExhaustiveDependencies: active is read via its fine-grained fields, as everywhere else in this file
   useEffect(() => {
-    const fallbackRoot = active ? gitRootForSession(active) : '';
-    const perRepo = repoChanges ?? [];
-    const absKeys = (keep: (c: ChangeDTO) => boolean) =>
-      new Set(
-        perRepo.flatMap((r) =>
-          r.changes.filter(keep).map((c) => folderKey(joinPath(r.root, c.path))),
-        ),
-      );
-    const host: HunkActionHost = {
-      rootFor: (abs) => repoForPath(active?.repos ?? [], abs) ?? fallbackRoot,
-      stagedPaths: absKeys((c) => c.staged),
-      conflictedPaths: absKeys((c) => c.conflicted === true),
-      confirmDiscard: (state) =>
-        new Promise<boolean>((resolve) => {
-          showConfirm({
-            ...state,
-            onCancel: () => resolve(false),
-            onConfirm: () => resolve(true),
-          });
-        }),
+    const host = createHunkActionHost({
+      repos: active?.repos ?? [],
+      fallbackRoot: active ? gitRootForSession(active) : '',
+      repoChanges: repoChanges ?? [],
+      showConfirm,
       refreshChanges,
-      invalidateDiff: (absPath) => {
-        setDiffs((m) => {
-          // Lane D keys the cache per scope, so an op has to drop every scope's view of the
-          // file — the card that refetches may be showing any one of them.
-          const keys = REVIEW_SCOPES.map((s) => diffKey(absPath, s)).filter((k) => m.has(k));
-          if (keys.length === 0) return m;
-          const next = new Map(m);
-          for (const k of keys) next.delete(k);
-          return next;
-        });
-        const target = canonicalPath(absPath);
-        rereadOpenDiffs((d) => d.path === target);
-      },
-    };
+      setDiffs,
+      rereadOpenDiffs,
+    });
     return setHunkActionHost(host);
   }, [
     active?.home,
@@ -3422,6 +3394,7 @@ export function App() {
     active?.activeRepoRoot,
     active?.repos,
     repoChanges,
+    showConfirm,
     refreshChanges,
     rereadOpenDiffs,
   ]);
