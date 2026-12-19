@@ -172,6 +172,16 @@ describe('server lifecycle', () => {
     x.lifecycle.dispose();
   });
 
+  it('attempts persistence before reporting a terminal kill failure', async () => {
+    const x = setup();
+    const error = new Error('terminal kill failed');
+    x.core.killSessions.mockRejectedValueOnce(error);
+    const outcome = await x.lifecycle.stop('stopAll', 'stopAll');
+    expect(x.core.persist).toHaveBeenCalledOnce();
+    expect(outcome).toMatchObject({ kind: 'failed', error });
+    x.lifecycle.dispose();
+  });
+
   it('logs an idle persist failure, keeps runtime health and retries at the next idle', async () => {
     const x = setup();
     x.core.persist.mockRejectedValueOnce(new Error('disk busy'));

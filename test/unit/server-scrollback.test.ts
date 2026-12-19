@@ -25,13 +25,16 @@ let shown: Array<{ type: ServerEvent; data: unknown }>;
 let recording: boolean;
 let size: TermGeometry | undefined;
 
-function make() {
+function make(overrides?: Partial<ScrollbackFiles>) {
   const files: ScrollbackFiles = {
     read: (name) => disk.get(name),
     write: (name, blob) => {
       disk.set(name, blob);
     },
-    remove: (name) => disk.delete(name),
+    remove: (name) => {
+      disk.delete(name);
+    },
+    ...overrides,
   };
   return new ServerScrollback({
     files,
@@ -179,7 +182,9 @@ describe('ServerScrollback', () => {
         disk.set(name, blob);
         written = true;
       },
-      remove: (name) => disk.delete(name),
+      remove: (name) => {
+        disk.delete(name);
+      },
     };
     const s = new ServerScrollback({
       files,
@@ -206,7 +211,9 @@ describe('ServerScrollback', () => {
       write: async () => {
         throw new Error('disk failed');
       },
-      remove: (name) => disk.delete(name),
+      remove: (name) => {
+        disk.delete(name);
+      },
     };
     const s = new ServerScrollback({
       files,
@@ -277,6 +284,17 @@ describe('ServerScrollback', () => {
     expect(s.replayForColdStart('a')?.data.startsWith('mem')).toBe(true);
   });
 
+  it('checkpoints only the output already recorded when persistence switches off', async () => {
+    const s = make();
+    s.append('a', 'on', SIZE);
+    recording = false;
+    s.recordingChanged();
+    s.append('a', 'off', SIZE);
+    await s.flushPending();
+    expect(onDisk('a')).toEqual([{ data: 'on', geometry: SIZE }]);
+    expect(s.replayForView('a')?.data).toContain('onoff');
+  });
+
   it('forget drops the ring and its file', () => {
     const s = make();
     s.append('a', 'x', SIZE);
@@ -284,5 +302,48 @@ describe('ServerScrollback', () => {
     s.forget('a');
     expect(disk.has(scrollbackFileName('a'))).toBe(false);
     expect(s.replayForColdStart('a')).toBeNull();
+  });
+
+  it('forget ignores late output and unlinks after an in-flight write', async () => {
+    let finishWrite!: () => void;
+    const s = make({
+      write: (name, blob) =>
+        new Promise<void>((resolve) => {
+          finishWrite = () => {
+            disk.set(name, blob);
+            resolve();
+          };
+        }),
+    });
+    s.append('a', 'old', SIZE);
+    vi.advanceTimersByTime(5000);
+    s.forget('a');
+    s.append('a', 'late', SIZE);
+    expect(s.replayForView('a')).toBeNull();
+    finishWrite();
+    await s.flushPending();
+    expect(onDisk('a')).toBeUndefined();
+  });
+
+  it('a same-id launch after forget starts a fresh ring even while unlink is pending', async () => {
+    let finishRemove!: () => void;
+    const s = make({
+      remove: (name) =>
+        new Promise<void>((resolve) => {
+          finishRemove = () => {
+            disk.delete(name);
+            resolve();
+          };
+        }),
+    });
+    s.append('a', 'old', SIZE);
+    await s.flushPending();
+    s.forget('a');
+    s.launchStarted('a');
+    s.append('a', 'new', SIZE);
+    const flushed = s.flushPending();
+    finishRemove();
+    await flushed;
+    expect(onDisk('a')).toEqual([{ data: 'new', geometry: SIZE }]);
   });
 });

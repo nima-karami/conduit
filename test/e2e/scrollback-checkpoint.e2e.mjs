@@ -13,26 +13,39 @@ try {
     agentId: ECHO_AGENT,
     home: server.work,
   });
+  server.c2.notify('term.resize', { sessionId, cols: 100, rows: 30 });
   const started = await server.c2.call('sessions.start', { sessionId });
-  assert(started.ok, 'fixture terminal did not start');
+  assert(started.ok && 'generation' in started, 'fixture terminal did not start');
 
   const output = async (marker) => {
     const { c2 } = server;
-    c2.notify('term.input', { sessionId, generation: started.generation, data: `${marker}\r` });
+    const send = (data) =>
+      c2.notify('term.input', { sessionId, generation: started.generation, data });
+    const sawLine = (line) =>
+      c2.events.some(
+        (event) =>
+          event.type === 'sessions.changed' &&
+          event.data.sessions.some(
+            (session) => session.id === sessionId && session.lastLine.includes(line),
+          ),
+      );
+    // Starting and readopting return before the active attach's first paint has finished.
     assert(
       await until(
-        () =>
-          c2.events.some(
-            (event) =>
-              event.type === 'sessions.changed' &&
-              event.data.sessions.some(
-                (session) =>
-                  session.id === sessionId && session.lastLine.includes(`ECHO:${marker}`),
-              ),
-          ),
+        () => {
+          if (sawLine('SIZE:')) return true;
+          send('size\r');
+          return false;
+        },
         15_000,
+        250,
       ),
-      'server did not receive fixture output',
+      'fixture terminal did not respond to the readiness probe',
+    );
+    send(`${marker}\r`);
+    assert(
+      await until(() => sawLine(`ECHO:${marker}`), 15_000),
+      `server did not receive fixture output for ${marker}`,
     );
   };
   const saved = async () =>

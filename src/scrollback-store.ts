@@ -143,7 +143,10 @@ export class ScrollbackStore {
   /** Writes now; a pending debounced write is cancelled, so it can't land after this one. */
   flush(sessionId: string): void {
     this.cancelTimer(sessionId);
-    if (!this.persisting()) return;
+    if (this.persisting()) this.writeSnapshot(sessionId);
+  }
+
+  private writeSnapshot(sessionId: string): void {
     const ring = this.rings.get(sessionId);
     if (!ring) return;
     const beforeLaunch = this.beforeLaunch.get(sessionId);
@@ -168,7 +171,10 @@ export class ScrollbackStore {
 
   persistenceChanged(): void {
     if (!this.persisting()) {
-      for (const sessionId of this.timers.keys()) this.cancelTimer(sessionId);
+      for (const sessionId of this.timers.keys()) {
+        this.cancelTimer(sessionId);
+        this.writeSnapshot(sessionId);
+      }
       return;
     }
     // Output received while disabled is still in the ring, even if the session is idle now.

@@ -180,8 +180,24 @@ export class ServerLifecycle {
       const mode = this.stopMode;
       this.frozenMode = mode;
       const killed = await withinBudget(async () => {
-        const count = mode === 'stopAll' ? await this.options.core.killSessions() : 0;
-        await this.options.core.persist();
+        let count = 0;
+        let killFailure: { error: unknown } | undefined;
+        try {
+          if (mode === 'stopAll') count = await this.options.core.killSessions();
+        } catch (error) {
+          killFailure = { error };
+        }
+        try {
+          await this.options.core.persist();
+        } catch (error) {
+          if (killFailure)
+            throw new AggregateError(
+              [killFailure.error, error],
+              'Terminal kill and persist failed',
+            );
+          throw error;
+        }
+        if (killFailure) throw killFailure.error;
         return count;
       });
       return {
