@@ -10,8 +10,10 @@ export interface TestBuildArgs {
 export function parseArgs(argv: string[]): TestBuildArgs;
 export function testBuildConfig<T extends object>(
   build: T,
-  options: { version: string; feed: string; out: string },
+  options: { feed: string; out: string },
 ): T & Record<string, unknown>;
+/** The version compiled into a server bundle, or undefined when it can't be found. */
+export function compiledVersion(bundle: string): string | undefined;
 export function buildTestApp(
   args: TestBuildArgs,
   deps: {
@@ -19,6 +21,8 @@ export function buildTestApp(
     platform: string;
     env: Record<string, string | undefined>;
     run?: Run;
-    build: (configFile: string, env: Record<string, string | undefined>) => void;
+    /** Compiles the project in the given folder. */
+    compile: (project: string, env: Record<string, string | undefined>) => void;
+    pack: (project: string, configFile: string, env: Record<string, string | undefined>) => void;
   },
 ): void;
