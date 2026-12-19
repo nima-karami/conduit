@@ -13,6 +13,7 @@ All notable user-facing changes to Conduit. Format follows
 - Closed terminals give their memory back.
 - Conduit does less work to keep the Messages list up to date.
 - Unread threads in **Needs you** are now in time order with everything else.
+- Taking the size of a terminal on a linked machine resizes its program once, straight to the final size.
 
 ## [0.82.0] — 2026-12-19
 
@@ -37,7 +38,6 @@ All notable user-facing changes to Conduit. Format follows
 - The editor menu names a change shortcut you rebound by its real keys, such as Ctrl+F7.
 - The search box and sidebar names no longer cut off the bottoms of letters such as g and p.
 - A terminal whose window was resized while you looked at something else comes back at its latest output, without a stray scrollbar.
-- Taking the size of a terminal on a linked machine resizes its program once, straight to the final size.
 
 ## [0.81.1] — 2026-12-18
 
