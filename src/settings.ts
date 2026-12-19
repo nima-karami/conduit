@@ -175,6 +175,8 @@ export interface AppSettings {
   // Behaviour: raise OS-level attention (taskbar flash + system notification) when
   // a backgrounded session finishes while the window is not focused. Default ON.
   osAttention: boolean;
+  /** macOS only: the status icon in the menu bar (mac-app spec §5). */
+  menuBarIcon: boolean;
   // Auto-resume after a usage limit (see spec 2026-11-13-scheduler-auto-resume §3 "Settings").
   // 'on' arms a resume job; 'ask' proposes it; 'off' only tracks the limit for "needs you".
   autoResume: AutoResumeMode;
@@ -279,6 +281,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   terminalFontSize: 13,
   editorFontSize: 13,
   osAttention: true,
+  menuBarIcon: true,
   autoResume: 'on',
   autoResumeMarginMs: 120_000,
   autoResumeMaxAttempts: 3,
@@ -575,6 +578,7 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     terminalFontSize: clampNum(payload.terminalFontSize, 8, 32, DEFAULT_SETTINGS.terminalFontSize),
     editorFontSize: clampNum(payload.editorFontSize, 8, 32, DEFAULT_SETTINGS.editorFontSize),
     osAttention: bool(payload.osAttention, DEFAULT_SETTINGS.osAttention),
+    menuBarIcon: bool(payload.menuBarIcon, DEFAULT_SETTINGS.menuBarIcon),
     autoResume: oneOf(
       payload.autoResume,
       AUTO_RESUME_MODES,

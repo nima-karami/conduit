@@ -43,6 +43,7 @@ import type { ResolveConversationResume } from './contracts/agent-identity';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
 import type { AgentOp, GitOp, GitReqArgs, GitResult, LinkFrame } from './contracts/link-protocol';
+import type { MenuCommand, MenuState } from './contracts/mac-shell';
 import type { AgentSetupStep, MachineActionResult, MachineMode } from './contracts/machines';
 import type { CodexPostureView } from './contracts/native-launch';
 import type { NetworkState } from './contracts/network-state';
@@ -1093,7 +1094,17 @@ export type HostToWebview =
   | { type: 'file:picked'; requestId: number; path: string | null }
   | {
       type: 'updateStatus';
-      status: 'checking' | 'available' | 'downloading' | 'ready' | 'up-to-date' | 'error';
+      status:
+        | 'checking'
+        | 'available'
+        | 'downloading'
+        | 'ready'
+        | 'up-to-date'
+        | 'error'
+        /** This build can never update itself; `message` says why and what to do. */
+        | 'unsupported'
+        /** macOS rejected the downloaded update's signature; the installed version is untouched. */
+        | 'refused';
       version?: string;
       releaseNotes?: string;
       percent?: number;
@@ -1177,6 +1188,9 @@ export type HostToWebview =
   // source (the DOM thumb-button path is gated off) → one press, one navigation. See
   // docs/specs/archive/2026-06-30-mouse-nav-buttons.md §3.2-3.3.
   | { type: 'appCommand'; command: 'back' | 'forward' }
+  // macOS only: a native menu item ran, and the window's full-screen state (mac-app spec §2, §4).
+  | ({ type: 'menu:command' } & MenuCommand)
+  | { type: 'window:fullScreen'; fullScreen: boolean }
   // Reply to `md:image` — the local image's bytes as a ready-to-use `<img src>` data URL,
   // or `error` (missing / not an image / over the size cap). `requestId` lets the requesting
   // MarkdownImage drop a stale reply (doc switch / re-src). Runs host-side `readFile`, so it
@@ -1740,6 +1754,7 @@ export type WebviewToHost =
   // Multi-window (Slice A): open a new, empty Conduit window. The host owns the window
   // registry; the new window owns no sessions until the user starts one in it.
   | { type: 'win:new' }
+  | { type: 'menu:state'; state: MenuState }
   // The sender window's sidebar UI changed; the host validates it and persists it with that
   // window's layout entry.
   | { type: 'window:sidebar'; sidebarUi: SidebarUiState }
