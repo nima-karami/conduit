@@ -12,7 +12,12 @@ so a freshly downloaded copy still needs the Gatekeeper step below.
 
 Both secrets live in a GitHub environment named `mac-signing`, not in the repository's own secrets.
 Any workflow on any pushed branch can read repository secrets. This environment can be used only by
-`v*` tags, and only after the owner approves the job.
+`v*` tags, and its jobs wait for the owner's approval.
+
+**What approval doesn't protect against:** anything signed in to GitHub as you. That includes an agent
+on a computer where `gh` uses your account. It could approve a job, or remove the protection. GitHub
+also lets administrators skip the wait by default. After setup, open **Settings → Environments →
+mac-signing** and clear the option that lets administrators bypass the protection rules.
 
 ## Set up signing (once, on a Mac)
 
