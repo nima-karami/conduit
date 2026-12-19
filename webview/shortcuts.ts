@@ -308,24 +308,53 @@ export function matchCombo(e: KeyEvt, combo: string): boolean {
   return keyToken(e) === key;
 }
 
+const MAC_MODIFIERS = [
+  ['Ctrl', '⌃'],
+  ['Alt', '⌥'],
+  ['Shift', '⇧'],
+  ['Mod', '⌘'],
+] as const;
+const MAC_KEYS: Readonly<Record<string, string>> = {
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  Enter: '↩',
+  Backspace: '⌫',
+  Delete: '⌦',
+};
+
+/** The form macOS menus print: ⌃⌥⇧⌘ in that order, then the key, unseparated. */
+function macCombo(combo: string): string {
+  const parts = combo.split('+');
+  const key = parts[parts.length - 1];
+  const mods = new Set(parts.slice(0, -1));
+  const glyphs = MAC_MODIFIERS.filter(([token]) => mods.has(token)).map(([, glyph]) => glyph);
+  return `${glyphs.join('')}${MAC_KEYS[key] ?? key}`;
+}
+
+const joinCombo = (combo: string, separator: string): string =>
+  combo
+    .split('+')
+    .map((p) => (p === 'Mod' ? 'Ctrl' : p))
+    .join(separator);
+
 /** Human-readable combo for display. */
 export function formatCombo(combo: string): string {
   if (combo === '') return 'Unassigned';
-  return combo
-    .split('+')
-    .map((p) => (p === 'Mod' ? (isMac ? '⌘' : 'Ctrl') : p))
-    .join(' + ');
+  return isMac ? macCombo(combo) : joinCombo(combo, ' + ');
+}
+
+/** Same combo as it reads inside a sentence or a tooltip: `Ctrl+S`, or `⌘S` on a Mac. */
+export function formatComboInline(combo: string): string {
+  return isMac ? macCombo(combo) : joinCombo(combo, '+');
 }
 
 /** Same combo as a narrow chip: modifier glyphs, no separators. For inline key caps
  *  sitting beside content that needs the width (the empty state's route rows). */
 export function formatComboCompact(combo: string): string {
-  const glyph: Record<string, string> = {
-    Mod: isMac ? '⌘' : 'Ctrl',
-    Ctrl: isMac ? '⌃' : 'Ctrl',
-    Shift: '⇧',
-    Alt: isMac ? '⌥' : 'Alt',
-  };
+  if (isMac) return macCombo(combo);
+  const glyph: Record<string, string> = { Mod: 'Ctrl', Shift: '⇧' };
   return combo
     .split('+')
     .map((p) => glyph[p] ?? p)
@@ -337,14 +366,27 @@ export function effectiveCombo(action: ShortcutAction, overrides: Record<string,
   return overrides[action.id] || action.defaultCombo;
 }
 
+function boundCombo(actionId: string, shortcuts: AppSettings['shortcuts']): string {
+  const action = SHORTCUT_ACTIONS.find((a) => a.id === actionId);
+  return action ? effectiveCombo(action, shortcuts) : '';
+}
+
 /** Display form of an action's bound combo; undefined for an unknown or unbound action. */
 export function comboLabel(
   actionId: string,
   shortcuts: AppSettings['shortcuts'],
 ): string | undefined {
-  const action = SHORTCUT_ACTIONS.find((a) => a.id === actionId);
-  const combo = action ? effectiveCombo(action, shortcuts) : '';
+  const combo = boundCombo(actionId, shortcuts);
   return combo === '' ? undefined : formatCombo(combo);
+}
+
+/** `comboLabel` in the inline form, for a sentence or a tooltip. */
+export function comboHint(
+  actionId: string,
+  shortcuts: AppSettings['shortcuts'],
+): string | undefined {
+  const combo = boundCombo(actionId, shortcuts);
+  return combo === '' ? undefined : formatComboInline(combo);
 }
 
 /** `aria-keyshortcuts` form of an action's bound combo (WAI-ARIA modifier names); undefined
@@ -353,8 +395,7 @@ export function ariaKeyShortcut(
   actionId: string,
   shortcuts: AppSettings['shortcuts'],
 ): string | undefined {
-  const action = SHORTCUT_ACTIONS.find((a) => a.id === actionId);
-  const combo = action ? effectiveCombo(action, shortcuts) : '';
+  const combo = boundCombo(actionId, shortcuts);
   if (combo === '' || combo.endsWith(DIGIT_FAMILY)) return undefined;
   const names: Record<string, string> = { Mod: isMac ? 'Meta' : 'Control', Ctrl: 'Control' };
   return combo

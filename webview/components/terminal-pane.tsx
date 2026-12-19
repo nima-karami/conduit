@@ -46,7 +46,12 @@ import {
   IconSearch,
   IconTerminal,
 } from '../icons';
-import { encodeKey, KittyKeyboardState, registerKittyKeyboardHandlers } from '../kitty-keyboard';
+import {
+  createKittyKeyHandler,
+  KittyKeyboardState,
+  registerKittyKeyboardHandlers,
+} from '../kitty-keyboard';
+import { serveTerminalEditMenu } from '../menu-bridge';
 import { isMiddleButton, terminalLinkMiddleAction } from '../middle-click';
 import { matchNativeFileDrop } from '../native-file-drag';
 import { chooseClickAction, rankCandidates } from '../path-candidate-rank';
@@ -633,21 +638,7 @@ export function TerminalPane({
       registerTerminalQuerySwallowHandlers(term);
       const kittyState = new KittyKeyboardState();
       kittyParserDisposables = registerKittyKeyboardHandlers(term, kittyState);
-      term.attachCustomKeyEventHandler((ev) => {
-        // Chromium can traverse focus even when xterm has already sent the Tab bytes.
-        if (ev.type === 'keydown' && ev.key === 'Tab') ev.preventDefault();
-        const alternate = term.buffer.active.type === 'alternate';
-        const flags = kittyState.currentFlags(alternate);
-        if (flags === 0) return true;
-        const encoded = encodeKey(ev, flags);
-        if (encoded === null) return true;
-        // xterm calls this for keydown, keypress and keyup: send once, and swallow the rest so the
-        // legacy bytes never follow.
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (ev.type === 'keydown') term.input(encoded, true);
-        return false;
-      });
+      term.attachCustomKeyEventHandler(createKittyKeyHandler(term, kittyState, IS_MAC));
       // Test observability (opt-in): when a harness has pre-created window.__terms,
       // expose the live terminal so e2e can assert on RENDERED buffer content — not
       // just the term:data byte stream. The scrollback-restore bug shipped precisely
@@ -1447,6 +1438,16 @@ export function TerminalPane({
       (message, variant = 'error') => pushToast({ message, variant }),
     );
   };
+
+  const pasteToPaneRef = useRef(pasteToPane);
+  pasteToPaneRef.current = pasteToPane;
+  useEffect(() => {
+    if (!IS_MAC || !ref.current) return;
+    return serveTerminalEditMenu(ref.current, {
+      paste: () => void pasteToPaneRef.current({ kind: 'clipboard' }),
+      selectAll: () => termRef.current?.selectAll(),
+    });
+  }, []);
 
   // Copy the current selection to the clipboard and clear it (so a following Ctrl+C
   // with no selection passes through to the shell as SIGINT). No-op without a selection.

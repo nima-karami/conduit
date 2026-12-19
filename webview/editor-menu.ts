@@ -16,11 +16,16 @@
  *   would be worse than its absence.
  */
 
-import { SHORTCUT_ACTIONS } from './shortcuts';
+import { formatComboInline, isMac, SHORTCUT_ACTIONS } from './shortcuts';
 
 /** The shipped combo for an app shortcut action — the fallback when no live one is supplied. */
 const defaultCombo = (actionId: string): string =>
   SHORTCUT_ACTIONS.find((a) => a.id === actionId)?.defaultCombo ?? '';
+
+const changeHint = (actionId: string, live: string | undefined): string => {
+  const combo = live ?? defaultCombo(actionId);
+  return isMac ? formatComboInline(combo) : combo;
+};
 
 export interface EditorMenuContext {
   /** Editor is read-only — gates Cut/Paste (omitted entirely when true). */
@@ -89,25 +94,25 @@ export const NAVIGATION: { id: string; label: string; actionId: string; hint?: s
     id: 'goToImplementations',
     label: 'Go to Implementations',
     actionId: 'editor.action.goToImplementation',
-    hint: 'Ctrl+F12',
+    hint: formatComboInline('Mod+F12'),
   },
   {
     id: 'goToReferences',
     label: 'Go to References',
     actionId: 'editor.action.goToReferences',
-    hint: 'Shift+F12',
+    hint: formatComboInline('Shift+F12'),
   },
   {
     id: 'peekDefinition',
     label: 'Peek Definition',
     actionId: 'editor.action.peekDefinition',
-    hint: 'Alt+F12',
+    hint: formatComboInline('Alt+F12'),
   },
   {
     id: 'findAllReferences',
     label: 'Find All References',
     actionId: 'editor.action.referenceSearch.trigger',
-    hint: 'Shift+Alt+F12',
+    hint: formatComboInline('Shift+Alt+F12'),
   },
 ];
 
@@ -174,13 +179,13 @@ export function buildEditorMenuItems(ctx: EditorMenuContext): EditorMenuItemSpec
         action: { kind: 'action', actionId: 'agentdeck.nextChange' },
         iconKey: 'compare',
         separatorBefore: true,
-        hint: ctx.changeCombos?.next ?? defaultCombo('nextChange'),
+        hint: changeHint('nextChange', ctx.changeCombos?.next),
       },
       {
         id: 'prevChange',
         label: 'Previous change',
         action: { kind: 'action', actionId: 'agentdeck.prevChange' },
-        hint: ctx.changeCombos?.prev ?? defaultCombo('prevChange'),
+        hint: changeHint('prevChange', ctx.changeCombos?.prev),
       },
       {
         // The keyboard path to the peek, which is otherwise a gutter CLICK only (§9). It

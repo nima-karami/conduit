@@ -30,6 +30,8 @@ import {
 import { middleClickProps } from '../middle-click';
 import { leftDropTarget, pointerInsertionIndex } from '../reorder-drop';
 import { saveDocByPath } from '../save-registry';
+import { useSettings } from '../settings';
+import { comboHint } from '../shortcuts';
 import { SPLIT_COPY } from '../split-editor-copy';
 import { acceptTabDrop, beginTabDrag, endTabDrag, tabDragOf, tabTerminalPath } from '../tab-drag';
 import { isStripOverflowing, scrollTargetTabId, TERMINAL_TABID } from '../tab-overflow';
@@ -122,6 +124,8 @@ export function DocTabs({
 
   // The scrollable strip (not the outer wrapper) — for horizontal-on-vertical-wheel and
   // scroll-active-tab-into-view.
+  const { settings } = useSettings();
+  const saveCombo = comboHint('save', settings.shortcuts);
   const stripRef = useRef<HTMLDivElement>(null);
 
   const [dropdownMenu, setDropdownMenu] = useState<MenuState | null>(null);
@@ -405,7 +409,7 @@ export function DocTabs({
                     role="button"
                     tabIndex={0}
                     aria-label="Unsaved changes — save"
-                    title="Unsaved changes — Ctrl+S to save"
+                    title={saveCombo ? `Unsaved changes — ${saveCombo} to save` : 'Unsaved changes'}
                     onClick={(e) => {
                       e.stopPropagation();
                       saveDocByPath(d.path);

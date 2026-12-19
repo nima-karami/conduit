@@ -112,7 +112,7 @@ export const SIDEBAR_STR = {
   filterLabel: 'Filter sessions',
   clearFilter: 'Clear filter',
   settings: 'Settings',
-  settingsTip: 'Settings (Ctrl+,)',
+  settingsTip: (combo: string | undefined) => (combo ? `Settings (${combo})` : 'Settings'),
   agentCount: (n: number) => count(n, 'agent', 'agents'),
   live: (n: number) => `${number.format(n)} live`,
   state: (s: AgentState) => STATE[s],

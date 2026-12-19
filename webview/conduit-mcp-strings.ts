@@ -31,6 +31,7 @@ import type { AskSummary, McpGateState } from '../src/conduit-mcp/ui-types';
 import { machineSharingNotice } from '../src/contracts/machines';
 import { countNoun } from '../src/menu-selection';
 import { plural } from '../src/plural';
+import { formatComboInline } from './shortcuts';
 
 const ON_WARNING: Partial<Record<ToolName, string>> = {
   open_terminal: 'Runs without asking. Codex never asks on its own.',
@@ -357,7 +358,7 @@ export const MCP_STR = {
   body: 'Message',
   priorityLabel: 'Priority',
   kindLabel: 'Kind',
-  composeHint: 'Ctrl+Enter to send · Esc to cancel',
+  composeHint: `${formatComboInline('Mod+Enter')} to send · Esc to cancel`,
   sent: 'Sent',
   sendFailed: 'Not sent',
   refused: (h: string, reason: string) => `${h}: ${reason}`,

@@ -129,3 +129,32 @@ export function encodeKey(ev: KittyKeyEvent, flags: number): string | null {
   if (ev.ctrlKey && ev.altKey) return null;
   return csiKey(ev.key.toLowerCase().codePointAt(0) ?? 0, mods);
 }
+
+interface KittyTerminal {
+  buffer: { active: { type: string } };
+  input(data: string, wasUserInput: boolean): void;
+}
+
+/** xterm's custom key handler: true lets xterm handle the key itself. */
+export function createKittyKeyHandler(
+  term: KittyTerminal,
+  state: KittyKeyboardState,
+  mac: boolean,
+): (ev: KittyKeyEvent & Pick<Event, 'type' | 'preventDefault' | 'stopPropagation'>) => boolean {
+  return (ev) => {
+    // Chromium can traverse focus even when xterm has already sent the Tab bytes.
+    if (ev.type === 'keydown' && ev.key === 'Tab') ev.preventDefault();
+    const flags = state.currentFlags(term.buffer.active.type === 'alternate');
+    if (flags === 0) return true;
+    // Preventing a Command chord here would hide it from the app and the macOS menus.
+    if (mac && ev.metaKey && ev.key.length === 1) return true;
+    const encoded = encodeKey(ev, flags);
+    if (encoded === null) return true;
+    // xterm calls this for keydown, keypress and keyup: send once, and swallow the rest so the
+    // legacy bytes never follow.
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.type === 'keydown') term.input(encoded, true);
+    return false;
+  };
+}

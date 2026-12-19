@@ -6,6 +6,10 @@ import { DocTabs } from '../../webview/components/doc-tabs';
 import type { OpenDoc } from '../../webview/docs';
 import type { FileSaveStatus } from '../../webview/file-save-controller';
 
+vi.mock('../../webview/settings', () => ({
+  useSettings: () => ({ settings: { shortcuts: {} } }),
+}));
+
 const docs: OpenDoc[] = [
   { id: 'file:/a.ts', kind: 'file', path: '/a.ts', title: 'a.ts', sessionId: 'S' },
   { id: 'file:/b.ts', kind: 'file', path: '/b.ts', title: 'b.ts', sessionId: 'S' },

@@ -1,11 +1,47 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import {
+  dismissTopOverlay,
   getOverlays,
   nextOverlayId,
   registerOverlay,
   unregisterOverlay,
 } from '../../webview/overlay-store';
+
+describe('dismissTopOverlay', () => {
+  const withOverlays = (handlers: (() => void)[], check: () => void) => {
+    const ids = handlers.map((onDismiss) => {
+      const id = nextOverlayId();
+      registerOverlay(id, 'modal', onDismiss);
+      return id;
+    });
+    check();
+    for (const id of ids) unregisterOverlay(id);
+  };
+
+  it('says there was nothing to dismiss when nothing is open', () => {
+    expect(dismissTopOverlay()).toBe(false);
+  });
+
+  it("runs only the top overlay's own handler", () => {
+    const below = vi.fn();
+    const top = vi.fn();
+    withOverlays([below, top], () => {
+      expect(dismissTopOverlay()).toBe(true);
+      expect(top).toHaveBeenCalledOnce();
+      expect(below).not.toHaveBeenCalled();
+    });
+  });
+
+  it('reports an overlay that refuses, so nothing behind it is closed instead', () => {
+    const below = vi.fn();
+    withOverlays([below, () => {}], () => {
+      expect(dismissTopOverlay()).toBe(true);
+      expect(getOverlays()).toHaveLength(2);
+      expect(below).not.toHaveBeenCalled();
+    });
+  });
+});
 
 describe('overlay-store', () => {
   it("Escape invokes only the top entry's onDismiss", () => {
