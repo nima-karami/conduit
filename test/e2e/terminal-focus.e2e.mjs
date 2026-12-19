@@ -32,7 +32,9 @@ const log = makeLog('terminal-focus');
 
 let launched;
 try {
-  launched = await launchApp();
+  // Outside E2E mode the harness can't wait for the launch folder's dialog, which would then open
+  // over the sidebar later on. Both sessions are opened below anyway.
+  launched = await launchApp({ openFolder: false });
   const { app, page } = launched;
 
   // Opt into the terminal observability hook BEFORE any terminal mounts, so the typed-key
@@ -105,6 +107,7 @@ try {
 
   log('all assertions passed ✓');
   await closeApp(app, page);
+  await finishScenario(0);
 } catch (err) {
   console.error('[terminal-focus] FAIL', err);
   if (launched) await closeApp(launched.app, launched.page).catch(() => {});
