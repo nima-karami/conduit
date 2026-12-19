@@ -1224,7 +1224,8 @@ export async function clearSpyCalls(app) {
  * @param {boolean} focused
  */
 export async function setWindowFocus(app, focused) {
-  await app.evaluate(
+  await patchMain(
+    app,
     (electron, { focused: f }) => {
       const { BrowserWindow } = electron;
       const win = BrowserWindow.getAllWindows()[0];
@@ -1413,7 +1414,8 @@ export function terminalFace(page) {
  * assertions must still prove that the next document actually exercised the hold.
  */
 export async function holdBackLocalFonts(app, page, delayMs) {
-  await app.evaluate(
+  await patchMain(
+    app,
     ({ BrowserWindow }, { ms, src }) => {
       const re = new RegExp(src, 'i');
       const hold = { requests: 0, urls: [] };

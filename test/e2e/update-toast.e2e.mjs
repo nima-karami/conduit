@@ -14,7 +14,9 @@
  *  - Dismiss hides it until the next `ready`; Relaunch posts the existing `updateRelaunch`,
  *    captured at the host so nothing installs or quits; ready notes open the bundled-notes dialog.
  */
+
 import { assert, runCommand, runScenario } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 import { auditVCenter } from './visual/v-center.mjs';
 
 const VERSION = '9.9.9';
@@ -34,7 +36,8 @@ const sendUpdate = (app, msg) =>
  * Candidate for harness.mjs (terminal-local-font has the same tap).
  */
 async function tapHostMessages(app, { record, swallow = [] }) {
-  await app.evaluate(
+  await patchMain(
+    app,
     ({ ipcMain }, opts) => {
       if (globalThis.__e2eHostTap) {
         Object.assign(globalThis.__e2eHostTap, opts);

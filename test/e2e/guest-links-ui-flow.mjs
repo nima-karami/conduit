@@ -26,6 +26,7 @@ import {
   waitForOutput,
 } from './harness.mjs';
 import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
+import { patchMain } from './main-process-patch.mjs';
 import { defaultShellAgent } from './platform.mjs';
 import { moveViaPicker } from './sidebar-tree-helpers.mjs';
 
@@ -590,9 +591,13 @@ export async function driveGuestLinks(
     await type(sam, compose.getByLabel('Message', { exact: true }), 'Please send a PNG back');
     const binaryPath = join(samProfile, 'request.bin');
     writeFileSync(binaryPath, payload);
-    await samApp.app.evaluate(({ dialog }, filename) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] });
-    }, binaryPath);
+    await patchMain(
+      samApp.app,
+      ({ dialog }, filename) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] });
+      },
+      binaryPath,
+    );
     await button(compose, 'Attach files…').click();
     await shot(sam, compose.getByRole('list', { name: 'Attached files' }), '10-compose-files');
     const readArgs = { unread_only: false };
@@ -672,9 +677,13 @@ export async function driveGuestLinks(
     await shot(sam, preview, '11-attachment-preview');
 
     const saved = join(samProfile, 'saved.png');
-    await samApp.app.evaluate(({ dialog }, destination) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
-    }, saved);
+    await patchMain(
+      samApp.app,
+      ({ dialog }, destination) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
+      },
+      saved,
+    );
     await button(sam, 'Save as…').click();
     assert(
       await until(() => {

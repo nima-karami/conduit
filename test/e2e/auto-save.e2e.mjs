@@ -29,6 +29,7 @@ import {
   writesTo,
 } from './auto-save-helpers.mjs';
 import { assert } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 const banner = (page) => page.locator('.viewer__banner--warn');
 const conflictMarker = (page) =>
@@ -126,7 +127,7 @@ async function phaseEolCloseUntouched({ app, page, root, log }) {
 
 /** Counts the renderer's `git:blame` requests as the host receives them. */
 async function spyBlame(app) {
-  await app.evaluate(({ ipcMain }) => {
+  await patchMain(app, ({ ipcMain }) => {
     if (global.__blameSpy) return;
     global.__blameSpy = [];
     ipcMain.prependListener('to-host', (_e, m) => {

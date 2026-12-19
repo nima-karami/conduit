@@ -583,7 +583,7 @@ const PHASES = [
 
       await withApp(async ({ app, page, state }) => {
         // Host-side tap: the renderer's own `post` is bound before the page can wrap it.
-        await app.evaluate(({ ipcMain }) => {
+        await patchMain(app, ({ ipcMain }) => {
           globalThis.__mfmRequestProject = [];
           ipcMain.on('to-host', (_e, m) => {
             if (m?.type === 'requestProject') globalThis.__mfmRequestProject.push(m);

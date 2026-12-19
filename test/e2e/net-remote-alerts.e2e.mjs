@@ -11,6 +11,7 @@ import {
   spyMain,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
 import { linkView, startAgent, startServer } from './net-helpers.mjs';
 import { matchesMessage, seamOut, waitForMessage } from './tray-helpers.mjs';
@@ -20,7 +21,7 @@ const WAIT_MS = 30_000;
 const FAKE_SSH = join(REPO, 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
 
 async function recordWindowFocus(app) {
-  await app.evaluate((electron) => {
+  await patchMain(app, (electron) => {
     const window = electron.BrowserWindow.getAllWindows()[0];
     const focus = window.focus.bind(window);
     globalThis.__remoteAlertFocuses = 0;

@@ -23,6 +23,7 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 export const CARD = { id: 'c-rmb', title: 'Move RMB to CI' };
 
@@ -213,7 +214,7 @@ export async function waitPreview(page, expected) {
 
 /** Every renderer→host message type the main process received, in order. */
 export async function spyHostMessages(app) {
-  await app.evaluate(({ ipcMain }) => {
+  await patchMain(app, ({ ipcMain }) => {
     global.__hostMsgs = [];
     ipcMain.on('to-host', (_e, m) => global.__hostMsgs.push(m?.type));
   });
