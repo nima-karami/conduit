@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createExtraWindowOpener,
   createHeldLayout,
   createLastWindowClose,
   createMacShell,
@@ -10,6 +11,7 @@ import {
   type MacShellDeps,
   type WindowSnapshot,
 } from '../../electron/mac-lifecycle';
+import { MENU_COMMAND_IDS } from '../../src/contracts/mac-shell';
 import type { HostToWebview } from '../../src/protocol';
 import type { WindowLayout } from '../../src/window-registry';
 
@@ -318,6 +320,18 @@ describe('pending activations', () => {
   });
 });
 
+describe('extra windows', () => {
+  it('opens none once the app is quitting', () => {
+    let quitting = false;
+    const spawn = vi.fn(() => 'window');
+    const openExtra = createExtraWindowOpener({ isQuitting: () => quitting, spawn });
+    expect(openExtra()).toBe('window');
+    quitting = true;
+    expect(openExtra()).toBeUndefined();
+    expect(spawn).toHaveBeenCalledOnce();
+  });
+});
+
 describe('ready queue', () => {
   it('holds messages until the window is ready, then sends them once in order', () => {
     const ready = new Set<number>();
@@ -378,7 +392,7 @@ describe('ready queue', () => {
 });
 
 function shellSetup(open: number | undefined, over: Partial<MacShellDeps> = {}) {
-  const state = { open };
+  const state = { open, reported: true };
   const calls: unknown[][] = [];
   const log =
     (name: string) =>
@@ -388,6 +402,9 @@ function shellSetup(open: number | undefined, over: Partial<MacShellDeps> = {}) 
   const shell = createMacShell({
     platform: 'darwin',
     openWindow: () => state.open,
+    focusedWindow: () => state.open ?? null,
+    isOpen: (id) => id === state.open,
+    canRunCommands: () => state.reported,
     reopen: () => {
       calls.push(['reopen']);
       state.open = 9;
@@ -401,7 +418,7 @@ function shellSetup(open: number | undefined, over: Partial<MacShellDeps> = {}) 
     quit: log('quit'),
     ...over,
   });
-  return { shell, calls };
+  return { state, shell, calls };
 }
 
 describe('mac shell', () => {
@@ -437,6 +454,47 @@ describe('mac shell', () => {
       ['post', 1, { type: 'menu:command', command: 'save', byKey: true }],
     ]);
   });
+
+  it.each(MENU_COMMAND_IDS.filter((id) => id !== 'newSession' && id !== 'openSettings'))(
+    'drops %s unless the focused window is open and has reported',
+    (command) => {
+      const loading = shellSetup(1);
+      loading.state.reported = false;
+      const none = shellSetup(undefined);
+      const behind = shellSetup(1, { focusedWindow: () => null });
+      for (const { shell, calls } of [loading, none, behind]) {
+        shell.runCommand({ command, byKey: true });
+        shell.runCommand({ command, byKey: false });
+        expect(calls).toEqual([]);
+      }
+    },
+  );
+
+  it.each(['newSession', 'openSettings', 'openAbout', 'openReleaseNotes'] as const)(
+    '%s opens a window, or waits for one that is loading',
+    (command) => {
+      const posted = { type: 'menu:command', command, byKey: false };
+      const none = shellSetup(undefined);
+      none.shell.runCommand({ command, byKey: false });
+      expect(none.calls).toEqual([['reopen'], ['show', 9], ['post', 9, posted]]);
+      const loading = shellSetup(1);
+      loading.state.reported = false;
+      loading.shell.runCommand({ command, byKey: false });
+      expect(loading.calls).toEqual([
+        ['show', 1],
+        ['post', 1, posted],
+      ]);
+    },
+  );
+
+  it.each(['newSession', 'closeTab'] as const)(
+    'drops %s when the focused window is closing, and never hands it to another',
+    (command) => {
+      const { shell, calls } = shellSetup(2, { focusedWindow: () => 1 });
+      shell.runCommand({ command, byKey: true });
+      expect(calls).toEqual([]);
+    },
+  );
 
   it('opens a window for an update check, so its result is visible', () => {
     const { shell, calls } = shellSetup(undefined);

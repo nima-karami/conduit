@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMenuStates } from '../../electron/menu-states';
-import type { MenuState } from '../../src/contracts/mac-shell';
+import { createMenuStates, parseMenuState } from '../../electron/menu-states';
+import { MENU_COMMAND_IDS, type MenuState } from '../../src/contracts/mac-shell';
 
 const state = (closeTab: string): MenuState => ({ combos: { closeTab }, disabled: [] });
 
 function setup(focused: number | null = 1) {
-  const now = { focused, left: 2 };
+  const now = { focused };
+  const rejected = vi.fn();
   const apply = vi.fn<(s: MenuState | null) => void>();
   const states = createMenuStates({
     focusedWindow: () => now.focused,
-    windowsLeft: () => now.left,
     apply,
+    rejected,
   });
-  return { now, apply, states };
+  return { now, apply, rejected, states };
 }
 
 describe('menu states', () => {
@@ -32,13 +33,33 @@ describe('menu states', () => {
     expect(apply.mock.calls).toEqual([[state('Mod+2')], [null]]);
   });
 
-  it('shows null only once no window is left', () => {
-    const { now, apply, states } = setup(null);
-    states.closed(1);
+  it('shows null when the focused window reloads, not when another does', () => {
+    const { apply, states } = setup(1);
+    states.loading(2);
     expect(apply).not.toHaveBeenCalled();
-    now.left = 0;
-    states.closed(2);
+    states.loading(1);
     expect(apply).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('shows null when a window closes and leaves none focused', () => {
+    const { now, apply, states } = setup(1);
+    states.closed(2);
+    expect(apply).not.toHaveBeenCalled();
+    now.focused = null;
+    states.closed(1);
+    expect(apply).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('keeps the last good report when a malformed one arrives, and says so once', () => {
+    const { apply, rejected, states } = setup(1);
+    states.report(1, state('Mod+W'));
+    states.report(1, { combos: null, disabled: [] });
+    states.report(1, undefined);
+    states.focused(1);
+    expect(apply.mock.calls).toEqual([[state('Mod+W')], [state('Mod+W')]]);
+    expect(rejected).toHaveBeenCalledOnce();
+    states.report(2, { combos: {}, disabled: null });
+    expect(states.has(2)).toBe(false);
   });
 
   it('knows which windows have reported, until they reload or close', () => {
@@ -62,5 +83,41 @@ describe('menu states', () => {
     expect(states.closeTabCombo()).toBe('Mod+K');
     now.focused = null;
     expect(states.closeTabCombo()).toBe('');
+  });
+});
+
+describe('parseMenuState', () => {
+  it('keeps known commands and drops unknown disabled ones', () => {
+    expect(
+      parseMenuState({
+        combos: { save: 'Mod+S', newWindow: '', closeTab: undefined },
+        disabled: ['undo', 'nope', 7, 'undo'],
+        extra: 1,
+      }),
+    ).toEqual({ combos: { save: 'Mod+S', newWindow: '' }, disabled: ['undo'] });
+  });
+
+  it('accepts a report that names every command', () => {
+    const full: MenuState = {
+      combos: Object.fromEntries(MENU_COMMAND_IDS.map((id) => [id, 'Mod+K'])),
+      disabled: [...MENU_COMMAND_IDS],
+    };
+    expect(parseMenuState(full)).toEqual(full);
+  });
+
+  it.each([
+    ['no state', undefined],
+    ['null', null],
+    ['a string', 'state'],
+    ['null combos', { combos: null, disabled: [] }],
+    ['a list for combos', { combos: [], disabled: [] }],
+    ['a combo that is no string', { combos: { save: 5 }, disabled: [] }],
+    ['an endless combo', { combos: { save: 'M'.repeat(65) }, disabled: [] }],
+    ['an unknown command', { combos: { format: 'Mod+F' }, disabled: [] }],
+    ['an inherited name', { combos: JSON.parse('{"__proto__":"Mod+F"}'), disabled: [] }],
+    ['null disabled', { combos: {}, disabled: null }],
+    ['disabled that is no list', { combos: {}, disabled: 'undo' }],
+  ])('rejects %s', (_name, raw) => {
+    expect(parseMenuState(raw)).toBeNull();
   });
 });

@@ -25,6 +25,8 @@ export function reconcileSessionOwners(
   let changed = false;
   for (const id of sessionIds) {
     const owner = owners.get(id);
+    // With no window open the fallback is no window either, so an owner already on it is settled.
+    if (owner === fallback) continue;
     if ((owner === undefined || !isLiveWindow(owner)) && !isPending(id)) {
       owners.set(id, fallback);
       changed = true;

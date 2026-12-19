@@ -1,6 +1,6 @@
 // macOS window, Dock and update-quit behaviour, with Electron injected.
 // See docs/specs/2026-12-18-mac-app.md §1 and §3.
-import type { MacShellActions } from '../src/contracts/mac-shell';
+import type { MacShellActions, MenuCommand } from '../src/contracts/mac-shell';
 import type { HostToWebview } from '../src/protocol';
 import { planLayoutRestore, type WindowLayout } from '../src/window-registry';
 
@@ -174,6 +174,14 @@ export function createReadyQueue(d: {
   };
 }
 
+/** For windows the user asks for: one opened during a quit would hold the quit up. */
+export function createExtraWindowOpener<W>(d: {
+  isQuitting(): boolean;
+  spawn(): W;
+}): () => W | undefined {
+  return () => (d.isQuitting() ? undefined : d.spawn());
+}
+
 export interface PendingActivations {
   add(sessionId: string): void;
   forget(sessionId: string): void;
@@ -205,10 +213,24 @@ export function createPendingActivations(d: {
   };
 }
 
+/** The only commands that may open a window or wait for one to load. */
+const OPENS_WINDOW: readonly MenuCommand['command'][] = [
+  'newSession',
+  'openSettings',
+  'openAbout',
+  'openReleaseNotes',
+];
+
 export interface MacShellDeps {
   platform: string;
   /** The window commands go to: the focused one, else the last focused. None while quitting. */
   openWindow(): number | undefined;
+  /** The window that has focus, closing or not. */
+  focusedWindow(): number | null;
+  /** False for a window that is closing. */
+  isOpen(windowId: number): boolean;
+  /** Its renderer has reported its menu state. */
+  canRunCommands(windowId: number): boolean;
   /** Restores the last layout; opens nothing while the app is quitting. */
   reopen(): void;
   spawnEmpty(): void;
@@ -259,6 +281,13 @@ export function createMacShell(d: MacShellDeps): MacShell {
       frontWindow();
     },
     runCommand(command) {
+      const focused = d.focusedWindow();
+      if (focused !== null && !d.isOpen(focused)) return;
+      if (!OPENS_WINDOW.includes(command.command)) {
+        if (focused !== null && d.canRunCommands(focused))
+          d.post(focused, { type: 'menu:command', ...command });
+        return;
+      }
       const open = d.openWindow();
       const target = open ?? ensureWindow();
       if (target === undefined) return;

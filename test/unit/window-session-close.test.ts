@@ -78,4 +78,24 @@ describe('snapshot session ownership', () => {
       ['c', 1],
     ]);
   });
+
+  it('settles with no window open, and still repairs the owners once one is', () => {
+    const owners = new Map([
+      ['a', 1],
+      ['b', 1],
+    ]);
+    const reconcile = (live: number | null) =>
+      reconcileSessionOwners(
+        owners,
+        ['a', 'b', 'c'],
+        (id) => id === live,
+        live ?? -1,
+        () => false,
+      );
+    expect(reconcile(null)).toBe(true);
+    expect(reconcile(null)).toBe(false);
+    expect([...owners.values()]).toEqual([-1, -1, -1]);
+    expect(reconcile(2)).toBe(true);
+    expect([...owners.values()]).toEqual([2, 2, 2]);
+  });
 });

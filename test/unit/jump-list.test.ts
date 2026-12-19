@@ -4,42 +4,35 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
 import { describe, expect, it, vi } from 'vitest';
-import { jumpListTasks, runStopAllAgents, STOP_ALL_AGENTS_FLAG } from '../../electron/jump-list';
+import {
+  claimStartup,
+  createStopAllRunner,
+  jumpListTasks,
+  runStopAllAgents,
+  STOP_ALL_AGENTS_FLAG,
+  stopFromJumpList,
+} from '../../electron/jump-list';
 
 const mainSource = readFileSync(path.resolve(__dirname, '../../electron/main.ts'), 'utf8');
 
 function startupBoundary(
   input: { packaged?: boolean; platform?: string; argv?: string[]; lock?: boolean } = {},
 ) {
-  const prefix = mainSource
-    .split('app.whenReady().then(() => {')[1]
-    ?.split('  let jumpListStopPending = false;')[0];
-  if (!prefix) throw new Error('missing production startup boundary');
   const calls: string[] = [];
   const tasks: Electron.Task[][] = [];
-  runInNewContext(
-    transformSync(`function start() {${prefix}\nnormalStart();} start();`, { loader: 'ts' }).code,
-    {
-      app: {
-        isPackaged: input.packaged ?? true,
-        requestSingleInstanceLock: () => input.lock ?? true,
-        quit: () => calls.push('quit'),
-        setUserTasks: (value: Electron.Task[]) => tasks.push(value),
-      },
-      process: {
-        platform: input.platform ?? 'win32',
-        argv: input.argv ?? ['/Conduit.exe'],
-        execPath: '/Conduit.exe',
-      },
-      STOP_ALL_AGENTS_FLAG,
-      jumpListTasks,
-      stopAllAgentsHeadless: async () => {
-        calls.push('headless');
-      },
-      normalStart: () => calls.push('normal-start'),
-      log: { error() {} },
+  const normal = claimStartup({
+    app: {
+      isPackaged: input.packaged ?? true,
+      requestSingleInstanceLock: () => input.lock ?? true,
+      quit: () => void calls.push('quit'),
+      setUserTasks: (value) => tasks.push(value) > 0,
     },
-  );
+    platform: input.platform ?? 'win32',
+    argv: input.argv ?? ['/Conduit.exe'],
+    execPath: '/Conduit.exe',
+    stopHeadless: () => void calls.push('headless'),
+  });
+  if (normal) calls.push('normal-start');
   return { calls, tasks };
 }
 
@@ -52,6 +45,10 @@ describe('Electron Jump List startup boundary', () => {
   it('losing the lock quits without starting the headless flow', () => {
     const h = startupBoundary({ argv: ['/Conduit.exe', '--stop-all-agents'], lock: false });
     expect(h.calls).toEqual(['quit']);
+  });
+
+  it('starts normally with the lock and no flag', () => {
+    expect(startupBoundary().calls).toEqual(['normal-start']);
   });
 
   it('registers the installed Windows task only', () => {
@@ -91,41 +88,6 @@ describe('Electron Jump List native boundaries', () => {
           cancelId: 0,
         }),
       ]);
-  });
-
-  it('owns warm confirmation with the focused window and stops only after accepting', async () => {
-    const handlerSource = mainSource.match(
-      /^ {2}app.on\('second-instance', \(_event, argv, cwd\) => \{[\s\S]*?^ {2}\}\);/m,
-    )?.[0];
-    if (!handlerSource) throw new Error('missing production second-instance callback');
-    const app = new EventEmitter();
-    const owner = { isMinimized: () => false, show: vi.fn(), focus: vi.fn() };
-    const confirmStopAllAgents = vi.fn(async () => false);
-    const stopAllAndContinue = vi.fn(async () => {});
-    const openArg = vi.fn();
-    runInNewContext(
-      transformSync(`let jumpListStopPending = false;\n${handlerSource}`, { loader: 'ts' }).code,
-      {
-        app,
-        focusedWindow: () => owner,
-        confirmStopAllAgents,
-        lifecycle: { stopAllAndContinue },
-        STOP_ALL_AGENTS_FLAG,
-        log: { info() {}, error() {} },
-        openArg,
-        primaryWindowId: 1,
-        dialog: { showErrorBox: vi.fn() },
-      },
-    );
-    app.emit('second-instance', {}, ['/Conduit.exe', '--stop-all-agents']);
-    await vi.waitFor(() => expect(confirmStopAllAgents).toHaveBeenCalledWith(owner));
-    expect(stopAllAndContinue).not.toHaveBeenCalled();
-    expect(openArg).not.toHaveBeenCalled();
-    await new Promise((resolve) => setImmediate(resolve));
-    confirmStopAllAgents.mockResolvedValue(true);
-    app.emit('second-instance', {}, ['/Conduit.exe', '--stop-all-agents']);
-    await vi.waitFor(() => expect(stopAllAndContinue).toHaveBeenCalledTimes(1));
-    expect(owner.focus).toHaveBeenCalled();
   });
 
   it('stops headlessly through C2 and relaunches a normal instance received while it waits', async () => {
@@ -168,6 +130,64 @@ describe('Electron Jump List native boundaries', () => {
     expect(app.quit).toHaveBeenCalledTimes(1);
     expect(app.listenerCount('second-instance')).toBe(0);
     expect(showErrorBox).not.toHaveBeenCalled();
+  });
+});
+
+describe('a stop asked of the running app', () => {
+  const FLAGGED = ['/Conduit.exe', STOP_ALL_AGENTS_FLAG];
+  const setup = () => {
+    const owner = { isMinimized: () => true, restore: vi.fn(), show: vi.fn(), focus: vi.fn() };
+    const confirm = vi.fn(async (_owner: typeof owner | undefined) => false);
+    const stop = vi.fn(async () => {});
+    const failed = vi.fn();
+    const runner = createStopAllRunner({ stop, failed });
+    const launch = (argv: readonly string[]) => stopFromJumpList(argv, { owner, runner, confirm });
+    return { owner, confirm, stop, failed, runner, launch };
+  };
+
+  it('owns warm confirmation with the focused window and stops only after accepting', async () => {
+    const { owner, confirm, stop, launch } = setup();
+    expect(launch(FLAGGED)).toBe(true);
+    expect(confirm).toHaveBeenCalledWith(owner);
+    expect([owner.restore, owner.show, owner.focus].map((f) => f.mock.calls.length)).toEqual([
+      1, 1, 1,
+    ]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(stop).not.toHaveBeenCalled();
+    confirm.mockResolvedValue(true);
+    launch(FLAGGED);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  });
+
+  it('leaves any other launch to the open-file path', () => {
+    const { owner, confirm, launch } = setup();
+    expect(launch(['/Conduit.exe', '/workspace'])).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(owner.focus).not.toHaveBeenCalled();
+  });
+
+  it('asks once while a stop is under way, and again after it failed', async () => {
+    const { owner, confirm, stop, failed, launch } = setup();
+    confirm.mockResolvedValue(true);
+    stop.mockRejectedValueOnce(new Error('no service'));
+    launch(FLAGGED);
+    expect(launch(FLAGGED)).toBe(true);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(owner.focus).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith(new Error('no service')));
+    await new Promise((resolve) => setImmediate(resolve));
+    launch(FLAGGED);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs one request at a time, whoever asks', () => {
+    const { runner } = setup();
+    const first = vi.fn(() => new Promise<boolean>(() => {}));
+    const second = vi.fn(async () => true);
+    runner.run(first);
+    runner.run(second);
+    expect(runner.pending()).toBe(true);
+    expect(second).not.toHaveBeenCalled();
   });
 });
 
