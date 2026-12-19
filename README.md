@@ -78,8 +78,9 @@ See the [changelog](./CHANGELOG.md) for release details.
 
 Download the Windows installer or the Linux x64 `.deb` or AppImage from
 [GitHub Releases](https://github.com/nima-karami/conduit/releases). These builds support
-updates from Settings › About. For Apple Silicon test builds, see
-[Testing on macOS](./docs/MACOS-TESTING.md).
+updates from Settings › About. The Apple silicon Mac build is self-signed and meant for the
+maintainer's own Macs, so macOS warns about it and it is unsupported for anyone else. See
+[Signing on macOS](./docs/MACOS-SIGNING.md).
 
 Put Git on your PATH. Bulk Git actions that pass a list of files require **Git 2.25+**.
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { decideShortcut, type ShortcutContext } from '../../webview/decide-shortcut';
+import {
+  consumesRepeat,
+  decideShortcut,
+  type ShortcutContext,
+} from '../../webview/decide-shortcut';
+import { SHORTCUT_ACTIONS } from '../../webview/shortcuts';
 
 const base: ShortcutContext = {
   inTerminal: false,
@@ -93,4 +98,86 @@ describe('decideShortcut', () => {
       ),
     ).toBe(true);
   });
+});
+
+const where = { inTerminal: false, inEditor: false, inFormField: false, defaultPrevented: false };
+const FOCUS = {
+  terminal: { ...where, inTerminal: true },
+  field: { ...where, inFormField: true },
+  editor: { ...where, inEditor: true },
+  page: where,
+  consumed: { ...where, defaultPrevented: true },
+};
+const ALL = SHORTCUT_ACTIONS.map((a) => a.id);
+const comboOf = (id: string) => SHORTCUT_ACTIONS.find((a) => a.id === id)?.defaultCombo ?? '';
+
+describe('the focus table off macOS', () => {
+  const runs = (focus: keyof typeof FOCUS) =>
+    ALL.filter((id) => decideShortcut({ ...FOCUS[focus], combo: comboOf(id) }, id));
+
+  it.each([
+    ['terminal', ['navFocusTerminal']],
+    ['field', ['save']],
+    ['editor', ALL],
+    ['page', ALL],
+    ['consumed', []],
+  ] as const)('%s runs exactly the actions it always has', (focus, expected) => {
+    expect(runs(focus)).toEqual(expected);
+  });
+});
+
+// docs/specs/2026-12-18-mac-app.md §2, focus table.
+describe('the focus table on macOS', () => {
+  const FIELD = ['newWindow', 'openSettings', 'redo', 'save', 'undo'];
+  const runs = (focus: Partial<ShortcutContext>, comboFor: (id: string) => string) =>
+    ALL.filter((id) => {
+      const combo = comboFor(id);
+      const mods = combo.split('+').slice(0, -1);
+      const macCommand = mods.includes('Mod') && !mods.includes('Ctrl');
+      return decideShortcut({ ...where, ...focus, mac: true, macCommand, combo }, id);
+    });
+  const command = () => 'Mod+K';
+  const control = () => 'Ctrl+K';
+
+  it('runs every Command chord in the terminal except file undo and redo', () => {
+    expect(runs({ inTerminal: true }, command)).toEqual(
+      ALL.filter((id) => id !== 'undo' && id !== 'redo'),
+    );
+  });
+
+  it('leaves Control chords to the shell, except the tab and focus keys', () => {
+    expect(runs({ inTerminal: true }, control).sort()).toEqual([
+      'navFocusTerminal',
+      'navGoToTab',
+      'navNextTab',
+      'navNextTabPage',
+      'navPrevTab',
+      'navPrevTabPage',
+    ]);
+  });
+
+  it('leaves a tab key rebound to an Option chord with the shell', () => {
+    expect(runs({ inTerminal: true }, () => 'Alt+K')).toEqual(['navFocusTerminal']);
+  });
+
+  it.each([['inFormField'], ['inDialog']] as const)('%s runs only the listed commands', (at) => {
+    expect(runs({ [at]: true }, command).sort()).toEqual(FIELD);
+    expect(runs({ [at]: true }, control)).toEqual([]);
+  });
+
+  it('runs everything in the editor, after the editor has had the key', () => {
+    expect(runs({ inEditor: true }, command)).toEqual(ALL);
+    expect(runs({ inEditor: true, defaultPrevented: true }, command)).toEqual([]);
+  });
+
+  it('runs everything from a web tab or plain focus', () => {
+    expect(runs({}, command)).toEqual(ALL);
+  });
+});
+
+it('a held Close Tab runs once on a Mac, and repeats elsewhere as before', () => {
+  expect(consumesRepeat('closeTab', { mac: true, repeat: true })).toBe(true);
+  expect(consumesRepeat('closeTab', { mac: true, repeat: false })).toBe(false);
+  expect(consumesRepeat('closeTab', { mac: false, repeat: true })).toBe(false);
+  expect(consumesRepeat('navNextTab', { mac: true, repeat: true })).toBe(false);
 });

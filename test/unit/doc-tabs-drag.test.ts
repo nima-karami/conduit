@@ -9,6 +9,10 @@ import { currentTabDrag, endTabDrag, TAB_DRAG_MIME } from '../../webview/tab-dra
 import { TERMINAL_PATH_MIME } from '../../webview/terminal-drop';
 
 const posted = vi.hoisted((): WebviewToHost[] => []);
+vi.mock('../../webview/settings', () => ({
+  useSettings: () => ({ settings: { shortcuts: {} } }),
+}));
+
 vi.mock('../../webview/bridge', async (orig) => ({
   ...(await orig<typeof import('../../webview/bridge')>()),
   isHosted: true,

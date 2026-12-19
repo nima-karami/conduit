@@ -147,6 +147,39 @@ describe('shortcuts', () => {
   });
 });
 
+describe('shortcut display', () => {
+  const load = async (platform: string) => {
+    vi.resetModules();
+    vi.stubGlobal('navigator', { platform });
+    return import('../../webview/shortcuts');
+  };
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('shows Mac symbols on a Mac, in the system order', async () => {
+    const mac = await load('MacIntel');
+    expect(mac.formatCombo('Mod+Shift+P')).toBe('⇧⌘P');
+    expect(mac.formatCombo('Ctrl+Tab')).toBe('⌃Tab');
+    expect(mac.formatCombo('Mod+Alt+ArrowRight')).toBe('⌥⌘→');
+    expect(mac.formatCombo('')).toBe('Unassigned');
+    expect(mac.formatComboCompact('Mod+Shift+T')).toBe('⇧⌘T');
+    expect(mac.formatComboInline('Mod+Enter')).toBe('⌘↩');
+    expect(mac.comboHint('openSettings', {})).toBe('⌘,');
+    expect(mac.comboHint('openSettings', { openSettings: 'Mod+Shift+K' })).toBe('⇧⌘K');
+  });
+
+  it('keeps the Windows forms', async () => {
+    const win = await load('Win32');
+    expect(win.formatCombo('Mod+Shift+P')).toBe('Ctrl + Shift + P');
+    expect(win.formatComboCompact('Mod+Shift+T')).toBe('Ctrl ⇧ T');
+    expect(win.formatComboInline('Mod+Enter')).toBe('Ctrl+Enter');
+    expect(win.comboHint('openSettings', {})).toBe('Ctrl+,');
+    expect(win.comboHint('nextSession', {})).toBeUndefined();
+  });
+});
+
 describe('editor group shortcuts', () => {
   const combo = (id: string) => SHORTCUT_ACTIONS.find((s) => s.id === id)?.defaultCombo;
 

@@ -188,6 +188,7 @@ export function Sidebar({
   onRename,
   onRelaunch,
   onOpenSettings,
+  settingsCombo,
   onContextMenu,
   onRowMenu,
   mcpBadges,
@@ -241,6 +242,8 @@ export function Sidebar({
   onRename: (id: string, name: string) => void;
   onRelaunch: (id: string) => void;
   onOpenSettings: () => void;
+  /** The live Settings binding, for its tooltip. */
+  settingsCombo?: string;
   /** `scope` carries the multi-selection and the row's sub-agents, so the menu can act on them. */
   onContextMenu?: (e: React.MouseEvent, session: Session, scope: RowMenuScope) => void;
   /** Shift+F10 / the Menu key on a row: the same menu, anchored to the row. */
@@ -1713,7 +1716,7 @@ export function Sidebar({
           type="button"
           className="footbtn"
           onClick={onOpenSettings}
-          title={SIDEBAR_STR.settingsTip}
+          title={SIDEBAR_STR.settingsTip(settingsCombo)}
         >
           <IconSettings size={15} />
           <span>{SIDEBAR_STR.settings}</span>

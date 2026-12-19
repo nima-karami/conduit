@@ -17,11 +17,21 @@ const listeners = new Set<Listener>();
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape') return;
-  const top = topOverlay(stack);
-  if (!top) return;
+  if (stack.length === 0) return;
   e.stopPropagation();
   e.preventDefault();
+  dismissTopOverlay();
+}
+
+/**
+ * Asks the top overlay to dismiss itself, as Escape does. False only when none is open: an overlay
+ * that refuses still owns the request, so a caller must not go on to close what is behind it.
+ */
+export function dismissTopOverlay(): boolean {
+  const top = topOverlay(stack);
+  if (!top) return false;
   dismissCallbacks.get(top.id)?.();
+  return true;
 }
 
 function notify(): void {

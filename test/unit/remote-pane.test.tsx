@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   measuredRows: null as (() => number) | null,
   measuredCols: null as (() => number) | null,
   roCallbacks: [] as (() => void)[],
+  mac: false,
+  selectAll: vi.fn(),
   settings: { terminalFontSize: 13, fontMono: '', theme: 'dark', surfaceColor: '#000' },
 }));
 
@@ -52,6 +54,9 @@ vi.mock('@xterm/xterm', () => ({
     focused = 0;
     disposed = false;
     dataHandler: ((d: string) => void) | null = null;
+    getSelection = () => 'picked text';
+    clearSelection() {}
+    selectAll = h.selectAll;
     element: HTMLElement | undefined;
     textarea: HTMLTextAreaElement | undefined;
     unicode = { activeVersion: '6' };
@@ -71,6 +76,7 @@ vi.mock('@xterm/xterm', () => ({
     open(parent: HTMLElement) {
       this.element = document.createElement('div');
       this.textarea = document.createElement('textarea');
+      this.textarea.className = 'xterm-helper-textarea';
       this.element.append(this.textarea);
       parent.appendChild(this.element);
     }
@@ -119,6 +125,12 @@ vi.mock('../../webview/terminal-gpu', () => ({
     setVisible: () => {},
     reportLoss: () => {},
     hasAddon: () => false,
+  },
+}));
+vi.mock('../../webview/shortcuts', async (orig) => ({
+  ...(await orig<typeof import('../../webview/shortcuts')>()),
+  get isMac() {
+    return h.mac;
   },
 }));
 vi.mock('../../webview/settings', () => ({
@@ -868,6 +880,53 @@ it.each([false, true])(
     expect(h.pasteIntoTerminal).toHaveBeenCalledTimes(drive ? 1 : 0);
   },
 );
+
+describe('clipboard on a Mac', () => {
+  const writeText = vi.fn(async () => {});
+  const mountAs = async (mac: boolean) => {
+    h.mac = mac;
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await renderPane();
+    await emit(attached(true));
+    const textarea = host.querySelector('textarea');
+    if (!textarea) throw new Error('Terminal input did not mount');
+    return textarea;
+  };
+  const press = (el: Element, init: KeyboardEventInit) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+  afterEach(() => {
+    h.mac = false;
+    writeText.mockClear();
+    h.selectAll.mockClear();
+    vi.unstubAllGlobals();
+  });
+
+  it('copies on Command+C and leaves Control+C to the shell', async () => {
+    const textarea = await mountAs(true);
+    expect(press(textarea, { key: 'c', ctrlKey: true })).toBe(true);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(press(textarea, { key: 'c', metaKey: true })).toBe(false);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('picked text');
+  });
+
+  it('leaves the copy keys as they were elsewhere', async () => {
+    const textarea = await mountAs(false);
+    expect(press(textarea, { key: 'c', ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(press(textarea, { key: 'c', metaKey: true })).toBe(true);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('serves Paste and Select All from the Edit menu (mac=%s)', async (mac, times) => {
+    const textarea = await mountAs(mac);
+    textarea.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true }));
+    textarea.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }));
+    expect(h.pasteIntoTerminal).toHaveBeenCalledTimes(times);
+    expect(h.selectAll).toHaveBeenCalledTimes(times);
+  });
+});
 
 it('keeps the last screen on link loss and offers Reconnect', async () => {
   const onReconnect = vi.fn();

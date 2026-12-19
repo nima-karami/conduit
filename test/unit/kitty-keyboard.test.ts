@@ -1,6 +1,7 @@
 import { Terminal } from '@xterm/headless';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  createKittyKeyHandler,
   encodeKey,
   KittyKeyboardState,
   registerKittyKeyboardHandlers,
@@ -131,5 +132,78 @@ describe('encodeKey', () => {
 
   it('treats higher flag bits like disambiguate (flag 1) encoding', () => {
     expect(encodeKey(key({ key: 'Enter', ctrlKey: true }), 2)).toBe('\x1b[13;5u');
+  });
+});
+
+describe('createKittyKeyHandler with the flags on', () => {
+  const setup = async (mac: boolean, sequence = '\x1b[>1u') => {
+    const term = new Terminal({ allowProposedApi: true });
+    const state = new KittyKeyboardState();
+    registerKittyKeyboardHandlers(term, state);
+    if (sequence) await write(term, sequence);
+    const input = vi.fn();
+    const handler = createKittyKeyHandler({ buffer: term.buffer, input }, state, mac);
+    return (type: string, k: Parameters<typeof key>[0]) => {
+      input.mockClear();
+      const ev = { ...key(k), type, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      const passed = handler(ev);
+      return {
+        passed,
+        prevented: ev.preventDefault.mock.calls.length > 0,
+        sent: input.mock.calls.map(([data]) => data),
+      };
+    };
+  };
+  const through = { passed: true, prevented: false, sent: [] };
+
+  it.each([
+    { key: 'q' },
+    { key: 'h' },
+    { key: 'm' },
+    { key: 'a' },
+    { key: 'W', shiftKey: true },
+    { key: 'f', ctrlKey: true },
+    { key: '1' },
+    { key: ',' },
+    { key: 'ç', altKey: true },
+  ])('on a Mac lets Command with %j reach the app and the menu', async (k) => {
+    const press = await setup(true);
+    for (const type of ['keydown', 'keypress', 'keyup'])
+      expect(press(type, { ...k, metaKey: true })).toEqual(through);
+  });
+
+  it('on a Mac still sends Command with Enter, Backspace, Tab and Escape', async () => {
+    const press = await setup(true);
+    const sent = (k: string) => press('keydown', { key: k, metaKey: true }).sent;
+    expect(sent('Enter')).toEqual(['\x1b[13;9u']);
+    expect(sent('Backspace')).toEqual(['\x1b[127;9u']);
+    expect(sent('Tab')).toEqual(['\x1b[9;9u']);
+    expect(sent('Escape')).toEqual(['\x1b[27;9u']);
+  });
+
+  it('on a Mac still sends Control and Option chords', async () => {
+    const press = await setup(true);
+    expect(press('keydown', { key: 'c', ctrlKey: true }).sent).toEqual(['\x1b[99;5u']);
+    expect(press('keydown', { key: 'x', altKey: true }).sent).toEqual(['\x1b[120;3u']);
+  });
+
+  it('elsewhere encodes the Windows key as before, once per press', async () => {
+    const press = await setup(false);
+    expect(press('keydown', { key: 'q', metaKey: true })).toEqual({
+      passed: false,
+      prevented: true,
+      sent: ['\x1b[113;9u'],
+    });
+    expect(press('keyup', { key: 'q', metaKey: true })).toEqual({
+      passed: false,
+      prevented: true,
+      sent: [],
+    });
+  });
+
+  it('keeps Tab from moving focus, and passes everything else, with the flags off', async () => {
+    const press = await setup(true, '');
+    expect(press('keydown', { key: 'Tab' })).toEqual({ ...through, prevented: true });
+    expect(press('keydown', { key: 'c', ctrlKey: true })).toEqual(through);
   });
 });

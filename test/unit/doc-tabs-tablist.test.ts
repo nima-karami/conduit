@@ -6,6 +6,10 @@ import type { WebviewToHost } from '../../src/protocol';
 import { DocTabs } from '../../webview/components/doc-tabs';
 import type { OpenDoc } from '../../webview/docs';
 
+vi.mock('../../webview/settings', () => ({
+  useSettings: () => ({ settings: { shortcuts: {} } }),
+}));
+
 vi.mock('../../webview/bridge', async (orig) => ({
   ...(await orig<typeof import('../../webview/bridge')>()),
   isHosted: true,
