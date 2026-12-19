@@ -27,6 +27,16 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs: number): Promis
   return false;
 }
 
+function isGone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true;
+    throw error;
+  }
+}
+
 const enabled = process.platform !== 'win32' && existsSync(vendoredHc);
 
 const run = (args: string[]) =>
@@ -85,16 +95,17 @@ describe.skipIf(!enabled)('--ensure-server (real process)', () => {
   afterAll(async () => {
     // Only the --stop-all path, then the pid this test captured; never a kill by name.
     await run(['--stop-all', '--user-data', dir]);
+    // The server writes into dir until it exits, so removing it earlier fails with ENOTEMPTY.
     if (pid !== undefined) {
-      try {
-        process.kill(pid, 0);
-        process.kill(pid, 'SIGTERM');
-      } catch {
-        // Already gone: the stop above did its job.
+      const server = pid;
+      const gone = () => waitFor(async () => isGone(server), 15_000);
+      if (!(await gone())) {
+        process.kill(server, 'SIGTERM');
+        expect(await gone(), `server ${server} did not exit`).toBe(true);
       }
     }
     rmSync(dir, { recursive: true, force: true });
-  });
+  }, 180_000);
 
   it('is isolated from the user own Conduit', () => {
     const own = instanceNames(
@@ -123,21 +134,25 @@ describe.skipIf(!enabled)('--ensure-server (real process)', () => {
     ];
     const first = await run(args);
     expect(first.code, first.stderr).toBe(0);
-    // The survival is the host's linger, measured after the start: the test does not fix it.
-    expect(resultOf(first.stdout)).toMatchObject({ ok: true, state: 'up', version });
-    // survivesLogout is measured after the start (linger), so it must match this host's linger state.
-    const linger = execFileSync(
-      'loginctl',
-      ['show-user', userInfo().username, '-p', 'Linger', '--value'],
-      {
-        encoding: 'utf8',
-      },
-    ).trim();
-    expect(resultOf(first.stdout).survivesLogout).toBe(linger === 'yes');
-
+    // Recorded before any check that can fail, so teardown always knows which server to wait for.
     const secret = readServerSecret(dir);
     expect(secret).not.toBeNull();
     pid = await helloPid(names.serverEndpoint, secret ?? '');
+
+    const up = resultOf(first.stdout);
+    expect(up).toMatchObject({ ok: true, state: 'up', version });
+    if (process.platform === 'linux') {
+      // survivesLogout is measured after the start, so it must match this host's linger state.
+      const linger = execFileSync(
+        'loginctl',
+        ['show-user', userInfo().username, '-p', 'Linger', '--value'],
+        { encoding: 'utf8' },
+      ).trim();
+      expect(up.survivesLogout).toBe(linger === 'yes');
+    } else {
+      // No loginctl outside Linux, so the server reports the answer as unknown.
+      expect(up).toMatchObject({ survivesLogout: false, survivesLogoutUnknown: true });
+    }
 
     const second = await run(args);
     expect(second.code, second.stderr).toBe(0);

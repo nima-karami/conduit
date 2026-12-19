@@ -6,8 +6,12 @@ import { LIBRARY_LIMITS } from '../../src/contracts/library';
 import { runGitBin } from '../../src/git-exec';
 import { createSourceIndex } from '../../src/library/source-index';
 
+// The store saves a source as its realpath, see docs/specs/archive/2026-12-11-library.md §3.
+const sourceRoot = (prefix: string) =>
+  fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+
 test('indexes the carve-out and ignores denied names, owner globs and nested gitignore rules', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'library-index-'));
+  const root = sourceRoot('library-index-');
   try {
     const files = {
       '.claude/.credentials.json': 'private',
@@ -54,7 +58,7 @@ test('indexes the carve-out and ignores denied names, owner globs and nested git
 });
 
 test('caps at 20,000 eligible files, regardless of ignored entries', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'library-cap-'));
+  const root = sourceRoot('library-cap-');
   try {
     for (let i = 0; i <= LIBRARY_LIMITS.indexPerSource; i++)
       fs.writeFileSync(path.join(root, `note-${i}`), '');
@@ -77,7 +81,7 @@ test('caps at 20,000 eligible files, regardless of ignored entries', async () =>
 }, 20000);
 
 test('uses repository ignore rules for paths inside a Git worktree', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'library-git-'));
+  const root = sourceRoot('library-git-');
   try {
     expect((await runGitBin('git', ['init', '--quiet'], { cwd: root })).ok).toBe(true);
     fs.writeFileSync(path.join(root, '.gitignore'), '*.secret\n');
