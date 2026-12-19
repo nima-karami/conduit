@@ -28,7 +28,7 @@
  *                 QUARANTINED-FAIL, reported but not failing the run
  *
  * Exit codes: 0 all PASS/SKIP/QUARANTINED-FAIL; 1 a scenario failed (including FLAKY); 2 usage error or local refusal.
- * On macOS prints a suite-level SKIP and exits 0.
+ * 69 nothing ran, because a named scenario can't run on this platform (a Mac runs only mac-*).
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -38,7 +38,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveHcBinary } from './hc-binary.mjs';
-import { e2ePlatformSupported } from './platform.mjs';
+import { readPsTable } from './mac-process-helpers.mjs';
+import { platformSelection } from './platform.mjs';
 import { findByCmdline, killTree, readProcTable } from './proc-table.mjs';
 import {
   applyQuarantine,
@@ -81,7 +82,8 @@ const RUN_ID = `${process.pid}-${randomBytes(4).toString('hex')}`;
  * carries no marker at all.
  */
 function sweepOrphanElectrons() {
-  if (process.platform === 'linux') return sweepOrphanElectronsLinux();
+  if (process.platform === 'linux') return sweepOrphanElectronsPosix(() => readProcTable());
+  if (process.platform === 'darwin') return sweepOrphanElectronsPosix(() => readPsTable());
   if (process.platform !== 'win32') return 0;
   const script =
     `@(Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | ` +
@@ -104,16 +106,16 @@ function sweepOrphanElectrons() {
 }
 
 /**
- * Linux twin of the sweep above: the run's apps (marker on their command line) and any process
+ * Linux and macOS twin of the sweep above: the run's apps (marker on their command line) and any process
  * still carrying this run's profile prefix, each with its tree. Children of a dead root lose their
  * ancestry, so the prefix is what finds them; it embeds this run's id and nothing else's.
  */
-function sweepOrphanElectronsLinux() {
+function sweepOrphanElectronsPosix(readTable) {
   const needles = [`${RUN_MARKER}=${RUN_ID}`, profilePrefix(RUN_ID)];
-  const victims = findByCmdline(readProcTable(), needles).filter((p) => p.pid !== process.pid);
+  const victims = findByCmdline(readTable(), needles).filter((p) => p.pid !== process.pid);
   const killed = new Set();
   for (const v of victims) {
-    for (const pid of killTree(v.pid)) killed.add(pid);
+    for (const pid of killTree(v.pid, { readTable })) killed.add(pid);
   }
   return killed.size;
 }
@@ -183,11 +185,6 @@ async function sweepScenarioServers(profilesBefore) {
 }
 
 async function main() {
-  if (!e2ePlatformSupported()) {
-    console.log('[smoke] SKIP (suite does not run on macOS)');
-    process.exit(0);
-  }
-
   const args = parseRunnerArgs(process.argv.slice(2));
   if (args.error) {
     console.log(`[smoke] ${args.error}`);
@@ -211,8 +208,17 @@ async function main() {
     console.log(selection.message);
     process.exit(selection.exit);
   }
+  const runnable = platformSelection({
+    names: selection.names,
+    everything: requested.length === 0,
+    ci,
+  });
+  if ('exit' in runnable) {
+    console.log(runnable.message);
+    process.exit(runnable.exit);
+  }
   if (selection.banner) console.log(`${selection.banner}\n`);
-  const names = selection.names;
+  const names = runnable.names;
   const artifactsRoot = args.artifacts ? resolve(args.artifacts) : null;
   const quarantine = args.quarantine ? JSON.parse(readFileSync(args.quarantine, 'utf8')) : null;
 
@@ -405,7 +411,8 @@ async function main() {
     );
   }
   console.log('─────────────────────────────────────────────────\n');
-  if (failed.length && !ci) {
+  // Nothing remote runs the mac-* scenarios but their own workflow.
+  if (failed.length && !ci && process.platform !== 'darwin') {
     console.log(
       '[smoke] A loaded machine fails PTY scenarios the way a regression does. Confirm remotely ' +
         `before debugging: npm run e2e:remote -- ${failed.map((r) => r.name).join(' ')}`,

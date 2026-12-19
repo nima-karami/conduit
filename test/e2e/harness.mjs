@@ -5,9 +5,10 @@
  * inline launch/bridge/assertion boilerplate.
  *
  * Conventions:
- *   exit 0 — pass (or SKIP on macOS)
+ *   exit 0 — pass, or SKIP
  *   exit 1 — test assertion failed
  *   exit 2 — harness/infra error (exception before assertions ran)
+ *   exit 69 — not run: this platform can't run the scenario (platform.mjs EXIT_NOT_RUN)
  */
 
 import { spawnSync } from 'node:child_process';
@@ -33,9 +34,11 @@ import {
 import { onPath, resolveHcBinary } from './hc-binary.mjs';
 import { loadPlaywright } from './load-playwright.mjs';
 import { acquireE2eLock, setBelowNormal } from './local-guard.mjs';
+import { killMacTree } from './mac-process-helpers.mjs';
 import {
   defaultShellAgent,
   e2ePlatformSupported,
+  notRunOutcome,
   parseSttySize,
   shellPromptPattern,
   uriPathKey,
@@ -83,7 +86,7 @@ const appProcess = new WeakMap();
  * Force-terminate an Electron app's whole process tree. Playwright's `app.close()` only
  * resolves once the app exits of its own accord, so a wedged host needs the OS. `taskkill /T`
  * takes the renderer/GPU children with it; without `/T` they outlive the main process. Linux has
- * no such flag, so the children are collected from /proc first (proc-table.mjs).
+ * no such flag, so the children are collected from /proc first (proc-table.mjs); macOS uses `ps`.
  */
 function killAppTree(app) {
   const pid = appProcess.get(app)?.pid;
@@ -96,7 +99,7 @@ function killAppTree(app) {
     if (process.platform === 'win32') {
       spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
     } else {
-      process.kill(pid, 'SIGKILL');
+      killMacTree(pid);
     }
   } catch {
     /* already gone */
@@ -239,6 +242,14 @@ function scenarioName() {
   );
 }
 
+/** Ends a scenario this platform can't run, before anything launches. */
+async function endIfNotRunnable(name) {
+  const outcome = notRunOutcome(name, { underRunner: !!process.env.E2E_SCENARIO });
+  if (!outcome) return;
+  console.log(outcome.message);
+  await finishScenario(outcome.code);
+}
+
 /** @param {number} lockWaitMs time spent waiting on another checkout's e2e app: not ours to count */
 function armOnce(lockWaitMs) {
   if (armed) return;
@@ -294,7 +305,12 @@ function assertRunScopedProfile(args = []) {
  * below-normal priority first; on CI it traces the app for failure artifacts, and on the nightly
  * records coverage for `--affected`.
  */
-export async function launchElectron(launchOpts, { headless = false, onWindow } = {}) {
+export async function launchElectron(
+  launchOpts,
+  { headless = false, onWindow, settleOpen = true } = {},
+) {
+  // Scenarios that skip runScenario pass here; the capture tools launch through this too.
+  if ((process.argv[1] ?? '').endsWith('.e2e.mjs')) await endIfNotRunnable(scenarioName());
   assertRunScopedProfile(launchOpts.args);
   const local = process.env.GITHUB_ACTIONS !== 'true';
   let lockWaitMs = 0;
@@ -333,7 +349,7 @@ export async function launchElectron(launchOpts, { headless = false, onWindow } 
   }
   startCapture(app);
   startCoverage(app);
-  if (!headless) await settleColdOpen(app, await app.firstWindow());
+  if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
   return app;
 }
 
@@ -425,13 +441,14 @@ export function finishScenario(code) {
 }
 
 /**
- * Marks a scenario that is Windows-only by nature: on other platforms it SKIPs (exit 0) before
- * anything launches. See windowsOnlySkipMessage.
+ * Marks a scenario that is Windows-only by nature: on Linux it SKIPs (exit 0) before anything
+ * launches, and a Mac reports it as not run. See windowsOnlySkipMessage.
  * @param {string} name
  * @param {string} reason
  * @returns {Promise<void>}
  */
 export async function windowsOnlyScenario(name, reason) {
+  await endIfNotRunnable(name);
   const message = windowsOnlySkipMessage(name, reason);
   if (message === null) return;
   console.log(message);
@@ -509,21 +526,40 @@ async function settleColdOpen(app, page) {
  * `openFolder: false` launches the app path as `.`, which is no open target (extractOpenTarget),
  * so the launch adds no session of its own: for a scenario whose subject is the startup selection.
  *
- * @param {{ extraArgs?: string[], openFolder?: boolean }} [opts]
+ * `preload`: a CommonJS file Electron runs before main.js, for a seam that must exist before the app
+ * starts. It must take itself out of `process.argv`, or the app opens it as a file.
+ * `settleOpen: false` leaves an open dialog that is up at launch for the scenario to answer.
+ *
+ * @param {{ extraArgs?: string[], openFolder?: boolean, preload?: string, settleOpen?: boolean }} [opts]
  * @returns {{ app, page, userDataDir: string, cleanup: () => Promise<void> }}
  */
-export async function launchApp({ extraArgs = [], userDataDir, env, openFolder = true } = {}) {
+export async function launchApp({
+  extraArgs = [],
+  userDataDir,
+  env,
+  openFolder = true,
+  preload,
+  settleOpen,
+} = {}) {
   const electronPath = require('electron');
   // A caller may pass a fixed user-data dir to relaunch against the same profile (e.g. a
   // durability/restore assertion); otherwise a throwaway dir the OS reaps.
   const udd = userDataDir || profileDir();
-  const app = await launchElectron({
-    executablePath: electronPath,
-    args: [`--user-data-dir=${udd}`, openFolder ? REPO : '.', ...extraArgs],
-    cwd: REPO,
-    // A caller may override the child env (e.g. prepend a stub `git` to PATH to prove timeouts).
-    ...(env ? { env: { ...process.env, ...serverRuntimeEnv(env), ...env } } : {}),
-  });
+  const app = await launchElectron(
+    {
+      executablePath: electronPath,
+      args: [
+        `--user-data-dir=${udd}`,
+        ...(preload ? ['-r', preload] : []),
+        openFolder ? REPO : '.',
+        ...extraArgs,
+      ],
+      cwd: REPO,
+      // A caller may override the child env (e.g. prepend a stub `git` to PATH to prove timeouts).
+      ...(env ? { env: { ...process.env, ...serverRuntimeEnv(env), ...env } } : {}),
+    },
+    { settleOpen },
+  );
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
   await page.waitForFunction(() => !!window.agentDeck, null, { timeout: 20000 });
@@ -733,7 +769,7 @@ export async function runCommand(page, title) {
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
-  await page.keyboard.press('Control+Shift+P');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+P' : 'Control+Shift+P');
   await page.waitForSelector('.palette', { state: 'visible', timeout: 5000 });
   await page.keyboard.type(title);
   const row = page
@@ -1873,18 +1909,20 @@ class AssertionError extends Error {
  *   launched app only — never mutate this process's env: the harness itself resolves Playwright
  *   through it. `userDataDir`: a profile the scenario prepared (from `profileDir()`), e.g. with an
  *   agents.json written before launch. `openFolder: false` leaves argv without the repo fixture.
+ *   `preload`, `settleOpen`: see launchApp.
  */
-export async function runScenario(name, fn, { env, userDataDir, openFolder } = {}) {
-  if (!e2ePlatformSupported()) {
-    console.log(`[${name}] SKIP — suite does not run on this platform (macOS)`);
-    await finishScenario(0);
-  }
+export async function runScenario(
+  name,
+  fn,
+  { env, userDataDir, openFolder, preload, settleOpen } = {},
+) {
+  await endIfNotRunnable(name);
 
   const scenarioLog = makeLog(name);
   let launched = null;
   let code = 0;
   try {
-    launched = await launchApp({ env, userDataDir, openFolder });
+    launched = await launchApp({ env, userDataDir, openFolder, preload, settleOpen });
     await fn({
       app: launched.app,
       page: launched.page,

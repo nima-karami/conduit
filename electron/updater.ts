@@ -239,7 +239,11 @@ export function initUpdater(
     visible: false,
   }),
 ): () => void {
-  if (!app.isPackaged) return () => {};
+  // Only the mac-update scenario sets this, with macOS's own updater replaced
+  // (test/e2e/mac-preload-helpers.mjs). A packaged app ignores it.
+  const e2e =
+    !app.isPackaged && process.env.CONDUIT_E2E === '1' && process.env.CONDUIT_E2E_UPDATER === '1';
+  if (!app.isPackaged && !e2e) return () => {};
 
   const send = (msg: HostToWebview) => {
     const shown = deliver(msg);
@@ -251,7 +255,8 @@ export function initUpdater(
   };
   lastSend = send;
 
-  const unsupported = unsupportedStatus();
+  const unsupported = e2e ? null : unsupportedStatus();
+  if (e2e) (globalThis as { __conduitUpdater?: typeof autoUpdater }).__conduitUpdater = autoUpdater;
   if (unsupported) {
     onEvent('unsupported', { message: unsupported.message });
     send(unsupported);

@@ -1,0 +1,81 @@
+name: mac-e2e
+
+# The mac-* scenarios in an unpackaged, unsigned build, with hidden windows. Signing, real updates
+# and real key presses are not covered here: docs/specs/2026-12-18-mac-app.md, acceptance criteria.
+# It uses no secrets, so a pull request from a fork runs the same job.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/mac-e2e.yml'
+      - 'assets/mac/**'
+      - 'electron/app-menu.ts'
+      - 'electron/dock.ts'
+      - 'electron/mac-lifecycle.ts'
+      - 'electron/main.ts'
+      - 'electron/needs-counts.ts'
+      - 'electron/open-file-intake.ts'
+      - 'electron/status-item.ts'
+      - 'electron/updater.ts'
+      - 'electron/window-chrome.ts'
+      - 'src/close-guard.ts'
+      - 'src/contracts/mac-shell.ts'
+      - 'src/tray-view.ts'
+      - 'test/e2e/harness.mjs'
+      - 'test/e2e/harness-server-teardown.mjs'
+      - 'test/e2e/mac-*'
+      - 'test/e2e/platform.mjs'
+      - 'test/e2e/proc-table.mjs'
+      - 'test/e2e/run-smoke.mjs'
+      - 'webview/components/top-bar.tsx'
+      - 'webview/components/update-card.tsx'
+      - 'webview/menu-bridge.ts'
+      - 'webview/overlay-store.ts'
+      - 'webview/shortcuts.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The version e2e.yml pins.
+  PLAYWRIGHT_VERSION: 1.63.0
+
+jobs:
+  mac-e2e:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          HUSKY: '0'
+      # Electron downloads on first launch otherwise, inside the first scenario's time limit.
+      - run: node node_modules/electron/install.js
+      - run: npm run build
+      - run: node build/fetch-runtime.mjs
+      # Deliberately not a dependency; see e2e.yml.
+      - run: npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+      - name: Mac scenarios
+        run: >-
+          node test/e2e/run-smoke.mjs
+          mac-last-window mac-open-file mac-menu mac-chrome mac-update
+          --json mac-e2e-results.json --artifacts mac-e2e-artifacts
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-e2e-failures
+          path: |
+            mac-e2e-results.json
+            mac-e2e-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
