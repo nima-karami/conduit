@@ -23,6 +23,15 @@ export function selectRunProfiles(entries, runId, existingProfiles = new Set()) 
     .map((entry) => entry.name);
 }
 
+/**
+ * Whether a teardown line is worth showing after a pass. hc answers "ok" with nothing to stop, so
+ * only the server's own outcome tells a leftover from a scenario that had already cleaned up.
+ * @param {string} line
+ */
+export function tellsOfLeftover(line) {
+  return !/^teardown: (?:server\.stopAll no-server|hc .*(?: ok|: nothing to stop))$/.test(line);
+}
+
 const VALUE_FLAGS = {
   '--names-file': 'namesFile',
   '--json': 'json',

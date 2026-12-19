@@ -1,4 +1,5 @@
 export const EXIT_WATCHDOG: 124;
+export function tellsOfLeftover(line: string): boolean;
 export type ScenarioStatus =
   | 'PASS'
   | 'SKIP'

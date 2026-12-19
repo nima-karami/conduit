@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EXIT_NOT_RUN } from '../e2e/platform.mjs';
-import { selectRunProfiles } from '../e2e/smoke-select.mjs';
+import { selectRunProfiles, tellsOfLeftover } from '../e2e/smoke-select.mjs';
 
 const entry = (name: string, directory = true) => ({ name, isDirectory: () => directory });
 const runId = '123-abcd1234';
@@ -126,5 +126,29 @@ describe('selectRunProfiles', () => {
         before,
       ),
     ).toEqual([`${own}failed-attempt`]);
+  });
+});
+
+describe('tellsOfLeftover', () => {
+  it.each([
+    'teardown: server.stopAll no-server',
+    'teardown: hc kill conduit-server-32a7115891f6702f ok',
+    'teardown: hc kill conduit-server-32a7115891f6702f: nothing to stop',
+    'teardown: hc server stop ok',
+    'teardown: hc server stop: nothing to stop',
+  ])('stays quiet after a pass that cleaned up: %s', (line) => {
+    expect(tellsOfLeftover(line)).toBe(false);
+  });
+
+  it.each([
+    'teardown: server.stopAll stopped (killed 2)',
+    'teardown: server.stopAll timeout (connect/hello)',
+    'teardown: hc server stop exit 1: boom',
+    'teardown: hc kill conduit-server-1 failed: ETIMEDOUT',
+    'teardown: STILL RUNNING for this profile: 12 node',
+    'teardown: process scan failed: EACCES',
+    'teardown: failed: refused',
+  ])('says what a pass left behind: %s', (line) => {
+    expect(tellsOfLeftover(line)).toBe(true);
   });
 });
