@@ -35,7 +35,7 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
   only): a listed scenario still runs, but its failure is `QUARANTINED-FAIL` and doesn't fail the
   run. The report lists quarantine candidates (FLAKY 3+ times in 14 nightly days).
 - **Locally, one scenario at a time:** build with `npm run build`, then run
-  `npm run e2e -- <exact-name>` on Windows or Linux. macOS skips. More than one refuses
+  `npm run e2e -- <exact-name>`. A Mac runs only `mac-*` (see below). More than one refuses
   (`CONDUIT_E2E_LOCAL_FULL=1` is a human-only escape hatch). A second local run waits on the
   machine-wide lock and names the owner. The harness lowers process priority unless
   `CONDUIT_E2E_PRIORITY=normal`. The wait is outside the scenario's 210 s budget. The runner
@@ -45,6 +45,22 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
   keeps across relaunches comes from `profileDir()`: `launchElectron` refuses any other.
 - **`remote-exclusions.json`** lists scenarios the hosted runner can't run (no OS focus, small
   display). They are skipped remotely, reported EXCLUDED with the reason, and run locally.
+
+## Mac scenarios (`mac-*`)
+
+A Mac runs only the scenarios whose name starts with `mac-`, and nothing else runs them. They use the
+same commands: `npm run build`, `node build/fetch-runtime.mjs`, then `npm run e2e -- mac-menu`.
+`.github/workflows/mac-e2e.yml` runs all of them on `macos-latest`, by hand or for a pull request that
+touches the Mac files.
+
+- **Exit code 69 means nothing ran.** A scenario named on a platform that can't run it ends with 69 and
+  prints `NOT RUN` with the reason, through the runner or directly. In the remote suite on Windows,
+  `mac-*` scenarios are SKIP rows instead, because the report and the full-suite proof read those.
+- **Windows stay hidden**, so macOS never gives them focus, menu-bar keys or real full screen. The
+  scenarios send the Electron events those cause and click menu items through Electron. A real key
+  press, a real Dock click, Finder and a signed update are checked by hand.
+- **`mac-preload-helpers.mjs`** installs what must exist before the app starts: a stand-in for macOS's
+  updater, a record of the status icon's tooltip and menu, and an `open-file` before `ready`.
 
 See the [remote E2E spec](../../docs/specs/archive/2026-09-29-remote-e2e-lean-loop.md).
 

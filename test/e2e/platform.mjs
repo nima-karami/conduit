@@ -4,9 +4,67 @@
  * harness.mjs re-exports these.
  */
 
-/** The suite runs on Windows and Linux; macOS SKIPs (CLAUDE.md, e2e rules). */
+/** The whole suite runs on Windows and Linux; a Mac runs only `mac-*` (see `notRunReason`). */
 export function e2ePlatformSupported(platform = process.platform) {
   return platform === 'win32' || platform === 'linux';
+}
+
+/**
+ * Exit code for "nothing ran". Distinct from a pass, an assertion (1), a usage or infra error (2),
+ * `e2e:remote --no-wait` (3) and the watchdog (124). See docs/specs/2026-12-18-mac-app.md, criterion 11.
+ */
+export const EXIT_NOT_RUN = 69;
+
+const isMacScenario = (name) => name.startsWith('mac-');
+
+/**
+ * Why `name` can't run on `platform`, or null when it can.
+ * @param {string} name
+ * @param {string} [platform]
+ * @returns {string | null}
+ */
+export function notRunReason(name, platform = process.platform) {
+  if (platform === 'darwin') {
+    return isMacScenario(name) ? null : 'a Mac runs only the mac-* scenarios';
+  }
+  return isMacScenario(name) ? 'it needs macOS' : null;
+}
+
+/**
+ * How a scenario that can't run here ends, or null when it can run. The full suite's Windows and
+ * Linux runs include `mac-*`, and their reports and proof accept only a SKIP row, so there the
+ * runner's child SKIPs; naming one locally is refused by `platformSelection` before that.
+ * @param {string} name
+ * @param {{ platform?: string, underRunner?: boolean }} [o]
+ * @returns {{ code: number, message: string } | null}
+ */
+export function notRunOutcome(name, { platform = process.platform, underRunner = false } = {}) {
+  const reason = notRunReason(name, platform);
+  if (reason === null) return null;
+  return platform !== 'darwin' && underRunner
+    ? { code: 0, message: `[${name}] SKIP — ${reason}` }
+    : { code: EXIT_NOT_RUN, message: `[${name}] NOT RUN — ${reason}` };
+}
+
+/**
+ * The scenarios of a resolved selection that run on this platform, or the refusal. `everything`:
+ * nobody named them, so the ones that can't run are dropped instead of refused.
+ * @param {{ names: string[], everything: boolean, ci: boolean, platform?: string }} o
+ * @returns {{ names: string[] } | { exit: number, message: string }}
+ */
+export function platformSelection({ names, everything, ci, platform = process.platform }) {
+  const mac = platform === 'darwin';
+  if (!mac && (ci || everything)) return { names };
+  const blocked = names.filter((name) => notRunReason(name, platform) !== null);
+  const runnable = names.filter((name) => !blocked.includes(name));
+  if (blocked.length > 0 && !everything) {
+    const lines = blocked.map((name) => `  ${name}: ${notRunReason(name, platform)}`);
+    return { exit: EXIT_NOT_RUN, message: `[smoke] NOT RUN\n${lines.join('\n')}` };
+  }
+  if (mac && runnable.length === 0) {
+    return { exit: EXIT_NOT_RUN, message: '[smoke] NOT RUN: no mac-* scenario was selected' };
+  }
+  return { names: runnable };
 }
 
 /** The shell agent a scenario opens when it does not name one. */

@@ -3,6 +3,7 @@ import { mkdtempSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { EXIT_NOT_RUN } from '../e2e/platform.mjs';
 import { selectRunProfiles } from '../e2e/smoke-select.mjs';
 
 const entry = (name: string, directory = true) => ({ name, isDirectory: () => directory });
@@ -32,6 +33,47 @@ it('executes the runner when launched through a directory junction or symlink', 
     if (linked) (process.platform === 'win32' ? rmdirSync : unlinkSync)(alias);
     rmdirSync(scratchDir);
   }
+});
+
+describe('what the runner does before it runs anything', () => {
+  // The preload stands in for a Mac, so Linux CI sees what a Mac does.
+  const runOn = (platform: string, args: string[], env: Record<string, string> = {}) =>
+    spawnSync(
+      process.execPath,
+      [
+        '--import',
+        `data:text/javascript,Object.defineProperty(process,'platform',{value:'${platform}'})`,
+        join(process.cwd(), 'test', 'e2e', 'run-smoke.mjs'),
+        ...args,
+      ],
+      {
+        encoding: 'utf8',
+        timeout: 10_000,
+        windowsHide: true,
+        env: { ...process.env, GITHUB_ACTIONS: '', CONDUIT_E2E_LOCAL_FULL: '', ...env },
+      },
+    );
+
+  it.each(['darwin', 'linux', 'win32'])('rejects a bad argument first on %s', (platform) => {
+    const result = runOn(platform, ['paste', '--not-a-runner-flag']);
+    expect(result.stdout).toContain('unknown flag --not-a-runner-flag');
+    expect(result.status).toBe(2);
+  });
+
+  it('rejects an unknown scenario on a Mac', () => {
+    const result = runOn('darwin', ['no-such-scenario']);
+    expect(result.stdout).toContain('Unknown scenario(s): no-such-scenario');
+    expect(result.status).toBe(1);
+  });
+
+  it.each(['', 'true'])(
+    'says a scenario a Mac cannot run was not run (GITHUB_ACTIONS=%j)',
+    (ci) => {
+      const result = runOn('darwin', ['paste'], { GITHUB_ACTIONS: ci });
+      expect(result.stdout).toContain('NOT RUN');
+      expect(result.status).toBe(EXIT_NOT_RUN);
+    },
+  );
 });
 
 describe('selectRunProfiles', () => {
