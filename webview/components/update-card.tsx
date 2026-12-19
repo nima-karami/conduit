@@ -15,14 +15,19 @@ interface UpdateCardProps {
   hidden?: boolean;
 }
 
-/** Checking, up to date, unsupported and error stay Settings → About's business (spec §7 floating updates). */
+// A failure with a command already gets App's sticky toast, which shows that command (CON-48).
+const installFailed = (status: UpdateStatus): boolean =>
+  status.status === 'error' && status.installing === true && status.command === undefined;
+
+/** Checking, up to date, unsupported and background errors stay Settings → About's business (spec §7 floating updates). */
 export function updateCardVisible(status: UpdateStatus | null, dismissed: boolean): boolean {
   if (!status || dismissed) return false;
   return (
     status.status === 'available' ||
     status.status === 'downloading' ||
     status.status === 'ready' ||
-    status.status === 'refused'
+    status.status === 'refused' ||
+    installFailed(status)
   );
 }
 
@@ -34,13 +39,19 @@ export function UpdateCard({ status, dismissed, onDismiss, onWhatsNew, hidden }:
   if (!updateCardVisible(status, dismissed)) return null;
   const s = status.status;
   const pct = clampPercent(status.percent);
+  const failure =
+    s === 'refused'
+      ? CHROME_STR.update.refused(status.version)
+      : s === 'error'
+        ? CHROME_STR.update.installFailed(status.version, status.message)
+        : null;
 
   return (
     <div className="update-card" data-update-toast data-update-state={s} hidden={hidden}>
       <div className="update-card__body">
         {s === 'ready' ? (
           <IconRefreshCw size={14} />
-        ) : s === 'refused' ? (
+        ) : failure ? (
           <IconWarning size={14} />
         ) : (
           <IconDownload size={14} />
@@ -48,14 +59,14 @@ export function UpdateCard({ status, dismissed, onDismiss, onWhatsNew, hidden }:
         {/* The live text changes only with the lifecycle; the percent sits outside it so a
             download does not re-announce on every tick. */}
         <span
-          className={`update-card__text${s === 'refused' ? ' update-card__text--wrap' : ''}`}
+          className={`update-card__text${failure ? ' update-card__text--wrap' : ''}`}
           role="status"
+          title={failure ?? undefined}
         >
-          {s === 'ready'
-            ? CHROME_STR.update.ready(status.version)
-            : s === 'refused'
-              ? CHROME_STR.update.refused(status.version)
-              : CHROME_STR.update.updating(status.version)}
+          {failure ??
+            (s === 'ready'
+              ? CHROME_STR.update.ready(status.version)
+              : CHROME_STR.update.updating(status.version))}
         </span>
         {s === 'downloading' && (
           <span className="update-card__percent">{CHROME_STR.update.percent(pct)}</span>
@@ -82,7 +93,7 @@ export function UpdateCard({ status, dismissed, onDismiss, onWhatsNew, hidden }:
           <div className="update-card__bar" style={{ width: `${pct}%` }} />
         </div>
       )}
-      {s === 'refused' && (
+      {failure && (
         <a
           className="update-card__notes update-card__link"
           href={RELEASES_URL}

@@ -8359,7 +8359,12 @@ body.gh-resizing {
   text-overflow: ellipsis;
 }
 .update-card__text--wrap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .update-card__percent {
   flex: 0 0 auto;
@@ -12792,6 +12797,10 @@ button.toggle--on .toggle__knob {
   color: var(--red);
 }
 .about__updatestatus--wrap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
   white-space: normal;
   overflow-wrap: anywhere;
 }

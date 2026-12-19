@@ -18,6 +18,7 @@ function setup(confirm: StatusItemDeps['confirm'] = async () => true) {
     title: string;
     tooltip: string;
     menu: MenuItemConstructorOptions[];
+    menusSet: number;
     destroyed: boolean;
   }[] = [];
   const templates = new Map<Menu, MenuItemConstructorOptions[]>();
@@ -27,12 +28,14 @@ function setup(confirm: StatusItemDeps['confirm'] = async () => true) {
     stopAllAgents: vi.fn(),
     quit: vi.fn(),
   };
+  const onError = vi.fn();
   const item = createStatusItem({
     createTray: () => {
       const tray = {
         title: '',
         tooltip: '',
         menu: [] as MenuItemConstructorOptions[],
+        menusSet: 0,
         destroyed: false,
       };
       trays.push(tray);
@@ -44,6 +47,7 @@ function setup(confirm: StatusItemDeps['confirm'] = async () => true) {
           tray.tooltip = text;
         },
         setContextMenu: (menu) => {
+          tray.menusSet += 1;
           tray.menu = (menu && templates.get(menu)) ?? [];
         },
         destroy: () => {
@@ -57,6 +61,7 @@ function setup(confirm: StatusItemDeps['confirm'] = async () => true) {
       return menu;
     },
     confirm,
+    onError,
     actions,
     profileLabel: null,
   });
@@ -67,7 +72,7 @@ function setup(confirm: StatusItemDeps['confirm'] = async () => true) {
     if (!entry?.click) throw new Error(`no clickable ${label}`);
     (entry.click as () => void)();
   };
-  return { item, trays, live, row, click, actions };
+  return { item, trays, live, row, click, actions, onError };
 }
 
 describe('status item (mac-app spec §5)', () => {
@@ -171,6 +176,33 @@ describe('status item (mac-app spec §5)', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     answer(true);
     await vi.waitFor(() => expect(s.actions.stopAllAgents).toHaveBeenCalledTimes(1));
+  });
+
+  it('reports a confirmation that could not be shown, stops nothing, and can ask again', async () => {
+    const failure = new Error('no dialog');
+    const confirm = vi.fn(async () => true).mockRejectedValueOnce(failure);
+    const s = setup(confirm);
+    s.item.setEnabled(true);
+    s.item.setCounts(counts());
+    s.click('Stop All Agents…');
+    await vi.waitFor(() => expect(s.onError).toHaveBeenCalledExactlyOnceWith(failure));
+    expect(s.actions.stopAllAgents).not.toHaveBeenCalled();
+    s.click('Stop All Agents…');
+    await vi.waitFor(() => expect(s.actions.stopAllAgents).toHaveBeenCalledTimes(1));
+  });
+
+  it('leaves the menu alone when nothing it shows has changed', () => {
+    const s = setup();
+    s.item.setEnabled(true);
+    s.item.setCounts(counts({ needsYou: 1 }));
+    const before = s.live()[0]?.menusSet;
+    s.item.setCounts(counts({ needsYou: 1 }));
+    expect(s.live()[0]?.menusSet).toBe(before);
+    s.item.setCounts(counts({ needsYou: 2 }));
+    expect(s.live()[0]?.menusSet).toBe((before ?? 0) + 1);
+    s.item.setEnabled(false);
+    s.item.setEnabled(true);
+    expect(s.row('2 need you')).toBeDefined();
   });
 
   it('disables Stop while the agents are stopping', () => {

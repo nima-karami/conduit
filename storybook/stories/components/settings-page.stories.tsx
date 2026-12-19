@@ -22,6 +22,15 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
+
+const rawFeedError = [
+  'Cannot find latest-mac.yml in the latest release artifacts (https://example.com/conduit/releases/download/v1.4.0/latest-mac.yml): HttpError: 404',
+  '"method: GET url: https://example.com/conduit/releases/download/v1.4.0/latest-mac.yml"',
+  'Headers: {',
+  "  \"content-security-policy\": \"default-src 'none'; base-uri 'self'; connect-src 'self'\"",
+  '}',
+  '    at createHttpError (/Applications/Conduit.app/Contents/Resources/app.asar/out/main.js:1:1)',
+].join('\n');
 export const General: Story = { args: { mac: false } };
 export const GeneralOnMac: Story = {
   args: { mac: true },
@@ -60,6 +69,14 @@ export const AboutCheckFailed: Story = {
   },
   play: async ({ canvas }) =>
     expect(await canvas.findByText('The update feed could not be reached.')).toBeVisible(),
+};
+export const AboutLongError: Story = {
+  args: {
+    initialTab: 'about',
+    updateStatus: { type: 'updateStatus', status: 'error', message: rawFeedError },
+  },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('button', { name: 'Retry' })).toBeVisible(),
 };
 export const AboutUpdatesUnsupported: Story = {
   args: {

@@ -11,6 +11,8 @@ export interface StatusItemDeps {
   createTray(): Pick<Tray, 'setToolTip' | 'setTitle' | 'setContextMenu' | 'destroy'>;
   buildMenu(template: MenuItemConstructorOptions[]): Menu;
   confirm(copy: TrayView['confirm']): Promise<boolean>;
+  /** The confirmation could not be shown; no agent was stopped. */
+  onError(error: unknown): void;
   actions: Pick<MacShellActions, 'openConduit' | 'runCommand' | 'stopAllAgents' | 'quit'>;
   /** From `profileLabelOf`: null for the default profile. */
   profileLabel: string | null;
@@ -25,6 +27,7 @@ export function createStatusItem(deps: StatusItemDeps): StatusItem {
   let counts: TrayCounts | null = null;
   let disposed = false;
   let confirming = false;
+  let shown: string | null = null;
 
   const view = (): TrayView =>
     trayView({
@@ -38,6 +41,8 @@ export function createStatusItem(deps: StatusItemDeps): StatusItem {
     confirming = true;
     try {
       if (await deps.confirm(view().confirm)) deps.actions.stopAllAgents();
+    } catch (error) {
+      deps.onError(error);
     } finally {
       confirming = false;
     }
@@ -59,6 +64,10 @@ export function createStatusItem(deps: StatusItemDeps): StatusItem {
   const render = () => {
     if (!tray) return;
     const { tooltip, items } = view();
+    // Replacing a native menu can close it while the user has it open.
+    const next = JSON.stringify({ tooltip, items });
+    if (next === shown) return;
+    shown = next;
     const needsYou = counts?.needsYou ?? 0;
     tray.setTitle(needsYou > 0 ? needsYou.toLocaleString() : '', {
       fontType: 'monospacedDigit',
@@ -80,6 +89,7 @@ export function createStatusItem(deps: StatusItemDeps): StatusItem {
   const hide = () => {
     tray?.destroy();
     tray = null;
+    shown = null;
   };
 
   return {

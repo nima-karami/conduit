@@ -2026,7 +2026,7 @@ function UpdatesControl({
   } else if (s === 'unsupported') {
     branch = (
       <>
-        <span className="about__updatestatus about__updatestatus--wrap">
+        <span className="about__updatestatus about__updatestatus--wrap" title={status?.message}>
           {status?.message ?? CHROME_STR.update.unsupported}
         </span>
         <AboutLink href={RELEASES_URL}>{CHROME_STR.update.releasesPage}</AboutLink>
@@ -2051,7 +2051,10 @@ function UpdatesControl({
           </>
         )}
         {s === 'error' && (
-          <span className="about__updatestatus about__updatestatus--err about__updatestatus--wrap">
+          <span
+            className="about__updatestatus about__updatestatus--err about__updatestatus--wrap"
+            title={status?.message}
+          >
             {status?.message || CHROME_STR.update.checkFailed}
           </span>
         )}
