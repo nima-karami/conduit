@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from
 import type { ChangesModel } from '../../src/changes-view-model';
 import type { McpUiState } from '../../src/conduit-mcp/ui-types';
 import type { RightPaneTab } from '../../src/settings';
-import { win } from '../bridge';
+import { subscribe, win } from '../bridge';
 import { CHROME_STR } from '../chrome-strings';
 import { tabBadge } from '../conduit-mcp-view-model';
 import {
@@ -30,6 +30,20 @@ export function changesBadgeCount(
 ): number {
   if (reviewMode && navModel) return navModel.files.length;
   return changesModel?.kind === 'ready' ? changesModel.count : 0;
+}
+
+// Module scope: main reports this on page load, which can come before TopBar mounts.
+let fullScreen = false;
+const fullScreenListeners = new Set<() => void>();
+subscribe((msg) => {
+  if (msg.type !== 'window:fullScreen') return;
+  fullScreen = msg.fullScreen;
+  for (const listener of fullScreenListeners) listener();
+});
+const getFullScreen = () => fullScreen;
+function subscribeFullScreen(listener: () => void): () => void {
+  fullScreenListeners.add(listener);
+  return () => fullScreenListeners.delete(listener);
 }
 
 const VIEWS: readonly { id: RightPaneTab; icon: ReactNode }[] = [
@@ -101,6 +115,7 @@ export function TopBar({
   mcpState = null,
   unreadOutsideScope = 0,
   onContextMenu,
+  mac = isMac,
 }: {
   isDev?: boolean;
   // Open the omni-search overlay (also bound to Mod+P). The center pill triggers it.
@@ -117,9 +132,12 @@ export function TopBar({
   unreadOutsideScope?: number;
   // Right-click the top bar to open the panel show/hide menu.
   onContextMenu?: (e: React.MouseEvent) => void;
+  /** Injected by tests and stories, which run on any platform. */
+  mac?: boolean;
 }) {
   const [maxed, setMaxed] = useState(false);
   const navModel = useSyncExternalStore(subscribeReviewNav, getReviewNav, getReviewNav);
+  const inFullScreen = useSyncExternalStore(subscribeFullScreen, getFullScreen, getFullScreen);
   const { settings } = useSettings();
   const searchCombo = comboLabel('openSearch', settings.shortcuts);
 
@@ -227,7 +245,10 @@ export function TopBar({
   );
 
   return (
-    <header className={`topbar${isMac ? ' topbar--mac' : ''}`} onContextMenu={onContextMenu}>
+    <header
+      className={`topbar${mac ? ' topbar--mac' : ''}${mac && inFullScreen ? ' topbar--fullscreen' : ''}`}
+      onContextMenu={onContextMenu}
+    >
       <div className="topbar__left">
         {identity}
         {nav}
@@ -255,7 +276,7 @@ export function TopBar({
             <ViewToggle key={v.id} id={v.id} icon={v.icon} badge={badges[v.id]} />
           ))}
         </div>
-        {!isMac && winctl}
+        {!mac && winctl}
       </div>
     </header>
   );

@@ -4,6 +4,7 @@ import { changesModel } from '../../../src/changes-view-model';
 import { TopBar } from '../../../webview/components/top-bar';
 import { WorkbenchChromeProvider } from '../../../webview/workbench-chrome-state';
 import { chrome } from '../../fixtures/shell';
+import type { StoryHostSpec } from '../../host/story-host';
 
 const meta = {
   title: 'Components/Shell/Top bar',
@@ -38,6 +39,15 @@ export const KeyboardFocus: Story = {
     await expect(active).toBeDefined();
   },
 };
+
+const macFullScreen = (fullScreen: boolean): Story => ({
+  args: { mac: true },
+  parameters: {
+    host: { messages: [{ type: 'window:fullScreen', fullScreen }] } satisfies StoryHostSpec,
+  },
+});
+export const MacWindowed: Story = macFullScreen(false);
+export const MacFullScreen: Story = macFullScreen(true);
 
 export const ChangesBadge: Story = {
   ...ChangesOpen,

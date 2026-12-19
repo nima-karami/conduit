@@ -22,7 +22,12 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
-export const General: Story = {};
+export const General: Story = { args: { mac: false } };
+export const GeneralOnMac: Story = {
+  args: { mac: true },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('switch', { name: 'Show in menu bar' })).toBeInTheDocument(),
+};
 export const Appearance: Story = { args: { initialTab: 'appearance' } };
 export const Shortcuts: Story = { args: { initialTab: 'shortcuts' } };
 export const About: Story = {
@@ -53,7 +58,28 @@ export const AboutCheckFailed: Story = {
       message: 'The update feed could not be reached.',
     },
   },
-  play: async ({ canvas }) => expect(await canvas.findByText('Check failed')).toBeVisible(),
+  play: async ({ canvas }) =>
+    expect(await canvas.findByText('The update feed could not be reached.')).toBeVisible(),
+};
+export const AboutUpdatesUnsupported: Story = {
+  args: {
+    initialTab: 'about',
+    updateStatus: {
+      type: 'updateStatus',
+      status: 'unsupported',
+      message: 'This copy runs from a temporary folder. Move Conduit to Applications to update.',
+    },
+  },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByRole('link', { name: 'Releases page' })).toBeVisible(),
+};
+export const AboutUpdateRefused: Story = {
+  args: {
+    initialTab: 'about',
+    updateStatus: { type: 'updateStatus', status: 'refused', version: '1.4.0' },
+  },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByText(/macOS refused the update to v1\.4\.0/)).toBeVisible(),
 };
 export const AboutDownloadingUpdate: Story = {
   args: {

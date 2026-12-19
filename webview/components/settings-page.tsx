@@ -60,6 +60,7 @@ import {
   useSettingsTargetDetail,
 } from '../settings-target';
 import { DEFAULT_CUSTOM, validateShader } from '../shader-source';
+import { isMac } from '../shortcuts';
 import { MONO_FONTS, THEMES, type ThemeDef, UI_FONTS } from '../themes';
 import { useAgentSetup } from '../use-agent-setup';
 import { useMcpInstall } from '../use-mcp-install';
@@ -87,7 +88,7 @@ import { SettingsMachineState } from './settings-machine-state';
 import { ShortcutsTab } from './shortcuts-tab';
 import { Slider } from './slider';
 import { Toggle } from './toggle';
-import type { UpdateStatus } from './update-card';
+import { RELEASES_URL, type UpdateStatus } from './update-card';
 
 export type SettingsTab =
   | 'general'
@@ -140,6 +141,7 @@ export function SettingsPage({
   onCheckUpdate,
   onRelaunch,
   updateStatus,
+  mac = isMac,
   onSetChangesView,
   serverConnected = true,
   missingServerKeys,
@@ -180,6 +182,8 @@ export function SettingsPage({
   onCheckUpdate?: () => void;
   onRelaunch?: () => void;
   updateStatus?: UpdateStatus | null;
+  /** Injected by tests and stories, which run on any platform. */
+  mac?: boolean;
 }) {
   const { settings, update } = useSettings();
   const [requestedTab, setTab] = useState<Tab>(initialAboutReleaseNotes ? 'about' : initialTab);
@@ -396,6 +400,7 @@ export function SettingsPage({
                     onSetChangesView={onSetChangesView}
                     serverConnected={serverConnected}
                     defaultAgentMissing={missingServerKeys?.includes('defaultAgentId') ?? false}
+                    mac={mac}
                   />
                 )}
                 {tab === 'mcp' && (
@@ -1695,6 +1700,7 @@ function General({
   onSetChangesView,
   serverConnected,
   defaultAgentMissing,
+  mac,
 }: {
   settings: AppSettings;
   update: (p: Partial<AppSettings>) => void;
@@ -1702,6 +1708,7 @@ function General({
   onSetChangesView: (view: ChangesViewMode) => void;
   serverConnected: boolean;
   defaultAgentMissing: boolean;
+  mac: boolean;
 }) {
   const target = useSettingsTarget();
   return (
@@ -1801,10 +1808,22 @@ function General({
       <SetGroup title="Notifications">
         <Section
           title="OS notifications when a background session finishes"
-          desc="Taskbar flash and system notification when a session completes while the window is not focused"
+          desc={CHROME_STR.settings.osAttention(mac)}
         >
           <Toggle value={settings.osAttention} onChange={(v) => update({ osAttention: v })} />
         </Section>
+        {mac && (
+          <Section
+            title={CHROME_STR.settings.menuBarIcon}
+            desc={CHROME_STR.settings.menuBarIconDesc}
+          >
+            <Toggle
+              value={settings.menuBarIcon}
+              onChange={(v) => update({ menuBarIcon: v })}
+              ariaLabel={CHROME_STR.settings.menuBarIcon}
+            />
+          </Section>
+        )}
         <Section
           title="Resume automatically after a usage limit"
           desc="When a session says it hit a usage limit and names a reset time, arm a Continue for just after the reset. Ask me asks first; Off never resumes."
@@ -2004,6 +2023,15 @@ function UpdatesControl({
         {s === 'downloading' ? `Downloading… ${status?.percent ?? 0}%` : 'Update available'}
       </span>
     );
+  } else if (s === 'unsupported') {
+    branch = (
+      <>
+        <span className="about__updatestatus about__updatestatus--wrap">
+          {status?.message ?? CHROME_STR.update.unsupported}
+        </span>
+        <AboutLink href={RELEASES_URL}>{CHROME_STR.update.releasesPage}</AboutLink>
+      </>
+    );
   } else {
     const checking = s === 'checking';
     branch = (
@@ -2014,13 +2042,20 @@ function UpdatesControl({
             Up to date
           </span>
         )}
-        {s === 'error' && status?.command && (
-          <span className="about__updatestatus about__updatestatus--err">{status.message}</span>
+        {s === 'refused' && (
+          <>
+            <span className="about__updatestatus about__updatestatus--err about__updatestatus--wrap">
+              {CHROME_STR.update.refused(status?.version)}
+            </span>
+            <AboutLink href={RELEASES_URL}>{CHROME_STR.update.releasesPage}</AboutLink>
+          </>
+        )}
+        {s === 'error' && (
+          <span className="about__updatestatus about__updatestatus--err about__updatestatus--wrap">
+            {status?.message || CHROME_STR.update.checkFailed}
+          </span>
         )}
         {s === 'error' && status?.command && <code>{status.command}</code>}
-        {s === 'error' && !status?.command && (
-          <span className="about__updatestatus about__updatestatus--err">Check failed</span>
-        )}
         <button type="button" className="about__checkbtn" onClick={onCheck} disabled={checking}>
           {checking ? 'Checking…' : s === 'error' ? 'Retry' : 'Check now'}
         </button>

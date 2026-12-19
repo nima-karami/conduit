@@ -1266,6 +1266,19 @@ body.resizing .panel__resize::after {
 }
 .topbar--mac .topbar__left {
   padding-left: 76px;
+  transition: padding-left 160ms ease;
+}
+/* Full screen hides the lights, so their clearance goes too (mac-app spec §4). */
+.topbar--mac.topbar--fullscreen .topbar__left {
+  padding-left: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .topbar--mac .topbar__left {
+    transition: none;
+  }
+}
+:root[data-reduce-motion="true"] .topbar--mac .topbar__left {
+  transition: none;
 }
 .topbar button,
 .topbar input,
@@ -8345,6 +8358,9 @@ body.gh-resizing {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.update-card__text--wrap {
+  white-space: normal;
+}
 .update-card__percent {
   flex: 0 0 auto;
   font-family: var(--font-mono);
@@ -8403,6 +8419,9 @@ body.gh-resizing {
   font: inherit;
   font-size: calc(12px * var(--font-scale));
   text-decoration: underline;
+}
+.update-card__link {
+  display: inline-block;
 }
 .whats-new {
   -webkit-app-region: no-drag;
@@ -12723,6 +12742,7 @@ button.toggle--on .toggle__knob {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   font-size: calc(12.5px * var(--font-scale));
@@ -12745,8 +12765,11 @@ button.toggle--on .toggle__knob {
 }
 .about__updatectl {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
+  min-width: 0;
 }
 .about__updatestatus {
   display: inline-flex;
@@ -12767,6 +12790,10 @@ button.toggle--on .toggle__knob {
 }
 .about__updatestatus--err {
   color: var(--red);
+}
+.about__updatestatus--wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .about__checkbtn {
   background: var(--panel-2);

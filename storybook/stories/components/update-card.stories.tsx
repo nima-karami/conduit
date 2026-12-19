@@ -31,6 +31,9 @@ export const ReadyWithReleaseNotes: Story = {
     },
   },
 };
+export const RefusedByMacOS: Story = {
+  args: { status: { ...meta.args.status, status: 'refused' } },
+};
 export const CheckingInSettings: Story = {
   args: { status: { type: 'updateStatus', status: 'checking' } },
 };
