@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
 import { catalogue } from './components.mjs';
+import { auditInkClip } from './ink-clip.mjs';
 import {
   indexedStoryIds,
   judgeVisit,
@@ -207,7 +208,9 @@ function createVisitor(page, origin, session, all) {
           globalThis.__conduitRenderedComponentIds(),
         );
       }
-      const findings = visitResult.ready ? await auditTextFit(page) : [];
+      const findings = visitResult.ready
+        ? { textFit: await auditTextFit(page), inkClip: await auditInkClip(page) }
+        : { textFit: [], inkClip: [] };
       await clearOrigin();
       return findings;
     };
@@ -231,11 +234,17 @@ function createVisitor(page, origin, session, all) {
       result = undefined;
     }
     return {
-      problems: judgeVisit(visitResult),
+      problems: [
+        ...judgeVisit(visitResult),
+        ...findings.inkClip.map(
+          ({ path, text, cut }) =>
+            `${id} [${theme}] letters cut off by ${cut} px at ${path}: ${JSON.stringify(text)}`,
+        ),
+      ],
       duration: performance.now() - started,
       label: `${id} [${theme}]`,
       renderedComponentIds: visitResult.renderedComponentIds ?? [],
-      textFit: findings.map(
+      textFit: findings.textFit.map(
         ({ kind, path, text }) =>
           `${id} [${theme}] text fit (${kind}) at ${path}: ${JSON.stringify(text)}`,
       ),

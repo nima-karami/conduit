@@ -1375,7 +1375,9 @@ body.resizing .panel__resize::after {
   flex: 1;
   min-width: 0;
   color: var(--text-faint);
-  overflow: hidden;
+  /* Not `overflow: hidden`: under the row's line-height 1 that also cuts the descenders. Same for
+     the sidebar's labels (guard: storybook/checks/ink-clip.mjs). */
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2592,7 +2594,7 @@ body.resizing .panel__resize::after {
 }
 .space__name {
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
@@ -2605,7 +2607,7 @@ body.resizing .panel__resize::after {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 112px;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   unicode-bidi: isolate;
@@ -2662,7 +2664,7 @@ body.resizing .panel__resize::after {
 .proj__name {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2752,7 +2754,7 @@ body.resizing .panel__resize::after {
 }
 .session__label {
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2951,7 +2953,7 @@ body.resizing .panel__resize::after {
   min-width: 0;
 }
 .connection-row__name {
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
