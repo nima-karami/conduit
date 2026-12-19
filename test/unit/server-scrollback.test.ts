@@ -245,6 +245,50 @@ describe('ServerScrollback', () => {
     vi.useRealTimers();
   });
 
+  it('clears a recovered write failure for just the file that was saved', async () => {
+    const broken = new Set([scrollbackFileName('a'), scrollbackFileName('b')]);
+    const s = make({
+      write(name, blob) {
+        if (broken.has(name)) throw new Error(`cannot write ${name}`);
+        disk.set(name, blob);
+      },
+    });
+    s.append('a', 'a1', SIZE);
+    s.append('b', 'b1', SIZE);
+    await expect(s.flushPending()).rejects.toThrow(scrollbackFileName('a'));
+    broken.delete(scrollbackFileName('a'));
+    s.append('a', 'a2', SIZE);
+    await expect(s.flushPending()).rejects.toThrow(scrollbackFileName('b'));
+    broken.clear();
+    s.append('b', 'b2', SIZE);
+    await s.flushPending();
+    expect(onDisk('a')).toEqual([{ data: 'a1a2', geometry: SIZE }]);
+    expect(onDisk('b')).toEqual([{ data: 'b1b2', geometry: SIZE }]);
+  });
+
+  it('writes only the newest pending checkpoint while a file write is stalled', async () => {
+    let finishFirst!: () => void;
+    const write = vi.fn<(name: string, blob: string) => void | Promise<void>>();
+    write.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirst = resolve;
+        }),
+    );
+    write.mockImplementation((name, blob) => {
+      disk.set(name, blob);
+    });
+    const s = make({ write });
+    for (let i = 0; i < 20; i++) {
+      s.append('a', String.fromCharCode(65 + i), SIZE);
+      await vi.advanceTimersByTimeAsync(5000);
+    }
+    finishFirst();
+    await s.flushPending();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(onDisk('a')).toEqual([{ data: 'ABCDEFGHIJKLMNOPQRST', geometry: SIZE }]);
+  });
+
   it('a file a newer version wrote is never replayed or overwritten', () => {
     const newer = JSON.stringify({ version: 99, sessionId: 'a', segments: [] });
     disk.set(scrollbackFileName('a'), newer);
@@ -345,5 +389,45 @@ describe('ServerScrollback', () => {
     finishRemove();
     await flushed;
     expect(onDisk('a')).toEqual([{ data: 'new', geometry: SIZE }]);
+  });
+
+  it('drops queued old snapshots and saves the newest snapshot after deleting the old file', async () => {
+    const actions: string[] = [];
+    let finishOld!: () => void;
+    const write = vi.fn<(name: string, blob: string) => void | Promise<void>>();
+    write.mockImplementationOnce(
+      (name, blob) =>
+        new Promise<void>((resolve) => {
+          finishOld = () => {
+            disk.set(name, blob);
+            actions.push('old write');
+            resolve();
+          };
+        }),
+    );
+    write.mockImplementation((name, blob) => {
+      disk.set(name, blob);
+      actions.push('new write');
+    });
+    const s = make({
+      write,
+      remove: (name) => {
+        disk.delete(name);
+        actions.push('remove');
+      },
+    });
+    s.append('a', 'old', SIZE);
+    await vi.advanceTimersByTimeAsync(5000);
+    s.append('a', '-queued', SIZE);
+    await vi.advanceTimersByTimeAsync(5000);
+    s.forget('a');
+    s.launchStarted('a');
+    s.append('a', 'new', SIZE);
+    await vi.advanceTimersByTimeAsync(5000);
+    s.append('a', '-latest', SIZE);
+    finishOld();
+    await s.flushPending();
+    expect(actions).toEqual(['old write', 'remove', 'new write']);
+    expect(onDisk('a')).toEqual([{ data: 'new-latest', geometry: SIZE }]);
   });
 });

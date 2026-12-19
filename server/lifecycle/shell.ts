@@ -183,7 +183,14 @@ export class ServerLifecycle {
         let count = 0;
         let killFailure: { error: unknown } | undefined;
         try {
-          if (mode === 'stopAll') count = await this.options.core.killSessions();
+          if (mode === 'stopAll') {
+            // A stalled hc request must leave time to save output within the same stop deadline.
+            count = await withinBudget(
+              () => this.options.core.killSessions(),
+              STOP_KILL_PERSIST_BUDGET_MS - 1_000,
+              'stop kill timeout',
+            );
+          }
         } catch (error) {
           killFailure = { error };
         }
@@ -212,13 +219,14 @@ export class ServerLifecycle {
   }
 }
 
-async function withinBudget<T>(work: () => Promise<T>): Promise<T> {
+async function withinBudget<T>(
+  work: () => Promise<T>,
+  budget = STOP_KILL_PERSIST_BUDGET_MS,
+  message = 'stop kill/persist timeout',
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error('stop kill/persist timeout')),
-      STOP_KILL_PERSIST_BUDGET_MS,
-    );
+    timer = setTimeout(() => reject(new Error(message)), budget);
   });
   try {
     return await Promise.race([work(), timeout]);

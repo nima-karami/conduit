@@ -24,7 +24,7 @@ export interface ScrollbackStoreOptions {
 }
 
 /**
- * Every session's scrollback ring (T2) and its debounced write to disk. A segment's geometry is
+ * Every session's scrollback ring (T2) and its disk checkpoints. A segment's geometry is
  * stamped when its bytes arrive, so a flush never has to ask a PTY that may already be gone.
  */
 export class ScrollbackStore {
@@ -140,7 +140,7 @@ export class ScrollbackStore {
     return attachReplay(this.rings.get(sessionId)?.toRing() ?? []);
   }
 
-  /** Writes now; a pending debounced write is cancelled, so it can't land after this one. */
+  /** Writes now and cancels the pending checkpoint for this ring. */
   flush(sessionId: string): void {
     this.cancelTimer(sessionId);
     if (this.persisting()) this.writeSnapshot(sessionId);

@@ -30,6 +30,7 @@ export function createRuntimeServices(deps: RuntimeServicesDeps) {
     emit: deps.emit,
     sizeOf: (id) => runtime?.get(id)?.size ?? runtime?.lastSizeOf(id),
     recording: deps.recording,
+    log: deps.log,
   });
   runtime = new HcTerminalRuntime({
     hc: deps.hc,

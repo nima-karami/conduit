@@ -149,12 +149,20 @@ export async function renameWithSharingRetry(
   wait = (ms: number): Promise<void> => delay(ms),
   platform = process.platform,
 ): Promise<void> {
+  const replace = () => rename(source, target);
+  return platform === 'win32' ? retrySharingViolation(replace, wait) : replace();
+}
+
+/** Use the rename backoff for other file mutations blocked by a transient sharing violation. */
+export async function retrySharingViolation(
+  mutate: () => Promise<void>,
+  wait = (ms: number): Promise<void> => delay(ms),
+): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
-      await rename(source, target);
+      await mutate();
       return;
     } catch (error) {
-      if (platform !== 'win32') throw error;
       const backoff = sharingBackoff(error as NodeJS.ErrnoException, attempt);
       if (backoff === undefined) throw error;
       await wait(backoff);

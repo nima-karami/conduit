@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerLifecycle, type ShellCore, STOP_FAILED_EXIT } from '../../server/lifecycle/shell';
+import { ServerScrollback } from '../../server/scrollback';
 import { HC_PINNED_VERSION } from '../../src/contracts/hc';
 import {
   SERVER_STARTUP_DEADLINE_MS,
@@ -181,6 +182,46 @@ describe('server lifecycle', () => {
     expect(outcome).toMatchObject({ kind: 'failed', error });
     x.lifecycle.dispose();
   });
+
+  it('leaves time for persistence after a hanging terminal kill', async () => {
+    const x = setup();
+    x.core.killSessions.mockImplementation(() => new Promise(() => {}));
+    x.core.persist.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    const result = x.lifecycle.stop('stopAll', 'stopAll');
+    await vi.advanceTimersByTimeAsync(STOP_KILL_PERSIST_BUDGET_MS - 1);
+    expect(x.core.persist).toHaveBeenCalledOnce();
+    expect(await result).toMatchObject({ kind: 'failed', error: new Error('stop kill timeout') });
+    x.lifecycle.dispose();
+  });
+
+  it.each(['restart', 'stopAll'] as const)(
+    'still completes %s after a failed unlink',
+    async (mode) => {
+      const x = setup();
+      const write = vi.fn();
+      const scrollback = new ServerScrollback({
+        files: {
+          read: () => undefined,
+          write,
+          remove: async () => {
+            throw Object.assign(new Error('file busy'), { code: 'EBUSY' });
+          },
+        },
+        emit: () => {},
+        sizeOf: () => undefined,
+        recording: () => true,
+        log: x.onError,
+      });
+      scrollback.forget('old');
+      scrollback.append('live', 'pending', undefined);
+      x.core.persist.mockImplementation(() => scrollback.flushPending());
+      const outcome = await x.lifecycle.stop(mode, mode === 'restart' ? 'update' : 'stopAll');
+      expect(outcome.kind).toBe('stopped');
+      expect(write).toHaveBeenCalledOnce();
+      expect(x.onError).toHaveBeenCalledWith(expect.stringContaining('file busy'));
+      x.lifecycle.dispose();
+    },
+  );
 
   it('logs an idle persist failure, keeps runtime health and retries at the next idle', async () => {
     const x = setup();

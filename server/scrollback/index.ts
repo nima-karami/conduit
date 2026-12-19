@@ -1,6 +1,6 @@
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { atomicWriteFile } from '../../src/atomic-write';
+import { atomicWriteFile, retrySharingViolation } from '../../src/atomic-write';
 import { readBlob } from '../../src/config';
 import type { ScrollbackPort, ServerEventSink } from '../../src/contracts/server-ports';
 import type { FirstPaint } from '../../src/contracts/terminal-link';
@@ -37,7 +37,7 @@ export function diskScrollbackFiles(dir: string, log: (message: string) => void)
     },
     async remove(fileName) {
       try {
-        await unlink(join(dir, fileName));
+        await retrySharingViolation(() => unlink(join(dir, fileName)));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
@@ -52,6 +52,13 @@ export interface ServerScrollbackDeps {
   sizeOf(sessionId: string): TermGeometry | undefined;
   /** `scrollbackPersistence`: the ring is kept in memory regardless, only the file is gated. */
   recording(): boolean;
+  log?(message: string): void;
+}
+
+interface PendingFile {
+  done: Promise<void>;
+  remove: boolean;
+  blob?: string;
 }
 
 /** The ring + files (D18). The runtime appends on its credit path; W4 uses the ScrollbackPort half. */
@@ -61,15 +68,15 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   private readonly gate: ScrollbackWriteGate;
   private readonly hydrated = new Set<string>();
   private readonly forgotten = new Set<string>();
-  private readonly pendingFiles = new Map<string, Promise<void>>();
-  private writeFailure: { error: unknown } | undefined;
+  private readonly pendingFiles = new Map<string, PendingFile>();
+  private readonly writeFailures = new Map<string, unknown>();
 
   constructor(private readonly deps: ServerScrollbackDeps) {
     this.gate = new ScrollbackWriteGate((name) => deps.files.read(name));
     this.store = new ScrollbackStore(
       (sessionId, blob) => {
         const name = scrollbackFileName(sessionId);
-        this.updateFile(name, () => deps.files.write(name, blob));
+        this.updateFile(name, blob);
       },
       {
         send: (sessionId, data) => deps.emit('term.show', { sessionId, data }),
@@ -140,7 +147,8 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     this.store.drop(sessionId);
     this.hydrated.delete(sessionId);
     const name = scrollbackFileName(sessionId);
-    this.updateFile(name, () => this.deps.files.remove(name));
+    this.writeFailures.delete(name);
+    this.updateFile(name, undefined);
   }
 
   recordingChanged(): void {
@@ -149,8 +157,8 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
 
   async flushPending(): Promise<void> {
     this.store.flushPending();
-    await Promise.all(this.pendingFiles.values());
-    if (this.writeFailure) throw this.writeFailure.error;
+    await Promise.all(Array.from(this.pendingFiles.values(), (file) => file.done));
+    for (const error of this.writeFailures.values()) throw error;
   }
 
   private hydrate(sessionId: string): boolean {
@@ -165,25 +173,41 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     return true;
   }
 
-  private updateFile(name: string, update: () => void | Promise<void>): void {
+  private updateFile(name: string, blob: string | undefined): void {
     this.gate.run(name, () => {
-      const previous = this.pendingFiles.get(name);
-      try {
-        const result = previous ? previous.then(update) : update();
-        if (!result) return;
-        const pending = result.then(
-          () => {},
-          (error) => {
-            this.writeFailure ??= { error };
-          },
-        );
-        this.pendingFiles.set(name, pending);
-        void pending.then(() => {
-          if (this.pendingFiles.get(name) === pending) this.pendingFiles.delete(name);
-        });
-      } catch (error) {
-        this.writeFailure ??= { error };
+      const pending = this.pendingFiles.get(name);
+      if (pending) {
+        // A delete invalidates queued snapshots from the old launch. A snapshot from a new
+        // launch follows that delete and replaces any earlier snapshot from the new launch.
+        if (blob === undefined) pending.remove = true;
+        pending.blob = blob;
+        return;
       }
+      const file: PendingFile = { done: Promise.resolve(), remove: blob === undefined, blob };
+      this.pendingFiles.set(name, file);
+      file.done = this.drainFile(name, file);
     });
+  }
+
+  private async drainFile(name: string, file: PendingFile): Promise<void> {
+    try {
+      while (file.remove || file.blob !== undefined) {
+        const blob = file.remove ? undefined : file.blob;
+        if (file.remove) file.remove = false;
+        else file.blob = undefined;
+        try {
+          const pending =
+            blob === undefined ? this.deps.files.remove(name) : this.deps.files.write(name, blob);
+          if (pending) await pending;
+          if (blob !== undefined) this.writeFailures.delete(name);
+        } catch (error) {
+          if (blob === undefined)
+            this.deps.log?.(`scrollback: remove ${name} failed: ${String(error)}`);
+          else if (!file.remove) this.writeFailures.set(name, error);
+        }
+      }
+    } finally {
+      this.pendingFiles.delete(name);
+    }
   }
 }
