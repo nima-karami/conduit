@@ -1876,7 +1876,8 @@ describe('Library tools over the endpoint', () => {
 
 describe('createConduitMcpHost — tools over the endpoint', () => {
   it('projects exact unread-message counts per thread for the header scope tooltip', async () => {
-    const h = harness();
+    const messagingOn = vi.fn(() => true);
+    const h = harness({ messagingOn });
     await h.host.start();
     const { token } = await launch(h, 's1');
     const c = await client(h.ep, token);
@@ -1889,6 +1890,9 @@ describe('createConduitMcpHost — tools over the endpoint', () => {
     expect(state.youUnreadByThread).toEqual([
       { participants: expect.arrayContaining(['you', 'fake-1']), count: 2 },
     ]);
+    messagingOn.mockClear();
+    expect(h.host.networkPort().youUnread()).toBe(2);
+    expect(messagingOn).not.toHaveBeenCalled();
   });
 
   it('a socket with a valid token sends; recipient gets queued; mcp:state broadcast', async () => {

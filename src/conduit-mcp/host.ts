@@ -4207,6 +4207,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   let nativeImpact: { id: string; rows: NonNullable<McpUiState['nativeImpact']>['rows'] } | null =
     null;
 
+  const unreadForYou = () =>
+    store.available() ? store.pending(HUMAN_HANDLE).filter((m) => m.requestId === undefined) : [];
+
   function uiState(): McpUiState {
     const allSessions = deps.sessions.list();
     const nextNative = policyService.nativeLaunchSelections(
@@ -4227,9 +4230,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       paused: store.agentCountSinceHuman(t.threadId) >= THREAD_AGENT_LIMIT,
       unreadForYou: t.unreadFor.includes(HUMAN_HANDLE),
     }));
-    const youPending = store.available()
-      ? store.pending(HUMAN_HANDLE).filter((m) => m.requestId === undefined)
-      : [];
+    const youPending = unreadForYou();
     const openQuestionIds = new Set(
       requestService
         .ui()
@@ -5995,7 +5996,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             record.guestLinks?.[record.origin],
           );
         }),
-      youUnread: () => uiState().youUnread,
+      youUnread: () => unreadForYou().length,
       ownerPresence: () => requestService.presence().state,
       requestsSummary: () =>
         requestService.ui().open.map((r) => ({
