@@ -500,18 +500,15 @@ export function createNetwork(deps: NetworkDeps): NetworkService {
     after,
     apply: (machineId, { generation, snapshot }) => {
       if (generation !== snapshotGenerations.get(machineId)) return;
-      const previous = directory.snapshotOf(machineId);
-      directory.apply(machineId, snapshot);
-      const current = directory.snapshotOf(machineId);
-      if (current && current !== previous && isDialedSsh(store.get(machineId))) {
+      if (!directory.apply(machineId, snapshot, generation)) return;
+      if (isDialedSsh(store.get(machineId))) {
         if (live(manager.view(machineId)?.state)) waitingForSnapshot.delete(machineId);
-        if (seen.get(machineId)?.monitoring) remoteAttention.snapshot(machineId, current);
+        if (seen.get(machineId)?.monitoring) remoteAttention.snapshot(machineId, snapshot);
         pruneLibrarySessions(
           machineId,
-          new Set(current.sessions.map((session) => session.sessionId)),
+          new Set(snapshot.sessions.map((session) => session.sessionId)),
         );
       }
-      for (const l of portListeners) l();
       changed();
     },
   });

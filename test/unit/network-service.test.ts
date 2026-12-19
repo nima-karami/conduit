@@ -320,11 +320,11 @@ it('discards a queued snapshot from a closed connection and accepts the restarte
   });
   vi.useFakeTimers();
   try {
-    const { net } = server('Local', undefined, {
+    const { net, states } = server('Local', undefined, {
       beforeCreate: (dir) => seedSnapshotPeer(dir, machineId),
     });
     if (!wire) throw new Error('Network did not create a link manager');
-    const frame = (seq: number) => ({
+    const frame = (seq: number, youUnread = 0) => ({
       t: 'snapshot' as const,
       snapshot: {
         seq,
@@ -332,7 +332,7 @@ it('discards a queued snapshot from a closed connection and accepts the restarte
         requests: [],
         agents: [],
         ownerPresence: 'here' as const,
-        youUnread: 0,
+        youUnread,
       },
     });
     const seq = () => net.state().links[0]?.snapshot?.seq;
@@ -353,6 +353,26 @@ it('discards a queued snapshot from a closed connection and accepts the restarte
     wire.onFrame(machineId, frame(1), 'dialed');
     await vi.advanceTimersByTimeAsync(250);
     expect(seq()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(50);
+    const onMcpDirectoryChange = vi.fn();
+    net.port().onChange(onMcpDirectoryChange);
+    states.length = 0;
+    wire.onFrame(machineId, frame(4), 'dialed');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(onMcpDirectoryChange).not.toHaveBeenCalled();
+    expect(states).toHaveLength(0);
+
+    wire.onFrame(machineId, frame(3, 1), 'dialed');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(onMcpDirectoryChange).not.toHaveBeenCalled();
+    expect(states).toHaveLength(0);
+
+    wire.onFrame(machineId, frame(5, 1), 'dialed');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(onMcpDirectoryChange).toHaveBeenCalledTimes(1);
+    expect(states).toHaveLength(1);
+    expect(states[0].links[0]?.snapshot).toMatchObject({ seq: 5, youUnread: 1 });
   } finally {
     vi.useRealTimers();
     spy.mockRestore();
@@ -2426,9 +2446,9 @@ describe('a linked machine seen from the owner side', () => {
       b.net.localChanged();
       await until(() => remoteSession()?.completions === 5);
       await call(a.net, 'link.setAlertsMuted', { machineId: bId, muted: false });
-      const beforeReplay = a.net.state().links[0]?.snapshot?.seq ?? 0;
+      session.label = 'Updated build';
       b.net.localChanged();
-      await until(() => (a.net.state().links[0]?.snapshot?.seq ?? 0) > beforeReplay);
+      await until(() => remoteSession()?.label === 'Updated build');
       expect(emitAttention).toHaveBeenCalledTimes(1);
       await expect(
         call(a.net, 'link.setAlertsMuted', { machineId: 'm-00000000', muted: true }),
