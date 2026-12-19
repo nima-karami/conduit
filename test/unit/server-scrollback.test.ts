@@ -13,6 +13,7 @@ import type { TermGeometry } from '../../src/protocol';
 import { scrollbackFileName } from '../../src/scrollback-files';
 import {
   coldReplay,
+  RingBuffer,
   restoreScrollback,
   serializeScrollback,
 } from '../../src/scrollback-persistence';
@@ -232,7 +233,7 @@ describe('ServerScrollback', () => {
       recording: () => true,
     });
     s.append('a', 'bytes already credited', SIZE);
-    await vi.advanceTimersByTimeAsync(250);
+    await vi.advanceTimersByTimeAsync(5000);
     await expect(s.flushPending()).rejects.toThrow('earlier disk failure');
     vi.useRealTimers();
   });
@@ -246,6 +247,25 @@ describe('ServerScrollback', () => {
     s.flushPending();
     s.forget('a');
     expect(disk.get(scrollbackFileName('a'))).toBe(newer);
+  });
+
+  it('skips snapshot work while disabled and checkpoints retained output when enabled', async () => {
+    recording = false;
+    const s = make();
+    const snapshot = vi.spyOn(RingBuffer.prototype, 'toRing');
+    try {
+      s.append('a', 'mem', SIZE);
+      await vi.advanceTimersByTimeAsync(10000);
+      await s.flushPending();
+      expect(snapshot).not.toHaveBeenCalled();
+      expect(disk.size).toBe(0);
+      recording = true;
+      s.recordingChanged();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(onDisk('a')).toEqual([{ data: 'mem', geometry: SIZE }]);
+    } finally {
+      snapshot.mockRestore();
+    }
   });
 
   it('with persistence off the ring is kept in memory but never written', () => {

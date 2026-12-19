@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Busy terminals write their saved scrollback less often. A clean server stop or update still saves the latest output.
+
 ## [0.82.0] — 2026-12-19
 
 ### Added

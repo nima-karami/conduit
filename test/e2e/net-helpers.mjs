@@ -247,9 +247,9 @@ export async function startServer(
       c2,
       recordsDir,
       stop: stopOne,
-      restart: async (afterStop) => {
+      restart: async (afterStop, reason = 'user') => {
         const old = server.c2;
-        await old.call('server.restart', { reason: 'user' }).catch((error) => {
+        await old.call('server.restart', { reason }).catch((error) => {
           if (!old.closed) throw error;
         });
         assert(await until(() => old.closed, 15_000), 'server did not close');

@@ -63,13 +63,13 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     this.gate = new ScrollbackWriteGate((name) => deps.files.read(name));
     this.store = new ScrollbackStore(
       (sessionId, blob) => {
-        if (!deps.recording()) return;
         const name = scrollbackFileName(sessionId);
         this.gate.run(name, () => this.trackWrite(() => deps.files.write(name, blob)));
       },
       {
         send: (sessionId, data) => deps.emit('term.show', { sessionId, data }),
         recording: () => true,
+        persisting: deps.recording,
       },
     );
   }
@@ -133,6 +133,10 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     this.hydrated.delete(sessionId);
     const name = scrollbackFileName(sessionId);
     this.gate.run(name, () => this.deps.files.remove(name));
+  }
+
+  recordingChanged(): void {
+    this.store.persistenceChanged();
   }
 
   async flushPending(): Promise<void> {

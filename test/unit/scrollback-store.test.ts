@@ -35,14 +35,26 @@ describe('ScrollbackStore', () => {
     ]);
   });
 
-  it('debounces appends into one write', () => {
+  it('checkpoints continuous output at most once every five seconds per session', () => {
     const { store, writes, lastWrite } = harness();
     store.append('s1', 'a', { cols: 80, rows: 24 });
     store.append('s1', 'b', { cols: 80, rows: 24 });
     expect(writes).toHaveLength(0);
+    for (let i = 0; i < 19; i++) {
+      vi.advanceTimersByTime(250);
+      store.append('s1', 'b', { cols: 80, rows: 24 });
+    }
+    expect(writes).toHaveLength(0);
     vi.advanceTimersByTime(250);
     expect(writes).toHaveLength(1);
-    expect(lastWrite()?.segments).toEqual([{ data: 'ab', geometry: { cols: 80, rows: 24 } }]);
+    expect(lastWrite()?.segments).toEqual([
+      { data: `a${'b'.repeat(20)}`, geometry: { cols: 80, rows: 24 } },
+    ]);
+    store.append('s1', 'next', { cols: 80, rows: 24 });
+    vi.advanceTimersByTime(4999);
+    expect(writes).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(writes).toHaveLength(2);
   });
 
   it('records exactly what a cold replay shows, and keeps the restored ring segment by segment', () => {

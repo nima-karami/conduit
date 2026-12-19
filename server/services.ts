@@ -260,6 +260,7 @@ export function createServices(o: ServicesOptions) {
     o.emit(type, data);
     // Tool lists and waiting asks re-resolve against the new policy.
     if (type === 'serverSettings.changed') {
+      scrollback.recordingChanged();
       mcp?.refresh();
       void network?.settingsChanged();
       network?.configChanged('settings');
