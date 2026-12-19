@@ -39,7 +39,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveHcBinary } from './hc-binary.mjs';
 import { readPsTable } from './mac-process-helpers.mjs';
-import { platformSelection } from './platform.mjs';
+import { platformSelection, profileRoot } from './platform.mjs';
 import { findByCmdline, killTree, readProcTable } from './proc-table.mjs';
 import {
   applyQuarantine,
@@ -123,7 +123,7 @@ function sweepOrphanElectronsPosix(readTable) {
 function runProfiles(existingProfiles = new Set()) {
   try {
     return selectRunProfiles(
-      readdirSync(tmpdir(), { withFileTypes: true }),
+      readdirSync(profileRoot(), { withFileTypes: true }),
       RUN_ID,
       existingProfiles,
     );
@@ -136,7 +136,7 @@ function runProfiles(existingProfiles = new Set()) {
 async function sweepScenarioServers(profilesBefore) {
   // Without a snapshot we cannot distinguish this attempt's profiles from cleanly finished ones.
   if (profilesBefore === null) return;
-  const root = tmpdir();
+  const root = profileRoot();
   const hcBinary = resolveHcBinary();
   for (const profile of runProfiles(profilesBefore) ?? []) {
     // A separate process bounds even synchronous hc calls and process-table scans.
@@ -158,7 +158,7 @@ async function sweepScenarioServers(profilesBefore) {
           // The app ran the vendored core; teardown must stop that one, not a global hc on PATH.
           CONDUIT_HC_BINARY: hcBinary,
           E2E_SWEEP_PROFILE: join(root, profile),
-          E2E_SWEEP_ROOT: root,
+          E2E_SWEEP_ROOT: tmpdir(),
           E2E_SWEEP_NAME: profile,
         },
       });

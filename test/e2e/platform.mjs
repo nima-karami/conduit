@@ -4,6 +4,9 @@
  * harness.mjs re-exports these.
  */
 
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+
 /** The whole suite runs on Windows and Linux; a Mac runs only `mac-*` (see `notRunReason`). */
 export function e2ePlatformSupported(platform = process.platform) {
   return platform === 'win32' || platform === 'linux';
@@ -14,6 +17,12 @@ export function e2ePlatformSupported(platform = process.platform) {
  * `e2e:remote --no-wait` (3) and the watchdog (124). See docs/specs/2026-12-18-mac-app.md, criterion 11.
  */
 export const EXIT_NOT_RUN = 69;
+
+/**
+ * Where e2e profiles live, links resolved: Electron reports its profile so (/var is /private/var on
+ * a Mac), and the instance name is a hash of that path. The app's own `os.tmpdir()` stays as it is.
+ */
+export const profileRoot = () => realpathSync(tmpdir());
 
 const isMacScenario = (name) => name.startsWith('mac-');
 

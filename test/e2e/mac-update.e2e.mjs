@@ -9,6 +9,7 @@
  */
 import { answerQuitAsks, assert, openSession, runScenario } from './harness.mjs';
 import {
+  askShell,
   clickDock,
   closeWindow,
   fixtureRoot,
@@ -17,7 +18,7 @@ import {
   makeFolder,
   nextWindow,
   readyPage,
-  shellPid,
+  sameShell,
   until,
   waitForSession,
   windowCount,
@@ -69,7 +70,7 @@ await runScenario(
     );
     const root = fixtureRoot('mac-update');
     const sid = await openSession(page, { path: makeFolder(root, 'first') });
-    const pid = await shellPid(page, sid);
+    let shell = await askShell(page, sid);
 
     await download(app, page, '9.9.1');
     assert(!(await statuses(page)).includes('ready'), '"ready" showed before macOS accepted it');
@@ -97,7 +98,7 @@ await runScenario(
       page.evaluate(() => window.agentDeck.post({ type: 'win:new' })),
     );
     const otherSid = await openSession(second, { path: makeFolder(root, 'second') });
-    const otherPid = await shellPid(second, otherSid);
+    const otherShell = await askShell(second, otherSid);
     await answerQuitAsks(app, { proceed: true });
     const closed = [page, second].map((p) => p.waitForEvent('close', { timeout: 30_000 }));
     await page.locator(`${CARD} .update-card__action`).click();
@@ -115,18 +116,11 @@ await runScenario(
       }
       return null;
     };
-    for (const [id, was] of [
-      [sid, pid],
-      [otherSid, otherPid],
-    ]) {
-      const owner = await until(() => ownerOf(id), `session ${id} in a reopened window`);
-      const now = await shellPid(owner, id);
-      assert(now === was, `session ${id} has shell ${now}, it was ${was}`);
-    }
-    assert(
-      (await ownerOf(sid)) !== (await ownerOf(otherSid)),
-      'the sessions came back in one window instead of their own',
-    );
+    const owner = await until(() => ownerOf(sid), 'the first session in a reopened window');
+    const otherOwner = await until(() => ownerOf(otherSid), 'the second session in a window');
+    assert(owner !== otherOwner, 'the sessions came back in one window instead of their own');
+    shell = await sameShell(owner, sid, shell, 'the first window after a failed install');
+    await sameShell(otherOwner, otherSid, otherShell, 'the second window after a failed install');
     await until(
       async () =>
         (
@@ -138,14 +132,14 @@ await runScenario(
     );
     log('a failed install brought both windows back with their shells, and said so ✓');
 
-    const keeps = await ownerOf(sid);
     // Closing the other one first ends only its session; the last close must end none.
-    for (const p of reopened) if (p !== keeps) await closeWindow(app, p);
+    await closeWindow(app, otherOwner);
     await windowCount(app, 1);
-    await closeWindow(app, keeps);
+    await closeWindow(app, owner);
     await windowCount(app, 0);
     page = await nextWindow(app, () => clickDock(app));
     await waitForSession(page, sid);
+    await sameShell(page, sid, shell, 'the window the Dock reopened');
     await hostCaughtUp(page);
     assert((await installs(app)) === 1, 'closing the last window started an install');
     log('closing the last window afterwards started no install ✓');

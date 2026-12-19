@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { EXIT_NOT_RUN } from '../e2e/platform.mjs';
 
 const HARNESS = pathToFileURL(join(process.cwd(), 'test', 'e2e', 'harness.mjs')).href;
@@ -64,5 +66,52 @@ describe('a scenario this platform cannot run', () => {
     const result = harnessOn('linux', `await h.windowsOnlyScenario('attention', 'cmd.exe');`);
     expect(result.stdout).toContain('[attention] SKIP — Windows-only: cmd.exe');
     expect(result.status).toBe(0);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('a Mac run that passed its checks', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'mac-e2e-ps-'));
+  afterAll(() => rmSync(bin, { recursive: true, force: true }));
+  const tool = (name: string, body: string) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  };
+  tool('hc', 'echo "{\\"terminals\\":[]}"');
+
+  /** A scenario that used its profile's hc, so teardown runs, and then asks to pass. */
+  const finishWith = (ps: string, platform = 'darwin') => {
+    tool('ps', ps);
+    return harnessOn(
+      platform,
+      `const dir = h.profileDir('left'); h.ownHc(dir, ['ls']); process.env.LEFT_DIR = dir; await h.finishScenario(0);`,
+      {
+        CONDUIT_HC_BINARY: join(bin, 'hc'),
+        PATH: `${bin}${delimiter}${process.env.PATH}`,
+      },
+    );
+  };
+
+  it('fails, naming the process, when one of its profile is left', () => {
+    const result = finishWith(
+      `echo "4242 1 /repo/hc serve XDG_STATE_HOME=$LEFT_DIR/hc KEY=hunter2"`,
+    );
+    expect(result.stderr).toContain('left running after teardown: 4242 /repo/hc');
+    expect(result.stdout + result.stderr).not.toContain('hunter2');
+    expect(result.status).toBe(1);
+  });
+
+  it('passes when nothing is left', () => {
+    const result = finishWith('echo "1 0 /sbin/launchd"');
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
+
+  it('fails when the process table cannot be read', () => {
+    const result = finishWith('exit 1');
+    expect(result.stderr).toContain('could not check for leftovers');
+    expect(result.status).toBe(1);
+  });
+
+  it('does not change how Linux ends', () => {
+    expect(finishWith(`echo "4242 1 /repo/hc $LEFT_DIR"`, 'linux').status).toBe(0);
   });
 });

@@ -1,10 +1,12 @@
 /**
  * Closing the last window on a Mac keeps the app and its sessions (mac-app spec §3, criterion 6):
- * the Dock brings back the same session and shell process, with "restore sessions" on and off.
- * Closing one of two windows still ends that window's sessions, and only those.
+ * the Dock brings back the same session, its terminal as it was left and its shell process, with
+ * "restore sessions" on and off. Closing one of two windows still ends that window's
+ * sessions, and only those.
  */
 import { answerQuitAsks, assert, hcTerminalOf, openSession, runScenario } from './harness.mjs';
 import {
+  askShell,
   clickDock,
   closeWindow,
   fixtureRoot,
@@ -12,8 +14,8 @@ import {
   makeFolder,
   nextWindow,
   readyPage,
+  sameShell,
   setServerSetting,
-  shellPid,
   until,
   waitForSession,
   windowCount,
@@ -26,7 +28,7 @@ await runScenario(
     const root = fixtureRoot('mac-last-window');
     let page = await readyPage(first);
     const kept = await openSession(page, { path: makeFolder(root, 'kept') });
-    const pid = await shellPid(page, kept);
+    let shell = await askShell(page, kept);
 
     for (const restoreSessions of [true, false]) {
       const how = `restore sessions ${restoreSessions ? 'on' : 'off'}`;
@@ -34,7 +36,7 @@ await runScenario(
       await closeWindow(app, page);
       // Nothing here answers a close question, so one about stopping agents would time this out.
       await windowCount(app, 0);
-      assert(isAlive(pid), `${how}: closing the last window ended the shell`);
+      assert(isAlive(shell.pid), `${how}: closing the last window ended the shell`);
       assert(
         hcTerminalOf(userDataDir, kept),
         `${how}: closing the last window removed the session`,
@@ -42,17 +44,16 @@ await runScenario(
 
       page = await nextWindow(app, () => clickDock(app));
       await waitForSession(page, kept);
-      const now = await shellPid(page, kept);
-      assert(now === pid, `${how}: the shell is pid ${now}, it was ${pid}`);
+      shell = await sameShell(page, kept, shell, how);
       await windowCount(app, 1);
-      log(`${how}: the Dock brought back session ${kept} with shell ${pid} ✓`);
+      log(`${how}: the Dock brought back ${kept}, its terminal and shell ${shell.pid} ✓`);
     }
 
     const second = await nextWindow(app, () =>
       page.evaluate(() => window.agentDeck.post({ type: 'win:new' })),
     );
     const ended = await openSession(second, { path: makeFolder(root, 'ended') });
-    const endedPid = await shellPid(second, ended);
+    const { pid: endedPid } = await askShell(second, ended);
     const answers = await answerQuitAsks(app, { proceed: true });
     await closeWindow(app, second);
     await windowCount(app, 1);
@@ -65,8 +66,7 @@ await runScenario(
       "the closed window's session to end",
     );
     await until(() => !isAlive(endedPid), "the closed window's shell to exit");
-    const still = await shellPid(page, kept);
-    assert(still === pid, `the other window's shell is pid ${still}, it was ${pid}`);
+    await sameShell(page, kept, shell, 'the window left open');
     log('closing one of two windows ended only its own session ✓');
   },
   macProfile('mac-last-window'),
