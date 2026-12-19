@@ -8,10 +8,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
-- Closed terminal panes release their font listeners so the window can reclaim their memory.
-- Linked machines stop exchanging repeated status snapshots while idle.
-- Messaging status updates use shorter thread previews and are sent only when their contents change.
-- Unread message threads are ordered by their last activity alongside other message alerts.
+- Conduit’s window no longer uses more and more memory the longer it stays open with another machine linked.
+- Two linked machines no longer keep sending each other the same status while idle.
+- Closed terminals give their memory back.
+- Conduit does less work to keep the Messages list up to date.
+- Unread threads in **Needs you** are now in time order with everything else.
 
 ## [0.82.0] — 2026-12-19
 

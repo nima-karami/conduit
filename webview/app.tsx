@@ -105,7 +105,7 @@ import {
 import { lastSessionTarget, plainShellTarget } from '../src/start-routes';
 import { buildStatusBarModel } from '../src/status-bar-model';
 import { formatDuration } from '../src/timed-messages';
-import type { AgentDefinition, Session } from '../src/types';
+import type { AgentDefinition, Project, Session } from '../src/types';
 import { DRAG_STAY_INSET_PX, pointWellInside } from '../src/window-registry';
 import { activeTarget } from './active-target';
 import { allSaves } from './all-saves';
@@ -128,7 +128,12 @@ import {
 import { closeAllIds, closeOthersIds } from './bulk-close';
 import { type CenterView, centerViewForAction, nextCenterView } from './center-view';
 import { goToChangeInActiveDoc } from './change-nav-registry';
-import { buildBulkMenuItems, discardAllPlan, runDiscardAll } from './changes-actions';
+import {
+  buildBulkMenuItems,
+  type DiscardAllPlan,
+  discardAllPlan,
+  runDiscardAll,
+} from './changes-actions';
 import { type ClosedTab, nextReopenTarget, pushClosedTab, toClosedTab } from './closed-tabs';
 import { AnimatedBg } from './components/animated-bg';
 import { ApprovalCard } from './components/approval-card';
@@ -456,6 +461,7 @@ import { canNavigate, type NavHistoryDeps, useNavHistory } from './use-nav-histo
 import { usePermissionRefusals } from './use-permission-refusals';
 import { useReviewModeLayout } from './use-review-mode-layout';
 import { useSnooze } from './use-snooze';
+import { useStableCallback } from './use-stable-callback';
 import { fileViewStateIds, renameViewState } from './view-state-store';
 import { shownFilePaths } from './watched-files';
 import {
@@ -490,6 +496,17 @@ const OS_WORDS = platformWords(rendererPlatform);
 /** Stable empty badges, so the rail doesn't re-render on every state before messaging loads. */
 const NO_MCP_BADGES: Readonly<Record<string, McpSessionBadge>> = {};
 const NO_NOT_CONNECTED: Readonly<Record<string, McpNotConnected>> = {};
+const NO_PALETTE_ENTRIES: PaletteEntry[] = [];
+
+/** A terminal link's "in <space>" for a session. Panes call it while rendering. */
+const sessionHintLookup =
+  (sessions: readonly Session[], projects: readonly Project[]) =>
+  (sessionId: string): string | undefined => {
+    const projectId = sessions.find((s) => s.id === sessionId)?.projectId;
+    const name = projects.find((p) => p.id === projectId)?.name;
+    return name !== undefined ? `in ${name}` : undefined;
+  };
+
 const isCodeFile = (p: string) => /\.(ts|tsx|js|jsx|mts|cts|mjs|cjs)$/i.test(p);
 
 /**
@@ -708,7 +725,7 @@ export function App() {
   >(null);
   const releaseNotesOpen =
     releaseNotesView !== null && (!releaseNotesView.incoming || installedNotes !== null);
-  const openIncomingNotes = useCallback(() => {
+  const openIncomingNotes = useStableCallback(() => {
     if (updateStatus?.version && updateStatus.releaseNotes?.trim()) {
       setReleaseNotesView({
         version: updateStatus.version,
@@ -716,7 +733,7 @@ export function App() {
         incoming: true,
       });
     }
-  }, [updateStatus]);
+  });
   // This window's sidebar UI: hydrated once from the host, edits persisted back
   // (sidebar-tree-state.tsx). The ref is the authority so a step never reads a stale render.
   const [sidebarSync, setSidebarSync] = useState(INITIAL_SIDEBAR_UI_SYNC);
@@ -778,17 +795,14 @@ export function App() {
   };
 
   /** The palette acts on the ACTIVE session; the session bar, the card menu and the stale card name one. */
-  const openTimedMessages = useCallback(
-    (sessionId?: string) => {
-      const target = sessionId ?? activeId;
-      if (!target) {
-        pushToast({ message: 'Open a session first.', variant: 'error' });
-        return;
-      }
-      setTimedMessageFor(target);
-    },
-    [activeId],
-  );
+  const openTimedMessages = useStableCallback((sessionId?: string) => {
+    const target = sessionId ?? activeId;
+    if (!target) {
+      pushToast({ message: 'Open a session first.', variant: 'error' });
+      return;
+    }
+    setTimedMessageFor(target);
+  });
 
   const [centerView, setCenterView] = useState<CenterView>('editor');
   const centerViewRef = useRef(centerView);
@@ -891,41 +905,38 @@ export function App() {
     setCenterView('editor');
   }, []);
   // A remote session's unsaved file tabs ask before it closes, as a local session's files do.
-  const confirmRemoteClose = useCallback(
-    async (key: RemoteKey): Promise<boolean> => {
-      const owner = remoteKeyId(key);
-      const paths = sessionDirty([owner]);
-      if (paths.length === 0) {
-        const row = remoteRowsRef.current.find(({ id }) => id === owner);
-        const message =
-          row &&
-          remoteCloseConfirmation(
-            row,
-            settings.confirmCloseRunning,
-            docsRef.current.some((doc) => doc.sessionId === owner),
-          );
-        if (!message) return true;
-        return new Promise<boolean>((resolve) =>
-          showConfirm({
-            title: 'Close session?',
-            message,
-            confirmLabel: 'Close session',
-            danger: true,
-            onConfirm: () => resolve(true),
-            onCancel: () => resolve(false),
-          }),
+  const confirmRemoteClose = useStableCallback(async (key: RemoteKey): Promise<boolean> => {
+    const owner = remoteKeyId(key);
+    const paths = sessionDirty([owner]);
+    if (paths.length === 0) {
+      const row = remoteRowsRef.current.find(({ id }) => id === owner);
+      const message =
+        row &&
+        remoteCloseConfirmation(
+          row,
+          settings.confirmCloseRunning,
+          docsRef.current.some((doc) => doc.sessionId === owner),
         );
-      }
-      const answer = await dirtyCloseRef.current.ask({
-        reason: 'sessionClose',
-        paths,
-        running: 1,
-        busy: 0,
-      });
-      return answer !== 'cancel';
-    },
-    [sessionDirty, settings.confirmCloseRunning, showConfirm],
-  );
+      if (!message) return true;
+      return new Promise<boolean>((resolve) =>
+        showConfirm({
+          title: 'Close session?',
+          message,
+          confirmLabel: 'Close session',
+          danger: true,
+          onConfirm: () => resolve(true),
+          onCancel: () => resolve(false),
+        }),
+      );
+    }
+    const answer = await dirtyCloseRef.current.ask({
+      reason: 'sessionClose',
+      paths,
+      running: 1,
+      busy: 0,
+    });
+    return answer !== 'cancel';
+  });
   const [quitLocked, setQuitLocked] = useState(false);
   const responder = useMemo(
     () =>
@@ -982,17 +993,16 @@ export function App() {
   // filtering a hidden region out of `visibleOrder` reflows the center wider.
   const sidebarCollapsed = settings.sidebarCollapsed;
   const explorerCollapsed = settings.explorerCollapsed;
-  const toggleSidebar = useCallback(
-    () => update({ sidebarCollapsed: !settings.sidebarCollapsed }),
-    [settings.sidebarCollapsed, update],
+  const toggleSidebar = useStableCallback(() =>
+    update({ sidebarCollapsed: !settings.sidebarCollapsed }),
   );
   // Set once useReviewModeLayout runs, far below (needs rightPaneRef/reviewMode); reached via a
   // ref so this declaration doesn't have to move past everything that already closes over it.
   const userToggledExplorerRef = useRef<() => void>(() => {});
-  const toggleExplorer = useCallback(() => {
+  const toggleExplorer = useStableCallback(() => {
     userToggledExplorerRef.current();
     update({ explorerCollapsed: !settings.explorerCollapsed });
-  }, [settings.explorerCollapsed, update]);
+  });
   const togglePanel = useCallback(
     (panel: HideablePanel) => (panel === 'sessions' ? toggleSidebar() : toggleExplorer()),
     [toggleSidebar, toggleExplorer],
@@ -1346,12 +1356,12 @@ export function App() {
 
   // Relaunch all sessions that are currently stale (manual trigger — also used by
   // the "Relaunch all stale" command palette entry).
-  const relaunchAllStale = useCallback(() => {
+  const relaunchAllStale = useStableCallback(() => {
     const targets = relaunchableSessionIds(sessions);
     for (const id of targets) {
       post({ type: 'relaunch', id });
     }
-  }, [sessions]);
+  });
 
   // Imperative bridge to the Explorer's RightPane so Mod+Shift+F can switch it to the
   // Search tab and focus the query input (L5).
@@ -2627,13 +2637,10 @@ export function App() {
     activeRemote && (!activeRemoteRow || serverState.state !== 'connected')
       ? missingRemoteState(activeRemote, network, serverState.state === 'connected')
       : undefined;
-  const reconnectMachine = useCallback(
-    (machineId: string) => {
-      const machine = network?.machines.find((entry) => entry.machine_id === machineId);
-      if (machine) void connectMachine(machine.machine);
-    },
-    [network],
-  );
+  const reconnectMachine = useStableCallback((machineId: string) => {
+    const machine = network?.machines.find((entry) => entry.machine_id === machineId);
+    if (machine) void connectMachine(machine.machine);
+  });
   const selectRemote = useCallback((key: RemoteKey) => {
     setActiveRemote(key);
     setCenterView('editor');
@@ -2701,6 +2708,14 @@ export function App() {
     updateSidebarUi,
   ]);
 
+  const setAgentsView = useCallback<SidebarTreeContextValue['setAgentsView']>(
+    (next) => update({ sidebarAgentsView: next }),
+    [update],
+  );
+  const setSpacesView = useCallback<SidebarTreeContextValue['setSpacesView']>(
+    (next) => update({ sidebarSpacesView: next }),
+    [update],
+  );
   const sidebarTree = useMemo<SidebarTreeContextValue>(
     () => ({
       ui: sidebarUi,
@@ -2713,8 +2728,8 @@ export function App() {
       updateUi: updateSidebarUi,
       agentsView: settings.sidebarAgentsView,
       spacesView: settings.sidebarSpacesView,
-      setAgentsView: (next) => update({ sidebarAgentsView: next }),
-      setSpacesView: (next) => update({ sidebarSpacesView: next }),
+      setAgentsView,
+      setSpacesView,
       reportVisibleIds,
     }),
     [
@@ -2728,7 +2743,8 @@ export function App() {
       updateSidebarUi,
       settings.sidebarAgentsView,
       settings.sidebarSpacesView,
-      update,
+      setAgentsView,
+      setSpacesView,
       reportVisibleIds,
     ],
   );
@@ -2808,14 +2824,23 @@ export function App() {
     [openMessages, goToTerminal],
   );
   // REQ-D13 (Mod+Shift+Y): the soonest waiting request, else the Needs you panel.
-  const openSoonestRequest = useCallback(() => {
+  const openSoonestRequest = useStableCallback(() => {
     const waiting = openRequests.find((r) => r.waiting);
     if (waiting) openRequest(waiting.id);
     else openPanel('needs', true);
-  }, [openRequests, openPanel]);
+  });
   useEffect(() => {
     openSoonestRequestRef.current = openSoonestRequest;
   }, [openSoonestRequest]);
+  const openInstalledNotes = useStableCallback(() => {
+    if (installedNotes)
+      setReleaseNotesView({
+        version: installedNotes.version,
+        notes: installedNotes.notes ?? '',
+        incoming: false,
+      });
+  });
+  const dismissInstalledToast = useCallback(() => setInstalledToastDismissed(true), []);
   const chrome = useMemo<WorkbenchChromeContextValue>(
     () => ({
       rightOpen: !settings.explorerCollapsed,
@@ -2838,13 +2863,8 @@ export function App() {
           installedNotes?.showToast && installedNotes.notes && !installedToastDismissed
             ? {
                 version: installedNotes.version,
-                open: () =>
-                  setReleaseNotesView({
-                    version: installedNotes.version,
-                    notes: installedNotes.notes ?? '',
-                    incoming: false,
-                  }),
-                dismiss: () => setInstalledToastDismissed(true),
+                open: openInstalledNotes,
+                dismiss: dismissInstalledToast,
               }
             : undefined,
       },
@@ -2867,6 +2887,8 @@ export function App() {
       releaseNotesOpen,
       installedNotes,
       installedToastDismissed,
+      openInstalledNotes,
+      dismissInstalledToast,
     ],
   );
   const reportMenu = useMemo(
@@ -3063,38 +3085,24 @@ export function App() {
   }, [docState.activeId]);
 
   // Re-read the file tree (R5.3); change lists are pushed by the host as `repoDelta`.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional fine-grained dep (cwd + home only)
-  const refreshChanges = useCallback(
-    (auto = false) => {
-      if (active)
-        post({
-          type: 'requestProject',
-          auto: auto === true,
-          path: activeCwd(active),
-          sessionId: active.id,
-        });
-    },
-    [
-      active?.id,
-      active?.home,
-      active?.cwd,
-      active?.activeRepoRoot,
-      repoSetKey(active?.repos ?? []),
-      active?.repos === undefined,
-    ],
-  );
+  const refreshChanges = useStableCallback((auto = false) => {
+    if (active)
+      post({
+        type: 'requestProject',
+        auto: auto === true,
+        path: activeCwd(active),
+        sessionId: active.id,
+      });
+  });
 
   // The explicit Refresh/Retry re-read git now; the rest of the time the host pushes changes.
-  const retryRepo = useCallback(
-    (root: string) => {
-      if (activeId) post({ type: 'repo:refresh', sessionId: activeId, root });
-    },
-    [activeId],
-  );
-  const refreshRepos = useCallback(() => {
+  const retryRepo = useStableCallback((root: string) => {
+    if (activeId) post({ type: 'repo:refresh', sessionId: activeId, root });
+  });
+  const refreshRepos = useStableCallback(() => {
     for (const r of active?.repos ?? []) retryRepo(r.root);
     refreshChanges();
-  }, [active?.repos, retryRepo, refreshChanges]);
+  });
 
   // ---- FS undo/redo: record, execute, and refresh ----
 
@@ -3319,12 +3327,9 @@ export function App() {
       retainSessionScopes(prev, new Set(sessions.map((s) => s.id))),
     );
   }, [sessionIdsKey]);
-  const onSearchScope = useCallback(
-    (scope: SearchScope) => {
-      if (activeId) setSearchScopeBySession((prev) => ({ ...prev, [activeId]: scope }));
-    },
-    [activeId],
-  );
+  const onSearchScope = useStableCallback((scope: SearchScope) => {
+    if (activeId) setSearchScopeBySession((prev) => ({ ...prev, [activeId]: scope }));
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: active is read via its fine-grained fields, as everywhere else in this file
   const searchScope = useMemo<SearchScopeModel | undefined>(() => {
     if (!active) return undefined;
@@ -3350,7 +3355,7 @@ export function App() {
   ]);
   const hintProjectId = projectForNewSession(active, state?.projects ?? []);
   const newSessionReturnFocus = useRef<HTMLElement | null>(null);
-  const startSessionForCard = useCallback(
+  const startSessionForCard = useStableCallback(
     (card: BoardCard, returnFocus: HTMLElement | null) => {
       const p = cardSessionPrefill(card, {
         sessions,
@@ -3361,14 +3366,13 @@ export function App() {
       newSessionReturnFocus.current = returnFocus;
       setNewSession(p);
     },
-    [sessions, active, state?.projects],
   );
   const hintProjectName = state?.projects.find((p) => p.id === hintProjectId)?.name;
   const openAsSessionHint = hintProjectName !== undefined ? `in ${hintProjectName}` : undefined;
   // A terminal path link's "Open as new session": prefilled into the clicked session's project,
   // never launched; Escape returns focus to that terminal (spec 2026-10-16-terminal-path-links
   // §3.4).
-  const openAsSessionFromTerminal = useCallback(
+  const openAsSessionFromTerminal = useStableCallback(
     (home: string, originSessionId: string, returnFocus: HTMLElement | null) => {
       newSessionReturnFocus.current = returnFocus;
       setNewSession({
@@ -3376,14 +3380,9 @@ export function App() {
         projectId: sessions.find((s) => s.id === originSessionId)?.projectId ?? null,
       });
     },
-    [sessions],
   );
-  const openAsSessionHintFor = useCallback(
-    (sessionId: string) => {
-      const projectId = sessions.find((s) => s.id === sessionId)?.projectId;
-      const name = state?.projects.find((p) => p.id === projectId)?.name;
-      return name !== undefined ? `in ${name}` : undefined;
-    },
+  const openAsSessionHintFor = useMemo(
+    () => sessionHintLookup(sessions, state?.projects ?? []),
     [sessions, state?.projects],
   );
   const rowChanges = useMemo(() => buildRowChangeMap({ repoChanges }), [repoChanges]);
@@ -3490,7 +3489,7 @@ export function App() {
   // Discard path clears dirty state and closes immediately. Cancel is a no-op.
   // D2's no-prompt half of a dirty close: with auto save on it saves first, then closes; it ends
   // on 'prompt' (with closeDoc's reason) wherever closeDoc would ask. MCP close_files stops there.
-  const closeDirtyUnprompted = useCallback(
+  const closeDirtyUnprompted = useStableCallback(
     (id: string): Promise<Exclude<CloseStep, { type: 'save' }>> => {
       const doc = docState.docs.find((d) => d.id === id);
       if (!doc) return Promise.resolve({ type: 'close' });
@@ -3526,58 +3525,53 @@ export function App() {
         run(dirtyCloseStep(settings.autoSave, fileSaves.getStatus(path), entry !== undefined));
       });
     },
-    [docState.docs, forceCloseDoc, settings.autoSave],
   );
 
-  const closeDoc = useCallback(
-    (id: string): Promise<boolean> => {
-      const doc = docState.docs.find((d) => d.id === id);
-      if (!doc) return Promise.resolve(true);
-      const path = saveKeyOf(doc);
-      if (path === null || !dirtySet.has(path)) {
+  const closeDoc = useStableCallback((id: string): Promise<boolean> => {
+    const doc = docState.docs.find((d) => d.id === id);
+    if (!doc) return Promise.resolve(true);
+    const path = saveKeyOf(doc);
+    if (path === null || !dirtySet.has(path)) {
+      forceCloseDoc(id);
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => {
+      const close = () => {
         forceCloseDoc(id);
-        return Promise.resolve(true);
-      }
-      return new Promise<boolean>((resolve) => {
-        const close = () => {
-          forceCloseDoc(id);
-          resolve(true);
-        };
-        const fileName = baseName(doc.path);
-        const prompt = (reason: string | null) => {
-          const message = `"${fileName}" has unsaved changes. Save before closing, or discard them?`;
-          showConfirm({
-            title: `Unsaved changes in ${fileName}`,
-            message:
-              reason === null ? message : `${AUTO_SAVE_COPY.closeFallback(reason)} ${message}`,
-            confirmLabel: 'Save',
-            secondaryLabel: 'Discard',
-            onCancel: () => resolve(false),
-            onSecondary: close,
-            onConfirm: () => {
-              const entry = getSaveEntry(path);
-              if (!entry) {
-                // No registry entry (shouldn't happen for a dirty doc, but be safe).
-                close();
-                return;
-              }
-              void entry.save().then((ok) => {
-                // On failure: the save store already surfaced it — do not close.
-                if (ok) close();
-                else resolve(false);
-              });
-            },
-          });
-        };
-        // D2: with auto save on, a dirty close saves first (with the on-disk precondition).
-        void closeDirtyUnprompted(id).then((step) => {
-          if (step.type === 'close') resolve(true);
-          else prompt(step.reason);
+        resolve(true);
+      };
+      const fileName = baseName(doc.path);
+      const prompt = (reason: string | null) => {
+        const message = `"${fileName}" has unsaved changes. Save before closing, or discard them?`;
+        showConfirm({
+          title: `Unsaved changes in ${fileName}`,
+          message: reason === null ? message : `${AUTO_SAVE_COPY.closeFallback(reason)} ${message}`,
+          confirmLabel: 'Save',
+          secondaryLabel: 'Discard',
+          onCancel: () => resolve(false),
+          onSecondary: close,
+          onConfirm: () => {
+            const entry = getSaveEntry(path);
+            if (!entry) {
+              // No registry entry (shouldn't happen for a dirty doc, but be safe).
+              close();
+              return;
+            }
+            void entry.save().then((ok) => {
+              // On failure: the save store already surfaced it — do not close.
+              if (ok) close();
+              else resolve(false);
+            });
+          },
         });
+      };
+      // D2: with auto save on, a dirty close saves first (with the on-disk precondition).
+      void closeDirtyUnprompted(id).then((step) => {
+        if (step.type === 'close') resolve(true);
+        else prompt(step.reason);
       });
-    },
-    [docState.docs, dirtySet, forceCloseDoc, closeDirtyUnprompted, showConfirm],
-  );
+    });
+  });
 
   // One tab of a doc still shown in the other group closes alone: no prompt, and the buffer, its
   // save entry and dirty state stay with the surviving tab (split-editor spec §2.5).
@@ -3719,7 +3713,7 @@ export function App() {
       for (const t of timers.values()) clearTimeout(t);
     };
   }, []);
-  const openFile = useCallback(
+  const openFile = useStableCallback(
     (rawPath: string, targetSessionId?: string, mode: OpenMode = 'preview', nav?: FileOpenNav) => {
       // Every route into a file tab funnels through here — tree click, terminal link, quick
       // open, go to definition — and `docs.ts` keys tabs by the path STRING, so they all have
@@ -3794,7 +3788,6 @@ export function App() {
         indexProjectOnce(owner, isCodeFile(path) ? [path] : []);
       }
     },
-    [active, sessions, pushRecent, indexProjectOnce, recordNav, reportBackgroundOpen, runInPane],
   );
   const openDiff = useCallback(
     (
@@ -3991,7 +3984,7 @@ export function App() {
   // D11: open a terminal path link at an optional position. Resolves the owning session
   // so the file opens in the session that owns the path, then stages a reveal if a line
   // (and optionally col) was given. Switches the center pane to the editor.
-  const openTerminalFileLink = useCallback(
+  const openTerminalFileLink = useStableCallback(
     (
       path: string,
       line?: number,
@@ -4014,7 +4007,6 @@ export function App() {
         line === undefined ? undefined : { reveal: { line, column: col ?? 1 } },
       );
     },
-    [sessions, docState.docs, activeId, openFile],
   );
 
   // Close the singleton Review-changes tab (R5.5) — used by ReviewView's own
@@ -4111,7 +4103,7 @@ export function App() {
   // decides center view and tab mode per source; no open activates a session. Requests for not-yet-present
   // sessions stay queued and are retried when `sessions` next changes (a just-created
   // session's state arrives).
-  const flushOsOpens = useCallback(() => {
+  const flushOsOpens = useStableCallback(() => {
     if (pendingOsOpensRef.current.length === 0) return;
     const known = new Set(sessions.map((s) => s.id));
     const remaining: FileOpenRequest[] = [];
@@ -4142,10 +4134,10 @@ export function App() {
       }
     }
     pendingOsOpensRef.current = remaining;
-  }, [sessions, openFile, landToolOpen]);
+  });
   const flushOsOpensRef = useRef(flushOsOpens);
   flushOsOpensRef.current = flushOsOpens;
-  useDrainAfterCommit(flushOsOpens);
+  useDrainAfterCommit(flushOsOpens, sessions);
 
   // MCP app-control's renderer step (spec 2026-10-30-conduit-mcp-app-control §2.3): every open
   // names the caller's session and never calls setActiveId; it moves DOM focus only to replace a
@@ -4199,7 +4191,7 @@ export function App() {
   // so each persisted doc attaches to its (restored, stale) session and orphans are dropped.
   // Runs from the message handler and again whenever `sessions` changes (the first `state` after
   // restore), mirroring flushOsOpens. switchSession then reveals the active session's tab.
-  const applyRestore = useCallback(() => {
+  const applyRestore = useStableCallback(() => {
     if (restoredOnceRef.current) return;
     const pending = pendingRestoreDocsRef.current;
     if (!pending || sessions.length === 0) return;
@@ -4207,11 +4199,12 @@ export function App() {
     pendingRestoreDocsRef.current = null;
     dispatchDocs({ type: 'restore', docs: pending, knownSessionIds: sessions.map((s) => s.id) });
     dispatchDocs({ type: 'switchSession', sessionId: activeIdRef.current ?? sessions[0].id });
-  }, [sessions]);
+  });
   applyRestoreRef.current = applyRestore;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessions is the trigger
   useEffect(() => {
     applyRestore();
-  }, [applyRestore]);
+  }, [applyRestore, sessions]);
 
   // editor-tabs-persist: send the persisted slice of docState to the host, debounced so a burst
   // of tab changes coalesces into one write. The host stores it for the before-quit sync flush
@@ -4233,51 +4226,41 @@ export function App() {
 
   // Close a session — confirm only when there's something to lose (a running agent or
   // open editor tabs); a plain idle shell closes silently. See shouldConfirmClose.
-  const requestKill = useCallback(
-    (id: string) => {
-      // Unsaved files ask regardless of confirmCloseRunning (dirty-quit-guard spec A9).
-      if (sessionDirty([id]).length > 0) {
-        guardSessionRemoval([id], 'sessionClose', () => post({ type: 'kill', id }));
-        return;
-      }
-      const s = sessions.find((x) => x.id === id);
-      const hasOpenEditors = docState.docs.some((d) => d.sessionId === id);
-      if (
-        s &&
-        shouldConfirmClose({
-          status: s.status,
-          agentId: s.agentId,
-          hasOpenEditors,
-          confirmEnabled: settings.confirmCloseRunning,
-        })
-      ) {
-        showConfirm({
-          title: 'Close session?',
-          message: hasOpenEditors
-            ? `"${s.name}" has open editor tabs. Closing it will terminate the session and close its tabs.`
-            : `"${s.name}" is running. Closing it will terminate its terminal.`,
-          confirmLabel: 'Close session',
-          danger: true,
-          onConfirm: () => post({ type: 'kill', id }),
-        });
-      } else {
-        post({ type: 'kill', id });
-      }
-    },
-    [
-      sessions,
-      docState.docs,
-      settings.confirmCloseRunning,
-      showConfirm,
-      sessionDirty,
-      guardSessionRemoval,
-    ],
-  );
+  const requestKill = useStableCallback((id: string) => {
+    // Unsaved files ask regardless of confirmCloseRunning (dirty-quit-guard spec A9).
+    if (sessionDirty([id]).length > 0) {
+      guardSessionRemoval([id], 'sessionClose', () => post({ type: 'kill', id }));
+      return;
+    }
+    const s = sessions.find((x) => x.id === id);
+    const hasOpenEditors = docState.docs.some((d) => d.sessionId === id);
+    if (
+      s &&
+      shouldConfirmClose({
+        status: s.status,
+        agentId: s.agentId,
+        hasOpenEditors,
+        confirmEnabled: settings.confirmCloseRunning,
+      })
+    ) {
+      showConfirm({
+        title: 'Close session?',
+        message: hasOpenEditors
+          ? `"${s.name}" has open editor tabs. Closing it will terminate the session and close its tabs.`
+          : `"${s.name}" is running. Closing it will terminate its terminal.`,
+        confirmLabel: 'Close session',
+        danger: true,
+        onConfirm: () => post({ type: 'kill', id }),
+      });
+    } else {
+      post({ type: 'kill', id });
+    }
+  });
 
   // Close a set of sessions via the single-close path (`kill` per id) so each pty is
   // torn down properly. Confirm once (not per-session) if the setting is on and any
   // target is running, mirroring single-close's `confirmCloseRunning` gate.
-  const closeSessions = useCallback(
+  const closeSessions = useStableCallback(
     (ids: string[], confirmTitle: string, confirmMessage: string) => {
       if (ids.length === 0) return;
       const killAll = () => {
@@ -4300,19 +4283,18 @@ export function App() {
         killAll();
       }
     },
-    [sessions, settings.confirmCloseRunning, showConfirm, sessionDirty, guardSessionRemoval],
   );
 
   // Close every stale session (dead restored records) in one action. Reuses the shared
   // close path so persistence updates; stale sessions are never running, so closeSessions
   // never prompts. No-op when nothing is stale.
-  const closeAllStale = useCallback(() => {
+  const closeAllStale = useStableCallback(() => {
     closeSessions(
       staleSessionIds(sessions),
       'Close all stale sessions',
       'Close all stale sessions?',
     );
-  }, [sessions, closeSessions]);
+  });
 
   // Multi-window Slice B: "Move to new window" + one "Move to {title}" entry per OTHER open
   // window (this window's own id comes from state.windowId). The move never restarts the PTY —
@@ -4924,14 +4906,11 @@ export function App() {
     }));
 
   // No repoRoot = the active repo's list.
-  const changesOfRepo = useCallback(
-    (repoRoot: string | undefined): ChangeDTO[] => {
-      const root = repoRoot ?? active?.activeRepoRoot;
-      if (root === undefined) return [];
-      return repoChanges?.find((r) => folderKey(r.root) === folderKey(root))?.changes ?? [];
-    },
-    [active?.activeRepoRoot, repoChanges],
-  );
+  const changesOfRepo = useStableCallback((repoRoot: string | undefined): ChangeDTO[] => {
+    const root = repoRoot ?? active?.activeRepoRoot;
+    if (root === undefined) return [];
+    return repoChanges?.find((r) => folderKey(r.root) === folderKey(root))?.changes ?? [];
+  });
 
   const repoBulkItems = (repoRoot: string): MenuItem[] => {
     const changes = changesOfRepo(repoRoot);
@@ -4995,8 +4974,7 @@ export function App() {
 
   // Run a git action (stage/unstage/discard/stash) in one repo — `repoRoot`, else the active
   // one — then re-fetch the change list so the UI reflects the new state. Failures toast.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: active read via its fine-grained fields
-  const runGit = useCallback(
+  const runGit = useStableCallback(
     async (op: GitActionIntent['op'], path?: string, repoRoot?: string, paths?: string[]) => {
       if (!active) return;
       const root = repoRoot ?? gitRootForSession(active);
@@ -5008,7 +4986,6 @@ export function App() {
       refreshChanges();
       rereadOpenDiffs((d) => isUnderRoot(root, d.path));
     },
-    [active?.home, active?.cwd, active?.activeRepoRoot, refreshChanges, rereadOpenDiffs],
   );
 
   // One repo after another so a failure names its repo and the rest still run; one refresh.
@@ -5025,76 +5002,62 @@ export function App() {
     [refreshChanges, rereadOpenDiffs],
   );
 
-  // Discard every change (or only `paths`). Refresh once, even after a stop part-way.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: active read via its fine-grained fields
-  const discardAll = useCallback(
-    async (repoRoot?: string, paths?: string[]) => {
-      if (!active) return;
-      const root = repoRoot ?? gitRootForSession(active);
-      const plan = discardAllPlan(changesOfRepo(repoRoot), paths);
-      const res = await runDiscardAll(plan, (step) => gitAction({ root, ...step }));
-      if (!res.ok)
-        pushToast({ message: `Discard all stopped. Git: ${res.error}`, variant: 'error' });
-      refreshChanges();
-      rereadOpenDiffs((d) => isUnderRoot(root, d.path));
-    },
-    [
-      active?.home,
-      active?.cwd,
-      active?.activeRepoRoot,
-      changesOfRepo,
-      refreshChanges,
-      rereadOpenDiffs,
-    ],
-  );
+  // Discard everything in `plan`. Refresh once, even after a stop part-way.
+  const discardAll = useStableCallback(async (root: string, plan: DiscardAllPlan) => {
+    const res = await runDiscardAll(plan, (step) => gitAction({ root, ...step }));
+    if (!res.ok) pushToast({ message: `Discard all stopped. Git: ${res.error}`, variant: 'error' });
+    refreshChanges();
+    rereadOpenDiffs((d) => isUnderRoot(root, d.path));
+  });
 
   // Entry point from the Changes tab. Destructive ops get a 2-way confirm first;
-  // everything else runs immediately.
-  const onGitAction = useCallback(
-    async (intent: GitActionIntent): Promise<void> => {
-      const { op, path, repoRoot, paths, targets } = intent;
-      if (targets && (op === 'stageAll' || op === 'unstageAll')) return runGitFanOut(op, targets);
-      if (op === 'discardUntracked' && path) {
-        showConfirm({
-          title: 'Delete untracked file',
-          message: `Delete untracked file ${baseName(path)}? This cannot be undone.`,
-          confirmLabel: 'Delete',
-          danger: true,
-          onConfirm: () => void runGit('discardUntracked', path, repoRoot),
-        });
-        return;
-      }
-      if (op === 'discardTracked' && path) {
-        showConfirm({
-          title: 'Discard changes',
-          message: `Discard changes to ${baseName(path)}? This cannot be undone.`,
-          confirmLabel: 'Discard',
-          danger: true,
-          onConfirm: () => void runGit('discardTracked', path, repoRoot),
-        });
-        return;
-      }
-      if (op === 'discardAll') {
-        const n = discardAllPlan(changesOfRepo(repoRoot), paths).count;
-        const repos = active?.repos ?? [];
-        const repo =
-          repoRoot === undefined
-            ? undefined
-            : repos.find((r) => folderKey(r.root) === folderKey(repoRoot));
-        const where = repo && repos.length >= 2 ? ` in ${repoLabel(repo, repos)}` : '';
-        showConfirm({
-          title: 'Discard all changes',
-          message: `Discard all ${n} change${n === 1 ? '' : 's'}${where}? Untracked files are deleted too. This cannot be undone.`,
-          confirmLabel: 'Discard all',
-          danger: true,
-          onConfirm: () => void discardAll(repoRoot, paths),
-        });
-        return;
-      }
-      return runGit(op, path, repoRoot, paths);
-    },
-    [runGit, runGitFanOut, discardAll, changesOfRepo, active?.repos, showConfirm],
-  );
+  // everything else runs immediately. The repo is settled here, not on confirm: the active
+  // session can change while the dialog is open.
+  const onGitAction = useStableCallback(async (intent: GitActionIntent): Promise<void> => {
+    const { op, path, repoRoot, paths, targets } = intent;
+    const root = repoRoot ?? (active && gitRootForSession(active));
+    if (targets && (op === 'stageAll' || op === 'unstageAll')) return runGitFanOut(op, targets);
+    if (op === 'discardUntracked' && path) {
+      showConfirm({
+        title: 'Delete untracked file',
+        message: `Delete untracked file ${baseName(path)}? This cannot be undone.`,
+        confirmLabel: 'Delete',
+        danger: true,
+        onConfirm: () => void runGit('discardUntracked', path, root),
+      });
+      return;
+    }
+    if (op === 'discardTracked' && path) {
+      showConfirm({
+        title: 'Discard changes',
+        message: `Discard changes to ${baseName(path)}? This cannot be undone.`,
+        confirmLabel: 'Discard',
+        danger: true,
+        onConfirm: () => void runGit('discardTracked', path, root),
+      });
+      return;
+    }
+    if (op === 'discardAll') {
+      if (root === undefined) return;
+      const plan = discardAllPlan(changesOfRepo(repoRoot), paths);
+      const n = plan.count;
+      const repos = active?.repos ?? [];
+      const repo =
+        repoRoot === undefined
+          ? undefined
+          : repos.find((r) => folderKey(r.root) === folderKey(repoRoot));
+      const where = repo && repos.length >= 2 ? ` in ${repoLabel(repo, repos)}` : '';
+      showConfirm({
+        title: 'Discard all changes',
+        message: `Discard all ${n} change${n === 1 ? '' : 's'}${where}? Untracked files are deleted too. This cannot be undone.`,
+        confirmLabel: 'Discard all',
+        danger: true,
+        onConfirm: () => void discardAll(root, plan),
+      });
+      return;
+    }
+    return runGit(op, path, repoRoot, paths);
+  });
 
   const changesViewModel = useMemo(
     () => changesModel({ session: active, repoChanges, view: settings.changesView }),
@@ -5103,34 +5066,23 @@ export function App() {
   const reviewCombo = comboLabel('openReview', settings.shortcuts);
   const reviewTitle = reviewCombo ? `Review changes (${reviewCombo})` : 'Review changes';
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: active read via its fine-grained fields
-  const onRepoContext = useCallback(
-    (root: string) => {
-      if (active) post({ type: 'repo:context', sessionId: active.id, path: root });
-    },
-    [active?.id],
-  );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: active read via its fine-grained fields
-  const onPickActiveRepo = useCallback(
-    (root: string | null) => {
-      if (!active) return;
-      post(
-        root === null
-          ? { type: 'repo:unpin', sessionId: active.id }
-          : { type: 'repo:pin', sessionId: active.id, repoRoot: root },
-      );
-    },
-    [active?.id],
-  );
+  const onRepoContext = useStableCallback((root: string) => {
+    if (active) post({ type: 'repo:context', sessionId: active.id, path: root });
+  });
+  const onPickActiveRepo = useStableCallback((root: string | null) => {
+    if (!active) return;
+    post(
+      root === null
+        ? { type: 'repo:unpin', sessionId: active.id }
+        : { type: 'repo:pin', sessionId: active.id, repoRoot: root },
+    );
+  });
   // The All view has no pin control, so a pin left behind would silently freeze the active
   // repo (spec §13 D15).
-  const onSetChangesView = useCallback(
-    (view: ChangesViewMode) => {
-      update({ changesView: view });
-      if (view === 'all' && active?.repoPinned) post({ type: 'repo:unpin', sessionId: active.id });
-    },
-    [update, active?.id, active?.repoPinned],
-  );
+  const onSetChangesView = useStableCallback((view: ChangesViewMode) => {
+    update({ changesView: view });
+    if (view === 'all' && active?.repoPinned) post({ type: 'repo:unpin', sessionId: active.id });
+  });
 
   // Right-click anywhere on a side panel (bar or body background) or the top bar
   // opens a menu to show/hide each side panel; a check marks each visible panel.
@@ -5283,12 +5235,12 @@ export function App() {
     webPromptOpen ||
     iconPickerSessionId !== null ||
     movePicker !== null;
-  const navBack = useCallback(() => {
+  const navBack = useStableCallback(() => {
     if (!isAnyModalOpen) goBack();
-  }, [isAnyModalOpen, goBack]);
-  const navForward = useCallback(() => {
+  });
+  const navForward = useStableCallback(() => {
     if (!isAnyModalOpen) goForward();
-  }, [isAnyModalOpen, goForward]);
+  });
   useEffect(() => {
     navBackRef.current = navBack;
     navForwardRef.current = navForward;
@@ -5358,12 +5310,16 @@ export function App() {
     [confirmRemoteClose, onRemoteClosed],
   );
 
+  // Built only while the palette shows them. One entry per project file, each holding this render,
+  // is too much to rebuild on every `state` message and to keep with it.
+  const paletteOpen = palette !== null;
   // Omni-search set (R4.13): sessions (by title) + agents (by name) + files (by path).
   // Routing: a session activates it; an agent opens the new-session flow preselected;
   // a file opens it. Group order (Sessions, Agents, Files) mirrors the pure ranker in
   // src/omni-search.ts (pinned by unit tests). This bar is name/title matching only —
   // file *content* search stays in L5's Search panel (see src/omni-search.ts header).
   const searchItems: PaletteEntry[] = useMemo(() => {
+    if (!paletteOpen) return NO_PALETTE_ENTRIES;
     const sessionEntries: PaletteEntry[] = sessions.map((s) => ({
       id: `session:${s.id}`,
       title: s.name,
@@ -5414,6 +5370,7 @@ export function App() {
     }));
     return [...sessionEntries, ...agentEntries, ...fileEntries];
   }, [
+    paletteOpen,
     sessions,
     agents,
     activeId,
@@ -5429,6 +5386,7 @@ export function App() {
 
   // Recently opened documents for the active session (shown when the query is empty).
   const recentItems: PaletteEntry[] = useMemo(() => {
+    if (!paletteOpen) return NO_PALETTE_ENTRIES;
     const activeRecents = (activeId ? recentsBySession[activeId] : undefined) ?? [];
     return activeRecents.map((r) => ({
       id: recentPaletteId(r),
@@ -5445,7 +5403,7 @@ export function App() {
           ? openFile(r.path, undefined, 'background')
           : openDiff(r.path, undefined, { diffScope: r.diffScope, mode: 'background' }),
     }));
-  }, [recentsBySession, activeId, openDiff, openFile]);
+  }, [paletteOpen, recentsBySession, activeId, openDiff, openFile]);
 
   // Command set (accessed via the `>` prefix).
   // A terminal registers on mount, outside React state: the registry is read through the bus.
@@ -5456,6 +5414,7 @@ export function App() {
   const activeGrid = activeGridKey ? gridViewOf(activeGridKey) : undefined;
   const canClaimGrid = activeGrid !== undefined && activeGrid.owner.owner !== 'you';
   const commandItems: PaletteEntry[] = useMemo(() => {
+    if (!paletteOpen) return NO_PALETTE_ENTRIES;
     // Show each command's bound key combo for discoverability, resolved through the same
     // (rebindable) registry the global handler uses. Absent for commands with no binding.
     const comboFor = (actionId: string): string | undefined =>
@@ -6058,6 +6017,7 @@ export function App() {
     }
     return [...cmds, ...groupCmds, ...settingsCmds, ...themeCmds, ...sessionSwitch, ...splitCmds];
   }, [
+    paletteOpen,
     actionMap,
     linkCommands,
     openActivity,
