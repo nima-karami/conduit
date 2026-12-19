@@ -39,6 +39,36 @@ describe('menuStateOf', () => {
     expect(Object.keys(combos)).not.toContain('navNextTab');
   });
 
+  const combosWith = (shortcuts: Record<string, string>) =>
+    menuStateOf({
+      shortcuts,
+      unavailable: {},
+      explorer: { undo: true, redo: true },
+      focused: null,
+    }).combos;
+
+  it.each([
+    ['Mod+ArrowLeft'],
+    ['Mod+Shift+ArrowRight'],
+    ['Mod+Backspace'],
+    ['Mod+C'],
+    ['Mod+V'],
+    ['Mod+X'],
+    ['Mod+A'],
+    ['Mod+Q'],
+    ['Mod+Shift+W'],
+    ['Mod+Ctrl+F'],
+  ])('gives the menu no key for a command on %s, which macOS or a text field uses', (combo) => {
+    expect(combosWith({ previousSession: combo }).previousSession).toBe('');
+  });
+
+  it('gives a key two commands share to the one that also runs in a text field', () => {
+    const { newSession, newWindow } = combosWith({ newWindow: 'Mod+N' });
+    expect([newSession, newWindow]).toEqual(['', 'Mod+N']);
+    const other = combosWith({ openBoard: 'Mod+K', openReview: 'Mod+K' });
+    expect([other.openBoard, other.openReview]).toEqual(['Mod+K', '']);
+  });
+
   it('lists only the commands that cannot run', () => {
     const of = (focused: Element | null) =>
       menuStateOf({

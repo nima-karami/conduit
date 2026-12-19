@@ -440,7 +440,7 @@ describe('mac shell', () => {
     expect(none.calls).toEqual([['reopen'], ['show', 9]]);
   });
 
-  it('opens a window before running a command, and a key press does not raise one', () => {
+  it('opens a window before running a command, and leaves the focused one where it is', () => {
     const none = shellSetup(undefined);
     none.shell.runCommand({ command: 'openSettings', byKey: false });
     expect(none.calls).toEqual([
@@ -480,9 +480,18 @@ describe('mac shell', () => {
       const loading = shellSetup(1);
       loading.state.reported = false;
       loading.shell.runCommand({ command, byKey: false });
-      expect(loading.calls).toEqual([
+      expect(loading.calls).toEqual([['post', 1, posted]]);
+    },
+  );
+
+  it.each([true, false])(
+    'shows the window when none has focus, as when all are minimized (byKey %s)',
+    (byKey) => {
+      const { shell, calls } = shellSetup(1, { focusedWindow: () => null });
+      shell.runCommand({ command: 'openSettings', byKey });
+      expect(calls).toEqual([
         ['show', 1],
-        ['post', 1, posted],
+        ['post', 1, { type: 'menu:command', command: 'openSettings', byKey }],
       ]);
     },
   );

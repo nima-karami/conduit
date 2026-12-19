@@ -244,6 +244,16 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   },
 ];
 
+/** Keys of the Mac menu's own system items (electron/app-menu.ts). */
+export const MAC_SYSTEM_COMBOS: ReadonlySet<string> = new Set([
+  'Mod+Q',
+  'Mod+H',
+  'Mod+Alt+H',
+  'Mod+M',
+  'Mod+Shift+W',
+  'Mod+Ctrl+F',
+]);
+
 /** Minimal structural shape of a keydown — avoids a DOM-lib dependency so this
  *  module type-checks in both the node and webview tsconfigs. DOM KeyboardEvent
  *  is structurally compatible. */

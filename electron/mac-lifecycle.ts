@@ -291,8 +291,8 @@ export function createMacShell(d: MacShellDeps): MacShell {
       const open = d.openWindow();
       const target = open ?? ensureWindow();
       if (target === undefined) return;
-      // A click can come from the status icon with Conduit behind other apps.
-      if (open !== undefined && !command.byKey) d.show(open);
+      // Every window is minimized, or Conduit is behind other apps and this is the status icon.
+      if (open !== undefined && focused === null) d.show(open);
       d.post(target, { type: 'menu:command', ...command });
     },
     checkForUpdates() {

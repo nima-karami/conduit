@@ -40,6 +40,13 @@ export function isDialogEntry(el: Element | null): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 
+/** Keys every Mac text field edits or moves the caret with, whatever the user bound to them. */
+export function isMacTextEditCombo(combo: string): boolean {
+  return /^Mod\+(?:[ACVX]|(?:Shift\+)?(?:Arrow(?:Left|Right|Up|Down)|Backspace|Delete))$/.test(
+    combo,
+  );
+}
+
 /**
  * Whether a combo may fire while typing in a form field. Only Mod+S (intentionally global)
  * and Escape (handled per-component via useEscapeKey) are allowed; everything else is

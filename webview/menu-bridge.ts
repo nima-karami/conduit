@@ -3,8 +3,14 @@
 import { MENU_COMMAND_IDS, type MenuCommandId, type MenuState } from '../src/contracts/mac-shell';
 import type { AppSettings } from '../src/settings';
 import { decideShortcut } from './decide-shortcut';
-import { effectiveCombo, matchCombo, SHORTCUT_ACTIONS } from './shortcuts';
-import { isDialogEntry, isEditorEntry, isTerminalEntry, isTypingEntry } from './typing-guard';
+import { effectiveCombo, MAC_SYSTEM_COMBOS, matchCombo, SHORTCUT_ACTIONS } from './shortcuts';
+import {
+  isDialogEntry,
+  isEditorEntry,
+  isMacTextEditCombo,
+  isTerminalEntry,
+  isTypingEntry,
+} from './typing-guard';
 
 type Shortcuts = AppSettings['shortcuts'];
 type HistoryCommand = 'undo' | 'redo';
@@ -12,6 +18,38 @@ type HistoryCommand = 'undo' | 'redo';
 function comboOf(id: string, shortcuts: Shortcuts): string {
   const action = SHORTCUT_ACTIONS.find((a) => a.id === id);
   return action ? effectiveCombo(action, shortcuts) : '';
+}
+
+const runsInField = (id: string, combo: string) =>
+  decideShortcut(
+    {
+      inTerminal: false,
+      mac: true,
+      macCommand: !combo.split('+').includes('Ctrl'),
+      inEditor: false,
+      inFormField: true,
+      defaultPrevented: false,
+      combo,
+    },
+    id,
+  );
+
+/**
+ * The key each command has in the menu. macOS runs the first item with a key, so a ⌘ key goes to one
+ * command at most, and to none when a system item or a text field needs it. The page still runs
+ * the others wherever the focus rules let it.
+ */
+function menuCombos(shortcuts: Shortcuts): MenuState['combos'] {
+  const ids = [...MENU_COMMAND_IDS, 'newWindow'] as const;
+  const bound = ids.map((id) => ({ id, combo: comboOf(id, shortcuts) }));
+  const combos: MenuState['combos'] = {};
+  for (const { id, combo } of bound) {
+    const sharing = bound.filter((b) => b.combo === combo);
+    const owner = sharing.find((b) => runsInField(b.id, combo)) ?? sharing[0];
+    const free = !MAC_SYSTEM_COMBOS.has(combo) && !isMacTextEditCombo(combo);
+    combos[id] = free && owner.id === id ? combo : '';
+  }
+  return combos;
 }
 
 type GuestHistory = Element & Record<HistoryCommand, () => void>;
@@ -35,13 +73,14 @@ export function menuStateOf(o: {
   explorer: Record<HistoryCommand, boolean>;
   focused: Element | null;
 }): MenuState {
-  const combos: MenuState['combos'] = { newWindow: comboOf('newWindow', o.shortcuts) };
-  for (const id of MENU_COMMAND_IDS) combos[id] = comboOf(id, o.shortcuts);
   const target = historyTarget(o.focused);
   const cannot = (command: HistoryCommand) =>
     target === 'none' || (target === 'explorer' && !o.explorer[command]);
   const unavailable = { ...o.unavailable, undo: cannot('undo'), redo: cannot('redo') };
-  return { combos, disabled: MENU_COMMAND_IDS.filter((id) => unavailable[id] === true) };
+  return {
+    combos: menuCombos(o.shortcuts),
+    disabled: MENU_COMMAND_IDS.filter((id) => unavailable[id] === true),
+  };
 }
 
 /** Posts a state only when it differs from the last one, so callers may report on every render. */
@@ -67,8 +106,9 @@ function pressesCombo(e: KeyboardEvent, combo: string): boolean {
 function refusesMenuKey(e: KeyboardEvent, target: Element | null, shortcuts: Shortcuts): boolean {
   if (!e.metaKey) return false;
   const inEditor = isEditorEntry(target);
+  const combos = menuCombos(shortcuts);
   return MENU_COMMAND_IDS.some((id) => {
-    const combo = comboOf(id, shortcuts);
+    const combo = combos[id] ?? '';
     if (!pressesCombo(e, combo)) return false;
     return !decideShortcut(
       {

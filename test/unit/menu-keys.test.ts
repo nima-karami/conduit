@@ -100,6 +100,24 @@ it('follows a rebind', () => {
   expect(press(FIELD, { key: 'k', code: 'KeyK' })).toBe('refused');
 });
 
+it.each([
+  ['⌘←', 'Mod+ArrowLeft', { key: 'ArrowLeft', code: 'ArrowLeft' }],
+  ['⌘⌫', 'Mod+Backspace', { key: 'Backspace', code: 'Backspace' }],
+  ['⌘C', 'Mod+C', { key: 'c', code: 'KeyC' }],
+  ['⌘V', 'Mod+V', { key: 'v', code: 'KeyV' }],
+])('lets %s edit the text in a field when a command is bound to it', (_name, combo, key) => {
+  shortcuts = { previousSession: combo };
+  expect(press(FIELD, key)).toBe('left for the menu');
+  expect(press(PROSE, key)).toBe('left for the menu');
+});
+
+it('leaves a key two commands share when one of them may run here', () => {
+  shortcuts = { newWindow: 'Mod+N' };
+  expect(press(FIELD, { key: 'n', code: 'KeyN' })).toBe('left for the menu');
+  shortcuts = { openBoard: 'Mod+K', openReview: 'Mod+K' };
+  expect(press(FIELD, { key: 'k', code: 'KeyK' })).toBe('refused');
+});
+
 it('leaves keys that no menu item has', () => {
   expect(press(FIELD, { key: 'c', code: 'KeyC' })).toBe('left for the menu');
   expect(press(FIELD, { key: 'n', code: 'KeyN', shiftKey: true })).toBe('left for the menu');

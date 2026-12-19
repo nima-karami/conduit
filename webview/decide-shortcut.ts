@@ -1,7 +1,7 @@
 // Pure precedence decision for the app shortcut dispatcher — app shortcuts are a fallback
 // behind the terminal and editor. See docs/specs/archive/2026-07-03-shortcut-precedence-and-editable-nav.md §1.
 
-import { isComboAllowedWhileTyping } from './typing-guard';
+import { isComboAllowedWhileTyping, isMacTextEditCombo } from './typing-guard';
 
 export interface ShortcutContext {
   inTerminal: boolean;
@@ -42,6 +42,7 @@ function runsInTerminal(ctx: ShortcutContext, actionId: string): boolean {
 export function decideShortcut(ctx: ShortcutContext, actionId: string): boolean {
   if (ctx.inTerminal) return runsInTerminal(ctx, actionId);
   if (ctx.defaultPrevented) return false;
+  if (ctx.inFormField && ctx.macCommand && isMacTextEditCombo(ctx.combo)) return false;
   if (ctx.inFormField || ctx.inDialog) {
     return (
       (ctx.macCommand === true && MAC_FIELD_ACTIONS.has(actionId)) ||
