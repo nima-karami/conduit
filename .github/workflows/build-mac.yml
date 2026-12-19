@@ -4,7 +4,8 @@ name: Build macOS (unsigned)
 # Apple Silicon Mac. Built on macos-latest because electron-builder cannot package mac
 # targets on Windows/Linux. Uploaded as a workflow artifact ONLY — never a Release asset
 # and no latest-mac.yml — so no client ever treats it as an updatable install (Squirrel.Mac
-# needs signing, which this build deliberately skips). See docs/MACOS-TESTING.md and
+# needs signing, which this build deliberately skips; release.yml makes the signed one). See
+# docs/MACOS-TESTING.md and
 # docs/specs/archive/2026-06-17-macos-test-build.md.
 
 on:
@@ -45,7 +46,8 @@ jobs:
         run: npx electron-builder --mac --arm64 --publish never
         env:
           # Force unsigned: skip Developer-ID discovery so a stray keychain identity can't flip
-          # the build to a broken signed state. mac.identity:null in package.json backs this up.
+          # the build to a broken signed state. Without signing input, build/mac-sign.mjs also removes
+          # app-update.yml, so this build never looks for updates.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           # No GH_TOKEN: --publish never needs none, and omitting it removes any path to an
           # accidental Release upload of an unsigned artifact.

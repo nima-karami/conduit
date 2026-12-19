@@ -187,3 +187,100 @@ jobs:
         run: gh release upload "$GITHUB_REF_NAME" dist/*.deb dist/*.AppImage dist/latest-linux.yml
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-mac:
+    # Last, so a Mac failure can't touch the published Windows and Linux files.
+    # See docs/specs/2026-12-18-mac-app.md §1 and docs/MACOS-SIGNING.md.
+    needs: build-linux
+    if: ${{ !cancelled() && needs.build-linux.result == 'success' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check for the signing secrets
+        id: signing
+        shell: bash
+        run: |
+          if [ "$HAS_LINK" = true ] && [ "$HAS_PASSWORD" = true ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_LINK" = "$HAS_PASSWORD" ]; then
+            notice="No Mac files in this release: MAC_CSC_LINK and MAC_CSC_KEY_PASSWORD are not set. See docs/MACOS-SIGNING.md."
+            echo "::notice title=Mac build skipped::$notice"
+            echo "$notice" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Mac build::Only one of MAC_CSC_LINK and MAC_CSC_KEY_PASSWORD is set."
+            exit 1
+          fi
+        env:
+          HAS_LINK: ${{ secrets.MAC_CSC_LINK != '' }}
+          HAS_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD != '' }}
+
+      - uses: actions/checkout@v4
+        if: steps.signing.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        if: steps.signing.outputs.enabled == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build the app
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          node tools/release-notes.mjs "$GITHUB_REF_NAME"
+          node build/fetch-runtime.mjs
+
+      # The secrets are named MAC_ because electron-builder signs Windows with any CSC_LINK it sees.
+      - name: Create the signing keychain
+        id: keychain
+        if: steps.signing.outputs.enabled == 'true'
+        run: node tools/mac-keychain.mjs create "$RUNNER_TEMP/conduit-signing.keychain-db"
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+
+      - name: Package and sign
+        if: steps.signing.outputs.enabled == 'true'
+        run: npx electron-builder --mac --arm64 --publish never "--config.releaseInfo.releaseNotesFile=build/release-notes.md"
+        env:
+          CONDUIT_MAC_KEYCHAIN: ${{ runner.temp }}/conduit-signing.keychain-db
+          CONDUIT_MAC_SHA256: ${{ steps.keychain.outputs.sha256 }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Check the signatures and the signed runtime
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          ditto -xk dist/Conduit-*-mac-arm64.zip "$RUNNER_TEMP/from-zip"
+          zipped="$RUNNER_TEMP/from-zip/Conduit.app"
+          node build/mac-signature.mjs dist/mac-arm64/Conduit.app "$zipped"
+          "$zipped/Contents/Resources/runtime/node" -e 'let n = 0; for (let i = 0; i < 1e7; i++) n += i; console.log(process.version, n)'
+          "$zipped/Contents/Resources/runtime/hc/conduit-hc" --version
+
+      # A rerun may replace files no feed names yet, but never ones that installed apps can see.
+      - name: Upload the Mac app to the release
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          if grep -qx latest-mac.yml <<< "$assets"; then
+            echo "::error title=Mac build::$GITHUB_REF_NAME already has a Mac update feed."
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/*.dmg dist/*.zip dist/*.blockmap --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the Mac update feed
+        if: steps.signing.outputs.enabled == 'true'
+        run: gh release upload "$GITHUB_REF_NAME" dist/latest-mac.yml
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Delete the signing keychain
+        if: ${{ always() && steps.signing.outputs.enabled == 'true' }}
+        run: node tools/mac-keychain.mjs delete "$RUNNER_TEMP/conduit-signing.keychain-db"
