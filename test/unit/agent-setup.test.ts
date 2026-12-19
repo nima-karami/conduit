@@ -22,9 +22,9 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
 
-function install() {
+function install(homeDir = home) {
   return createServerInstall({
-    homeDir: home,
+    homeDir,
     env: {},
     userDataDir: owner,
     platform: 'linux',
@@ -228,6 +228,36 @@ describe('reviewed file operations', () => {
       ok: true,
     });
     expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('removes a Conduit-created hook file under a linked home', () => {
+    if (process.platform === 'win32') return;
+    const real = path.join(home, 'real-home');
+    const linked = path.join(home, 'linked-home');
+    fs.mkdirSync(real);
+    fs.symlinkSync(real, linked);
+    const setup = install(linked);
+    setup.apply(setup.plan({ cli: 'codex', action: 'setup' }).id);
+    expect(fs.existsSync(path.join(real, '.codex', 'hooks.json'))).toBe(true);
+    expect(setup.apply(setup.plan({ cli: 'codex', action: 'remove' }).id)[0]).toMatchObject({
+      ok: true,
+    });
+    expect(fs.existsSync(path.join(real, '.codex', 'hooks.json'))).toBe(false);
+  });
+
+  it('keeps a hook file the user turned into a link after Conduit created it', () => {
+    if (process.platform === 'win32') return;
+    const file = path.join(home, '.codex', 'hooks.json');
+    const target = path.join(home, 'my-hooks.json');
+    const setup = install();
+    setup.apply(setup.plan({ cli: 'codex', action: 'setup' }).id);
+    fs.renameSync(file, target);
+    fs.symlinkSync(target, file);
+    expect(setup.apply(setup.plan({ cli: 'codex', action: 'remove' }).id)[0]).toMatchObject({
+      ok: true,
+    });
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(raw(target))).toEqual({});
   });
 
   it('keeps an edited matcher at startup and removes its owned hook on review', () => {

@@ -52,7 +52,11 @@ beforeEach(() => {
   callbacks = [];
   timestamp = 0;
   remoteRole = null;
-  server = createLibraryServer({
+  server = startServer();
+});
+
+function startServer() {
+  return createLibraryServer({
     userData,
     now: () => timestamp,
     home: root,
@@ -63,7 +67,7 @@ beforeEach(() => {
       return { close: vi.fn() };
     },
   });
-});
+}
 
 afterEach(() => {
   server.stop();
@@ -133,6 +137,43 @@ test('confines reads, masks all refusal reasons and exposes only logical targets
     ok: true,
   });
 });
+
+test('a source added through a linked folder is saved as its real path and read', async () => {
+  const linked = path.join(folder, 'linked-home');
+  fs.symlinkSync(root, linked);
+  config.collections[0].sources[0].path = linked;
+  expect(server.save(config).ok).toBe(true);
+  await settled();
+  expect(server.ui().config.collections[0].sources[0].path).toBe(fs.realpathSync.native(root));
+  expect(await server.read(local, { path: 'Notes/Docs/note.md' })).toMatchObject({ ok: true });
+});
+
+test.each(['the source', 'its parent'])(
+  'a link that replaces %s after it was saved is refused, also after a restart',
+  async (replaced) => {
+    const parent = path.join(folder, 'repo');
+    const source = path.join(parent, 'docs');
+    const unshared = path.join(folder, 'unshared');
+    for (const dir of [source, path.join(unshared, 'docs')]) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(source, 'note.md'), 'shared');
+    fs.writeFileSync(path.join(unshared, 'docs', 'note.md'), 'private');
+    config.collections[0].sources[0].path = source;
+    expect(server.save(config).ok).toBe(true);
+    await settled();
+    expect(await server.read(local, { path: 'Notes/Docs/note.md' })).toMatchObject({ ok: true });
+
+    const swapped = replaced === 'the source' ? source : parent;
+    fs.renameSync(swapped, path.join(folder, 'moved'));
+    fs.symlinkSync(replaced === 'the source' ? path.join(unshared, 'docs') : unshared, swapped);
+    const refused = { ok: false, error: { code: 'not_found' } };
+    expect(await server.read(local, { path: 'Notes/Docs/note.md' })).toMatchObject(refused);
+
+    server.stop();
+    server = startServer();
+    await vi.waitFor(() => expect(server.ui().sources['s-12345678']?.state).toBe('missing'));
+    expect(await server.read(local, { path: 'Notes/Docs/note.md' })).toMatchObject(refused);
+  },
+);
 
 test('names only the exact home folder in source warnings', async () => {
   expect(assertNoLocation(await server.checkSource(root))).toMatchObject({
@@ -297,10 +338,11 @@ test('stop ends a walk already waiting on its first directory', async () => {
   const started = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   const directories: string[] = [];
+  const watched = fs.realpathSync.native(root);
   const readdir = vi.spyOn(fs.promises, 'readdir').mockImplementation(async (...args) => {
     const dir = String(args[0]);
     directories.push(dir);
-    if (dir === root) {
+    if (dir === watched) {
       started.resolve();
       await resume.promise;
     }
@@ -311,9 +353,9 @@ test('stop ends a walk already waiting on its first directory', async () => {
     await started.promise;
     server.stop();
     resume.resolve();
-    await original(root);
+    await original(watched);
     await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(directories).toEqual([root]);
+    expect(directories).toEqual([watched]);
   } finally {
     resume.resolve();
     readdir.mockRestore();

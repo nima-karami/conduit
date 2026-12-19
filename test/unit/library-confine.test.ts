@@ -5,7 +5,8 @@ import { expect, test } from 'vitest';
 import { openConfined, resolveInSource } from '../../src/library/confine';
 
 test('refuses an outside symlink and a swap after path resolution', () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'library-confine-'));
+  // The store saves a source as its realpath, see docs/specs/archive/2026-12-11-library.md §3.
+  const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'library-confine-')));
   try {
     const root = path.join(temp, 'root');
     fs.mkdirSync(root);
@@ -21,6 +22,9 @@ test('refuses an outside symlink and a swap after path resolution', () => {
     fs.unlinkSync(file);
     fs.symlinkSync(outside, file);
     expect(openConfined(checked)).toEqual({ ok: false, reason: 'symlink_out' });
+    const linkedRoot = path.join(temp, 'linked-root');
+    fs.symlinkSync(root, linkedRoot);
+    expect(resolveInSource(linkedRoot, '')).toEqual({ ok: false, reason: 'symlink_out' });
     fs.unlinkSync(file);
     fs.writeFileSync(file, 'public');
     const opened = openConfined(checked);
