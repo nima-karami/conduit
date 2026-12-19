@@ -1046,6 +1046,7 @@ function createWindow(opts: {
   // for launch-target routing when no window currently holds OS focus.
   w.on('blur', () => {
     if (focusedWindowId === w.id) focusedWindowId = null;
+    menuStates?.blurred();
     onWindowPresenceChanged?.();
   });
   w.on('focus', () => {

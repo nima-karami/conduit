@@ -33,6 +33,20 @@ describe('menu states', () => {
     expect(apply.mock.calls).toEqual([[state('Mod+2')], [null]]);
   });
 
+  it('shows null once no window has focus, and the state again when one does', () => {
+    const { now, apply, states } = setup(1);
+    states.report(1, state('Mod+1'));
+    apply.mockClear();
+    now.focused = 2;
+    states.blurred();
+    expect(apply).not.toHaveBeenCalled();
+    now.focused = null;
+    states.blurred();
+    now.focused = 1;
+    states.focused(1);
+    expect(apply.mock.calls).toEqual([[null], [state('Mod+1')]]);
+  });
+
   it('shows null when the focused window reloads, not when another does', () => {
     const { apply, states } = setup(1);
     states.loading(2);

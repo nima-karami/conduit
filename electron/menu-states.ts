@@ -24,6 +24,8 @@ export function parseMenuState(raw: unknown): MenuState | null {
 export interface MenuStates {
   report(windowId: number, raw: unknown): void;
   focused(windowId: number): void;
+  /** A window lost focus. With none left, as when all are minimised, no window can run a command. */
+  blurred(): void;
   /** The renderer is being replaced, so it can't run a command until it reports again. */
   loading(windowId: number): void;
   closed(windowId: number): void;
@@ -53,6 +55,9 @@ export function createMenuStates(d: {
     },
     focused(windowId) {
       d.apply(states.get(windowId) ?? null);
+    },
+    blurred() {
+      if (d.focusedWindow() === null) d.apply(null);
     },
     loading(windowId) {
       states.delete(windowId);
