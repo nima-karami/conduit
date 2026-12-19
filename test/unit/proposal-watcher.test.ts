@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { conduitDir, conduitPath, proposalPath } from '../../electron/conduit-fs';
 import { ProposalWatcher } from '../../electron/proposal-watcher';
 import { serializeBoardArtifact } from '../../src/conduit-store';
-import { board, delay, expectNoEventAfterWrite, waitFor } from './watch-test-helpers';
+import {
+  board,
+  delay,
+  expectNoEventAfterWrite,
+  untilWatching,
+  waitFor,
+} from './watch-test-helpers';
 
 let root: string;
 let watcher: ProposalWatcher;
@@ -17,6 +23,12 @@ function mkdirAndWatch(): string[] {
   watcher.watch(root, (kind) => seen.push(kind));
   return seen;
 }
+
+const watching = (seen: string[]) =>
+  untilWatching(
+    () => fs.writeFileSync(proposalPath(root, 'architecture'), '{}'),
+    () => seen.includes('architecture'),
+  );
 
 beforeEach(() => {
   root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'conduit-propwatch-')));
@@ -31,7 +43,7 @@ afterEach(() => {
 describe('ProposalWatcher', () => {
   it('fires when a board proposal appears', async () => {
     const seen = mkdirAndWatch();
-    await delay(0);
+    await watching(seen);
 
     fs.writeFileSync(
       proposalPath(root, 'board'),
@@ -50,7 +62,7 @@ describe('ProposalWatcher', () => {
     );
     const seen: string[] = [];
     watcher.watch(root, (kind) => seen.push(kind));
-    await delay(0);
+    await watching(seen);
 
     fs.rmSync(proposalPath(root, 'board'));
     await waitFor(() => seen.includes('board'));

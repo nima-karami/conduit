@@ -12,7 +12,13 @@ import {
 import type { BoardData } from '../../src/board';
 import { fingerprint } from '../../src/board-watch';
 import { serializeBoardArtifact } from '../../src/conduit-store';
-import { board, delay, expectNoEventAfterWrite, waitFor } from './watch-test-helpers';
+import {
+  board,
+  delay,
+  expectNoEventAfterWrite,
+  untilWatching,
+  waitFor,
+} from './watch-test-helpers';
 
 let root: string;
 let watcher: BoardWatcher;
@@ -51,15 +57,19 @@ describe('BoardWatcher', () => {
   it('fires onExternalChange when .conduit/board.json is edited externally', async () => {
     // Seed an initial board so the .conduit/ dir + file exist before watching.
     const seen = await seedAndWatch();
+    const planning = board([{ id: 'a', title: 'A', notes: '', stage: 'planning' }]);
+    await untilWatching(
+      () => fs.writeFileSync(conduitPath(root, 'board.json'), serializeBoardArtifact(planning)),
+      () => seen.length > 0,
+    );
 
-    // Simulate an external agent advancing the card wishlist -> building.
+    // Simulate an external agent advancing the card planning -> building.
     fs.writeFileSync(
       conduitPath(root, 'board.json'),
       serializeBoardArtifact(board([{ id: 'a', title: 'A', notes: '', stage: 'building' }])),
     );
 
-    await waitFor(() => seen.length > 0);
-    expect(seen[seen.length - 1].cards[0].stage).toBe('building');
+    await waitFor(() => seen[seen.length - 1].cards[0].stage === 'building');
   });
 
   it('suppresses the app own write (self-echo) so there is no reload loop', async () => {

@@ -38,5 +38,19 @@ export function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<voi
   });
 }
 
+/**
+ * Repeats `probe`, a change other than the one under test, until the watcher reports it. macOS
+ * starts a watch after `fs.watch` returns, so a change made straight away can go unreported.
+ */
+export async function untilWatching(probe: () => void, heard: () => boolean): Promise<void> {
+  const repeat = setInterval(probe, 100);
+  try {
+    probe();
+    await waitFor(heard);
+  } finally {
+    clearInterval(repeat);
+  }
+}
+
 /** A simple millisecond delay. */
 export const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
