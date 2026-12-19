@@ -11,7 +11,6 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { activeCwd, gitRootForSession } from '../src/active-cwd';
-import { repoForPath } from '../src/active-repo';
 import type { AttentionEntry } from '../src/attention';
 import { needYouEntries, presentationSessions, visibleSessionIds } from '../src/attention';
 import {
@@ -55,7 +54,6 @@ import { sessionPaletteFields } from '../src/palette-state';
 import { PLANS_DIR } from '../src/plan-path';
 import { platformWords, rendererPlatform } from '../src/platform-words';
 import type {
-  ChangeDTO,
   CommitNode,
   DiffTabScope,
   FileContentDTO,
@@ -73,13 +71,7 @@ import {
 } from '../src/quick-open-folders';
 import { quitConfirmState } from '../src/quit-guard';
 import { insertionEdge, isUnchangedInsertion, moveBefore } from '../src/reorder';
-import {
-  historyRepoFor,
-  orderRepos,
-  repoBaseName,
-  repoLabel,
-  repoSetKey,
-} from '../src/repo-display';
+import { historyRepoFor, orderRepos, repoLabel, repoSetKey } from '../src/repo-display';
 import { gitOf } from '../src/repo-git';
 import { isUnderRoot } from '../src/repo-rel';
 import { normalizeRoot } from '../src/review-marks';
@@ -116,7 +108,6 @@ import {
   fsDndCopy,
   fsDndMove,
   fsMutate,
-  gitAction,
   isHosted,
   logToHost,
   lspInvoke,
@@ -128,12 +119,7 @@ import {
 import { closeAllIds, closeOthersIds } from './bulk-close';
 import { type CenterView, centerViewForAction, nextCenterView } from './center-view';
 import { goToChangeInActiveDoc } from './change-nav-registry';
-import {
-  buildBulkMenuItems,
-  type DiscardAllPlan,
-  discardAllPlan,
-  runDiscardAll,
-} from './changes-actions';
+import { buildBulkMenuItems } from './changes-actions';
 import { type ClosedTab, nextReopenTarget, pushClosedTab, toClosedTab } from './closed-tabs';
 import { AnimatedBg } from './components/animated-bg';
 import { ApprovalCard } from './components/approval-card';
@@ -257,11 +243,11 @@ import {
   pushOp,
   redoActions,
 } from './fs-undo';
-import type { BulkTarget, GitActionIntent } from './git-intent';
 import { requestHistoryReveal } from './history-reveal';
 import { requestHost } from './host-request';
 import { bumpHtmlReload, getHtmlView, toggleHtmlView } from './html-view-store';
-import { type HunkActionHost, setHunkActionHost } from './hunk-actions';
+import { createHunkActionHost } from './hunk-action-host';
+import { setHunkActionHost } from './hunk-actions';
 import {
   IconBoard,
   IconBranch,
@@ -362,7 +348,6 @@ import { loadNotesFor } from './review-notes-store';
 import { reviewRepoChangesFor } from './review-repos';
 import {
   diffKey,
-  REVIEW_SCOPES,
   type ReviewScope,
   scopeDiffArgs,
   scopeFromDiffArgs,
@@ -455,6 +440,7 @@ import { useAgentRuntime } from './use-agent-runtime';
 import { useBackgroundOpenFeedback } from './use-background-open-feedback';
 import { useConduitMcp } from './use-conduit-mcp';
 import { useDirtyClose } from './use-dirty-close';
+import { useGitActions } from './use-git-actions';
 import { useLinks } from './use-links';
 import { focusOpenModal, nextModalKey, useModalSlot } from './use-modal-slot';
 import { canNavigate, type NavHistoryDeps, useNavHistory } from './use-nav-history';
@@ -3392,41 +3378,15 @@ export function App() {
   // See webview/hunk-actions.ts and spec 2026-08-27-review-supercharge §2 Lane E.
   // biome-ignore lint/correctness/useExhaustiveDependencies: active is read via its fine-grained fields, as everywhere else in this file
   useEffect(() => {
-    const fallbackRoot = active ? gitRootForSession(active) : '';
-    const perRepo = repoChanges ?? [];
-    const absKeys = (keep: (c: ChangeDTO) => boolean) =>
-      new Set(
-        perRepo.flatMap((r) =>
-          r.changes.filter(keep).map((c) => folderKey(joinPath(r.root, c.path))),
-        ),
-      );
-    const host: HunkActionHost = {
-      rootFor: (abs) => repoForPath(active?.repos ?? [], abs) ?? fallbackRoot,
-      stagedPaths: absKeys((c) => c.staged),
-      conflictedPaths: absKeys((c) => c.conflicted === true),
-      confirmDiscard: (state) =>
-        new Promise<boolean>((resolve) => {
-          showConfirm({
-            ...state,
-            onCancel: () => resolve(false),
-            onConfirm: () => resolve(true),
-          });
-        }),
+    const host = createHunkActionHost({
+      repos: active?.repos ?? [],
+      fallbackRoot: active ? gitRootForSession(active) : '',
+      repoChanges: repoChanges ?? [],
+      showConfirm,
       refreshChanges,
-      invalidateDiff: (absPath) => {
-        setDiffs((m) => {
-          // Lane D keys the cache per scope, so an op has to drop every scope's view of the
-          // file — the card that refetches may be showing any one of them.
-          const keys = REVIEW_SCOPES.map((s) => diffKey(absPath, s)).filter((k) => m.has(k));
-          if (keys.length === 0) return m;
-          const next = new Map(m);
-          for (const k of keys) next.delete(k);
-          return next;
-        });
-        const target = canonicalPath(absPath);
-        rereadOpenDiffs((d) => d.path === target);
-      },
-    };
+      setDiffs,
+      rereadOpenDiffs,
+    });
     return setHunkActionHost(host);
   }, [
     active?.home,
@@ -3434,6 +3394,7 @@ export function App() {
     active?.activeRepoRoot,
     active?.repos,
     repoChanges,
+    showConfirm,
     refreshChanges,
     rereadOpenDiffs,
   ]);
@@ -4905,11 +4866,12 @@ export function App() {
       icon: it.danger ? <IconTrash size={14} /> : <IconBranch size={14} />,
     }));
 
-  // No repoRoot = the active repo's list.
-  const changesOfRepo = useStableCallback((repoRoot: string | undefined): ChangeDTO[] => {
-    const root = repoRoot ?? active?.activeRepoRoot;
-    if (root === undefined) return [];
-    return repoChanges?.find((r) => folderKey(r.root) === folderKey(root))?.changes ?? [];
+  const { changesOfRepo, onGitAction } = useGitActions({
+    active,
+    repoChanges,
+    showConfirm,
+    refreshChanges,
+    rereadOpenDiffs,
   });
 
   const repoBulkItems = (repoRoot: string): MenuItem[] => {
@@ -4971,93 +4933,6 @@ export function App() {
       items: [...repoBulkItems(repoRoot), ...pathMenuItems(repoRoot)],
     });
   };
-
-  // Run a git action (stage/unstage/discard/stash) in one repo — `repoRoot`, else the active
-  // one — then re-fetch the change list so the UI reflects the new state. Failures toast.
-  const runGit = useStableCallback(
-    async (op: GitActionIntent['op'], path?: string, repoRoot?: string, paths?: string[]) => {
-      if (!active) return;
-      const root = repoRoot ?? gitRootForSession(active);
-      // 'discardAll' is a renderer-only intent; map it to a real bulk discard below.
-      const hostOp = op as Exclude<GitActionIntent['op'], 'discardAll'>;
-      const res = await gitAction({ root, op: hostOp, path, ...(paths ? { paths } : {}) });
-      if (!res.ok) pushToast({ message: `Git: ${res.error}`, variant: 'error' });
-      // Always refresh — even on failure the on-disk state may have partially changed.
-      refreshChanges();
-      rereadOpenDiffs((d) => isUnderRoot(root, d.path));
-    },
-  );
-
-  // One repo after another so a failure names its repo and the rest still run; one refresh.
-  const runGitFanOut = useCallback(
-    async (op: 'stageAll' | 'unstageAll', targets: BulkTarget[]) => {
-      for (const { root, paths } of targets) {
-        const res = await gitAction({ root, op, ...(paths ? { paths } : {}) });
-        if (!res.ok)
-          pushToast({ message: `Git (${repoBaseName(root)}): ${res.error}`, variant: 'error' });
-        rereadOpenDiffs((d) => isUnderRoot(root, d.path));
-      }
-      refreshChanges();
-    },
-    [refreshChanges, rereadOpenDiffs],
-  );
-
-  // Discard everything in `plan`. Refresh once, even after a stop part-way.
-  const discardAll = useStableCallback(async (root: string, plan: DiscardAllPlan) => {
-    const res = await runDiscardAll(plan, (step) => gitAction({ root, ...step }));
-    if (!res.ok) pushToast({ message: `Discard all stopped. Git: ${res.error}`, variant: 'error' });
-    refreshChanges();
-    rereadOpenDiffs((d) => isUnderRoot(root, d.path));
-  });
-
-  // Entry point from the Changes tab. Destructive ops get a 2-way confirm first;
-  // everything else runs immediately. The repo is settled here, not on confirm: the active
-  // session can change while the dialog is open.
-  const onGitAction = useStableCallback(async (intent: GitActionIntent): Promise<void> => {
-    const { op, path, repoRoot, paths, targets } = intent;
-    const root = repoRoot ?? (active && gitRootForSession(active));
-    if (targets && (op === 'stageAll' || op === 'unstageAll')) return runGitFanOut(op, targets);
-    if (op === 'discardUntracked' && path) {
-      showConfirm({
-        title: 'Delete untracked file',
-        message: `Delete untracked file ${baseName(path)}? This cannot be undone.`,
-        confirmLabel: 'Delete',
-        danger: true,
-        onConfirm: () => void runGit('discardUntracked', path, root),
-      });
-      return;
-    }
-    if (op === 'discardTracked' && path) {
-      showConfirm({
-        title: 'Discard changes',
-        message: `Discard changes to ${baseName(path)}? This cannot be undone.`,
-        confirmLabel: 'Discard',
-        danger: true,
-        onConfirm: () => void runGit('discardTracked', path, root),
-      });
-      return;
-    }
-    if (op === 'discardAll') {
-      if (root === undefined) return;
-      const plan = discardAllPlan(changesOfRepo(repoRoot), paths);
-      const n = plan.count;
-      const repos = active?.repos ?? [];
-      const repo =
-        repoRoot === undefined
-          ? undefined
-          : repos.find((r) => folderKey(r.root) === folderKey(repoRoot));
-      const where = repo && repos.length >= 2 ? ` in ${repoLabel(repo, repos)}` : '';
-      showConfirm({
-        title: 'Discard all changes',
-        message: `Discard all ${n} change${n === 1 ? '' : 's'}${where}? Untracked files are deleted too. This cannot be undone.`,
-        confirmLabel: 'Discard all',
-        danger: true,
-        onConfirm: () => void discardAll(root, plan),
-      });
-      return;
-    }
-    return runGit(op, path, repoRoot, paths);
-  });
 
   const changesViewModel = useMemo(
     () => changesModel({ session: active, repoChanges, view: settings.changesView }),

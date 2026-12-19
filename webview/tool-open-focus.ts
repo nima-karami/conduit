@@ -22,9 +22,9 @@ export function openHidesFocus(panes: readonly Element[], open: () => void): boo
 }
 
 /**
- * Runs `drain` after each commit that changes it or `trigger`, but outside React's commit: inside a passive
- * effect `flushSync` can't commit, so an openHidesFocus there would sample focus before the open
- * rendered.
+ * Runs `drain` after each commit that changes it or `trigger`, but outside React's commit: inside
+ * a passive effect `flushSync` can't commit, so an openHidesFocus there would sample focus before
+ * the open rendered.
  */
 export function useDrainAfterCommit(drain: () => void, trigger?: unknown): void {
   // biome-ignore lint/correctness/useExhaustiveDependencies: trigger re-runs it, it is not an input

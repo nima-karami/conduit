@@ -90,7 +90,7 @@ describe('review anchor restore runs pre-paint', () => {
   });
 
   it('an explicit reveal supersedes both pending width restoration and saved restore', () => {
-    const jump = only('const scrollToFile = useCallback(');
+    const jump = only('const scrollToFile = useStableCallback(');
     const end = VIEW.indexOf('// Computed inline', jump);
     const toFile = VIEW.slice(jump, end);
     expect(toFile).toMatch(/pendingWidthAnchorRef\.current = null;/);
