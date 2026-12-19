@@ -29,8 +29,8 @@ export interface ScrollbackStoreOptions {
  */
 export class ScrollbackStore {
   private readonly rings = new Map<string, RingBuffer>();
-  /** What the last write to disk held, so an idle ring isn't re-serialised every flush. */
-  private readonly written = new Map<string, { version: number; beforeLaunch?: number }>();
+  /** The latest submitted snapshot, whether pending or saved, for deduplicating flushes. */
+  private readonly submitted = new Map<string, { version: number; beforeLaunch?: number }>();
   /** Characters of each ring recorded before the session's current launch; trimmed with it. */
   private readonly beforeLaunch = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -40,7 +40,7 @@ export class ScrollbackStore {
   private readonly persisting: () => boolean;
 
   constructor(
-    private readonly persist: (sessionId: string, blob: string) => void,
+    private readonly persist: (sessionId: string, blob: string, onFailure: () => void) => void,
     options: ScrollbackStoreOptions,
   ) {
     this.send = options.send;
@@ -150,9 +150,10 @@ export class ScrollbackStore {
     const ring = this.rings.get(sessionId);
     if (!ring) return;
     const beforeLaunch = this.beforeLaunch.get(sessionId);
-    const last = this.written.get(sessionId);
+    const last = this.submitted.get(sessionId);
     if (last && last.version === ring.version && last.beforeLaunch === beforeLaunch) return;
-    this.written.set(sessionId, { version: ring.version, beforeLaunch });
+    const snapshot = { version: ring.version, beforeLaunch };
+    this.submitted.set(sessionId, snapshot);
     const segments = ring.toRing();
     this.persist(
       sessionId,
@@ -162,6 +163,12 @@ export class ScrollbackStore {
         segments,
         ...(beforeLaunch === undefined ? {} : { beforeLaunch }),
       }),
+      () => {
+        // A late failure must not invalidate a newer snapshot or a replacement ring.
+        if (this.submitted.get(sessionId) !== snapshot) return;
+        this.submitted.delete(sessionId);
+        this.scheduleCheckpoint(sessionId);
+      },
     );
   }
 
@@ -179,7 +186,7 @@ export class ScrollbackStore {
     }
     // Output received while disabled is still in the ring, even if the session is idle now.
     for (const [sessionId, ring] of this.rings) {
-      const last = this.written.get(sessionId);
+      const last = this.submitted.get(sessionId);
       if (last?.version !== ring.version || last.beforeLaunch !== this.beforeLaunch.get(sessionId))
         this.scheduleCheckpoint(sessionId);
     }
@@ -188,7 +195,7 @@ export class ScrollbackStore {
   drop(sessionId: string): void {
     this.cancelTimer(sessionId);
     this.rings.delete(sessionId);
-    this.written.delete(sessionId);
+    this.submitted.delete(sessionId);
     this.beforeLaunch.delete(sessionId);
   }
 
