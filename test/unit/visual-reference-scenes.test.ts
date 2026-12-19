@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { MAC_APP_SCENES } from '../e2e/visual/shoot-selection.mjs';
 
 const repo = join(__dirname, '..', '..');
 const e2e = join(repo, 'test', 'e2e');
@@ -16,7 +17,12 @@ function sceneNames() {
   const links = [
     ...`${shoot}\n${guestLinks}`.matchAll(/\bawait visual\([\s\S]*?,\s*'([\w-]+)'[,]?\s*\);/g),
   ].map((match) => `links-${match[1]}`);
-  return new Set([...names, ...links, ...(shoot.includes("await shot('empty')") ? ['empty'] : [])]);
+  return new Set([
+    ...names,
+    ...links,
+    ...MAC_APP_SCENES,
+    ...(shoot.includes("await shot('empty')") ? ['empty'] : []),
+  ]);
 }
 
 function checkReferences(root: string, scenes: ReadonlySet<string>) {

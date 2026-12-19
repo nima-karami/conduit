@@ -5,6 +5,7 @@
  *   node test/e2e/visual/shoot.mjs --theme=neon review   # one scene, one theme
  *   node test/e2e/visual/shoot.mjs --theme=all workspace review
  *   node test/e2e/visual/shoot.mjs --theme=all --size=1440x900 links-all
+ *   node test/e2e/visual/shoot.mjs --theme=all           # on a Mac: the mac-* and update-* scenes
  *   node test/e2e/visual/shoot.mjs --out=C:/tmp/shots --size=1320x820
  *
  * Shots default to 1320×820 — the design frames' native size, so a capture and
@@ -32,8 +33,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EXIT_NOT_RUN } from '../platform.mjs';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
-import { selectScenes } from './shoot-selection.mjs';
+import { selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
 
 // Some imported scenarios use launchApp's inherited environment.
 process.env.CONDUIT_E2E = '1';
@@ -52,6 +54,11 @@ const outDir = flag('out', join(HERE, '..', '..', '..', '.shots'));
 const themeArg = flag('theme', '');
 const [width, height] = flag('size', '1320x820').split('x').map(Number);
 const wanted = argv.filter((a) => !a.startsWith('--'));
+const { scenes: macAppScenes, refused } = selectMacAppScenes(wanted, process.platform);
+if (refused.length) {
+  for (const name of refused) console.error(`[shoot] NOT RUN ${name}: it needs macOS`);
+  process.exit(EXIT_NOT_RUN);
+}
 
 // ── scene registry ───────────────────────────────────────────────────────────
 
@@ -1837,7 +1844,8 @@ const remotePermissions = await import('../net-remote-permissions.e2e.mjs');
 const remotePermissionScenes = wanted.filter((name) =>
   remotePermissions.REMOTE_PERMISSIONS_SCENES.includes(name),
 );
-const machineScenes = [...machineSettingsScenes, ...remotePermissionScenes];
+const macApp = await import('./mac-app-scenes.mjs');
+const machineScenes = [...machineSettingsScenes, ...remotePermissionScenes, ...macAppScenes];
 const otherScenes = wanted.filter((name) => !machineScenes.includes(name));
 const {
   scenes,
@@ -1980,6 +1988,7 @@ if (requestedLinks.length) {
 for (const [selected, runScenarios] of [
   [machineSettingsScenes, remoteSettings.runRemoteSettings],
   [remotePermissionScenes, remotePermissions.runRemotePermissions],
+  [macAppScenes, macApp.runMacAppScenes],
 ]) {
   if (!selected.length) continue;
   for (const theme of themes) {
@@ -1997,7 +2006,7 @@ for (const [selected, runScenarios] of [
     });
     assert(
       selected.every((name) => captured.has(name)),
-      'A linked Settings scene was not reached',
+      'A selected scene was not reached',
     );
   }
 }

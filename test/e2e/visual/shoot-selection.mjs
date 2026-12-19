@@ -9,6 +9,32 @@ const LINUX_STANDARD_SCENES = new Set([
   'settings-mcp-roles-library',
 ]);
 
+export const MAC_APP_SCENES = [
+  'mac-topbar-windowed',
+  'mac-topbar-full-screen',
+  'mac-settings-general-menu-bar',
+  'mac-shortcuts',
+  'update-about-unsupported',
+  'update-about-refused',
+  'update-about-error',
+  'update-card-ready',
+  'update-card-refused',
+  'update-card-install-failed',
+];
+
+/**
+ * The Mac app scenes to run. A Mac's default is all of them; elsewhere they run only when named,
+ * and a named mac-* scene is refused, so no other platform's picture can pass for a Mac's.
+ */
+export function selectMacAppScenes(wanted, platform) {
+  const scenes =
+    platform === 'darwin' && !wanted.length
+      ? MAC_APP_SCENES
+      : wanted.filter((name) => MAC_APP_SCENES.includes(name));
+  const refused = platform === 'darwin' ? [] : scenes.filter((name) => name.startsWith('mac-'));
+  return { scenes, refused };
+}
+
 export function selectScenes(wanted, platform, standardScenes) {
   const links = wanted.filter((name) => name.startsWith('links-'));
   const scenes = wanted.length
