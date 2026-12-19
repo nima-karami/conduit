@@ -4958,7 +4958,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       scheduleBroadcast();
     },
 
-    uiState,
+    uiState() {
+      // A joining app can receive a different view than the one last broadcast.
+      publishedUiFingerprint = undefined;
+      return uiState();
+    },
 
     async handleRenderer(m, reply, senderId, pickedAttachments) {
       switch (m.type) {

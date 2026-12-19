@@ -1875,6 +1875,29 @@ describe('Library tools over the endpoint', () => {
 });
 
 describe('createConduitMcpHost — tools over the endpoint', () => {
+  it('publishes a reversion after a client bootstraps from an intermediate state', async () => {
+    let enabled = true;
+    const h = harness({ messagingOn: () => enabled });
+    await h.host.start();
+    const states = () => h.broadcasts.filter((message) => message.type === 'mcp:state');
+    await until(() => states().at(-1)?.state.enabled === true);
+    const before = states().length;
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      enabled = false;
+      h.host.refresh();
+      expect(h.host.uiState().enabled).toBe(false);
+      enabled = true;
+      h.host.refresh();
+      await vi.advanceTimersByTimeAsync(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(states()).toHaveLength(before + 1);
+    expect(states().at(-1)?.state.enabled).toBe(true);
+  });
+
   it('publishes real MCP changes without repeating the same unread state on refresh', async () => {
     const h = harness();
     await h.host.start();
