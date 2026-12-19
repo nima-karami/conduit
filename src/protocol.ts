@@ -1109,6 +1109,8 @@ export type HostToWebview =
       releaseNotes?: string;
       percent?: number;
       message?: string;
+      /** On 'error': the user had asked to install, so the failure needs a card, not just About. */
+      installing?: boolean;
       /** A copyable command the user runs by hand when the app can't install an update itself. */
       command?: string;
     }
