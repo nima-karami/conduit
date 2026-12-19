@@ -94,6 +94,7 @@ import {
   MAX_PATH_TOKENS,
 } from '../terminal-links';
 import { buildLogicalLine, offsetAtCell, toBufferRange } from '../terminal-logical-line';
+import { watchTerminalOnScreen } from '../terminal-on-screen';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
 import { pasteIntoTerminal, type TerminalPasteSource } from '../terminal-paste';
 import {
@@ -1139,9 +1140,11 @@ export function TerminalPane({
         }
       },
     });
+    const onScreen = watchTerminalOnScreen(term, () => syncGridRef.current());
     const grid = createGridView({
       term,
       fit,
+      onScreen: () => onScreen.current,
       proposeAsOwner: () => (ref.current ? proposeInOwnerLayout(ref.current, fit) : undefined),
       visible: () =>
         visibleRef.current && !!ref.current?.offsetWidth && !!ref.current?.offsetHeight,
@@ -1230,6 +1233,7 @@ export function TerminalPane({
         onScrollFollow.dispose();
         onScrollPicker.dispose();
         detachScrollDiag();
+        onScreen.dispose();
         viewportEl?.removeEventListener('scroll', syncFollow);
       } catch {
         /* listener may already be gone */
