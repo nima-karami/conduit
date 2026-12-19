@@ -134,6 +134,29 @@ describe('useDrainAfterCommit (final M1)', () => {
     expect(q('.dcaret')).toBeNull();
     expect(drained).toBe(true);
   });
+
+  it('runs a drain that never changes again when its trigger does, and only then', async () => {
+    let runs = 0;
+    const drain = () => {
+      runs++;
+    };
+    function Triggered({ trigger }: { trigger: readonly string[]; other: number }) {
+      useDrainAfterCommit(drain, trigger);
+      return null;
+    }
+    const show = async (trigger: readonly string[], other: number) => {
+      act(() => root?.render(<Triggered trigger={trigger} other={other} />));
+      await Promise.resolve();
+    };
+    root = createRoot(document.createElement('div'));
+    const sessions = ['S1'];
+    await show(sessions, 0);
+    expect(runs).toBe(1);
+    await show(sessions, 1);
+    expect(runs).toBe(1);
+    await show(['S1', 'S2'], 1);
+    expect(runs).toBe(2);
+  });
 });
 
 const doc = (path: string): OpenDoc => ({

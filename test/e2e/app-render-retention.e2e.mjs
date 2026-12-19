@@ -14,6 +14,7 @@ const ROUNDS = 30;
 const WEIGHT = 256 * 1024;
 // The current and previous render of each type, plus the heap's own noise; a chain keeps them all.
 const MAX_KEPT = 10;
+const WARMUP_ROUNDS = 10;
 const TYPES = ['state', 'network:state', 'mcp:state'];
 const MIXES = [
   ['network:state', 'mcp:state'],
@@ -87,6 +88,18 @@ runScenario('app-render-retention', async ({ app, page, log }) => {
     for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
     return (await cdp.send('Runtime.getHeapUsage')).usedSize;
   };
+
+  // Startup still loads chunks and fonts after the session opens, and a baseline taken before that
+  // ends would count it as kept. So: warm up until a round of every type adds next to nothing. A
+  // leaking build never settles; it goes on to fail below, with numbers.
+  let settled = await heldBytes();
+  for (let round = 0; round < WARMUP_ROUNDS; round++) {
+    await send(TYPES, 5);
+    const now = await heldBytes();
+    const grew = (now - settled) / WEIGHT;
+    settled = now;
+    if (round > 0 && grew < 1) break;
+  }
 
   const failures = [];
   for (const types of MIXES) {
