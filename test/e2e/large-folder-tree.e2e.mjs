@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert, closeApp, openSession, runScenario, stopServer } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 runScenario('large-folder-tree', async ({ app, page, log }) => {
   const root = mkdtempSync(join(tmpdir(), 'conduit-large-tree-'));
@@ -19,7 +20,7 @@ runScenario('large-folder-tree', async ({ app, page, log }) => {
       });
       writeFileSync(join(repo, 'fixture.ts'), 'export const fixture = 1;\n');
     }
-    await app.evaluate(() => {
+    await patchMain(app, () => {
       globalThis.__treePulse = { ticks: 0, gap: 0, last: Date.now() };
       globalThis.__treeTimer = setInterval(() => {
         const pulse = globalThis.__treePulse;

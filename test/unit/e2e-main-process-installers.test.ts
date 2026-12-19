@@ -54,16 +54,17 @@ function misplacedInstallers(source: string): number[] {
     const callback = node.arguments?.[0];
     if (
       !receiver ||
-      !/(^|\.)(app|electronApp)$/.test(receiver) ||
-      (method !== 'evaluate' && method !== 'evaluateHandle') ||
-      !functionNode(callback)
+      !/(^|\.)(app|[\w$]+App)$/.test(receiver) ||
+      (method !== 'evaluate' && method !== 'evaluateHandle')
     )
       return;
-    let installs = false;
+    // Keep raw reads inline so the guard can inspect their effects.
+    let installs = !functionNode(callback);
     walk(callback?.body, (part) => {
       const hook = part.callee?.property?.name ?? part.callee?.property?.value;
       installs ||=
         (hook !== undefined && fixtureHooks.has(hook)) ||
+        (part.callee?.name ?? hook) === 'setInterval' ||
         (part.type === 'AssignmentExpression' &&
           part.left?.type === 'MemberExpression' &&
           functionNode(part.right));
@@ -81,8 +82,11 @@ it('allows Electron reads and renderer evaluation while detecting Electron fixtu
     app.evaluate(({ ipcMain }) => ipcMain.on('fixture', () => {}));
     launch.app.evaluateHandle(({ dialog }) => { dialog.showOpenDialog = async () => ({}); });
     patchMain(app, ({ ipcMain }) => ipcMain.on('fixture', () => {}));
+    annApp.evaluate(() => setInterval(() => {}, 100));
+    launchedApp.evaluate(install);
+    launchedApp.evaluate(() => clearInterval(globalThis.timer));
   `),
-  ).toEqual([4, 5]);
+  ).toEqual([4, 5, 7, 8]);
 });
 
 it('installs Electron main fixtures through patchMain', () => {
