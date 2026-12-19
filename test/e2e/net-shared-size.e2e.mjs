@@ -203,6 +203,12 @@ const lastProgramGrid = async (page, key) =>
     ?.flatMap((line) => [...line.matchAll(/GRID (\d+x\d+)/g)].map((m) => m[1]))
     .at(-1);
 
+/** Every size the program has printed, oldest first. */
+const programGrids = async (page, key) =>
+  (await logicalLines(page, key))?.flatMap((line) =>
+    [...line.matchAll(/GRID (\d+x\d+)/g)].map((m) => m[1]),
+  ) ?? [];
+
 async function focusVisibleTerminal(pane, diagnostics) {
   const point = await pane.evaluate((node) => {
     const screen = node.querySelector('.xterm-screen');
@@ -432,6 +438,28 @@ async function run() {
     if (!claimed)
       throw new Error(`the remote claim did not converge within 500 ms: ${await diagnostics()}`);
     const small = await sizeOfRemote();
+    // A second size would come with the frame that draws the hint away.
+    await remote.page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    const settled = await sizeOfRemote();
+    const announced = () =>
+      h.host.c2.events
+        .filter((event) => event.type === 'term.size' && event.data.sessionId === sessionId)
+        .map((event) => `${event.data.size.cols}x${event.data.size.rows}`)
+        .filter((size, index, all) => size !== all[index - 1]);
+    await pollUntil(
+      async () =>
+        (await lastProgramGrid(local.page, sessionId)) === settled &&
+        announced().at(-1) === settled,
+      WAIT,
+      30,
+    );
+    const sizes = await programGrids(local.page, sessionId);
+    assert(
+      sizes.join() === `${initial},${settled}` && announced().slice(-2).join() === sizes.join(),
+      `taking the size resizes the program once: it saw ${sizes.join(', ')}; the server announced ${announced().join(', ')}`,
+    );
     assert(
       await pollUntil(
         async () => (await lastProgramGrid(local.page, sessionId)) === small,

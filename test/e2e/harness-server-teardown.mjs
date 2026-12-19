@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect as netConnect } from 'node:net';
+import { join } from 'node:path';
 import { c2AuthIfRunning } from './c2-auth.mjs';
 import { resolveHcBinary } from './hc-binary.mjs';
 import { findByCmdline, readProcTable } from './proc-table.mjs';
@@ -313,6 +314,100 @@ export function profileRows(table, needles, self = process.pid) {
       Name: p.comm,
       CommandLine: p.cmdline,
     }));
+}
+
+const PROBE_TIMEOUT_MS = 2_000;
+
+/** @returns {Promise<boolean>} whether something listens there; rejects when that can't be told */
+function listens(endpoint, connect) {
+  return new Promise((resolve, reject) => {
+    const sock = connect(endpoint);
+    const timer = setTimeout(() => {
+      sock.destroy();
+      reject(new Error(`no answer from ${endpoint}`));
+    }, PROBE_TIMEOUT_MS);
+    sock.on('connect', () => {
+      clearTimeout(timer);
+      sock.destroy();
+      resolve(true);
+    });
+    sock.on('error', (e) => {
+      clearTimeout(timer);
+      if (e.code === 'ENOENT' || e.code === 'ECONNREFUSED') resolve(false);
+      else reject(e);
+    });
+  });
+}
+
+function processLives(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    if (e.code === 'ESRCH') return false;
+    if (e.code === 'EPERM') return true;
+    throw e;
+  }
+}
+
+const readIfThere = (file) => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
+};
+
+/** The endpoint a core wrote in its lock, refused unless it is this profile's own. */
+function recordedCoreEndpoint(text, names, platform) {
+  const endpoint = text.trim();
+  const own =
+    platform === 'win32'
+      ? endpoint.startsWith(String.raw`\\.\pipe` + BACKSLASH) && endpoint.includes(names.hcSession)
+      : names.hcSocket
+        ? endpoint === names.hcSocket
+        : endpoint.startsWith('/') && endpoint.endsWith(`/${names.hcSession}.sock`);
+  if (!own) throw new Error(`unexpected core.lock: ${endpoint.slice(0, 120)}`);
+  return endpoint;
+}
+
+/**
+ * What still runs for a profile, from its own records: empty when nothing does. It runs no hc
+ * command, because each one, `server status` included, starts a core where none is running.
+ * Anything the records can't settle counts as left, so the caller does the full teardown.
+ * @param {{ userDataDir: string, tmpdir: string, platform?: string, connect?: typeof netConnect,
+ *   alive?: (pid: number) => boolean }} o
+ * @returns {Promise<string[]>}
+ */
+export async function leftRunning({
+  userDataDir,
+  tmpdir,
+  platform = process.platform,
+  connect = netConnect,
+  alive = processLives,
+}) {
+  try {
+    const names = teardownNames(userDataDir, platform, tmpdir);
+    const left = [];
+    if (await listens(names.serverEndpoint, connect)) left.push('server');
+    const state = join(names.hcStateHome, 'herdr-core', names.hcSession);
+    const lock = readIfThere(join(state, 'core.lock'));
+    if (lock === null) {
+      // The server runs inside a core, so a profile that had one must have the core's records.
+      if (c2AuthIfRunning(userDataDir) !== undefined) throw new Error('a server ran, no core.lock');
+      return left;
+    }
+    if (await listens(recordedCoreEndpoint(lock, names, platform), connect)) left.push('hc core');
+    // Holders outlive a core that crashed. A reused pid only costs one full teardown.
+    const terminals = readIfThere(join(state, 'terminals.json'));
+    if (terminals === null) throw new Error('no terminals.json');
+    const holders = Object.values(JSON.parse(terminals).holder_pids ?? {}).filter(alive);
+    if (holders.length > 0) left.push(`hc holder ${holders.join(', ')}`);
+    return left;
+  } catch (e) {
+    return [`unknown (${e?.code ?? e?.message ?? e})`];
+  }
 }
 
 const realExec = (bin, args, opts) =>

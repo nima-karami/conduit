@@ -106,6 +106,9 @@ export function RemotePane({
   const machineNameRef = useRef(machineName);
   machineNameRef.current = machineName;
   const [gridState, setGridState] = useState({ owner: NO_OWNER, scrollX: false });
+  const mirror = gridState.owner.owner !== 'you';
+  const mirrorDrawn = useRef(mirror);
+  const fitHeld = useRef(false);
   const mountedRef = useRef(true);
   const [attaching, setAttaching] = useState(!suspended && !ended);
   const [attached, setAttached] = useState(false);
@@ -136,6 +139,14 @@ export function RemotePane({
     if (term) terminalGpu.setVisible(term, visible);
     if (visible) refitGridRef.current();
   }, [visible]);
+
+  // Before the paint, so a fit held for the hint never shows or sends a size in between.
+  useLayoutEffect(() => {
+    mirrorDrawn.current = mirror;
+    if (mirror || !fitHeld.current) return;
+    fitHeld.current = false;
+    refitGridRef.current();
+  }, [mirror]);
 
   const focusTerminal = useCallback(() => termRef.current?.focus(), []);
   useTerminalFocusTarget(
@@ -207,7 +218,9 @@ export function RemotePane({
     const refit = () => {
       // The legacy peer ignores plain reports, so fitting its owner's xterm would change the grid locally.
       if (announcedOwner || grid?.owner.owner !== 'you') {
-        grid?.refit();
+        // The size hint and the mirror's scrollbar space still take room until React removes them.
+        fitHeld.current = grid?.owner.owner === 'you' && mirrorDrawn.current;
+        if (!fitHeld.current) grid?.refit();
       } else if (term && pasteReady.current) {
         term.options.fontSize = settingsRef.current.terminalFontSize;
         legacyStale = true;
@@ -235,9 +248,9 @@ export function RemotePane({
             if (cancelled || relayExited || terminalGone.current || resync !== recovery) return;
             resync = null;
             recoveredGrid.setConnected(true);
-            recoveredGrid.refit();
+            refit();
           });
-        } else if (!resync) grid.refit();
+        } else if (!resync) refit();
         return;
       }
       if (m.type === 'remote:data') {
@@ -551,7 +564,6 @@ export function RemotePane({
                   ? ''
                   : MACHINES_STR.readOnly(machineName)));
 
-  const mirror = gridState.owner.owner !== 'you';
   return (
     <section
       className={disconnected ? 'remote-pane remote-pane--frozen' : 'remote-pane'}

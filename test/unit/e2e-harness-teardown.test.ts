@@ -1,4 +1,5 @@
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -120,6 +121,86 @@ describe('hc env', () => {
       CONDUIT_USER_XDG_STATE_HOME: '',
       CONDUIT_USER_XDG_CAPTURED: '1',
     });
+  });
+});
+
+describe('leftRunning', () => {
+  const profiles: string[] = [];
+  afterEach(() => {
+    for (const dir of profiles.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const profile = () => {
+    const userDataDir = mkdtempSync(join(tmpdir(), 'conduit-unit-'));
+    profiles.push(userDataDir);
+    const names = td.teardownNames(userDataDir, process.platform, tmpdir());
+    const core =
+      names.hcSocket ??
+      (process.platform === 'win32'
+        ? `\\\\.\\pipe\\herdr-core-user-${names.hcSession}.sock`
+        : `/run/user/1000/herdr-core/${names.hcSession}.sock`);
+    const state = join(names.hcStateHome, 'herdr-core', names.hcSession);
+    const records = (lock = core, terminals: string | null = '{"holder_pids":{"a":41,"b":42}}') => {
+      mkdirSync(state, { recursive: true });
+      writeFileSync(join(state, 'core.lock'), lock);
+      if (terminals !== null) writeFileSync(join(state, 'terminals.json'), terminals);
+    };
+    const look = (answers: Record<string, string> = {}, live: number[] = []) =>
+      td.leftRunning({
+        userDataDir,
+        tmpdir: tmpdir(),
+        alive: (pid: number) => live.includes(pid),
+        connect: (endpoint: string) => {
+          const sock = Object.assign(new EventEmitter(), { destroy: () => {} });
+          const answer = answers[endpoint] ?? 'ENOENT';
+          queueMicrotask(() =>
+            answer === 'open' ? sock.emit('connect') : sock.emit('error', { code: answer }),
+          );
+          return sock;
+        },
+      });
+    return { userDataDir, server: names.serverEndpoint as string, core, records, look };
+  };
+
+  it('finds nothing in a profile that never had a server or a core', async () => {
+    expect(await profile().look()).toEqual([]);
+  });
+
+  it('finds nothing once the server, the core and its holders are gone', async () => {
+    const p = profile();
+    p.records();
+    expect(await p.look({ [p.core]: 'ECONNREFUSED' })).toEqual([]);
+  });
+
+  it('finds a running server, a core without one, and the holders of a crashed core', async () => {
+    const p = profile();
+    p.records();
+    expect(await p.look({ [p.server]: 'open', [p.core]: 'open' }, [41])).toEqual([
+      'server',
+      'hc core',
+      'hc holder 41',
+    ]);
+    expect(await p.look({ [p.core]: 'open' })).toEqual(['hc core']);
+    expect(await p.look({ [p.core]: 'ECONNREFUSED' }, [42])).toEqual(['hc holder 42']);
+  });
+
+  it('asks for the full teardown when the records cannot tell', async () => {
+    const unknown = [expect.stringMatching(/^unknown \(/)];
+    const denied = profile();
+    denied.records();
+    expect(await denied.look({ [denied.core]: 'EACCES' })).toEqual(unknown);
+    const foreign = profile();
+    foreign.records('/run/user/1000/herdr-core/someone-else.sock');
+    expect(await foreign.look()).toEqual(unknown);
+    const broken = profile();
+    broken.records(broken.core, '{');
+    expect(await broken.look()).toEqual(unknown);
+    const partial = profile();
+    partial.records(partial.core, null);
+    expect(await partial.look()).toEqual(unknown);
+    const noCore = profile();
+    writeFileSync(join(noCore.userDataDir, 'server-secret'), 'x');
+    expect(await noCore.look()).toEqual(unknown);
   });
 });
 

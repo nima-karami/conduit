@@ -23,6 +23,15 @@ export function selectRunProfiles(entries, runId, existingProfiles = new Set()) 
     .map((entry) => entry.name);
 }
 
+/**
+ * Whether a teardown line is worth showing after a pass. An hc command starts a core where none runs
+ * and then answers "ok", so the runner names a leftover core itself (`leftRunning`).
+ * @param {string} line
+ */
+export function tellsOfLeftover(line) {
+  return !/^teardown: (?:server\.stopAll no-server|hc .*(?: ok|: nothing to stop))$/.test(line);
+}
+
 const VALUE_FLAGS = {
   '--names-file': 'namesFile',
   '--json': 'json',

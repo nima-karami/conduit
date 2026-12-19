@@ -1065,6 +1065,59 @@ it('refits on an owner announcement even when this window already owns the grid'
   ]);
 });
 
+it.each(['typing', 'the size button'])('taking the size by %s sends one size', async (how) => {
+  await renderPane();
+  await emit(attached(true));
+  await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'other', name: 'Bee' } });
+  // The hint and the mirror's scrollbar space take room until React has drawn them away.
+  const chrome = () => host.querySelector('.terminal-size-hint') !== null;
+  h.measuredRows = () => {
+    const hint = host.querySelector<HTMLElement>('.terminal-size-hint');
+    return hint && hint.style.display !== 'none' ? 38 : 40;
+  };
+  expect(chrome()).toBe(true);
+  if (how === 'typing') await act(async () => h.terms[0].dataHandler?.('a'));
+  else
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('.terminal-size-hint button')?.click(),
+    );
+  const size = { cols: 120, rows: 40 };
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'live', since: null, size });
+  await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+  expect(chrome()).toBe(false);
+  expect(sent('remote:resize')).toEqual([expect.objectContaining({ ...size, claim: true })]);
+  expect([h.terms[0].cols, h.terms[0].rows]).toEqual([120, 40]);
+});
+
+it('given the size while mirroring, fits once the hint is gone', async () => {
+  await renderPane();
+  await emit(attached(true));
+  h.measuredRows = () => (host.querySelector('.terminal-size-hint') ? 38 : 40);
+  await emit({ type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } });
+  expect(sent('remote:resize')).toEqual([
+    expect.objectContaining({ cols: 120, rows: 40, claim: false }),
+  ]);
+});
+
+it('a pane resized during a resync ends at its new size, sent once', async () => {
+  await renderPane();
+  h.fitTo = { cols: 100, rows: 30 };
+  await emit(attached(true));
+  const you = { type: 'remote:owner', viewId: 'v1', owner: { owner: 'you', name: null } } as const;
+  await emit(you);
+  h.posted.length = 0;
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'resyncing', since: null, size: null });
+  h.fitTo = { cols: 113, rows: 36 };
+  const size = { cols: 100, rows: 30 };
+  await emit({ type: 'remote:state', viewId: 'v1', state: 'live', since: null, size });
+  await emit(you);
+  await act(async () => h.writeBarriers.shift()?.());
+  expect(sent('remote:resize')).toEqual([
+    expect.objectContaining({ cols: 113, rows: 36, claim: false }),
+  ]);
+  expect([h.terms[0].cols, h.terms[0].rows]).toEqual([113, 36]);
+});
+
 it('a legacy owner proposes its current layout after resync without a resize event', async () => {
   await renderPane();
   h.fitTo = { cols: 100, rows: 30 };

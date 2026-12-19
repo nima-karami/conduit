@@ -37,6 +37,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { leftRunning } from './harness-server-teardown.mjs';
 import { resolveHcBinary } from './hc-binary.mjs';
 import { readPsTable } from './mac-process-helpers.mjs';
 import { platformSelection, profileRoot } from './platform.mjs';
@@ -133,20 +134,33 @@ function runProfiles(existingProfiles = new Set()) {
   }
 }
 
-async function sweepScenarioServers(profilesBefore) {
+/**
+ * A failure gets the full teardown and shows every step. A pass gets it only when the profile's own
+ * records show something left, because it starts an hc core and, on Windows, PowerShell.
+ */
+async function sweepScenarioServers(profilesBefore, { passed = false } = {}) {
   // Without a snapshot we cannot distinguish this attempt's profiles from cleanly finished ones.
   if (profilesBefore === null) return;
   const root = profileRoot();
   const hcBinary = resolveHcBinary();
   for (const profile of runProfiles(profilesBefore) ?? []) {
+    if (passed) {
+      const left = await leftRunning({ userDataDir: join(root, profile), tmpdir: tmpdir() });
+      if (left.length === 0) continue;
+      console.log(`[smoke] ${profile}: left running: ${left.join(', ')}`);
+    }
     // A separate process bounds even synchronous hc calls and process-table scans.
     const script = `
       import { teardownScenarioServer } from ${JSON.stringify(new URL('./harness-server-teardown.mjs', import.meta.url).href)};
+      import { tellsOfLeftover } from ${JSON.stringify(new URL('./smoke-select.mjs', import.meta.url).href)};
       await teardownScenarioServer({
         userDataDir: process.env.E2E_SWEEP_PROFILE,
         tmpdir: process.env.E2E_SWEEP_ROOT,
         env: process.env,
-        log: (...args) => console.log('[smoke] ' + process.env.E2E_SWEEP_NAME + ':', ...args),
+        log: (line) => {
+          if (process.env.E2E_SWEEP_PASSED === '1' && !tellsOfLeftover(line)) return;
+          console.log('[smoke] ' + process.env.E2E_SWEEP_NAME + ': ' + line);
+        },
       });
     `;
     await new Promise((done) => {
@@ -160,6 +174,7 @@ async function sweepScenarioServers(profilesBefore) {
           E2E_SWEEP_PROFILE: join(root, profile),
           E2E_SWEEP_ROOT: tmpdir(),
           E2E_SWEEP_NAME: profile,
+          E2E_SWEEP_PASSED: passed ? '1' : '',
         },
       });
       let timedOut = false;
@@ -327,10 +342,17 @@ async function main() {
       writeFileSync(join(dir, 'log.txt'), `exit ${exit}\n${output}`);
     }
     // Only after a non-clean exit: a scenario that finished normally already shut its app down,
-    // and the sweep costs a PowerShell spawn we don't want on the happy path.
+    // and on Windows this sweep costs a PowerShell spawn we don't want on the happy path.
     const swept = sweepOrphanElectrons();
     if (swept > 0) console.log(`  ↳ swept ${swept} orphaned Electron process(es)`);
     await sweepScenarioServers(profilesBefore);
+  }
+
+  /** A pass sweeps too: a scenario that ends without `finishScenario` leaves its server running. */
+  async function afterAttempt(attempt) {
+    if (attempt.status === 'PASS' || attempt.status === 'SKIP')
+      await sweepScenarioServers(attempt.profilesBefore, { passed: true });
+    else await afterFailure(attempt);
   }
 
   const settle = () => new Promise((r) => setTimeout(r, SETTLE_MS));
@@ -357,7 +379,6 @@ async function main() {
         const status = applyQuarantine(name, last.status, quarantine);
         const exitNote = status === 'FAIL' ? `, exit ${last.exit}` : '';
         console.log(`${ICON[status] ?? '✗'} ${status} (${last.seconds}s${exitNote})`);
-        if (last.status !== 'PASS' && last.status !== 'SKIP') await afterFailure(last);
         results.push({
           name,
           attempt,
@@ -365,7 +386,9 @@ async function main() {
           seconds: last.seconds,
           exit: last.exit,
         });
+        // Before the cleanup, so a job cancelled during it keeps the result.
         recordJson();
+        await afterAttempt(last);
         if (local < mode.count || name !== names[names.length - 1]) await settle();
       }
       continue;
@@ -387,13 +410,14 @@ async function main() {
     );
     const exitNote = status === 'FAIL' ? `, exit ${last.exit}` : '';
     console.log(`${ICON[status] ?? '✗'} ${status} (${last.seconds}s${exitNote})`);
-    if (last.status !== 'PASS' && last.status !== 'SKIP') await afterFailure(last);
     if (status === 'FLAKY') {
       flakyFirst.push({ name, firstStatus: first.status, firstSeconds: first.seconds });
     }
     results.push({ name, status, seconds: last.seconds, attempts: last === first ? 1 : 2 });
-    // Rewritten after every scenario so a shard that dies mid-run still reports what it finished.
+    // Rewritten after every scenario, before its cleanup, so a shard that dies mid-run still reports
+    // what it finished.
     recordJson();
+    await afterAttempt(last);
     if (name !== names[names.length - 1]) await settle();
   }
 
