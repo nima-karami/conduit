@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.82.0] — 2026-12-19
+
 ### Added
 
 - Conduit for Apple silicon Macs updates itself: choose **Relaunch to update** and your sessions keep running. Install this version by hand once; later ones arrive in the app.
