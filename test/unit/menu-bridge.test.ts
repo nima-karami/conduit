@@ -7,7 +7,6 @@ import {
   type HistoryEditor,
   menuStateOf,
   runHistoryCommand,
-  runMenuCommand,
 } from '../../webview/menu-bridge';
 
 function focus(html: string, selector: string): Element {
@@ -38,6 +37,36 @@ describe('menuStateOf', () => {
     expect(combos.newWindow).toBe('Mod+Shift+N');
     expect(combos.nextSession).toBe('');
     expect(Object.keys(combos)).not.toContain('navNextTab');
+  });
+
+  const combosWith = (shortcuts: Record<string, string>) =>
+    menuStateOf({
+      shortcuts,
+      unavailable: {},
+      explorer: { undo: true, redo: true },
+      focused: null,
+    }).combos;
+
+  it.each([
+    ['Mod+ArrowLeft'],
+    ['Mod+Shift+ArrowRight'],
+    ['Mod+Backspace'],
+    ['Mod+C'],
+    ['Mod+V'],
+    ['Mod+X'],
+    ['Mod+A'],
+    ['Mod+Q'],
+    ['Mod+Shift+W'],
+    ['Mod+Ctrl+F'],
+  ])('gives the menu no key for a command on %s, which macOS or a text field uses', (combo) => {
+    expect(combosWith({ previousSession: combo }).previousSession).toBe('');
+  });
+
+  it('gives a key two commands share to the one that also runs in a text field', () => {
+    const { newSession, newWindow } = combosWith({ newWindow: 'Mod+N' });
+    expect([newSession, newWindow]).toEqual(['', 'Mod+N']);
+    const other = combosWith({ openBoard: 'Mod+K', openReview: 'Mod+K' });
+    expect([other.openBoard, other.openReview]).toEqual(['Mod+K', '']);
   });
 
   it('lists only the commands that cannot run', () => {
@@ -79,41 +108,6 @@ it('createMenuReporter posts the first state and then only changes', () => {
   report(state('Mod+S'));
   report(state('Mod+K'));
   expect(post.mock.calls.map(([s]) => s.combos.save)).toEqual(['Mod+S', 'Mod+K']);
-});
-
-describe('runMenuCommand', () => {
-  const run = vi.fn();
-  beforeEach(() => run.mockClear());
-  const send = (
-    command: Parameters<typeof runMenuCommand>[0]['command'],
-    byKey: boolean,
-    focused: Element | null,
-    shortcuts: Record<string, string> = {},
-  ) => {
-    run.mockClear();
-    runMenuCommand({ command, byKey }, { shortcuts, focused, run });
-    return run.mock.calls.length;
-  };
-
-  it('puts a key press through the focus table', () => {
-    expect(send('openBoard', true, terminal())).toBe(1);
-    expect(send('openBoard', true, terminal(), { openBoard: 'Ctrl+K' })).toBe(0);
-    expect(send('openBoard', true, field())).toBe(0);
-    expect(send('openBoard', true, dialogButton())).toBe(0);
-    expect(send('save', true, field())).toBe(1);
-    expect(send('openBoard', true, explorerRow())).toBe(1);
-  });
-
-  it('always runs a click', () => {
-    expect(send('openBoard', false, field())).toBe(1);
-    expect(send('openBoard', false, dialogButton())).toBe(1);
-    expect(send('openBoard', false, terminal(), { openBoard: 'Ctrl+K' })).toBe(1);
-  });
-
-  it('runs the menu-only commands', () => {
-    expect(send('openAbout', false, field())).toBe(1);
-    expect(send('openReleaseNotes', true, field())).toBe(1);
-  });
 });
 
 describe('runHistoryCommand', () => {

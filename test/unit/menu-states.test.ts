@@ -8,13 +8,54 @@ function setup(focused: number | null = 1) {
   const now = { focused };
   const rejected = vi.fn();
   const apply = vi.fn<(s: MenuState | null) => void>();
+  const applyFullScreen = vi.fn<(on: boolean) => void>();
   const states = createMenuStates({
     focusedWindow: () => now.focused,
     apply,
+    applyFullScreen,
     rejected,
   });
-  return { now, apply, rejected, states };
+  return { now, apply, applyFullScreen, rejected, states };
 }
+
+describe('full screen', () => {
+  it('follows the focused window entering and leaving', () => {
+    const { applyFullScreen, states } = setup(1);
+    states.fullScreen(1, true);
+    states.fullScreen(2, true);
+    states.fullScreen(2, false);
+    states.fullScreen(1, false);
+    expect(applyFullScreen.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('follows focus between windows that differ', () => {
+    const { now, applyFullScreen, states } = setup(1);
+    states.fullScreen(2, true);
+    const last = (focused: number | null) => {
+      now.focused = focused;
+      if (focused === null) states.blurred();
+      else states.focused(focused);
+      return applyFullScreen.mock.lastCall?.[0];
+    };
+    expect(last(2)).toBe(true);
+    expect(last(1)).toBe(false);
+    expect(last(2)).toBe(true);
+    expect(last(null)).toBe(false);
+  });
+
+  it('survives a reload and is forgotten with the window', () => {
+    const { now, applyFullScreen, states } = setup(1);
+    states.fullScreen(1, true);
+    states.loading(1);
+    expect(applyFullScreen).toHaveBeenLastCalledWith(true);
+    now.focused = null;
+    states.closed(1);
+    expect(applyFullScreen).toHaveBeenLastCalledWith(false);
+    now.focused = 1;
+    states.focused(1);
+    expect(applyFullScreen).toHaveBeenLastCalledWith(false);
+  });
+});
 
 describe('menu states', () => {
   it('shows a report from the focused window only', () => {

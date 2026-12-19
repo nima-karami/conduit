@@ -42,7 +42,7 @@ export interface MenuState {
 
 export interface MenuCommand {
   command: MenuCommandId | MenuOnlyCommandId;
-  /** A key press goes through the renderer's focus rules; a click always runs. */
+  /** Not chosen with a mouse button. The page has already refused keys the focus rules block. */
   byKey: boolean;
 }
 

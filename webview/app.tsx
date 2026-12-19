@@ -319,8 +319,8 @@ import {
   closeTabOrWindow,
   createMenuReporter,
   menuStateOf,
+  refuseMenuKeys,
   runHistoryCommand,
-  runMenuCommand,
 } from './menu-bridge';
 import { useMonacoNavKeybindings } from './monaco-nav-keybindings';
 import { registerConduitEditorOpener } from './monaco-opener';
@@ -2918,21 +2918,16 @@ export function App() {
       document.removeEventListener('focusout', onFocusOut);
     };
   }, []);
+  useEffect(() => (isMac ? refuseMenuKeys(window, () => bindingsRef.current) : undefined), []);
   useEffect(
     () =>
       subscribe((msg) => {
         if (msg.type !== 'menu:command') return;
-        runMenuCommand(msg, {
-          shortcuts: bindingsRef.current,
-          focused: document.activeElement,
-          run: (command) => {
-            if (command === 'openAbout') openSettingsAt('about');
-            else if (command === 'openReleaseNotes')
-              openSettingsAt('about', undefined, { releaseNotes: true });
-            else if (msg.byKey) asKeyboardLanding(actionMap[command]);
-            else actionMap[command]();
-          },
-        });
+        if (msg.command === 'openAbout') openSettingsAt('about');
+        else if (msg.command === 'openReleaseNotes')
+          openSettingsAt('about', undefined, { releaseNotes: true });
+        else if (msg.byKey) asKeyboardLanding(actionMap[msg.command]);
+        else actionMap[msg.command]();
       }),
     [actionMap, openSettingsAt],
   );

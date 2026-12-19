@@ -245,19 +245,22 @@ export async function hostCaughtUp(page) {
   });
 }
 
-/** A mouse click on an item, which Electron reports as not triggered by its accelerator. */
-export async function clickAppMenu(app, menuLabel, itemLabel) {
+/**
+ * A mouse click on an item. With `pointer: false`, any other choice, such as arrow keys and Enter or
+ * an accessibility press: Electron reports those as triggered by the accelerator.
+ */
+export async function clickAppMenu(app, menuLabel, itemLabel, { pointer = true } = {}) {
   await until(
     async () => (await appMenuItem(app, menuLabel, itemLabel)).enabled,
     `${menuLabel} > ${itemLabel} to be enabled; macOS runs nothing else`,
   );
   await app.evaluate(
-    ({ Menu }, [top, label]) => {
+    ({ Menu }, [top, label, triggeredByAccelerator]) => {
       const submenu = Menu.getApplicationMenu().items.find((m) => m.label === top).submenu;
       submenu.items
         .find((i) => i.label === label)
-        .click({ triggeredByAccelerator: false }, undefined, undefined);
+        .click({ triggeredByAccelerator }, undefined, undefined);
     },
-    [menuLabel, itemLabel],
+    [menuLabel, itemLabel, !pointer],
   );
 }

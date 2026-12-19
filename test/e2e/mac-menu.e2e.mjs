@@ -121,14 +121,14 @@ const ACCELERATORS = [
 
 const settingsPage = (page) => page.locator('.settings-page').first();
 
-/** Click an item, then check the renderer was asked once, for that command, as a click. */
-async function runOnce(app, page, menu, item, command) {
+/** Choose an item, then check the renderer was asked once, for that command. */
+async function runOnce(app, page, menu, item, command, { pointer = true } = {}) {
   const before = await page.evaluate(() => window.__mac.commands.length);
-  await clickAppMenu(app, menu, item);
+  await clickAppMenu(app, menu, item, { pointer });
   await page.waitForFunction((n) => window.__mac.commands.length > n, before, { timeout: 10_000 });
   const ran = await page.evaluate((n) => window.__mac.commands.slice(n), before);
   assert(
-    ran.length === 1 && ran[0].command === command && ran[0].byKey === false,
+    ran.length === 1 && ran[0].command === command && ran[0].byKey === !pointer,
     `${menu} > ${item} sent ${JSON.stringify(ran)}`,
   );
 }
@@ -216,6 +216,41 @@ await runScenario(
     await closeWindow(app, extra);
     await windowCount(app, 1);
     await focusWindow(app, page);
+
+    await runOnce(app, page, 'Edit', 'Find in Files', 'openGlobalSearch');
+    await page.waitForFunction(() => document.activeElement?.matches('.search__inputbox textarea'));
+    await page.evaluate(() => {
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'KeyB') window.__boardKeyRefused = e.defaultPrevented;
+      });
+    });
+    await page.keyboard.press('Meta+Shift+B');
+    assert(
+      await page.evaluate(() => window.__boardKeyRefused === true),
+      'the Board key pressed in a search field was left for the menu',
+    );
+    assert((await centerViewShown(page)) === 'editor', 'the Board key ran in a search field');
+    await runOnce(app, page, 'View', 'Board', 'openBoard', { pointer: false });
+    await until(async () => (await centerViewShown(page)) === 'board', 'the Board from a field');
+    await runOnce(app, page, 'File', 'Close Tab', 'closeTab');
+    await until(async () => (await centerViewShown(page)) === 'editor', 'the Board to close again');
+    log('from a search field the Board item ran without a pointer, and its key did not ✓');
+
+    // Sent, not caused: real full screen would show the test window.
+    const browserWindow = await app.browserWindow(page);
+    await browserWindow.evaluate((w) => w.emit('enter-full-screen'));
+    await appMenuItem(app, 'View', 'Exit Full Screen');
+    const plain = await nextWindow(app, () => clickAppMenu(app, 'File', 'New Window'));
+    await focusWindow(app, plain);
+    await appMenuItem(app, 'View', 'Enter Full Screen');
+    await focusWindow(app, page);
+    await appMenuItem(app, 'View', 'Exit Full Screen');
+    await browserWindow.evaluate((w) => w.emit('leave-full-screen'));
+    await appMenuItem(app, 'View', 'Enter Full Screen');
+    await closeWindow(app, plain);
+    await windowCount(app, 1);
+    await focusWindow(app, page);
+    log('the full screen item followed the focused window ✓');
 
     await showRightView(page, 'files');
     await openFile(page, 'a.ts');

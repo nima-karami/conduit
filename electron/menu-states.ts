@@ -29,6 +29,7 @@ export interface MenuStates {
   /** The renderer is being replaced, so it can't run a command until it reports again. */
   loading(windowId: number): void;
   closed(windowId: number): void;
+  fullScreen(windowId: number, on: boolean): void;
   has(windowId: number): boolean;
   closeTabCombo(): string;
 }
@@ -37,11 +38,18 @@ export interface MenuStates {
 export function createMenuStates(d: {
   focusedWindow(): number | null;
   apply(state: MenuState | null): void;
+  applyFullScreen(on: boolean): void;
   /** Called for the first malformed report only. */
   rejected(windowId: number): void;
 }): MenuStates {
   const states = new Map<number, MenuState>();
+  const inFullScreen = new Set<number>();
   let rejected = false;
+  const noneFocused = () => {
+    if (d.focusedWindow() !== null) return;
+    d.apply(null);
+    d.applyFullScreen(false);
+  };
   return {
     report(windowId, raw) {
       const state = parseMenuState(raw);
@@ -55,17 +63,22 @@ export function createMenuStates(d: {
     },
     focused(windowId) {
       d.apply(states.get(windowId) ?? null);
+      d.applyFullScreen(inFullScreen.has(windowId));
     },
-    blurred() {
-      if (d.focusedWindow() === null) d.apply(null);
-    },
+    blurred: noneFocused,
     loading(windowId) {
       states.delete(windowId);
       if (d.focusedWindow() === windowId) d.apply(null);
     },
     closed(windowId) {
       states.delete(windowId);
-      if (d.focusedWindow() === null) d.apply(null);
+      inFullScreen.delete(windowId);
+      noneFocused();
+    },
+    fullScreen(windowId, on) {
+      if (on) inFullScreen.add(windowId);
+      else inFullScreen.delete(windowId);
+      if (d.focusedWindow() === windowId) d.applyFullScreen(on);
     },
     has: (windowId) => states.has(windowId),
     closeTabCombo() {

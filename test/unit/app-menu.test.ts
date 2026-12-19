@@ -225,6 +225,29 @@ describe('createAppMenu', () => {
     expect(t.item('New Window').accelerator).toBeUndefined();
   });
 
+  it('names the full screen item for what it does now, and rebuilds only when that changes', () => {
+    const before = t.installed.length;
+    t.surface.setFullScreen(false);
+    expect(t.installed).toHaveLength(before);
+    t.surface.setFullScreen(true);
+    expect(t.item('Exit Full Screen')).toMatchObject({
+      role: 'togglefullscreen',
+      accelerator: 'Control+Command+F',
+    });
+    expect(t.menu('View').map((i) => i.label)).not.toContain('Enter Full Screen');
+    t.surface.setFullScreen(true);
+    t.surface.setState(state());
+    expect(t.installed).toHaveLength(before + 1);
+    t.surface.setState(state({ disabled: ['save'] }));
+    expect(t.item('Exit Full Screen').role).toBe('togglefullscreen');
+    t.surface.setFullScreen(false);
+    expect(t.item('Enter Full Screen').role).toBe('togglefullscreen');
+    t.surface.dispose();
+    const after = t.installed.length;
+    t.surface.setFullScreen(true);
+    expect(t.installed).toHaveLength(after);
+  });
+
   it('disables what cannot run now', () => {
     t.surface.setState(state({ disabled: ['save', 'undo'] }));
     expect(t.item('Save').enabled).toBe(false);

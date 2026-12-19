@@ -181,3 +181,19 @@ it('a held Close Tab runs once on a Mac, and repeats elsewhere as before', () =>
   expect(consumesRepeat('closeTab', { mac: false, repeat: true })).toBe(false);
   expect(consumesRepeat('navNextTab', { mac: true, repeat: true })).toBe(false);
 });
+
+describe('⌘ keys that edit text on a Mac', () => {
+  const inField = { ...base, mac: true, macCommand: true, inFormField: true };
+  it.each(['Mod+C', 'Mod+ArrowLeft', 'Mod+Shift+ArrowUp', 'Mod+Backspace'])(
+    'keep editing in a field when Save is bound to %s',
+    (combo) => {
+      expect(decideShortcut({ ...inField, combo }, 'save')).toBe(false);
+      expect(decideShortcut({ ...inField, inFormField: false, combo }, 'save')).toBe(true);
+    },
+  );
+
+  it('do not cover other chords with the same keys', () => {
+    for (const combo of ['Mod+S', 'Mod+Shift+A', 'Mod+Alt+ArrowLeft'])
+      expect(decideShortcut({ ...inField, combo }, 'save')).toBe(true);
+  });
+});
