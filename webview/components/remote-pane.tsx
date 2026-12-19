@@ -25,6 +25,7 @@ import {
   proposeInOwnerLayout,
   registerGridView,
 } from '../terminal-grid';
+import { type TerminalOnScreen, watchTerminalOnScreen } from '../terminal-on-screen';
 import { attachTerminalGpu, baseTerminalOptions } from '../terminal-options';
 import { pasteIntoTerminal, type TerminalPasteSource } from '../terminal-paste';
 import { registerTerminalQuerySwallowHandlers } from '../terminal-query-replies';
@@ -191,6 +192,7 @@ export function RemotePane({
     let localServerUp = true;
     let linkUp = false;
     let disposeInput: (() => void) | undefined;
+    let onScreen: TerminalOnScreen | undefined;
     // Output can outrun the attach reply; it waits here until the terminal exists.
     const early: RemoteMessage[] = [];
 
@@ -368,9 +370,12 @@ export function RemotePane({
       driveOn = result.drive;
       pasteReady.current = driveOn;
       currentSize = result.size;
+      const screen = watchTerminalOnScreen(t, refit);
+      onScreen = screen;
       grid = createGridView({
         term: t,
         fit,
+        onScreen: () => screen.current,
         proposeAsOwner: () => proposeInOwnerLayout(host, fit),
         visible: () => visibleRef.current && host.offsetWidth > 0 && host.offsetHeight > 0,
         chosenFontSize: () => settingsRef.current.terminalFontSize,
@@ -424,6 +429,7 @@ export function RemotePane({
       cancelled = true;
       unsubscribe();
       resizeObserver.disconnect();
+      onScreen?.dispose();
       unregisterGrid?.();
       disposeInput?.();
       grid?.dispose();

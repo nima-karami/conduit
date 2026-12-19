@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostToWebview, ServerUiState, WebviewToHost } from '../../src/protocol';
 import { TerminalPane } from '../../webview/components/terminal-pane';
 
@@ -147,6 +147,17 @@ afterEach(async () => {
   const r = root;
   root = null;
   if (r) await act(async () => r.unmount());
+});
+
+// jsdom has none; a pane that never reports leaving stays on screen.
+beforeEach(() => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
 });
 
 describe('TerminalPane GPU registration', () => {

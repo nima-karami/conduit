@@ -225,6 +225,14 @@ beforeAll(() => {
     value: StubResizeObserver,
     configurable: true,
   });
+  // jsdom has none; a pane that never reports leaving stays on screen.
+  Object.defineProperty(globalThis, 'IntersectionObserver', {
+    value: class {
+      observe() {}
+      disconnect() {}
+    },
+    configurable: true,
+  });
 });
 
 beforeEach(() => {

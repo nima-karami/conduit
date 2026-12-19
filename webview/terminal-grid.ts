@@ -55,6 +55,8 @@ export function createGridView(o: {
   fit: Pick<FitAddon, 'fit' | 'proposeDimensions'>;
   proposeAsOwner?(): TermGeometry | undefined;
   visible(): boolean;
+  /** False while xterm is paused off screen, when a fit must wait (terminal-on-screen.ts). */
+  onScreen(): boolean;
   chosenFontSize(): number;
   initialOwner: SizeOwnerState;
   report(size: TermGeometry, claim: boolean): void;
@@ -155,7 +157,7 @@ export function createGridView(o: {
       if (owner.owner !== 'you') mirror();
     },
     refit(starting = false) {
-      if (!alive || !connected || !o.visible()) return false;
+      if (!alive || !connected || !o.visible() || !o.onScreen()) return false;
       if (owner.owner === 'you' || (starting && owner.owner === 'none')) return fitAndReport();
       if (performance.now() >= claimUntil) mirror();
       // A known owner controls the dimensions, but the first local attach still needs its grid.

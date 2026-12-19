@@ -17,6 +17,7 @@ const OTHER = { owner: 'other', name: 'Mac' } as const;
 
 function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
   let visible = true;
+  let onScreen = true;
   const events: [string, ...unknown[]][] = [];
   const term = {
     ...GRID,
@@ -41,6 +42,7 @@ function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
     term,
     fit,
     visible: () => visible,
+    onScreen: () => onScreen,
     chosenFontSize: () => 14,
     initialOwner,
     report: (size, claim) => events.push(['report', size, claim]),
@@ -53,6 +55,9 @@ function rig(initialOwner = OTHER as typeof OTHER | typeof YOU) {
     fit,
     events,
     onChange,
+    setOnScreen: (value: boolean) => {
+      onScreen = value;
+    },
     hide: () => {
       visible = false;
     },
@@ -258,6 +263,7 @@ describe('grid, PTY sizing gate and ownership together', () => {
       fit: { fit: () => term.resize(OWN.cols, rows), proposeDimensions: geometry },
       proposeAsOwner: () => OWN,
       visible: () => true,
+      onScreen: () => true,
       chosenFontSize: () => 14,
       initialOwner: YOU,
       report(size, claim) {
@@ -362,3 +368,16 @@ it.each(['\x1b[A', '\x1b[B', '\x1b[D'])(
     ]);
   },
 );
+
+it.each([YOU, OTHER])('a fit for %j waits until xterm is back on screen', (owner) => {
+  const { view, term, fit, setOnScreen } = rig(owner);
+  if (owner === OTHER) view.apply(GRID, OTHER);
+  fit.proposeDimensions.mockClear();
+  setOnScreen(false);
+  expect(view.refit()).toBe(false);
+  expect(fit.proposeDimensions).not.toHaveBeenCalled();
+  expect(term).toMatchObject(GRID);
+  setOnScreen(true);
+  view.refit();
+  expect(fit.proposeDimensions).toHaveBeenCalled();
+});
