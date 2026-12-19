@@ -16,16 +16,14 @@
  *   would be worse than its absence.
  */
 
-import { formatComboInline, isMac, SHORTCUT_ACTIONS } from './shortcuts';
+import { formatComboInline, SHORTCUT_ACTIONS } from './shortcuts';
 
 /** The shipped combo for an app shortcut action — the fallback when no live one is supplied. */
 const defaultCombo = (actionId: string): string =>
   SHORTCUT_ACTIONS.find((a) => a.id === actionId)?.defaultCombo ?? '';
 
-const changeHint = (actionId: string, live: string | undefined): string => {
-  const combo = live ?? defaultCombo(actionId);
-  return isMac ? formatComboInline(combo) : combo;
-};
+const changeHint = (actionId: string, live: string | undefined): string =>
+  formatComboInline(live ?? defaultCombo(actionId));
 
 export interface EditorMenuContext {
   /** Editor is read-only — gates Cut/Paste (omitted entirely when true). */

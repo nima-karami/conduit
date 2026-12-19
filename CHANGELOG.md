@@ -23,6 +23,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - ⌘ shortcuts work on a Mac while an agent such as Claude Code has the terminal.
+- The editor menu names a change shortcut you rebound by its real keys, such as Ctrl+F7.
 
 ## [0.81.1] — 2026-12-18
 

@@ -1,7 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildEditorMenuItems, NAVIGATION } from '../../webview/editor-menu';
 import { navCommandKind } from '../../webview/nav-outcome';
-import { SHORTCUT_ACTIONS } from '../../webview/shortcuts';
 import { expectCopyEnabledOnlyWithSelection, separatorBeforeOf } from '../helpers/menu';
 
 const ids = (ctx: Parameters<typeof buildEditorMenuItems>[0]) =>
@@ -92,33 +91,6 @@ describe('buildEditorMenuItems', () => {
     expect(ids({ readOnly: true, hasSelection: true, canGoToDefinition: true })).not.toContain(
       'goToSourceDefinition',
     );
-  });
-
-  it('shows the VS Code accelerators on the navigation rows', () => {
-    const list = buildEditorMenuItems({
-      readOnly: true,
-      hasSelection: true,
-      canGoToDefinition: true,
-    });
-    const hint = (id: string) => list.find((i) => i.id === id)?.hint;
-    expect(hint('goToDefinition')).toBe('F12');
-    expect(hint('goToImplementations')).toBe('Ctrl+F12');
-    expect(hint('goToReferences')).toBe('Shift+F12');
-    expect(hint('peekDefinition')).toBe('Alt+F12');
-    expect(hint('findAllReferences')).toBe('Shift+Alt+F12');
-  });
-
-  it('navHints override the static hint', () => {
-    const list = buildEditorMenuItems({
-      readOnly: true,
-      hasSelection: true,
-      canGoToDefinition: true,
-      navHints: { 'editor.action.revealDefinition': 'Alt + D' },
-    });
-    const hint = (id: string) => list.find((i) => i.id === id)?.hint;
-    expect(hint('goToDefinition')).toBe('Alt + D');
-    expect(hint('goToReferences')).toBe('Shift+F12');
-    expect(hint('peekDefinition')).toBe('Alt+F12');
   });
 
   it('wires search/palette/select-all/word-wrap to their Monaco action ids', () => {
@@ -217,40 +189,6 @@ describe('buildEditorMenuItems', () => {
     expect(list).not.toContain('peekChange');
   });
 
-  it('prints the VS Code accelerators on the change rows', () => {
-    const items = buildEditorMenuItems({
-      readOnly: false,
-      hasSelection: false,
-      canGoToDefinition: true,
-      hasChanges: true,
-    });
-    expect(items.find((i) => i.id === 'nextChange')?.hint).toBe('Alt+F5');
-    expect(items.find((i) => i.id === 'prevChange')?.hint).toBe('Shift+Alt+F5');
-  });
-
-  it('prints a REBOUND change combo, not the shipped one', () => {
-    const items = buildEditorMenuItems({
-      readOnly: false,
-      hasSelection: false,
-      canGoToDefinition: true,
-      hasChanges: true,
-      changeCombos: { next: 'Mod+F7', prev: 'Mod+Shift+F7' },
-    });
-    expect(items.find((i) => i.id === 'nextChange')?.hint).toBe('Mod+F7');
-    expect(items.find((i) => i.id === 'prevChange')?.hint).toBe('Mod+Shift+F7');
-  });
-
-  it('falls back to the registry defaults when no live combo is supplied', () => {
-    const nextChange = SHORTCUT_ACTIONS.find((a) => a.id === 'nextChange');
-    const items = buildEditorMenuItems({
-      readOnly: false,
-      hasSelection: false,
-      canGoToDefinition: true,
-      hasChanges: true,
-    });
-    expect(items.find((i) => i.id === 'nextChange')?.hint).toBe(nextChange?.defaultCombo);
-  });
-
   it('starts the change group with a separator', () => {
     const items = buildEditorMenuItems({
       readOnly: false,
@@ -266,5 +204,65 @@ describe('navigation rows and the outcome classifier agree', () => {
   it('every navigation menu row maps to a classifiable command kind', () => {
     const unmapped = NAVIGATION.filter((n) => navCommandKind(n.actionId) === null);
     expect(unmapped.map((n) => n.actionId)).toEqual([]);
+  });
+});
+
+describe.each([
+  {
+    platform: 'Linux x86_64',
+    nav: ['F12', 'Ctrl+F12', 'Shift+F12', 'Alt+F12', 'Shift+Alt+F12'],
+    change: ['Alt+F5', 'Shift+Alt+F5'],
+    rebound: ['Ctrl+F7', 'Ctrl+Shift+F7'],
+  },
+  {
+    platform: 'MacIntel',
+    nav: ['F12', '⌘F12', '⇧F12', '⌥F12', '⌥⇧F12'],
+    change: ['⌥F5', '⌥⇧F5'],
+    rebound: ['⌘F7', '⇧⌘F7'],
+  },
+])('shortcut hints on $platform', ({ platform, nav, change, rebound }) => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const hints = async (
+    rows: string[],
+    extra: Partial<Parameters<typeof buildEditorMenuItems>[0]> = {},
+  ) => {
+    vi.stubGlobal('navigator', { platform });
+    vi.resetModules();
+    const menu = await import('../../webview/editor-menu');
+    const items = menu.buildEditorMenuItems({
+      readOnly: false,
+      hasSelection: true,
+      canGoToDefinition: true,
+      hasChanges: true,
+      ...extra,
+    });
+    return rows.map((id) => items.find((i) => i.id === id)?.hint);
+  };
+  const navRows = [
+    'goToDefinition',
+    'goToImplementations',
+    'goToReferences',
+    'peekDefinition',
+    'findAllReferences',
+  ];
+  const changeRows = ['nextChange', 'prevChange'];
+
+  it('shows the default accelerators', async () => {
+    expect(await hints(navRows)).toEqual(nav);
+    expect(await hints(changeRows)).toEqual(change);
+  });
+
+  it('lets navHints override one row', async () => {
+    const navHints = { 'editor.action.revealDefinition': 'Alt + D' };
+    expect(await hints(navRows, { navHints })).toEqual(['Alt + D', ...nav.slice(1)]);
+  });
+
+  it('shows a rebound change combo, not the shipped one', async () => {
+    const changeCombos = { next: 'Mod+F7', prev: 'Mod+Shift+F7' };
+    expect(await hints(changeRows, { changeCombos })).toEqual(rebound);
   });
 });
