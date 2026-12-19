@@ -1,6 +1,6 @@
 import type { KeyboardEvent, MenuItem, MenuItemConstructorOptions } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAppMenu, toAccelerator } from '../../electron/app-menu';
+import { createAppMenu, isHeldCombo, toAccelerator } from '../../electron/app-menu';
 import {
   type MacShellActions,
   MENU_COMMAND_IDS,
@@ -56,12 +56,11 @@ describe('toAccelerator', () => {
   it.each([
     ['Mod+N', 'Command+N'],
     ['Mod+Shift+`', 'Command+Shift+`'],
-    ['Ctrl+Tab', 'Control+Tab'],
     ['Mod+Alt+ArrowRight', 'Command+Alt+Right'],
-    ['Ctrl+PageDown', 'Control+PageDown'],
+    ['Mod+Ctrl+PageDown', 'Command+Control+PageDown'],
     ['Mod+Enter', 'Command+Return'],
     ['Mod+ ', 'Command+Space'],
-    ['Shift+F12', 'Shift+F12'],
+    ['Mod+Shift+F12', 'Command+Shift+F12'],
     ['Mod+,', 'Command+,'],
   ])('%s becomes %s', (combo, accelerator) => {
     expect(toAccelerator(combo)).toBe(accelerator);
@@ -73,6 +72,48 @@ describe('toAccelerator', () => {
       expect(toAccelerator(combo)).toBeUndefined();
     },
   );
+});
+
+describe('toAccelerator leaves the shell and editor their keys', () => {
+  it.each([['Ctrl+K'], ['Ctrl+Tab'], ['Alt+N'], ['Shift+F12'], ['F5'], ['K']])(
+    'registers nothing for %s',
+    (combo) => {
+      expect(toAccelerator(combo)).toBeUndefined();
+    },
+  );
+
+  it('does not mistake an inherited property for a key or modifier', () => {
+    expect(toAccelerator('Mod+constructor')).toBeUndefined();
+    expect(toAccelerator('Mod+toString+K')).toBeUndefined();
+  });
+});
+
+describe('isHeldCombo', () => {
+  const input = {
+    type: 'keyDown',
+    key: 'w',
+    code: 'KeyW',
+    meta: true,
+    control: false,
+    alt: false,
+    shift: false,
+    isAutoRepeat: true,
+  };
+
+  it('is true only for an auto-repeat of that very chord', () => {
+    expect(isHeldCombo(input, 'Mod+W')).toBe(true);
+    expect(isHeldCombo({ ...input, isAutoRepeat: false }, 'Mod+W')).toBe(false);
+    expect(isHeldCombo({ ...input, type: 'keyUp' }, 'Mod+W')).toBe(false);
+    expect(isHeldCombo({ ...input, shift: true, key: 'W' }, 'Mod+W')).toBe(false);
+    expect(isHeldCombo({ ...input, meta: false, control: true }, 'Mod+W')).toBe(false);
+    expect(isHeldCombo(input, 'Mod+K')).toBe(false);
+    expect(isHeldCombo(input, '')).toBe(false);
+  });
+
+  it('follows a rebind', () => {
+    const held = { ...input, key: '~', code: 'Backquote', shift: true };
+    expect(isHeldCombo(held, 'Mod+Shift+`')).toBe(true);
+  });
 });
 
 describe('createAppMenu', () => {
@@ -174,6 +215,13 @@ describe('createAppMenu', () => {
     expect(t.item('Next Session').accelerator).toBeUndefined();
     t.surface.setState(state({ combos: { newSession: 'Mod+Alt+J' } }));
     expect(t.item('New Session…').accelerator).toBe('Command+Alt+J');
+    expect(t.item('New Window').accelerator).toBeUndefined();
+  });
+
+  it('registers no Control or Option chord, New Window and Focus Terminal included', () => {
+    expect(t.item('Focus Terminal').accelerator).toBeUndefined();
+    t.surface.setState(state({ combos: { openBoard: 'Ctrl+K', newWindow: 'Alt+N' } }));
+    expect(t.item('Board').accelerator).toBeUndefined();
     expect(t.item('New Window').accelerator).toBeUndefined();
   });
 

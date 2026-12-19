@@ -182,7 +182,7 @@ import {
   setNewest,
   subscribePinnedDiffs,
 } from './content-cache';
-import { decideShortcut, type ShortcutContext } from './decide-shortcut';
+import { consumesRepeat, decideShortcut, type ShortcutContext } from './decide-shortcut';
 import { createDiffReadQueue, type DiffReadQueue, diffReadTargets } from './diff-read-queue';
 import { diffTabKey } from './diff-tab-scope';
 import { clearDirty, getDirtySnapshot, subscribeDirty } from './dirty-store';
@@ -325,6 +325,7 @@ import {
 import { useMonacoNavKeybindings } from './monaco-nav-keybindings';
 import { registerConduitEditorOpener } from './monaco-opener';
 import { lastCursor, liveCursor, revealInNavEditor, setCursorJumpSink } from './nav-editors';
+import { dismissTopOverlay } from './overlay-store';
 import { createPaneQueue } from './pane-queue';
 import { buildPanelToggleItems, type HideablePanel, paletteCommandTitle } from './panel-visibility';
 import { probePathExists } from './path-probe';
@@ -2007,11 +2008,14 @@ export function App() {
       // ordering issues (doUndo/doRedo are declared after this useMemo).
       undo: () => runHistory('undo', () => doUndoRef.current()),
       redo: () => runHistory('redo', () => doRedoRef.current()),
-      // With no tab to close it is a no-op, except on a Mac (mac-app spec §2).
       closeTab: () =>
         closeTabOrWindow({
           activeId: docStateRef.current.activeId,
           mac: isMac,
+          dismissOverlay: dismissTopOverlay,
+          dialogOpen: isMac && isDialogEntry(document.activeElement),
+          covered: centerViewRef.current !== 'editor',
+          uncover: () => setCenterView('editor'),
           closeTab: (id) => void closeTabsByUser([id], currentGroup()),
           closeWindow: () => win?.close(),
         }),
@@ -2116,6 +2120,7 @@ export function App() {
         if (!run) continue;
         e.preventDefault();
         e.stopPropagation();
+        if (consumesRepeat(action.id, { mac: isMac, repeat: e.repeat })) return;
         asKeyboardLanding(run);
         return;
       }
@@ -2878,6 +2883,7 @@ export function App() {
       menuStateOf({
         shortcuts: settings.shortcuts,
         focused: document.activeElement,
+        explorer: { undo: fsUndoState.undo.length > 0, redo: fsUndoState.redo.length > 0 },
         unavailable: {
           openShell: !plainShellTarget(state?.repos ?? [], agents, settings.defaultAgentId),
           reopenClosedTab: closedTabsRef.current.length === 0,

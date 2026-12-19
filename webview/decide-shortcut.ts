@@ -50,3 +50,11 @@ export function decideShortcut(ctx: ShortcutContext, actionId: string): boolean 
   }
   return true;
 }
+
+/** A held ⌘W would go on to close every tab and then the window, so only its first press counts. */
+export function consumesRepeat(
+  actionId: string,
+  { mac, repeat }: { mac: boolean; repeat: boolean },
+): boolean {
+  return mac && repeat && actionId === 'closeTab';
+}

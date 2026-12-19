@@ -30,6 +30,7 @@ describe('menuStateOf', () => {
     const { combos } = menuStateOf({
       shortcuts: { openBoard: 'Mod+K' },
       unavailable: {},
+      explorer: { undo: true, redo: true },
       focused: null,
     });
     expect(combos.openBoard).toBe('Mod+K');
@@ -41,13 +42,33 @@ describe('menuStateOf', () => {
 
   it('lists only the commands that cannot run', () => {
     const of = (focused: Element | null) =>
-      menuStateOf({ shortcuts: {}, unavailable: { save: true, openShell: false }, focused })
-        .disabled;
+      menuStateOf({
+        shortcuts: {},
+        unavailable: { save: true, openShell: false },
+        explorer: { undo: true, redo: true },
+        focused,
+      }).disabled;
     expect(of(null)).toEqual(['save']);
     expect(of(terminal())).toEqual(['save', 'undo', 'redo']);
     expect(of(dialogButton())).toEqual(['save', 'undo', 'redo']);
     expect(of(field())).toEqual(['save']);
   });
+});
+
+it('menuStateOf greys out Undo and Redo when the file explorer has nothing to act on', () => {
+  const of = (focused: Element | null, explorer: { undo: boolean; redo: boolean }) =>
+    menuStateOf({ shortcuts: {}, unavailable: {}, explorer, focused }).disabled;
+  expect(of(explorerRow(), { undo: false, redo: false })).toEqual(['undo', 'redo']);
+  expect(of(explorerRow(), { undo: true, redo: false })).toEqual(['redo']);
+  expect(of(null, { undo: false, redo: true })).toEqual(['undo']);
+  expect(of(field(), { undo: false, redo: false })).toEqual([]);
+  expect(of(focus('<webview></webview>', 'webview'), { undo: false, redo: false })).toEqual([]);
+  expect(
+    of(focus('<div class="monaco-editor"><textarea></textarea></div>', 'textarea'), {
+      undo: false,
+      redo: false,
+    }),
+  ).toEqual([]);
 });
 
 it('createMenuReporter posts the first state and then only changes', () => {
@@ -149,17 +170,47 @@ describe('runHistoryCommand', () => {
 });
 
 describe('closeTabOrWindow', () => {
-  const close = (activeId: string | null, mac: boolean) => {
-    const closeTab = vi.fn();
-    const closeWindow = vi.fn();
-    closeTabOrWindow({ activeId, mac, closeTab, closeWindow });
-    return [closeTab.mock.calls, closeWindow.mock.calls.length];
+  const close = (o: {
+    activeId?: string;
+    mac: boolean;
+    overlay?: boolean;
+    dialogOpen?: boolean;
+    covered?: boolean;
+  }) => {
+    const did: string[] = [];
+    closeTabOrWindow({
+      activeId: o.activeId ?? null,
+      mac: o.mac,
+      dismissOverlay: () => {
+        if (o.overlay) did.push('overlay');
+        return o.overlay === true;
+      },
+      dialogOpen: o.dialogOpen ?? false,
+      covered: o.covered ?? false,
+      uncover: () => did.push('uncover'),
+      closeTab: (id) => did.push(`tab ${id}`),
+      closeWindow: () => did.push('window'),
+    });
+    return did;
   };
 
   it('closes the active tab, and the window only on a Mac with no tab to close', () => {
-    expect(close('a', true)).toEqual([[['a']], 0]);
-    expect(close(null, true)).toEqual([[], 1]);
-    expect(close('a', false)).toEqual([[['a']], 0]);
-    expect(close(null, false)).toEqual([[], 0]);
+    expect(close({ activeId: 'a', mac: true })).toEqual(['tab a']);
+    expect(close({ mac: true })).toEqual(['window']);
+    expect(close({ activeId: 'a', mac: false })).toEqual(['tab a']);
+    expect(close({ mac: false })).toEqual([]);
+  });
+
+  it.each([['a'], [undefined]])('on a Mac closes only what is in front (tab %s)', (activeId) => {
+    const all = { activeId, mac: true, overlay: true, dialogOpen: true, covered: true };
+    expect(close(all)).toEqual(['overlay']);
+    expect(close({ ...all, overlay: false })).toEqual([]);
+    expect(close({ ...all, overlay: false, dialogOpen: false })).toEqual(['uncover']);
+  });
+
+  it('elsewhere still closes the tab whatever covers it', () => {
+    const all = { mac: false, overlay: true, dialogOpen: true, covered: true };
+    expect(close({ ...all, activeId: 'a' })).toEqual(['tab a']);
+    expect(close(all)).toEqual([]);
   });
 });

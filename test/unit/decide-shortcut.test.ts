@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { decideShortcut, type ShortcutContext } from '../../webview/decide-shortcut';
+import {
+  consumesRepeat,
+  decideShortcut,
+  type ShortcutContext,
+} from '../../webview/decide-shortcut';
 import { SHORTCUT_ACTIONS } from '../../webview/shortcuts';
 
 const base: ShortcutContext = {
@@ -169,4 +173,11 @@ describe('the focus table on macOS', () => {
   it('runs everything from a web tab or plain focus', () => {
     expect(runs({}, command)).toEqual(ALL);
   });
+});
+
+it('a held Close Tab runs once on a Mac, and repeats elsewhere as before', () => {
+  expect(consumesRepeat('closeTab', { mac: true, repeat: true })).toBe(true);
+  expect(consumesRepeat('closeTab', { mac: true, repeat: false })).toBe(false);
+  expect(consumesRepeat('closeTab', { mac: false, repeat: true })).toBe(false);
+  expect(consumesRepeat('navNextTab', { mac: true, repeat: true })).toBe(false);
 });

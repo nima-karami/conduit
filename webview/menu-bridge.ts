@@ -14,32 +14,39 @@ import { isDialogEntry, isEditorEntry, isTerminalEntry, isTypingEntry } from './
 type Shortcuts = AppSettings['shortcuts'];
 type HistoryCommand = 'undo' | 'redo';
 
-const HISTORY_COMMANDS: readonly MenuCommandId[] = ['undo', 'redo'];
-
 function comboOf(id: string, shortcuts: Shortcuts): string {
   const action = SHORTCUT_ACTIONS.find((a) => a.id === id);
   return action ? effectiveCombo(action, shortcuts) : '';
 }
 
-/** Undo has nothing of its own here, and reaching past it would undo a file operation unseen. */
-function hasNoHistory(focused: Element | null): boolean {
-  return isTerminalEntry(focused) || (isDialogEntry(focused) && !isTypingEntry(focused));
+type GuestHistory = Element & Record<HistoryCommand, () => void>;
+
+const isGuest = (el: Element | null): el is GuestHistory => el?.tagName.toLowerCase() === 'webview';
+
+type HistoryTarget = 'none' | 'field' | 'guest' | 'explorer';
+
+/** What Undo acts on. 'none' is where reaching further would undo a file operation unseen. */
+function historyTarget(focused: Element | null): HistoryTarget {
+  if (isTerminalEntry(focused)) return 'none';
+  if (isTypingEntry(focused)) return 'field';
+  if (isDialogEntry(focused)) return 'none';
+  return isGuest(focused) ? 'guest' : 'explorer';
 }
 
 export function menuStateOf(o: {
   shortcuts: Shortcuts;
   unavailable: Partial<Record<MenuCommandId, boolean>>;
+  /** Whether the file explorer has an operation to undo or redo. */
+  explorer: Record<HistoryCommand, boolean>;
   focused: Element | null;
 }): MenuState {
   const combos: MenuState['combos'] = { newWindow: comboOf('newWindow', o.shortcuts) };
   for (const id of MENU_COMMAND_IDS) combos[id] = comboOf(id, o.shortcuts);
-  const noHistory = hasNoHistory(o.focused);
-  return {
-    combos,
-    disabled: MENU_COMMAND_IDS.filter(
-      (id) => o.unavailable[id] === true || (noHistory && HISTORY_COMMANDS.includes(id)),
-    ),
-  };
+  const target = historyTarget(o.focused);
+  const cannot = (command: HistoryCommand) =>
+    target === 'none' || (target === 'explorer' && !o.explorer[command]);
+  const unavailable = { ...o.unavailable, undo: cannot('undo'), redo: cannot('redo') };
+  return { combos, disabled: MENU_COMMAND_IDS.filter((id) => unavailable[id] === true) };
 }
 
 /** Posts a state only when it differs from the last one, so callers may report on every render. */
@@ -90,31 +97,44 @@ export interface HistoryEditor {
   trigger(source: string, handlerId: string, payload: unknown): void;
 }
 
-type GuestHistory = Element & Record<HistoryCommand, () => void>;
-
-const isGuest = (el: Element | null): el is GuestHistory => el?.tagName.toLowerCase() === 'webview';
-
 /** Undo or redo in whatever has focus, else in the file explorer. */
 export function runHistoryCommand(
   command: HistoryCommand,
   o: { focused: Element | null; editors: readonly HistoryEditor[]; explorer: () => void },
 ): void {
-  if (hasNoHistory(o.focused)) return;
+  const target = historyTarget(o.focused);
+  if (target === 'none') return;
   const editor = o.editors.find((e) => e.hasTextFocus());
   if (editor) editor.trigger('menu', command, null);
   else if (isGuest(o.focused)) o.focused[command]();
   // execCommand is the only way to reach a field's own undo stack.
-  else if (isTypingEntry(o.focused)) document.execCommand(command);
+  else if (target === 'field') document.execCommand(command);
   else o.explorer();
 }
 
-/** On a Mac, with no tab to close, the window closes through its usual guard. */
+/**
+ * Close Tab. On a Mac it closes only what is in front: an overlay, else the Board or Canvas, else
+ * the tab, else the window through its usual guard. Elsewhere it closes the tab or does nothing.
+ */
 export function closeTabOrWindow(o: {
   activeId: string | null;
   mac: boolean;
+  /** True when an overlay was open, whether or not it agreed to close. */
+  dismissOverlay: () => boolean;
+  /** A dialog outside the overlay stack, such as the Board's card editor, is open. */
+  dialogOpen: boolean;
+  covered: boolean;
+  uncover: () => void;
   closeTab: (id: string) => void;
   closeWindow: () => void;
 }): void {
+  if (o.mac) {
+    if (o.dismissOverlay() || o.dialogOpen) return;
+    if (o.covered) {
+      o.uncover();
+      return;
+    }
+  }
   if (o.activeId) o.closeTab(o.activeId);
   else if (o.mac) o.closeWindow();
 }

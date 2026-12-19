@@ -1,5 +1,5 @@
 // The macOS application menu. See docs/specs/2026-12-18-mac-app.md §2.
-import type { MenuItemConstructorOptions } from 'electron';
+import type { Input, MenuItemConstructorOptions } from 'electron';
 import {
   type AppMenuSurface,
   type MacShellActions,
@@ -42,15 +42,42 @@ const KEYS: Readonly<Record<string, string>> = {
 const SAME_KEY =
   /^(?:[!-~]|F(?:[1-9]|1\d|2[0-4])|Tab|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown)$/;
 
-/** A combo in the webview/shortcuts.ts grammar as an Electron accelerator; undefined when Electron
- *  has no name for it, because an unknown accelerator makes it reject the whole menu. */
+/**
+ * A combo in the webview/shortcuts.ts grammar as an Electron accelerator. Only Command chords get
+ * one: macOS takes a registered key before the shell or the editor sees it. Undefined too when
+ * Electron has no name for the key, because it rejects the whole menu over an unknown one.
+ */
 export function toAccelerator(combo: string): string | undefined {
   const parts = combo.split('+');
   const key = parts[parts.length - 1];
-  const name = KEYS[key] ?? (SAME_KEY.test(key) ? key : undefined);
+  const name = Object.hasOwn(KEYS, key) ? KEYS[key] : SAME_KEY.test(key) ? key : undefined;
   const tokens = parts.slice(0, -1);
-  if (name === undefined || tokens.some((token) => !(token in MODIFIERS))) return undefined;
+  if (name === undefined || !tokens.includes('Mod')) return undefined;
+  if (!tokens.every((token) => Object.hasOwn(MODIFIERS, token))) return undefined;
   return [...tokens.map((token) => MODIFIERS[token]), name].join('+');
+}
+
+/** Whether a `before-input-event` is the auto-repeat of `combo`. Main consumes a held Close Tab
+ *  from a web tab, whose keys the renderer never sees. */
+export function isHeldCombo(
+  input: Pick<
+    Input,
+    'type' | 'key' | 'code' | 'meta' | 'control' | 'alt' | 'shift' | 'isAutoRepeat'
+  >,
+  combo: string,
+): boolean {
+  if (input.type !== 'keyDown' || !input.isAutoRepeat || combo === '') return false;
+  const parts = combo.split('+');
+  const mods = new Set(parts.slice(0, -1));
+  const pressed =
+    input.code === 'Backquote' ? '`' : input.key.length === 1 ? input.key.toUpperCase() : input.key;
+  return (
+    pressed === parts[parts.length - 1] &&
+    input.meta === mods.has('Mod') &&
+    input.control === mods.has('Ctrl') &&
+    input.alt === mods.has('Alt') &&
+    input.shift === mods.has('Shift')
+  );
 }
 
 type Item = MenuItemConstructorOptions;
