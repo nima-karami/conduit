@@ -324,6 +324,32 @@ describe('createMessageStore', () => {
     expect(store.agentCountSinceHuman('t_1')).toBe(1);
   });
 
+  it('includes pause counts and standalone answers in the thread projection', async () => {
+    const { store } = await loaded();
+    await store.append(msg(), []);
+    await store.append(msg({ from: 'you', sentAt: '2026-10-25T09:00:00.000Z' }), []);
+    await store.append(msg(), []);
+    await store.append(msg({ threadId: 't_answer', from: 'you', requestId: 'req_answer' }), []);
+    await store.append(msg({ threadId: 't_allowed' }), []);
+    await store.allowMore('t_allowed');
+
+    expect(store.threads()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ threadId: 't_1', agentCountSinceHuman: 1, answerOnly: false }),
+        expect.objectContaining({
+          threadId: 't_answer',
+          agentCountSinceHuman: 0,
+          answerOnly: true,
+        }),
+        expect.objectContaining({
+          threadId: 't_allowed',
+          agentCountSinceHuman: 0,
+          answerOnly: false,
+        }),
+      ]),
+    );
+  });
+
   it('participants = from ∪ to over the thread', async () => {
     const { store } = await loaded();
     await store.append(msg(), []);
@@ -351,6 +377,14 @@ describe('createMessageStore', () => {
       unreadFor: ['claude-3'],
     });
     expect(ts[1]).toMatchObject({ firstLine: 'first line', unreadFor: ['you'] });
+  });
+
+  it('bounds the thread preview without splitting Unicode or changing the message body', async () => {
+    const { store } = await loaded();
+    const body = `${'🌱'.repeat(300)}\nsecond line`;
+    await store.append(msg({ body }), []);
+    expect(store.threads()[0].firstLine).toBe(`${'🌱'.repeat(159)}…`);
+    expect(store.thread('t_1')[0].body).toBe(body);
   });
 
   it('thread is sentAt ascending', async () => {

@@ -74,6 +74,7 @@ export function attachScrollDiagnostics(
   term: DiagTerminal,
   container: HTMLElement,
 ): () => void {
+  const pendingFrames = new Set<number>();
   const emit = (event: string, extra?: Record<string, unknown>) => {
     logToHost(`scroll ${event}`, {
       scope: 'scrolldiag',
@@ -84,7 +85,8 @@ export function attachScrollDiagnostics(
   // Pair each attempt with its outcome one frame later; that delta is the whole question.
   const around = (event: string) => {
     const before = snapshotScrollState(term, container);
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
+      pendingFrames.delete(frame);
       const after = snapshotScrollState(term, container);
       logToHost(`scroll ${event}`, {
         scope: 'scrolldiag',
@@ -98,6 +100,7 @@ export function attachScrollDiagnostics(
         },
       });
     });
+    pendingFrames.add(frame);
   };
 
   const onWheel = (e: WheelEvent) => around(`wheel(${e.deltaY > 0 ? 'down' : 'up'})`);
@@ -129,5 +132,8 @@ export function attachScrollDiagnostics(
     container.removeEventListener('wheel', onWheel, { capture: true } as EventListenerOptions);
     scroller?.removeEventListener('scroll', onDomScroll);
     ro.disconnect();
+    // xterm's dimension getter needs a live renderer.
+    for (const frame of pendingFrames) cancelAnimationFrame(frame);
+    pendingFrames.clear();
   };
 }

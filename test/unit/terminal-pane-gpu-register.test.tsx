@@ -349,6 +349,24 @@ describe('TerminalPane sizing wiring', () => {
     };
   }
 
+  it('detaches its document font error listener when the pane closes', async () => {
+    const fonts = Object.assign(new EventTarget(), { status: 'loaded' });
+    const add = vi.spyOn(fonts, 'addEventListener');
+    const remove = vi.spyOn(fonts, 'removeEventListener');
+    const original = Object.getOwnPropertyDescriptor(document, 'fonts');
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    try {
+      const h = await mount();
+      await h.close();
+      const listener = add.mock.calls.find(([type]) => type === 'loadingerror')?.[1];
+      expect(listener).toBeTypeOf('function');
+      expect(remove).toHaveBeenCalledWith('loadingerror', listener);
+    } finally {
+      if (original) Object.defineProperty(document, 'fonts', original);
+      else Reflect.deleteProperty(document, 'fonts');
+    }
+  });
+
   it('does not start a hidden terminal on a font refresh', async () => {
     const h = await mount({ state: 'connected' }, false);
     try {

@@ -1,6 +1,7 @@
 // Pure: the link manager feeds it snapshots and link states; nothing here does IO or timers.
 // Plan: 2026-11-14-conduit-network-machinery.plan.md, Slice 5 (T5.1).
 
+import { isDeepStrictEqual } from 'node:util';
 import type { OwnRemoteEntry, RemoteEntry, RemoteResolution } from '../conduit-mcp/remote-routing';
 import type { WaitReading } from '../conduit-mcp/session-waits';
 import type { Handle } from '../conduit-mcp/types';
@@ -27,8 +28,8 @@ export type RemoteLinkInfo = RemoteLinkInfoBase &
   ({ trust: 'own' } | { trust: 'guest'; guestDirectory: GuestSessionDirectoryRow[] });
 
 export interface RemoteDirectory {
-  /** Ignored for a machine that has no link, and for a seq not newer than the last applied one. */
-  apply(machineId: string, snapshot: MonitorSnapshot): void;
+  /** True for new monitor facts or the first snapshot after a sequence reset. */
+  apply(machineId: string, snapshot: MonitorSnapshot, generation?: symbol): boolean;
   /** A new connection can start at a lower sequence while the old rows stay visible. */
   resetSnapshotSequence(machineId: string): void;
   /** The full current link list. A machine missing from it loses its snapshot. */
@@ -98,7 +99,10 @@ export function createRemoteDirectory(
 ): RemoteDirectory {
   let links: RemoteLinkInfo[] = [];
   let selfName = '';
-  const snapshots = new Map<string, { current: MonitorSnapshot; seq: number | null }>();
+  const snapshots = new Map<
+    string,
+    { current: MonitorSnapshot; seq: number | null; generation?: symbol }
+  >();
 
   function guestRows(machineId: string): GuestDirectoryRow[] {
     const link = links.find((l) => l.machineId === machineId);
@@ -235,11 +239,22 @@ export function createRemoteDirectory(
   }
 
   return {
-    apply(machineId, snapshot) {
-      if (!links.some((l) => l.machineId === machineId && l.trust !== 'guest')) return;
-      const last = snapshots.get(machineId)?.seq;
-      if (last != null && snapshot.seq <= last) return;
-      snapshots.set(machineId, { current: snapshot, seq: snapshot.seq });
+    apply(machineId, snapshot, generation) {
+      if (!links.some((l) => l.machineId === machineId && l.trust !== 'guest')) return false;
+      const previous = snapshots.get(machineId);
+      if (previous && previous.seq !== null) {
+        if (snapshot.seq <= previous.seq) return false;
+        const { seq, ...facts } = snapshot;
+        const { seq: _previousSeq, ...previousFacts } = previous.current;
+        if (previous.generation === generation && isDeepStrictEqual(facts, previousFacts)) {
+          // Older peers can advance their sequence without publishing any new facts.
+          previous.seq = seq;
+          previous.current = { ...previous.current, seq };
+          return false;
+        }
+      }
+      snapshots.set(machineId, { current: snapshot, seq: snapshot.seq, generation });
+      return true;
     },
 
     resetSnapshotSequence(machineId) {

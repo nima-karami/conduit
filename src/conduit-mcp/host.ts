@@ -239,7 +239,6 @@ import {
   type Result,
   type ScreenVerdict,
   THREAD_AGENT_LIMIT,
-  type ThreadSummary,
   type ToolError,
   toolError,
 } from './types';
@@ -732,6 +731,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   let tickTimer: ReturnType<typeof setInterval> | undefined;
   let retentionTimer: ReturnType<typeof setInterval> | undefined;
   let broadcastTimer: ReturnType<typeof setTimeout> | undefined;
+  let publishedUiFingerprint: string | undefined;
   let stopped = false;
   let startupSweep: Promise<void> | undefined;
   const lateEchoWatchers = new Map<string, () => void>();
@@ -869,7 +869,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (stopped || broadcastTimer) return;
     broadcastTimer = setTimeout(() => {
       broadcastTimer = undefined;
-      broadcast({ type: 'mcp:state', state: uiState() });
+      const state = uiState();
+      const fingerprint = createHash('sha256').update(JSON.stringify(state)).digest('hex');
+      if (fingerprint === publishedUiFingerprint) return;
+      broadcast({ type: 'mcp:state', state });
+      publishedUiFingerprint = fingerprint;
     }, BROADCAST_COALESCE_MS);
   };
 
@@ -1227,9 +1231,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
     humanPresence: () => requestService.presence().state,
   });
-
-  const answerOnly = (t: ThreadSummary): boolean =>
-    t.messageCount === 1 && store.thread(t.threadId).every((m) => m.requestId !== undefined);
 
   const requestTimers = {
     setTimer: deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms)),
@@ -4207,6 +4208,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   let nativeImpact: { id: string; rows: NonNullable<McpUiState['nativeImpact']>['rows'] } | null =
     null;
 
+  const unreadForYou = () =>
+    store.available() ? store.pending(HUMAN_HANDLE).filter((m) => m.requestId === undefined) : [];
+
   function uiState(): McpUiState {
     const allSessions = deps.sessions.list();
     const nextNative = policyService.nativeLaunchSelections(
@@ -4221,15 +4225,15 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       sessions[s.id] = badgeOf(s.id, handle);
       listed.add(s.id);
     }
-    const all = store.available() ? store.threads().filter((t) => !answerOnly(t)) : [];
-    const threads: McpThreadSummary[] = all.slice(0, MAX_UI_THREADS).map((t) => ({
-      ...t,
-      paused: store.agentCountSinceHuman(t.threadId) >= THREAD_AGENT_LIMIT,
-      unreadForYou: t.unreadFor.includes(HUMAN_HANDLE),
-    }));
-    const youPending = store.available()
-      ? store.pending(HUMAN_HANDLE).filter((m) => m.requestId === undefined)
-      : [];
+    const all = store.available() ? store.threads().filter((t) => !t.answerOnly) : [];
+    const threads: McpThreadSummary[] = all
+      .slice(0, MAX_UI_THREADS)
+      .map(({ agentCountSinceHuman, answerOnly: _answerOnly, ...t }) => ({
+        ...t,
+        paused: agentCountSinceHuman >= THREAD_AGENT_LIMIT,
+        unreadForYou: t.unreadFor.includes(HUMAN_HANDLE),
+      }));
+    const youPending = unreadForYou();
     const openQuestionIds = new Set(
       requestService
         .ui()
@@ -4261,10 +4265,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       threads,
       attention: [
         ...attention,
-        ...youAttention(
-          all.filter((t) => !requestOnlyThreads.has(t.threadId)),
-          new Date(now()).toISOString(),
-        ),
+        ...youAttention(all.filter((t) => !requestOnlyThreads.has(t.threadId))),
       ],
       youUnread: youPending.length,
       youUrgent: youPending.filter((m) => m.priority === 'urgent').length,
@@ -4957,7 +4958,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       scheduleBroadcast();
     },
 
-    uiState,
+    uiState() {
+      // A joining app can receive a different view than the one last broadcast.
+      publishedUiFingerprint = undefined;
+      return uiState();
+    },
 
     async handleRenderer(m, reply, senderId, pickedAttachments) {
       switch (m.type) {
@@ -5995,7 +6000,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             record.guestLinks?.[record.origin],
           );
         }),
-      youUnread: () => uiState().youUnread,
+      youUnread: () => unreadForYou().length,
       ownerPresence: () => requestService.presence().state,
       requestsSummary: () =>
         requestService.ui().open.map((r) => ({

@@ -1096,15 +1096,13 @@ export function TerminalPane({
     };
 
     const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+    let onFontLoadError: (() => void) | undefined;
     let faceLoad: Promise<void> | undefined;
     if (fonts && typeof fonts.addEventListener === 'function') {
-      try {
-        faceLoad = new Promise<void>((_, reject) => {
-          fonts.addEventListener('loadingerror', () => reject(new Error('font load')));
-        });
-      } catch {
-        faceLoad = undefined;
-      }
+      faceLoad = new Promise<void>((_, reject) => {
+        onFontLoadError = () => reject(new Error('font load'));
+        fonts.addEventListener('loadingerror', onFontLoadError, { once: true });
+      });
     }
     // status !== 'loading' means ready already settled; `.ready` has hung in Chromium while
     // status was already 'loaded'. A pending `.ready` still waits out in-flight faces.
@@ -1258,6 +1256,7 @@ export function TerminalPane({
       }
       ro.disconnect();
       fontsAlive = false;
+      if (onFontLoadError) fonts?.removeEventListener('loadingerror', onFontLoadError);
       if (factsFrame !== null) cancelAnimationFrame(factsFrame);
       syncGridRef.current = () => {};
       disposeLinkCaches();

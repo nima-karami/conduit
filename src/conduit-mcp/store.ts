@@ -1,3 +1,4 @@
+import { capStatusText } from '../agent-status-text';
 import { judgePersistedVersion } from '../contracts/session-identity';
 import {
   type Handle,
@@ -33,6 +34,11 @@ export interface InboxQuery {
   unreadOnly: boolean;
   threadId?: string;
   limit: number;
+}
+
+interface StoredThreadSummary extends ThreadSummary {
+  agentCountSinceHuman: number;
+  answerOnly: boolean;
 }
 export interface RetentionResult {
   removed: number;
@@ -70,7 +76,7 @@ export interface MessageStore {
   /** sentAt ascending */
   thread(threadId: string): StoredMessage[];
   /** lastAt descending */
-  threads(): ThreadSummary[];
+  threads(): StoredThreadSummary[];
   inbox(handle: Handle, q: InboxQuery): { messages: StoredMessage[]; remaining: number };
   /** handle ∈ to, status queued|noticed, not expired */
   pending(handle: Handle): StoredMessage[];
@@ -83,6 +89,13 @@ export interface MessageStore {
   onChange(cb: (change?: StoreChange) => void): () => void;
 }
 export const RETENTION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const THREAD_PREVIEW_CHARS = 160;
+
+function threadPreview(body: string): string {
+  // Bound the input before splitting; each code point can occupy two UTF-16 units.
+  const prefix = body.slice(0, 2 * (THREAD_PREVIEW_CHARS + 1)).split('\n', 1)[0];
+  return capStatusText(prefix, THREAD_PREVIEW_CHARS);
+}
 
 interface State {
   /** Insertion order = log order. */
@@ -383,6 +396,8 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
   }
 
   const all = () => [...state.messages.values()];
+  const countsTowardThreadLimit = (message: StoredMessage, since: number): boolean =>
+    !resetsThread(message) && (state.seqOf.get(message.messageId) ?? -1) > since;
 
   return {
     stop: async () => {
@@ -472,17 +487,19 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
 
     threads() {
       const groups = new Map<string, StoredMessage[]>();
-      for (const m of all()) {
+      for (const m of state.messages.values()) {
         const g = groups.get(m.threadId);
         if (g) g.push(m);
         else groups.set(m.threadId, [m]);
       }
-      const out: ThreadSummary[] = [];
+      const out: StoredThreadSummary[] = [];
       for (const [threadId, group] of groups) {
         const ms = group.sort(bySentAt);
         const participants = new Set<Handle>();
         const unreadFor = new Set<Handle>();
         let topPriority: Priority = 'fyi';
+        let agentCountSinceHuman = 0;
+        const since = state.resetSeq.get(threadId) ?? -1;
         for (const m of ms) {
           participants.add(m.from);
           for (const h of m.to) {
@@ -490,16 +507,19 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
             if (!m.expired && isUnread(m.recipients[h])) unreadFor.add(h);
           }
           if (PRIORITY_RANK[m.priority] > PRIORITY_RANK[topPriority]) topPriority = m.priority;
+          if (countsTowardThreadLimit(m, since)) agentCountSinceHuman++;
         }
         out.push({
           threadId,
           subject: ms.find((m) => m.subject !== '')?.subject ?? '',
-          firstLine: ms[0].body.split('\n')[0],
+          firstLine: threadPreview(ms[0].body),
           participants: [...participants],
           topPriority,
           lastAt: ms[ms.length - 1].sentAt,
           messageCount: ms.length,
           unreadFor: [...unreadFor],
+          agentCountSinceHuman,
+          answerOnly: ms.length === 1 && ms[0].requestId !== undefined,
         });
       }
       return out.sort((a, b) => (a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0));
@@ -536,9 +556,8 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
     agentCountSinceHuman(threadId) {
       const since = state.resetSeq.get(threadId) ?? -1;
       let n = 0;
-      for (const m of all()) {
-        if (m.threadId !== threadId || resetsThread(m)) continue;
-        if ((state.seqOf.get(m.messageId) ?? -1) > since) n += 1;
+      for (const m of state.messages.values()) {
+        if (m.threadId === threadId && countsTowardThreadLimit(m, since)) n += 1;
       }
       return n;
     },

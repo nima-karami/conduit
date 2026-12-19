@@ -104,7 +104,11 @@ describe('snapshotFor', () => {
 });
 
 describe('monitor publisher', () => {
-  function setup(links: PublisherLink[], monitor = source) {
+  function setup(
+    links: PublisherLink[],
+    monitor = source,
+    sendResult = (): boolean | null => true,
+  ) {
     const sent: Array<{ machineId: string; frame: LinkFrame }> = [];
     let fire: (() => void) | null = null;
     const pub = createMonitorPublisher({
@@ -113,7 +117,7 @@ describe('monitor publisher', () => {
       links: () => links,
       send: (machineId, frame) => {
         sent.push({ machineId, frame });
-        return true;
+        return sendResult();
       },
       after: (fn) => {
         fire = fn;
@@ -172,6 +176,89 @@ describe('monitor publisher', () => {
     pub.pushTo('m-1');
     const seqs = sent.map((s) => (s.frame.t === 'snapshot' ? s.frame.snapshot.seq : -1));
     expect(seqs[1]).toBeGreaterThan(seqs[0] ?? 0);
+  });
+
+  it('publishes changed monitor facts once and can resend them when the connection changes', () => {
+    let youUnread = 3;
+    const { pub, sent, fire } = setup(
+      [{ trust: 'own', machineId: 'peer', state: 'up', capabilities: caps(true, true, false) }],
+      { ...source, youUnread: () => youUnread },
+    );
+    pub.pushTo('peer');
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(1);
+
+    youUnread = 4;
+    pub.changed();
+    fire();
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(2);
+    expect(sent[1].frame).toMatchObject({ snapshot: { youUnread: 4 } });
+
+    pub.pushTo('peer');
+    expect(sent).toHaveLength(3);
+    expect(sent[2].frame).toMatchObject({ snapshot: { youUnread: 4 } });
+  });
+
+  it('resends unchanged facts through ordinary invalidation after a link goes down', () => {
+    const link: PublisherLink = {
+      trust: 'own',
+      machineId: 'peer',
+      state: 'up',
+      capabilities: caps(true, true, false),
+    };
+    const { pub, sent, fire } = setup([link]);
+    pub.changed();
+    fire();
+    link.state = 'down';
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(1);
+
+    link.state = 'up';
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('does not treat a send with no connection as a published snapshot', () => {
+    let connected = false;
+    const { pub, sent, fire } = setup(
+      [{ trust: 'own', machineId: 'peer', state: 'up', capabilities: caps(true, true, false) }],
+      source,
+      () => (connected ? true : null),
+    );
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(1);
+    connected = true;
+    pub.changed();
+    fire();
+    pub.changed();
+    fire();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('resends equal facts when a capability change forces a refresh', () => {
+    const link: PublisherLink = {
+      trust: 'own',
+      machineId: 'peer',
+      state: 'up',
+      capabilities: caps(true, true, false),
+    };
+    const { pub, sent, fire } = setup([link], { ...source, agents: () => [] });
+    pub.pushTo('peer');
+    link.capabilities = caps(true, true, true);
+    pub.pushTo('peer');
+    pub.changed();
+    fire();
+
+    expect(sent.map(({ frame }) => frame)).toEqual([
+      expect.objectContaining({ snapshot: expect.objectContaining({ seq: 1, agents: [] }) }),
+      expect.objectContaining({ snapshot: expect.objectContaining({ seq: 2, agents: [] }) }),
+    ]);
   });
 
   it('shows an opener only to a peer at protocol minor 2 or above', () => {

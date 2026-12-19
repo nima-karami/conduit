@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { attentionEntries } from '../../src/attention';
 import {
   type AttentionEvent,
   attentionItemId,
@@ -168,10 +169,11 @@ describe('youAttention', () => {
     unreadFor,
   });
   it('youAttention: one item per thread with you unread', () => {
-    const items = youAttention(
-      [thread('t_1', ['you', H]), thread('t_2', [H]), thread('t_3', ['you'])],
-      AT,
-    );
+    const items = youAttention([
+      thread('t_1', ['you', H]),
+      thread('t_2', [H]),
+      thread('t_3', ['you']),
+    ]);
     expect(items).toEqual([
       {
         id: 'message-to-you:you:t_1',
@@ -183,6 +185,18 @@ describe('youAttention', () => {
         at: AT,
       },
       expect.objectContaining({ id: 'message-to-you:you:t_3', threadId: 't_3' }),
+    ]);
+  });
+
+  it('orders unread threads among other message attention by last activity', () => {
+    const earlier = { ...thread('t_early', ['you']), lastAt: '2026-10-25T11:00:00.000Z' };
+    const later = { ...thread('t_late', ['you']), lastAt: '2026-10-25T13:00:00.000Z' };
+    const [other] = run([{ ...urgent, sessionId: null }]);
+    const items = [other, ...youAttention([later, earlier])];
+    expect(attentionEntries([], items, new Map(), Date.parse(AT)).map(({ key }) => key)).toEqual([
+      'message-to-you:you:t_early',
+      other.id,
+      'message-to-you:you:t_late',
     ]);
   });
 });

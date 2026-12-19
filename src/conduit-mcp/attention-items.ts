@@ -87,7 +87,7 @@ export function reduceAttention(
   }
 }
 
-export function youAttention(threads: readonly ThreadSummary[], now: string): McpAttentionItem[] {
+export function youAttention(threads: readonly ThreadSummary[]): McpAttentionItem[] {
   return threads
     .filter((t) => t.unreadFor.includes(HUMAN_HANDLE))
     .map((t) => ({
@@ -97,6 +97,6 @@ export function youAttention(threads: readonly ThreadSummary[], now: string): Mc
       sessionId: null,
       threadId: t.threadId,
       messageId: null,
-      at: now,
+      at: t.lastAt,
     }));
 }
