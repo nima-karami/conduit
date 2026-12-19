@@ -9,6 +9,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { basename, join } from 'node:path';
 import { numstatCalls, statusCalls } from '../git-probe.mjs';
+import { patchMain } from '../main-process-patch.mjs';
 import { gitCommitAll, initGitRepo } from './harness-stress.mjs';
 
 const AGENT_FILE = /^agent-\d+-\d+\.txt$/;
@@ -256,7 +257,7 @@ export async function waitForFirstFill(page, sessionId, repoCount, { timeout = 1
 
 /** Host event-loop drift: the git spawning and watching all happen on main's thread. */
 export async function startHostLag(app) {
-  await app.evaluate(() => {
+  await patchMain(app, () => {
     if (globalThis.__hostLag) clearInterval(globalThis.__hostLag.timer);
     const lag = { gaps: [], last: Date.now() };
     lag.timer = setInterval(() => {
