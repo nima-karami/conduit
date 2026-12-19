@@ -1,5 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -74,6 +85,92 @@ describe('what the runner does before it runs anything', () => {
       expect(result.status).toBe(EXIT_NOT_RUN);
     },
   );
+});
+
+describe('the cleanup after a pass', () => {
+  // The real runner beside a scenario that passes and a teardown that only writes down its calls.
+  const runPassing = (left: string[], flags: string[] = []) => {
+    const root = mkdtempSync(join(tmpdir(), 'conduit-unit-'));
+    try {
+      const e2e = join(root, 'test', 'e2e');
+      const temp = join(root, 'tmp');
+      mkdirSync(e2e, { recursive: true });
+      mkdirSync(temp);
+      for (const file of [
+        'run-smoke.mjs',
+        'smoke-select.mjs',
+        'platform.mjs',
+        'proc-table.mjs',
+        'hc-binary.mjs',
+        'mac-process-helpers.mjs',
+      ])
+        copyFileSync(join(process.cwd(), 'test', 'e2e', file), join(e2e, file));
+      const name = process.platform === 'darwin' ? 'mac-passing' : 'passing';
+      writeFileSync(
+        join(e2e, `${name}.e2e.mjs`),
+        `import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+         mkdtempSync(join(tmpdir(), 'conduit-ud-' + process.env.E2E_RUN_ID + '-'));`,
+      );
+      const calls = join(root, 'calls.jsonl');
+      const rows = join(root, 'rows.json');
+      writeFileSync(
+        join(e2e, 'harness-server-teardown.mjs'),
+        `import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+         const rows = ${JSON.stringify(rows)};
+         const note = (step, dir) => appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ step, dir, recorded: existsSync(rows) ? JSON.parse(readFileSync(rows, 'utf8')).map((r) => r.status) : [] }) + '\\n');
+         export async function leftRunning({ userDataDir }) { note('look', userDataDir); return ${JSON.stringify(left)}; }
+         export async function teardownScenarioServer({ userDataDir, log }) { note('stop', userDataDir); log('teardown: hc server stop ok'); }`,
+      );
+      const result = spawnSync(
+        process.execPath,
+        [join(e2e, 'run-smoke.mjs'), name, '--json', rows, ...flags],
+        {
+          encoding: 'utf8',
+          timeout: 20_000,
+          windowsHide: true,
+          env: {
+            ...process.env,
+            GITHUB_ACTIONS: '',
+            CONDUIT_E2E_LOCAL_FULL: '',
+            CONDUIT_HC_BINARY: process.execPath,
+            TMPDIR: temp,
+            TEMP: temp,
+            TMP: temp,
+          },
+        },
+      );
+      expect(result.stdout + result.stderr).toContain('✓ PASS');
+      expect(result.status).toBe(0);
+      const steps: { step: string; dir: string; recorded: string[] }[] = existsSync(calls)
+        ? readFileSync(calls, 'utf8')
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line))
+        : [];
+      for (const { dir } of steps) expect(dir).toContain('conduit-ud-');
+      return { out: result.stdout, steps: steps.map(({ step, recorded }) => ({ step, recorded })) };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it.each([[[]], [['--repeat', '1', '--attempt-base', '1']]])(
+    'stops what a passing scenario left, after recording the pass (%j)',
+    (flags) => {
+      const { out, steps } = runPassing(['hc core'], flags);
+      expect(steps).toEqual([
+        { step: 'look', recorded: ['PASS'] },
+        { step: 'stop', recorded: ['PASS'] },
+      ]);
+      expect(out).toContain('left running: hc core');
+    },
+  );
+
+  it('does no teardown for a profile that is already clean', () => {
+    const { out, steps } = runPassing([]);
+    expect(steps).toEqual([{ step: 'look', recorded: ['PASS'] }]);
+    expect(out).not.toContain('left running');
+  });
 });
 
 describe('selectRunProfiles', () => {

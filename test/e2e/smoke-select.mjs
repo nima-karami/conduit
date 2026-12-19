@@ -24,8 +24,8 @@ export function selectRunProfiles(entries, runId, existingProfiles = new Set()) 
 }
 
 /**
- * Whether a teardown line is worth showing after a pass. hc answers "ok" with nothing to stop, so
- * only the server's own outcome tells a leftover from a scenario that had already cleaned up.
+ * Whether a teardown line is worth showing after a pass. An hc command starts a core where none runs
+ * and then answers "ok", so the runner names a leftover core itself (`leftRunning`).
  * @param {string} line
  */
 export function tellsOfLeftover(line) {
