@@ -732,6 +732,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   let tickTimer: ReturnType<typeof setInterval> | undefined;
   let retentionTimer: ReturnType<typeof setInterval> | undefined;
   let broadcastTimer: ReturnType<typeof setTimeout> | undefined;
+  let publishedUiFingerprint: string | undefined;
   let stopped = false;
   let startupSweep: Promise<void> | undefined;
   const lateEchoWatchers = new Map<string, () => void>();
@@ -869,7 +870,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (stopped || broadcastTimer) return;
     broadcastTimer = setTimeout(() => {
       broadcastTimer = undefined;
-      broadcast({ type: 'mcp:state', state: uiState() });
+      const state = uiState();
+      const fingerprint = createHash('sha256').update(JSON.stringify(state)).digest('hex');
+      if (fingerprint === publishedUiFingerprint) return;
+      broadcast({ type: 'mcp:state', state });
+      publishedUiFingerprint = fingerprint;
     }, BROADCAST_COALESCE_MS);
   };
 
@@ -4262,10 +4267,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       threads,
       attention: [
         ...attention,
-        ...youAttention(
-          all.filter((t) => !requestOnlyThreads.has(t.threadId)),
-          new Date(now()).toISOString(),
-        ),
+        ...youAttention(all.filter((t) => !requestOnlyThreads.has(t.threadId))),
       ],
       youUnread: youPending.length,
       youUrgent: youPending.filter((m) => m.priority === 'urgent').length,

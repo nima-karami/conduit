@@ -1875,6 +1875,31 @@ describe('Library tools over the endpoint', () => {
 });
 
 describe('createConduitMcpHost — tools over the endpoint', () => {
+  it('publishes real MCP changes without repeating the same unread state on refresh', async () => {
+    const h = harness();
+    await h.host.start();
+    const { token } = await launch(h, 's1');
+    const c = await client(h.ep, token);
+    await c.call('send_message', { to: ['you'], body: 'first' });
+    const states = () => h.broadcasts.filter((message) => message.type === 'mcp:state');
+    await until(() => states().at(-1)?.state.youUnread === 1);
+    const before = states().length;
+
+    h.clock.t += 1000;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      h.host.refresh();
+      await vi.advanceTimersByTimeAsync(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(states()).toHaveLength(before);
+
+    await c.call('send_message', { to: ['you'], body: 'second' });
+    await until(() => states().at(-1)?.state.youUnread === 2);
+    expect(states()).toHaveLength(before + 1);
+  });
+
   it('projects exact unread-message counts per thread for the header scope tooltip', async () => {
     const messagingOn = vi.fn(() => true);
     const h = harness({ messagingOn });

@@ -168,10 +168,11 @@ describe('youAttention', () => {
     unreadFor,
   });
   it('youAttention: one item per thread with you unread', () => {
-    const items = youAttention(
-      [thread('t_1', ['you', H]), thread('t_2', [H]), thread('t_3', ['you'])],
-      AT,
-    );
+    const items = youAttention([
+      thread('t_1', ['you', H]),
+      thread('t_2', [H]),
+      thread('t_3', ['you']),
+    ]);
     expect(items).toEqual([
       {
         id: 'message-to-you:you:t_1',
