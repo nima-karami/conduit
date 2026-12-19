@@ -260,8 +260,8 @@ describe('floating update item (sidebar-agent-tree spec §7, plan T3.4)', () => 
     expect(card()?.dataset.updateState).toBe('ready');
   });
 
-  it('checking, up to date and error raise no card', () => {
-    for (const s of ['checking', 'up-to-date', 'error'] as const) {
+  it('checking, up to date, unsupported and error raise no card', () => {
+    for (const s of ['checking', 'up-to-date', 'unsupported', 'error'] as const) {
       render(st(s));
       expect(card()).toBeNull();
       expect(updateCardVisible(st(s), false)).toBe(false);

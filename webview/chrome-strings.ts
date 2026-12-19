@@ -73,6 +73,19 @@ export const CHROME_STR = {
     dismiss: 'Dismiss update',
     download: 'Update download',
     percent: (value: number) => percent.format(value / 100),
+    unsupported: "Updates aren't available in this build.",
+    refused: (version: string | undefined) =>
+      `macOS refused the update${version ? ` to v${version}` : ''}. Your installed version still works.`,
+    installFailed: (version: string | undefined, message: string | undefined) =>
+      `Couldn't install the update${version ? ` to v${version}` : ''}.${message ? ` ${message}` : ''}`,
+    checkFailed: 'Check failed',
+    releasesPage: 'Releases page',
+  },
+  settings: {
+    osAttention: (mac: boolean) =>
+      `${mac ? 'Dock bounce' : 'Taskbar flash'} and system notification when a session completes while the window is not focused`,
+    menuBarIcon: 'Show in menu bar',
+    menuBarIconDesc: 'Conduit’s icon, with the number of requests that need you',
   },
   releaseNotes: {
     tab: 'Release notes',
