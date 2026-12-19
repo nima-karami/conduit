@@ -10,6 +10,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert, openReview, openSession, pollUntil, runScenario } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 const ROUNDS = 30;
 const WEIGHT = 256 * 1024;
@@ -36,7 +37,7 @@ runScenario('app-render-retention', async ({ app, page, log }) => {
   git('commit', '-qm', 'base');
   writeFileSync(join(root, 'a.txt'), 'line\n'.repeat(2));
   await openSession(page, { path: root.replace(/\\/g, '/') });
-  await app.evaluate(({ BrowserWindow }) => {
+  await patchMain(app, ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
     const send = wc.send.bind(wc);
     const last = {};
