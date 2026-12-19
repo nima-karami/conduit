@@ -21,6 +21,7 @@ import { report } from '../attention-footer-helpers.mjs';
 import { installGitProbe, readGitProbe, resetGitProbe, statusCalls } from '../git-probe.mjs';
 import { openDoc } from '../goto-matrix.mjs';
 import { revealSessionRow } from '../harness.mjs';
+import { patchMain } from '../main-process-patch.mjs';
 import {
   assertInvariant,
   emitReport,
@@ -88,7 +89,8 @@ runStress(NAME, async ({ app, page, log }) => {
   log(`fixtures ${Date.now() - buildStart} ms`);
 
   await installGitProbe(app);
-  await app.evaluate(
+  await patchMain(
+    app,
     (_electron, repos) => {
       const fs = process.getBuiltinModule('fs');
       const watch = fs.watch;

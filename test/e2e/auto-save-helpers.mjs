@@ -19,6 +19,7 @@ import {
   showRightView,
   shutdownApp,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const ONLY = process.env.AUTO_SAVE_PHASE;
@@ -150,7 +151,7 @@ export async function setMode(page, autoSave, autoSaveDelay = 1000) {
  * renderer write (and the precondition it carried) is recorded without changing what it does.
  */
 export async function spyWrites(app) {
-  await app.evaluate(({ ipcMain }) => {
+  await patchMain(app, ({ ipcMain }) => {
     if (global.__writeSpy) return;
     const real = ipcMain._invokeHandlers?.get('writeFile');
     if (!real) throw new Error('writeFile handler not reachable for the spy');

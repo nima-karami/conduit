@@ -8,6 +8,7 @@
  * `child_process.execFile` are wrapped there (as background-resources does), keyed per repo.
  * Sessions are switched only by clicking their sidebar row, so the renderer posts `visible`.
  */
+
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +27,7 @@ import {
   waitForOutput,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('demand-watch', 'cmd.exe shell sessions');
 
@@ -84,7 +86,8 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   const park = join(fixtureRoot, 'park');
   mkdirSync(park);
 
-  await app.evaluate(
+  await patchMain(
+    app,
     (_electron, repos) => {
       const fs = process.getBuiltinModule('fs');
       const cp = process.getBuiltinModule('child_process');
@@ -403,7 +406,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
     'A re-watched and B released after switching back',
   );
   await settleGit();
-  const minimized = await app.evaluate((electron) => {
+  await patchMain(app, (electron) => {
     const win = electron.BrowserWindow.getAllWindows()[0];
     globalThis.__dwMinimizeSeen = false;
     win.once('minimize', () => {
@@ -416,8 +419,10 @@ runScenario('demand-watch', async ({ app, page, log }) => {
       win.show();
       win.minimize();
     }
-    return win.isMinimized();
   });
+  const minimized = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].isMinimized(),
+  );
   assert(minimized === true, 'the window did not minimize');
   await until(
     async () => {
@@ -439,7 +444,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   }
   // main.ts's `restore` listener is the show path under test (setSuspended(false) wakes the demand
   // `run`; windowRestored marks and sends full). `hide` has no listener, so it must come after.
-  await app.evaluate((electron) => {
+  await patchMain(app, (electron) => {
     const win = electron.BrowserWindow.getAllWindows()[0];
     globalThis.__dwRestoreSeen = false;
     win.once('restore', () => {

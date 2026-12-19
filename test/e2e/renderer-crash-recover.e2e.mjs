@@ -18,6 +18,7 @@
  * `.termpane`/`__terms` assertions would report a black window against a build that recovered
  * perfectly.
  */
+
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +31,7 @@ import {
   openSession,
   waitForShellPrompt,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 if (!e2ePlatformSupported()) {
   console.log('[renderer-crash-recover] SKIP — suite does not run on this platform (macOS)');
@@ -117,13 +119,16 @@ try {
   // `webContents.executeJavaScript` is documented to suspend until the page stops loading — by
   // which time React has already built the Terminal. CDP's own document-start injection is the
   // only hook early enough, and it survives the crash because it lives on the webContents.
-  await app.evaluate(async ({ BrowserWindow }) => {
+  await patchMain(app, ({ BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows()[0];
     global.__reloads = 0;
     w.webContents.on('did-finish-load', () => {
       global.__reloads++;
     });
     w.webContents.debugger.attach('1.3');
+  });
+  await app.evaluate(async ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
     await w.webContents.debugger.sendCommand('Page.enable');
     await w.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
       source: 'window.__terms = window.__terms || {};',

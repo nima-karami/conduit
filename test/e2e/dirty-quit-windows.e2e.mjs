@@ -28,6 +28,7 @@ import {
   REPO,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('dirty-quit-windows', 'cmd.exe shell command');
 
@@ -157,18 +158,26 @@ await runPhases('dirty-quit-windows', {
     });
     // Closed in creation order: a quit asks unfocused windows in that order too, so the window that
     // already answered is first in line while it is still unloading (the order that exposes S4).
-    const ids = await app.evaluate((e) =>
-      e.BrowserWindow.getAllWindows()
-        .sort((a, b) => a.id - b.id)
-        .map((w) => {
+    const ids = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .map(({ id }) => id)
+        .sort((a, b) => a - b),
+    );
+    await patchMain(
+      app,
+      ({ BrowserWindow }, windowIds) => {
+        for (const id of windowIds) {
+          const w = BrowserWindow.fromId(id);
+          if (!w) throw new Error(`Window ${id} closed before the quit probe was installed`);
           const send = w.webContents.send.bind(w.webContents);
           w.webContents.send = (channel, msg, ...rest) => {
             if (msg?.type === 'confirmQuit')
               console.log(`__hostAsk ${JSON.stringify({ windowId: w.id, reason: msg.reason })}`);
             return send(channel, msg, ...rest);
           };
-          return w.id;
-        }),
+        }
+      },
+      ids,
     );
     await app.evaluate((e, order) => {
       for (const id of order) e.BrowserWindow.fromId(id)?.close();

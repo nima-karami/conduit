@@ -19,6 +19,7 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('quit-guard', 'cmd.exe shell sessions');
 
@@ -27,7 +28,7 @@ const CONFIRM_TIMEOUT_MS = 5000; // max wait for confirmQuit to arrive
 
 /** Main-side flag that flips if the first window ever finishes closing after this call. */
 const watchWindowClosed = (app) =>
-  app.evaluate((electron) => {
+  patchMain(app, (electron) => {
     globalThis.__qgClosed = false;
     electron.BrowserWindow.getAllWindows()[0]?.once('closed', () => {
       globalThis.__qgClosed = true;

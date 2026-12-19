@@ -93,5 +93,5 @@ npm run e2e -- paste
 ```
 
 Exit code `0` on Windows means the scenario passed. The harness looks for Playwright in
-`node_modules` and the npx cache. Run `npx playwright` once if it is missing. The scenario
+`node_modules` and the npx cache. Run `npx playwright@1.63.0 --version` if it is missing. The scenario
 uses a throwaway `--user-data-dir` to isolate it from your Conduit sessions and agents.

@@ -35,6 +35,7 @@ import { onPath, resolveHcBinary } from './hc-binary.mjs';
 import { loadPlaywright } from './load-playwright.mjs';
 import { acquireE2eLock, setBelowNormal } from './local-guard.mjs';
 import { killMacTree, macLeftovers } from './mac-process-helpers.mjs';
+import { patchMain } from './main-process-patch.mjs';
 import {
   defaultShellAgent,
   e2ePlatformSupported,
@@ -1093,7 +1094,8 @@ export async function closeApp(app, _page) {
  * @param {Array<{ api: string }>} apiSpecs
  */
 export async function spyMain(app, apiSpecs) {
-  await app.evaluate(
+  await patchMain(
+    app,
     (electron, { apiSpecs: specs }) => {
       if (!global.__spyCalls) global.__spyCalls = [];
       const record = (api, args) => global.__spyCalls.push({ api, args, ts: Date.now() });
@@ -1222,7 +1224,8 @@ export async function clearSpyCalls(app) {
  * @param {boolean} focused
  */
 export async function setWindowFocus(app, focused) {
-  await app.evaluate(
+  await patchMain(
+    app,
     (electron, { focused: f }) => {
       const { BrowserWindow } = electron;
       const win = BrowserWindow.getAllWindows()[0];
@@ -1411,7 +1414,8 @@ export function terminalFace(page) {
  * assertions must still prove that the next document actually exercised the hold.
  */
 export async function holdBackLocalFonts(app, page, delayMs) {
-  await app.evaluate(
+  await patchMain(
+    app,
     ({ BrowserWindow }, { ms, src }) => {
       const re = new RegExp(src, 'i');
       const hold = { requests: 0, urls: [] };

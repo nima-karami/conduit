@@ -10,6 +10,7 @@ import {
   statusCalls,
 } from './git-probe.mjs';
 import { assert, openChangesTab, openSession, runScenario, shutdownApp } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 runScenario('nested-repo-resources', async ({ app, page, log }) => {
   const fixture = mkdtempSync(join(tmpdir(), 'conduit-nested-resources-'));
@@ -31,47 +32,51 @@ runScenario('nested-repo-resources', async ({ app, page, log }) => {
         window.__deltas[m.sessionId] = next;
       });
     });
-    await app.evaluate((_electron, prefix) => {
-      const cp = process.getBuiltinModule('child_process');
-      const fs = process.getBuiltinModule('fs');
-      const originalWatch = fs.watch;
-      const original = cp.execFile;
-      globalThis.__nestedProbe = {
-        calls: 0,
-        active: 0,
-        peak: 0,
-        gaps: [],
-        events: {},
-        last: Date.now(),
-      };
-      fs.watch = function (file, ...args) {
-        const watcher = originalWatch.call(this, file, ...args);
-        if (String(file).replace(/\\/g, '/').toLowerCase().startsWith(prefix.toLowerCase()))
-          watcher.on('change', (_event, filename) => {
-            const key = String(filename);
-            const events = globalThis.__nestedProbe.events;
-            events[key] = (events[key] ?? 0) + 1;
-          });
-        return watcher;
-      };
-      globalThis.__nestedProbe.timer = setInterval(() => {
-        const probe = globalThis.__nestedProbe;
-        const now = Date.now();
-        probe.gaps.push(now - probe.last);
-        probe.last = now;
-      }, 20);
-      cp.execFile = function (bin, args, options, ...rest) {
-        const child = original.call(this, bin, args, options, ...rest);
-        if (bin === 'git' && String(options?.cwd).replace(/\\/g, '/').startsWith(prefix)) {
+    await patchMain(
+      app,
+      (_electron, prefix) => {
+        const cp = process.getBuiltinModule('child_process');
+        const fs = process.getBuiltinModule('fs');
+        const originalWatch = fs.watch;
+        const original = cp.execFile;
+        globalThis.__nestedProbe = {
+          calls: 0,
+          active: 0,
+          peak: 0,
+          gaps: [],
+          events: {},
+          last: Date.now(),
+        };
+        fs.watch = function (file, ...args) {
+          const watcher = originalWatch.call(this, file, ...args);
+          if (String(file).replace(/\\/g, '/').toLowerCase().startsWith(prefix.toLowerCase()))
+            watcher.on('change', (_event, filename) => {
+              const key = String(filename);
+              const events = globalThis.__nestedProbe.events;
+              events[key] = (events[key] ?? 0) + 1;
+            });
+          return watcher;
+        };
+        globalThis.__nestedProbe.timer = setInterval(() => {
           const probe = globalThis.__nestedProbe;
-          probe.calls++;
-          probe.active++;
-          probe.peak = Math.max(probe.peak, probe.active);
-          child.once('close', () => probe.active--);
-        }
-        return child;
-      };
-    }, slash(fixture));
+          const now = Date.now();
+          probe.gaps.push(now - probe.last);
+          probe.last = now;
+        }, 20);
+        cp.execFile = function (bin, args, options, ...rest) {
+          const child = original.call(this, bin, args, options, ...rest);
+          if (bin === 'git' && String(options?.cwd).replace(/\\/g, '/').startsWith(prefix)) {
+            const probe = globalThis.__nestedProbe;
+            probe.calls++;
+            probe.active++;
+            probe.peak = Math.max(probe.peak, probe.active);
+            child.once('close', () => probe.active--);
+          }
+          return child;
+        };
+      },
+      slash(fixture),
+    );
     const fixtureKey = slash(fixture).toLowerCase();
     /** Zero every counter; the window a measurement covers starts here. */
     async function mark() {

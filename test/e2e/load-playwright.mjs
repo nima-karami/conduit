@@ -1,21 +1,17 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const PLAYWRIGHT_VERSION = '1.63.0';
 
-/**
- * Resolve Playwright from the npx cache or node_modules. Never uses a bare
- * specifier — Playwright is intentionally absent from package.json so dead-code
- * gates (Fallow) don't flag it as an unlisted dependency.
- */
-export function loadPlaywright() {
+function playwrightCandidates() {
   const candidates = [join(REPO, 'node_modules', 'playwright', 'index.js')];
   for (const root of [
-    join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx'),
+    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'npm-cache', '_npx'),
     join(homedir(), '.npm', '_npx'),
   ].filter(Boolean)) {
     try {
@@ -26,6 +22,21 @@ export function loadPlaywright() {
       /* cache dir absent */
     }
   }
-  for (const p of candidates) if (existsSync(p)) return require(p);
-  throw new Error('Playwright not found — run `npx playwright` once to populate the npx cache.');
+  return candidates;
+}
+
+/** Electron fixture acknowledgements rely on the same inspector transport as CI. */
+export function loadPlaywright(candidates = playwrightCandidates()) {
+  for (const entry of candidates) {
+    const manifest = join(dirname(entry), 'package.json');
+    if (
+      existsSync(entry) &&
+      existsSync(manifest) &&
+      require(manifest).version === PLAYWRIGHT_VERSION
+    )
+      return require(entry);
+  }
+  throw new Error(
+    `Playwright ${PLAYWRIGHT_VERSION} not found. Run \`npx playwright@${PLAYWRIGHT_VERSION} --version\` to populate the npx cache.`,
+  );
 }

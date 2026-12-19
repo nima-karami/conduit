@@ -1,4 +1,6 @@
 // Only the surface unit tests import; the harness is untyped JS.
+import type { MainPatchApplication } from './main-process-patch.mjs';
+
 export function ownHc(userDataDir: string, args: string[]): unknown;
 export function finishScenario(code: number): Promise<never>;
 export function pollUntil<T>(
@@ -11,7 +13,7 @@ interface MainProcessEvaluator {
   evaluate(callback: (electron: object, arg: unknown) => unknown, arg?: unknown): Promise<unknown>;
 }
 
-export function spyMain(app: MainProcessEvaluator, apiSpecs: Array<{ api: string }>): Promise<void>;
+export function spyMain(app: MainPatchApplication, apiSpecs: Array<{ api: string }>): Promise<void>;
 export function getSpyCalls(
   app: MainProcessEvaluator,
 ): Promise<Array<{ api: string; args: unknown[]; ts: number }>>;

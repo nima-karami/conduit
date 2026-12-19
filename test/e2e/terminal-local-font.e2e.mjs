@@ -18,6 +18,7 @@
  *  5. Font change: the new family is loaded before any terminal's fontFamily is set.
  *  6. TERM is still xterm-256color, and the PTY is the xterm's size.
  */
+
 import {
   assert,
   assertFontsHeldBack,
@@ -37,6 +38,7 @@ import {
   waitForOutput,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('terminal-local-font', 'cmd.exe shell sessions');
 
@@ -116,7 +118,8 @@ function instrumentTerminals() {
 
 /** Same tap as update-toast.e2e.mjs (candidate for harness.mjs): record host-bound messages. */
 async function tapHostMessages(app, { record, swallow = [] }) {
-  await app.evaluate(
+  await patchMain(
+    app,
     ({ ipcMain }, opts) => {
       if (globalThis.__e2eHostTap) {
         Object.assign(globalThis.__e2eHostTap, opts);
@@ -148,13 +151,17 @@ const mainNow = (app) => app.evaluate(() => Date.now());
 
 /** Cancel the local mono faces outright, so the boot load rejects (or finds no face). */
 async function failLocalFonts(app) {
-  await app.evaluate(({ BrowserWindow }, src) => {
-    const re = new RegExp(src, 'i');
-    const ses = BrowserWindow.getAllWindows()[0].webContents.session;
-    ses.webRequest.onBeforeRequest({ urls: ['file:///*'] }, (details, callback) =>
-      callback(re.test(decodeURI(details.url)) ? { cancel: true } : {}),
-    );
-  }, TERMINAL_FACE_FILE.source);
+  await patchMain(
+    app,
+    ({ BrowserWindow }, src) => {
+      const re = new RegExp(src, 'i');
+      const ses = BrowserWindow.getAllWindows()[0].webContents.session;
+      ses.webRequest.onBeforeRequest({ urls: ['file:///*'] }, (details, callback) =>
+        callback(re.test(decodeURI(details.url)) ? { cancel: true } : {}),
+      );
+    },
+    TERMINAL_FACE_FILE.source,
+  );
 }
 
 /** "400" | "100 800" | "normal" | "bold" covers weight `w`. */

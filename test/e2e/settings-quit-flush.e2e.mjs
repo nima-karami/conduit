@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert, closeApp, runScenario } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 const DEF = 'Go to Definition';
 
@@ -28,7 +29,7 @@ runScenario('settings-quit-flush', async ({ app, page, log }) => {
     const orig = window.setTimeout;
     window.setTimeout = (fn, ms, ...a) => orig(fn, ms === 250 ? 600_000 : ms, ...a);
   });
-  await app.evaluate(({ ipcMain, BrowserWindow }) => {
+  await patchMain(app, ({ ipcMain, BrowserWindow }) => {
     let closing = false;
     for (const w of BrowserWindow.getAllWindows()) w.on('close', () => (closing = true));
     const listeners = ipcMain.listeners('to-host');

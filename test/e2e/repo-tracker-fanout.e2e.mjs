@@ -27,6 +27,7 @@ import {
   runScenario,
   shutdownApp,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 const WRITE_WINDOW_MS = 3000;
 const CARD_RENDER_MS = 1000;
@@ -76,28 +77,32 @@ const shownFiles = () =>
 
 /** Counts the main process's open fs.watch handles inside each given repo's `.git`. */
 async function installGitDirWatchProbe(app, repos) {
-  await app.evaluate((_electron, dirs) => {
-    const fs = process.getBuiltinModule('fs');
-    const watch = fs.watch;
-    const key = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-    const open = Object.fromEntries(dirs.map((d) => [key(d), 0]));
-    globalThis.__gitDirWatches = open;
-    fs.watch = function (file, ...args) {
-      const watcher = watch.call(this, file, ...args);
-      const k = key(file);
-      // On Linux a recursive watch is a walk (CON-9): only a watch rooted at the common dir itself
-      // counts, not the per-directory watches beneath it.
-      const linux = process.platform === 'linux';
-      const repo = Object.keys(open).find((d) =>
-        linux ? k === `${d}/.git` : k === `${d}/.git` || k.startsWith(`${d}/.git/`),
-      );
-      if (repo) {
-        open[repo]++;
-        watcher.once('close', () => open[repo]--);
-      }
-      return watcher;
-    };
-  }, repos);
+  await patchMain(
+    app,
+    (_electron, dirs) => {
+      const fs = process.getBuiltinModule('fs');
+      const watch = fs.watch;
+      const key = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+      const open = Object.fromEntries(dirs.map((d) => [key(d), 0]));
+      globalThis.__gitDirWatches = open;
+      fs.watch = function (file, ...args) {
+        const watcher = watch.call(this, file, ...args);
+        const k = key(file);
+        // On Linux a recursive watch is a walk (CON-9): only a watch rooted at the common dir itself
+        // counts, not the per-directory watches beneath it.
+        const linux = process.platform === 'linux';
+        const repo = Object.keys(open).find((d) =>
+          linux ? k === `${d}/.git` : k === `${d}/.git` || k.startsWith(`${d}/.git/`),
+        );
+        if (repo) {
+          open[repo]++;
+          watcher.once('close', () => open[repo]--);
+        }
+        return watcher;
+      };
+    },
+    repos,
+  );
 }
 
 /** Block until the host has spawned no git for `quietMs`, so a probe reset starts from silence. */

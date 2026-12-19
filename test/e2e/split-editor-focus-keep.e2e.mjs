@@ -22,6 +22,7 @@ import {
   showRightView,
   waitForShellPrompt,
 } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 import {
   G,
   groupCount,
@@ -202,21 +203,25 @@ runScenario('split-editor-focus-keep', async ({ app, page, log }) => {
   await page.locator(`${G(1)} [data-tabid="__terminal__"]`).click();
   await tabOf(page, 2, 'a.ts').click();
   await waitShown(page, 2, 'a.ts', 'LM');
-  await app.evaluate(({ BrowserWindow }, delay) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents;
-    const proto = Object.getPrototypeOf(wc);
-    if (!global.__heldSend) {
-      global.__heldSend = proto.send;
-      proto.send = function (channel, msg, ...rest) {
-        if (global.__holdDiffs && channel === 'to-webview' && msg?.type === 'fileDiff') {
-          setTimeout(() => global.__heldSend.call(this, channel, msg, ...rest), delay);
-          return;
-        }
-        return global.__heldSend.call(this, channel, msg, ...rest);
-      };
-    }
-    global.__holdDiffs = true;
-  }, DIFF_DELAY_MS);
+  await patchMain(
+    app,
+    ({ BrowserWindow }, delay) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents;
+      const proto = Object.getPrototypeOf(wc);
+      if (!global.__heldSend) {
+        global.__heldSend = proto.send;
+        proto.send = function (channel, msg, ...rest) {
+          if (global.__holdDiffs && channel === 'to-webview' && msg?.type === 'fileDiff') {
+            setTimeout(() => global.__heldSend.call(this, channel, msg, ...rest), delay);
+            return;
+          }
+          return global.__heldSend.call(this, channel, msg, ...rest);
+        };
+      }
+      global.__holdDiffs = true;
+    },
+    DIFF_DELAY_MS,
+  );
   await openChangesTab(page);
   await (await changeRow(page, 'Changes', 'd.txt')).dblclick();
   await page

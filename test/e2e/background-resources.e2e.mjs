@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert, openSession, runScenario, shutdownApp } from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 runScenario('background-resources', async ({ app, page, log }) => {
   const root = mkdtempSync(join(tmpdir(), 'conduit-resources-'));
@@ -21,38 +22,42 @@ runScenario('background-resources', async ({ app, page, log }) => {
     writeFileSync(join(root, 'seed.txt'), 'seed\n');
     git('add', '.');
     git('commit', '-qm', 'seed');
-    await app.evaluate((_electron, target) => {
-      const fs = process.getBuiltinModule('fs');
-      const cp = process.getBuiltinModule('child_process');
-      const watch = fs.watch;
-      const exec = cp.execFile;
-      globalThis.__resources = { handles: 0, calls: 0, commands: [] };
-      // Every watch on the repo or inside its git dir. The folder's recursive watch already covers
-      // .git, so the tracker opens no git-dir watch of its own (multi-repo-tracking plan, Contracts).
-      const key = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-      fs.watch = function (file, ...args) {
-        const watcher = watch.call(this, file, ...args);
-        const k = key(file);
-        // On Linux a recursive watch is a walk of non-recursive watches (CON-9): the root's own
-        // watch is the handle, and the per-directory watches beneath it are not counted.
-        const counts =
-          process.platform === 'linux'
-            ? k === key(target)
-            : k === key(target) || k.startsWith(`${key(target)}/.git`);
-        if (counts) {
-          globalThis.__resources.handles++;
-          watcher.once('close', () => globalThis.__resources.handles--);
-        }
-        return watcher;
-      };
-      cp.execFile = function (bin, args, options, ...rest) {
-        if (bin === 'git' && String(options?.cwd).replace(/\\/g, '/') === target) {
-          globalThis.__resources.calls++;
-          globalThis.__resources.commands.push(args);
-        }
-        return exec.call(this, bin, args, options, ...rest);
-      };
-    }, folder);
+    await patchMain(
+      app,
+      (_electron, target) => {
+        const fs = process.getBuiltinModule('fs');
+        const cp = process.getBuiltinModule('child_process');
+        const watch = fs.watch;
+        const exec = cp.execFile;
+        globalThis.__resources = { handles: 0, calls: 0, commands: [] };
+        // Every watch on the repo or inside its git dir. The folder's recursive watch already covers
+        // .git, so the tracker opens no git-dir watch of its own (multi-repo-tracking plan, Contracts).
+        const key = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+        fs.watch = function (file, ...args) {
+          const watcher = watch.call(this, file, ...args);
+          const k = key(file);
+          // On Linux a recursive watch is a walk of non-recursive watches (CON-9): the root's own
+          // watch is the handle, and the per-directory watches beneath it are not counted.
+          const counts =
+            process.platform === 'linux'
+              ? k === key(target)
+              : k === key(target) || k.startsWith(`${key(target)}/.git`);
+          if (counts) {
+            globalThis.__resources.handles++;
+            watcher.once('close', () => globalThis.__resources.handles--);
+          }
+          return watcher;
+        };
+        cp.execFile = function (bin, args, options, ...rest) {
+          if (bin === 'git' && String(options?.cwd).replace(/\\/g, '/') === target) {
+            globalThis.__resources.calls++;
+            globalThis.__resources.commands.push(args);
+          }
+          return exec.call(this, bin, args, options, ...rest);
+        };
+      },
+      folder,
+    );
     const ids = [];
     for (let i = 0; i < 8; i++) {
       ids.push(await openSession(page, { path: folder }));

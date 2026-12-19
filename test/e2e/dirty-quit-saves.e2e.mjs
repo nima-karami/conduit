@@ -16,6 +16,7 @@ import {
   waitExit,
   windowCount,
 } from './dirty-quit-helpers.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 const quit = (app) => app.evaluate(({ app: a }) => a.quit());
 const disk = (root) => readFileSync(join(root, 'a.ts'), 'utf8');
@@ -40,7 +41,7 @@ await runPhases('dirty-quit-saves', {
   async failure({ log, track }) {
     const d = await launchDirty();
     track(d.launched);
-    await d.app.evaluate(({ ipcMain }) => {
+    await patchMain(d.app, ({ ipcMain }) => {
       ipcMain.removeHandler('writeFile');
       ipcMain.handle('writeFile', () => ({ ok: false, error: 'EACCES' }));
     });
