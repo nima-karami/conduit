@@ -324,6 +324,32 @@ describe('createMessageStore', () => {
     expect(store.agentCountSinceHuman('t_1')).toBe(1);
   });
 
+  it('includes pause counts and standalone answers in the thread projection', async () => {
+    const { store } = await loaded();
+    await store.append(msg(), []);
+    await store.append(msg({ from: 'you', sentAt: '2026-10-25T09:00:00.000Z' }), []);
+    await store.append(msg(), []);
+    await store.append(msg({ threadId: 't_answer', from: 'you', requestId: 'req_answer' }), []);
+    await store.append(msg({ threadId: 't_allowed' }), []);
+    await store.allowMore('t_allowed');
+
+    expect(store.threads()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ threadId: 't_1', agentCountSinceHuman: 1, answerOnly: false }),
+        expect.objectContaining({
+          threadId: 't_answer',
+          agentCountSinceHuman: 0,
+          answerOnly: true,
+        }),
+        expect.objectContaining({
+          threadId: 't_allowed',
+          agentCountSinceHuman: 0,
+          answerOnly: false,
+        }),
+      ]),
+    );
+  });
+
   it('participants = from ∪ to over the thread', async () => {
     const { store } = await loaded();
     await store.append(msg(), []);

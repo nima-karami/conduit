@@ -239,7 +239,6 @@ import {
   type Result,
   type ScreenVerdict,
   THREAD_AGENT_LIMIT,
-  type ThreadSummary,
   type ToolError,
   toolError,
 } from './types';
@@ -1232,9 +1231,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
     humanPresence: () => requestService.presence().state,
   });
-
-  const answerOnly = (t: ThreadSummary): boolean =>
-    t.messageCount === 1 && store.thread(t.threadId).every((m) => m.requestId !== undefined);
 
   const requestTimers = {
     setTimer: deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms)),
@@ -4229,12 +4225,14 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       sessions[s.id] = badgeOf(s.id, handle);
       listed.add(s.id);
     }
-    const all = store.available() ? store.threads().filter((t) => !answerOnly(t)) : [];
-    const threads: McpThreadSummary[] = all.slice(0, MAX_UI_THREADS).map((t) => ({
-      ...t,
-      paused: store.agentCountSinceHuman(t.threadId) >= THREAD_AGENT_LIMIT,
-      unreadForYou: t.unreadFor.includes(HUMAN_HANDLE),
-    }));
+    const all = store.available() ? store.threads().filter((t) => !t.answerOnly) : [];
+    const threads: McpThreadSummary[] = all
+      .slice(0, MAX_UI_THREADS)
+      .map(({ agentCountSinceHuman, answerOnly: _answerOnly, ...t }) => ({
+        ...t,
+        paused: agentCountSinceHuman >= THREAD_AGENT_LIMIT,
+        unreadForYou: t.unreadFor.includes(HUMAN_HANDLE),
+      }));
     const youPending = unreadForYou();
     const openQuestionIds = new Set(
       requestService
