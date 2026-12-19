@@ -137,14 +137,16 @@ Test updates with a separate app, never with the release certificate. It has its
 (`com.nimakarami.conduit.test`), profile folder (`conduit-test`) and update feed. On a Mac:
 
 ```sh
-npm run build
 node build/fetch-runtime.mjs
+mkdir -p ~/conduit-test
 node tools/mac-signing-cert.mjs throwaway --out ~/conduit-test/a.p12
 node tools/mac-test-build.mjs --version 1.0.0 --feed http://127.0.0.1:8123/ --cert ~/conduit-test/a.p12
 node tools/mac-test-build.mjs --version 1.0.1 --feed http://127.0.0.1:8123/ --cert ~/conduit-test/a.p12
 ```
 
-Create `~/conduit-test` first. Each build lands in `dist/mac-test/<version>/`. Install 1.0.0, then
+Each command compiles the app itself, from a temporary copy of your working tree with that version in
+`package.json`. The app and its background service then carry the same version, as in a real release,
+and your checkout isn't changed. Each build lands in `dist/mac-test/<version>/`. Install 1.0.0, then
 serve the 1.0.1 folder at the feed address. To test a refused update, build 1.0.1 with a second
 throwaway certificate, or with `--unsigned` in place of `--cert`, and a different `--out` folder.
 

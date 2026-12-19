@@ -1,21 +1,87 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as esbuild from 'esbuild';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pkg from '../../package.json';
-import { buildTestApp, parseArgs, testBuildConfig } from '../../tools/mac-test-build.mjs';
+import {
+  buildTestApp,
+  compiledVersion,
+  parseArgs,
+  testBuildConfig,
+} from '../../tools/mac-test-build.mjs';
 
 const FEED = 'http://127.0.0.1:8123/';
 const SHA256 = 'a'.repeat(64);
 const ARGS = { version: '1.0.1', feed: FEED, cert: null, out: 'dist/mac-test/1.0.1' };
 
 let root = '';
+let temp = '';
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'mac-test-build-'));
-  mkdirSync(join(root, 'build'));
+  temp = join(root, 'temp');
+  for (const dir of ['temp', 'build/vendor/node', 'server', 'node_modules/dep']) {
+    mkdirSync(join(root, dir), { recursive: true });
+  }
   writeFileSync(join(root, 'package.json'), JSON.stringify(pkg));
+  writeFileSync(join(root, 'server/main.ts'), 'uncommitted work');
+  writeFileSync(join(root, 'build/vendor/node/node'), 'runtime');
+  writeFileSync(join(root, 'node_modules/dep/index.js'), 'dependency');
+  vi.stubEnv('TMPDIR', temp);
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const serverBundle = (version: string) => `// package.json\nvar version = "${version}";\n`;
+
+/** Stands in for npm and electron-builder: compiles package.json's version in, then packs it. */
+function fakeBuild({ compiled = (version: string) => version, fail = '' } = {}) {
+  const seen = { projects: [] as string[], env: {} as Record<string, string | undefined> };
+  const step = (name: string, project: string) => {
+    seen.projects.push(project);
+    if (fail === name) throw new Error(`${name} failed`);
+  };
+  return {
+    seen,
+    deps: {
+      root,
+      platform: 'darwin',
+      env: { PATH: '/bin' } as Record<string, string | undefined>,
+      run: () => ['package.json', 'server/main.ts', 'deleted.ts', ''].join('\0'),
+      compile(project: string) {
+        step('compile', project);
+        expect(readFileSync(join(project, 'server/main.ts'), 'utf8')).toBe('uncommitted work');
+        expect(existsSync(join(project, 'build/vendor/node/node'))).toBe(true);
+        expect(existsSync(join(project, 'node_modules/dep/index.js'))).toBe(true);
+        const { version } = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+        mkdirSync(join(project, 'out/server'), { recursive: true });
+        writeFileSync(join(project, 'out/server/main.js'), serverBundle(compiled(version)));
+      },
+      pack(project: string, configFile: string, env: Record<string, string | undefined>) {
+        step('pack', project);
+        seen.env = env;
+        const { directories } = JSON.parse(readFileSync(configFile, 'utf8'));
+        const server = join(
+          directories.output,
+          'mac-arm64/Conduit Test.app/Contents/Resources/runtime/server',
+        );
+        mkdirSync(server, { recursive: true });
+        copyFileSync(join(project, 'out/server/main.js'), join(server, 'main.js'));
+      },
+    },
+  };
+}
 
 describe('Conduit Test build', () => {
   it('needs a version, a feed and a certificate choice', () => {
@@ -33,7 +99,7 @@ describe('Conduit Test build', () => {
     expect(config).toMatchObject({
       appId: 'com.nimakarami.conduit.test',
       productName: 'Conduit Test',
-      extraMetadata: { name: 'conduit-test', version: '1.0.1' },
+      extraMetadata: { name: 'conduit-test' },
       publish: { provider: 'generic', url: FEED },
       afterPack: pkg.build.afterPack,
     });
@@ -43,27 +109,63 @@ describe('Conduit Test build', () => {
     expect(config.directories).toEqual({ ...pkg.build.directories, output: ARGS.out });
   });
 
-  it('leaves package.json alone and passes no real credential to the builder', () => {
-    const before = readFileSync(join(root, 'package.json'), 'utf8');
-    let seen: Record<string, string | undefined> = {};
-    let version = '';
-    buildTestApp(ARGS, {
+  it('compiles the test version in, from a copy of the working tree', () => {
+    const builder = fakeBuild();
+    buildTestApp(ARGS, builder.deps);
+    const server = join(
       root,
-      platform: 'darwin',
-      env: { PATH: '/bin', CSC_LINK: 'x', MAC_CSC_LINK: 'x', CONDUIT_MAC_KEYCHAIN: '/real' },
-      build: (file, env) => {
-        version = JSON.parse(readFileSync(file, 'utf8')).extraMetadata.version;
-        seen = env;
-      },
-    });
-    expect(version).toBe('1.0.1');
-    expect(seen).toEqual({ PATH: '/bin', CSC_IDENTITY_AUTO_DISCOVERY: 'false' });
+      ARGS.out,
+      'mac-arm64/Conduit Test.app/Contents/Resources/runtime/server/main.js',
+    );
+    expect(readFileSync(server, 'utf8')).toBe(serverBundle('1.0.1'));
+    expect(builder.seen.projects).toHaveLength(2);
+    for (const project of builder.seen.projects) expect(project.startsWith(temp)).toBe(true);
+  });
+
+  it.each(['', 'compile', 'pack'])('leaves the checkout alone (failing step: "%s")', (fail) => {
+    const before = readFileSync(join(root, 'package.json'), 'utf8');
+    const build = () => buildTestApp(ARGS, fakeBuild({ fail }).deps);
+    if (fail) expect(build).toThrow(`${fail} failed`);
+    else build();
     expect(readFileSync(join(root, 'package.json'), 'utf8')).toBe(before);
+    expect(existsSync(join(root, 'out'))).toBe(false);
+    expect(readdirSync(temp)).toEqual([]);
+    expect(readFileSync(join(root, 'node_modules/dep/index.js'), 'utf8')).toBe('dependency');
+  });
+
+  it('fails when the packed server has another version, or none it can read', () => {
+    const stale = fakeBuild({ compiled: () => '0.81.1' });
+    expect(() => buildTestApp(ARGS, stale.deps)).toThrow(/server.*0\.81\.1.*1\.0\.1/);
+    const unreadable = fakeBuild({ compiled: () => '' });
+    expect(() => buildTestApp(ARGS, unreadable.deps)).toThrow(/version/);
+  });
+
+  // The packed-server check reads this from esbuild's output.
+  it('can read the version that esbuild compiles in', async () => {
+    const built = await esbuild.build({
+      stdin: {
+        contents: "import { version } from './package.json'; console.log(version);",
+        resolveDir: join(__dirname, '../..'),
+      },
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'es2022',
+      write: false,
+    });
+    expect(compiledVersion(built.outputFiles[0].text)).toBe(pkg.version);
+  });
+
+  it('passes no real credential to the builder', () => {
+    const { seen, deps } = fakeBuild();
+    deps.env = { PATH: '/bin', CSC_LINK: 'x', MAC_CSC_LINK: 'x', CONDUIT_MAC_KEYCHAIN: '/real' };
+    buildTestApp(ARGS, deps);
+    expect(seen.env).toEqual({ PATH: '/bin', CSC_IDENTITY_AUTO_DISCOVERY: 'false' });
   });
 
   it('refuses the real certificate, or one that is not marked as throwaway', () => {
     const cert = join(root, 'cert.p12');
-    const deps = { root, platform: 'darwin', env: {}, build: () => {} };
+    const { deps } = fakeBuild();
     const sidecar = { sha256: SHA256, password: 'p'.repeat(32) };
     writeFileSync(`${cert}.json`, JSON.stringify(sidecar));
     expect(() => buildTestApp({ ...ARGS, cert }, deps)).toThrow(/throwaway/);
@@ -73,7 +175,7 @@ describe('Conduit Test build', () => {
   });
 
   it('runs only on a Mac', () => {
-    const deps = { root, platform: 'linux', env: {}, build: () => {} };
+    const deps = { ...fakeBuild().deps, platform: 'linux' };
     expect(() => buildTestApp(ARGS, deps)).toThrow(/Mac/);
   });
 });

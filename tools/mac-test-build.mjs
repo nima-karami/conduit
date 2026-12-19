@@ -1,12 +1,24 @@
 /**
  * Builds "Conduit Test", a separate app for testing updates on a Mac: docs/MACOS-SIGNING.md.
+ * The version is compiled into the server as well as packed, so this sets it in package.json before
+ * compiling, as a release does, in a temporary copy of the working tree.
  *   node tools/mac-test-build.mjs --version 1.0.1 --feed http://127.0.0.1:8123/ \
  *     (--cert <throwaway.p12> | --unsigned) [--out <folder>]
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  constants,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
 import { readSigningRecord, run as runCommand } from '../build/mac-signature.mjs';
@@ -30,13 +42,13 @@ export function parseArgs(argv) {
   return { version, feed, cert, out: values.out ?? `dist/mac-test/${version}` };
 }
 
-export function testBuildConfig(build, { version, feed, out }) {
+export function testBuildConfig(build, { feed, out }) {
   return {
     ...build,
     appId: 'com.nimakarami.conduit.test',
     productName: 'Conduit Test',
     // Electron names the profile folder after `name`, so this one keeps the real profile apart.
-    extraMetadata: { name: 'conduit-test', version },
+    extraMetadata: { name: 'conduit-test' },
     directories: { ...build.directories, output: out },
     mac: { ...build.mac, artifactName: 'Conduit-Test-${version}-mac-arm64.${ext}' },
     publish: { provider: 'generic', url: feed },
@@ -53,24 +65,65 @@ function readThrowaway(cert, root) {
   return { sha256, password };
 }
 
-export function buildTestApp(args, { root, platform, env, run = runCommand, build }) {
+export function compiledVersion(bundle) {
+  return /^\/\/ package\.json\r?\nvar version\d* = "([^"]+)";/m.exec(bundle)?.[1];
+}
+
+/** A copy of the working tree, so a failed or interrupted build can't leave the checkout changed. */
+function copyProject({ root, project, version, run }) {
+  const listed = run('git', [
+    ...['-C', root, 'ls-files', '-z'],
+    ...['--cached', '--others', '--exclude-standard'],
+  ]);
+  const copy = (path) =>
+    cpSync(join(root, path), join(project, path), {
+      recursive: true,
+      verbatimSymlinks: true,
+      mode: constants.COPYFILE_FICLONE,
+    });
+  const files = new Set(
+    listed.split('\0').filter((path) => path && !path.includes('node_modules')),
+  );
+  // Git also lists files deleted from the working tree, and ignores the fetched runtime.
+  for (const path of [...files, 'build/vendor']) if (existsSync(join(root, path))) copy(path);
+  symlinkSync(realpathSync(join(root, 'node_modules')), join(project, 'node_modules'));
+
+  const file = join(project, 'package.json');
+  const pkg = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, `${JSON.stringify({ ...pkg, version }, null, 2)}\n`);
+  return pkg.build;
+}
+
+function checkPackedServer(out, version) {
+  const server = 'mac-arm64/Conduit Test.app/Contents/Resources/runtime/server/main.js';
+  const packed = compiledVersion(readFileSync(join(out, server), 'utf8'));
+  if (packed !== version) {
+    throw new Error(`The packed server has version ${packed ?? 'unknown'}, not ${version}`);
+  }
+}
+
+export function buildTestApp(args, { root, platform, env, run = runCommand, compile, pack }) {
   if (platform !== 'darwin') throw new Error('Conduit Test can only be built on a Mac');
   const certificate = args.cert ? readThrowaway(args.cert, root) : null;
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const out = resolve(root, args.out);
   const clean = Object.entries(env).filter(([name]) => !/^(MAC_|CONDUIT_MAC_|CSC_)/.test(name));
   const buildEnv = { ...Object.fromEntries(clean), CSC_IDENTITY_AUTO_DISCOVERY: 'false' };
 
-  const dir = mkdtempSync(join(tmpdir(), 'conduit-test-build-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'conduit-test-build-')));
   const keychain = join(dir, 'signing.keychain-db');
   try {
+    const project = join(dir, 'project');
+    const build = copyProject({ root, project, version: args.version, run });
+    compile(project, buildEnv);
     if (certificate) {
       createKeychain({ keychain, p12: args.cert, ...certificate, run });
       buildEnv.CONDUIT_MAC_KEYCHAIN = keychain;
       buildEnv.CONDUIT_MAC_SHA256 = certificate.sha256;
     }
     const config = join(dir, 'electron-builder.json');
-    writeFileSync(config, JSON.stringify(testBuildConfig(pkg.build, args)));
-    build(config, buildEnv);
+    writeFileSync(config, JSON.stringify(testBuildConfig(build, { feed: args.feed, out })));
+    pack(project, config, buildEnv);
+    checkPackedServer(out, args.version);
   } finally {
     deleteKeychain(keychain, run);
     rmSync(dir, { recursive: true, force: true });
@@ -81,16 +134,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // With a handler, Ctrl-C ends the build first and the keychain is still deleted.
   process.on('SIGINT', () => process.exit(130));
   const root = fileURLToPath(new URL('..', import.meta.url));
-  const cli = join(root, 'node_modules/electron-builder/cli.js');
+  const start = (command, args, project, env) =>
+    execFileSync(command, args, { cwd: project, env, stdio: 'inherit' });
   buildTestApp(parseArgs(process.argv.slice(2)), {
     root,
     platform: process.platform,
     env: process.env,
-    build: (config, env) =>
-      execFileSync(
+    compile: (project, env) => start('npm', ['run', 'build'], project, env),
+    pack: (project, config, env) =>
+      start(
         process.execPath,
-        [cli, '--mac', '--arm64', '--publish', 'never', '--config', config],
-        { cwd: root, env, stdio: 'inherit' },
+        [
+          ...['node_modules/electron-builder/cli.js', '--mac', '--arm64'],
+          ...['--publish', 'never', '--config', config],
+        ],
+        project,
+        env,
       ),
   });
 }
