@@ -88,6 +88,9 @@ function macErrorKind(err: unknown): 'missing-feed' | 'refused' | 'other' {
     : 'other';
 }
 
+/** Its card is about one attempt, so one window hears of it once. */
+const isInstallFailure = (m: UpdateStatus) => m.status === 'error' && m.installing === true;
+
 let lastSend: ((msg: HostToWebview) => void) | null = null;
 
 export function cgroupScopeKind(cgroup: string): string {
@@ -226,7 +229,8 @@ async function openSystemInstaller(
 }
 
 export function initUpdater(
-  deliver: (msg: HostToWebview) => void,
+  /** False when no window was there to show the message. */
+  deliver: (msg: HostToWebview) => boolean,
   onEvent: (event: string, data?: Record<string, unknown>) => void = () => {},
   windowState: () => { focused: boolean; visible: boolean } = () => ({
     focused: false,
@@ -236,8 +240,9 @@ export function initUpdater(
   if (!app.isPackaged) return () => {};
 
   const send = (msg: HostToWebview) => {
-    if (msg.type === 'updateStatus') lastStatus = msg;
-    deliver(msg);
+    const shown = deliver(msg);
+    if (msg.type !== 'updateStatus') return;
+    lastStatus = shown && isInstallFailure(msg) ? null : msg;
   };
   lastSend = send;
 
@@ -285,12 +290,18 @@ export function initUpdater(
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
-  autoUpdater.on('checking-for-update', () => {
+  const listening: Array<() => void> = [];
+  const listen: typeof autoUpdater.on = (event, listener) => {
+    listening.push(() => autoUpdater.removeListener(event, listener));
+    return autoUpdater.on(event, listener);
+  };
+
+  listen('checking-for-update', () => {
     onEvent('checking');
     send({ type: 'updateStatus', status: 'checking' });
   });
 
-  autoUpdater.on('update-available', (info) => {
+  listen('update-available', (info) => {
     pendingVersion = info.version;
     macAccepted = false;
     onEvent('available', { version: info.version });
@@ -302,7 +313,7 @@ export function initUpdater(
     });
   });
 
-  autoUpdater.on('download-progress', (progress) => {
+  listen('download-progress', (progress) => {
     send({
       type: 'updateStatus',
       status: 'downloading',
@@ -311,7 +322,7 @@ export function initUpdater(
     });
   });
 
-  autoUpdater.on('update-downloaded', (info) => {
+  listen('update-downloaded', (info) => {
     if (info.downloadedFile !== pendingDownloadedFile) autoUpdater.autoInstallOnAppQuit = true;
     pendingDownloadedFile = info.downloadedFile;
     downloadedAt = Date.now();
@@ -343,18 +354,19 @@ export function initUpdater(
     }, MISSING_FEED_RETRY_MS);
   };
 
-  autoUpdater.on('update-not-available', () => {
+  listen('update-not-available', () => {
     onEvent('up-to-date');
     send({ type: 'updateStatus', status: 'up-to-date' });
   });
 
-  autoUpdater.on('error', (err) => {
+  listen('error', (err) => {
     const kind = isMac ? macErrorKind(err) : 'other';
     if (kind === 'missing-feed') {
       onMissingFeed();
       return;
     }
     if (kind === 'refused') {
+      macInstallRequested = false;
       onEvent('refused', { version: pendingVersion, message: redactDiagnostic(err.message) });
       send({
         type: 'updateStatus',
@@ -427,7 +439,11 @@ export function initUpdater(
       clearTimeout(missingFeedTimer);
       missingFeedTimer = null;
     }
-    if (isMac) electronAutoUpdater.removeListener('update-downloaded', onMacAccepted);
+    if (isMac) {
+      electronAutoUpdater.removeListener('update-downloaded', onMacAccepted);
+      // Elsewhere the update can install on quit, after this, and a failure there is still logged.
+      for (const remove of listening) remove();
+    }
     macDownload = null;
     macAccepted = false;
     macInstallRequested = false;
@@ -521,7 +537,10 @@ export function canInstallUpdate(): boolean {
 
 /** The status a window opened on a Mac missed; elsewhere a new window starts with none. */
 export function updateStatusForNewWindow(): HostToWebview | null {
-  return process.platform === 'darwin' ? lastStatus : null;
+  if (process.platform !== 'darwin') return null;
+  const status = lastStatus;
+  if (status && isInstallFailure(status)) lastStatus = null;
+  return status;
 }
 
 /** False when there was nothing to install; the app then stays open. */

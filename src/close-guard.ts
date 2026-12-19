@@ -276,8 +276,7 @@ export interface CloseFallbackWindow {
 }
 /**
  * Destroys a window whose proceeded close is still pending after the grace period (its renderer is
- * stuck, e.g. in beforeunload). Destroy skips beforeunload, so the close cannot hang. Returns the
- * disarm, for a quit that was called off.
+ * stuck, e.g. in beforeunload). Destroy skips beforeunload, so the close cannot hang.
  */
 export function armCloseFallback(
   w: CloseFallbackWindow,
@@ -286,7 +285,7 @@ export function armCloseFallback(
     clearTimer(h: unknown): void;
     log(m: string): void;
   },
-): () => void {
+): void {
   const timer = deps.setTimer(() => {
     if (w.isDestroyed()) return;
     deps.log(
@@ -295,7 +294,6 @@ export function armCloseFallback(
     w.destroy();
   }, CLOSE_DESTROY_GRACE_MS);
   w.once('closed', () => deps.clearTimer(timer));
-  return () => deps.clearTimer(timer);
 }
 
 export interface QuitGrant {

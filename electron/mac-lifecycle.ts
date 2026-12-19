@@ -87,8 +87,9 @@ export function createHeldLayout(d: {
 }
 
 export interface UpdateQuit {
-  /** `before-quit-for-update`: the last moment every window still exists. */
+  /** The guard proceeded: closes every window, then installs once none is left. */
   begin(): void;
+  windowsClosed(): void;
   inProgress(): boolean;
   /** Teardown ran, so there is nothing left to go back to. */
   committed(): void;
@@ -100,36 +101,43 @@ export function createUpdateQuit(d: {
   platform: string;
   setQuitting(on: boolean): void;
   save(): void;
-  /** Closing hung windows can outlast the grant; its expiry must not unlock them. */
-  endGrant(): void;
-  /** Returns the disarm: a fallback left armed would destroy a window the user got back. */
-  armCloseFallbacks(): () => void;
+  openWindows(): number;
+  /** With the close fallback armed, so a hung window cannot hold up the install. */
+  closeWindows(): void;
+  /** False when there was nothing to install. */
+  install(): boolean;
   reset(): void;
 }): UpdateQuit {
-  let state: 'idle' | 'installing' | 'committed' = 'idle';
-  let disarm = () => {};
+  let state: 'idle' | 'closing' | 'installing' | 'committed' = 'idle';
+  const failed = () => {
+    // An earlier error belongs to a background check; the install itself has yet to be asked for.
+    if (state !== 'installing') return;
+    state = 'idle';
+    d.setQuitting(false);
+    d.reset();
+  };
+  const windowsClosed = () => {
+    if (state !== 'closing') return;
+    state = 'installing';
+    if (!d.install()) failed();
+  };
   return {
     begin() {
-      // electron-updater emits this event itself on Windows and Linux. Electron emits it twice on
-      // a Mac: on the request, and again once the windows are gone.
       if (d.platform !== 'darwin' || state !== 'idle') return;
-      state = 'installing';
+      state = 'closing';
       d.save();
       d.setQuitting(true);
-      d.endGrant();
-      disarm = d.armCloseFallbacks();
+      // Asked with windows open, Electron 43.8.3 installs from a window-all-closed observer it never
+      // removes: after a failed install, the next last-window close would install again.
+      if (d.openWindows() === 0) windowsClosed();
+      else d.closeWindows();
     },
-    inProgress: () => state === 'installing',
+    windowsClosed,
+    inProgress: () => state === 'closing' || state === 'installing',
     committed() {
       state = 'committed';
     },
-    failed() {
-      if (state !== 'installing') return;
-      state = 'idle';
-      disarm();
-      d.setQuitting(false);
-      d.reset();
-    },
+    failed,
   };
 }
 
@@ -164,6 +172,37 @@ export function createReadyQueue(d: {
   };
 }
 
+export interface PendingActivations {
+  add(sessionId: string): void;
+  forget(sessionId: string): void;
+  flush(): void;
+}
+
+/** Sessions an agent opened with focus: activated once listed, in a window that exists. */
+export function createPendingActivations(d: {
+  ownerWindow(sessionId: string): number | undefined;
+  isListed(sessionId: string): boolean;
+  post(windowId: number, m: HostToWebview): void;
+}): PendingActivations {
+  const pending = new Set<string>();
+  return {
+    add(sessionId) {
+      pending.add(sessionId);
+    },
+    forget(sessionId) {
+      pending.delete(sessionId);
+    },
+    flush() {
+      for (const sessionId of pending) {
+        const owner = d.ownerWindow(sessionId);
+        if (owner === undefined || !d.isListed(sessionId)) continue;
+        pending.delete(sessionId);
+        d.post(owner, { type: 'activateSession', sessionId });
+      }
+    },
+  };
+}
+
 export interface MacShellDeps {
   platform: string;
   /** The window commands go to: the focused one, else the last focused. */
@@ -185,6 +224,8 @@ export interface MacShell extends MacShellActions {
   activated(): void;
   /** The open window, or on a Mac the one restored because there was none. */
   ensureWindow(): number | undefined;
+  /** The same window, restored, shown and focused. */
+  frontWindow(): number | undefined;
 }
 
 export function createMacShell(d: MacShellDeps): MacShell {
@@ -196,8 +237,15 @@ export function createMacShell(d: MacShellDeps): MacShell {
     if (opened !== undefined) d.show(opened);
     return opened;
   };
+  const frontWindow = (): number | undefined => {
+    const open = d.openWindow();
+    if (open === undefined) return ensureWindow();
+    d.show(open);
+    return open;
+  };
   return {
     ensureWindow,
+    frontWindow,
     activated() {
       ensureWindow();
     },
@@ -206,9 +254,7 @@ export function createMacShell(d: MacShellDeps): MacShell {
       else d.spawnEmpty();
     },
     openConduit() {
-      const open = d.openWindow();
-      if (open === undefined) ensureWindow();
-      else d.show(open);
+      frontWindow();
     },
     runCommand(command) {
       const open = d.openWindow();

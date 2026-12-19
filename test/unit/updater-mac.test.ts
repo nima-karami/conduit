@@ -3,7 +3,7 @@ import type { HostToWebview } from '../../src/protocol';
 
 const h = vi.hoisted(() => {
   const { EventEmitter } = require('node:events') as typeof import('node:events');
-  const native = new EventEmitter();
+  const native = Object.assign(new EventEmitter(), { quitAndInstall: vi.fn() });
   const updater = Object.assign(new EventEmitter(), {
     logger: null as unknown,
     autoDownload: false,
@@ -11,7 +11,18 @@ const h = vi.hoisted(() => {
     checkForUpdates: vi.fn(() => Promise.resolve()),
     quitAndInstall: vi.fn(),
   });
-  return { native, updater, hasFeed: true, writable: true };
+  // MacUpdater.js: a request before Squirrel has the update installs as soon as it does.
+  const macInstall = () => {
+    let squirrelHasIt = false;
+    native.on('update-downloaded', () => {
+      squirrelHasIt = true;
+    });
+    updater.quitAndInstall.mockImplementation(() => {
+      if (squirrelHasIt) native.quitAndInstall();
+      else native.on('update-downloaded', () => native.quitAndInstall());
+    });
+  };
+  return { native, updater, macInstall, delivered: true, hasFeed: true, writable: true };
 });
 vi.mock('electron', () => ({ app: { isPackaged: true }, autoUpdater: h.native, shell: {} }));
 vi.mock('electron-updater', () => ({ autoUpdater: h.updater }));
@@ -47,6 +58,7 @@ function start(platform: string, execPath = INSTALLED) {
   vi.stubGlobal('process', { ...process, platform, execPath, env: {}, resourcesPath: '/r' });
   stop = initUpdater((m) => {
     if (m.type === 'updateStatus') sent.push(m);
+    return h.delivered;
   });
 }
 const offer = (version: string) => h.updater.emit('update-available', { version });
@@ -60,8 +72,10 @@ beforeEach(() => {
   sent.length = 0;
   h.hasFeed = true;
   h.writable = true;
+  h.delivered = true;
+  h.native.quitAndInstall.mockReset();
   h.updater.checkForUpdates.mockClear();
-  h.updater.quitAndInstall.mockClear();
+  h.updater.quitAndInstall.mockReset();
 });
 afterEach(() => {
   stop();
@@ -89,19 +103,18 @@ describe('ready on a Mac', () => {
     expect(h.native.listenerCount('update-downloaded')).toBe(0);
   });
 
-  it('ignores an install request until then, leaving nothing pending', () => {
+  it('ignores an install request until then, so the download does not install by itself', () => {
+    h.macInstall();
     start('darwin');
     offer('2.0.0');
     downloaded('2.0.0');
-    const before = h.native.listenerCount('update-downloaded');
     expect(canInstallUpdate()).toBe(false);
     expect(quitAndInstall()).toBe(false);
     h.native.emit('update-downloaded');
-    expect(h.updater.quitAndInstall).not.toHaveBeenCalled();
-    expect(h.native.listenerCount('update-downloaded')).toBe(before);
+    expect(h.native.quitAndInstall).not.toHaveBeenCalled();
     expect(canInstallUpdate()).toBe(true);
     expect(quitAndInstall()).toBe(true);
-    expect(h.updater.quitAndInstall).toHaveBeenCalledOnce();
+    expect(h.native.quitAndInstall).toHaveBeenCalledOnce();
   });
 
   it('starts over when a newer version is offered', () => {
@@ -158,6 +171,19 @@ describe('an install that fails', () => {
     });
     fail('net::ERR_CONNECTION_RESET');
     await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)).not.toHaveProperty('installing');
+  });
+
+  it('is over once the update is refused, so a later error is not an install failure', async () => {
+    start('darwin');
+    offer('2.0.0');
+    downloaded('2.0.0');
+    h.native.emit('update-downloaded');
+    quitAndInstall();
+    fail('bad signature', { domain: 'SQRLCodeSignatureErrorDomain' });
+    fail('net::ERR_CONNECTION_RESET');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)).toMatchObject({ status: 'error' });
     expect(sent.at(-1)).not.toHaveProperty('installing');
   });
 
@@ -265,4 +291,63 @@ describe('the status for a new window', () => {
     downloaded('2.0.0');
     expect(updateStatusForNewWindow()).toBeNull();
   });
+
+  const failInstall = async () => {
+    start('darwin');
+    offer('2.0.0');
+    downloaded('2.0.0');
+    h.native.emit('update-downloaded');
+    quitAndInstall();
+    fail('ShipIt failed');
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it('tells one window about an install that failed with none open', async () => {
+    h.delivered = false;
+    await failInstall();
+    expect(updateStatusForNewWindow()).toMatchObject({ status: 'error', installing: true });
+    expect(updateStatusForNewWindow()).toBeNull();
+  });
+
+  it('does not repeat an install failure that an open window already got', async () => {
+    await failInstall();
+    expect(updateStatusForNewWindow()).toBeNull();
+  });
+});
+
+describe('after the updater stopped', () => {
+  // AppUpdater has an error listener of its own, so a late error never throws.
+  beforeEach(() => {
+    h.updater.on('error', () => {});
+  });
+  const late = () => {
+    sent.length = 0;
+    offer('3.0.0');
+    downloaded('3.0.0');
+    h.native.emit('update-downloaded');
+    h.updater.emit('update-not-available');
+  };
+
+  it('hears nothing more on a Mac, so no late event starts a timer', async () => {
+    start('darwin');
+    stop();
+    late();
+    h.updater.checkForUpdates.mockClear();
+    fail('Cannot find latest-mac.yml', { code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' });
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    expect(sent).toEqual([]);
+    expect(h.updater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it.each(['linux', 'win32'])(
+    'still reports an install-on-quit failure on %s, which comes after the stop',
+    async (platform) => {
+      start(platform);
+      stop();
+      sent.length = 0;
+      fail('installer missing');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent.at(-1)).toMatchObject({ status: 'error' });
+    },
+  );
 });

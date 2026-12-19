@@ -745,14 +745,6 @@ describe('armCloseFallback', () => {
     expect(d.log.mock.calls[0]?.[0]).toContain('window 7');
   });
 
-  it('a disarmed fallback never destroys the window', () => {
-    const { w } = fakeWindow();
-    const disarm = armCloseFallback(w, deps());
-    disarm();
-    vi.advanceTimersByTime(CLOSE_DESTROY_GRACE_MS);
-    expect(w.destroy).not.toHaveBeenCalled();
-  });
-
   it('a window that closes in time is not destroyed', () => {
     const { w, closed } = fakeWindow();
     const d = deps();
