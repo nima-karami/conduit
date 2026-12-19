@@ -1,6 +1,6 @@
-import { unlink } from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { atomicWriteFile } from '../../src/atomic-write';
+import { atomicWriteFile, retrySharingViolation } from '../../src/atomic-write';
 import { readBlob } from '../../src/config';
 import type { ScrollbackPort, ServerEventSink } from '../../src/contracts/server-ports';
 import type { FirstPaint } from '../../src/contracts/terminal-link';
@@ -19,7 +19,7 @@ export const GAP_MARKER = '\r\n\x1b[2m— output may be missing here —\x1b[0m\
 export interface ScrollbackFiles {
   read(fileName: string): string | undefined;
   write(fileName: string, blob: string): void | Promise<void>;
-  remove(fileName: string): void;
+  remove(fileName: string): void | Promise<void>;
 }
 
 export function diskScrollbackFiles(dir: string, log: (message: string) => void): ScrollbackFiles {
@@ -35,8 +35,12 @@ export function diskScrollbackFiles(dir: string, log: (message: string) => void)
         });
       });
     },
-    remove(fileName) {
-      unlink(join(dir, fileName), () => {});
+    async remove(fileName) {
+      try {
+        await retrySharingViolation(() => unlink(join(dir, fileName)));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
     },
   };
 }
@@ -48,6 +52,13 @@ export interface ServerScrollbackDeps {
   sizeOf(sessionId: string): TermGeometry | undefined;
   /** `scrollbackPersistence`: the ring is kept in memory regardless, only the file is gated. */
   recording(): boolean;
+  log?(message: string): void;
+}
+
+interface PendingFile {
+  done: Promise<void>;
+  remove: boolean;
+  blob?: string;
 }
 
 /** The ring + files (D18). The runtime appends on its credit path; W4 uses the ScrollbackPort half. */
@@ -56,27 +67,28 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   /** A file a newer version wrote is never read back or overwritten this run. */
   private readonly gate: ScrollbackWriteGate;
   private readonly hydrated = new Set<string>();
-  private readonly pendingWrites = new Set<Promise<void>>();
-  private writeFailure: { error: unknown } | undefined;
+  private readonly forgotten = new Set<string>();
+  private readonly pendingFiles = new Map<string, PendingFile>();
+  private readonly writeFailures = new Map<string, unknown>();
 
   constructor(private readonly deps: ServerScrollbackDeps) {
     this.gate = new ScrollbackWriteGate((name) => deps.files.read(name));
     this.store = new ScrollbackStore(
       (sessionId, blob) => {
-        if (!deps.recording()) return;
         const name = scrollbackFileName(sessionId);
-        this.gate.run(name, () => this.trackWrite(() => deps.files.write(name, blob)));
+        this.updateFile(name, blob);
       },
       {
         send: (sessionId, data) => deps.emit('term.show', { sessionId, data }),
         recording: () => true,
+        persisting: deps.recording,
       },
     );
   }
 
   /** PTY output from the active stream; the caller grants hc credit after this returns. */
   append(sessionId: string, data: string, size: TermGeometry | undefined): void {
-    this.hydrate(sessionId);
+    if (!this.hydrate(sessionId)) return;
     this.store.append(sessionId, data, size);
   }
 
@@ -92,30 +104,31 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
 
   /** A launch is about to run: what the ring holds now precedes it (`replayBeforeLaunch`). */
   launchStarted(sessionId: string): void {
+    if (this.forgotten.delete(sessionId)) this.hydrated.add(sessionId);
     this.hydrate(sessionId);
     this.store.markLaunch(sessionId);
   }
 
   replayBeforeLaunch(sessionId: string): FirstPaint | null {
-    this.hydrate(sessionId);
+    if (!this.hydrate(sessionId)) return null;
     const replay = this.store.replayBeforeLaunch(sessionId);
     return replay ? { data: replay.data, replay: replay.runs } : null;
   }
 
   replayForColdStart(sessionId: string): FirstPaint | null {
-    this.hydrate(sessionId);
+    if (!this.hydrate(sessionId)) return null;
     const replay = this.store.replayForColdStart(sessionId, () => undefined);
     return replay?.data ? { data: replay.data, replay: replay.runs } : null;
   }
 
   replayForView(sessionId: string): FirstPaint | null {
-    this.hydrate(sessionId);
+    if (!this.hydrate(sessionId)) return null;
     const replay = this.store.replayForView(sessionId);
     return replay?.data ? { data: replay.data, replay: replay.runs } : null;
   }
 
   show(sessionId: string, data: string): void {
-    this.hydrate(sessionId);
+    if (!this.hydrate(sessionId)) return;
     const size = this.deps.sizeOf(sessionId);
     if (size) this.store.show(sessionId, data, size);
     else {
@@ -129,42 +142,72 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   }
 
   forget(sessionId: string): void {
+    if (this.forgotten.has(sessionId)) return;
+    this.forgotten.add(sessionId);
     this.store.drop(sessionId);
     this.hydrated.delete(sessionId);
     const name = scrollbackFileName(sessionId);
-    this.gate.run(name, () => this.deps.files.remove(name));
+    this.writeFailures.delete(name);
+    this.updateFile(name, undefined);
+  }
+
+  recordingChanged(): void {
+    this.store.persistenceChanged();
   }
 
   async flushPending(): Promise<void> {
     this.store.flushPending();
-    await Promise.all([...this.pendingWrites]);
-    if (this.writeFailure) throw this.writeFailure.error;
+    await Promise.all(Array.from(this.pendingFiles.values(), (file) => file.done));
+    for (const error of this.writeFailures.values()) throw error;
   }
 
-  private hydrate(sessionId: string): void {
-    if (this.hydrated.has(sessionId)) return;
+  private hydrate(sessionId: string): boolean {
+    if (this.forgotten.has(sessionId)) return false;
+    if (this.hydrated.has(sessionId)) return true;
     this.hydrated.add(sessionId);
     const restored = this.gate.restore(scrollbackFileName(sessionId));
     for (const segment of restored?.segments ?? [])
       this.store.append(sessionId, segment.data, segment.geometry);
     if (restored?.beforeLaunch !== undefined)
       this.store.markLaunch(sessionId, restored.beforeLaunch);
+    return true;
   }
 
-  private trackWrite(write: () => void | Promise<void>): void {
-    let pending: Promise<void>;
+  private updateFile(name: string, blob: string | undefined): void {
+    this.gate.run(name, () => {
+      const pending = this.pendingFiles.get(name);
+      if (pending) {
+        // A delete invalidates queued snapshots from the old launch. A snapshot from a new
+        // launch follows that delete and replaces any earlier snapshot from the new launch.
+        if (blob === undefined) pending.remove = true;
+        pending.blob = blob;
+        return;
+      }
+      const file: PendingFile = { done: Promise.resolve(), remove: blob === undefined, blob };
+      this.pendingFiles.set(name, file);
+      file.done = this.drainFile(name, file);
+    });
+  }
+
+  private async drainFile(name: string, file: PendingFile): Promise<void> {
     try {
-      pending = Promise.resolve(write());
-    } catch (error) {
-      pending = Promise.reject(error);
+      while (file.remove || file.blob !== undefined) {
+        const blob = file.remove ? undefined : file.blob;
+        if (file.remove) file.remove = false;
+        else file.blob = undefined;
+        try {
+          const pending =
+            blob === undefined ? this.deps.files.remove(name) : this.deps.files.write(name, blob);
+          if (pending) await pending;
+          if (blob !== undefined) this.writeFailures.delete(name);
+        } catch (error) {
+          if (blob === undefined)
+            this.deps.log?.(`scrollback: remove ${name} failed: ${String(error)}`);
+          else if (!file.remove) this.writeFailures.set(name, error);
+        }
+      }
+    } finally {
+      this.pendingFiles.delete(name);
     }
-    this.pendingWrites.add(pending);
-    void pending.then(
-      () => this.pendingWrites.delete(pending),
-      (error) => {
-        this.writeFailure ??= { error };
-        this.pendingWrites.delete(pending);
-      },
-    );
   }
 }

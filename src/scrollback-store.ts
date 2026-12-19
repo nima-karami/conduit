@@ -11,18 +11,20 @@ import {
   serializeScrollback,
 } from './scrollback-persistence';
 
-const PERSIST_DEBOUNCE_MS = 250;
+const PERSIST_CHECKPOINT_MS = 5000;
 
 export interface ScrollbackStoreOptions {
   /** Delivers a host-composed line to the session's terminal. */
   send: (sessionId: string, data: string) => void;
   /** Whether the session's stream is being recorded (scrollback persistence is on). */
   recording: () => boolean;
+  /** Whether to write the in-memory ring to disk. */
+  persisting?: () => boolean;
   cap?: number;
 }
 
 /**
- * Every session's scrollback ring (T2) and its debounced write to disk. A segment's geometry is
+ * Every session's scrollback ring (T2) and its disk checkpoints. A segment's geometry is
  * stamped when its bytes arrive, so a flush never has to ask a PTY that may already be gone.
  */
 export class ScrollbackStore {
@@ -35,6 +37,7 @@ export class ScrollbackStore {
   private readonly send: (sessionId: string, data: string) => void;
   private readonly recording: () => boolean;
   private readonly cap: number;
+  private readonly persisting: () => boolean;
 
   constructor(
     private readonly persist: (sessionId: string, blob: string) => void,
@@ -43,6 +46,7 @@ export class ScrollbackStore {
     this.send = options.send;
     this.recording = options.recording;
     this.cap = options.cap ?? SCROLLBACK_CAP_BYTES;
+    this.persisting = options.persisting ?? (() => true);
   }
 
   append(sessionId: string, chunk: string, geometry: TermGeometry | undefined): void {
@@ -58,13 +62,17 @@ export class ScrollbackStore {
       const trimmed = had + chunk.length - ring.charCount;
       this.beforeLaunch.set(sessionId, Math.max(0, before - trimmed));
     }
-    if (this.timers.has(sessionId)) return;
+    this.scheduleCheckpoint(sessionId);
+  }
+
+  private scheduleCheckpoint(sessionId: string): void {
+    if (!this.persisting() || this.timers.has(sessionId)) return;
     this.timers.set(
       sessionId,
       setTimeout(() => {
         this.timers.delete(sessionId);
         this.flush(sessionId);
-      }, PERSIST_DEBOUNCE_MS),
+      }, PERSIST_CHECKPOINT_MS),
     );
   }
 
@@ -108,6 +116,7 @@ export class ScrollbackStore {
   /** A new launch starts here: what the ring holds now is the launches before it. */
   markLaunch(sessionId: string, at = this.heldChars(sessionId)): void {
     this.beforeLaunch.set(sessionId, at);
+    if (this.rings.has(sessionId)) this.scheduleCheckpoint(sessionId);
   }
   private heldChars(sessionId: string): number {
     const ring = this.rings.get(sessionId);
@@ -131,9 +140,13 @@ export class ScrollbackStore {
     return attachReplay(this.rings.get(sessionId)?.toRing() ?? []);
   }
 
-  /** Writes now; a pending debounced write is cancelled, so it can't land after this one. */
+  /** Writes now and cancels the pending checkpoint for this ring. */
   flush(sessionId: string): void {
     this.cancelTimer(sessionId);
+    if (this.persisting()) this.writeSnapshot(sessionId);
+  }
+
+  private writeSnapshot(sessionId: string): void {
     const ring = this.rings.get(sessionId);
     if (!ring) return;
     const beforeLaunch = this.beforeLaunch.get(sessionId);
@@ -153,7 +166,23 @@ export class ScrollbackStore {
   }
 
   flushPending(): void {
-    for (const sessionId of [...this.timers.keys()]) this.flush(sessionId);
+    for (const sessionId of this.rings.keys()) this.flush(sessionId);
+  }
+
+  persistenceChanged(): void {
+    if (!this.persisting()) {
+      for (const sessionId of this.timers.keys()) {
+        this.cancelTimer(sessionId);
+        this.writeSnapshot(sessionId);
+      }
+      return;
+    }
+    // Output received while disabled is still in the ring, even if the session is idle now.
+    for (const [sessionId, ring] of this.rings) {
+      const last = this.written.get(sessionId);
+      if (last?.version !== ring.version || last.beforeLaunch !== this.beforeLaunch.get(sessionId))
+        this.scheduleCheckpoint(sessionId);
+    }
   }
 
   drop(sessionId: string): void {

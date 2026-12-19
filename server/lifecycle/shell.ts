@@ -180,8 +180,31 @@ export class ServerLifecycle {
       const mode = this.stopMode;
       this.frozenMode = mode;
       const killed = await withinBudget(async () => {
-        const count = mode === 'stopAll' ? await this.options.core.killSessions() : 0;
-        await this.options.core.persist();
+        let count = 0;
+        let killFailure: { error: unknown } | undefined;
+        try {
+          if (mode === 'stopAll') {
+            // A stalled hc request must leave time to save output within the same stop deadline.
+            count = await withinBudget(
+              () => this.options.core.killSessions(),
+              STOP_KILL_PERSIST_BUDGET_MS - 1_000,
+              'stop kill timeout',
+            );
+          }
+        } catch (error) {
+          killFailure = { error };
+        }
+        try {
+          await this.options.core.persist();
+        } catch (error) {
+          if (killFailure)
+            throw new AggregateError(
+              [killFailure.error, error],
+              'Terminal kill and persist failed',
+            );
+          throw error;
+        }
+        if (killFailure) throw killFailure.error;
         return count;
       });
       return {
@@ -196,13 +219,14 @@ export class ServerLifecycle {
   }
 }
 
-async function withinBudget<T>(work: () => Promise<T>): Promise<T> {
+async function withinBudget<T>(
+  work: () => Promise<T>,
+  budget = STOP_KILL_PERSIST_BUDGET_MS,
+  message = 'stop kill/persist timeout',
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error('stop kill/persist timeout')),
-      STOP_KILL_PERSIST_BUDGET_MS,
-    );
+    timer = setTimeout(() => reject(new Error(message)), budget);
   });
   try {
     return await Promise.race([work(), timeout]);

@@ -543,7 +543,9 @@ describe('TerminalRuntime races', () => {
         write: (n, b) => {
           files.set(n, b);
         },
-        remove: (n) => files.delete(n),
+        remove: (n) => {
+          files.delete(n);
+        },
       },
     });
     services.runtime.resize('s9', { cols: 70, rows: 20 });

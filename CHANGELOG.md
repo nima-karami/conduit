@@ -14,6 +14,7 @@ All notable user-facing changes to Conduit. Format follows
 - Conduit does less work to keep the Messages list up to date.
 - Unread threads in **Needs you** are now in time order with everything else.
 - Taking the size of a terminal on a linked machine resizes its program once, straight to the final size.
+- Busy terminals write far less to your disk. Stopping or updating Conduit still saves their latest output.
 
 ## [0.82.0] — 2026-12-19
 
