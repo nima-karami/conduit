@@ -83,7 +83,12 @@ export function isHeldCombo(
 type Item = MenuItemConstructorOptions;
 const separator: Item = { type: 'separator' };
 
-function template(state: MenuState, actions: MacShellActions, appName: string): Item[] {
+function template(
+  state: MenuState,
+  fullScreen: boolean,
+  actions: MacShellActions,
+  appName: string,
+): Item[] {
   const run =
     (command: MenuCommand['command']): Item['click'] =>
     (_item, _window, event) =>
@@ -157,7 +162,7 @@ function template(state: MenuState, actions: MacShellActions, appName: string): 
         command('openReview', 'Review Changes'),
         separator,
         {
-          label: 'Enter Full Screen',
+          label: fullScreen ? 'Exit Full Screen' : 'Enter Full Screen',
           role: 'togglefullscreen',
           accelerator: 'Control+Command+F',
         },
@@ -200,24 +205,36 @@ function template(state: MenuState, actions: MacShellActions, appName: string): 
   ];
 }
 
-export function createAppMenu<M>({ Menu, actions, appName }: AppMenuDeps<M>): AppMenuSurface {
+export interface AppMenu extends AppMenuSurface {
+  /** Whether the focused window is in full screen. Electron leaves the item's label as built. */
+  setFullScreen(fullScreen: boolean): void;
+}
+
+export function createAppMenu<M>({ Menu, actions, appName }: AppMenuDeps<M>): AppMenu {
   let combos: MenuState['combos'] = {};
+  let state: MenuState = { combos, disabled: NO_WINDOW_DISABLED };
+  let fullScreen = false;
   let shown = '';
   let disposed = false;
 
-  const show = (state: MenuState) => {
+  const show = () => {
     // A rebuild closes a menu the user has open.
-    const next = JSON.stringify(state);
+    const next = JSON.stringify([state, fullScreen]);
     if (disposed || next === shown) return;
     shown = next;
-    Menu.setApplicationMenu(Menu.buildFromTemplate(template(state, actions, appName)));
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template(state, fullScreen, actions, appName)));
   };
 
-  const surface: AppMenuSurface = {
-    setState(state) {
+  const surface: AppMenu = {
+    setState(next) {
       // The last window's bindings still hold with none open.
-      if (state) combos = state.combos;
-      show(state ?? { combos, disabled: NO_WINDOW_DISABLED });
+      if (next) combos = next.combos;
+      state = next ?? { combos, disabled: NO_WINDOW_DISABLED };
+      show();
+    },
+    setFullScreen(on) {
+      fullScreen = on;
+      show();
     },
     dispose() {
       if (disposed) return;

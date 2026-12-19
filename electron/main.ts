@@ -1042,6 +1042,8 @@ function createWindow(opts: {
   // bounds survive a restart even without a session change (Slice C).
   w.on('resize', () => schedulePersistLayout?.());
   w.on('move', () => schedulePersistLayout?.());
+  w.on('enter-full-screen', () => menuStates?.fullScreen(w.id, true));
+  w.on('leave-full-screen', () => menuStates?.fullScreen(w.id, false));
   // Stop taskbar flash when the window regains focus (T1A). Track most-recently-focused
   // for launch-target routing when no window currently holds OS focus.
   w.on('blur', () => {
@@ -5859,6 +5861,7 @@ app.whenReady().then(() => {
     menuStates = createMenuStates({
       focusedWindow: () => focusedWindowId,
       apply: (state) => appMenu.setState(state),
+      applyFullScreen: (on) => appMenu.setFullScreen(on),
       rejected: (windowId) => log.warn('menu', 'malformed menu state ignored', { windowId }),
     });
   else Menu.setApplicationMenu(null);

@@ -1,14 +1,9 @@
 // The renderer's side of the macOS menus: what main shows, and what a chosen item runs.
 // See docs/specs/2026-12-18-mac-app.md §2.
-import {
-  MENU_COMMAND_IDS,
-  type MenuCommand,
-  type MenuCommandId,
-  type MenuState,
-} from '../src/contracts/mac-shell';
+import { MENU_COMMAND_IDS, type MenuCommandId, type MenuState } from '../src/contracts/mac-shell';
 import type { AppSettings } from '../src/settings';
 import { decideShortcut } from './decide-shortcut';
-import { effectiveCombo, SHORTCUT_ACTIONS } from './shortcuts';
+import { effectiveCombo, matchCombo, SHORTCUT_ACTIONS } from './shortcuts';
 import { isDialogEntry, isEditorEntry, isTerminalEntry, isTypingEntry } from './typing-guard';
 
 type Shortcuts = AppSettings['shortcuts'];
@@ -60,35 +55,65 @@ export function createMenuReporter(post: (state: MenuState) => void): (state: Me
   };
 }
 
-export function runMenuCommand(
-  { command, byKey }: MenuCommand,
-  o: {
-    shortcuts: Shortcuts;
-    focused: Element | null;
-    run: (command: MenuCommand['command']) => void;
-  },
-): void {
-  if (byKey && command !== 'openAbout' && command !== 'openReleaseNotes') {
-    const combo = comboOf(command, o.shortcuts);
-    const mods = combo.split('+').slice(0, -1);
-    const inEditor = isEditorEntry(o.focused);
-    const allowed = decideShortcut(
+/** A Cyrillic layout, or Option, types another character, yet macOS still matches the menu's key. */
+function pressesCombo(e: KeyboardEvent, combo: string): boolean {
+  if (matchCombo(e, combo)) return true;
+  const letter = /^Key([A-Z])$/.exec(e.code)?.[1];
+  if (!letter || e.key.length !== 1 || e.key <= '~') return false;
+  const { metaKey, ctrlKey, altKey, shiftKey } = e;
+  return matchCombo({ key: letter, metaKey, ctrlKey, altKey, shiftKey }, combo);
+}
+
+function refusesMenuKey(e: KeyboardEvent, target: Element | null, shortcuts: Shortcuts): boolean {
+  if (!e.metaKey) return false;
+  const inEditor = isEditorEntry(target);
+  return MENU_COMMAND_IDS.some((id) => {
+    const combo = comboOf(id, shortcuts);
+    if (!pressesCombo(e, combo)) return false;
+    return !decideShortcut(
       {
-        inTerminal: isTerminalEntry(o.focused),
+        inTerminal: isTerminalEntry(target),
         mac: true,
-        macCommand: mods.includes('Mod') && !mods.includes('Ctrl'),
+        macCommand: !e.ctrlKey,
         inEditor,
-        inFormField: !inEditor && isTypingEntry(o.focused),
-        inDialog: isDialogEntry(o.focused),
-        // The menu only gets a key the page left alone (plan P3).
+        inFormField: !inEditor && isTypingEntry(target),
+        inDialog: isDialogEntry(target),
         defaultPrevented: false,
         combo,
       },
-      command,
+      id,
     );
-    if (!allowed) return;
-  }
-  o.run(command);
+  });
+}
+
+/**
+ * Keeps the keys the focus rules refuse from the menu, so every command it sends was chosen in it.
+ * Main can't tell the two apart: Electron reports any choice without a mouse button as a shortcut,
+ * with the modifiers of whatever event came last.
+ */
+export function refuseMenuKeys(target: Window, shortcuts: () => Shortcuts): () => void {
+  const refuse = (e: KeyboardEvent, el: Element | null) => {
+    if (refusesMenuKey(e, el, shortcuts())) e.preventDefault();
+  };
+  // Monaco and ProseMirror skip a prevented key, so theirs is refused after they have seen it.
+  const ownsKeys = (el: Element | null) =>
+    isEditorEntry(el) || (el instanceof HTMLElement && el.isContentEditable);
+  const elementOf = (e: KeyboardEvent) => (e.target instanceof Element ? e.target : null);
+  // Capture, because a field may stop the key before it bubbles here.
+  const onCapture = (e: KeyboardEvent) => {
+    const el = elementOf(e);
+    if (!ownsKeys(el)) refuse(e, el);
+  };
+  const onBubble = (e: KeyboardEvent) => {
+    const el = elementOf(e);
+    if (ownsKeys(el)) refuse(e, el);
+  };
+  target.addEventListener('keydown', onCapture, true);
+  target.addEventListener('keydown', onBubble);
+  return () => {
+    target.removeEventListener('keydown', onCapture, true);
+    target.removeEventListener('keydown', onBubble);
+  };
 }
 
 /** The part of a Monaco editor undo needs. */
