@@ -1,3 +1,4 @@
+import { capStatusText } from '../agent-status-text';
 import { judgePersistedVersion } from '../contracts/session-identity';
 import {
   type Handle,
@@ -83,6 +84,13 @@ export interface MessageStore {
   onChange(cb: (change?: StoreChange) => void): () => void;
 }
 export const RETENTION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const THREAD_PREVIEW_CHARS = 160;
+
+function threadPreview(body: string): string {
+  // Bound the input before splitting; each code point can occupy two UTF-16 units.
+  const prefix = body.slice(0, 2 * (THREAD_PREVIEW_CHARS + 1)).split('\n', 1)[0];
+  return capStatusText(prefix, THREAD_PREVIEW_CHARS);
+}
 
 interface State {
   /** Insertion order = log order. */
@@ -494,7 +502,7 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
         out.push({
           threadId,
           subject: ms.find((m) => m.subject !== '')?.subject ?? '',
-          firstLine: ms[0].body.split('\n')[0],
+          firstLine: threadPreview(ms[0].body),
           participants: [...participants],
           topPriority,
           lastAt: ms[ms.length - 1].sentAt,

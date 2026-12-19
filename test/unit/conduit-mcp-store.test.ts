@@ -353,6 +353,14 @@ describe('createMessageStore', () => {
     expect(ts[1]).toMatchObject({ firstLine: 'first line', unreadFor: ['you'] });
   });
 
+  it('bounds the thread preview without splitting Unicode or changing the message body', async () => {
+    const { store } = await loaded();
+    const body = `${'🌱'.repeat(300)}\nsecond line`;
+    await store.append(msg({ body }), []);
+    expect(store.threads()[0].firstLine).toBe(`${'🌱'.repeat(159)}…`);
+    expect(store.thread('t_1')[0].body).toBe(body);
+  });
+
   it('thread is sentAt ascending', async () => {
     const { store } = await loaded();
     const late = msg({ sentAt: '2026-10-25T12:00:00.000Z' });
