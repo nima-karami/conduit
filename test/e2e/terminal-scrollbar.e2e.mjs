@@ -4,7 +4,8 @@
  * xterm pauses off screen and then postpones its canvas resize, but not its scrollbar's: a resize
  * that lands before xterm learns it is back leaves the scrollbar on the old height until the next
  * line of output. Real windows hit that order about half the time, so the visibility report is held
- * back here to make it happen every time.
+ * back here to make it happen every time, and so is the idle time in which xterm would otherwise do
+ * the postponed resize early.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -54,6 +55,20 @@ try {
         }, options);
       }
     };
+    const idle = window.requestIdleCallback.bind(window);
+    const waiting = new Set();
+    let lastId = 0;
+    window.requestIdleCallback = (callback, options) => {
+      const id = ++lastId;
+      waiting.add(id);
+      const after = (frames) => {
+        if (frames > 0) requestAnimationFrame(() => after(frames - 1));
+        else idle((deadline) => waiting.delete(id) && callback(deadline), options);
+      };
+      after(4);
+      return id;
+    };
+    window.cancelIdleCallback = (id) => waiting.delete(id);
   });
   await page.reload();
   await page.waitForFunction(() => !!window.agentDeck);

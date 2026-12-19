@@ -45,7 +45,8 @@ const FONT_DELAY_MS = 6000;
 
 /**
  * Waits for the session's terminal to have refit after the late face arrived: cells as wide as
- * the real face's advance and the screen inside its pane. These are the facts judged next, so a
+ * the real face's advance and the screen filling its pane. Fitting inside is not enough: xterm's
+ * starting 80x24 does too, and a hidden window's frames put the first fit up to seconds later. A
  * terminal that never gets there times out here and is then reported by the judges, not hidden.
  */
 async function waitTerminalSettled(page, id) {
@@ -65,7 +66,8 @@ async function waitTerminalSettled(page, id) {
         return (
           Math.abs(box.width / t.cols - expected) < 0.05 &&
           box.height > 0 &&
-          box.height <= pane.clientHeight
+          box.height <= pane.clientHeight &&
+          pane.clientHeight - box.height < 2 * (box.height / t.rows)
         );
       },
       id,
