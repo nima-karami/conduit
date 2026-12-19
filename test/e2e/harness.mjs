@@ -34,12 +34,13 @@ import {
 import { onPath, resolveHcBinary } from './hc-binary.mjs';
 import { loadPlaywright } from './load-playwright.mjs';
 import { acquireE2eLock, setBelowNormal } from './local-guard.mjs';
-import { killMacTree } from './mac-process-helpers.mjs';
+import { killMacTree, macLeftovers } from './mac-process-helpers.mjs';
 import {
   defaultShellAgent,
   e2ePlatformSupported,
   notRunOutcome,
   parseSttySize,
+  profileRoot,
   shellPromptPattern,
   uriPathKey,
   windowsOnlySkipMessage,
@@ -186,12 +187,42 @@ const pendingTeardown = new Map();
  */
 const hcOnlyProfiles = new Set();
 
+/** Profiles whose server teardown ran, for the Mac's check that nothing of them is left. */
+const tornDown = new Set();
+
+/**
+ * The exit code once every teardown ran. A Mac pass that left a process of its own profile running,
+ * or could not look, is a failure.
+ */
+async function codeAfterLeftovers(code) {
+  if (process.platform !== 'darwin') return code;
+  let dirty = false;
+  for (const dir of tornDown) {
+    try {
+      const left = await macLeftovers(dir, teardownNames(dir, process.platform, tmpdir()));
+      if (left.length === 0) continue;
+      const list = left.map((p) => `${p.pid} ${p.program}`).join(', ');
+      console.error(`[${scenarioName()}] FAIL ✗ left running after teardown: ${list}`);
+    } catch (e) {
+      console.error(`[${scenarioName()}] FAIL ✗ could not check for leftovers:`, e?.message || e);
+    }
+    dirty = true;
+  }
+  return dirty && code === 0 ? 1 : code;
+}
+
 /** Runs after Electron is gone; teardownScenarioServer logs its own failures and only the session guard throws. */
 async function teardownServerFor(app) {
   const userDataDir = pendingTeardown.get(app);
   if (!userDataDir) return;
   pendingTeardown.delete(app);
+  await teardownProfile(userDataDir);
+}
+
+/** The one way a profile's server and hc are stopped, so a Mac run checks every profile it used. */
+async function teardownProfile(userDataDir) {
   hcOnlyProfiles.delete(userDataDir);
+  tornDown.add(userDataDir);
   await teardownScenarioServer({
     userDataDir,
     tmpdir: tmpdir(),
@@ -283,7 +314,7 @@ const runId = () => process.env.E2E_RUN_ID || `solo-${process.pid}`;
  * @param {string} [label]
  */
 export function profileDir(label = '') {
-  return mkdtempSync(join(tmpdir(), `${profilePrefix(runId())}${label ? `${label}-` : ''}`));
+  return mkdtempSync(join(profileRoot(), `${profilePrefix(runId())}${label ? `${label}-` : ''}`));
 }
 
 function assertRunScopedProfile(args = []) {
@@ -424,18 +455,13 @@ export function finishScenario(code) {
       }
     }
     for (const dir of [...hcOnlyProfiles]) {
-      hcOnlyProfiles.delete(dir);
       try {
-        await teardownScenarioServer({
-          userDataDir: dir,
-          tmpdir: tmpdir(),
-          log: (...a) => console.log(`[${scenarioName()}]`, ...a),
-        });
+        await teardownProfile(dir);
       } catch (e) {
         console.error('[harness] server teardown failed:', e?.message || e);
       }
     }
-    process.exit(code);
+    process.exit(await codeAfterLeftovers(code));
   })();
   return finishing;
 }

@@ -5,7 +5,15 @@
  */
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, fixtureMkdtemp, pollUntil, profileDir, tapBridge, typeLine } from './harness.mjs';
+import {
+  assert,
+  fixtureMkdtemp,
+  logicalLines,
+  pollUntil,
+  profileDir,
+  tapBridge,
+  typeLine,
+} from './harness.mjs';
 import { macPreloadSource } from './mac-preload-helpers.mjs';
 import { notRunReason } from './platform.mjs';
 
@@ -60,10 +68,34 @@ export const clickDock = (app) =>
     electronApp.emit('activate', {}, false);
   });
 
+const exposed = new WeakSet();
+
+/**
+ * `window.__terms` (terminal-pane.tsx) in this page and in every window opened later. A pane looks
+ * for it once, when it mounts, which in a reopened window is before a scenario can reach the page.
+ */
+async function exposeTerminals(page) {
+  const context = page.context();
+  if (!exposed.has(context)) {
+    exposed.add(context);
+    await context.addInitScript(() => {
+      window.__terms = {};
+    });
+    await page.evaluate(() => {
+      window.__terms ??= {};
+    });
+  }
+  assert(
+    await page.evaluate(() => !!window.__terms),
+    'this window loaded without __terms, so its terminals cannot be read (a harness fault)',
+  );
+}
+
 /** Records every host message type the mac scenarios assert on, and the latest settings. */
 export async function readyPage(page) {
   await page.waitForLoadState('domcontentloaded');
   await page.waitForFunction(() => !!window.agentDeck, null, { timeout: 20_000 });
+  await exposeTerminals(page);
   await page.evaluate(() => {
     if (window.__mac) return;
     window.__mac = { settings: null, settled: 0, updates: [], commands: [], asks: 0 };
@@ -91,22 +123,54 @@ export const waitForSession = (page, sessionId) =>
     timeout: 20_000,
   });
 
-let pidAsk = 0;
+let shellAsks = 0;
 
-/** The shell's own pid, asked afresh each time: replayed scrollback holds the earlier answers. */
-export async function shellPid(page, sessionId) {
-  pidAsk += 1;
-  const tag = `E2EPID${pidAsk}`;
-  await page.waitForFunction((id) => (window.__capBy?.[id] ?? '').length > 0, sessionId, {
-    timeout: 20_000,
-  });
-  await typeLine(page, sessionId, `echo ${tag}=$$`);
-  const found = await page.waitForFunction(
-    ({ id, t }) => new RegExp(`${t}=(\\d+)`).exec(window.__capBy?.[id] ?? '')?.[1] ?? null,
-    { id: sessionId, t: tag },
-    { timeout: 20_000 },
+/**
+ * Has the shell print its own pid, and reads the answer off the rendered terminal. `line` is what it
+ * printed, for `sameShell` to look for later.
+ * @returns {Promise<{ pid: number, line: string }>}
+ */
+export async function askShell(page, sessionId) {
+  shellAsks += 1;
+  const tag = `E2EPID${shellAsks}`;
+  await until(
+    async () => (await logicalLines(page, sessionId))?.some((l) => l.trim() !== ''),
+    `the terminal of ${sessionId} to show anything`,
+    20_000,
   );
-  return Number(await found.jsonValue());
+  await typeLine(page, sessionId, `echo ${tag}=$$`);
+  const line = await until(
+    async () =>
+      (await logicalLines(page, sessionId))?.find((l) => new RegExp(`^${tag}=\\d+$`).test(l)),
+    `the shell of ${sessionId} to answer ${tag}`,
+    20_000,
+  );
+  return { pid: Number(line.slice(tag.length + 1)), line };
+}
+
+/**
+ * The reopened window shows the terminal as it was left, and typing reaches the same shell. A quiet
+ * shell sends nothing new, so what is on screen can only be the history hc replays on attach
+ * (electron/terminal-host.ts `attach`). Nothing is typed before that is checked.
+ */
+export async function sameShell(page, sessionId, before, what) {
+  const back = await pollUntil(
+    async () => (await logicalLines(page, sessionId))?.includes(before.line),
+    20_000,
+  );
+  if (!back) {
+    const lines = await logicalLines(page, sessionId);
+    const seen =
+      lines === null
+        ? 'has no terminal mounted'
+        : lines.every((l) => l.trim() === '')
+          ? 'is blank'
+          : `shows ${JSON.stringify(lines.filter((l) => l.trim() !== ''))}`;
+    assert(false, `${what}: the reopened pane ${seen}; it should show ${before.line}`);
+  }
+  const now = await askShell(page, sessionId);
+  assert(now.pid === before.pid, `${what}: the shell is pid ${now.pid}, it was ${before.pid}`);
+  return now;
 }
 
 /** Over the settings channel the renderer uses; resolves once the host has sent them back. */

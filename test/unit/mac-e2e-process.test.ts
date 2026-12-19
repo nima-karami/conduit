@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { killMacTree, parsePsTable, readPsTable } from '../e2e/mac-process-helpers.mjs';
+import {
+  killMacTree,
+  macLeftovers,
+  parsePsTable,
+  readPsTable,
+} from '../e2e/mac-process-helpers.mjs';
 
 const PS = [
   '    1     0 /sbin/launchd',
@@ -48,5 +53,59 @@ describe('killMacTree', () => {
     killMacTree(500, { readTable, kill: k.kill, log });
     expect(k.killed).toEqual([500]);
     expect(log).toHaveBeenCalledOnce();
+  });
+});
+
+describe('macLeftovers', () => {
+  const DIR = '/private/var/folders/x/T/conduit-ud-solo-1-mac-menu-abc';
+  const names = { hcSession: 'conduit-0123456789abcdef' };
+  const APP_ONLY = '  400     1 /Applications/Conduit.app/Contents/MacOS/Conduit';
+  // Only the environment ties a core to its profile once its holders are gone.
+  const CORE = `  700     1 /repo/hc serve HC_SESSION=conduit-0123456789abcdef XDG_STATE_HOME=${DIR}/hc/state API_TOKEN=hunter2`;
+  const HOLDER =
+    '  701   700 /repo/hc hold --socket /tmp/hc-conduit-0123456789abcdef.holder.1.sock';
+  const SERVER = `  702     1 node /repo/out/server/main.js --user-data ${DIR}`;
+  const ps = (...tables: string[][]) => {
+    let n = 0;
+    return vi.fn((_bin: string, _args: string[]) => ({
+      status: 0,
+      signal: null,
+      stdout: `${(tables[Math.min(n++, tables.length - 1)] ?? []).join('\n')}\n`,
+    }));
+  };
+  const pids = async (run: ReturnType<typeof ps>, waitMs = 0) =>
+    (await macLeftovers(DIR, names, { run, waitMs, pollMs: 1 })).map((p) => p.pid);
+
+  it('finds the server, the holder and a core known only by its environment', async () => {
+    const run = ps([APP_ONLY, CORE, HOLDER, SERVER]);
+    expect(await pids(run)).toEqual([700, 701, 702]);
+    expect(run.mock.calls[0][1].join(' ')).toMatch(/^-\w*E/);
+  });
+
+  it('reports pids and programs only, because the environment holds secrets', async () => {
+    const left = await macLeftovers(DIR, names, { run: ps([CORE]), waitMs: 0 });
+    expect(left).toEqual([{ pid: 700, program: '/repo/hc' }]);
+  });
+
+  it('finds a holder on the short socket a long temp path falls back to', async () => {
+    const holder =
+      '  703     1 /repo/hc hold --socket /Users/me/.local/state/conduit-hc/01234567.holder.2.sock';
+    const hcSocket = '/Users/me/.local/state/conduit-hc/01234567.sock';
+    const left = await macLeftovers(DIR, { ...names, hcSocket }, { run: ps([holder]), waitMs: 0 });
+    expect(left.map((p) => p.pid)).toEqual([703]);
+  });
+
+  it('gives a process that is still exiting time to go', async () => {
+    expect(await pids(ps([SERVER], [SERVER], [APP_ONLY]), 1_000)).toEqual([]);
+  });
+
+  it("ignores another profile's processes and the user's own Conduit", async () => {
+    const other = SERVER.replace('-abc', '-xyz');
+    expect(await pids(ps([APP_ONLY, other]))).toEqual([]);
+  });
+
+  it('rejects when ps fails, so an unread table is never a clean one', async () => {
+    const run = vi.fn().mockReturnValue({ status: 1, signal: null, stdout: '' });
+    await expect(macLeftovers(DIR, names, { run, waitMs: 0 })).rejects.toThrow('ps exit 1');
   });
 });
