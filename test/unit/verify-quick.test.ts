@@ -1,5 +1,6 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { quickSteps } from '../../tools/verify-quick.mjs';
+import { missingInstall, quickSteps, staleBuildInfo } from '../../tools/verify-quick.mjs';
 
 describe('quickSteps', () => {
   const o = { files: ['src/a.ts', 'docs/x.md'], base: 'abc123', cwd: 'G:/repo' };
@@ -30,7 +31,7 @@ describe('quickSteps', () => {
     const steps = quickSteps({ ...o, files: ['webview\\components\\toggle.tsx'] });
     expect(steps[3].args[1]).toBe('storybook/tsconfig.json');
     expect(steps[3].args.at(-1)).toMatch(
-      /verify-quick[\\/]storybook-tsconfig\.json-[0-9a-f]{8}\.tsbuildinfo$/,
+      /verify-quick[\\/]storybook-tsconfig\.json-[0-9a-f]{8}-[0-9a-f]{8}\.tsbuildinfo$/,
     );
     expect(steps[4]).toMatchObject({ tool: 'storyCoverage', args: [] });
     expect(steps[5].tool).toBe('vitest');
@@ -53,6 +54,63 @@ describe('quickSteps', () => {
   it('keeps build info apart per checkout, which may share node_modules through a junction', () => {
     const info = (cwd: string) => quickSteps({ ...o, cwd })[1].args.at(-1);
     expect(info('G:/repo')).not.toBe(info('G:/worktree'));
-    expect(info('G:/repo')).toMatch(/verify-quick[\\/]tsconfig\.json-[0-9a-f]{8}\.tsbuildinfo$/);
+    expect(info('G:/repo')).toMatch(
+      /verify-quick[\\/]tsconfig\.json-[0-9a-f]{8}-[0-9a-f]{8}\.tsbuildinfo$/,
+    );
+  });
+
+  describe('after an install', () => {
+    const files = (over: Record<string, string | null> = {}) => {
+      const contents: Record<string, string | null> = {
+        'package-lock.json': 'root lock',
+        [join('storybook', 'package-lock.json')]: 'stories lock',
+        [join('node_modules', '.package-lock.json')]: 'root installed',
+        [join('storybook', 'node_modules', '.package-lock.json')]: 'stories installed',
+        ...over,
+      };
+      return (path: string) => contents[path.slice('G:/repo/'.length)] ?? null;
+    };
+    const info = (over = {}) => quickSteps({ ...o, read: files(over) })[1].args.at(-1);
+
+    it('uses new build info whenever what resolves imports changed', () => {
+      for (const file of [
+        'package-lock.json',
+        join('storybook', 'package-lock.json'),
+        join('node_modules', '.package-lock.json'),
+        join('storybook', 'node_modules', '.package-lock.json'),
+      ]) {
+        expect(info({ [file]: 'changed' }), file).not.toBe(info());
+        expect(info({ [file]: null }), file).not.toBe(info());
+        expect(info({ [file]: null }), file).not.toBe(info({ [file]: '' }));
+      }
+      expect(info()).toBe(info());
+    });
+
+    it("lets go of the build info it wrote under an older install, and nobody else's", () => {
+      const name = (cfg: string, owner: string, deps: string) =>
+        `${cfg}-${owner}-${deps}.tsbuildinfo`;
+      const current = [name('tsconfig.json', 'aaaaaaaa', '11111111')];
+      expect(
+        staleBuildInfo(
+          [
+            ...current,
+            name('tsconfig.json', 'aaaaaaaa', '22222222'),
+            name('tsconfig.json', 'bbbbbbbb', '22222222'),
+            name('tsconfig.webview.json', 'aaaaaaaa', '22222222'),
+          ],
+          current,
+        ),
+      ).toEqual([name('tsconfig.json', 'aaaaaaaa', '22222222')]);
+    });
+  });
+
+  it('says which install is missing before type-checking against it', () => {
+    const installed =
+      (...dirs: string[]) =>
+      (path: string) =>
+        dirs.some((dir) => path === join('G:/repo', dir, 'node_modules', '.package-lock.json'));
+    expect(missingInstall('G:/repo', installed('.', 'storybook'))).toBeNull();
+    expect(missingInstall('G:/repo', installed('.'))).toBe('npm ci --prefix storybook');
+    expect(missingInstall('G:/repo', installed())).toBe('npm ci && npm ci --prefix storybook');
   });
 });
