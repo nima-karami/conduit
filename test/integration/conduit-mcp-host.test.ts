@@ -270,7 +270,7 @@ const CLAUDE_BEFORE_INIT: {
   afterInitialize: string;
 } = JSON.parse(
   fs.readFileSync(
-    path.join(__dirname, 'fixtures', 'conduit-mcp', 'claude-box-before-initialize.json'),
+    path.join(__dirname, '..', 'fixtures', 'conduit-mcp', 'claude-box-before-initialize.json'),
     'utf8',
   ),
 );

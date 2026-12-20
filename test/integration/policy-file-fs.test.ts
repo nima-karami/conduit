@@ -121,7 +121,7 @@ it.skipIf(process.platform === 'win32')('rejects a FIFO without blocking', () =>
     [
       'node_modules/vitest/vitest.mjs',
       'run',
-      'test/unit/policy-file-fs.test.ts',
+      'test/integration/policy-file-fs.test.ts',
       '-t',
       'rejects a FIFO without blocking',
     ],

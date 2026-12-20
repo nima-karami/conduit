@@ -217,6 +217,24 @@ d('git-actions integration (real executor on a scratch repo)', () => {
     expect(read('two.txt')).toContain('HUNK-B');
   });
 
+  it.each([
+    ['a CRLF file', 'one\r\ntwo\r\nthree\r\n', 'one\r\nEDIT\r\nthree\r\n', [2, 2]],
+    ['a file with no newline at its end', 'one\ntwo\nthree', 'one\ntwo\nEDIT', [3, 3]],
+  ] as const)('discards a hunk of %s back to its exact bytes', async (_, committed, edited, at) => {
+    fs.writeFileSync(path.join(root, 'bytes.txt'), committed);
+    execFileSync('git', ['add', '-A'], { cwd: root, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'bytes'], { cwd: root, stdio: 'ignore' });
+    fs.writeFileSync(path.join(root, 'bytes.txt'), edited);
+    const res = await executeGitAction({
+      root,
+      op: 'discardHunk',
+      path: 'bytes.txt',
+      range: { new: [...at], old: [...at] },
+    });
+    expect(res).toEqual({ ok: true });
+    expect(read('bytes.txt')).toBe(committed);
+  });
+
   it('reports no-hunk when the range matches nothing, and stages nothing', async () => {
     seedTwoHunks();
     const res = await executeGitAction({
