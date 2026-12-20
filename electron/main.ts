@@ -3301,7 +3301,15 @@ app.whenReady().then(() => {
           replyHere({
             type: 'folder:probeResult',
             requestId: m.requestId,
-            ...(await callServer('sessions.probeFolders', { paths: m.paths })),
+            ...(await callServer(
+              'sessions.probeFolders',
+              { paths: m.paths },
+              // A batch can include multiple folders behind slow filesystem and Git reads.
+              { timeoutMs: 45_000 },
+            ).catch((err: unknown) => {
+              log.warn('folder', 'folder probe failed', { error: String(err) });
+              return { results: [], error: 'server-unavailable' as const };
+            })),
           });
           break;
         case 'fs:copyImage': {

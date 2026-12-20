@@ -555,6 +555,24 @@ describe('NewSessionModal', () => {
     );
   });
 
+  it('shows the branch when the host folder probe takes more than five seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      await render({ home: '/w/a' });
+      const request = last('folder:probe');
+      expect(request?.paths).toEqual(['/w/a']);
+      await act(async () => vi.advanceTimersByTime(5406));
+      await emit({
+        type: 'folder:probeResult',
+        requestId: request?.requestId ?? -1,
+        results: [{ path: '/w/a', exists: true, branch: 'main' }],
+      });
+      expect(q('.ns-folder--home .ns-folder__branch')?.textContent).toBe(' · main');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('folder probe service-unavailable shows the shared banner retry message', async () => {
     await render({ home: '/w/a', agentId: 'cli:claude' });
     const req = last('folder:probe');

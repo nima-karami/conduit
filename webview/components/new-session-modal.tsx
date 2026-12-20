@@ -23,7 +23,7 @@ import type { OsOpenPicker, OsOpenWindow } from '../../src/os-open';
 import type { PlacementConfirm } from '../../src/placement';
 import { type HostToWebview, MAX_PROBE_PATHS, type ProjectMoveRefusal } from '../../src/protocol';
 import { post } from '../bridge';
-import { requestHost } from '../host-request';
+import { requestHost, requestHostUntilAbort } from '../host-request';
 import {
   initialNewSessionState,
   type LaunchPreviewView,
@@ -120,6 +120,7 @@ export function NewSessionModal({
   const titleId = useId();
   const reasonId = useId();
   const probed = useRef(new Set<string>());
+  const folderProbeController = useRef<AbortController | null>(null);
   const previewSeq = useRef(0);
   const startingRef = useRef(false);
   const startButton = useRef<HTMLButtonElement>(null);
@@ -149,17 +150,28 @@ export function NewSessionModal({
   }, [osOpen]);
 
   useEffect(() => {
-    if (machineId) return;
+    const controller = new AbortController();
+    const keys = probed.current;
+    folderProbeController.current = controller;
+    return () => {
+      controller.abort();
+      keys.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const signal = folderProbeController.current?.signal;
+    if (machineId || !signal) return;
     const fresh = state.folders.filter((f) => !probed.current.has(folderKey(f)));
     for (const f of fresh) probed.current.add(folderKey(f));
     for (let i = 0; i < fresh.length; i += MAX_PROBE_PATHS) {
       const paths = fresh.slice(i, i + MAX_PROBE_PATHS);
-      void requestHost(
+      void requestHostUntilAbort(
         (requestId) => ({ type: 'folder:probe', requestId, paths }),
         ['folder:probeResult'],
-        REPLY_TIMEOUT_MS,
+        signal,
       ).then((reply) => {
-        if (!reply) return;
+        if (!reply || signal.aborted) return;
         setProbeUnavailable(reply.error === 'server-unavailable');
         // Unprobed, so the next folder edit after a reconnect asks again.
         if (reply.error) for (const p of paths) probed.current.delete(folderKey(p));
