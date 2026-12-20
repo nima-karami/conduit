@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 import { reusableChecks } from '../e2e/ci-checks-proof.mjs';
 import { type ReleaseDecision, releaseInventory } from '../e2e/ci-full-proof.mjs';
 import { gate } from '../e2e/ci-release-gate.mjs';
-import { fakeGh, type Stored } from './ci-artifact-fixture';
+import { fakeGh, runWithGh, type Stored } from './ci-artifact-fixture';
 import { jobRuns } from './gh-expression';
 
 interface Step {
@@ -178,14 +178,26 @@ describe('release.yml', () => {
   });
 
   it('holds back only the Mac files for the signed update test', () => {
-    const mac = (update: string, reused: string, check = 'success', ready = 'true') =>
+    const verdict = (update: string, reused: string, check = 'success') =>
+      jobRuns(
+        jobs['mac-update-verdict'],
+        results(
+          { 'mac-update-check': check, 'mac-update': update },
+          { 'mac-update-check': { reused } },
+        ),
+      );
+    const publishes = (result: string, ready = 'true') =>
       jobRuns(
         jobs['build-mac'],
         results(
-          { 'mac-signing-check': 'success', 'mac-update-check': check, 'mac-update': update },
-          { 'mac-signing-check': { ready }, 'mac-update-check': { reused } },
+          { 'mac-signing-check': 'success', 'mac-update-verdict': result },
+          { 'mac-signing-check': { ready } },
         ),
       );
+    const mac = (update: string, reused: string, check = 'success', ready = 'true') =>
+      verdict(update, reused, check) && publishes('success', ready);
+    expect(publishes('success')).toBe(true);
+    for (const result of NOT_PASSED) expect(publishes(result)).toBe(false);
     expect(mac('success', 'false')).toBe(true);
     expect(mac('skipped', 'true')).toBe(true);
     expect(mac('skipped', 'false')).toBe(false);
@@ -313,49 +325,22 @@ describe('the e2e gate of a tag', () => {
           file: 'result.json',
           content: results instanceof Error ? results : { ...suite, results },
         });
-        const answers = join(dir, 'answers.json');
-        writeFileSync(
-          join(dir, 'gh'),
-          `#!${process.execPath}
-         const answers = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(answers)}, 'utf8'));
-         const path = process.argv.at(-1);
-         if (!(path in answers)) { console.error('HTTP 404: ' + path); process.exit(1); }
-         process.stdout.write(Buffer.from(answers[path], 'base64'));`,
-          { mode: 0o755 },
-        );
         const command = (phase: string, artifacts: Stored[]) => {
-          const gh = fakeGh(artifacts, { 5: tagRun }, { releases: [[]] });
           const list = (name: string) =>
             `repos/owner/repo/actions/artifacts?name=${name}-${tree}&per_page=100`;
-          const recorded: Record<string, string> = {};
-          for (const path of [
-            'repos/owner/repo/releases?per_page=100',
-            list('e2e-tree'),
-            list('e2e-ran'),
-            list('e2e-full'),
-            'repos/owner/repo/actions/runs/5',
-            'repos/owner/repo/actions/artifacts/1/zip',
-          ]) {
-            try {
-              recorded[path] = Buffer.from(gh(['api', path])).toString('base64');
-            } catch {}
-          }
-          writeFileSync(answers, JSON.stringify(recorded));
-          const output = join(dir, 'output');
-          writeFileSync(output, '');
-          const { status } = spawnSync(process.execPath, ['test/e2e/ci-release-gate.mjs', phase], {
-            encoding: 'utf8',
-            env: {
-              ...process.env,
-              PATH: `${dir}${delimiter}${process.env.PATH}`,
-              GITHUB_REPOSITORY: 'owner/repo',
-              GITHUB_REF_NAME: 'v999.0.0',
-              GITHUB_RUN_ID: '5',
-              GITHUB_OUTPUT: output,
-              GITHUB_STEP_SUMMARY: join(dir, 'summary'),
-            },
-          });
-          return [status, readFileSync(output, 'utf8').trim()];
+          return runWithGh(
+            ['test/e2e/ci-release-gate.mjs', phase],
+            fakeGh(artifacts, { 5: tagRun }, { releases: [[]] }),
+            [
+              'repos/owner/repo/releases?per_page=100',
+              list('e2e-tree'),
+              list('e2e-ran'),
+              list('e2e-full'),
+              'repos/owner/repo/actions/runs/5',
+              'repos/owner/repo/actions/artifacts/1/zip',
+            ],
+            { GITHUB_REF_NAME: 'v999.0.0', GITHUB_RUN_ID: '5' },
+          );
         };
         const broken = rows.find(({ status }) => status === 'PASS');
         const failed = rows.map((row) => (row === broken ? { ...row, status: 'FAIL' } : row));

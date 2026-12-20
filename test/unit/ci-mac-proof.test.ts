@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { findMacUpdateProof, provesMacUpdate } from '../e2e/ci-mac-proof.mjs';
+import { findMacUpdateProof, macGate, provesMacUpdate } from '../e2e/ci-mac-proof.mjs';
+import { fakeGh, runWithGh } from './ci-artifact-fixture';
 
 const scope = { repo: 'owner/repo', tree: 'a'.repeat(40), now: Date.parse('2026-12-20T00:00:00Z') };
 const run = {
@@ -42,5 +44,145 @@ describe('reusing the signed Mac update test', () => {
     const other = { ...run, id: 8, run_attempt: 2 };
     expect(findMacUpdateProof(scope.repo, scope.tree, gh([other, run]), scope.now)?.id).toBe(7);
     expect(findMacUpdateProof(scope.repo, scope.tree, gh([other]), scope.now)).toBeNull();
+  });
+});
+
+describe('a failed signed Mac update test on the tree', () => {
+  const since = 'created=>=2026-11-20';
+  const tree = scope.tree;
+  const passed = { ...run, html_url: 'https://x/runs/7' };
+  const tagRun = {
+    ...run,
+    id: 9,
+    path: '.github/workflows/release.yml',
+    event: 'push',
+    run_attempt: 2,
+    conclusion: null,
+    html_url: 'https://x/runs/9',
+  };
+  const job = (name: string, conclusion: string) => ({ name, conclusion });
+  const lists = (over: Record<string, unknown> = {}) => ({
+    [`actions/workflows/mac-update.yml/runs?${since}`]: [{ workflow_runs: [passed] }],
+    [`actions/workflows/release.yml/runs?${since}`]: [{ workflow_runs: [tagRun] }],
+    'actions/workflows/mac-update.yml/runs?status=success': { workflow_runs: [passed] },
+    'actions/runs/7/attempts/1/jobs': [{ jobs: [job('mac-update', 'success')] }],
+    'actions/runs/9/attempts/1/jobs': [{ jobs: [job('mac-update / mac-update', 'success')] }],
+    'actions/runs/9/attempts/2/jobs': [{ jobs: [job('mac-update / mac-update', 'success')] }],
+    ...over,
+  });
+  const gate = (phase: 'before' | 'after', over = {}) =>
+    macGate(phase, scope.repo, tree, fakeGh([], {}, lists(over)), scope.now);
+  const failedIn = (key: string, name: string, conclusion = 'failure') => ({
+    [key]: [{ jobs: [job('build', 'success'), job(name, conclusion)] }],
+  });
+
+  it('reuses a pass, or lets this run test it, when nothing failed', () => {
+    expect(gate('before')).toMatchObject({ refused: false, reused: true });
+    expect(gate('after')).toMatchObject({ refused: false });
+    const none = { 'actions/workflows/mac-update.yml/runs?status=success': { workflow_runs: [] } };
+    expect(gate('before', none)).toMatchObject({ refused: false, reused: false });
+  });
+
+  it.each([
+    [
+      'an earlier attempt of the tag run',
+      'actions/runs/9/attempts/1/jobs',
+      'mac-update / mac-update',
+    ],
+    ['a standalone run', 'actions/runs/7/attempts/1/jobs', 'mac-update'],
+  ])(
+    'blocks the Mac files after a failure in %s, and a rerun does not clear it',
+    (_, key, name) => {
+      for (const conclusion of ['failure', 'timed_out']) {
+        for (const phase of ['before', 'after'] as const) {
+          const result = gate(phase, failedIn(key, name, conclusion));
+          expect(result.refused).toBe(true);
+          expect(result.lines.join('\n')).toContain(`${conclusion} in https://x/runs/`);
+        }
+      }
+    },
+  );
+
+  it('is not blocked by a cancelled test, another job, another tree or a fork', () => {
+    expect(
+      gate(
+        'after',
+        failedIn('actions/runs/9/attempts/1/jobs', 'mac-update / mac-update', 'cancelled'),
+      ).refused,
+    ).toBe(false);
+    expect(gate('after', failedIn('actions/runs/9/attempts/1/jobs', 'build-mac')).refused).toBe(
+      false,
+    );
+    const elsewhere = [
+      { head_commit: { tree_id: 'b'.repeat(40) } },
+      { head_repository: { full_name: 'fork/repo' } },
+    ];
+    for (const over of elsewhere) {
+      const listed = {
+        [`actions/workflows/release.yml/runs?${since}`]: [
+          { workflow_runs: [{ ...tagRun, ...over }] },
+        ],
+      };
+      const failing = failedIn('actions/runs/9/attempts/1/jobs', 'mac-update / mac-update');
+      expect(gate('after', { ...listed, ...failing }).refused).toBe(false);
+    }
+  });
+
+  // The command release.yml runs. It looks back from today, so the fixture's lists move with it.
+  it.skipIf(process.platform === 'win32')('exits and reports accordingly', () => {
+    const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+    const today = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const ours = { head_commit: { tree_id: tree }, created_at: new Date().toISOString() };
+    const command = (phase: string, over: Record<string, unknown> = {}) => {
+      const listed = { ...lists(over) };
+      const moved: Record<string, unknown> = Object.fromEntries(
+        Object.entries(listed).map(([key, value]) => [
+          key.replace(since, `created=>=${today}`),
+          value,
+        ]),
+      );
+      const runs = (key: string) =>
+        (moved[key] as { workflow_runs: object[] }[])[0].workflow_runs.map((r) => ({
+          ...r,
+          ...ours,
+        }));
+      for (const name of ['mac-update', 'release'])
+        moved[`actions/workflows/${name}.yml/runs?created=>=${today}`] = [
+          { workflow_runs: runs(`actions/workflows/${name}.yml/runs?created=>=${today}`) },
+        ];
+      moved['actions/workflows/mac-update.yml/runs?status=success'] = {
+        workflow_runs: (
+          moved['actions/workflows/mac-update.yml/runs?status=success'] as {
+            workflow_runs: object[];
+          }
+        ).workflow_runs.map((r) => ({ ...r, ...ours })),
+      };
+      const repo = 'repos/owner/repo';
+      return runWithGh(['test/e2e/ci-mac-proof.mjs', phase], fakeGh([], {}, moved), [
+        `${repo}/actions/workflows/mac-update.yml/runs?created=>=${today}&per_page=100`,
+        `${repo}/actions/workflows/release.yml/runs?created=>=${today}&per_page=100`,
+        `${repo}/actions/workflows/mac-update.yml/runs?status=success&per_page=100`,
+        ...['7/attempts/1', '9/attempts/1', '9/attempts/2'].map(
+          (attempt) => `${repo}/actions/runs/${attempt}/jobs?per_page=100`,
+        ),
+      ]);
+    };
+    const failed = failedIn('actions/runs/9/attempts/1/jobs', 'mac-update / mac-update');
+    expect(command('before')).toEqual([0, 'reused=true']);
+    const none = { 'actions/workflows/mac-update.yml/runs?status=success': { workflow_runs: [] } };
+    expect(command('before', none)).toEqual([0, 'reused=false']);
+    expect(command('after')).toEqual([0, '']);
+    expect(command('before', failed)).toEqual([1, '']);
+    expect(command('after', failed)).toEqual([1, '']);
+  });
+
+  it('refuses while the earlier tests cannot be read', () => {
+    for (const phase of ['before', 'after'] as const)
+      expect(
+        gate(phase, { 'actions/runs/9/attempts/1/jobs': new Error('HTTP 502') }),
+      ).toMatchObject({
+        refused: true,
+        lines: [expect.stringContaining('HTTP 502')],
+      });
   });
 });

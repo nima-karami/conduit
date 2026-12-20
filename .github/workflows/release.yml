@@ -200,7 +200,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   mac-update-check:
-    # Whether the signed update test already passed for this exact tree.
+    # Refuses a tree the signed update test failed on; else says whether a pass can be reused.
     needs: mac-signing-check
     if: ${{ !cancelled() && needs.mac-signing-check.result == 'success' && needs.mac-signing-check.outputs.ready == 'true' }}
     runs-on: ubuntu-latest
@@ -212,7 +212,7 @@ jobs:
         with:
           node-version: 22
       - id: find
-        run: node test/e2e/ci-mac-proof.mjs
+        run: node test/e2e/ci-mac-proof.mjs before
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -221,16 +221,33 @@ jobs:
     if: ${{ !cancelled() && needs.mac-update-check.result == 'success' && needs.mac-update-check.outputs.reused != 'true' }}
     uses: ./.github/workflows/mac-update.yml
 
-  build-mac:
-    # Last, so a Mac failure can't touch the published Windows and Linux files.
-    # See docs/specs/2026-12-18-mac-app.md §1 and docs/MACOS-SIGNING.md.
-    needs: [mac-signing-check, mac-update-check, mac-update]
+  # "Re-run failed jobs" would let a failed update test pass on its next attempt, so every attempt
+  # on the tree is read again.
+  mac-update-verdict:
+    needs: [mac-update-check, mac-update]
     if: >-
       ${{ !cancelled() &&
-      needs.mac-signing-check.result == 'success' && needs.mac-signing-check.outputs.ready == 'true' &&
       needs.mac-update-check.result == 'success' &&
       (needs.mac-update.result == 'success' ||
         (needs.mac-update.result == 'skipped' && needs.mac-update-check.outputs.reused == 'true')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test/e2e/ci-mac-proof.mjs after
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build-mac:
+    # Last, so a Mac failure can't touch the published Windows and Linux files.
+    # See docs/specs/2026-12-18-mac-app.md §1 and docs/MACOS-SIGNING.md.
+    needs: [mac-signing-check, mac-update-verdict]
+    if: >-
+      ${{ !cancelled() &&
+      needs.mac-signing-check.result == 'success' && needs.mac-signing-check.outputs.ready == 'true' &&
+      needs.mac-update-verdict.result == 'success' }}
     environment: mac-signing
     runs-on: macos-latest
     timeout-minutes: 45

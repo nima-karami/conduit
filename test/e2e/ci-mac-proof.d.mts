@@ -21,3 +21,16 @@ export function findMacUpdateProof(
   gh?: Gh,
   now?: number,
 ): MacUpdateRun | null;
+export function macUpdateFailures(
+  repo: string,
+  tree: string,
+  gh?: Gh,
+  now?: number,
+): { run: string; attempt: number; conclusion: string }[];
+export function macGate(
+  phase: 'before' | 'after',
+  repo: string,
+  tree: string,
+  gh?: Gh,
+  now?: number,
+): { refused: boolean; reused?: boolean; lines: string[] };

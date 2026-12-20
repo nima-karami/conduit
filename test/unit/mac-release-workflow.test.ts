@@ -38,7 +38,7 @@ describe('Mac release job', () => {
     expect(mac['runs-on']).toBe('macos-latest');
     expect(readiness.needs).toBe('build-linux');
     expect(readiness.if).toContain("needs.build-linux.result == 'success'");
-    expect(mac.needs).toEqual(['mac-signing-check', 'mac-update-check', 'mac-update']);
+    expect(mac.needs).toEqual(['mac-signing-check', 'mac-update-verdict']);
     for (const [name, job] of Object.entries(release.jobs)) {
       if (/^(build-mac|mac-)/.test(name)) continue;
       for (const needed of [job.needs].flat()) expect(needed ?? '', name).not.toMatch(/mac/);
@@ -50,11 +50,10 @@ describe('Mac release job', () => {
     expect(update.uses).toBe('./.github/workflows/mac-update.yml');
     expect(workflow('mac-update.yml').on).toHaveProperty('workflow_call');
     expect(update.if).toContain("needs.mac-update-check.outputs.reused != 'true'");
-    expect(mac.if).toContain("needs.mac-update-check.result == 'success'");
-    expect(mac.if).toContain("needs.mac-update.result == 'success' ||");
-    expect(mac.if).toMatch(
-      /needs\.mac-update\.result == 'skipped' && needs\.mac-update-check\.outputs\.reused == 'true'/,
-    );
+    const runs = (job: string) => release.jobs[job].steps?.map((step) => step.run);
+    expect(runs('mac-update-check')).toContain('node test/e2e/ci-mac-proof.mjs before');
+    expect(runs('mac-update-verdict')).toContain('node test/e2e/ci-mac-proof.mjs after');
+    expect(mac.if).toContain("needs.mac-update-verdict.result == 'success'");
   });
 
   it('reads the secrets from a protected environment that no other job uses', () => {
