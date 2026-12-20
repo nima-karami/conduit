@@ -20,7 +20,7 @@ function zipOf(name: string, value: unknown): Buffer {
   return Buffer.concat([local, file, data, central, file, end]);
 }
 
-interface Stored {
+export interface Stored {
   id: number;
   name: string;
   runId: number;
@@ -29,13 +29,28 @@ interface Stored {
   expired?: boolean;
 }
 
-/** A `gh` holding these artifacts and runs. A run or content that is an Error fails to download. */
-export function fakeGh(artifacts: Stored[], runs: Record<number, unknown>) {
+/**
+ * A `gh` holding these artifacts, runs and other lists (by API path). A run, list or content that is an
+ * Error fails to download.
+ */
+export function fakeGh(
+  artifacts: Stored[],
+  runs: Record<number, unknown>,
+  lists: Record<string, unknown> = {},
+) {
   return (args: string[]): string | Buffer => {
     const path = args.at(-1) ?? '';
+    const api = path.replace(/^repos\/[\w-]+\/[\w-]+\//, '').replace(/[?&]per_page=\d+$/, '');
+    if (Object.hasOwn(lists, api)) {
+      if (lists[api] instanceof Error) throw lists[api];
+      return JSON.stringify(lists[api]);
+    }
+    const ofRun = /^actions\/runs\/(\d+)\/artifacts$/.exec(api);
     const listed = /artifacts\?name=([\w-]+)&/.exec(path);
-    if (listed) {
-      const named = artifacts.filter(({ name }) => name === listed[1]);
+    if (listed || ofRun) {
+      const named = artifacts.filter(({ name, runId }) =>
+        ofRun ? runId === Number(ofRun[1]) : name === listed?.[1],
+      );
       // One per page, so every lookup also proves it reads past the first.
       return JSON.stringify(
         named.map(({ id, name, runId, expired }) => ({

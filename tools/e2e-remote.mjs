@@ -14,7 +14,7 @@
  * e2e-irrelevant files ends here, "no e2e needed", and pushes nothing. The run's `prepare` job
  * maps the rest to scenarios (test/e2e/ci-affected.mjs).
  *
- * `--release` is `--affected` from the previous release tag, always dispatched: its result is the
+ * `--release` is `--affected` from the last published release, always dispatched: its result is the
  * release proof by scope (test/e2e/ci-full-proof.mjs scopeProof). `--rerun <runId>` runs again only
  * what that run did not finish clean (for an affected run, out of the set it selected), and only on
  * the tree that run tested. For a release it may only supply scenarios the runner never reported.
@@ -111,13 +111,21 @@ function affectedBase() {
   return base;
 }
 
-/** The previous release tag's commit: the diff base of `--release`. */
-function releaseBase() {
+const repoName = () =>
+  sh('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).stdout.trim();
+
+/** `--release`: affected since the last published release, or everything when that isn't known. */
+function scopeRelease(o) {
   const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-  const base = previousReleaseBase(`v${version}`);
-  if (!base) fail('no previous release tag (run git fetch --tags origin)');
-  say(`release scope: affected since ${base.slice(0, 7)}, the previous release`);
-  return base;
+  const base = previousReleaseBase(`v${version}`, repoName());
+  if (base) {
+    say(`release scope: affected since ${base.slice(0, 7)}, the last published release`);
+    o.base = base;
+    return;
+  }
+  say('no published release to compare with: running the full suite');
+  o.affected = false;
+  o.full = true;
 }
 
 function treeOf(sha) {
@@ -161,15 +169,7 @@ async function rerunSelection(runId) {
 /** A rerun helps diagnose a failure, but can't clear it for a release (ci-full-proof treeBlockers). */
 function noteBlockers(tree) {
   try {
-    const repo = sh('gh', [
-      'repo',
-      'view',
-      '--json',
-      'nameWithOwner',
-      '--jq',
-      '.nameWithOwner',
-    ]).stdout.trim();
-    const blocked = treeBlockers(treeEvidence(repo, tree).evidence).map(({ name }) => name);
+    const blocked = treeBlockers(treeEvidence(repoName(), tree).evidence).map(({ name }) => name);
     if (blocked.length) {
       say(
         `note: this tree can't be released whatever this rerun shows, because these failed or were flaky on it: ${blocked.join(' ')}`,
@@ -303,7 +303,7 @@ async function main() {
   const o = parseArgs(process.argv.slice(2));
   if (o.error) fail(`${o.error}\n${USAGE}`);
   preconditions(o);
-  if (o.release) o.base = releaseBase();
+  if (o.release) scopeRelease(o);
   else if (o.affected) o.base = affectedBase();
   if (o.rerun) o.names = await rerunSelection(o.rerun);
   const sha = sh('git', ['rev-parse', 'HEAD']).stdout.trim();

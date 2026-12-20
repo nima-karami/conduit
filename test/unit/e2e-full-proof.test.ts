@@ -16,7 +16,7 @@ import {
   scopeProof,
   treeBlockers,
 } from '../e2e/ci-full-proof.mjs';
-import { fakeGh } from './ci-artifact-fixture';
+import { fakeGh, type Stored } from './ci-artifact-fixture';
 
 const inventory = new Map([
   ['cwd', 'run'],
@@ -404,10 +404,12 @@ describe('release proof by scope', () => {
       content: result instanceof Error ? result : { ...result, runId, sha: `sha-${runId}` },
     });
     const decide = (
-      artifacts: ReturnType<typeof artifact>[],
+      artifacts: Stored[],
       runs: Record<number, unknown>,
       at: string | null = base,
-    ) => releaseDecision(repo, tree, at, fakeGh(artifacts, runs), inventory);
+      lists: Record<string, unknown> = {},
+      ownRun?: number,
+    ) => releaseDecision(repo, tree, at, { gh: fakeGh(artifacts, runs, lists), inventory, ownRun });
     const affected = (rows: object[]) => scope(rows).result;
 
     it('names the accepted run, and the rerun that supplied an unreported scenario', () => {
@@ -469,6 +471,132 @@ describe('release proof by scope', () => {
       }
     });
 
+    describe('a run whose report was lost', () => {
+      const all = fullRows.map(({ name }) => name);
+      const marker = (runId: number) => ({
+        id: runId * 10,
+        name: `e2e-ran-${tree}`,
+        runId,
+        file: 'ran.json',
+        content: { runId, plan: { shards: [{ index: 0, names: all }] } },
+      });
+      const journal = (runId: number, attempt: number, rows: object[] | Error) => ({
+        id: runId * 10 + attempt,
+        name: 'e2e-results-1',
+        runId,
+        file: `shard-1-attempt-${attempt}.json`,
+        content: rows,
+      });
+      const at = (minute: number) => `2026-12-20T18:${minute}:00Z`;
+      const shard = (started: string, conclusion: string, steps = true) => ({
+        name: 'e2e / shard 1',
+        status: 'completed',
+        conclusion,
+        started_at: started,
+        steps: steps ? [{ name: 'Run scenarios', conclusion }] : [],
+      });
+      const attempt = (runId: number, number: number, start: string, jobs: object[]) => ({
+        [`actions/runs/${runId}/attempts/${number}`]: { run_started_at: start },
+        [`actions/runs/${runId}/attempts/${number}/jobs`]: [{ jobs }],
+      });
+      const runs = { 100: runOf(100), 200: runOf(200) };
+      const good = artifact(200, affected(fullRows));
+      const lost = attempt(100, 1, at(40), [shard(at(41), 'failure')]);
+
+      it('still blocks the tree with the failure its shard wrote down', () => {
+        const stored = [good, marker(100), journal(100, 1, [flaky, ...others])];
+        expect(decide([good], runs).status).toBe('proven');
+        expect(decide(stored, runs, base, lost)).toMatchObject({
+          status: 'blocked',
+          blockers: [{ name: 'cwd', status: 'FLAKY', run: { id: 100 } }],
+        });
+      });
+
+      it('blocks every scenario of a shard that began and left no journal', () => {
+        for (const job of [shard(at(41), 'failure'), shard(at(41), 'failure', false)]) {
+          const lists = attempt(100, 1, at(40), [job]);
+          const decision = decide([good, marker(100)], runs, base, lists);
+          expect(decision.status).toBe('blocked');
+          expect(describeDecision(decision, tree)).toContain('cwd: UNFINISHED');
+        }
+      });
+
+      it('says nothing against the tree when no shard began, and never proves it', () => {
+        const idle = attempt(100, 1, at(40), [shard(at(41), 'skipped')]);
+        expect(decide([good, marker(100)], runs, base, idle).status).toBe('proven');
+        const passed = [marker(100), journal(100, 1, fullRows)];
+        const clean = attempt(100, 1, at(40), [shard(at(41), 'success')]);
+        expect(decide(passed, runs, base, clean).status).toBe('missing');
+      });
+
+      it('refuses while the lost attempt cannot be read', () => {
+        const jobs = 'actions/runs/100/attempts/1/jobs';
+        const down = { ...lost, [jobs]: new Error('HTTP 502') };
+        expect(decide([good, marker(100)], runs, base, down)).toMatchObject({
+          status: 'unreadable',
+          unreadable: [expect.stringContaining('run 100, attempt 1: HTTP 502')],
+        });
+        const unread = [good, marker(100), journal(100, 1, new Error('HTTP 503'))];
+        expect(decide(unread, runs, base, lost).status).toBe('unreadable');
+        const badMarker = { ...marker(100), content: new Error('HTTP 504') };
+        expect(decide([good, badMarker], runs, base, lost).status).toBe('unreadable');
+      });
+
+      // The tag run's suite: attempt 1 lost its report, attempt 2 repeated what failed and went green.
+      describe('on the tag itself', () => {
+        const tagRun = runOf(300, {
+          path: '.github/workflows/release.yml',
+          event: 'push',
+          run_attempt: 2,
+        });
+        const full = { selection: 'full', status: 'passed', results: fullRows };
+        const second = artifact(300, { ...full, runAttempt: 2 });
+        const copied = shard(at(41), 'failure');
+        const lists = {
+          ...attempt(300, 1, at(40), [shard(at(41), 'failure')]),
+          ...attempt(300, 2, at(50), [shard(at(51), 'success')]),
+        };
+        const verdict = (stored: Stored[], over = {}) =>
+          decide(stored, { 300: tagRun }, base, { ...lists, ...over }, 300);
+
+        it('needs readable evidence for every attempt', () => {
+          const failed = journal(300, 1, [flaky, ...others]);
+          const passed = journal(300, 1, fullRows);
+          expect(verdict([second, marker(300), failed]).status).toBe('blocked');
+          expect(verdict([second, marker(300)]).status).toBe('blocked');
+          expect(verdict([second, marker(300), passed])).toMatchObject({
+            status: 'proven',
+            run: { id: 300 },
+          });
+          const unread = { 'actions/runs/300/attempts/1': new Error('HTTP 500') };
+          expect(verdict([second, marker(300), failed], unread).status).toBe('unreadable');
+        });
+
+        it('accepts only its own suite, complete and passed', () => {
+          const passed = journal(300, 1, fullRows);
+          const proof = (patch: object, ownRun?: number) =>
+            decide(
+              [artifact(300, { ...full, runAttempt: 2, ...patch }), marker(300), passed],
+              { 300: tagRun },
+              base,
+              lists,
+              ownRun,
+            ).status;
+          expect(proof({}, 300)).toBe('proven');
+          expect(proof({}, 301)).toBe('missing');
+          expect(proof({}, undefined)).toBe('missing');
+          expect(proof({ status: 'infra' }, 300)).toBe('missing');
+          expect(proof({ results: others }, 300)).toBe('missing');
+        });
+
+        it('a job copied from the first attempt is not counted as run again', () => {
+          const rerunReport = attempt(300, 2, at(50), [copied]);
+          const first = artifact(300, { ...full, runAttempt: 1 });
+          expect(verdict([first, marker(300)], rerunReport).status).toBe('proven');
+        });
+      });
+    });
+
     it('says what to run when nothing proves the tree yet', () => {
       const partial = decide([artifact(100, affected([infra, ...others]))], { 100: runOf(100) });
       expect(describeDecision(partial, tree)).toContain('--rerun 100');
@@ -481,7 +609,7 @@ describe('release proof by scope', () => {
 });
 
 describe('previous release base', () => {
-  it('is the newest earlier stable vX.Y.Z tag by version, never a prerelease or the one being cut', () => {
+  it('is the newest earlier published stable release, never a refused tag or the one being cut', () => {
     const repo = mkdtempSync(join(tmpdir(), 'conduit-prev-tag-'));
     const env = {
       ...process.env,
@@ -494,23 +622,44 @@ describe('previous release base', () => {
     };
     const git = (...args: string[]) =>
       execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim();
+    let published: object[] | Error = [];
+    const previous = (tag: string) =>
+      previousReleaseBase(tag, 'owner/repo', {
+        cwd: repo,
+        gh: fakeGh([], {}, { releases: published instanceof Error ? published : [published] }),
+      });
+    const release = (tag_name: string, over = {}) => ({
+      tag_name,
+      draft: false,
+      prerelease: false,
+      ...over,
+    });
     try {
       git('init', '-q', '-b', 'main');
       git('commit', '-q', '--allow-empty', '-m', 'one');
-      expect(previousReleaseBase('v1.0.0', repo)).toBeNull();
+      expect(previous('v1.0.0')).toBeNull();
       const first = git('rev-parse', 'HEAD');
       git('tag', '-a', 'v0.9.0', '-m', 'v0.9.0');
       git('commit', '-q', '--allow-empty', '-m', 'two');
       git('tag', 'not-a-release');
-      expect(previousReleaseBase('v1.0.0', repo)).toBe(first);
+      published = ['v0.9.0', 'v1.0.0', 'v1.0.10', 'not-a-release'].map((tag) => release(tag));
+      expect(previous('v1.0.0')).toBe(first);
       git('tag', '-a', 'v1.0.0', '-m', 'v1.0.0');
-      expect(previousReleaseBase('v1.0.0', repo)).toBe(first);
+      expect(previous('v1.0.0')).toBe(first);
       git('commit', '-q', '--allow-empty', '-m', 'three');
       git('tag', '-a', 'v1.1.0-rc.1', '-m', 'prerelease');
       git('tag', 'v1.0.10');
-      expect(previousReleaseBase('v1.1.0', repo)).toBe(git('rev-parse', 'HEAD'));
+      expect(previous('v1.1.0')).toBe(git('rev-parse', 'HEAD'));
+      // Its release run was refused, so its changes are still unproven.
+      published = [release('v1.0.0'), release('v0.9.0')];
+      expect(previous('v1.1.0')).toBe(git('rev-parse', 'v1.0.0^{commit}'));
+      published = [release('v1.0.10', { draft: true }), release('v1.0.0')];
+      expect(previous('v1.1.0')).toBe(git('rev-parse', 'v1.0.0^{commit}'));
+      published = new Error('HTTP 502');
+      expect(previous('v1.1.0')).toBeNull();
+      published = ['v0.9.0', 'v1.0.0'].map((tag) => release(tag));
       git('tag', '-d', 'v1.0.10');
-      expect(previousReleaseBase('v1.1.0', repo)).toBe(git('rev-parse', 'v1.0.0^{commit}'));
+      expect(previous('v1.1.0')).toBe(git('rev-parse', 'v1.0.0^{commit}'));
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

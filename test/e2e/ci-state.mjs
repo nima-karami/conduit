@@ -7,7 +7,7 @@ import { median } from './ci-shard-plan.mjs';
 
 const DAY_MS = 86_400_000;
 const SAMPLES = 7;
-const FAILING = new Set(['FAIL', 'TIMEOUT', 'QUARANTINED-FAIL']);
+const FAILING = new Set(['FAIL', 'TIMEOUT', 'UNFINISHED', 'QUARANTINED-FAIL']);
 
 /**
  * Rolling median over the last `SAMPLES` nightly PASS durations. A retried pass (FLAKY) carries

@@ -56,7 +56,10 @@ function isAncestor(older, newer) {
  */
 export function storyNeed(
   { event, refType, refName, baseRef, before, base, stories },
-  { resolve = commitOf, previousRelease = previousReleaseBase } = {},
+  {
+    resolve = commitOf,
+    previousRelease = (tag) => previousReleaseBase(tag, process.env.GITHUB_REPOSITORY),
+  } = {},
 ) {
   if (event === 'schedule' || stories === 'all') return 'all';
   if (base) {

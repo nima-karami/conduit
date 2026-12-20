@@ -39,7 +39,13 @@ export function findReleaseTreeProof(
 ): (ReleaseRun & { html_url: string }) | null;
 
 export function scopeArtifactName(tree: string): string;
-export function previousReleaseBase(tag: string, cwd?: string): string | null;
+export function runMarkerName(tree: string): string;
+export function publishedTags(repo: string, gh?: Gh): string[];
+export function previousReleaseBase(
+  tag: string,
+  repo: string,
+  options?: { gh?: Gh; cwd?: string },
+): string | null;
 export function boundToTree(
   run: ReleaseRun,
   result: unknown,
@@ -92,7 +98,6 @@ export function releaseDecision(
   repo: string,
   tree: string,
   base: string | null,
-  gh?: Gh,
-  inventory?: Inventory,
+  options?: { gh?: Gh; inventory?: Inventory; ownRun?: number },
 ): ReleaseDecision;
 export function describeDecision(decision: ReleaseDecision, tree: string): string;

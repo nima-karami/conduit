@@ -2,11 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import {
   actionsApi,
+  allPages,
   artifactsNamed,
+  readArtifact,
   readArtifactJson,
   requireTree,
   runGh,
 } from './ci-artifact.mjs';
+import { journalFiles, startedShards, withLostJournals } from './ci-shard-account.mjs';
 
 function matchingNightly(run, tree) {
   return (
@@ -114,6 +117,9 @@ export function findReleaseTreeProof(repo, tree, gh = runGh, inventory = release
   return null;
 }
 
+/** `prepare` uploads `e2e-ran-<tree>` before any shard starts, so a run can't fail and leave no trace. */
+export const runMarkerName = (tree) => `e2e-ran-${tree}`;
+
 /** The `e2e-tree-<tree>` artifact: what any run on this tree reported, pass or fail. */
 export const scopeArtifactName = (tree) => `e2e-tree-${tree}`;
 
@@ -126,16 +132,30 @@ function byVersionDesc(a, b) {
   return 0;
 }
 
+/** Tags of the releases users can install. A tag whose release run was refused has none. */
+export const publishedTags = (repo, gh = runGh) =>
+  allPages(repo, 'releases', null, gh)
+    .filter((release) => !release.draft && !release.prerelease)
+    .map((release) => release.tag_name);
+
 /**
- * The commit of the newest stable `vX.Y.Z` tag reachable from HEAD other than `tag` (which may not
- * exist yet), or null for a first release: then only a full run proves it. Prereleases never count.
+ * The commit of the newest published stable release reachable from HEAD other than `tag` (which may
+ * not exist yet), or null when there is none or GitHub can't say. Null means no base is safe to
+ * select from: the changes of a refused release reached nobody, so the next one must still prove them.
  */
-export function previousReleaseBase(tag, cwd = process.cwd()) {
+export function previousReleaseBase(tag, repo, { gh = runGh, cwd = process.cwd() } = {}) {
+  let published;
+  try {
+    published = new Set(publishedTags(repo, gh));
+  } catch (error) {
+    console.warn(`Could not read the published releases, so everything counts: ${error.message}`);
+    return null;
+  }
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
   const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
   const [previous] = git('tag', '--merged', 'HEAD', '--list', 'v*')
     .split('\n')
-    .filter((name) => STABLE_TAG.test(name) && name !== tag)
+    .filter((name) => STABLE_TAG.test(name) && name !== tag && published.has(name))
     .sort(byVersionDesc);
   return previous ? git('rev-parse', `${previous}^{commit}`) : null;
 }
@@ -237,37 +257,120 @@ export function scopeProof(evidence, { base }, inventory = releaseInventory()) {
 const passedIn = (result, name) =>
   rowsOf(result).some((row) => row?.name === name && row.status === 'PASS');
 
+const scenarioRun = (repo, artifact, gh) => {
+  const run = actionsApi(repo, `actions/runs/${artifact.workflow_run.id}`, gh);
+  return run.head_repository?.full_name === repo ? run : null;
+};
+
 /**
- * Every run that reported scenarios on `tree`. An artifact that exists but can't be read lands in
- * `unreadable`, because it may hold the failure that blocks this tree.
+ * What an attempt whose report is lost still says: the journals of the shards it started, and
+ * UNFINISHED for a shard that left none. Evidence against the tree only, so it never proves one.
+ */
+function recoverAttempt(repo, run, marker, attempt, gh) {
+  const path = `actions/runs/${run.id}/attempts/${attempt}`;
+  const { run_started_at: since } = actionsApi(repo, path, gh);
+  const started = startedShards(allPages(repo, `${path}/jobs`, 'jobs', gh), since);
+  if (!started.length) return null;
+  const shards = new Set(started.map(({ shard }) => `e2e-results-${shard}`));
+  const files = new Map();
+  for (const artifact of allPages(repo, `actions/runs/${run.id}/artifacts`, 'artifacts', gh)) {
+    if (!shards.has(artifact.name) || artifact.expired) continue;
+    for (const [name, content] of readArtifact(repo, artifact.id, gh)) files.set(name, content);
+  }
+  const journals = journalFiles(
+    [...files.keys()].filter((name) => name.endsWith(`-attempt-${attempt}.json`)),
+  );
+  const accounted = withLostJournals(
+    marker.plan,
+    journals.map(({ shard, file }) => ({ shard, results: JSON.parse(files.get(file)) })),
+    started,
+  );
+  return {
+    runId: run.id,
+    sha: run.head_sha,
+    selection: 'recovered',
+    runAttempt: attempt,
+    results: accounted.flatMap(({ results }) => results),
+  };
+}
+
+/**
+ * Every run that reported scenarios on `tree`, and what can be recovered of a run that started some
+ * and never reported. Anything that can't be read lands in `unreadable`, because it may hold the
+ * failure that blocks this tree.
  */
 export function treeEvidence(repo, tree, gh = runGh) {
   requireTree(tree);
   const evidence = [];
   const unreadable = [];
-  for (const artifact of artifactsNamed(repo, scopeArtifactName(tree), gh)) {
+  const attempt = (what, read) => {
     try {
-      const run = actionsApi(repo, `actions/runs/${artifact.workflow_run.id}`, gh);
-      if (run.head_repository?.full_name !== repo) continue;
-      const result = readArtifactJson(repo, artifact.id, 'result.json', gh);
-      if (reportsOnTree(run, result, { repo, tree })) evidence.push({ run, result });
+      read();
     } catch (error) {
-      unreadable.push(`artifact ${artifact.id}: ${error.message}`);
+      unreadable.push(`${what}: ${error.message}`);
     }
+  };
+  const add = (run, result) => {
+    if (reportsOnTree(run, result, { repo, tree })) evidence.push({ run, result });
+  };
+  for (const artifact of artifactsNamed(repo, scopeArtifactName(tree), gh)) {
+    attempt(`artifact ${artifact.id}`, () => {
+      const run = scenarioRun(repo, artifact, gh);
+      if (run) add(run, readArtifactJson(repo, artifact.id, 'result.json', gh));
+    });
+  }
+  const seen = new Set();
+  for (const artifact of artifactsNamed(repo, runMarkerName(tree), gh)) {
+    const id = artifact.workflow_run.id;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    attempt(`run ${id}`, () => {
+      const run = scenarioRun(repo, artifact, gh);
+      if (!run) return;
+      const marker = readArtifactJson(repo, artifact.id, 'ran.json', gh);
+      for (let number = 1; number <= run.run_attempt; number++) {
+        const reported = evidence.some(
+          ({ run: { id: other }, result }) => other === id && result.runAttempt === number,
+        );
+        if (reported) continue;
+        attempt(`run ${id}, attempt ${number}`, () => {
+          const recovered = recoverAttempt(repo, run, marker, number, gh);
+          if (recovered) add(run, recovered);
+        });
+      }
+    });
   }
   return { evidence, unreadable };
 }
 
+/** The full suite a tag ran itself: its latest report, which holds every shard it kept or repeated. */
+function suiteOfRun(evidence, runId, inventory) {
+  const reports = evidence
+    .filter(({ run, result }) => run.id === runId && result.selection === 'full')
+    .sort((a, b) => b.result.runAttempt - a.result.runAttempt);
+  return reports.length && eligibleFullResult(reports[0].result, inventory) ? reports[0].run : null;
+}
+
 /**
  * Whether `tree` may be released, and on what evidence. `blocked` is final for the tree.
- * `unreadable` and `missing` say nothing against it.
+ * `unreadable` and `missing` say nothing against it, and don't allow it either.
+ *
+ * @param {string | null} base the previous release; null leaves only a full run as proof
+ * @param {{ gh?: typeof runGh, inventory?: Map<string, string>, ownRun?: number }} [options] `ownRun`
+ *   is the release run that may have run the suite for itself
  */
-export function releaseDecision(repo, tree, base, gh = runGh, inventory = releaseInventory()) {
+export function releaseDecision(
+  repo,
+  tree,
+  base,
+  { gh = runGh, inventory = releaseInventory(), ownRun } = {},
+) {
   const { evidence, unreadable } = treeEvidence(repo, tree, gh);
   const blockers = treeBlockers(evidence, inventory);
   if (blockers.length) return { status: 'blocked', blockers };
   if (unreadable.length) return { status: 'unreadable', unreadable };
-  const full = findReleaseTreeProof(repo, tree, gh, inventory);
+  const full =
+    findReleaseTreeProof(repo, tree, gh, inventory) ?? suiteOfRun(evidence, ownRun, inventory);
   if (full) return { status: 'proven', kind: 'full', run: full, reruns: [], supplied: [] };
   const proving = evidence.filter(({ run, result }) => boundToTree(run, result, { repo, tree }));
   const scope = scopeProof(proving, { base }, inventory);
@@ -305,7 +408,7 @@ export function describeDecision(decision, tree) {
     return [
       `Could not read every e2e result for tree ${tree}, and one of them may be a failure:`,
       ...decision.unreadable.map((line) => `  ${line}`),
-      'Run the same command again.',
+      "Run the same command again. If it stays unreadable, the tree can't be released: commit a change and run npm run e2e:remote -- --release on the new one.",
     ].join('\n');
   }
   return decision.partial

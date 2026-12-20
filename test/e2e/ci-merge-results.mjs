@@ -6,7 +6,8 @@
 import { plannedAttempts } from './ci-repeat-plan.mjs';
 
 const NO_ARTIFACT = new Set(['PASS', 'SKIP', 'EXCLUDED', 'INFRA']);
-const FAILED = new Set(['FAIL', 'TIMEOUT']);
+/** UNFINISHED: the scenario started and its shard ended first. Unlike INFRA, it may be the cause. */
+const FAILED = new Set(['FAIL', 'TIMEOUT', 'UNFINISHED']);
 
 /**
  * First match wins (spec §3). EXCLUDED and QUARANTINED-FAIL rows are neutral, but a selection in
@@ -25,7 +26,7 @@ export function runStatus(results, { verify, prepare } = {}) {
   const ran = results.filter((r) => r.status !== 'EXCLUDED');
   const has = (s) => ran.some((r) => r.status === s);
   if (results.length === 0) return 'passed';
-  if (has('FAIL') || has('TIMEOUT')) return 'failed';
+  if (ran.some((r) => FAILED.has(r.status))) return 'failed';
   if (has('INFRA')) return 'infra-error';
   if (!ran.some((r) => r.status === 'PASS' || r.status === 'FLAKY')) return 'failed';
   if (has('FLAKY')) return 'flaky';
@@ -176,7 +177,17 @@ export function mergeResults(plan, shardFiles, meta) {
   };
 }
 
-const ORDER = ['FLAKY', 'FAIL', 'TIMEOUT', 'INFRA', 'QUARANTINED-FAIL', 'EXCLUDED', 'SKIP', 'PASS'];
+const ORDER = [
+  'FLAKY',
+  'FAIL',
+  'TIMEOUT',
+  'UNFINISHED',
+  'INFRA',
+  'QUARANTINED-FAIL',
+  'EXCLUDED',
+  'SKIP',
+  'PASS',
+];
 
 /** Per-scenario pass rate when result rows carry `attempt` (CON-143). */
 export function repeatRates(results) {

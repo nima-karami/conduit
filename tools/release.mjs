@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { actionsApi } from '../test/e2e/ci-artifact.mjs';
-import { findChecksProof, storyNeed } from '../test/e2e/ci-checks-proof.mjs';
+import { findChecksProof } from '../test/e2e/ci-checks-proof.mjs';
 import {
   describeDecision,
   previousReleaseBase,
@@ -125,7 +125,7 @@ function prepareRelease(pkg, bump, allowNonMain) {
 /** What the tag run will do about the Linux checks. It looks again itself, so this only informs. */
 function describeChecks(repo, tree, tag) {
   try {
-    const need = storyNeed({ event: 'push', refType: 'tag', refName: tag });
+    const need = previousReleaseBase(tag, repo) ?? 'all';
     const { run, refused } = findChecksProof(repo, { tree, need });
     if (run) return `Linux checks: already passed for this tree, ${run.html_url}`;
     return [
@@ -174,14 +174,15 @@ function tagRelease(version) {
       encoding: 'utf8',
     },
   ).trim();
-  const decision = releaseDecision(repo, tree, previousReleaseBase(tag));
+  // First, so a red nightly is known before the tag exists.
+  console.log(nightlyStories(repo));
+  const decision = releaseDecision(repo, tree, previousReleaseBase(tag, repo));
   if (decision.status !== 'proven')
     throw new Error(`${tag} was not tagged. ${describeDecision(decision, tree)}`);
   git('tag', '-a', tag, sha, '-m', `Conduit ${tag}`);
   console.log(`Created local tag ${tag} at ${sha}`);
   console.log(describeDecision(decision, tree));
   console.log(describeChecks(repo, tree, tag));
-  console.log(nightlyStories(repo));
 }
 
 function main([action = 'patch', ...extra]) {
