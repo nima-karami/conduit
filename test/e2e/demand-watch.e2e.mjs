@@ -198,7 +198,28 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   };
 
   const sidA = await openSession(page, { path: repoA, agentId: 'shell:cmd' });
+  // Hiding a session must still allow its first scan to register repos for turn-end refreshes.
+  await app.evaluate(() => globalThis.__conduitHold.hold('scan'));
   const sidB = await openSession(page, { path: repoB, agentId: 'shell:cmd' });
+  const refreshB = () =>
+    app.evaluate(
+      (_electron, { id, root }) => {
+        const { visible, scanDeferred, scheduler } = globalThis.__conduitHold.backgroundRepoRefresh(
+          id,
+          root,
+        );
+        return { visible, scanDeferred, scheduler, now: Date.now() };
+      },
+      { id: sidB, root: repoB },
+    );
+  await until(
+    async () => {
+      const status = await refreshB();
+      return { ...status, ok: status.visible };
+    },
+    5000,
+    'B never became visible before hiding',
+  );
   const sidC = await openSession(page, { path: repoC, agentId: 'shell:cmd' });
   log('sessions', JSON.stringify({ sidA, sidB, sidC }));
 
@@ -220,6 +241,19 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   log('1 ✓ AC-1 only the shown repo holds a watch');
 
   // ── 2. AC-2/3: writes into hidden B run no git ─────────────────────────────
+  await app.evaluate(() => globalThis.__conduitHold.release('scan'));
+  await until(
+    async () => {
+      const status = await refreshB();
+      const { scheduler } = status;
+      return {
+        ...status,
+        ok: scheduler !== null && !scheduler.pending && !scheduler.running,
+      };
+    },
+    20_000,
+    'B did not finish its first scan and refresh while hidden',
+  );
   await settleGit();
   await resetGit();
   writeFileSync(join(repoB, 'seed.txt'), `seed-${Date.now()}\n`);
@@ -236,20 +270,18 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   // ── 3. AC-4: a reported turn end in hidden B refreshes it once ─────────────
   // Separate B's turn-end refresh from startup work and its trailing cooldown (spec §3.4).
   await until(
-    () =>
-      app.evaluate((_electron, root) => {
-        const state = globalThis.__conduitHold.backgroundRepoRefresh(root);
-        const now = Date.now();
-        return {
-          ok:
-            state !== null &&
-            !state.pending &&
-            !state.running &&
-            (state.eligibleAt === null || now >= state.eligibleAt),
-          now,
-          state,
-        };
-      }, repoB),
+    async () => {
+      const status = await refreshB();
+      const { scheduler, now } = status;
+      return {
+        ...status,
+        ok:
+          scheduler !== null &&
+          !scheduler.pending &&
+          !scheduler.running &&
+          (scheduler.eligibleAt === null || now >= scheduler.eligibleAt),
+      };
+    },
     20_000,
     'B never became eligible for its turn-end refresh',
   );

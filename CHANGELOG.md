@@ -13,6 +13,7 @@ All notable user-facing changes to Conduit. Format follows
 - Typing or pasting a ref into a Compare field no longer closes its suggestions, so Enter picks it instead of putting the old value back.
 - When Changes is open as a session starts, Conduit counts each repo's changed lines once instead of twice.
 - The New session folder list shows the branch even when Git is slow to reply.
+- Changes refreshes after an agent turn even if its session was hidden before the first Git scan.
 
 ## [0.82.2] — 2026-12-20
 

@@ -1249,7 +1249,11 @@ app.whenReady().then(() => {
       /** The TS index's per-root state, so a scenario can see a leak no window would show. */
       indexState: () =>
         [...projectIndexState].map(([root, s]) => ({ root, windows: [...s.streams.keys()] })),
-      backgroundRepoRefresh: (root: string) => repoTrackerHost.tracker.backgroundRefreshState(root),
+      backgroundRepoRefresh: (id: string, root: string) => ({
+        visible: gitDemand.isVisible(id),
+        scanDeferred: deferredRepoScans.has(id),
+        scheduler: repoTrackerHost.tracker.backgroundRefreshState(root),
+      }),
     };
   }
 
@@ -1397,6 +1401,8 @@ app.whenReady().then(() => {
     },
     (ids) => {
       for (const id of ids) {
+        // A hidden session still needs its initial repo list for turn-end refreshes.
+        if (store.get(id)?.repos === undefined) continue;
         repoScanner.forget(id);
         deferredRepoScans.add(id);
       }
