@@ -1,7 +1,8 @@
 name: linux-native
 
 # What only a real Linux desktop app or a real terminal core can prove. The nightly e2e suite runs on
-# Windows, where these scenarios skip, and verify.yml has no hc, so the server test skips there.
+# Windows, where these scenarios skip or check only their Windows half, and verify.yml has no hc, so
+# the server test skips there.
 on:
   schedule:
     - cron: '17 8 * * *'
@@ -11,34 +12,42 @@ on:
       - '.github/workflows/linux-native.yml'
       - 'build/fetch-runtime.mjs'
       - 'build/runtime-pins.json'
-      - 'electron/main.ts'
-      - 'electron/preload.ts'
-      - 'electron/terminal-host.ts'
-      - 'electron/terminal-paste.ts'
+      - 'electron/**'
       - 'esbuild.mjs'
       - 'package-lock.json'
       - 'package.json'
       - 'server/**'
-      - 'src/contracts/hc/**'
-      - 'src/contracts/link-protocol.ts'
-      - 'src/contracts/session-identity.ts'
-      - 'src/hc-client/**'
-      - 'src/instance-names.ts'
-      - 'src/network/**'
-      - 'src/os-clipboard-payload.ts'
-      - 'src/runtime-binary.ts'
-      - 'src/server-secret.ts'
+      - 'src/**'
+      - 'test/e2e/c2-auth.mjs'
+      - 'test/e2e/c2-peer.mjs'
+      - 'test/e2e/conduit-agent-setup.e2e.mjs'
+      - 'test/e2e/conduit-mcp-helpers.mjs'
+      - 'test/e2e/coverage-capture.mjs'
+      - 'test/e2e/failure-artifacts.mjs'
+      - 'test/e2e/file-manager-integration.e2e.mjs'
+      - 'test/e2e/fixtures/**'
+      - 'test/e2e/goto-matrix.mjs'
       - 'test/e2e/harness*.mjs'
+      - 'test/e2e/hc-binary.mjs'
+      - 'test/e2e/hc-pins.mjs'
+      - 'test/e2e/load-playwright.mjs'
+      - 'test/e2e/local-guard.mjs'
+      - 'test/e2e/mac-process-helpers.mjs'
+      - 'test/e2e/main-process-patch.mjs'
+      - 'test/e2e/middle-click-fixture.mjs'
+      - 'test/e2e/middle-click-terminal.e2e.mjs'
       - 'test/e2e/nav-history-fixture.mjs'
       - 'test/e2e/net-helpers.mjs'
       - 'test/e2e/net-ssh-bootstrap.e2e.mjs'
       - 'test/e2e/paste-linux.e2e.mjs'
+      - 'test/e2e/permissions-policy-helpers.mjs'
       - 'test/e2e/platform*.mjs'
       - 'test/e2e/primary-selection-close.e2e.mjs'
       - 'test/e2e/proc-table.mjs'
       - 'test/e2e/run-smoke.mjs'
       - 'test/e2e/smoke-select.mjs'
       - 'test/unit/ensure-server-process.test.ts'
+      - 'tsconfig.json'
       - 'webview/components/doc-tabs.tsx'
       - 'webview/components/terminal-pane.tsx'
       - 'webview/middle-click.ts'
@@ -54,7 +63,9 @@ concurrency:
 env:
   # The version e2e.yml pins.
   PLAYWRIGHT_VERSION: 1.63.0
-  SCENARIOS: net-ssh-bootstrap paste-linux primary-selection-close
+  SCENARIOS: >-
+    conduit-agent-setup file-manager-integration middle-click-terminal net-ssh-bootstrap paste-linux
+    primary-selection-close
 
 jobs:
   linux-native:

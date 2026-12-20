@@ -118,7 +118,7 @@ async function refusesForeignUpdate({ feed, identity, folder }) {
   assert.equal(await app.shellPid(sessionId, 'REFUSED'), shell, 'the old app still works');
 
   await quit(app);
-  // A quit installs an accepted update, so only now is it certain that nothing was.
+  // A quit is what installs an accepted update, so the bundle says nothing before it.
   assert.equal(bundleVersion(), OLD);
   checkSignedApp({ app: APP, sha256: identity, run });
   assert.ok(isAlive(shell), 'the shell outlives the window');
@@ -179,10 +179,36 @@ function stopBackgroundService() {
   step(`stopped the background service: exit ${status} ${stderr.trim()}`);
 }
 
+function signal(pid, name) {
+  try {
+    process.kill(pid, name);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
+async function stopApp() {
+  const gone = () => mainPids().length === 0;
+  for (const pid of mainPids()) signal(pid, 'SIGTERM');
+  try {
+    await waitFor('the app to exit', gone, 10_000);
+  } catch {
+    // It asks before it quits while agents run, and nobody is left to answer.
+    for (const pid of mainPids()) signal(pid, 'SIGKILL');
+    await waitFor('the killed app to exit', gone, 10_000);
+  }
+}
+
+function keepLogs() {
+  const logs = join(PROFILE, 'logs');
+  if (existsSync(logs)) cpSync(logs, join(dirs.artifacts, 'logs'), { recursive: true });
+}
+
 const identity = checkInputs();
 mkdirSync(dirs.artifacts, { recursive: true });
 const folder = realpathSync(mkdtempSync(join(tmpdir(), 'conduit-update-')));
 const feed = await serveFeed(FEED_PORT);
+const errors = [];
 try {
   install(dirs.old);
   checkSignedApp({ app: APP, sha256: identity, run });
@@ -191,15 +217,17 @@ try {
   await installsOwnUpdate({ feed, identity, ...session });
   step('PASS');
 } catch (error) {
+  errors.push(error);
   spawnSync('screencapture', ['-x', join(dirs.artifacts, 'desktop.png')]);
   for (const event of updaterEvents(started)) console.log(JSON.stringify(event));
-  throw error;
-} finally {
-  console.log(`feed: ${feed.requests.join(', ')}`);
-  for (const pid of mainPids()) process.kill(pid);
-  if (existsSync(join(PROFILE, 'logs'))) {
-    cpSync(join(PROFILE, 'logs'), join(dirs.artifacts, 'logs'), { recursive: true });
-  }
-  stopBackgroundService();
-  feed.close();
 }
+console.log(`feed: ${feed.requests.join(', ')}`);
+for (const cleanup of [stopApp, keepLogs, stopBackgroundService, () => feed.close()]) {
+  try {
+    await cleanup();
+  } catch (error) {
+    errors.push(error);
+  }
+}
+for (const error of errors) console.error(error);
+process.exitCode = errors.length > 0 ? 1 : 0;

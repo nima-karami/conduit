@@ -239,7 +239,8 @@ export async function attach(pid, startedAfter) {
         sessionId,
         `echo ${tag}=$$\r`,
       );
-      const answer = new RegExp(`${tag}=(\\d+)`);
+      // The character after the number, because output can arrive split in the middle of it.
+      const answer = new RegExp(`${tag}=(\\d+)[^\\d]`);
       const found = await waitFor(`the shell to answer ${tag}`, async () =>
         answer.exec(await output()),
       );

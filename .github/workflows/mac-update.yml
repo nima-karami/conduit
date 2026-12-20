@@ -10,14 +10,24 @@ on:
   pull_request:
     paths:
       - '.github/workflows/mac-update.yml'
-      - 'build/mac-sign*.mjs'
+      - 'build/fetch-runtime.mjs'
+      - 'build/mac-sign*'
+      - 'build/runtime-pins.json'
+      - 'electron/deb-install-failure.ts'
       - 'electron/mac-lifecycle.ts'
+      - 'electron/relaunch.ts'
       - 'electron/updater.ts'
+      - 'package-lock.json'
+      - 'package.json'
       - 'test/e2e/mac-installed-app.mjs'
+      - 'test/e2e/mac-process-helpers.mjs'
       - 'test/e2e/mac-signed-update.mjs'
+      - 'test/e2e/proc-table.mjs'
+      - 'tools/mac-environment.mjs'
       - 'tools/mac-keychain.mjs'
       - 'tools/mac-signing-cert.mjs'
       - 'tools/mac-test-build.mjs'
+      - 'webview/components/update-card.tsx'
 
 permissions:
   contents: read
