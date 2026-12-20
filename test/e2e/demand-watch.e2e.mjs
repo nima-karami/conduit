@@ -223,6 +223,8 @@ runScenario('demand-watch', async ({ app, page, log }) => {
 
   // ── 2. AC-2/3: writes into hidden B run no git ─────────────────────────────
   await settleGit();
+  // Step 3 times B's cooldown from its last run, which this reset would otherwise erase.
+  const lastRunB = Math.max(0, ...(await gitCalls(repoB)).map((c) => c.at));
   await resetGit();
   writeFileSync(join(repoB, 'seed.txt'), `seed-${Date.now()}\n`);
   writeFileSync(join(repoB, 'b-one.txt'), 'one\n');
@@ -239,8 +241,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   // A turn-end mark inside the hidden cooldown of B's last run arms only at lastStart + 10 s
   // (spec §3.4), outside this step's window; start the turn after it.
   {
-    const lastB = Math.max(0, ...(await gitCalls(repoB)).map((c) => c.at));
-    const gap = lastB + BACKGROUND_COOLDOWN_MS + 500 - Date.now();
+    const gap = lastRunB + BACKGROUND_COOLDOWN_MS + 500 - Date.now();
     if (gap > 0) await wait(gap);
   }
   await resetGit();
