@@ -422,5 +422,6 @@ async function overlayModals({ page, log }) {
 }
 
 // The suite's one everyday run over the default background: panels, dialogs and a terminal stack
-// over a full-window animated layer and translucent, blurred chrome (harness stillBackground).
-runScenario('overlay-modals', overlayModals, { defaultBackground: true });
+// over a full-window animated layer and translucent, blurred chrome (harness backgroundToStill). Not
+// drawn at full rate: on the runners' software GPU that took it from 50 s to 109 s (run 50678861969).
+runScenario('overlay-modals', overlayModals, { defaultBackground: true, drawHidden: false });
