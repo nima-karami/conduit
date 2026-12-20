@@ -121,6 +121,8 @@ try {
     .locator('.commit-picker__list .commit-picker__row', { hasText: 'Compare refs…' })
     .click();
   await page.waitForSelector('.compare-dialog', { state: 'visible', timeout: 8000 });
+  // Until refs and history land, the list holds no option rows to measure or filter.
+  await page.waitForSelector('.compare-dialog__loading', { state: 'detached', timeout: 15000 });
   log('compare dialog open ✓');
 
   const baseInput = '.compare-dialog__slots .cmp-field:nth-child(1) .cmp-combo__input';
