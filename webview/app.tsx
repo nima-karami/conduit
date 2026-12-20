@@ -6507,6 +6507,7 @@ export function App() {
             }}
           />
         )}
+        {/* Each keyed child's key starts with its kind: shell-keys.test.ts. */}
         <div className="shell" inert={Boolean(migration && policyForUpgrade && !modal)}>
           <AnimatedBg />
           <div ref={navLiveRef} className="sr-only" aria-live="polite" role="status" />
@@ -6565,7 +6566,7 @@ export function App() {
           />
           {serverState.state === 'connected' && mcp.state?.nativeImpact && (
             <NativeImpactNotice
-              key={mcp.state.nativeImpact.id}
+              key={`native-impact:${mcp.state.nativeImpact.id}`}
               notice={mcp.state.nativeImpact}
               sessions={hostSessions}
               dismiss={mcp.dismissNativeImpact}
@@ -6623,7 +6624,7 @@ export function App() {
           </div>
           {sessionPrefill && (
             <NewSessionModal
-              key={shownOsOpen?.id ?? 'new'}
+              key={shownOsOpen ? `os-open:${shownOsOpen.id}` : 'new'}
               prefill={sessionPrefill}
               osOpen={shownOsOpen}
               serverConnected={serverState.state === 'connected'}
@@ -6732,7 +6733,7 @@ export function App() {
           )}
           {palette && (
             <CommandPalette
-              key={palette.initialQuery}
+              key={`palette:${palette.initialQuery}`}
               items={searchItems}
               commandItems={commandItems}
               recentItems={recentItems}
@@ -6766,11 +6767,13 @@ export function App() {
           )}
           {linkDialogs}
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-          {modal?.kind === 'dirty' && <DirtyCloseDialog key={modal.key} {...modal.props} />}
+          {modal?.kind === 'dirty' && (
+            <DirtyCloseDialog key={`dialog:${modal.key}`} {...modal.props} />
+          )}
           {quitLocked && <QuitScrim />}
           {modal?.kind === 'confirm' && (
             <ConfirmDialog
-              key={modal.key}
+              key={`dialog:${modal.key}`}
               state={modal.state}
               onClose={() => slot.close(modal.key)}
             />

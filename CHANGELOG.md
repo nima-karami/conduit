@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a folder or file from the OS no longer shows two "Open in Conduit" dialogs when an error appears while it is open, as it can while the background service is still starting.
+
 ## [0.82.2] — 2026-12-20
 
 ### Fixed
