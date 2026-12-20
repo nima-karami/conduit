@@ -966,10 +966,10 @@ export type HostToWebview =
   // user clicks an OS notification for a backgrounded session (T1A).
   | { type: 'activateSession'; sessionId: string }
   | { type: 'activateRemote'; machineId: string; sessionId: string }
-  // One-shot tab restore (editor-tabs-persist): the persisted open file docs, sent once after
-  // sessions are restored so the renderer can re-seed `docState` attached to its (stale)
-  // sessions. Only sent when `restoreSessions` is on; absent/older docs.json ⇒ no message ⇒ no
-  // tabs. The renderer consumes it once (orphan docs whose session is unknown are dropped). See
+  // Tab restore (editor-tabs-persist): the persisted open file docs, in every answer to `ready`,
+  // so the renderer can re-seed `docState` attached to its (stale) sessions. Empty when
+  // `restoreSessions` is off or there is nothing saved. The renderer uses only its load's first
+  // answer (orphan docs whose session is unknown are dropped). See
   // docs/specs/archive/2026-06-27-editor-tab-behavior.md §3.3 (D5).
   | { type: 'restoreDocs'; docs: PersistedDoc[] }
   | { type: 'osOpen:picker'; picker: OsOpenPicker }

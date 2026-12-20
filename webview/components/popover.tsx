@@ -124,13 +124,15 @@ export function Popover({
     window.addEventListener('mousedown', onDown, true);
     // Capture-phase so a scroll in ANY container (anchor moved) dismisses, not just window
     // scroll — EXCEPT a scroll inside the frame's own overflow (tall popovers scroll
-    // themselves), or it would dismiss the instant you drag its scrollbar.
+    // themselves), or it would dismiss the instant you drag its scrollbar. A scroll inside the
+    // trigger doesn't move the trigger either: a text field scrolls its own text once it overflows.
     const onScroll = (e: Event) => {
       const target = e.target as Node;
       if (
         !scrollArmed.current ||
         measureRef.current?.contains(target) ||
-        insideRef?.current?.contains(target)
+        insideRef?.current?.contains(target) ||
+        triggerRef?.current?.contains(target)
       )
         return;
       onClose();

@@ -7,7 +7,7 @@ import {
 } from './conduit-mcp/tool-policy';
 import { judgePersistedVersion } from './contracts/session-identity';
 import { folderKey } from './folder-key';
-import type { PersistedDoc } from './protocol';
+import type { HostToWebview, PersistedDoc } from './protocol';
 import { restoreNaming, validConversationRef } from './session-agent-identity';
 import { coerceModel, coerceOpenedBy, coerceSessionCommand } from './session-command';
 import type { Session } from './types';
@@ -201,6 +201,22 @@ function withoutBadFocus(d: unknown): unknown {
   if (!d || typeof d !== 'object' || !('focus' in d) || d.focus === true) return d;
   const { focus: _, ...rest } = d;
   return rest;
+}
+
+/**
+ * The host's answer to every `ready`, sent even when there is nothing to restore: the renderer uses
+ * only its load's first answer (webview/restore-gate.ts), so a missing one lets a later `ready`
+ * restore over the open tabs. Gated like session restore, off ⇒ no tabs (spec §3.3 D5).
+ */
+export function restoreDocsReply(opts: {
+  restoreSessions: boolean;
+  reopened: boolean;
+  lastDocs: PersistedDoc[];
+}): Extract<HostToWebview, { type: 'restoreDocs' }> {
+  return {
+    type: 'restoreDocs',
+    docs: opts.restoreSessions || opts.reopened ? opts.lastDocs : [],
+  };
 }
 
 export function parseDocs(blob: string | undefined): PersistedDoc[] {

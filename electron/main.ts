@@ -148,7 +148,7 @@ import { resolveOwningSession } from '../src/owning-session';
 import { isInsideAnyRoot, isInsideRoot, realPathLeaf } from '../src/path-guard';
 import { hostRealPathLeaf } from '../src/path-link-confine';
 import type { IndexedFile } from '../src/path-resolve';
-import { parseDocs, serializeDocs } from '../src/persistence';
+import { parseDocs, restoreDocsReply, serializeDocs } from '../src/persistence';
 import { buildQueueEntry } from '../src/pipeline';
 import { applyPlanCommentPatch, commentsFingerprint } from '../src/plan-comments';
 import { buildPreviewUrl, isPreviewUrl } from '../src/preview-url';
@@ -2979,12 +2979,15 @@ app.whenReady().then(() => {
           // A just-loaded window may have missed the create/focus win:list broadcasts (it
           // wasn't subscribed yet); send the current picker list now (Slice B).
           broadcastWinList?.();
-          // One-shot tab restore (editor-tabs-persist): the renderer applies it once, after its
-          // sessions land, and drops docs whose session this window doesn't own. Gated on the
-          // same setting as session restore — off ⇒ no message ⇒ no tabs (spec §3.3 D5).
-          if ((settings.restoreSessions || reopenedWindows.has(senderId)) && lastDocs.length > 0) {
-            replyHere({ type: 'restoreDocs', docs: lastDocs });
-          }
+          // Tab restore (editor-tabs-persist): the renderer applies it after its sessions land,
+          // and drops docs whose session this window doesn't own.
+          replyHere(
+            restoreDocsReply({
+              restoreSessions: settings.restoreSessions,
+              reopened: reopenedWindows.has(senderId),
+              lastDocs,
+            }),
+          );
           // Reviewed marks, to the window that just loaded (like restoreDocs above). An EMPTY
           // list is a real answer: it is what opens the renderer's mark controls (§4).
           replyHere({ type: 'review:marks', repos: allMarkRepos() });

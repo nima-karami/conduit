@@ -59,7 +59,6 @@ import type {
   FileContentDTO,
   FileDiffDTO,
   HostToWebview,
-  PersistedDoc,
   ServerUiState,
 } from '../src/protocol';
 import {
@@ -343,6 +342,7 @@ import { leftDropTarget, pointerInsertionIndex } from './reorder-drop';
 import { openRequest, setRequestOpeners } from './request-open';
 import { sortRequests } from './request-view-model';
 import { resolveModuleOnDemand } from './resolve-module';
+import { createRestoreGate } from './restore-gate';
 import { subscribeNoteTarget } from './review-note-target';
 import { loadNotesFor } from './review-notes-store';
 import { reviewRepoChangesFor } from './review-repos';
@@ -1047,12 +1047,9 @@ export function App() {
         suppressedAutoSwitchRef.current.add(msg.sessionId);
       } else if (msg.type === 'restoreDocs') {
         // editor-tabs-persist: buffer the persisted tabs and apply once this window's sessions
-        // are known (see applyRestore). One-shot — a re-sent `restoreDocs` (e.g. a second
-        // `ready`) is ignored so it can't wipe tabs the user has since opened.
-        if (!restoredOnceRef.current) {
-          pendingRestoreDocsRef.current = msg.docs;
-          applyRestoreRef.current();
-        }
+        // are known (see applyRestore).
+        restoreGateRef.current.answer(msg.docs);
+        applyRestoreRef.current();
       } else if (msg.type === 'osOpen:picker') {
         setOsOpenPicker(msg.picker);
       } else if (msg.type === 'openFileInEditor') {
@@ -1733,11 +1730,10 @@ export function App() {
   // a just-created-session open is never dropped (open-after-ready). See electron/main.ts.
   const pendingOsOpensRef = useRef<FileOpenRequest[]>([]);
 
-  // editor-tabs-persist: the one-shot `restoreDocs` payload, buffered until this window's
-  // sessions land (so owner sessionIds resolve), then applied exactly once. `applyRestoreRef`
+  // editor-tabs-persist: the first `restoreDocs` payload, buffered until this window's
+  // sessions land (so owner sessionIds resolve). `applyRestoreRef`
   // lets the message handler trigger the apply without depending on the (sessions-keyed) callback.
-  const pendingRestoreDocsRef = useRef<PersistedDoc[] | null>(null);
-  const restoredOnceRef = useRef(false);
+  const restoreGateRef = useRef(createRestoreGate());
   const applyRestoreRef = useRef<() => void>(() => {});
 
   // Stable refs for the fs-undo handlers — populated after their useCallback
@@ -4153,11 +4149,9 @@ export function App() {
   // Runs from the message handler and again whenever `sessions` changes (the first `state` after
   // restore), mirroring flushOsOpens. switchSession then reveals the active session's tab.
   const applyRestore = useStableCallback(() => {
-    if (restoredOnceRef.current) return;
-    const pending = pendingRestoreDocsRef.current;
-    if (!pending || sessions.length === 0) return;
-    restoredOnceRef.current = true;
-    pendingRestoreDocsRef.current = null;
+    if (sessions.length === 0) return;
+    const pending = restoreGateRef.current.take();
+    if (!pending) return;
     dispatchDocs({ type: 'restore', docs: pending, knownSessionIds: sessions.map((s) => s.id) });
     dispatchDocs({ type: 'switchSession', sessionId: activeIdRef.current ?? sessions[0].id });
   });
@@ -4175,7 +4169,7 @@ export function App() {
   const persistedDocs = useMemo(() => toPersistedDocs(docState), [docState]);
   useEffect(() => {
     const t = setTimeout(() => {
-      if (pendingRestoreDocsRef.current !== null) return;
+      if (restoreGateRef.current.hasPending()) return;
       post({ type: 'persistDocs', docs: persistedDocs });
     }, 400);
     return () => clearTimeout(t);
