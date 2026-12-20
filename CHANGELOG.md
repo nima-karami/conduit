@@ -12,6 +12,7 @@ All notable user-facing changes to Conduit. Format follows
 - Opening a folder or file from the OS no longer shows two "Open in Conduit" dialogs when an error appears while it is open, as it can while the background service is still starting.
 - Typing or pasting a ref into a Compare field no longer closes its suggestions, so Enter picks it instead of putting the old value back.
 - When Changes is open as a session starts, Conduit counts each repo's changed lines once instead of twice.
+- Clicking a file in Review keeps it in view while earlier diffs load.
 
 ## [0.82.2] — 2026-12-20
 

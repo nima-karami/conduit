@@ -175,7 +175,11 @@ async function checkReviewScroll(page, card) {
   const zoom = card.locator('.imgstage__zoom');
   const fit = await zoom.innerText();
   const readScroll = () => viewport.evaluate((el) => el.scrollTop);
-  await stage.hover({ position: { x: 90, y: 90 } });
+  // The wheel must take over even while the navigator still owns the latest jump.
+  await page.locator(`.rightpane .review__navrow[data-path="${PATH}"] .review__navbtn`).click();
+  const bounds = await stage.boundingBox();
+  assert(bounds, 'the navigator must reveal the stage before the wheel check');
+  await page.mouse.move(bounds.x + 90, bounds.y + 90);
   const before = await readScroll();
   const end = await viewport.evaluate((el) => el.scrollHeight - el.clientHeight);
   const delta = end - before >= 125 ? 125 : -125;
