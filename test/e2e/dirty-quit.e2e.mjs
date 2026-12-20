@@ -26,6 +26,8 @@ await runPhases('dirty-quit', {
   async saveAll({ log, track }) {
     const d = await launchDirty();
     track(d.launched);
+    // The running line below names no busy count, so the new shells must have settled first.
+    await d.page.waitForFunction(() => (window.__sessions || []).every((s) => !s.busy));
     await closeLastWindow(d.app);
     const dialog = await dirtyDialog(d.page);
     const title = await dialog.locator('.confirm__title').textContent();
