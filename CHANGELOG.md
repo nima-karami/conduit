@@ -6,9 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.82.2] — 2026-12-20
+
 ### Fixed
 
-- The Mac app’s release build can sign itself on GitHub, which stopped the 0.82.0 and 0.82.1 Mac downloads from being published.
+- Mac downloads are published again. A signing problem in the release build blocked the 0.82.0 and 0.82.1 Mac files.
 
 ## [0.82.1] — 2026-12-20
 
