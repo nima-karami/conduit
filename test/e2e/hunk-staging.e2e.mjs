@@ -5,12 +5,12 @@
  * Fixtures, all committed then edited in the worktree:
  *   two.txt    LF, two separated edits → two git hunks (the headline case)
  *   crlf.txt   CRLF line endings, one edit
- *   noeof.txt  no trailing newline, one edit
  *   staged.txt one edit, ALREADY STAGED → the All-scope "blocked" case
  *   peek.txt   two lines deleted → the editor change peek
  *
- * Flow: stage hunk 2 of two.txt under Unstaged scope → discard on the CRLF and no-EOF fixtures
- * → the blocked buttons under All → a conflict → the editor peek → a hunk staged in an ATTACHED
+ * Flow: stage hunk 2 of two.txt under Unstaged scope → discard on the CRLF fixture
+ * (a file with no trailing newline: test/integration/git-actions-integration.test.ts) → the blocked
+ * buttons under All → a conflict → the editor peek → a hunk staged in an ATTACHED
  * repo lands in that repo's index, not the home repo's (docs/specs/archive/2026-09-23-mf-changes.md §7.4).
  */
 
@@ -71,7 +71,6 @@ runScenario('hunk-staging', async ({ app, page, log }) => {
 
   writeFileSync(join(root, 'two.txt'), numbered(30));
   writeFileSync(join(root, 'crlf.txt'), numbered(12, {}, '\r\n'));
-  writeFileSync(join(root, 'noeof.txt'), 'alpha\nbeta\ngamma');
   writeFileSync(join(root, 'staged.txt'), numbered(14));
   writeFileSync(join(root, 'peek.txt'), numbered(20));
   git('add', '.');
@@ -79,7 +78,6 @@ runScenario('hunk-staging', async ({ app, page, log }) => {
 
   writeFileSync(join(root, 'two.txt'), numbered(30, { 3: 'HUNK-A', 25: 'HUNK-B' }));
   writeFileSync(join(root, 'crlf.txt'), numbered(12, { 6: 'CRLF-EDIT' }, '\r\n'));
-  writeFileSync(join(root, 'noeof.txt'), 'alpha\nbeta\nGAMMA');
   writeFileSync(join(root, 'staged.txt'), numbered(14, { 5: 'STAGED-EDIT' }));
   git('add', 'staged.txt');
   // peek.txt loses lines 8-9 — a pure deletion, which is what the peek quotes.
@@ -130,30 +128,18 @@ runScenario('hunk-staging', async ({ app, page, log }) => {
   );
   log('staged exactly hunk 2; the card kept hunk 1 ✓');
 
-  // ---- (2) Discard, on the CRLF and the no-EOF fixtures ---------------------------------
-  for (const file of ['crlf.txt', 'noeof.txt']) {
-    await waitForCard(page, file);
-    await (await act(file, 0, 'Discard')).click();
-    await page.waitForSelector('.confirm', { state: 'visible', timeout: 10000 });
-    const msg = (await page.textContent('.confirm__msg')) ?? '';
-    assert(
-      msg.includes('reverted to the index'),
-      `confirm copy should name the index; got "${msg}"`,
-    );
-    await page.locator('.confirm .btn--danger').click();
-    await page.waitForFunction(
-      (f) => !document.querySelector(`.review .rcard[data-path="${f}"] .rhunk`),
-      file,
-      { timeout: 15000 },
-    );
-    assert(!worktreeDirty(file), `${file} must equal the index after a discard`);
-    log(`${file} discarded and back to the index ✓`);
-  }
+  // ---- (2) Discard, on the CRLF fixture --------------------------------------------------
+  await waitForCard(page, 'crlf.txt');
+  await (await act('crlf.txt', 0, 'Discard')).click();
+  await page.waitForSelector('.confirm', { state: 'visible', timeout: 10000 });
+  const msg = (await page.textContent('.confirm__msg')) ?? '';
+  assert(msg.includes('reverted to the index'), `confirm copy should name the index; got "${msg}"`);
+  await page.locator('.confirm .btn--danger').click();
+  await waitForHunkCount(page, 'crlf.txt', 0);
+  assert(!worktreeDirty('crlf.txt'), 'crlf.txt must equal the index after a discard');
   const crlfBytes = readFileSync(join(root, 'crlf.txt'), 'utf8');
   assert(crlfBytes.includes('\r\n'), 'discarding must not rewrite CRLF line endings');
-  const noeofBytes = readFileSync(join(root, 'noeof.txt'), 'utf8');
-  assert(!noeofBytes.endsWith('\n'), 'discarding must not add a trailing newline');
-  log('line endings survived the round trip ✓');
+  log('crlf.txt discarded and back to the index, line endings intact ✓');
 
   // ---- (3) All scope: a file with a staged side is blocked ------------------------------
   await page.getByRole('radio', { name: 'All', exact: true }).click();
