@@ -334,11 +334,31 @@ try {
   await closeApp(app, page);
   launched = await launchApp({ userDataDir: udd });
   ({ app, page } = launched);
-  await ready(page, root);
+  await openSession(page, { path: root });
   await openShortcuts(page);
   await waitRowCombo(page, DEF, 'Alt + D');
   await closeSettings(page);
   await openAtLineViaSearch(page, 'navTarget();', 'a.ts', 12);
+  // The restored session can finish indexing before launchApp returns. Its worker can
+  // resolve the fixture definition even when a listener missed the one-shot stream.
+  await page.waitForFunction(
+    async () => {
+      const monaco = window.monaco;
+      const editor = monaco?.editor.getEditors().find((candidate) => candidate.hasTextFocus());
+      const model = editor?.getModel();
+      const position = editor?.getPosition();
+      if (!model || !position) return false;
+      const getWorker = await monaco.languages.typescript.getTypeScriptWorker();
+      const worker = await getWorker(model.uri);
+      const definitions = await worker.getDefinitionAtPosition(
+        model.uri.toString(),
+        model.getOffsetAt(position),
+      );
+      return definitions?.some((definition) => definition.fileName.endsWith('/b.ts'));
+    },
+    null,
+    { polling: 250, timeout: 30000 },
+  );
   await assertNavigates(page, 'Alt+D', 'AC-9');
   log('AC-9 the override survives a relaunch and navigates ✓');
 
