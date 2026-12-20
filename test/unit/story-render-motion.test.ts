@@ -11,40 +11,121 @@ interface Node {
 const isNode = (value: unknown): value is Node =>
   typeof value === 'object' && value !== null && typeof (value as Node).type === 'string';
 
-/** Every node, with the name of the module-level export or variable it sits in. */
-function* nodes(value: unknown, owner = ''): Generator<{ node: Node; owner: string }> {
+/** Every node, with the module-level variable it sits in and the nodes above it inside that. */
+function* nodes(
+  value: unknown,
+  owner = '',
+  above: Node[] = [],
+): Generator<{ node: Node; owner: string; above: Node[] }> {
   if (Array.isArray(value)) {
-    for (const item of value) yield* nodes(item, owner);
+    for (const item of value) yield* nodes(item, owner, above);
     return;
   }
   if (!isNode(value)) return;
-  const inner =
-    owner === '' && value.type === 'VariableDeclarator' && isNode(value.id)
-      ? String(value.id.name)
-      : owner;
-  yield { node: value, owner: inner };
-  for (const child of Object.values(value)) yield* nodes(child, inner);
+  const declares = owner === '' && value.type === 'VariableDeclarator' && isNode(value.id);
+  const inner = declares ? String((value.id as Node).name) : owner;
+  const path = declares ? [] : [...above, value];
+  yield { node: value, owner: inner, above };
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'type') continue;
+    yield* nodes(
+      child,
+      inner || (value.type === 'ExportDefaultDeclaration' ? 'default' : ''),
+      path,
+    );
+  }
 }
 
-const keyName = (key: unknown) => (isNode(key) ? (key.name ?? key.value) : undefined);
+/** A key's name when the source spells it out; null when only running the code would tell. */
+function keyName(key: unknown, computed: unknown): string | null {
+  if (!isNode(key)) return null;
+  if (!computed && key.type === 'Identifier') return String(key.name);
+  if (key.type === 'Literal') return String(key.value);
+  if (key.type === 'TemplateLiteral' && (key.expressions as unknown[]).length === 0)
+    return String(((key.quasis as Node[])[0].value as { cooked: string }).cooked);
+  return null;
+}
 
-/** Where a source sets a `motion` parameter, however it is spelled, or reuses the story that may. */
+const WRAPPERS = new Set([
+  'ObjectExpression',
+  'TSSatisfiesExpression',
+  'TSAsExpression',
+  'ParenthesizedExpression',
+]);
+
+/** `Owner.parameters.motion` for a property reached only through object literals; `Owner…motion`
+ *  when anything else sits between, which Storybook would never read as a story parameter. */
+function where(owner: string, above: Node[], last: string): string {
+  const keys: string[] = [];
+  let direct = true;
+  for (const node of above) {
+    if (node.type === 'Property') keys.push(keyName(node.key, node.computed) ?? '[computed]');
+    else if (!WRAPPERS.has(node.type) && node.type !== 'ExportDefaultDeclaration') direct = false;
+  }
+  return direct ? [owner, ...keys, last].join('.') : `${owner}…${last}`;
+}
+
+const literalText = (value: unknown) =>
+  isNode(value) && value.type === 'Literal' ? JSON.stringify(value.value) : '<not a literal>';
+
+/** The variables Storybook reads as stories or as the meta: the exports and the default export. */
+function storyOwners(body: readonly unknown[]): Set<string> {
+  const owners = new Set(['default']);
+  for (const node of body) {
+    if (!isNode(node)) continue;
+    const declaration = isNode(node.declaration) ? node.declaration : null;
+    if (node.type === 'ExportNamedDeclaration' && declaration?.type === 'VariableDeclaration')
+      for (const d of declaration.declarations as Node[])
+        if (isNode(d.id)) owners.add(String(d.id.name));
+    if (node.type === 'ExportDefaultDeclaration' && declaration?.type === 'Identifier')
+      owners.add(String(declaration.name));
+  }
+  return owners;
+}
+
+/** True for an object a story parameter can be a key of: a story or meta object, or its
+ *  `parameters`. */
+function holdsParameters(above: Node[], story: boolean) {
+  const parent = above.at(-1);
+  const property = above.at(-2);
+  if (parent?.type !== 'ObjectExpression') return false;
+  if (property?.type === 'Property')
+    return keyName(property.key, property.computed) === 'parameters';
+  return story && above.every((n) => WRAPPERS.has(n.type) || n.type === 'ExportDefaultDeclaration');
+}
+
+const isParameters = (node: unknown) =>
+  isNode(node) &&
+  ((node.type === 'Identifier' && node.name === 'parameters') ||
+    (node.type === 'MemberExpression' && keyName(node.property, node.computed) === 'parameters'));
+
+/** Every place a source sets a `motion` parameter, with where and what it sets, plus each way a
+ *  story could pick up one this scan can't see: a computed key, or reusing the Flow story. */
 function motionOptIns(source: string, file: string): string[] {
+  const { body } = parseSource(source, file);
+  const stories = storyOwners(body);
   const found: string[] = [];
-  for (const { node, owner } of nodes(parseSource(source, file).body)) {
-    if (node.type === 'Property' && keyName(node.key) === 'motion') found.push(`sets in ${owner}`);
-    if (
-      node.type === 'AssignmentExpression' &&
-      isNode(node.left) &&
-      keyName(node.left.property) === 'motion'
-    )
-      found.push(`assigns in ${owner}`);
+  for (const { node, owner, above } of nodes(body)) {
+    const who = owner || 'module';
+    if (node.type === 'Property') {
+      const name = keyName(node.key, node.computed);
+      if (name === 'motion')
+        found.push(`${where(who, above, 'motion')} = ${literalText(node.value)}`);
+      else if (name === null && holdsParameters(above, stories.has(who)))
+        found.push(`computed key in ${who}`);
+    }
+    if (node.type === 'AssignmentExpression' && isNode(node.left)) {
+      const left = node.left;
+      if (left.type === 'MemberExpression') {
+        const name = keyName(left.property, left.computed);
+        if (name === 'motion') found.push(`assigns ${who}…motion = ${literalText(node.right)}`);
+        else if (name === null && isParameters(left.object))
+          found.push(`computed assignment in ${who}`);
+      }
+    }
     if (node.type === 'Identifier' && node.name === 'Flow' && owner !== 'Flow')
-      found.push(`reuses Flow in ${owner}`);
-    if (
-      node.type === 'ImportDeclaration' &&
-      /animated-bg\.stories/.test(String(keyName(node.source)))
-    )
+      found.push(`reuses Flow in ${who}`);
+    if (node.type === 'ImportDeclaration' && /animated-bg\.stories/.test(literalText(node.source)))
       found.push('imports the Flow stories');
   }
   return found;
@@ -56,16 +137,24 @@ it('allows browser and app motion only when a story explicitly opts in', () => {
   expect(motionSettings('allowed')).toEqual({ media: 'no-preference', global: 'off' });
 });
 
-it('reserves the render motion opt-in for the Flow background story', () => {
+it('reserves the render motion opt-in for the Flow background story, which takes it', () => {
   const root = resolve('storybook');
-  const optIns = ['stories', 'fixtures', 'lib']
-    .flatMap((dir) => ['.ts', '.tsx'].flatMap((suffix) => sourceFiles(resolve(root, dir), suffix)))
-    .flatMap((file) =>
-      motionOptIns(readFileSync(file, 'utf8'), file).map(
-        (what) => `${relative(root, file).replaceAll('\\', '/')} ${what}`,
+  const files = [
+    ...['.ts', '.tsx'].flatMap((suffix) =>
+      ['stories', 'fixtures', 'lib', 'host', 'composition', 'docs'].flatMap((dir) =>
+        sourceFiles(resolve(root, dir), suffix),
       ),
-    );
-  expect(optIns).toEqual(['stories/components/animated-bg.stories.tsx sets in Flow']);
+    ),
+    resolve(root, 'preview.tsx'),
+  ];
+  const optIns = files.flatMap((file) =>
+    motionOptIns(readFileSync(file, 'utf8'), file).map(
+      (what) => `${relative(root, file).replaceAll('\\', '/')} ${what}`,
+    ),
+  );
+  expect(optIns).toEqual([
+    'stories/components/animated-bg.stories.tsx Flow.parameters.motion = "allowed"',
+  ]);
 });
 
 it.each([
@@ -74,7 +163,23 @@ it.each([
   ['a shorthand', `export const A = { parameters: { motion } };`],
   ['a template value', 'export const A = { parameters: { motion: `allowed` } };'],
   ['an assignment', `A.parameters.motion = 'allowed';`],
+  ['a computed key', `export const A = { parameters: { [KEY]: 'allowed' } };`],
+  ['a computed story key', `export const A = { [PARAMS]: { motion: 'reduced' } };`],
+  ['a computed assignment', `A.parameters[KEY] = 'allowed';`],
   ['a story spread from Flow', `export const A = { ...Flow };`],
 ])('sees an opt-in written as %s', (_, source) => {
-  expect(motionOptIns(source, 'a.tsx')).toHaveLength(1);
+  expect(motionOptIns(source, 'a.tsx').length).toBeGreaterThan(0);
+});
+
+it.each([
+  ['a meta opt-in every story inherits', `const meta = { parameters: { motion: 'allowed' } };`],
+  ['a default export opt-in', `export default { parameters: { motion: 'allowed' } };`],
+  ['Flow turning motion off', `export const Flow = { parameters: { motion: 'disabled' } };`],
+  [
+    'Flow setting it outside its parameters',
+    `export const Flow = { args: { motion: 'allowed' } };`,
+  ],
+  ['Flow setting it inside code', `export const Flow = { play: () => ({ motion: 'allowed' }) };`],
+])('tells %s apart from the Flow opt-in', (_, source) => {
+  expect(motionOptIns(source, 'a.tsx')).not.toEqual(['Flow.parameters.motion = "allowed"']);
 });
