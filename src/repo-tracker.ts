@@ -104,6 +104,10 @@ interface Repo {
   pending: boolean;
   /** The `lines` of the read in flight; undefined while none is. */
   readingLines?: boolean;
+  /** A shown run is in flight; until its read starts it takes lines if they are wanted by then. */
+  readAhead?: boolean;
+  /** A demand rise was left to that run instead of marked, so a throw re-marks it, once. */
+  linesLeftToRun?: boolean;
   /** The last interrogation got no answer from git: the next mark of any kind re-runs it. */
   metaOwed?: boolean;
   /** Consecutive unanswered interrogations; paces the retry below. */
@@ -232,6 +236,7 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
     if (!repo) return;
     const shownAtStart = isShown(repo);
     repo.pending = false;
+    repo.readAhead = shownAtStart;
     try {
       let info = repo.info;
       if (kinds.meta) {
@@ -307,6 +312,12 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
       }
     } catch (error) {
       deps.log('warn', '[repo-tracker] refresh failed', { root: repo.root, error: String(error) });
+      // A demand rise left to this run would otherwise go unread.
+      if (repo.linesLeftToRun && repos.get(key) === repo && wantsLinesFor(repo) && isShown(repo))
+        mark(repo, ['tree'], { immediate: true });
+    } finally {
+      repo.readAhead = false;
+      repo.linesLeftToRun = false;
     }
   }
 
@@ -465,8 +476,9 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
     },
     linesDemandChanged() {
       for (const repo of repos.values()) {
-        const hasLines = repo.readingLines ?? repo.snapshot?.lines === true;
-        if (!hasLines && wantsLinesFor(repo)) mark(repo, ['tree'], { immediate: true });
+        if (!wantsLinesFor(repo) || (repo.readingLines ?? repo.snapshot?.lines === true)) continue;
+        if (repo.readingLines === undefined && repo.readAhead) repo.linesLeftToRun = true;
+        else mark(repo, ['tree'], { immediate: true });
       }
     },
     windowFocused() {
