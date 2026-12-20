@@ -98,6 +98,26 @@ runScenario('editor-far-column', async ({ page, log }) => {
   );
   log(`caret on its glyph at column ${caretAt.column} (Δ ${(caret - glyph.left).toFixed(2)} px) ✓`);
 
+  // The index message can arrive before its sources reach the TS worker. Monaco resolves
+  // a Ctrl-hover once per word, so the first hover needs a worker that can find the target.
+  await page.waitForFunction(
+    async (position) => {
+      const monaco = window.monaco;
+      const editor = monaco.editor.getEditors().find((candidate) => candidate.hasTextFocus());
+      const model = editor?.getModel();
+      if (!model) return false;
+      const getWorker = await monaco.languages.typescript.getTypeScriptWorker();
+      const worker = await getWorker(model.uri);
+      const definitions = await worker.getDefinitionAtPosition(
+        model.uri.toString(),
+        model.getOffsetAt(position),
+      );
+      return definitions?.some((definition) => definition.fileName.endsWith('/target.ts'));
+    },
+    caretAt,
+    { polling: 250, timeout: 30000 },
+  );
+
   const point = await pointOn(page, a, 'farTarget()');
   assert(point.column > 120, `pointOn should target a far column, got ${point.column}`);
   await page.keyboard.down('Control');
