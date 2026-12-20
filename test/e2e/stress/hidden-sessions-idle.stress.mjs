@@ -61,7 +61,7 @@ const callsIn = (calls, repo) => {
   return calls.filter((c) => c.cwd === k || c.cwd.startsWith(`${k}/`));
 };
 
-runStress(NAME, async ({ app, page, log }) => {
+async function hiddenSessionsIdle({ app, page, log }) {
   const root = mkdtempSync(join(tmpdir(), 'conduit-hidden-idle-'));
   // Runs after runStress has closed the app, whose shells pin these dirs.
   process.once('exit', () => {
@@ -336,4 +336,7 @@ runStress(NAME, async ({ app, page, log }) => {
     assertInvariant(n <= 2, `written repo ${norm(repo)} ran ${n} status reads in the done window`);
   }
   log(`M3 mean cpu ${mean(cpus)?.toFixed(2)}%, M5 ${JSON.stringify(m5)}, M6 ${JSON.stringify(m6)}`);
-});
+}
+
+// Main's idle CPU is sampled here, and main receives every frame a drawn window makes.
+runStress(NAME, hiddenSessionsIdle, { drawHidden: false });

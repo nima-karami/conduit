@@ -898,6 +898,8 @@ async function runTheme(theme, sceneNames, repo) {
     },
     userDataDir,
     openFolder: repo !== undefined,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
   });
 
   let shots = 0;
@@ -1456,6 +1458,8 @@ async function captureLinks(theme, sceneNames, withOffline) {
   const { app, page, cleanup } = await launchApp({
     userDataDir,
     openFolder: false,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
     env: {
       CONDUIT_E2E: '1',
       ...isolatedHome(userDataDir).env,
@@ -1819,6 +1823,8 @@ async function captureLinkedAgents(theme, names, fixture) {
     userDataDir: fixture.linkedAgentsProfile(theme),
     env: fixture.linkedAgentsEnv(),
     openFolder: false,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
   });
   const captured = new Set();
   let shots = 0;

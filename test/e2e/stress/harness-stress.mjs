@@ -58,9 +58,9 @@ export const assertInvariant = assert;
  * the exit-code convention (0 pass / 1 invariant fail / 2 infra error) and non-win32 SKIP.
  * Uses closeApp (not a bare app.close()) so a scenario that opened running sessions doesn't hang
  * on the quit-guard. Scenarios needing a custom launch (e.g. a relaunch against a fixed profile)
- * drive launchApp/closeApp themselves instead of using this.
+ * drive launchApp/closeApp themselves instead of using this. `launchOpts`: see launchApp.
  */
-export async function runStress(name, fn) {
+export async function runStress(name, fn, launchOpts) {
   if (process.platform !== 'win32') {
     console.log(`[${name}] SKIP — lane is Windows-only (non-win32 platform)`);
     process.exit(0);
@@ -69,7 +69,7 @@ export async function runStress(name, fn) {
   let launched = null;
   let code = 0;
   try {
-    launched = await launchApp();
+    launched = await launchApp(launchOpts);
     await fn({ app: launched.app, page: launched.page, log });
     log('PASS ✓');
   } catch (e) {

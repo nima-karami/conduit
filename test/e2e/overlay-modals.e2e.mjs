@@ -73,7 +73,7 @@ function backdropGeometry(page, selector) {
 
 const closeTo = (a, b, tol) => Math.abs(a - b) <= tol;
 
-runScenario('overlay-modals', async ({ page, log }) => {
+async function overlayModals({ page, log }) {
   // ── Session A: a plain fixture tree for the explorer-conflict, mermaid and timed-message
   // findings. Same root serves all three — none of them touches the others' fixture files. ──
   const rootA = mkdtempSync(join(tmpdir(), 'conduit-overlay-modals-'));
@@ -419,4 +419,8 @@ runScenario('overlay-modals', async ({ page, log }) => {
 
   await page.locator('.confirm .confirm__actions button').first().click(); // Cancel
   await page.locator('.confirm').first().waitFor({ state: 'detached', timeout: 5000 });
-});
+}
+
+// The suite's one everyday run over the default background: panels, dialogs and a terminal stack
+// over a full-window animated layer and translucent, blurred chrome (harness stillBackground).
+runScenario('overlay-modals', overlayModals, { defaultBackground: true });

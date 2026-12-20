@@ -32,6 +32,14 @@ import {
   teardownScenarioServer,
 } from './harness-server-teardown.mjs';
 import { onPath, resolveHcBinary } from './hc-binary.mjs';
+import {
+  assertDraws,
+  backgroundToStill,
+  drawHiddenWindows,
+  framesProbe,
+  stillBackground,
+  stopDrawingHidden,
+} from './hidden-window-frames.mjs';
 import { loadPlaywright } from './load-playwright.mjs';
 import { acquireE2eLock, setBelowNormal } from './local-guard.mjs';
 import { killMacTree, macLeftovers } from './mac-process-helpers.mjs';
@@ -121,6 +129,7 @@ export async function shutdownApp(app, page) {
   if (!app) return;
   await stopCoverageWithin(app);
   await stopTrace(app);
+  await stopDrawingWithin(app);
   const graceful = (async () => {
     try {
       if (page) await closeApp(app, page);
@@ -246,6 +255,14 @@ async function stopCoverageWithin(...apps) {
   if (outcome === 'timeout') markCoverageIncomplete('coverage capture timed out');
 }
 
+/** A wedged main process must not hang teardown on drawing that ends with it anyway. */
+async function stopDrawingWithin(...apps) {
+  await Promise.race([
+    Promise.all(apps.map(stopDrawingHidden)),
+    new Promise((r) => setTimeout(r, 2000).unref()),
+  ]);
+}
+
 const liveApps = new Set();
 let armed = false;
 let finishing = null;
@@ -318,6 +335,9 @@ export function profileDir(label = '') {
   return mkdtempSync(join(profileRoot(), `${profilePrefix(runId())}${label ? `${label}-` : ''}`));
 }
 
+const userDataDirOf = (args) =>
+  args.find((a) => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+
 function assertRunScopedProfile(args = []) {
   const dir = args
     .find((a) => a.startsWith('--user-data-dir='))
@@ -336,10 +356,20 @@ function assertRunScopedProfile(args = []) {
  * Playwright's `_electron.launch` options. Locally it holds the machine-wide e2e lock and drops to
  * below-normal priority first; on CI it traces the app for failure artifacts, and on the nightly
  * records coverage for `--affected`.
+ *
+ * `drawHidden: false` leaves hidden windows at Chromium's one frame a second, for a measurement the
+ * frame subscription would add to (hidden-window-frames.mjs). `defaultBackground: true` keeps the app's
+ * default background, which a drawn window otherwise goes without (`backgroundToStill`).
  */
 export async function launchElectron(
   launchOpts,
-  { headless = false, onWindow, settleOpen = true } = {},
+  {
+    headless = false,
+    onWindow,
+    settleOpen = true,
+    drawHidden = true,
+    defaultBackground = false,
+  } = {},
 ) {
   // Scenarios that skip runScenario pass here; the capture tools launch through this too.
   if ((process.argv[1] ?? '').endsWith('.e2e.mjs')) await endIfNotRunnable(scenarioName());
@@ -353,6 +383,8 @@ export async function launchElectron(
   launchStartedAt = Date.now();
   firstLaunchAt ??= launchStartedAt;
   armOnce(lockWaitMs);
+  const drawn = !headless && drawHidden;
+  const still = drawn && !defaultBackground && backgroundToStill(userDataDirOf(launchOpts.args));
   const { _electron } = loadPlaywright();
   const env = launchOpts.env ?? process.env;
   const withHc =
@@ -369,8 +401,9 @@ export async function launchElectron(
   });
   liveApps.add(app);
   appProcess.set(app, app.process());
-  pendingTeardown.set(app, launchOpts.args.find((a) => a.startsWith('--user-data-dir=')).slice(16));
+  pendingTeardown.set(app, userDataDirOf(launchOpts.args));
   app.once('close', () => liveApps.delete(app));
+  if (drawn) await drawHiddenWindows(app);
   if (onWindow) {
     for (const window of app.windows()) onWindow(window);
     app.on('window', onWindow);
@@ -382,6 +415,8 @@ export async function launchElectron(
   startCapture(app);
   startCoverage(app);
   if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
+  if (still) await stillBackground(await app.firstWindow());
+  if (drawn) assertDraws(await (await app.firstWindow()).evaluate(framesProbe), 'the first window');
   return app;
 }
 
@@ -447,6 +482,7 @@ export function finishScenario(code) {
     } catch (e) {
       console.error('[harness] artifact capture failed:', e?.message || e);
     }
+    await stopDrawingWithin(...liveApps);
     await Promise.all([...pendingTeardown.keys()].map(endApp));
     for (const app of [...pendingTeardown.keys()]) {
       try {
@@ -556,8 +592,9 @@ async function settleColdOpen(app, page) {
  * `preload`: a CommonJS file Electron runs before main.js, for a seam that must exist before the app
  * starts. It must take itself out of `process.argv`, or the app opens it as a file.
  * `settleOpen: false` leaves an open dialog that is up at launch for the scenario to answer.
+ * `drawHidden`, `defaultBackground`: see launchElectron.
  *
- * @param {{ extraArgs?: string[], openFolder?: boolean, preload?: string, settleOpen?: boolean }} [opts]
+ * @param {{ extraArgs?: string[], openFolder?: boolean, preload?: string, settleOpen?: boolean, drawHidden?: boolean, defaultBackground?: boolean }} [opts]
  * @returns {{ app, page, userDataDir: string, cleanup: () => Promise<void> }}
  */
 export async function launchApp({
@@ -567,6 +604,8 @@ export async function launchApp({
   openFolder = true,
   preload,
   settleOpen,
+  drawHidden,
+  defaultBackground,
 } = {}) {
   const electronPath = require('electron');
   // A caller may pass a fixed user-data dir to relaunch against the same profile (e.g. a
@@ -585,7 +624,7 @@ export async function launchApp({
       // A caller may override the child env (e.g. prepend a stub `git` to PATH to prove timeouts).
       ...(env ? { env: { ...process.env, ...serverRuntimeEnv(env), ...env } } : {}),
     },
-    { settleOpen },
+    { settleOpen, drawHidden, defaultBackground },
   );
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
@@ -1050,6 +1089,7 @@ export async function answerQuitAsks(app, { proceed }) {
 export async function closeApp(app, _page) {
   await stopCoverageWithin(app);
   await stopTrace(app);
+  await stopDrawingWithin(app);
   const startIds = await app
     .evaluate((electron) => electron.BrowserWindow.getAllWindows().map((w) => w.id))
     .catch(() => []);
@@ -1939,12 +1979,12 @@ class AssertionError extends Error {
  *   launched app only — never mutate this process's env: the harness itself resolves Playwright
  *   through it. `userDataDir`: a profile the scenario prepared (from `profileDir()`), e.g. with an
  *   agents.json written before launch. `openFolder: false` leaves argv without the repo fixture.
- *   `preload`, `settleOpen`: see launchApp.
+ *   `preload`, `settleOpen`, `drawHidden`, `defaultBackground`: see launchApp.
  */
 export async function runScenario(
   name,
   fn,
-  { env, userDataDir, openFolder, preload, settleOpen } = {},
+  { env, userDataDir, openFolder, preload, settleOpen, drawHidden, defaultBackground } = {},
 ) {
   await endIfNotRunnable(name);
 
@@ -1952,7 +1992,15 @@ export async function runScenario(
   let launched = null;
   let code = 0;
   try {
-    launched = await launchApp({ env, userDataDir, openFolder, preload, settleOpen });
+    launched = await launchApp({
+      env,
+      userDataDir,
+      openFolder,
+      preload,
+      settleOpen,
+      drawHidden,
+      defaultBackground,
+    });
     await fn({
       app: launched.app,
       page: launched.page,

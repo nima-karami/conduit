@@ -581,6 +581,8 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture, si
           env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
           userDataDir,
           openFolder: false,
+          // Text is judged over the chrome users see, translucent over the default background.
+          defaultBackground: true,
         }),
       release: async ({ cleanup }) => {
         await cleanup();

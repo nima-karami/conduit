@@ -165,6 +165,8 @@ export async function runMacAppScenes({ theme, scenes, prepare, capture }) {
     env: { CONDUIT_E2E: '1', ...env, PROMPT: '$G ', BASH_SILENCE_DEPRECATION_WARNING: '1' },
     userDataDir,
     openFolder: false,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
   });
   const { app, page, cleanup } = launched;
   try {
