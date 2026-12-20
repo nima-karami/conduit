@@ -1249,6 +1249,7 @@ app.whenReady().then(() => {
       /** The TS index's per-root state, so a scenario can see a leak no window would show. */
       indexState: () =>
         [...projectIndexState].map(([root, s]) => ({ root, windows: [...s.streams.keys()] })),
+      backgroundRepoRefresh: (root: string) => repoTrackerHost.tracker.backgroundRefreshState(root),
     };
   }
 

@@ -33,8 +33,15 @@ export interface MarkOptions {
   background?: boolean;
 }
 
+export interface BackgroundRefreshState {
+  eligibleAt: number | null;
+  pending: boolean;
+  running: boolean;
+}
+
 export interface RefreshScheduler {
   mark(key: string, kind: DirtyKind, opts?: MarkOptions): void;
+  backgroundState(key: string): BackgroundRefreshState;
   /** Eligibility may have changed; parked-dirty keys that are now eligible get armed. */
   reconsider(): void;
   forget(key: string): void;
@@ -176,6 +183,16 @@ export function createRefreshScheduler(deps: RefreshSchedulerDeps): RefreshSched
   };
 
   return {
+    backgroundState(key) {
+      const entry = entries.get(key);
+      const lastStart = entry?.lastStart ?? Number.NEGATIVE_INFINITY;
+      return {
+        eligibleAt: Number.isFinite(lastStart) ? lastStart + BACKGROUND_COOLDOWN_MS : null,
+        // Parked work cannot start on its own while the repo is hidden.
+        pending: entry?.pending !== undefined && !entry.parked,
+        running: running.has(key),
+      };
+    },
     mark(key, kind, opts = {}) {
       if (stopped) return;
       let e = entries.get(key);

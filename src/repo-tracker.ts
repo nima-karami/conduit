@@ -6,6 +6,7 @@ import type { RepoSnapshot } from './protocol';
 import { repoGitFingerprint } from './repo-git';
 import { type DirtyKind, RepoPathMap } from './repo-path-map';
 import {
+  type BackgroundRefreshState,
   createRefreshScheduler,
   type MarkOptions,
   type PendingKinds,
@@ -78,6 +79,7 @@ export interface RepoTracker {
   sessionShown(sessionIds: readonly string[]): void;
   /** A hidden session's reporting program finished a turn, or its process exited (spec §3.4). */
   sessionTurnEnded(sessionId: string): void;
+  backgroundRefreshState(root: string): BackgroundRefreshState | null;
   /** Keyed by RepoInfo.root. */
   snapshotsFor(sessionId: string): Record<string, RepoSnapshot>;
   /** A repo's file listing (key) or the loose files outside every repo (null) may have changed.
@@ -511,6 +513,10 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
         mark(repo, ['meta', 'tree'], { background: true, priority: BACKGROUND_PRIORITY });
         notifyDirty(repo.key);
       }
+    },
+    backgroundRefreshState(root) {
+      const repo = repos.get(folderKey(root));
+      return repo && !isShown(repo) ? scheduler.backgroundState(repo.key) : null;
     },
     snapshotsFor(sessionId) {
       const out: Record<string, RepoSnapshot> = {};

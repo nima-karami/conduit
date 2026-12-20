@@ -33,8 +33,6 @@ await windowsOnlyScenario('demand-watch', 'cmd.exe shell sessions');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-/** Mirrors src/repo-refresh-scheduler.ts BACKGROUND_COOLDOWN_MS (an .mjs can't import the TS). */
-const BACKGROUND_COOLDOWN_MS = 10_000;
 
 function initRepo(root) {
   mkdirSync(root, { recursive: true });
@@ -223,8 +221,6 @@ runScenario('demand-watch', async ({ app, page, log }) => {
 
   // ── 2. AC-2/3: writes into hidden B run no git ─────────────────────────────
   await settleGit();
-  // Step 3 times B's cooldown from its last run, which this reset would otherwise erase.
-  const lastRunB = Math.max(0, ...(await gitCalls(repoB)).map((c) => c.at));
   await resetGit();
   writeFileSync(join(repoB, 'seed.txt'), `seed-${Date.now()}\n`);
   writeFileSync(join(repoB, 'b-one.txt'), 'one\n');
@@ -238,12 +234,25 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   log('2 ✓ AC-2/3 hidden writes run no git');
 
   // ── 3. AC-4: a reported turn end in hidden B refreshes it once ─────────────
-  // A turn-end mark inside the hidden cooldown of B's last run arms only at lastStart + 10 s
-  // (spec §3.4), outside this step's window; start the turn after it.
-  {
-    const gap = lastRunB + BACKGROUND_COOLDOWN_MS + 500 - Date.now();
-    if (gap > 0) await wait(gap);
-  }
+  // Separate B's turn-end refresh from startup work and its trailing cooldown (spec §3.4).
+  await until(
+    () =>
+      app.evaluate((_electron, root) => {
+        const state = globalThis.__conduitHold.backgroundRepoRefresh(root);
+        const now = Date.now();
+        return {
+          ok:
+            state !== null &&
+            !state.pending &&
+            !state.running &&
+            (state.eligibleAt === null || now >= state.eligibleAt),
+          now,
+          state,
+        };
+      }, repoB),
+    20_000,
+    'B never became eligible for its turn-end refresh',
+  );
   await resetGit();
   const completionsB = () =>
     page.evaluate(

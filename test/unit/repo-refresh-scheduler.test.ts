@@ -75,6 +75,35 @@ describe('createRefreshScheduler', () => {
     expect(BACKGROUND_COOLDOWN_MS).toBe(10_000);
   });
 
+  it('reports the background cooldown and active work as the last start moves', async () => {
+    const { s, runs } = harness({ eligible: () => false });
+    expect(s.backgroundState('a')).toEqual({ eligibleAt: null, pending: false, running: false });
+
+    s.mark('a', 'tree', { background: true });
+    expect(s.backgroundState('a')).toEqual({ eligibleAt: null, pending: true, running: false });
+    await settle(REFRESH_SETTLE_MS);
+    const eligibleAt = Date.now() + BACKGROUND_COOLDOWN_MS;
+    expect(s.backgroundState('a')).toEqual({ eligibleAt, pending: false, running: true });
+
+    s.mark('a', 'tree', { background: true });
+    runs[0].resolve();
+    await settle(BACKGROUND_COOLDOWN_MS - 1);
+    expect(s.backgroundState('a')).toEqual({ eligibleAt, pending: true, running: false });
+    await settle(1);
+    expect(s.backgroundState('a')).toEqual({
+      eligibleAt: eligibleAt + BACKGROUND_COOLDOWN_MS,
+      pending: false,
+      running: true,
+    });
+  });
+
+  it('reports parked work as inactive for a future background mark', async () => {
+    const { s } = harness({ eligible: () => false });
+    s.mark('a', 'meta');
+    await settle(REFRESH_SETTLE_MS);
+    expect(s.backgroundState('a')).toEqual({ eligibleAt: null, pending: false, running: false });
+  });
+
   it('a background mark runs while ineligible after the settle', async () => {
     const { s, runs } = harness({ eligible: () => false });
     const t0 = Date.now();
