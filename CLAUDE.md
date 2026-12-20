@@ -15,7 +15,7 @@ spec/ADR/test, not here.
   (`path`, `\`, drive-letter casing, `process.platform`) in a unit test; normalise in the code.
 - **E2E runs remotely**: `npm run e2e:remote` (`--affected` default, `-- --full`, or `-- <names>`).
   A release tags on a passing `--release` or `--full` run of its tree. A scenario that failed or was flaky
-  on a tree blocks that tree: fix it and commit. `-- --rerun <runId>` only supplies results the runner lost.
+  on a tree blocks that tree: fix it and commit. `-- --rerun <runId>` only supplies scenarios whose shard never started.
   On Windows or Linux, build first and run ONE exact name with `npm run e2e -- <name>`.
   Launch only via `launchElectron` and exit only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/<name>.e2e.mjs`, not a
   "needs human smoke". Quarantine only by a reviewed edit to `test/e2e/quarantine.json`.
