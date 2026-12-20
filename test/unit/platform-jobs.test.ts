@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
+import { globSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, matchesGlob, relative } from 'node:path';
 import { buildSync } from 'esbuild';
 import { describe, expect, it } from 'vitest';
@@ -86,7 +86,7 @@ function imported(entries: string[]): string[] {
   return Object.keys(metafile.inputs).map(posix);
 }
 
-const workflows = globSync('.github/workflows/{linux-native,mac-*}.yml', { cwd: repo })
+const workflows = globSync('.github/workflows/{linux,mac}-*.yml', { cwd: repo })
   .map((path) => relative('.github/workflows', path))
   .sort()
   .map((name) => ({ name, workflow: parse(read(`.github/workflows/${name}`)) as Workflow }));
@@ -133,7 +133,7 @@ describe('platform jobs', () => {
       expect(missing).toEqual([]);
     });
 
-    it('runs on a pull request that changes anything it runs', () => {
+    it('runs on a pull request that changes what its commands import, or a file listed for it', () => {
       const { entries, files: built } = BUILT[name] ?? { entries: [], files: [] };
       const own = imported(files.flatMap((pattern) => globSync(pattern, { cwd: repo })));
       const needed = new Set([
@@ -144,9 +144,8 @@ describe('platform jobs', () => {
         ...own.flatMap(opened),
         ...(entries.length > 0 ? imported(entries) : []),
       ]);
-      const uncovered = [...needed].filter(
-        (file) => existsSync(join(repo, file)) && !paths.some((p) => matchesGlob(file, p)),
-      );
+      expect([...needed].filter((file) => !isFile(file))).toEqual([]);
+      const uncovered = [...needed].filter((file) => !paths.some((p) => matchesGlob(file, p)));
       expect(uncovered.sort()).toEqual([]);
     });
   });

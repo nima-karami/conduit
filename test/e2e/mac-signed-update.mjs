@@ -199,6 +199,11 @@ async function stopApp() {
   }
 }
 
+function printUpdaterLog() {
+  if (errors.length === 0) return;
+  for (const event of updaterEvents(started)) console.log(JSON.stringify(event));
+}
+
 function keepLogs() {
   const logs = join(PROFILE, 'logs');
   if (existsSync(logs)) cpSync(logs, join(dirs.artifacts, 'logs'), { recursive: true });
@@ -219,10 +224,15 @@ try {
 } catch (error) {
   errors.push(error);
   spawnSync('screencapture', ['-x', join(dirs.artifacts, 'desktop.png')]);
-  for (const event of updaterEvents(started)) console.log(JSON.stringify(event));
 }
 console.log(`feed: ${feed.requests.join(', ')}`);
-for (const cleanup of [stopApp, keepLogs, stopBackgroundService, () => feed.close()]) {
+for (const cleanup of [
+  printUpdaterLog,
+  stopApp,
+  keepLogs,
+  stopBackgroundService,
+  () => feed.close(),
+]) {
   try {
     await cleanup();
   } catch (error) {
