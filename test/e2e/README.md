@@ -54,6 +54,10 @@ same commands: `npm run build`, `node build/fetch-runtime.mjs`, then `npm run e2
 request that touches the Mac files. `linux-native.yml` does the same on Ubuntu for the scenarios that
 only Linux can run. In both jobs a SKIP is a failure (`platform-results.mjs`).
 
+The nightly suite runs on Windows. If you add a check that only Linux makes to a shared scenario, add the
+scenario to `SCENARIOS` in `linux-native.yml` and to `LINUX_HALVES` in `test/unit/platform-jobs.test.ts`.
+Otherwise the check never runs in CI.
+
 - **Exit code 69 means nothing ran.** A scenario named on a platform that can't run it ends with 69 and
   prints `NOT RUN` with the reason, through the runner or directly. In the remote suite on Windows,
   `mac-*` scenarios are SKIP rows instead, because the report and the full-suite proof read those.
