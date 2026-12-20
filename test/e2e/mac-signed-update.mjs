@@ -144,6 +144,7 @@ async function installsOwnUpdate({ feed, identity, sessionId, shell }) {
   await before.screenshot(join(dirs.artifacts, 'ready.png'));
   assert.ok(has(updaterEvents(since), 'accepted'), '"ready" means that macOS accepted it');
   step('ready; clicking Relaunch to update');
+  const clicked = Date.now();
   await before.click('[data-update-toast] .update-card__action');
   await confirmIfAsked(before);
 
@@ -153,7 +154,7 @@ async function installsOwnUpdate({ feed, identity, sessionId, shell }) {
     () => mainPids().find((pid) => pid !== before.pid),
     UPDATE_MS,
   );
-  const after = await attach(newPid);
+  const after = await attach(newPid, clicked);
   step(`the new version runs as ${newPid}`);
   assert.ok(!isAlive(before.pid), 'the old app is gone');
   assert.equal(await after.version(), NEW);

@@ -97,11 +97,18 @@ export async function serveFeed(port) {
   return feed;
 }
 
-async function connectInspector(pid) {
-  const target = await waitFor(`the inspector of ${pid}`, async () => {
-    process.kill(pid, 'SIGUSR1');
-    return (await (await fetch(INSPECTOR)).json())[0];
-  });
+async function connectInspector(pid, startedAfter) {
+  // Until Node handles it, SIGUSR1 ends the process instead.
+  await waitFor(
+    `${pid} to log that it is ready`,
+    () => appLog().some((r) => r.scope === 'app' && r.msg === 'ready' && r.ts >= startedAfter),
+    60_000,
+  );
+  process.kill(pid, 'SIGUSR1');
+  const target = await waitFor(
+    `the inspector of ${pid}`,
+    async () => (await (await fetch(INSPECTOR)).json())[0],
+  );
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;
@@ -154,9 +161,9 @@ function recordHostMessages() {
   window.agentDeck.post({ type: 'ready' });
 }
 
-/** Attaches to the running copy `pid` once its window is up. */
-export async function attach(pid) {
-  const evaluate = await connectInspector(pid);
+/** Attaches to the copy `pid`, started after the time `startedAfter`, once its window is up. */
+export async function attach(pid, startedAfter) {
+  const evaluate = await connectInspector(pid, startedAfter);
   const inMain = (fn, ...args) =>
     evaluate(`(${fn})(process.mainModule.require('electron'), ...${JSON.stringify(args)})`);
   const inPage = (fn, ...args) =>
@@ -244,10 +251,11 @@ export async function attach(pid) {
 
 /** Opens the installed app the way Finder does, with no flags, and attaches to it. */
 export async function openInstalledApp() {
+  const startedAfter = Date.now();
   execFileSync('open', ['-a', APP]);
   const [pid] = await waitFor('the app to start', () => {
     const pids = mainPids();
     return pids.length > 0 && pids;
   });
-  return attach(pid);
+  return attach(pid, startedAfter);
 }
