@@ -1,9 +1,10 @@
 /**
- * Shared driver for the tree-chevrons scenarios, one theme each: the Files folder bar and the
+ * Tree chevrons (real-app smoke) in the default theme: the Files folder bar and the
  * Changes repo head lead with the same left-hand chevron on one column with the depth-0 tree
  * rows, Changes rows take the Files row metrics, and a collapsed Changes repo survives a tab
- * switch. docs/specs/archive/2026-09-28-tree-chevrons.md §7 AC1–AC10, AC12 (geometry), AC13 — geometry
- * is layout, so only the running app can prove it.
+ * switch. docs/specs/archive/2026-09-28-tree-chevrons.md §7 AC1–AC10, AC12 (geometry), AC13. The
+ * `Tree headers` stories (storybook/stories/components/tree-headers.stories.tsx) hold the geometry
+ * in every theme.
  */
 
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -430,24 +431,22 @@ async function runTheme(theme) {
   }
 }
 
-export async function runTreeChevrons(theme) {
-  if (!e2ePlatformSupported()) {
-    console.log(`[${NAME}] SKIP — suite does not run on this platform (macOS)`);
-    await finishScenario(0);
-  }
-  let code = 0;
-  try {
-    await runTheme(theme);
-    log('PASS ✓');
-  } catch (e) {
-    if (e?.name === 'AssertionError') {
-      log('FAIL ✗', e.message);
-      code = 1;
-    } else {
-      console.error(`[${NAME}] ERROR:`, e?.message || e);
-      if (e?.stack) console.error(e.stack);
-      code = 2;
-    }
-  }
-  await finishScenario(code);
+if (!e2ePlatformSupported()) {
+  console.log(`[${NAME}] SKIP — suite does not run on this platform (macOS)`);
+  await finishScenario(0);
 }
+let code = 0;
+try {
+  await runTheme('aero-dark');
+  log('PASS ✓');
+} catch (e) {
+  if (e?.name === 'AssertionError') {
+    log('FAIL ✗', e.message);
+    code = 1;
+  } else {
+    console.error(`[${NAME}] ERROR:`, e?.message || e);
+    if (e?.stack) console.error(e.stack);
+    code = 2;
+  }
+}
+await finishScenario(code);
