@@ -7,9 +7,11 @@ import { TOOL_NAMES } from '../../src/conduit-mcp/tool-policy';
 import {
   isE2eIrrelevant,
   markVersionOnly,
+  OTHER_PLATFORM_FILES,
   parseNameStatus,
   parseZeroContextDiff,
   registeredToolNames,
+  runsOnlyElsewhere,
   scenarioUsage,
   selectAffected,
   withMapBuildHunks,
@@ -310,6 +312,34 @@ describe('selectAffected: recent merged diffs', () => {
   it('retains full coverage for helpers whose import consumers cannot be identified', () => {
     const changed = [m('test/e2e/conduit-mcp-helpers.mjs')];
     expect(selectAffected(changed, { ...current, usage: undefined }).kind).toBe('full');
+  });
+
+  describe('files only the Mac and Linux jobs run', () => {
+    const paths = OTHER_PLATFORM_FILES.map((file) => `test/e2e/${file}`);
+
+    it('stay unused by everything the Windows suite loads', () => {
+      for (const path of paths) {
+        expect(runsOnlyElsewhere(path, current.usage.imports), path).toBe(true);
+      }
+    });
+
+    it('select only the core smoke set', () => {
+      for (const path of paths)
+        expect(selectAffected([m(path)], current).names).toEqual(current.core);
+    });
+
+    it('select everything again once a scenario imports one, directly or through a helper', () => {
+      const [file] = OTHER_PLATFORM_FILES;
+      for (const imports of [
+        { 'cwd.e2e.mjs': [file] },
+        { 'mac-update.e2e.mjs': [file] },
+        { 'harness.mjs': [file], 'cwd.e2e.mjs': ['harness.mjs'] },
+      ]) {
+        const usage = { ...current.usage, imports: { ...current.usage.imports, ...imports } };
+        expect(selectAffected([m(paths[0])], { ...current, usage }).kind).toBe('full');
+      }
+      expect(selectAffected([m(paths[0])], { ...current, usage: undefined }).kind).toBe('full');
+    });
   });
 
   it('reads every name in the product tool registry', () => {
