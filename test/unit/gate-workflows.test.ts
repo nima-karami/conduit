@@ -17,7 +17,7 @@ interface Step {
   run?: string;
   if?: string;
   env?: Record<string, string>;
-  with?: Record<string, string>;
+  with?: Record<string, string | number>;
   'continue-on-error'?: boolean;
   'timeout-minutes'?: number;
 }
@@ -112,9 +112,23 @@ describe('e2e.yml', () => {
 
   it('leaves a marker for the release gate before any shard can start', () => {
     const plan = jobs.prepare.steps[at('prepare', ({ id }) => id === 'plan')];
-    expect(plan.run).toContain('marker=e2e-ran-');
-    const marker = jobs.prepare.steps[at('prepare', ({ with: w }) => w?.path === 'ran.json')];
-    expect(marker.with?.name).toBe('$' + '{{ steps.plan.outputs.marker }}');
+    expect(plan.run).toContain(
+      'echo "marker=e2e-ran-$(git rev-parse \'HEAD^{tree}\')" >> "$GITHUB_OUTPUT"',
+    );
+    expect(plan.run).toContain(
+      'writeFileSync("ran.json", JSON.stringify({ runId: Number(process.env.GITHUB_RUN_ID), plan }))',
+    );
+    const upload = at('prepare', ({ with: w }) => w?.path === 'ran.json');
+    expect(upload).toBeGreaterThan(at('prepare', ({ id }) => id === 'plan'));
+    const marker = jobs.prepare.steps[upload];
+    expect(marker.uses).toMatch(/^actions\/upload-artifact@/);
+    expect(marker.if).toBe("steps.plan.outputs.marker != ''");
+    expect(marker.with).toMatchObject({
+      name: '$' + '{{ steps.plan.outputs.marker }}',
+      'if-no-files-found': 'error',
+    });
+    // As long as the Mac gate looks back, and longer than any release takes.
+    expect(Number(marker.with?.['retention-days'])).toBeGreaterThanOrEqual(90);
     expect(marker['continue-on-error']).toBeUndefined();
     expect([jobs.shard.needs].flat()).toContain('prepare');
   });
@@ -123,7 +137,7 @@ describe('e2e.yml', () => {
     const run = jobs.shard.steps[at('shard', ({ name }) => name === 'Run scenarios')];
     expect(run.run).toContain('shard-$env:SHARD-attempt-$env:GITHUB_RUN_ATTEMPT.json');
     expect(run['timeout-minutes']).toBeLessThan(Number(jobs.shard['timeout-minutes']) - 5);
-    const upload = at('shard', ({ with: w }) => w?.name?.startsWith('e2e-results-') === true);
+    const upload = at('shard', ({ with: w }) => String(w?.name).startsWith('e2e-results-'));
     expect(jobs.shard.steps[upload].if).toBe('always()');
   });
 
@@ -131,6 +145,21 @@ describe('e2e.yml', () => {
     const merge = jobs.report.steps[at('report', ({ name }) => name === 'Merge results')];
     expect(merge.run).toMatch(/shardFiles = withLostJournals\(plan, journals, started\)/);
     expect(merge.run).toMatch(/attempts\/\$GITHUB_RUN_ATTEMPT\/jobs.*> jobs\.json/);
+  });
+});
+
+describe('mac-update.yml', () => {
+  // ci-mac-proof.mjs counts every job of mac-update.yml, and in release.yml the jobs of its call.
+  it('is called from release.yml as `mac-update`, the name the Mac gate reads', () => {
+    expect(jobsOf('release.yml')['mac-update'].uses).toBe('./.github/workflows/mac-update.yml');
+    const text = readFileSync(join(__dirname, '../../test/e2e/ci-mac-proof.mjs'), 'utf8');
+    expect(text).toContain("job.name.startsWith('mac-update / ')");
+  });
+
+  it('runs the test in one job with no matrix', () => {
+    const jobs = jobsOf('mac-update.yml');
+    expect(Object.keys(jobs)).toEqual(['mac-update']);
+    expect(jobs['mac-update'].strategy).toBeUndefined();
   });
 });
 

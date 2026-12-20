@@ -11,12 +11,28 @@ import { pathToFileURL } from 'node:url';
 import { actionsApi, allPages, requireTree, runGh } from './ci-artifact.mjs';
 
 const DAY = 86_400_000;
-/** How far back failures are looked for. Longer than a pass stays usable. */
-const LOOKBACK_DAYS = 30;
-const WORKFLOWS = ['mac-update.yml', 'release.yml'];
-/** The test's job, run alone or called from release.yml. */
-const TEST_JOB = /(?:^|\/ )mac-update$/;
-const FAILED = new Set(['failure', 'timed_out']);
+/** How far back failures are looked for: as long as a run's e2e evidence is kept. */
+const LOOKBACK_DAYS = 90;
+/**
+ * The jobs that are the test. Every job of mac-update.yml is; release.yml names its call `mac-update`,
+ * so those jobs are `mac-update / <job>`. A rename or a matrix inside mac-update.yml stays covered.
+ */
+const TESTS = {
+  'mac-update.yml': () => true,
+  'release.yml': (job) => job.name.startsWith('mac-update / '),
+};
+
+/**
+ * A failure, a time limit, or a cancel after the job began (a hung test stopped by hand, or a limit
+ * GitHub reports as a cancel). A job no runner ever took ran nothing, so it says nothing.
+ */
+function failedTest(job) {
+  if (job.conclusion === 'failure' || job.conclusion === 'timed_out') return true;
+  return (
+    job.conclusion === 'cancelled' &&
+    (job.steps ?? []).some((step) => step.conclusion && step.conclusion !== 'skipped')
+  );
+}
 
 /** The runner's macOS and Xcode move with no change in the tree, so a pass expires. */
 export function provesMacUpdate(run, { repo, tree, now }) {
@@ -47,14 +63,18 @@ export function macUpdateFailures(repo, tree, gh = runGh, now = Date.now()) {
   requireTree(tree);
   const since = new Date(now - LOOKBACK_DAYS * DAY).toISOString().slice(0, 10);
   const failures = [];
-  for (const workflow of WORKFLOWS) {
+  for (const [workflow, isTest] of Object.entries(TESTS)) {
     const path = `actions/workflows/${workflow}/runs?created=>=${since}`;
     for (const run of allPages(repo, path, 'workflow_runs', gh)) {
       if (run.head_repository?.full_name !== repo || run.head_commit?.tree_id !== tree) continue;
       for (let attempt = 1; attempt <= run.run_attempt; attempt++) {
         const jobs = allPages(repo, `actions/runs/${run.id}/attempts/${attempt}/jobs`, 'jobs', gh);
-        for (const job of jobs) {
-          if (TEST_JOB.test(job.name) && FAILED.has(job.conclusion))
+        const finished = attempt < run.run_attempt || run.status === 'completed';
+        // A finished test run with no job to read could be hiding a failure.
+        if (workflow === 'mac-update.yml' && finished && !jobs.length)
+          throw new Error(`${run.html_url}, attempt ${attempt}, lists no jobs`);
+        for (const job of jobs.filter(isTest)) {
+          if (failedTest(job))
             failures.push({ run: run.html_url, attempt, conclusion: job.conclusion });
         }
       }

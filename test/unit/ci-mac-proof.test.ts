@@ -48,9 +48,10 @@ describe('reusing the signed Mac update test', () => {
 });
 
 describe('a failed signed Mac update test on the tree', () => {
-  const since = 'created=>=2026-11-20';
+  // 90 days before `scope.now`, as long as e2e evidence is kept.
+  const since = 'created=>=2026-09-21';
   const tree = scope.tree;
-  const passed = { ...run, html_url: 'https://x/runs/7' };
+  const passed = { ...run, status: 'completed', html_url: 'https://x/runs/7' };
   const tagRun = {
     ...run,
     id: 9,
@@ -58,9 +59,11 @@ describe('a failed signed Mac update test on the tree', () => {
     event: 'push',
     run_attempt: 2,
     conclusion: null,
+    status: 'in_progress',
     html_url: 'https://x/runs/9',
   };
-  const job = (name: string, conclusion: string) => ({ name, conclusion });
+  const began = [{ name: 'Set up job', conclusion: 'success' }];
+  const job = (name: string, conclusion: string, steps = began) => ({ name, conclusion, steps });
   const lists = (over: Record<string, unknown> = {}) => ({
     [`actions/workflows/mac-update.yml/runs?${since}`]: [{ workflow_runs: [passed] }],
     [`actions/workflows/release.yml/runs?${since}`]: [{ workflow_runs: [tagRun] }],
@@ -72,8 +75,8 @@ describe('a failed signed Mac update test on the tree', () => {
   });
   const gate = (phase: 'before' | 'after', over = {}) =>
     macGate(phase, scope.repo, tree, fakeGh([], {}, lists(over)), scope.now);
-  const failedIn = (key: string, name: string, conclusion = 'failure') => ({
-    [key]: [{ jobs: [job('build', 'success'), job(name, conclusion)] }],
+  const failedIn = (key: string, name: string, conclusion = 'failure', steps = began) => ({
+    [key]: [{ jobs: [job('build', 'success'), job(name, conclusion, steps)] }],
   });
 
   it('reuses a pass, or lets this run test it, when nothing failed', () => {
@@ -93,7 +96,7 @@ describe('a failed signed Mac update test on the tree', () => {
   ])(
     'blocks the Mac files after a failure in %s, and a rerun does not clear it',
     (_, key, name) => {
-      for (const conclusion of ['failure', 'timed_out']) {
+      for (const conclusion of ['failure', 'timed_out', 'cancelled']) {
         for (const phase of ['before', 'after'] as const) {
           const result = gate(phase, failedIn(key, name, conclusion));
           expect(result.refused).toBe(true);
@@ -103,13 +106,37 @@ describe('a failed signed Mac update test on the tree', () => {
     },
   );
 
-  it('is not blocked by a cancelled test, another job, another tree or a fork', () => {
-    expect(
-      gate(
-        'after',
-        failedIn('actions/runs/9/attempts/1/jobs', 'mac-update / mac-update', 'cancelled'),
-      ).refused,
-    ).toBe(false);
+  it.each([
+    ['a renamed job', 'actions/runs/7/attempts/1/jobs', 'signed-update'],
+    ['a matrix entry', 'actions/runs/7/attempts/1/jobs', 'mac-update (macos-15)'],
+    ['a job of the called workflow', 'actions/runs/9/attempts/1/jobs', 'mac-update / other'],
+  ])('finds the failure of %s', (_, key, name) => {
+    expect(gate('after', failedIn(key, name)).refused).toBe(true);
+  });
+
+  it('refuses a finished test run that lists no jobs', () => {
+    const empty = { 'actions/runs/7/attempts/1/jobs': [{ jobs: [] }] };
+    expect(gate('after', empty)).toMatchObject({
+      refused: true,
+      lines: [expect.stringContaining('https://x/runs/7, attempt 1, lists no jobs')],
+    });
+    // A tag run has no Mac job until it gets that far, and a test run still going has none yet.
+    expect(gate('after', { 'actions/runs/9/attempts/1/jobs': [{ jobs: [] }] }).refused).toBe(false);
+    const going = {
+      ...empty,
+      [`actions/workflows/mac-update.yml/runs?${since}`]: [
+        { workflow_runs: [{ ...passed, status: 'in_progress' }] },
+      ],
+    };
+    expect(gate('after', going).refused).toBe(false);
+  });
+
+  it('is not blocked by a job no runner took, another job, another tree or a fork', () => {
+    const name = 'mac-update / mac-update';
+    const key = 'actions/runs/9/attempts/1/jobs';
+    expect(gate('after', failedIn(key, name, 'cancelled', [])).refused).toBe(false);
+    const skippedOnly = [{ name: 'Set up job', conclusion: 'skipped' }];
+    expect(gate('after', failedIn(key, name, 'cancelled', skippedOnly)).refused).toBe(false);
     expect(gate('after', failedIn('actions/runs/9/attempts/1/jobs', 'build-mac')).refused).toBe(
       false,
     );
@@ -131,7 +158,7 @@ describe('a failed signed Mac update test on the tree', () => {
   // The command release.yml runs. It looks back from today, so the fixture's lists move with it.
   it.skipIf(process.platform === 'win32')('exits and reports accordingly', () => {
     const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
-    const today = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const today = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
     const ours = { head_commit: { tree_id: tree }, created_at: new Date().toISOString() };
     const command = (phase: string, over: Record<string, unknown> = {}) => {
       const listed = { ...lists(over) };

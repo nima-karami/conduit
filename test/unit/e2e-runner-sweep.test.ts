@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EXIT_NOT_RUN } from '../e2e/platform.mjs';
 import { selectRunProfiles, tellsOfLeftover } from '../e2e/smoke-select.mjs';
@@ -257,7 +258,7 @@ describe('the journal a dying shard leaves', () => {
   // real one; only the teardown is replaced, and it can end the runner the way a lost machine does.
   const run = (
     scenario: string,
-    { names = ['one'], dieInCleanup = false, flags = ['--retry'] } = {},
+    { names = ['one'], dieInCleanup = false, flags = ['--retry'], dieInWrite = 0 } = {},
   ) => {
     const root = mkdtempSync(join(tmpdir(), 'conduit-unit-'));
     try {
@@ -287,9 +288,27 @@ describe('the journal a dying shard leaves', () => {
         `export async function leftRunning() { return []; }
          export async function teardownScenarioServer() { ${dieInCleanup ? "process.kill(process.ppid, 'SIGKILL');" : ''} }`,
       );
+      // Dies halfway through the runner's `dieInWrite`th write of the journal, as a lost machine can.
+      const preload = join(root, 'preload.mjs');
+      writeFileSync(
+        preload,
+        `import fs from 'node:fs';
+         import { syncBuiltinESMExports } from 'node:module';
+         const write = fs.writeFileSync;
+         let count = 0;
+         fs.writeFileSync = (path, data, ...rest) => {
+           if (String(path).startsWith(${JSON.stringify(rows)}) && ++count === ${dieInWrite}) {
+             write(path, String(data).slice(0, String(data).length / 2));
+             process.kill(process.pid, 'SIGKILL');
+           }
+           return write(path, data, ...rest);
+         };
+         syncBuiltinESMExports();`,
+      );
       spawnSync(
         process.execPath,
         [
+          ...(dieInWrite ? ['--import', pathToFileURL(preload).href] : []),
           join(e2e, 'run-smoke.mjs'),
           ...names.map((name) => prefix + name),
           ...flags,
@@ -333,6 +352,14 @@ describe('the journal a dying shard leaves', () => {
       const { seen, rows } = run('process.exit(1);', { dieInCleanup: true });
       expect(seen).toEqual([['UNFINISHED']]);
       expect(rows).toMatchObject([{ status: 'FAIL', attempts: 1 }]);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps the last whole journal when it dies writing one',
+    () => {
+      const { rows } = run('process.exit(0);', { dieInWrite: 2 });
+      expect(rows).toMatchObject([{ status: 'UNFINISHED' }]);
     },
   );
 

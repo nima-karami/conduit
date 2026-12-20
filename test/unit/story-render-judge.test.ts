@@ -153,7 +153,13 @@ describe('what the built Storybook says reaches every story', () => {
 
 it('an unused module selects nothing, and a file nobody can place selects everything', () => {
   expect(storiesToVisit({ ...selection, changed: ['webview/unused.tsx'] })).toEqual([]);
-  expect(storiesToVisit({ ...selection, changed: ['webview/unused.woff2'] })).toHaveLength(2);
+  for (const file of [
+    'webview/unused.woff2',
+    'assets/fonts/new.ttf',
+    'assets/theme.css',
+    'assets/loader.ts',
+  ])
+    expect(storiesToVisit({ ...selection, changed: [file] }), file).toHaveLength(2);
 });
 
 it('follows a stylesheet to its fonts, images and imports', () => {

@@ -44,7 +44,8 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
   - "Previous release" is the last published GitHub release, so a refused tag's changes are tested again.
     When the releases can't be read, everything counts.
 - **Mac files** wait for `mac-update.yml` to pass on the release tree, earlier or in the tag run itself.
-  A failed or timed-out attempt of it on that tree, in any run, holds them back as a failed scenario does.
+  An attempt of it on that tree in the last 90 days, in any run, that failed, timed out or was cancelled
+  after it began holds them back as a failed scenario does. A job no runner took doesn't count.
   Windows and Linux files don't wait.
 - **The Linux checks** (`verify.yml`) are skipped when the same tree already passed them on `main`, in a
   dispatched run or in the nightly, on the same Node and Ubuntu version within 14 days. Pull requests
