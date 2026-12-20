@@ -1,4 +1,14 @@
-import { globSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob, relative } from 'node:path';
 import { buildSync } from 'esbuild';
 import { describe, expect, it } from 'vitest';
@@ -39,8 +49,23 @@ const BUILT: Record<string, { entries: string[]; files: string[] }> = {
 /** Shared scenarios with checks that only their Linux half makes. */
 const LINUX_HALVES = ['conduit-agent-setup', 'file-manager-integration', 'middle-click-terminal'];
 
-const isFile = (path: string) =>
-  statSync(join(repo, path), { throwIfNoEntry: false })?.isFile() ?? false;
+/**
+ * A pull request can change only what git doesn't ignore, so an ignored build output that a
+ * checkout happens to hold (build/vendor/node/node after a packaged build) is never an input.
+ */
+function inputsOf(root: string): (path: string) => boolean {
+  const listed = new Set(
+    execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter(Boolean),
+  );
+  return (path) =>
+    listed.has(path) && (statSync(join(root, path), { throwIfNoEntry: false })?.isFile() ?? false);
+}
+const isInput = inputsOf(repo);
 
 /** Every file or pattern of ours that the job's commands name. */
 function named({ env, jobs }: Workflow): string[] {
@@ -54,8 +79,8 @@ function named({ env, jobs }: Workflow): string[] {
 }
 
 /** Files that code opens by path instead of importing: `join(REPO, 'a', 'b')`, `new URL('../a')`. */
-function opened(file: string): string[] {
-  const text = read(file);
+function opened(file: string, root = repo, isFile = isInput): string[] {
+  const text = readFileSync(join(root, file), 'utf8');
   const joined = [...text.matchAll(/join\(\s*\w+,((?:\s*'[^']*',?)+)\s*\)/g)].flatMap(
     ([, args]) => {
       const path = [...(args ?? '').matchAll(/'([^']*)'/g)].map(([, part]) => part).join('/');
@@ -141,13 +166,36 @@ describe('platform jobs', () => {
         ...SHARED,
         ...built,
         ...own,
-        ...own.flatMap(opened),
+        ...own.flatMap((file) => opened(file)),
         ...(entries.length > 0 ? imported(entries) : []),
       ]);
-      expect([...needed].filter((file) => !isFile(file))).toEqual([]);
+      expect([...needed].filter((file) => !isInput(file))).toEqual([]);
       const uncovered = [...needed].filter((file) => !paths.some((p) => matchesGlob(file, p)));
       expect(uncovered.sort()).toEqual([]);
     });
+  });
+
+  it('take a file a script opens as an input only if git does not ignore it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'platform-jobs-'));
+    try {
+      const write = (path: string, text: string) => {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), text);
+      };
+      execFileSync('git', ['init', '-q'], { cwd: root });
+      write('.gitignore', 'build/vendor/\n');
+      write('build/vendor/node/node', 'a binary a packaged build fetched');
+      write('build/runtime-pins.json', '{}');
+      write(
+        'test/e2e/a.e2e.mjs',
+        "join(REPO, 'build', 'vendor', 'node', 'node');\njoin(REPO, 'build', 'runtime-pins.json');\n",
+      );
+      expect(opened('test/e2e/a.e2e.mjs', root, inputsOf(root))).toEqual([
+        'build/runtime-pins.json',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('count a skipped, flaky or absent scenario as not passed', () => {
