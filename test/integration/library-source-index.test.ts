@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from 'vitest';
+import '../helpers/clean-git-env';
 import { LIBRARY_LIMITS } from '../../src/contracts/library';
 import { runGitBin } from '../../src/git-exec';
 import { createSourceIndex } from '../../src/library/source-index';

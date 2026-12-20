@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import '../helpers/clean-git-env';
 import type { AuditEvent } from '../../server/network/audit-log';
 import { FS_REFUSAL_AUDIT_MS } from '../../server/network/fs-serve';
 import {

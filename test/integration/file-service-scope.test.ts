@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import '../helpers/clean-git-env';
 import { readDiff, UNMERGED, type Unmerged } from '../../src/file-service';
 import type { DiffBase } from '../../src/protocol';
 

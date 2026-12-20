@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../helpers/clean-git-env';
 import type { ChangeDTO } from '../../src/protocol';
 import type { Session } from '../../src/types';
 import type { ConfirmState } from '../../webview/components/confirm-dialog';

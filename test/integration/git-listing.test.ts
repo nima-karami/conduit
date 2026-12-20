@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import '../helpers/clean-git-env';
 import { gitIgnoredNames, gitListedFiles, parseTaggedListing } from '../../src/git-listing';
 
 // Without -z git C-quotes these names under the default core.quotePath, and the quoted form

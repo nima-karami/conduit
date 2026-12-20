@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import '../helpers/clean-git-env';
 import { UNMERGED } from '../../src/file-service';
 import { runGit } from '../../src/git-exec';
 import { createGitShow } from '../../src/git-show';

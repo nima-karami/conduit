@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../helpers/clean-git-env';
 import { runGit } from '../../src/git-exec';
 import { readRepoChanges } from '../../src/project-info';
 import type { ChangeDTO } from '../../src/protocol';

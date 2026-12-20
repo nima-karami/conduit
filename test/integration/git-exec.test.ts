@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import '../helpers/clean-git-env';
 import {
   GIT_TIMEOUT,
   type GitResult,
