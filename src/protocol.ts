@@ -1172,6 +1172,7 @@ export type HostToWebview =
       tags: string[];
       error?: string;
       repoRoot?: string;
+      requestId?: number;
     }
   // Outcome of a `git:switch`. `ok:true` → the host scheduled a git refresh; the new branch
   // arrives on the next `state`. A refusal/failure carries a reason + pre-localized message
@@ -1777,7 +1778,7 @@ export type WebviewToHost =
   | { type: 'session:dragEnd'; sessionId: string; screenX: number; screenY: number }
   // Branch switcher (git-indicator Slice B). Fetch the dropdown's branch list for a
   // session's activeCwd; the host replies with `git:refsResult` to the requesting window.
-  | { type: 'git:refs'; sessionId: string; repoRoot?: string }
+  | { type: 'git:refs'; sessionId: string; repoRoot?: string; requestId?: number }
   // Request an in-place branch switch. `target` is a discriminated union so a future
   // `worktree` kind slots in without a breaking change (only `branch` is implemented). The
   // host validates `ref` against its own enumerated branch set, refuses if the session is

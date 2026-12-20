@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { type GitFailure, gitFailureOf, gitFailureText, runGitBin } from './git-exec';
+import { GIT_TIMEOUT, type GitFailure, gitFailureOf, gitFailureText, runGitBin } from './git-exec';
 import type { GitInfo, GitOperation } from './types';
 
 /**
@@ -297,6 +297,7 @@ export function parseBranchList(stdout: string): string[] {
 export interface BranchList {
   branches: string[];
   current: string | null;
+  error?: GitFailure;
 }
 
 /**
@@ -308,23 +309,26 @@ export interface BranchList {
 export async function listBranches(cwd: string, opts: GitInfoOptions = {}): Promise<BranchList> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const gitBin = opts.gitBin ?? 'git';
-  if (!gitAvailable || !cwd) return { branches: [], current: null };
-
-  const refs = await runGit(
-    gitBin,
-    ['for-each-ref', '--format=%(refname:short)', 'refs/heads'],
-    cwd,
-    timeoutMs,
-  );
-  if (!refs.ok) {
-    if (refs.notFound) gitAvailable = false;
-    return { branches: [], current: null };
+  if (!gitAvailable || !cwd) {
+    return { branches: [], current: null, error: gitAvailable ? 'failed' : 'not-found' };
   }
-  const branches = parseBranchList(refs.stdout);
 
-  const head = await runGit(gitBin, ['symbolic-ref', '--short', 'HEAD'], cwd, timeoutMs);
-  const current = head.ok ? head.stdout.trim() || null : null;
-  return { branches, current };
+  const [refs, head] = await Promise.all([
+    forEachRef(gitBin, ['refs/heads'], cwd, timeoutMs),
+    runGitBin(gitBin, ['symbolic-ref', '--quiet', '--short', 'HEAD'], {
+      cwd,
+      timeoutMs,
+      maxBuffer: MAX_BUFFER,
+    }),
+  ]);
+  if (head.notFound) gitAvailable = false;
+  // A detached HEAD is the one unsuccessful symbolic-ref exit that still describes a repo.
+  const error = gitFailureOf(refs) ?? (head.code === 1 ? undefined : gitFailureOf(head));
+  return {
+    branches: parseBranchList(refs.stdout),
+    current: head.ok ? head.stdout.trim() || null : null,
+    ...(error && { error }),
+  };
 }
 
 /** Enumerated refs for the Compare dialog (spec 2026-06-30-review-compare-dialog §3): local
@@ -339,6 +343,7 @@ export interface RefList extends BranchList {
  *  (spec §5; D-E). The lists are display-only; validation is exact and uncapped. */
 const REMOTE_CAP = 500;
 const TAG_CAP = 500;
+const COMBINED_BRANCH_FORMAT = '%(HEAD)%09%(refname)%09%(refname:short)';
 
 /** Split `for-each-ref %(refname:short)` stdout into a de-duped, order-preserving ref list.
  *  Unlike {@link parseBranchList} it does NOT sort — callers (tags) rely on git's `--sort`. */
@@ -355,60 +360,94 @@ export function parseRemoteList(stdout: string): string[] {
   return parseRefList(stdout).filter((r) => !r.endsWith('/HEAD'));
 }
 
+export function parseLocalAndRemoteRefs(stdout: string): BranchList & { remotes: string[] } {
+  const branches: string[] = [];
+  const remotes: string[] = [];
+  let current: string | null = null;
+  for (const line of stdout.split('\n')) {
+    const [head, full, short] = line.trimEnd().split('\t');
+    if (!short) continue;
+    if (full.startsWith('refs/heads/')) {
+      branches.push(short);
+      if (head === '*') current = short;
+    } else if (full.startsWith('refs/remotes/') && remotes.length < REMOTE_CAP) {
+      remotes.push(short);
+    }
+  }
+  return {
+    branches: parseBranchList(branches.join('\n')),
+    remotes: parseRemoteList(remotes.join('\n')),
+    current,
+  };
+}
+
 async function forEachRef(
   gitBin: string,
-  extraArgs: string[],
-  namespace: string,
+  args: string[],
   cwd: string,
   timeoutMs: number,
-): Promise<string | null> {
-  const res = await runGit(
+  { format = '%(refname:short)', retryTimeout = false } = {},
+) {
+  const read = () =>
+    runGitBin(gitBin, ['for-each-ref', `--format=${format}`, ...args], {
+      cwd,
+      timeoutMs,
+      maxBuffer: MAX_BUFFER,
+    });
+  const first = await read();
+  const res = retryTimeout && first.timedOut ? await read() : first;
+  if (res.notFound) gitAvailable = false;
+  return res;
+}
+
+async function listLocalAndRemoteRefs(cwd: string, gitBin: string, timeoutMs: number) {
+  const combined = await forEachRef(
     gitBin,
-    ['for-each-ref', '--format=%(refname:short)', ...extraArgs, namespace],
+    ['--sort=refname', 'refs/heads', 'refs/remotes'],
     cwd,
     timeoutMs,
+    { format: COMBINED_BRANCH_FORMAT, retryTimeout: true },
   );
-  if (!res.ok) {
-    if (res.notFound) gitAvailable = false;
-    return null;
+  if (!combined.truncated) {
+    const error = gitFailureOf(combined);
+    return { ...parseLocalAndRemoteRefs(combined.stdout), ...(error && { error }) };
   }
-  return res.stdout;
-}
 
-async function listRemotes(cwd: string, opts: GitInfoOptions = {}): Promise<string[]> {
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const gitBin = opts.gitBin ?? 'git';
-  if (!gitAvailable || !cwd) return [];
-  const out = await forEachRef(
-    gitBin,
-    [`--count=${REMOTE_CAP}`, '--sort=refname'],
-    'refs/remotes',
-    cwd,
-    timeoutMs,
-  );
-  return out === null ? [] : parseRemoteList(out);
-}
-
-async function listTags(cwd: string, opts: GitInfoOptions = {}): Promise<string[]> {
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const gitBin = opts.gitBin ?? 'git';
-  if (!gitAvailable || !cwd) return [];
-  const out = await forEachRef(
-    gitBin,
-    [`--count=${TAG_CAP}`, '--sort=-creatordate'],
-    'refs/tags',
-    cwd,
-    timeoutMs,
-  );
-  return out === null ? [] : parseRefList(out);
+  // Keep the output bound when a repository has too many remote refs to enumerate in one read.
+  const [local, remotes] = await Promise.all([
+    listBranches(cwd, { gitBin, timeoutMs }),
+    forEachRef(gitBin, [`--count=${REMOTE_CAP}`, '--sort=refname', 'refs/remotes'], cwd, timeoutMs),
+  ]);
+  const error = local.error ?? gitFailureOf(remotes);
+  return { ...local, remotes: parseRemoteList(remotes.stdout), ...(error && { error }) };
 }
 
 /** All ref kinds the Compare dialog offers, in one bounded enumeration. */
 export async function listRefs(cwd: string, opts: GitInfoOptions = {}): Promise<RefList> {
-  const { branches, current } = await listBranches(cwd, opts);
-  const remotes = await listRemotes(cwd, opts);
-  const tags = await listTags(cwd, opts);
-  return { branches, current, remotes, tags };
+  // Compare waits for history and refs together. Give interactive enumeration the same budget.
+  const timeoutMs = opts.timeoutMs ?? GIT_TIMEOUT.history;
+  const gitBin = opts.gitBin ?? 'git';
+  if (!gitAvailable || !cwd) {
+    return {
+      branches: [],
+      current: null,
+      remotes: [],
+      tags: [],
+      error: gitAvailable ? 'failed' : 'not-found',
+    };
+  }
+  const [branches, tags] = await Promise.all([
+    listLocalAndRemoteRefs(cwd, gitBin, timeoutMs),
+    forEachRef(gitBin, [`--count=${TAG_CAP}`, '--sort=-creatordate', 'refs/tags'], cwd, timeoutMs, {
+      retryTimeout: true,
+    }),
+  ]);
+  const error = branches.error ?? gitFailureOf(tags);
+  return {
+    ...branches,
+    tags: parseRefList(tags.stdout),
+    ...(error && { error }),
+  };
 }
 
 /**

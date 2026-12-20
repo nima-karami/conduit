@@ -1,11 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { parseBranchList } from '../../src/git-info';
+import { describe, expect, it, vi } from 'vitest';
+import { type GitResult, runGitBin } from '../../src/git-exec';
+import { listRefs, parseBranchList, parseLocalAndRemoteRefs } from '../../src/git-info';
 import { decideSwitch, isKnownRef } from '../../src/git-switch';
 
+vi.mock('../../src/git-exec', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/git-exec')>();
+  return { ...actual, runGitBin: vi.fn(actual.runGitBin) };
+});
+
 /**
- * Pure unit tests for the branch-switcher gate + allow-list (Slice B). No git is spawned;
- * these cover the refuse-rule precedence and the host-side ref validation that keeps an
- * arbitrary renderer string out of `execFile`.
+ * The branch switcher gates use the host's own ref list so a renderer string cannot reach
+ * `execFile` as an unchecked branch name.
  */
 
 describe('decideSwitch', () => {
@@ -53,5 +58,108 @@ describe('parseBranchList', () => {
 
   it('returns an empty list for empty output', () => {
     expect(parseBranchList('')).toEqual([]);
+  });
+});
+
+describe('listRefs', () => {
+  it('reports a failed subprocess even when its output is empty', async () => {
+    const refs = await listRefs(process.cwd(), { gitBin: process.execPath });
+    expect(refs.error).toBe('failed');
+  });
+
+  function gitResult(overrides: Partial<GitResult> = {}): GitResult {
+    return {
+      ok: true,
+      stdout: '',
+      stdoutBuffer: Buffer.alloc(0),
+      stderr: '',
+      code: 0,
+      notFound: false,
+      timedOut: false,
+      aborted: false,
+      truncated: false,
+      ...overrides,
+    };
+  }
+
+  it.each(['refs/heads', 'refs/tags'])('recovers one timeout reading %s', async (namespace) => {
+    let stillNeedsFirstAttempt = true;
+    const run = vi.fn(async (_gitBin: string, args: string[]) => {
+      if (stillNeedsFirstAttempt && args.includes(namespace)) {
+        stillNeedsFirstAttempt = false;
+        return gitResult({ ok: false, code: null, timedOut: true });
+      }
+      return gitResult({
+        stdout: args.includes('refs/heads') ? '*\trefs/heads/main\tmain\n' : 'v1\n',
+      });
+    });
+    await vi.mocked(runGitBin).withImplementation(run, async () => {
+      expect(await listRefs('/repo')).toEqual({
+        branches: ['main'],
+        current: 'main',
+        remotes: [],
+        tags: ['v1'],
+      });
+      expect(run.mock.calls.filter(([, args]) => args.includes(namespace))).toHaveLength(2);
+      expect(run).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it.each([
+    { timedOut: true, error: 'timeout', branchReads: 2 },
+    { timedOut: false, error: 'failed', branchReads: 1 },
+  ])(
+    'returns $error after $branchReads branch read(s)',
+    async ({ timedOut, error, branchReads }) => {
+      const run = vi.fn(async (_gitBin: string, args: string[]) =>
+        args.includes('refs/heads')
+          ? gitResult({ ok: false, code: timedOut ? null : 128, timedOut })
+          : gitResult(),
+      );
+      await vi.mocked(runGitBin).withImplementation(run, async () => {
+        expect((await listRefs('/repo')).error).toBe(error);
+        expect(run.mock.calls.filter(([, args]) => args.includes('refs/heads'))).toHaveLength(
+          branchReads,
+        );
+        expect(run).toHaveBeenCalledTimes(branchReads + 1);
+      });
+    },
+  );
+});
+
+describe('parseLocalAndRemoteRefs', () => {
+  it('uses the namespace to distinguish a local branch from a similarly named remote ref', () => {
+    const result = parseLocalAndRemoteRefs(
+      [
+        '*\trefs/heads/main\tmain',
+        ' \trefs/heads/origin/dev\theads/origin/dev',
+        ' \trefs/remotes/origin/HEAD\torigin/HEAD',
+        ' \trefs/remotes/origin/dev\tremotes/origin/dev',
+      ].join('\r\n'),
+    );
+    expect(result).toEqual({
+      branches: ['heads/origin/dev', 'main'],
+      current: 'main',
+      remotes: ['remotes/origin/dev'],
+    });
+  });
+
+  it('returns no current branch when HEAD is detached and no remotes when none exist', () => {
+    expect(parseLocalAndRemoteRefs(' \trefs/heads/main\tmain\n')).toEqual({
+      branches: ['main'],
+      current: null,
+      remotes: [],
+    });
+  });
+
+  it('caps remote results before omitting symbolic HEAD aliases', () => {
+    const rows = Array.from({ length: 500 }, (_, i) => {
+      const ref = `origin/topic-${i}`;
+      return ` \trefs/remotes/${ref}\t${ref}`;
+    });
+    rows.unshift(' \trefs/remotes/origin/HEAD\torigin/HEAD');
+    const { remotes } = parseLocalAndRemoteRefs(rows.join('\n'));
+    expect(remotes).toHaveLength(499);
+    expect(remotes.at(-1)).toBe('origin/topic-498');
   });
 });

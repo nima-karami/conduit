@@ -13,6 +13,7 @@ All notable user-facing changes to Conduit. Format follows
 - Typing or pasting a ref into a Compare field no longer closes its suggestions, so Enter picks it instead of putting the old value back.
 - When Changes is open as a session starts, Conduit counts each repo's changed lines once instead of twice.
 - Clicking a file in Review keeps it in view while earlier diffs load.
+- Compare waits for Git on busy machines and offers Retry if it cannot load refs.
 
 ## [0.82.2] — 2026-12-20
 
