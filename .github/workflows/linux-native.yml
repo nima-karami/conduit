@@ -20,14 +20,18 @@ on:
       - 'package.json'
       - 'server/**'
       - 'src/contracts/hc/**'
+      - 'src/contracts/link-protocol.ts'
       - 'src/contracts/session-identity.ts'
       - 'src/hc-client/**'
       - 'src/instance-names.ts'
+      - 'src/network/**'
       - 'src/os-clipboard-payload.ts'
       - 'src/runtime-binary.ts'
       - 'src/server-secret.ts'
       - 'test/e2e/harness*.mjs'
       - 'test/e2e/nav-history-fixture.mjs'
+      - 'test/e2e/net-helpers.mjs'
+      - 'test/e2e/net-ssh-bootstrap.e2e.mjs'
       - 'test/e2e/paste-linux.e2e.mjs'
       - 'test/e2e/platform*.mjs'
       - 'test/e2e/primary-selection-close.e2e.mjs'
@@ -50,7 +54,7 @@ concurrency:
 env:
   # The version e2e.yml pins.
   PLAYWRIGHT_VERSION: 1.63.0
-  SCENARIOS: paste-linux primary-selection-close
+  SCENARIOS: net-ssh-bootstrap paste-linux primary-selection-close
 
 jobs:
   linux-native:

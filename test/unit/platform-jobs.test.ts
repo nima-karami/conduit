@@ -23,16 +23,16 @@ const update = job('mac-update.yml');
 const scenarios = readdirSync(join(repo, 'test/e2e')).filter((f) => f.endsWith('.e2e.mjs'));
 
 describe('platform jobs', () => {
-  it('run every Linux-only scenario on Linux', () => {
-    const linuxOnly = scenarios
+  it('run every scenario that Windows skips and Linux can run', () => {
+    const skippedOnWindows = scenarios
       .filter((f) =>
-        /^if \(process\.platform !== 'linux'\) \{\r?\n\s*console\.log\('\[[\w-]+\] SKIP/m.test(
+        /^if \(process\.platform (!== 'linux'|=== 'win32')\) \{\r?\n.*SKIP/m.test(
           readFileSync(join(repo, 'test/e2e', f), 'utf8'),
         ),
       )
       .map((f) => f.replace('.e2e.mjs', ''));
-    expect(linuxOnly.length).toBeGreaterThan(0);
-    expect(linux.env.SCENARIOS?.split(' ').sort()).toEqual(linuxOnly.sort());
+    expect(skippedOnWindows.length).toBeGreaterThan(0);
+    expect(linux.env.SCENARIOS?.split(' ').sort()).toEqual(skippedOnWindows.sort());
     expect(linux.jobs['linux-native']['runs-on']).toBe('ubuntu-latest');
     expect(mac.jobs['mac-e2e']['runs-on']).toBe('macos-latest');
   });
