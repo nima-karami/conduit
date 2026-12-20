@@ -64,35 +64,11 @@ describe('cwdReportingAugmentation', () => {
 
   // ── bash / gitbash ────────────────────────────────────────────────────────
 
-  it('returns PROMPT_COMMAND env for shell:bash', () => {
-    const result = cwdReportingAugmentation('shell:bash', []);
-    expect(result).not.toBeNull();
-    expect(result?.args).toBeUndefined();
-    expect(result?.env).toBeDefined();
-    expect(result?.env?.PROMPT_COMMAND).toContain(`printf '\\033]9;9;%s\\007' "$PWD"`);
-  });
-
-  it('PROMPT_COMMAND for shell:bash includes a fallback for a pre-existing PROMPT_COMMAND', () => {
-    const result = cwdReportingAugmentation('shell:bash', []);
-    expect(result).not.toBeNull();
-    // Verify that the string contains ${PROMPT_COMMAND:-} literally (bash syntax).
-    expect(result?.env?.PROMPT_COMMAND).toContain('PROMPT_COMMAND:-');
-  });
-
-  it('returns PROMPT_COMMAND env for shell:gitbash', () => {
-    const result = cwdReportingAugmentation('shell:gitbash', []);
-    expect(result).not.toBeNull();
-    expect(result?.env?.PROMPT_COMMAND).toContain(`printf '\\033]9;9;%s\\007' "$PWD"`);
-  });
-
-  it('the OSC 9;9 emit comes BEFORE the existing PROMPT_COMMAND fallback', () => {
-    const result = cwdReportingAugmentation('shell:bash', []);
-    expect(result).not.toBeNull();
-    const pc = result?.env?.PROMPT_COMMAND ?? '';
-    const emitIdx = pc.indexOf('printf');
-    const existingIdx = pc.indexOf('PROMPT_COMMAND:-');
-    expect(emitIdx).toBeGreaterThanOrEqual(0);
-    expect(emitIdx).toBeLessThan(existingIdx);
+  // What bash does with it is cwd-reporting-bash.test.ts.
+  it.each(['shell:bash', 'shell:gitbash'])('hooks %s through its env alone', (id) => {
+    const result = cwdReportingAugmentation(id, []);
+    expect(Object.keys(result ?? {})).toEqual(['env']);
+    expect(Object.keys(result?.env ?? {})).toEqual(['PROMPT_COMMAND']);
   });
 
   // ── fish ──────────────────────────────────────────────────────────────────

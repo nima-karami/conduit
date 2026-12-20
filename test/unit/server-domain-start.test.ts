@@ -377,6 +377,23 @@ describe('server domain: sessions.start', () => {
     expect(leaked).toEqual([]);
   });
 
+  it('gives a bash terminal the PROMPT_COMMAND it would have inherited, ahead of the folder report', async () => {
+    const h = harness({ env: { PROMPT_COMMAND: 'mine' } });
+    await h.domain.dispose();
+    const shell = h.deps.detectShells()[0];
+    if (!shell) throw new Error('missing test shell');
+    h.deps.detectShells = () => [{ ...shell, id: 'shell:bash' }];
+    const domain = createDomain(h.deps);
+    domain.adopted([]);
+    const params = { agentId: 'shell:bash', home: h.home };
+    const created = await domain.handle({ id: 1, method: 'sessions.create', params });
+    if (!created || !('result' in created)) throw new Error('failed sessions.create');
+    const { sessionId } = created.result as { sessionId: string };
+    await domain.handle({ id: 2, method: 'sessions.start', params: { sessionId } });
+    await domain.dispose();
+    expect(h.runtime.spawns[0]?.spec.env?.PROMPT_COMMAND).toMatch(/^mine\nprintf /);
+  });
+
   it('returns spawned:false for a live session with nothing before its launch: no prelude, no second run', async () => {
     const h = harness({ replay: { data: 'x', replay: [{ length: 1 }] } });
     const id = await h.create();
