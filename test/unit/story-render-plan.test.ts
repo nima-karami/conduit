@@ -9,6 +9,7 @@ import {
   renderJobs,
   shardCount,
   shardJobs,
+  shardNames,
 } from '../../storybook/checks/render-plan.mjs';
 
 const ids = Array.from({ length: 11 }, (_, index) => `story-${index}`);
@@ -16,9 +17,7 @@ const ids = Array.from({ length: 11 }, (_, index) => `story-${index}`);
 describe('splitting the render', () => {
   it.each([1, 2, 4])('%i runners visit every story in every theme exactly once', (total) => {
     const jobs = renderJobs(ids);
-    const split = Array.from({ length: total }, (_, index) =>
-      shardJobs(jobs, `${index + 1}/${total}`),
-    );
+    const split = shardNames(total).map((shard) => shardJobs(jobs, shard));
     expect(jobs).toHaveLength(33);
     expect(split.flat()).toHaveLength(33);
     expect(new Set(split.flat())).toEqual(new Set(jobs));
@@ -100,6 +99,18 @@ describe('what counts as changed', () => {
     write(package_, lockfile);
     commit();
     expect(changedSince('base', repo)).toEqual([file]);
+  });
+
+  it('cannot narrow from a base that is not an ancestor', () => {
+    git('switch', '-qc', 'side');
+    write({ ...pkg, dependencies: { a: '2' } }, lock);
+    commit();
+    git('tag', 'elsewhere');
+    git('switch', '-q', 'main');
+    write(bumped, bumpedLock);
+    commit();
+    expect(changedSince('elsewhere', repo)).toBeNull();
+    expect(changedSince('missing', repo)).toBeNull();
   });
 
   it('an uncommitted dependency change still counts', () => {

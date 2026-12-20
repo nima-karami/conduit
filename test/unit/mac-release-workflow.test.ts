@@ -38,14 +38,23 @@ describe('Mac release job', () => {
     expect(mac['runs-on']).toBe('macos-latest');
     expect(readiness.needs).toBe('build-linux');
     expect(readiness.if).toContain("needs.build-linux.result == 'success'");
-    expect(mac.needs).toBe('mac-signing-check');
+    expect(mac.needs).toEqual(['mac-signing-check', 'mac-update-check', 'mac-update']);
     for (const [name, job] of Object.entries(release.jobs)) {
-      if (name === 'build-mac') continue;
-      expect([job.needs].flat(), name).not.toContain('build-mac');
-      if (name !== 'mac-signing-check') {
-        expect([job.needs].flat(), name).not.toContain('mac-signing-check');
-      }
+      if (/^(build-mac|mac-)/.test(name)) continue;
+      for (const needed of [job.needs].flat()) expect(needed ?? '', name).not.toMatch(/mac/);
     }
+  });
+
+  it('publishes only after the signed update test passed, here or earlier on the same tree', () => {
+    const update = release.jobs['mac-update'] as Job & { uses?: string };
+    expect(update.uses).toBe('./.github/workflows/mac-update.yml');
+    expect(workflow('mac-update.yml').on).toHaveProperty('workflow_call');
+    expect(update.if).toContain("needs.mac-update-check.outputs.reused != 'true'");
+    expect(mac.if).toContain("needs.mac-update-check.result == 'success'");
+    expect(mac.if).toContain("needs.mac-update.result == 'success' ||");
+    expect(mac.if).toMatch(
+      /needs\.mac-update\.result == 'skipped' && needs\.mac-update-check\.outputs\.reused == 'true'/,
+    );
   });
 
   it('reads the secrets from a protected environment that no other job uses', () => {

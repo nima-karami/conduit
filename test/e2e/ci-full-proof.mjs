@@ -36,7 +36,7 @@ export function provesFullTree(run, result, tree) {
   );
 }
 
-function releaseInventory() {
+export function releaseInventory() {
   const read = (name) => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
   const exclusions = read('remote-exclusions.json');
   const quarantine = read('quarantine.json').scenarios;

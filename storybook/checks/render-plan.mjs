@@ -11,7 +11,12 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { markVersionOnly, parseNameStatus } from '../../test/e2e/ci-affected.mjs';
-import { indexedStoryIds, storiesToVisit, unseenPrivateComponents } from './render-judge.mjs';
+import {
+  everyStoryReason,
+  indexedStoryIds,
+  storiesToVisit,
+  unseenPrivateComponents,
+} from './render-judge.mjs';
 
 const site = fileURLToPath(new URL('../out/site', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -25,11 +30,19 @@ export const renderOptions = {
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const label = ({ id, theme }) => `${id} [${theme}]`;
 
-/** A release bump edits only version fields, and no story or build step reads them. */
+/**
+ * Null when `base` isn't an ancestor: a diff against it would miss what only its side changed.
+ * A release bump edits only version fields, and no story or build step reads them.
+ */
 export function changedSince(base, cwd = repo) {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
   const diff = (...args) =>
     git('-c', 'core.quotePath=false', 'diff', '--no-renames', ...args, '--');
+  try {
+    git('merge-base', '--is-ancestor', base, 'HEAD');
+  } catch {
+    return null;
+  }
   // The version comparison reads HEAD, so it can't vouch for an edit that isn't committed.
   const uncommitted = new Set(parseNameStatus(diff('--name-status', 'HEAD')).map((c) => c.path));
   return markVersionOnly(parseNameStatus(diff('--name-status', base)), base, cwd)
@@ -43,8 +56,9 @@ export async function planRender(values, positionals = []) {
   if (modes.length !== 1 || (positionals.length && !values.only)) {
     throw new Error('Choose one of --all, --base <commit> or --only <story files…>');
   }
-  const { stories, preview } = readJson(resolve(site, 'story-modules.json'));
+  const { stories, preview, build } = readJson(resolve(site, 'story-modules.json'));
   const { entries } = readJson(resolve(site, 'index.json'));
+  let { all } = values;
   let files;
   if (values.only) {
     files = [...values.only, ...positionals].map((file) => file.replace(/^\.\//, ''));
@@ -53,13 +67,20 @@ export async function planRender(values, positionals = []) {
     }
   } else {
     const changed = values.base ? changedSince(values.base) : [];
-    files = storiesToVisit({ stories, preview, changed, all: values.all });
+    if (!changed) {
+      console.log(`Every story: ${values.base} is not an ancestor of HEAD`);
+      all = true;
+    } else if (!all) {
+      const reason = everyStoryReason({ stories, preview, build, changed });
+      if (reason) console.log(`Every story: ${reason}`);
+    }
+    files = storiesToVisit({ stories, preview, build, changed: changed ?? [], all });
   }
-  const ids = indexedStoryIds(entries, Object.keys(stories), files, values.all);
+  const ids = indexedStoryIds(entries, Object.keys(stories), files, all);
   // A runner with only this plan has no parser installed, so the catalogue is read here.
-  const components = values.all ? (await import('./components.mjs')).catalogue(repo) : [];
+  const components = all ? (await import('./components.mjs')).catalogue(repo) : [];
   return {
-    base: values.all ? 'all' : (values.base ?? null),
+    base: all ? 'all' : (values.base ?? null),
     ids,
     privateIds: components.filter(({ exported }) => !exported).map(({ id }) => id),
   };
@@ -71,6 +92,10 @@ const MAX_SHARDS = 4;
 export function shardCount(stories) {
   return Math.min(MAX_SHARDS, Math.ceil((stories * themes.length) / VISITS_PER_SHARD));
 }
+
+/** One matrix entry per runner, each a different `shardJobs` share. */
+export const shardNames = (count) =>
+  Array.from({ length: count }, (_, index) => `${index + 1}/${count}`);
 
 export function renderJobs(ids) {
   return themes.flatMap((theme) => ids.map((id) => ({ id, theme })));
@@ -123,8 +148,7 @@ async function main() {
   const shards = shardCount(plan.ids.length);
   console.log(`${plan.ids.length} stories in ${themes.length} themes, on ${shards} runner(s)`);
   if (process.env.GITHUB_OUTPUT) {
-    const matrix = Array.from({ length: shards }, (_, index) => `${index + 1}/${shards}`);
-    appendFileSync(process.env.GITHUB_OUTPUT, `shards=${JSON.stringify(matrix)}\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `shards=${JSON.stringify(shardNames(shards))}\n`);
   }
 }
 

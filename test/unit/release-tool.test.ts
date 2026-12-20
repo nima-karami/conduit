@@ -116,6 +116,13 @@ describe('release proof wiring', () => {
     expect(keep?.if).toBe('always()');
   });
 
+  it('prints the nightly result before it creates the tag', () => {
+    const text = readFileSync(resolve('tools/release.mjs'), 'utf8');
+    const printed = text.indexOf('console.log(nightlyStories(repo))');
+    expect(printed).toBeGreaterThan(-1);
+    expect(printed).toBeLessThan(text.indexOf("git('tag', '-a'"));
+  });
+
   it('tells the owner about a nightly render that is not passing', () => {
     const run = { head_sha: 'abcdef123', html_url: 'https://x/1' };
     const pending = { ...run, status: 'in_progress', conclusion: null };

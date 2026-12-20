@@ -46,3 +46,9 @@ export function findChecksProof(
   gh?: import('./ci-artifact.mjs').Gh,
   ancestor?: Ancestor,
 ): { run: ChecksRun | null; refused: string[] };
+export function reusableChecks(
+  env: Record<string, string | undefined>,
+  expected: Pick<Expected, 'tree' | 'need'>,
+  gh?: import('./ci-artifact.mjs').Gh,
+  ancestor?: Ancestor,
+): { run: ChecksRun | null; refused: string[] };

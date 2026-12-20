@@ -6,6 +6,8 @@ on:
   schedule:
     - cron: '47 8 * * *'
   workflow_dispatch:
+  # release.yml runs this before it publishes the Mac files, unless the same tree already passed.
+  workflow_call:
   # Only the updater and the signing it depends on: this takes far longer than the small Mac job.
   pull_request:
     paths:

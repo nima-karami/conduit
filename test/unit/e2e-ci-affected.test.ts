@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -316,6 +324,26 @@ describe('selectAffected: recent merged diffs', () => {
 
   describe('files only the Mac and Linux jobs run', () => {
     const paths = OTHER_PLATFORM_FILES.map((file) => `test/e2e/${file}`);
+
+    it('exist, so a renamed file cannot leave this rule guarding nothing', () => {
+      for (const path of paths) expect(existsSync(path), path).toBe(true);
+    });
+
+    it('count as used by a file that only runs them by path', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'conduit-usage-'));
+      try {
+        const [file] = OTHER_PLATFORM_FILES;
+        writeFileSync(join(dir, file), '');
+        writeFileSync(join(dir, 'cwd.e2e.mjs'), `spawn(node, [join(here, '${file}')]);`);
+        const { imports } = scenarioUsage(dir, ['tool']);
+        expect(runsOnlyElsewhere(`test/e2e/${file}`, imports)).toBe(false);
+        writeFileSync(join(dir, 'cwd.e2e.mjs'), `spawn(node, ['test/e2e/${file}']);`);
+        const again = scenarioUsage(dir, ['tool']).imports;
+        expect(runsOnlyElsewhere(`test/e2e/${file}`, again)).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
 
     it('stay unused by everything the Windows suite loads', () => {
       for (const path of paths) {

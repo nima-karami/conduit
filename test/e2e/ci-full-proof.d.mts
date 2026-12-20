@@ -24,6 +24,7 @@ interface ReleaseRun extends FullRun {
 
 type Inventory = ReadonlyMap<string, 'run' | 'excluded' | 'quarantined'>;
 
+export function releaseInventory(): Map<string, 'run' | 'excluded' | 'quarantined'>;
 export function eligibleFullResult(result: unknown, inventory?: Inventory): boolean;
 export function provesReleaseTree(
   run: ReleaseRun,

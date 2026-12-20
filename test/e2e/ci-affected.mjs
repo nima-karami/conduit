@@ -41,10 +41,10 @@ const IMPORT_ONLY_HELPER =
   /^test\/e2e\/(net-helpers|permissions-policy-helpers|conduit-mcp-helpers)\.mjs$/;
 // Only the Mac and Linux jobs run these.
 export const OTHER_PLATFORM_FILES = [
-  'mac-installed-app.mjs',
-  'mac-signed-update.mjs',
-  'platform-results.mjs',
-];
+  'mac-installed-app',
+  'mac-signed-update',
+  'platform-results',
+].map((name) => `${name}.mjs`);
 const LOCAL_IMPORT =
   /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\bnew\s+URL\s*\(\s*)['"](\.\.?\/[^'"]+\.mjs)['"]/g;
 const MCP_PATH =
@@ -78,15 +78,23 @@ export function scenarioUsage(dir, toolNames = registeredToolNames(dir)) {
     const fullPath = join(entry.parentPath, entry.name);
     const file = relative(dir, fullPath).split(sep).join('/');
     const source = readFileSync(fullPath, 'utf8');
-    imports[file] = [...source.matchAll(LOCAL_IMPORT)].map((match) =>
-      posix.join(posix.dirname(file), match[1]),
+    // A file can also be run by path, so one named in any string counts as used.
+    const named = OTHER_PLATFORM_FILES.filter(
+      (other) =>
+        other !== file && new RegExp(`['"\`/]${other.replace('.', '\\.')}['"\`]`).test(source),
     );
+    imports[file] = [
+      ...[...source.matchAll(LOCAL_IMPORT)].map((match) =>
+        posix.join(posix.dirname(file), match[1]),
+      ),
+      ...named,
+    ];
     if (mcpUse.test(source)) mcp.push(file);
   }
   return { imports, mcp: [...dependentFiles(imports, mcp)] };
 }
 
-/** Holds only while nothing else in test/e2e imports the file: then the Windows suite can't load it. */
+/** Holds only while nothing else in test/e2e imports or names the file: then the Windows suite can't load it. */
 export function runsOnlyElsewhere(path, imports) {
   const file = path.replace(/^test\/e2e\//, '');
   return (

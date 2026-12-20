@@ -126,7 +126,18 @@ export function findChecksProof(repo, expected, gh = runGh, ancestor = isAncesto
   return { run: null, refused };
 }
 
-const toolchainHere = () => ({ node: process.versions.node, os: process.env.ImageOS ?? '' });
+const toolchainOf = (env) => ({ node: process.versions.node, os: env.ImageOS ?? '' });
+
+/** What this run may reuse. A pull request's merge commit is checked afresh every time. */
+export function reusableChecks(env, expected, gh = runGh, ancestor = isAncestor) {
+  if (env.GITHUB_EVENT_NAME === 'pull_request') return { run: null, refused: [] };
+  try {
+    const toolchain = toolchainOf(env);
+    return findChecksProof(env.GITHUB_REPOSITORY, { ...expected, toolchain }, gh, ancestor);
+  } catch (error) {
+    return { run: null, refused: [`lookup failed: ${error.message}`] };
+  }
+}
 
 function find() {
   const { env } = process;
@@ -140,14 +151,7 @@ function find() {
     stories: env.STORIES,
   });
   const tree = git('rev-parse', 'HEAD^{tree}');
-  let proof = { run: null, refused: [] };
-  if (env.GITHUB_EVENT_NAME !== 'pull_request') {
-    try {
-      proof = findChecksProof(env.GITHUB_REPOSITORY, { tree, need, toolchain: toolchainHere() });
-    } catch (error) {
-      proof.refused.push(`lookup failed: ${error.message}`);
-    }
-  }
+  const proof = reusableChecks(env, { tree, need });
   const lines = [
     `Stories to prove: ${need === 'all' ? 'all' : `affected since ${need.slice(0, 7)}`}`,
     ...proof.refused.map((line) => `Not reused, ${line}`),
@@ -176,7 +180,7 @@ function record() {
     attempt: Number(env.GITHUB_RUN_ATTEMPT),
     jobs,
     stories: { base, selected: ids.length },
-    toolchain: { ...toolchainHere(), image: env.ImageVersion ?? '' },
+    toolchain: { ...toolchainOf(env), image: env.ImageVersion ?? '' },
   };
   writeFileSync(FILE, `${JSON.stringify(checks, null, 2)}\n`);
   appendFileSync(env.GITHUB_OUTPUT, `artifact=${checksArtifactName(tree)}\n`);

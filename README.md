@@ -10,7 +10,8 @@ Run several CLI agents — Claude Code, Codex, Gemini, Aider, or any command-lin
 side in **real embedded terminals**, grouped into Spaces, with git, review and an editor built in.
 
 <p>
-  <a href="https://github.com/nima-karami/conduit/actions/workflows/verify.yml"><img alt="CI" src="https://github.com/nima-karami/conduit/actions/workflows/verify.yml/badge.svg" /></a>
+  <a href="https://github.com/nima-karami/conduit/actions/workflows/verify.yml"><img alt="CI" src="https://github.com/nima-karami/conduit/actions/workflows/verify.yml/badge.svg?branch=main&event=push" /></a>
+  <a href="https://github.com/nima-karami/conduit/actions/workflows/verify.yml?query=event%3Aschedule"><img alt="Nightly checks" src="https://github.com/nima-karami/conduit/actions/workflows/verify.yml/badge.svg?event=schedule" /></a>
   <img alt="Version" src="https://img.shields.io/github/v/release/nima-karami/conduit?label=version&color=d9775c" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-4c8a6b" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3a3f4b" />

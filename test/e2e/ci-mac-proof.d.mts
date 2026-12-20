@@ -1,0 +1,23 @@
+import type { Gh } from './ci-artifact.mjs';
+
+export interface MacUpdateRun {
+  id: number;
+  path: string;
+  event: string;
+  head_branch: string;
+  head_repository: { full_name: string } | null;
+  head_commit: { tree_id: string };
+  conclusion: string | null;
+  run_attempt: number;
+  created_at: string;
+}
+export function provesMacUpdate(
+  run: MacUpdateRun,
+  scope: { repo: string; tree: string; now: number },
+): boolean;
+export function findMacUpdateProof(
+  repo: string,
+  tree: string,
+  gh?: Gh,
+  now?: number,
+): MacUpdateRun | null;

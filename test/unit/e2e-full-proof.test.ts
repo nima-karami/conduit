@@ -653,8 +653,10 @@ describe('previous release base', () => {
       // Its release run was refused, so its changes are still unproven.
       published = [release('v1.0.0'), release('v0.9.0')];
       expect(previous('v1.1.0')).toBe(git('rev-parse', 'v1.0.0^{commit}'));
-      published = [release('v1.0.10', { draft: true }), release('v1.0.0')];
-      expect(previous('v1.1.0')).toBe(git('rev-parse', 'v1.0.0^{commit}'));
+      for (const unpublished of [{ draft: true }, { prerelease: true }]) {
+        published = [release('v1.0.10', unpublished), release('v1.0.0')];
+        expect(previous('v1.1.0')).toBe(git('rev-parse', 'v1.0.0^{commit}'));
+      }
       published = new Error('HTTP 502');
       expect(previous('v1.1.0')).toBeNull();
       published = ['v0.9.0', 'v1.0.0'].map((tag) => release(tag));

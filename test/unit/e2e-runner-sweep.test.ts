@@ -255,7 +255,10 @@ describe('tellsOfLeftover', () => {
 describe('the journal a dying shard leaves', () => {
   // The scenario reads the journal as the runner left it at each attempt's start. The runner is the
   // real one; only the teardown is replaced, and it can end the runner the way a lost machine does.
-  const run = (scenario: string, { names = ['one'], dieInCleanup = false } = {}) => {
+  const run = (
+    scenario: string,
+    { names = ['one'], dieInCleanup = false, flags = ['--retry'] } = {},
+  ) => {
     const root = mkdtempSync(join(tmpdir(), 'conduit-unit-'));
     try {
       const e2e = join(root, 'test', 'e2e');
@@ -289,7 +292,7 @@ describe('the journal a dying shard leaves', () => {
         [
           join(e2e, 'run-smoke.mjs'),
           ...names.map((name) => prefix + name),
-          '--retry',
+          ...flags,
           '--json',
           rows,
         ],
@@ -334,7 +337,10 @@ describe('the journal a dying shard leaves', () => {
   );
 
   it.skipIf(process.platform === 'win32')('names a scenario that began and never ended', () => {
-    const { rows } = run("process.kill(process.ppid, 'SIGKILL');", { names: ['one', 'two'] });
-    expect(rows).toMatchObject([{ status: 'UNFINISHED' }]);
+    for (const flags of [['--retry'], ['--repeat', '2']]) {
+      const die = { names: ['one', 'two'], flags };
+      const { rows } = run("process.kill(process.ppid, 'SIGKILL');", die);
+      expect(rows).toMatchObject([{ status: 'UNFINISHED' }]);
+    }
   });
 });
