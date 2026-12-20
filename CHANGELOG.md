@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.82.1] — 2026-12-20
+
 ### Fixed
 
 - Conduit’s window no longer uses more and more memory the longer it stays open with another machine linked.
