@@ -5,7 +5,7 @@
  *
  * macOS's updater needs a signed app, so `autoUpdater` is replaced before the app starts
  * (mac-preload-helpers.mjs) and the scenario sends its events. A real download, signature check and
- * install are the hand checklist's.
+ * install are mac-signed-update.mjs.
  */
 import { answerQuitAsks, assert, openSession, runScenario } from './harness.mjs';
 import {
