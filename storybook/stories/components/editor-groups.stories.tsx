@@ -153,3 +153,53 @@ export const PlacedWebTab: Story = {
     );
   },
 };
+
+const manyDocs = Array.from(
+  { length: 14 },
+  (_, i): OpenDoc => ({
+    ...editorGroup.docs[0],
+    id: `file:/demo/a-long-module-name-for-overflow-${i + 1}.ts`,
+    path: `/demo/a-long-module-name-for-overflow-${i + 1}.ts`,
+    title: `a-long-module-name-for-overflow-${i + 1}.ts`,
+  }),
+);
+/** The strip layout test/e2e/tab-strip-overflow.e2e.mjs drives in one theme, in all of them. The
+ *  right strip doesn't overflow, so it is what the left one is held to. */
+export const OverflowingSplit: Story = {
+  args: {
+    layout: {
+      activeGroup: 1,
+      groups: [{ ...editorGroup, docs: manyDocs, activeDocId: manyDocs[0].id }, editorSecondGroup],
+      webDocs: [],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const strips = [...canvasElement.querySelectorAll('.editor-group .tabbar')];
+    const [left, right] = strips;
+    await waitFor(() => expect(left.scrollWidth).toBeGreaterThan(left.clientWidth + 1));
+    await expect(right.scrollWidth).toBeLessThanOrEqual(right.clientWidth + 1);
+
+    const layout = (strip: Element) => ({
+      row: strip.closest('.tabbar-wrap')?.getBoundingClientRect().height,
+      strip: strip.getBoundingClientRect().height,
+      tops: [
+        ...new Set(
+          [...strip.querySelectorAll('[data-tabid]')].map((tab) =>
+            Math.round(tab.getBoundingClientRect().top),
+          ),
+        ),
+      ],
+    });
+    await expect(layout(left)).toEqual(layout(right));
+    // A headless browser draws no scrollbar, so one that takes height in the app shows only here.
+    for (const strip of strips) await expect(getComputedStyle(strip).scrollbarWidth).toBe('none');
+
+    const [a, b] = canvasElement.querySelectorAll('.editor-group > .tabbar-wrap');
+    const gap = b.getBoundingClientRect().left - a.getBoundingClientRect().right;
+    const rule = Number.parseFloat(getComputedStyle(b).borderLeftWidth);
+    await expect(
+      Math.max(gap, rule),
+      'a gutter or a rule between the strips',
+    ).toBeGreaterThanOrEqual(1);
+  },
+};
