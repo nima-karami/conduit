@@ -248,7 +248,11 @@ export async function attach(pid, startedAfter) {
 
     async screenshot(file) {
       const png = await inMain(async ({ BrowserWindow }) => {
-        const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+        const { webContents } = BrowserWindow.getAllWindows()[0];
+        webContents.invalidate();
+        // The first capture can be the compositor's previous frame.
+        await webContents.capturePage();
+        const image = await webContents.capturePage();
         return image.toPNG().toString('base64');
       });
       writeFileSync(file, Buffer.from(png, 'base64'));

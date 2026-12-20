@@ -57,6 +57,8 @@ function checkInputs() {
   for (const name of ['old', 'new', 'foreign', 'artifacts']) assert.ok(dirs[name], `--${name}`);
   assert.ok(!existsSync(APP), `${APP} is already installed`);
   assert.ok(!existsSync(PROFILE), `${PROFILE} already exists`);
+  // `open` would only bring that copy forward.
+  assert.deepEqual(mainPids(), [], `${APP} is already running`);
   const identity = signer(builtApp(dirs.old));
   // Without these two, the refusal or the update below would prove nothing.
   assert.equal(signer(builtApp(dirs.new)), identity, 'the new version has the old one’s identity');

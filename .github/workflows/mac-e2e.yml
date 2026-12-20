@@ -1,7 +1,7 @@
 name: mac-e2e
 
-# The mac-* scenarios in an unpackaged, unsigned build, with hidden windows. Signing, real updates
-# and real key presses are not covered here: docs/specs/2026-12-18-mac-app.md, acceptance criteria.
+# The mac-* scenarios in an unpackaged, unsigned build, with hidden windows. Signing and real
+# updates are mac-update.yml. Real key presses are not covered: docs/specs/2026-12-18-mac-app.md, acceptance criteria.
 # It uses no secrets, so a pull request from a fork runs the same job.
 on:
   schedule:
