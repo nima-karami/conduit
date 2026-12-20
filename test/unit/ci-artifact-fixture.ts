@@ -1,7 +1,7 @@
 import { deflateRawSync } from 'node:zlib';
 
 /** A one-file zip shaped like GitHub's: sizes only in the central directory. */
-export function zipOf(name: string, value: unknown): Buffer {
+function zipOf(name: string, value: unknown): Buffer {
   const file = Buffer.from(name);
   const data = deflateRawSync(Buffer.from(JSON.stringify(value)));
   const local = Buffer.alloc(30);
