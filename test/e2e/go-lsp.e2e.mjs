@@ -231,7 +231,8 @@ async function editorScenarios(app, page, sid, dir, log) {
   await page.evaluate(() => {
     window.__lspStates = [];
     window.agentDeck.subscribe((m) => {
-      if (m.type === 'lsp:status') window.__lspStates.push(m.status.state);
+      if (m.type === 'lsp:status')
+        window.__lspStates.push({ state: m.status.state, pid: m.status.pid });
     });
   });
   await openDoc(app, page, sid, main);
@@ -364,15 +365,26 @@ async function editorScenarios(app, page, sid, dir, log) {
   writeFileSync(helper, 'package main\n\nfunc helper() {}\n');
 
   // ── #7: palette restart ──
+  const { pid: oldPid } = await waitReady(page, log);
+  await page.evaluate(() => {
+    window.__lspStates.length = 0;
+  });
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.palette__input').fill('>Restart Go language server');
   const row = page.locator('.palette__title', { hasText: /^Restart Go language server$/ });
   await row.first().waitFor({ state: 'visible', timeout: 5000 });
   await row.first().click();
-  await page.waitForFunction(() => window.__lspStates.includes('stopped'), null, {
-    timeout: 10_000,
-  });
+  // The old gopls went: it reports 'stopped', or, when an editor request lands mid-stop, a new one
+  // is ready first and the stop never reports (electron/lsp-manager.ts stopRecord).
+  await page.waitForFunction(
+    (old) =>
+      window.__lspStates.some(
+        (s) => s.state === 'stopped' || (s.state === 'ready' && s.pid !== null && s.pid !== old),
+      ),
+    oldPid,
+    { timeout: 10_000 },
+  );
   log(`palette restart → states ${JSON.stringify(await page.evaluate(() => window.__lspStates))}`);
   await openDoc(app, page, sid, main);
   await clearTransients(page);
