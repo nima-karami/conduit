@@ -1,0 +1,74 @@
+name: mac-update
+
+# A real packaged, signed app updates itself from a local feed. The certificates are made here and
+# die with the runner; the release certificate and its environment are never involved.
+on:
+  schedule:
+    - cron: '47 8 * * *'
+  workflow_dispatch:
+  # Only the updater and the signing it depends on: this takes far longer than the small Mac job.
+  pull_request:
+    paths:
+      - '.github/workflows/mac-update.yml'
+      - 'build/mac-sign*.mjs'
+      - 'electron/mac-lifecycle.ts'
+      - 'electron/updater.ts'
+      - 'test/e2e/mac-installed-app.mjs'
+      - 'test/e2e/mac-signed-update.mjs'
+      - 'tools/mac-keychain.mjs'
+      - 'tools/mac-signing-cert.mjs'
+      - 'tools/mac-test-build.mjs'
+  push:
+    branches: ['ci/platform/update*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac-update:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          HUSKY: '0'
+      - run: node build/fetch-runtime.mjs
+      - name: Make two throwaway certificates
+        run: |
+          node tools/mac-signing-cert.mjs throwaway --out "$RUNNER_TEMP/own.p12"
+          node tools/mac-signing-cert.mjs throwaway --out "$RUNNER_TEMP/foreign.p12"
+      - name: Build the old version
+        run: &build >-
+          node tools/mac-test-build.mjs --feed http://127.0.0.1:8123/
+          --version "$VERSION" --cert "$RUNNER_TEMP/$CERT.p12" --out "dist/mac-test/$OUT"
+        env: { VERSION: 1.0.0, CERT: own, OUT: old }
+      - name: Build the new version
+        run: *build
+        env: { VERSION: 1.0.1, CERT: own, OUT: new }
+      - name: Build the new version, signed by someone else
+        run: *build
+        env: { VERSION: 1.0.1, CERT: foreign, OUT: foreign }
+      - name: Update the installed app
+        timeout-minutes: 15
+        run: >-
+          node test/e2e/mac-signed-update.mjs
+          --old dist/mac-test/old --new dist/mac-test/new --foreign dist/mac-test/foreign
+          --artifacts mac-update-artifacts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-update
+          path: mac-update-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
