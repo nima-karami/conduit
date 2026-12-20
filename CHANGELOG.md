@@ -10,6 +10,12 @@ All notable user-facing changes to Conduit. Format follows
 
 - Bash terminals no longer show stray quotes before the prompt, and Files and Changes follow `cd` in them. A `PROMPT_COMMAND` you already had keeps working.
 
+## [0.82.2] — 2026-12-20
+
+### Fixed
+
+- Mac downloads are published again. A signing problem in the release build blocked the 0.82.0 and 0.82.1 Mac files.
+
 ## [0.82.1] — 2026-12-20
 
 ### Fixed
