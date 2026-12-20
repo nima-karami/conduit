@@ -63,15 +63,23 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
 
 A Mac runs only the scenarios whose name starts with `mac-`, and nothing else runs them. They use the
 same commands: `npm run build`, `node build/fetch-runtime.mjs`, then `npm run e2e -- mac-menu`.
-`.github/workflows/mac-e2e.yml` runs all of them on `macos-latest`, by hand or for a pull request that
-touches the Mac files.
+`.github/workflows/mac-e2e.yml` runs all of them on `macos-latest`, every night, by hand, and for a pull
+request that touches the Mac files. `linux-native.yml` does the same on Ubuntu for the scenarios that
+only Linux can run. In both jobs a SKIP is a failure (`platform-results.mjs`).
+
+The nightly suite runs on Windows. If you add a check that only Linux makes to a shared scenario, add the
+scenario to `SCENARIOS` in `linux-native.yml` and to `LINUX_HALVES` in `test/unit/platform-jobs.test.ts`.
+Otherwise the check never runs in CI.
 
 - **Exit code 69 means nothing ran.** A scenario named on a platform that can't run it ends with 69 and
   prints `NOT RUN` with the reason, through the runner or directly. In the remote suite on Windows,
   `mac-*` scenarios are SKIP rows instead, because the report and the full-suite proof read those.
 - **Windows stay hidden**, so macOS never gives them focus, menu-bar keys or real full screen. The
   scenarios send the Electron events those cause and click menu items through Electron. A real key
-  press, a real Dock click, Finder and a signed update are checked by hand.
+  press, a real Dock click and Finder are checked by hand.
+- **A real signed update** is `mac-signed-update.mjs`, run by `mac-update.yml` every night and for pull
+  requests that touch the updater or the signing. It installs a packaged app into `/Applications`, so it
+  refuses to run outside CI. It isn't a `.e2e.mjs` scenario, because the runner only drives unpackaged builds.
 - **`mac-preload-helpers.mjs`** installs what must exist before the app starts: a stand-in for macOS's
   updater, a record of the status icon's tooltip and menu, and an `open-file` before `ready`.
 

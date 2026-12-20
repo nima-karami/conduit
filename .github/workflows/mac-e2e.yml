@@ -1,32 +1,57 @@
 name: mac-e2e
 
-# The mac-* scenarios in an unpackaged, unsigned build, with hidden windows. Signing, real updates
-# and real key presses are not covered here: docs/specs/2026-12-18-mac-app.md, acceptance criteria.
+# The mac-* scenarios in an unpackaged, unsigned build, with hidden windows. Signing and real
+# updates are mac-update.yml. Real key presses are not covered: docs/specs/2026-12-18-mac-app.md, acceptance criteria.
 # It uses no secrets, so a pull request from a fork runs the same job.
 on:
+  schedule:
+    - cron: '32 8 * * *'
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/mac-e2e.yml'
       - 'assets/mac/**'
+      - 'build/fetch-runtime.mjs'
+      - 'build/runtime-pins.json'
       - 'electron/app-menu.ts'
       - 'electron/dock.ts'
       - 'electron/mac-lifecycle.ts'
       - 'electron/main.ts'
+      - 'electron/menu-states.ts'
       - 'electron/needs-counts.ts'
       - 'electron/open-file-intake.ts'
+      - 'electron/preload.ts'
       - 'electron/status-item.ts'
+      - 'electron/terminal-host.ts'
       - 'electron/updater.ts'
       - 'electron/window-chrome.ts'
+      - 'esbuild.mjs'
+      - 'package-lock.json'
+      - 'package.json'
       - 'src/close-guard.ts'
+      - 'src/contracts/hc.ts'
       - 'src/contracts/mac-shell.ts'
+      - 'src/instance-names.ts'
+      - 'src/platform-words.ts'
+      - 'src/tray-counts.ts'
       - 'src/tray-view.ts'
-      - 'test/e2e/harness.mjs'
-      - 'test/e2e/harness-server-teardown.mjs'
+      - 'test/e2e/auto-save-helpers.mjs'
+      - 'test/e2e/c2-auth.mjs'
+      - 'test/e2e/coverage-capture.mjs'
+      - 'test/e2e/failure-artifacts.mjs'
+      - 'test/e2e/fixtures/echo-probe.cjs'
+      - 'test/e2e/harness*.mjs'
+      - 'test/e2e/hc-binary.mjs'
+      - 'test/e2e/load-playwright.mjs'
+      - 'test/e2e/local-guard.mjs'
       - 'test/e2e/mac-*'
-      - 'test/e2e/platform.mjs'
+      - 'test/e2e/mac-process-helpers.mjs'
+      - 'test/e2e/main-process-patch.mjs'
+      - 'test/e2e/platform*.mjs'
       - 'test/e2e/proc-table.mjs'
       - 'test/e2e/run-smoke.mjs'
+      - 'test/e2e/smoke-select.mjs'
+      - 'test/e2e/tray-helpers.mjs'
       - 'webview/components/top-bar.tsx'
       - 'webview/components/update-card.tsx'
       - 'webview/menu-bridge.ts'
@@ -66,10 +91,10 @@ jobs:
       # Deliberately not a dependency; see e2e.yml.
       - run: npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
       - name: Mac scenarios
-        run: >-
-          node test/e2e/run-smoke.mjs
-          mac-last-window mac-open-file mac-menu mac-chrome mac-update
-          --json mac-e2e-results.json --artifacts mac-e2e-artifacts
+        run: |
+          names=$(basename -a -s .e2e.mjs test/e2e/mac-*.e2e.mjs)
+          node test/e2e/run-smoke.mjs $names --json mac-e2e-results.json --artifacts mac-e2e-artifacts
+          node test/e2e/platform-results.mjs mac-e2e-results.json $names
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
