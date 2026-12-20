@@ -1,11 +1,12 @@
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as net from 'node:net';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STATUS_LINE_CASES } from '../helpers/claude-status-line-cases';
 import { onLines } from '../helpers/line-socket';
+import { MANUAL_CLOCK_ARGS } from '../helpers/manual-clock';
 import { tempRoots } from '../helpers/temp-roots';
 import { testEndpoint } from '../helpers/test-endpoint';
 
@@ -102,26 +103,36 @@ interface RunResult {
   code: number | null;
   stdout: string;
   stderr: string;
-  ms: number;
 }
 
-function run(args: string[], env: Record<string, string>, stdin: string): Promise<RunResult> {
-  return new Promise((resolve, reject) => {
-    const t0 = Date.now();
-    const child: ChildProcessWithoutNullStreams = spawn(NODE, [HOOK, ...args], {
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+interface RunOptions {
+  /** Stops the hook's clock, so only this moves its time on. Without it, no wait can end. */
+  clock?: (advance: (ms: number) => void) => Promise<void>;
+  stdinStaysOpen?: boolean;
+}
+
+const stopped = async () => {};
+
+async function run(
+  args: string[],
+  env: Record<string, string>,
+  stdin: string,
+  { clock, stdinStaysOpen = false }: RunOptions = {},
+): Promise<RunResult> {
+  const child = spawn(NODE, [...(clock ? MANUAL_CLOCK_ARGS : []), HOOK, ...args], {
+    env,
+    stdio: ['pipe', 'pipe', 'pipe', ...(clock ? (['ipc'] as const) : [])],
+  });
+  const result = new Promise<RunResult>((resolve, reject) => {
     let stdout = '';
     let stderr = '';
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (c: string) => {
+    child.stdout?.setEncoding('utf8').on('data', (c: string) => {
       stdout += c;
     });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (c: string) => {
+    child.stderr?.setEncoding('utf8').on('data', (c: string) => {
       stderr += c;
     });
+    // A hook that never gives up is killed, and reads as `code: null`.
     const guard = setTimeout(() => child.kill(), 10_000);
     child.on('error', (err) => {
       clearTimeout(guard);
@@ -129,12 +140,22 @@ function run(args: string[], env: Record<string, string>, stdin: string): Promis
     });
     child.on('close', (code) => {
       clearTimeout(guard);
-      resolve({ code, stdout, stderr, ms: Date.now() - t0 });
+      resolve({ code, stdout, stderr });
     });
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(stdin);
   });
+  child.stdin?.on('error', () => undefined);
+  if (!stdinStaysOpen) child.stdin?.end(stdin);
+  await clock?.((ms) => child.send(ms));
+  return result;
 }
+
+/** Moves the hook's clock on by `ms` once `p` holds its post: the hook must be gone by then. */
+const givesUpAfter =
+  (ms: number, p: Peer): RunOptions['clock'] =>
+  async (advance) => {
+    await vi.waitFor(() => expect(p.lines).toHaveLength(1), { timeout: 10_000 });
+    advance(ms);
+  };
 
 function envFor(opts: {
   config: string;
@@ -209,15 +230,15 @@ describe('conduit-hook.cjs hook <Event>', () => {
     expect(r.stdout + r.stderr).toBe('');
   });
 
-  it('an unreachable endpoint exits 0 within 2 s', async () => {
+  it('an unreachable endpoint exits 0 without waiting out a timeout', async () => {
     const root = roots.root();
     const r = await run(
       ['hook', 'StopFailure'],
       envFor({ config: root, endpoint: path.join(root, 'missing.sock'), token: TOKEN }),
       fixtureText('stop-failure-rate-limit.json'),
+      { clock: stopped },
     );
     expect(r.code).toBe(0);
-    expect(r.ms).toBeLessThan(2000);
     expect(r.stdout + r.stderr).toBe('');
   });
 
@@ -227,10 +248,10 @@ describe('conduit-hook.cjs hook <Event>', () => {
       ['hook', 'Stop'],
       envFor({ config: roots.root(), endpoint: p.path, token: TOKEN }),
       fixtureText('stop.json'),
+      { clock: givesUpAfter(2000, p) },
     );
     expect(r.code).toBe(0);
     expect(p.lines).toHaveLength(1);
-    expect(r.ms).toBeLessThan(3000);
   });
 
   it('stdin over the contract limit is not posted', async () => {
@@ -385,17 +406,17 @@ describe('conduit-hook.cjs statusline', () => {
     expect(p.lines).toEqual([]);
   });
 
-  it('prints the user output within 1 s when the server is unreachable', async () => {
+  it('prints the user output without waiting out a timeout when the server is unreachable', async () => {
     const config = roots.root();
     userSettings(config, ECHO);
     const r = await run(
       ['statusline'],
       envFor({ config, endpoint: path.join(config, 'missing.sock'), token: TOKEN }),
       RATE_LIMITS,
+      { clock: stopped },
     );
     expect(r.code).toBe(0);
     expect(r.stdout).toBe(RATE_LIMITS);
-    expect(r.ms).toBeLessThan(1000);
   });
 });
 
@@ -440,7 +461,7 @@ describe('conduit-hook.cjs statusLineShell', () => {
 });
 
 describe('conduit-hook.cjs statusline budgets and precedence', () => {
-  it('a server that accepts but never acks does not hold up the user output', async () => {
+  it('a server that accepts but never acks holds the user output up for under a second', async () => {
     const p = await peer('silent');
     const config = roots.root();
     userSettings(config, ECHO);
@@ -448,12 +469,12 @@ describe('conduit-hook.cjs statusline budgets and precedence', () => {
       ['statusline'],
       envFor({ config, endpoint: p.path, token: TOKEN }),
       RATE_LIMITS,
+      { clock: givesUpAfter(999, p) },
     );
     expect(r.code).toBe(0);
     expect(r.stdout).toBe(RATE_LIMITS);
     expect(p.lines).toHaveLength(1);
-    expect(r.ms).toBeLessThan(1000);
-  }, 15_000);
+  });
 
   it.each(STATUS_LINE_CASES)('$name', async (c) => {
     const config = roots.root();
@@ -671,10 +692,12 @@ describe('SessionStart context', () => {
     source: 'startup',
   });
 
-  it('exits silently in under 200 ms without a token', async () => {
-    const result = await run(['session-context', 'claude'], {}, payload);
+  it('exits silently without a token, waiting for neither time nor stdin', async () => {
+    const result = await run(['session-context', 'claude'], {}, '', {
+      clock: stopped,
+      stdinStaysOpen: true,
+    });
     expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
-    expect(result.ms).toBeLessThan(200);
   });
 
   it('exits silently on a global Claude hook in a Conduit launch', async () => {
@@ -693,12 +716,21 @@ describe('SessionStart context', () => {
     expect(p.connections).toBe(0);
   });
 
-  it('caps a stalled response at one second, plus process startup', async () => {
+  it('gives up on a stalled response once a second has passed', async () => {
+    const p = await peer('silent');
+    const env = envFor({ config: EMPTY_PROJECT, endpoint: p.path, token: TOKEN });
+    const result = await run(['session-context', 'codex'], env, payload, {
+      clock: givesUpAfter(1000, p),
+    });
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(p.lines).toHaveLength(1);
+  });
+
+  it('gives up on a silent peer by itself, on the real clock', async () => {
     const p = await peer('silent');
     const env = envFor({ config: EMPTY_PROJECT, endpoint: p.path, token: TOKEN });
     const result = await run(['session-context', 'codex'], env, payload);
     expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
-    expect(result.ms).toBeLessThan(1200);
     expect(p.lines).toHaveLength(1);
   });
 
