@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { actionsApi } from '../test/e2e/ci-artifact.mjs';
+import { findChecksProof, storyNeed } from '../test/e2e/ci-checks-proof.mjs';
 import {
-  findReleaseProof,
-  flakyReleaseLine,
+  describeDecision,
   previousReleaseBase,
+  releaseDecision,
 } from '../test/e2e/ci-full-proof.mjs';
 
 const UNRELEASED = /^## \[Unreleased\][^\S\r\n]*\r?\n/m;
@@ -116,8 +118,40 @@ function prepareRelease(pkg, bump, allowNonMain) {
   git('add', '--', ...Object.keys(updates));
   git('commit', '-m', `release: v${next}`);
   console.log(
-    `Prepared ${branch} at ${git('rev-parse', '--short', 'HEAD')}. Run npm run e2e:remote -- --release on this tree (rerun what fails with --rerun <runId>), or --full.`,
+    `Prepared ${branch} at ${git('rev-parse', '--short', 'HEAD')}. Run npm run e2e:remote -- --release on this tree or --full. A scenario that fails or passes only on a retry needs a fix and a new tree; --rerun <runId> is for scenarios the runner never reported.`,
   );
+}
+
+/** What the tag run will do about the Linux checks. It looks again itself, so this only informs. */
+function describeChecks(repo, tree, tag) {
+  try {
+    const need = storyNeed({ event: 'push', refType: 'tag', refName: tag });
+    const { run, refused } = findChecksProof(repo, { tree, need });
+    if (run) return `Linux checks: already passed for this tree, ${run.html_url}`;
+    return [
+      'Linux checks: no earlier pass covers this release, so the tag run repeats them.',
+      ...refused.map((line) => `  ${line}`),
+    ].join('\n');
+  } catch (error) {
+    return `Linux checks: could not look for an earlier pass (${error.message}). The tag run decides.`;
+  }
+}
+
+/** The nightly full render never blocks a release, so the owner is told about a red one here. */
+export function describeNightlyStories(runs) {
+  const run = runs.find((candidate) => candidate.status === 'completed');
+  if (!run) return 'Nightly checks with every story: no finished run yet';
+  const result = run.conclusion === 'success' ? 'passed' : `NOT PASSING (${run.conclusion})`;
+  return `Nightly checks with every story: ${result} at ${run.head_sha.slice(0, 7)}, ${run.html_url}`;
+}
+
+function nightlyStories(repo) {
+  try {
+    const path = 'actions/workflows/verify.yml/runs?branch=main&event=schedule&per_page=10';
+    return describeNightlyStories(actionsApi(repo, path).workflow_runs);
+  } catch (error) {
+    return `Nightly checks with every story: could not be read (${error.message})`;
+  }
 }
 
 function tagRelease(version) {
@@ -140,16 +174,14 @@ function tagRelease(version) {
       encoding: 'utf8',
     },
   ).trim();
-  const proof = findReleaseProof(repo, tree, previousReleaseBase(tag));
-  if (!proof)
-    throw new Error(
-      `No e2e proof for tree ${tree}: run npm run e2e:remote -- --release and rerun its failures with --rerun <runId>, or --full, before tagging.`,
-    );
+  const decision = releaseDecision(repo, tree, previousReleaseBase(tag));
+  if (decision.status !== 'proven')
+    throw new Error(`${tag} was not tagged. ${describeDecision(decision, tree)}`);
   git('tag', '-a', tag, sha, '-m', `Conduit ${tag}`);
-  const evidence = [proof.run, ...proof.reruns].map((run) => run.html_url).join(', ');
-  console.log(`Created local tag ${tag} at ${sha} using the ${proof.kind} proof ${evidence}`);
-  const flaky = flakyReleaseLine(proof);
-  if (flaky) console.warn(`[release] ${flaky}`);
+  console.log(`Created local tag ${tag} at ${sha}`);
+  console.log(describeDecision(decision, tree));
+  console.log(describeChecks(repo, tree, tag));
+  console.log(nightlyStories(repo));
 }
 
 function main([action = 'patch', ...extra]) {

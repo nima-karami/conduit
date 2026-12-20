@@ -1,7 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import {
+  actionsApi,
+  artifactsNamed,
+  readArtifactJson,
+  requireTree,
+  runGh,
+} from './ci-artifact.mjs';
 
 function matchingNightly(run, tree) {
   return (
@@ -26,22 +31,6 @@ export function provesFullTree(run, result, tree) {
       ['PASS', 'SKIP', 'EXCLUDED', 'QUARANTINED-FAIL'].includes(row.status),
     )
   );
-}
-
-const runGh = (args) => execFileSync('gh', args, { encoding: 'utf8' });
-
-function downloadResult(repo, runId, name, gh = runGh) {
-  const dir = mkdtempSync(join(tmpdir(), 'conduit-full-proof-'));
-  try {
-    gh(['run', 'download', String(runId), '-R', repo, '-n', name, '-D', dir]);
-    return JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-function actionsApi(repo, path, gh = runGh) {
-  return JSON.parse(gh(['api', `repos/${repo}/${path}`]));
 }
 
 function releaseInventory() {
@@ -111,22 +100,12 @@ export function provesReleaseTree(run, result, { repo, tree }, inventory = relea
 }
 
 export function findReleaseTreeProof(repo, tree, gh = runGh, inventory = releaseInventory()) {
-  if (!/^[0-9a-f]{40}$/.test(tree)) throw new Error('Expected a Git tree SHA');
-  const name = `e2e-full-${tree}`;
-  const pages = JSON.parse(
-    gh([
-      'api',
-      '--paginate',
-      '--slurp',
-      `repos/${repo}/actions/artifacts?name=${name}&per_page=100`,
-    ]),
-  );
-  for (const artifact of pages.flatMap((page) => page.artifacts)) {
-    if (artifact.expired || artifact.name !== name || !artifact.workflow_run) continue;
+  requireTree(tree);
+  for (const artifact of artifactsNamed(repo, `e2e-full-${tree}`, gh)) {
     try {
       const run = actionsApi(repo, `actions/runs/${artifact.workflow_run.id}`, gh);
       if (run.run_attempt !== 1 || run.id !== artifact.workflow_run.id) continue;
-      const result = downloadResult(repo, run.id, name, gh);
+      const result = readArtifactJson(repo, artifact.id, 'result.json', gh);
       if (provesReleaseTree(run, result, { repo, tree }, inventory)) return run;
     } catch (error) {
       console.warn(`Could not read release evidence artifact ${artifact.id}: ${error.message}`);
@@ -135,7 +114,7 @@ export function findReleaseTreeProof(repo, tree, gh = runGh, inventory = release
   return null;
 }
 
-/** The `e2e-tree-<tree>` artifact: an affected run's or a rerun's result, kept as scope evidence. */
+/** The `e2e-tree-<tree>` artifact: what any run on this tree reported, pass or fail. */
 export const scopeArtifactName = (tree) => `e2e-tree-${tree}`;
 
 const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -164,130 +143,174 @@ export function previousReleaseBase(tag, cwd = process.cwd()) {
 /** A first-attempt e2e.yml dispatch on this tree whose result is that run's own. */
 export function boundToTree(run, result, { repo, tree }) {
   return (
+    reportsOnTree(run, result, { repo, tree }) &&
     run.path === '.github/workflows/e2e.yml' &&
+    run.run_attempt === 1 &&
+    run.event === 'workflow_dispatch'
+  );
+}
+
+/**
+ * Whether a run may speak against this tree. Wider than `boundToTree`: a failure counts from any
+ * attempt, from the nightly, and from the suite a tag run called itself.
+ */
+export function reportsOnTree(run, result, { repo, tree }) {
+  return (
+    ['.github/workflows/e2e.yml', '.github/workflows/release.yml'].includes(run.path) &&
     run.head_repository?.full_name === repo &&
     run.head_commit?.tree_id === tree &&
-    run.run_attempt === 1 &&
-    run.event === 'workflow_dispatch' &&
     result?.runId === run.id &&
     result.sha === run.head_sha
   );
 }
 
+const rowsOf = (result) => (Array.isArray(result?.results) ? result.results : []);
+
 /**
- * Release proof by scope: an `--affected` run on the release tree diffed from the previous release
- * (`base`), where every scenario it selected has a clean first-attempt row. A scenario not clean in
- * that run may be cleared once per tree: only the earliest rerun on the tree that ran it counts,
- * whichever run it repeated. Every selected scenario with a non-clean row anywhere on the tree (any
- * scope run or rerun) is returned in `rerunCleared`, so a second `--release` can't hide a flake.
- * An empty set proves nothing.
+ * What a row says about its scenario: `clean`; `unreported` (the runner died first, so a rerun may
+ * supply it); `repeat` (one pass of a `--repeat` run, which proves nothing alone); else `failed`.
+ */
+function rowVerdict(row, inventory) {
+  if (row?.status === 'INFRA') return 'unreported';
+  const kind = inventory.get(row?.name);
+  if (!kind) return 'failed';
+  if (eligibleRow(row, kind)) return 'clean';
+  if (row.attempt !== undefined && eligibleRow({ ...row, attempt: undefined, attempts: 1 }, kind))
+    return 'repeat';
+  return 'failed';
+}
+
+/**
+ * Scenarios that failed or were flaky on this tree, in any run. They block its release for good: a
+ * later pass on identical code shows the result varies, not that it was fixed.
+ *
+ * @returns {{ name: string, status: string, run: object }[]} earliest failure per scenario, by name
+ */
+export function treeBlockers(evidence, inventory = releaseInventory()) {
+  const first = new Map();
+  for (const { run, result } of [...evidence].sort((a, b) => a.run.id - b.run.id)) {
+    for (const row of rowsOf(result)) {
+      const name = row?.name ?? 'unnamed scenario';
+      if (rowVerdict(row, inventory) !== 'failed' || first.has(name)) continue;
+      first.set(name, { name, status: String(row?.status), run });
+    }
+  }
+  return [...first.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The scenarios a run set out to prove, or null when it can't carry a release. */
+function plannedNames(result, base, inventory) {
+  if (result.selection === 'full') return [...inventory.keys()];
+  if (result.selection !== 'affected' || !base || result.base !== base) return null;
+  const names = result.affected?.names;
+  if (result.affected?.kind === 'none' || !Array.isArray(names) || !names.length) return null;
+  return names;
+}
+
+/**
+ * Release proof by scope: a full run, or an `--affected` run diffed from the previous release
+ * (`base`), where every scenario it selected has a clean first-attempt row. A scenario that never
+ * reported there may be supplied by another run on the tree. Any failure on the tree refuses it.
  *
  * @param {{ run: { id: number }, result: any }[]} evidence already `boundToTree`
- * @returns {{ run: object, reruns: object[], rerunCleared: string[] } | null}
+ * @returns {{ run: object, reruns: object[], supplied: string[] } | null}
  */
 export function scopeProof(evidence, { base }, inventory = releaseInventory()) {
-  const rowsOf = (result) => (Array.isArray(result.results) ? result.results : []);
-  const clean = (row) => {
-    const kind = inventory.get(row?.name);
-    return Boolean(kind && eligibleRow(row, kind));
-  };
-  const cleanFor = (result, name) => {
-    const rows = rowsOf(result).filter((row) => row?.name === name);
-    return rows.length > 0 && rows.every(clean);
-  };
-  const dirty = new Set();
-  for (const { result } of evidence) {
-    for (const row of rowsOf(result)) if (row?.name && !clean(row)) dirty.add(row.name);
-  }
-  const firstRerun = new Map();
-  for (const e of evidence.filter((x) => x.result.rerunOf).sort((a, b) => a.run.id - b.run.id)) {
-    for (const row of rowsOf(e.result))
-      if (row?.name && !firstRerun.has(row.name)) firstRerun.set(row.name, e);
-  }
+  if (treeBlockers(evidence, inventory).length) return null;
+  const cleanIn = ({ result }, name) =>
+    rowsOf(result).some((row) => row?.name === name && rowVerdict(row, inventory) === 'clean');
   for (const scope of evidence) {
-    const { result } = scope;
-    if (result.selection !== 'affected' || !base || result.base !== base) continue;
-    const names = result.affected?.names;
-    if (result.affected?.kind === 'none' || !Array.isArray(names) || !names.length) continue;
-    const used = new Set();
-    const proven = names.every((name) => {
-      if (cleanFor(result, name)) return true;
-      const once = firstRerun.get(name);
-      if (!once || !cleanFor(once.result, name)) return false;
-      used.add(once);
-      return true;
-    });
-    if (proven) {
-      return {
-        run: scope.run,
-        reruns: [...used].sort((a, b) => a.run.id - b.run.id).map((e) => e.run),
-        rerunCleared: names.filter((name) => dirty.has(name)).sort(),
-      };
-    }
+    const names = plannedNames(scope.result, base, inventory);
+    if (!names) continue;
+    const supplied = names.filter((name) => !cleanIn(scope, name)).sort();
+    const sources = supplied.map((name) =>
+      evidence.find((e) => e.result.rerunOf && cleanIn(e, name)),
+    );
+    if (sources.some((source) => !source)) continue;
+    if (!names.some((name) => evidence.some((e) => passedIn(e.result, name)))) continue;
+    const reruns = [...new Set(sources)].map((e) => e.run).sort((a, b) => a.id - b.id);
+    return { run: scope.run, reruns, supplied };
   }
   return null;
 }
 
-/** Scenarios some rerun on this tree already ran: a further rerun of them won't count. */
-export function rerunOnTree(evidence) {
-  const names = new Set();
-  for (const { result } of evidence) {
-    if (!result.rerunOf || !Array.isArray(result.results)) continue;
-    for (const row of result.results) if (row?.name) names.add(row.name);
-  }
-  return [...names].sort();
-}
+const passedIn = (result, name) =>
+  rowsOf(result).some((row) => row?.name === name && row.status === 'PASS');
 
-/** The line `release -- tag` and release.yml print for scenarios a rerun had to clear. */
-export function flakyReleaseLine(proof) {
-  return proof.rerunCleared.length
-    ? `flaky on this release, needs a fix: ${proof.rerunCleared.join(', ')}`
-    : null;
-}
-
-/** Every scope-evidence run on `tree` (affected runs and reruns), bound to it. */
+/**
+ * Every run that reported scenarios on `tree`. An artifact that exists but can't be read lands in
+ * `unreadable`, because it may hold the failure that blocks this tree.
+ */
 export function treeEvidence(repo, tree, gh = runGh) {
-  if (!/^[0-9a-f]{40}$/.test(tree)) throw new Error('Expected a Git tree SHA');
-  const name = scopeArtifactName(tree);
-  const pages = JSON.parse(
-    gh([
-      'api',
-      '--paginate',
-      '--slurp',
-      `repos/${repo}/actions/artifacts?name=${name}&per_page=100`,
-    ]),
-  );
+  requireTree(tree);
   const evidence = [];
-  for (const artifact of pages.flatMap((page) => page.artifacts)) {
-    if (artifact.expired || artifact.name !== name || !artifact.workflow_run) continue;
+  const unreadable = [];
+  for (const artifact of artifactsNamed(repo, scopeArtifactName(tree), gh)) {
     try {
       const run = actionsApi(repo, `actions/runs/${artifact.workflow_run.id}`, gh);
-      if (run.id !== artifact.workflow_run.id) continue;
-      const result = downloadResult(repo, run.id, name, gh);
-      if (boundToTree(run, result, { repo, tree })) evidence.push({ run, result });
+      if (run.head_repository?.full_name !== repo) continue;
+      const result = readArtifactJson(repo, artifact.id, 'result.json', gh);
+      if (reportsOnTree(run, result, { repo, tree })) evidence.push({ run, result });
     } catch (error) {
-      console.warn(`Could not read release scope artifact ${artifact.id}: ${error.message}`);
+      unreadable.push(`artifact ${artifact.id}: ${error.message}`);
     }
   }
-  return evidence;
+  return { evidence, unreadable };
 }
 
-export function findReleaseScopeProof(
-  repo,
-  tree,
-  base,
-  gh = runGh,
-  inventory = releaseInventory(),
-) {
-  return scopeProof(treeEvidence(repo, tree, gh), { base }, inventory);
-}
-
-/** Either proof the release tree may carry: today's full run, else the scope proof from `base`. */
-export function findReleaseProof(repo, tree, base, gh = runGh, inventory = releaseInventory()) {
+/**
+ * Whether `tree` may be released, and on what evidence. `blocked` is final for the tree.
+ * `unreadable` and `missing` say nothing against it.
+ */
+export function releaseDecision(repo, tree, base, gh = runGh, inventory = releaseInventory()) {
+  const { evidence, unreadable } = treeEvidence(repo, tree, gh);
+  const blockers = treeBlockers(evidence, inventory);
+  if (blockers.length) return { status: 'blocked', blockers };
+  if (unreadable.length) return { status: 'unreadable', unreadable };
   const full = findReleaseTreeProof(repo, tree, gh, inventory);
-  if (full) return { kind: 'full', run: full, reruns: [], rerunCleared: [] };
-  const scope = base ? findReleaseScopeProof(repo, tree, base, gh, inventory) : null;
-  return scope ? { kind: 'scope', ...scope } : null;
+  if (full) return { status: 'proven', kind: 'full', run: full, reruns: [], supplied: [] };
+  const proving = evidence.filter(({ run, result }) => boundToTree(run, result, { repo, tree }));
+  const scope = scopeProof(proving, { base }, inventory);
+  if (scope) return { status: 'proven', kind: 'scope', ...scope };
+  const partial = proving
+    .filter(({ result }) => plannedNames(result, base, inventory))
+    .sort((a, b) => b.run.id - a.run.id)[0];
+  return { status: 'missing', partial: partial?.run ?? null };
+}
+
+const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/** The decision in words, with the next command when there is one. */
+export function describeDecision(decision, tree) {
+  if (decision.status === 'proven') {
+    const lines = [`e2e: ${decision.kind} proof for this tree, ${decision.run.html_url}`];
+    if (decision.supplied.length) {
+      const from = decision.reruns.map((run) => run.html_url).join(', ');
+      lines.push(
+        `e2e: the runner died before ${decision.supplied.join(', ')} reported; result from ${from}`,
+      );
+    }
+    return lines.join('\n');
+  }
+  if (decision.status === 'blocked') {
+    return [
+      `${plural(decision.blockers.length, 'scenario')} failed or only passed on a retry on tree ${tree}:`,
+      ...decision.blockers.map(
+        ({ name, status, run }) => `  ${name}: ${status} in ${run.html_url}`,
+      ),
+      'A rerun does not clear them. Fix the cause and commit it, then run npm run e2e:remote -- --release on the new tree.',
+    ].join('\n');
+  }
+  if (decision.status === 'unreadable') {
+    return [
+      `Could not read every e2e result for tree ${tree}, and one of them may be a failure:`,
+      ...decision.unreadable.map((line) => `  ${line}`),
+      'Run the same command again.',
+    ].join('\n');
+  }
+  return decision.partial
+    ? `Run ${decision.partial.html_url} has no result for some scenarios. Run npm run e2e:remote -- --rerun ${decision.partial.id}`
+    : `No e2e proof for tree ${tree}. Run npm run e2e:remote -- --release, or --full`;
 }
 
 export function findFullTreeProof(repo, tree) {
@@ -302,7 +325,7 @@ export function findFullTreeProof(repo, tree) {
       const available = (name) => artifacts.find((item) => item.name === name && !item.expired);
       const result = available('e2e-result');
       if (!result || !available('e2e-state')) continue;
-      if (provesFullTree(run, downloadResult(repo, run.id, result.name), tree)) return run;
+      if (provesFullTree(run, readArtifactJson(repo, result.id, 'result.json'), tree)) return run;
     } catch (error) {
       console.warn(`Could not read nightly run ${run.id}: ${error.message}`);
     }

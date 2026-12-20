@@ -1,21 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   boundToTree,
+  describeDecision,
   eligibleFullResult,
-  findReleaseProof,
-  findReleaseScopeProof,
   findReleaseTreeProof,
-  flakyReleaseLine,
   previousReleaseBase,
   provesFullTree,
   provesReleaseTree,
-  rerunOnTree,
+  releaseDecision,
+  reportsOnTree,
   scopeProof,
+  treeBlockers,
 } from '../e2e/ci-full-proof.mjs';
+import { fakeGh } from './ci-artifact-fixture';
 
 const inventory = new Map([
   ['cwd', 'run'],
@@ -188,7 +189,6 @@ describe('release evidence lookup', () => {
   const repo = 'owner/repo';
   const tree = 'a'.repeat(40);
   const name = `e2e-full-${tree}`;
-  const artifact = (id: number) => ({ id, name, expired: false, workflow_run: { id } });
   const valid = {
     id: 42,
     path: '.github/workflows/e2e.yml',
@@ -201,36 +201,30 @@ describe('release evidence lookup', () => {
   };
 
   it('continues past expired, missing and invalid artifacts on earlier pages', () => {
-    const gh = vi.fn((args: string[]) => {
-      if (args.includes('--paginate')) {
-        expect(args).toContain('--slurp');
-        return JSON.stringify([
-          { artifacts: [{ ...artifact(1), expired: true }, artifact(2), artifact(3)] },
-          { artifacts: [artifact(42)] },
-        ]);
-      }
-      if (args[0] === 'api') {
-        if (args[1].endsWith('/2')) throw new Error('artifact run no longer exists');
-        if (args[1].endsWith('/3')) return JSON.stringify({ ...valid, id: 3, run_attempt: 2 });
-        if (args[1].endsWith('/42')) return JSON.stringify(valid);
-      }
-      expect(args.slice(0, 7)).toEqual(['run', 'download', '42', '-R', repo, '-n', name]);
-      writeFileSync(
-        join(args[8], 'result.json'),
-        JSON.stringify({
-          sha: valid.head_sha,
-          runId: 42,
-          selection: 'full',
-          status: 'passed',
-          results: fullRows,
-        }),
-      );
-      return '';
+    const content = {
+      sha: valid.head_sha,
+      runId: 42,
+      selection: 'full',
+      status: 'passed',
+      results: fullRows,
+    };
+    const stored = (id: number, expired = false) => ({
+      id,
+      name,
+      runId: id,
+      file: 'result.json',
+      content,
+      expired,
+    });
+    const gh = fakeGh([stored(99, true), stored(98), stored(97), stored(42)], {
+      98: new Error('artifact run no longer exists'),
+      97: { ...valid, id: 97, run_attempt: 2 },
+      42: valid,
     });
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       expect(findReleaseTreeProof(repo, tree, gh, inventory)).toEqual(valid);
-      expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('artifact 2'));
+      expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('artifact 98'));
     } finally {
       warning.mockRestore();
     }
@@ -248,144 +242,96 @@ describe('release evidence lookup', () => {
 
 describe('release proof by scope', () => {
   const base = 'b'.repeat(40);
-  const scopeRun = { id: 100 };
-  const scope = (
-    results: object[],
-    names = ['cwd', 'platform', 'excluded', 'scrollback-inrun'],
-  ) => ({
-    run: scopeRun,
-    result: {
-      runId: 100,
-      selection: 'affected',
-      base,
-      affected: { kind: 'names', names },
-      results,
-    },
-  });
-  const rerun = (id: number, of: number, results: object[]) => ({
-    run: { id },
-    result: { runId: id, selection: 'names', rerunOf: of, results },
-  });
-  const proof = (evidence: { run: { id: number }; result: unknown }[], at = base) =>
-    scopeProof(evidence, { base: at }, inventory);
+  const all = ['cwd', 'platform', 'excluded', 'scrollback-inrun'];
+  const clean = { name: 'cwd', status: 'PASS', attempts: 1 };
   const flaky = { name: 'cwd', status: 'FLAKY', attempts: 2 };
+  const infra = { name: 'cwd', status: 'INFRA', attempts: 0 };
+  const others = fullRows.slice(1);
+  const scope = (results: object[], names = all, id = 100) => ({
+    run: { id },
+    result: { selection: 'affected', base, affected: { kind: 'names', names }, results },
+  });
+  const rerun = (id: number, results: object[]) => ({
+    run: { id },
+    result: { selection: 'names', rerunOf: 100, results },
+  });
+  const proof = (evidence: { run: { id: number }; result: unknown }[], at: string | null = base) =>
+    scopeProof(evidence, { base: at }, inventory);
 
   it('accepts a set whose every scenario passed clean on the first run', () => {
-    expect(proof([scope(fullRows)])).toEqual({ run: scopeRun, reruns: [], rerunCleared: [] });
+    expect(proof([scope(fullRows)])).toEqual({ run: { id: 100 }, reruns: [], supplied: [] });
   });
 
-  it('rejects a FLAKY or failed scenario in the set', () => {
-    for (const row of [
-      flaky,
-      { name: 'cwd', status: 'FAIL', attempts: 2 },
-      { name: 'cwd', status: 'PASS', attempts: 2 },
+  it.each([
+    flaky,
+    { name: 'cwd', status: 'FAIL', attempts: 2 },
+    { name: 'cwd', status: 'TIMEOUT', attempts: 1 },
+    { name: 'cwd', status: 'PASS', attempts: 2 },
+    { name: 'cwd', status: 'QUARANTINED-FAIL', attempts: 1 },
+    { name: 'cwd', status: 'something new', attempts: 1 },
+  ])('a clean rerun never clears $status after $attempts attempt(s)', (row) => {
+    const evidence = [scope([row, ...others]), rerun(101, [clean])];
+    expect(proof(evidence)).toBeNull();
+    expect(treeBlockers(evidence, inventory)).toMatchObject([
+      { name: 'cwd', status: row.status, run: { id: 100 } },
+    ]);
+  });
+
+  it('a failure blocks the tree wherever it happened', () => {
+    const passed = scope(fullRows);
+    for (const failing of [
+      scope([flaky, ...others], all, 200),
+      scope([flaky, ...others], all, 50),
+      rerun(101, [flaky]),
+      { run: { id: 102 }, result: { selection: 'names', results: [flaky] } },
+      rerun(103, [clean, { name: 'cwd', status: 'FAIL', attempt: 7 }]),
     ]) {
-      expect(proof([scope([row, ...fullRows.slice(1)])])).toBeNull();
+      expect(proof([passed])).not.toBeNull();
+      expect(proof([passed, failing])).toBeNull();
     }
-    expect(proof([scope(fullRows.slice(1))])).toBeNull();
+    // Outside the affected set too: the app is the same one.
+    expect(proof([scope([flaky, ...others], ['platform', 'excluded'])])).toBeNull();
   });
 
-  it('accepts once the first rerun on the same tree passes the flaky scenario clean, and names it', () => {
-    const first = scope([flaky, ...fullRows.slice(1)]);
-    const clean = { name: 'cwd', status: 'PASS', attempts: 1 };
-    const found = proof([first, rerun(101, 100, [clean])]);
-    expect(found).toEqual({ run: scopeRun, reruns: [{ id: 101 }], rerunCleared: ['cwd'] });
-    expect(found && flakyReleaseLine(found)).toBe('flaky on this release, needs a fix: cwd');
-    expect(flakyReleaseLine({ rerunCleared: [] })).toBeNull();
+  it('a rerun supplies a scenario the runner never reported, as often as that takes', () => {
+    const supplied = { run: { id: 100 }, reruns: [{ id: 102 }], supplied: ['cwd'] };
+    for (const first of [scope([infra, ...others]), scope(others)]) {
+      expect(proof([first])).toBeNull();
+      expect(proof([first, rerun(101, [infra])])).toBeNull();
+      expect(proof([first, rerun(101, [infra]), rerun(102, [clean])])).toEqual(supplied);
+      expect(proof([first, rerun(101, [flaky]), rerun(102, [clean])])).toBeNull();
+    }
   });
 
-  it('ignores a second rerun of the same scenario, in the chain or beside it', () => {
-    const first = scope([flaky, ...fullRows.slice(1)]);
-    const clean = { name: 'cwd', status: 'PASS', attempts: 1 };
-    expect(proof([first, rerun(101, 100, [flaky]), rerun(102, 101, [clean])])).toBeNull();
-    expect(proof([first, rerun(102, 100, [clean]), rerun(101, 100, [flaky])])).toBeNull();
+  it('passes of a --repeat run neither supply a scenario nor block one', () => {
+    const repeated = rerun(101, [{ name: 'cwd', status: 'PASS', attempt: 1 }]);
+    expect(proof([scope([infra, ...others]), repeated])).toBeNull();
+    expect(proof([scope(fullRows), repeated])).not.toBeNull();
   });
 
-  it('clears different scenarios in different reruns, once each', () => {
-    const platformFlaky = { name: 'platform', status: 'FLAKY', attempts: 2 };
-    const first = scope([flaky, platformFlaky, ...fullRows.slice(2)]);
-    const found = proof([
-      first,
-      rerun(101, 100, [{ name: 'cwd', status: 'PASS', attempts: 1 }, platformFlaky]),
-      rerun(102, 101, [{ name: 'platform', status: 'PASS', attempts: 1 }]),
-    ]);
-    expect(found).toBeNull();
-    const split = proof([
-      first,
-      rerun(101, 100, [{ name: 'cwd', status: 'PASS', attempts: 1 }]),
-      rerun(102, 101, [{ name: 'platform', status: 'SKIP', attempts: 1 }]),
-    ]);
-    expect(split?.rerunCleared).toEqual(['cwd', 'platform']);
+  it('a full run with an unreported scenario is completed the same way, without a base', () => {
+    const full = { run: { id: 90 }, result: { selection: 'full', results: [infra, ...others] } };
+    expect(proof([full], null)).toBeNull();
+    expect(proof([full, rerun(101, [clean])], null)).toMatchObject({ supplied: ['cwd'] });
   });
 
-  it('counts the earliest rerun on the tree whatever run it repeated, but never a repeat row', () => {
-    const first = scope([flaky, ...fullRows.slice(1)]);
-    expect(
-      proof([first, rerun(101, 55, [{ name: 'cwd', status: 'PASS', attempts: 1 }])]),
-    ).toMatchObject({ reruns: [{ id: 101 }], rerunCleared: ['cwd'] });
-    expect(
-      proof([first, rerun(101, 100, [{ name: 'cwd', status: 'PASS', attempts: 1, attempt: 1 }])]),
-    ).toBeNull();
+  it('quarantine is unchanged: a declared failure neither blocks nor needs a rerun', () => {
+    expect(treeBlockers([scope(fullRows)], inventory)).toEqual([]);
   });
 
-  it('a second scope run on the tree cannot hide a flake from the first', () => {
-    const flakyScope = scope([flaky, ...fullRows.slice(1)]);
-    const cleanScope = { run: { id: 200 }, result: { ...scope(fullRows).result, runId: 200 } };
-    const found = proof([flakyScope, cleanScope]);
-    expect(found).toEqual({ run: { id: 200 }, reruns: [], rerunCleared: ['cwd'] });
-    expect(found && flakyReleaseLine(found)).toBe('flaky on this release, needs a fix: cwd');
-  });
-
-  it('a rerun in a second chain does not reset the once-per-tree count', () => {
-    const clean = { name: 'cwd', status: 'PASS', attempts: 1 };
-    const second = {
-      run: { id: 200 },
-      result: { ...scope([flaky, ...fullRows.slice(1)]).result, runId: 200 },
-    };
-    expect(
-      proof([
-        scope([flaky, ...fullRows.slice(1)]),
-        rerun(101, 100, [flaky]),
-        second,
-        rerun(201, 200, [clean]),
-      ]),
-    ).toBeNull();
-  });
-
-  it('lists the scenarios already rerun on the tree', () => {
-    expect(
-      rerunOnTree([
-        scope([flaky]),
-        rerun(101, 100, [flaky, { name: 'platform', status: 'PASS', attempts: 1 }]),
-        rerun(102, 55, [{ name: 'cwd', status: 'PASS', attempts: 1 }]),
-      ]),
-    ).toEqual(['cwd', 'platform']);
-  });
-
-  it('accepts with a FLAKY scenario outside the set', () => {
-    const results = [...fullRows, { name: 'outside', status: 'FLAKY', attempts: 2 }];
-    expect(proof([scope(results, ['cwd', 'platform'])])).not.toBeNull();
-    expect(proof([scope([flaky, ...fullRows.slice(1)], ['platform', 'excluded'])])).not.toBeNull();
-  });
-
-  it('rejects another diff base, a names run alone, and a run with no recorded set', () => {
+  it('rejects another diff base, a names run alone, an unrecorded set and a set with no pass', () => {
     expect(proof([scope(fullRows)], 'c'.repeat(40))).toBeNull();
-    const named = { run: scopeRun, result: { ...scope(fullRows).result, selection: 'names' } };
-    expect(proof([named])).toBeNull();
-    const unrecorded = {
-      run: scopeRun,
-      result: { ...scope(fullRows).result, affected: undefined },
-    };
-    expect(proof([unrecorded])).toBeNull();
-    expect(scopeProof([scope(fullRows)], { base: '' }, inventory)).toBeNull();
-  });
-
-  it('an empty set proves nothing: the release needs a full run', () => {
-    expect(proof([scope([], [])])).toBeNull();
-    const none = scope(fullRows, ['cwd']);
-    expect(
-      proof([{ ...none, result: { ...none.result, affected: { kind: 'none', names: ['cwd'] } } }]),
-    ).toBeNull();
+    expect(proof([scope(fullRows)], null)).toBeNull();
+    const { result } = scope(fullRows);
+    for (const patch of [
+      { selection: 'names' },
+      { affected: undefined },
+      { affected: { kind: 'none', names: ['cwd'] } },
+      { affected: { kind: 'names', names: [] } },
+      { affected: { kind: 'names', names: ['excluded'] } },
+    ]) {
+      expect(proof([{ run: { id: 100 }, result: { ...result, ...patch } }])).toBeNull();
+    }
   });
 
   describe('tree binding', () => {
@@ -404,30 +350,41 @@ describe('release proof by scope', () => {
     };
     const result = { runId: 100, sha: 'tested-sha' };
 
-    it('binds a first-attempt dispatch on the tree, whatever its conclusion', () => {
+    it('a first-attempt dispatch on the tree both proves and blocks, whatever its conclusion', () => {
       expect(boundToTree(run, result, where)).toBe(true);
+      expect(reportsOnTree(run, result, where)).toBe(true);
     });
 
-    it('rejects a tree mismatch, a re-attempt, another workflow, repository or event, and uncorrelated results', () => {
+    it('a later attempt, the nightly and a tag run can block the tree but not prove it', () => {
       for (const override of [
-        { head_commit: { tree_id: 'another-tree' } },
         { run_attempt: 2 },
-        { path: '.github/workflows/release.yml' },
-        { head_repository: { full_name: 'fork/repo' } },
         { event: 'schedule' },
+        { path: '.github/workflows/release.yml', event: 'push' },
       ]) {
         expect(boundToTree({ ...run, ...override }, result, where)).toBe(false);
+        expect(reportsOnTree({ ...run, ...override }, result, where)).toBe(true);
+      }
+    });
+
+    it('a fork, another tree or workflow, and an uncorrelated result do neither', () => {
+      for (const override of [
+        { head_commit: { tree_id: 'another-tree' } },
+        { path: '.github/workflows/verify.yml' },
+        { head_repository: { full_name: 'fork/repo' } },
+      ]) {
+        expect(boundToTree({ ...run, ...override }, result, where)).toBe(false);
+        expect(reportsOnTree({ ...run, ...override }, result, where)).toBe(false);
       }
       for (const bad of [null, { ...result, runId: 7 }, { ...result, sha: 'other' }]) {
         expect(boundToTree(run, bad, where)).toBe(false);
+        expect(reportsOnTree(run, bad, where)).toBe(false);
       }
     });
   });
 
-  describe('lookup', () => {
+  describe('decision', () => {
     const repo = 'owner/repo';
     const tree = 'a'.repeat(40);
-    const name = `e2e-tree-${tree}`;
     const runOf = (id: number, over = {}) => ({
       id,
       path: '.github/workflows/e2e.yml',
@@ -439,88 +396,86 @@ describe('release proof by scope', () => {
       html_url: `https://x/runs/${id}`,
       ...over,
     });
-    const results: Record<number, object> = {
-      100: {
-        runId: 100,
-        sha: 'sha-100',
-        selection: 'affected',
-        base,
-        affected: { kind: 'names', names: ['cwd'] },
-        results: [flaky],
-      },
-      101: {
-        runId: 101,
-        sha: 'sha-101',
-        selection: 'names',
-        rerunOf: 100,
-        results: [{ name: 'cwd', status: 'PASS', attempts: 1 }],
-      },
-      102: {
-        runId: 102,
-        sha: 'sha-102',
-        selection: 'names',
-        rerunOf: 100,
-        results: [{ name: 'cwd', status: 'PASS', attempts: 1 }],
-      },
-    };
-    const gh = (runs: Record<number, object>) =>
-      vi.fn((args: string[]) => {
-        if (args.includes('--paginate')) {
-          if (args.at(-1)?.includes('e2e-full-')) return '[{"artifacts":[]}]';
-          return JSON.stringify([
-            {
-              artifacts: Object.keys(runs).map((id) => ({
-                id: Number(id),
-                name,
-                expired: false,
-                workflow_run: { id: Number(id) },
-              })),
-            },
-          ]);
-        }
-        if (args[0] === 'api') return JSON.stringify(runs[Number(args[1].split('/').at(-1))]);
-        writeFileSync(join(args[8], 'result.json'), JSON.stringify(results[Number(args[2])]));
-        return '';
-      });
+    const artifact = (runId: number, result: object | Error, id = runId) => ({
+      id,
+      name: `e2e-tree-${tree}`,
+      runId,
+      file: 'result.json',
+      content: result instanceof Error ? result : { ...result, runId, sha: `sha-${runId}` },
+    });
+    const decide = (
+      artifacts: ReturnType<typeof artifact>[],
+      runs: Record<number, unknown>,
+      at: string | null = base,
+    ) => releaseDecision(repo, tree, at, fakeGh(artifacts, runs), inventory);
+    const affected = (rows: object[]) => scope(rows).result;
 
-    it('finds the scope run and its rerun on the tree', () => {
-      const found = findReleaseScopeProof(
-        repo,
-        tree,
-        base,
-        gh({ 100: runOf(100), 101: runOf(101) }),
-        inventory,
+    it('names the accepted run, and the rerun that supplied an unreported scenario', () => {
+      const decision = decide(
+        [artifact(100, affected([infra, ...others])), artifact(101, rerun(101, [clean]).result)],
+        { 100: runOf(100), 101: runOf(101) },
       );
-      expect(found?.run.id).toBe(100);
-      expect(found?.reruns.map((r) => r.id)).toEqual([101]);
-      const either = findReleaseProof(
-        repo,
-        tree,
-        base,
-        gh({ 100: runOf(100), 101: runOf(101) }),
-        inventory,
-      );
-      expect(either).toMatchObject({ kind: 'scope', run: { id: 100 } });
+      expect(decision).toMatchObject({ status: 'proven', kind: 'scope', supplied: ['cwd'] });
+      const text = describeDecision(decision, tree);
+      expect(text).toContain('https://x/runs/100');
+      expect(text).toContain('the runner died before cwd reported; result from https://x/runs/101');
     });
 
-    it('ignores a rerun dispatched on another tree or re-attempted', () => {
-      for (const bad of [{ head_commit: { tree_id: 'f'.repeat(40) } }, { run_attempt: 2 }]) {
-        expect(
-          findReleaseScopeProof(
-            repo,
-            tree,
-            base,
-            gh({ 100: runOf(100), 102: runOf(102, bad) }),
-            inventory,
-          ),
-        ).toBeNull();
+    it('refuses a failure even beside a clean full run, and says to fix it on a new tree', () => {
+      const passed = { selection: 'full', status: 'passed', results: fullRows };
+      const full = { ...artifact(90, passed), name: `e2e-full-${tree}` };
+      const runs = { 90: runOf(90, { conclusion: 'success' }), 101: runOf(101) };
+      expect(decide([full], runs)).toMatchObject({ status: 'proven', kind: 'full' });
+      const decision = decide([full, artifact(101, rerun(101, [flaky]).result)], runs);
+      const text = describeDecision(decision, tree);
+      expect(decision.status).toBe('blocked');
+      expect(text).toContain('cwd: FLAKY in https://x/runs/101');
+      expect(text).toContain('A rerun does not clear them');
+      expect(text).toContain('npm run e2e:remote -- --release');
+    });
+
+    // Both attempts keep an artifact of the same name on the same run.
+    it('sees the failed first attempt of a run whose second attempt passed', () => {
+      const tagRun = runOf(300, {
+        path: '.github/workflows/release.yml',
+        event: 'push',
+        run_attempt: 2,
+      });
+      const full = { selection: 'full', results: fullRows };
+      const attempts = [
+        artifact(300, full, 302),
+        artifact(300, { ...full, results: [flaky, ...others] }, 301),
+      ];
+      expect(decide(attempts, { 300: tagRun }).status).toBe('blocked');
+      expect(decide(attempts.slice(0, 1), { 300: tagRun }).status).toBe('missing');
+    });
+
+    it('does not call a tree proven while one of its results is unreadable', () => {
+      const good = artifact(100, affected(fullRows));
+      const runs = { 100: runOf(100), 101: runOf(101) };
+      expect(decide([good], runs).status).toBe('proven');
+      const decision = decide([good, artifact(101, new Error('HTTP 503'))], runs);
+      expect(decision).toMatchObject({ status: 'unreadable' });
+      expect(describeDecision(decision, tree)).toContain('HTTP 503');
+    });
+
+    it("ignores a fork's artifact, readable or not", () => {
+      const fork = runOf(101, { head_repository: { full_name: 'fork/repo' } });
+      const good = artifact(100, affected(fullRows));
+      for (const content of [rerun(101, [flaky]).result, new Error('HTTP 503')]) {
+        expect(decide([good, artifact(101, content)], { 100: runOf(100), 101: fork }).status).toBe(
+          'proven',
+        );
       }
     });
 
-    it('without a previous release only the full proof counts', () => {
-      expect(
-        findReleaseProof(repo, tree, null, gh({ 100: runOf(100), 101: runOf(101) }), inventory),
-      ).toBeNull();
+    it('says what to run when nothing proves the tree yet', () => {
+      const partial = decide([artifact(100, affected([infra, ...others]))], { 100: runOf(100) });
+      expect(describeDecision(partial, tree)).toContain('--rerun 100');
+      expect(describeDecision(decide([], {}), tree)).toContain('-- --release, or --full');
+      expect(decide([artifact(100, affected(fullRows))], { 100: runOf(100) }, null).status).toBe(
+        'missing',
+      );
     });
   });
 });

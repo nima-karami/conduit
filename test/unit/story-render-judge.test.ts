@@ -86,6 +86,7 @@ it.each([
   'storybook/main.ts',
   'storybook/checks/render.mjs',
   'storybook/checks/render-judge.mjs',
+  'storybook/checks/render-plan.mjs',
   'storybook/checks/ink-clip.mjs',
   'storybook/checks/control-font.mjs',
   'assets/icon.png',

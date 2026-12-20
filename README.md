@@ -178,8 +178,9 @@ Conduit is an experiment in **agentic development**: AI agents specify, plan, wr
 review the work, and coordinate with each other through Conduit itself. The human role is
 direction — filing bugs, making product and design calls, approving releases. **The code itself is not human-reviewed.** What stands in for review:
 
-- Run `npm run verify` for the local gate. CI runs its own build, tests, code checks and
-  security scans. The pre-commit hook runs lint-staged.
+- Run `npm run verify` for the local gate. CI runs the same checks, or reuses
+  their result when the same code already passed. Security scans always run again. The pre-commit
+  hook runs lint-staged.
 - Changes are verified against the **real built app** with Playwright-Electron scenarios.
 - Larger changes get an adversarial review by an independent agent before merge.
 - The [spec index](./docs/specs/INDEX.md), [architecture decisions](./docs/adr) and

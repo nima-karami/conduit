@@ -29,8 +29,21 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
   the `e2e-state` artifact (timings, flaky history, coverage map) and a sweep of stale `ci/e2e/*`
   refs. The schedule can reuse a passing full-suite run for the same tree and skip new coverage.
   Only a run on `main` publishes `e2e-state`, and only main's is ever read; a
-  `mode=nightly` dispatch elsewhere uploads `e2e-state-dry-run` instead. **Releases** require full-suite
-  proof for the release tree (`release.yml` → `e2e.yml`).
+  `mode=nightly` dispatch elsewhere uploads `e2e-state-dry-run` instead.
+- **Releases** need a clean `--release` or `--full` run on the release tree. `npm run release -- tag` and
+  `release.yml` use the same decision (`releaseDecision` in `ci-full-proof.mjs`):
+  - A scenario that failed, timed out or passed only on a retry, in any run or attempt on that tree,
+    blocks the tree. A rerun doesn't clear it. Fix it, commit, and run `--release` on the new tree.
+  - A scenario with no result because the runner died (INFRA) can be supplied by `-- --rerun <runId>`.
+  - With no results at all, the tag runs the full suite itself.
+- **The Linux checks** (`verify.yml`) are skipped when the same tree already passed them on `main`, in a
+  dispatched run or in the nightly, on the same Node and Ubuntu version within 14 days. Pull requests
+  always run them. The dependency audit, Semgrep and secret scan run every time. On a tag, the earlier
+  run must also have rendered every story affected since the previous release.
+- **Stories** are rendered on up to four runners: those a change affects on pull requests, pushes and
+  tags, and all of them in `verify.yml`'s nightly run. `npm run release -- tag` prints the nightly's
+  result, which doesn't block a release. To render everything by hand, run
+  `gh workflow run verify.yml --ref <branch> -f stories=all`.
 - **`quarantine.json`** (`{ "scenarios": { "<name>": { "reason", "since" } } }`, reviewed edits
   only): a listed scenario still runs, but its failure is `QUARANTINED-FAIL` and doesn't fail the
   run. The report lists quarantine candidates (FLAKY 3+ times in 14 nightly days).

@@ -1,3 +1,5 @@
+import type { Gh } from './ci-artifact.mjs';
+
 interface FullRun {
   conclusion: string;
   event: string;
@@ -32,7 +34,7 @@ export function provesReleaseTree(
 export function findReleaseTreeProof(
   repo: string,
   tree: string,
-  gh?: (args: string[]) => string,
+  gh?: Gh,
   inventory?: Inventory,
 ): (ReleaseRun & { html_url: string }) | null;
 
@@ -43,38 +45,54 @@ export function boundToTree(
   result: unknown,
   scope: { repo: string; tree: string },
 ): boolean;
+export function reportsOnTree(
+  run: ReleaseRun,
+  result: unknown,
+  scope: { repo: string; tree: string },
+): boolean;
+
+interface Evidence<R> {
+  run: R;
+  result: unknown;
+}
+interface Blocker<R> {
+  name: string;
+  status: string;
+  run: R;
+}
+interface ScopeProof<R> {
+  run: R;
+  reruns: R[];
+  supplied: string[];
+}
+
+export function treeBlockers<R extends { id: number }>(
+  evidence: Evidence<R>[],
+  inventory?: Inventory,
+): Blocker<R>[];
 export function scopeProof<R extends { id: number }>(
-  evidence: { run: R; result: unknown }[],
-  scope: { base: string },
+  evidence: Evidence<R>[],
+  scope: { base: string | null },
   inventory?: Inventory,
-): { run: R; reruns: R[]; rerunCleared: string[] } | null;
-export function findReleaseScopeProof(
-  repo: string,
-  tree: string,
-  base: string,
-  gh?: (args: string[]) => string,
-  inventory?: Inventory,
-): {
-  run: ReleaseRun & { html_url: string };
-  reruns: (ReleaseRun & { html_url: string })[];
-  rerunCleared: string[];
-} | null;
-export function findReleaseProof(
-  repo: string,
-  tree: string,
-  base: string | null,
-  gh?: (args: string[]) => string,
-  inventory?: Inventory,
-): {
-  kind: 'full' | 'scope';
-  run: ReleaseRun & { html_url: string };
-  reruns: (ReleaseRun & { html_url: string })[];
-  rerunCleared: string[];
-} | null;
-export function flakyReleaseLine(proof: { rerunCleared: string[] }): string | null;
-export function rerunOnTree(evidence: { result: unknown }[]): string[];
+): ScopeProof<R> | null;
+
+type LinkedRun = { id: number; html_url: string };
+export type ReleaseDecision =
+  | ({ status: 'proven'; kind: 'full' | 'scope' } & ScopeProof<LinkedRun>)
+  | { status: 'blocked'; blockers: Blocker<LinkedRun>[] }
+  | { status: 'unreadable'; unreadable: string[] }
+  | { status: 'missing'; partial: LinkedRun | null };
+
 export function treeEvidence(
   repo: string,
   tree: string,
-  gh?: (args: string[]) => string,
-): { run: ReleaseRun & { html_url: string }; result: unknown }[];
+  gh?: Gh,
+): { evidence: Evidence<ReleaseRun & { html_url: string }>[]; unreadable: string[] };
+export function releaseDecision(
+  repo: string,
+  tree: string,
+  base: string | null,
+  gh?: Gh,
+  inventory?: Inventory,
+): ReleaseDecision;
+export function describeDecision(decision: ReleaseDecision, tree: string): string;

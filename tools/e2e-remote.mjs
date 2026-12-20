@@ -17,7 +17,7 @@
  * `--release` is `--affected` from the previous release tag, always dispatched: its result is the
  * release proof by scope (test/e2e/ci-full-proof.mjs scopeProof). `--rerun <runId>` runs again only
  * what that run did not finish clean (for an affected run, out of the set it selected), and only on
- * the tree that run tested.
+ * the tree that run tested. For a release it may only supply scenarios the runner never reported.
  *
  * Read-only gh calls (run list/view/download) retry transient GitHub failures (5xx, 429, network);
  * the ref push and the dispatch do not, so either failing stays fatal.
@@ -31,7 +31,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isE2eIrrelevant, parseNameStatus } from '../test/e2e/ci-affected.mjs';
-import { previousReleaseBase, rerunOnTree, treeEvidence } from '../test/e2e/ci-full-proof.mjs';
+import { previousReleaseBase, treeBlockers, treeEvidence } from '../test/e2e/ci-full-proof.mjs';
 import {
   checkExclusions,
   exitCodeFor,
@@ -154,12 +154,12 @@ async function rerunSelection(runId) {
     process.exit(0);
   }
   say(`rerun of ${runId}: ${names.join(' ')}`);
-  noteEarlierReruns(headTree, names);
+  noteBlockers(headTree);
   return names;
 }
 
-/** The release proof counts only the first rerun of a scenario on a tree (ci-full-proof scopeProof). */
-function noteEarlierReruns(tree, names) {
+/** A rerun helps diagnose a failure, but can't clear it for a release (ci-full-proof treeBlockers). */
+function noteBlockers(tree) {
   try {
     const repo = sh('gh', [
       'repo',
@@ -169,15 +169,14 @@ function noteEarlierReruns(tree, names) {
       '--jq',
       '.nameWithOwner',
     ]).stdout.trim();
-    const done = new Set(rerunOnTree(treeEvidence(repo, tree)));
-    const again = names.filter((n) => done.has(n));
-    if (again.length) {
+    const blocked = treeBlockers(treeEvidence(repo, tree).evidence).map(({ name }) => name);
+    if (blocked.length) {
       say(
-        `note: already rerun on this tree, so this rerun won't count for the release: ${again.join(' ')}`,
+        `note: this tree can't be released whatever this rerun shows, because these failed or were flaky on it: ${blocked.join(' ')}`,
       );
     }
   } catch (error) {
-    say(`could not check earlier reruns on this tree: ${error.message}`);
+    say(`could not check earlier failures on this tree: ${error.message}`);
   }
 }
 

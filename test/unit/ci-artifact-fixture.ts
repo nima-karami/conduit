@@ -1,0 +1,53 @@
+import { deflateRawSync } from 'node:zlib';
+
+/** A one-file zip shaped like GitHub's: sizes only in the central directory. */
+export function zipOf(name: string, value: unknown): Buffer {
+  const file = Buffer.from(name);
+  const data = deflateRawSync(Buffer.from(JSON.stringify(value)));
+  const local = Buffer.alloc(30);
+  local.write('PK\x03\x04', 'latin1');
+  local.writeUInt16LE(8, 8);
+  local.writeUInt16LE(file.length, 26);
+  const central = Buffer.alloc(46);
+  central.write('PK\x01\x02', 'latin1');
+  central.writeUInt16LE(8, 10);
+  central.writeUInt32LE(data.length, 20);
+  central.writeUInt16LE(file.length, 28);
+  const end = Buffer.alloc(22);
+  end.write('PK\x05\x06', 'latin1');
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(local.length + file.length + data.length, 16);
+  return Buffer.concat([local, file, data, central, file, end]);
+}
+
+interface Stored {
+  id: number;
+  name: string;
+  runId: number;
+  file: string;
+  content: unknown;
+  expired?: boolean;
+}
+
+/** A `gh` holding these artifacts and runs. A run or content that is an Error fails to download. */
+export function fakeGh(artifacts: Stored[], runs: Record<number, unknown>) {
+  return (args: string[]): string | Buffer => {
+    const path = args.at(-1) ?? '';
+    const listed = /artifacts\?name=([\w-]+)&/.exec(path);
+    if (listed) {
+      const named = artifacts.filter(({ name }) => name === listed[1]);
+      // One per page, so every lookup also proves it reads past the first.
+      return JSON.stringify(
+        named.map(({ id, name, runId, expired }) => ({
+          artifacts: [{ id, name, expired: expired === true, workflow_run: { id: runId } }],
+        })),
+      );
+    }
+    const artifactId = /artifacts\/(\d+)\/zip$/.exec(path)?.[1];
+    const stored = artifacts.find(({ id }) => id === Number(artifactId));
+    const found = stored ? stored.content : runs[Number(path.split('/').at(-1))];
+    if (found instanceof Error) throw found;
+    if (found === undefined) throw new Error(`HTTP 404: ${path}`);
+    return stored ? zipOf(stored.file, found) : JSON.stringify(found);
+  };
+}

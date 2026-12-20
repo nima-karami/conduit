@@ -14,10 +14,13 @@ spec/ADR/test, not here.
   Inner loop: `npm run verify:quick`. CI runs on **ubuntu** — never rely on win32 behaviour
   (`path`, `\`, drive-letter casing, `process.platform`) in a unit test; normalise in the code.
 - **E2E runs remotely**: `npm run e2e:remote` (`--affected` default, `-- --full`, or `-- <names>`).
-  `-- --rerun <runId>` reruns only that run's failures on its tree; a release tags on `--release` plus reruns, or `--full`.
+  A release tags on a passing `--release` or `--full` run of its tree. A scenario that failed or was flaky
+  on a tree blocks that tree: fix it and commit. `-- --rerun <runId>` only supplies results the runner lost.
   On Windows or Linux, build first and run ONE exact name with `npm run e2e -- <name>`.
   Launch only via `launchElectron` and exit only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/<name>.e2e.mjs`, not a
   "needs human smoke". Quarantine only by a reviewed edit to `test/e2e/quarantine.json`.
+- **CI skips its Linux checks on a tree that already passed them** (`test/e2e/ci-checks-proof.mjs`). A check
+  whose result can change while the tree doesn't belongs in `verify.yml`'s `fresh` job.
 - **A loaded machine fails PTY e2es like a broken PTY does.** Confirm a local failure remotely
   before bisecting. Never kill processes by name. The user's sessions may share those names.
 - **Docs layout is ADR 0003.** Find specs via `docs/specs/INDEX.md`; never glob the archive.

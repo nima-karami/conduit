@@ -29,43 +29,19 @@ jobs:
       - run: node tools/release-notes.mjs "$GITHUB_REF_NAME"
 
       - id: proof
+        name: Check the e2e results for this tree
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tree=$(git rev-parse 'HEAD^{tree}')
-          node --input-type=module - "$tree" <<'JS'
-          import { appendFileSync } from 'node:fs';
-          import { findReleaseProof, flakyReleaseLine, previousReleaseBase } from './test/e2e/ci-full-proof.mjs';
-          // Mirrors tools/release.mjs tagRelease: the full proof, else the scope proof since the previous tag.
-          try {
-            const base = previousReleaseBase(process.env.GITHUB_REF_NAME);
-            const proof = findReleaseProof(process.env.GITHUB_REPOSITORY, process.argv[2], base);
-            if (proof) {
-              const runs = [proof.run, ...proof.reruns].map((run) => run.html_url).join(', ');
-              appendFileSync(process.env.GITHUB_OUTPUT, 'reused=true\n');
-              appendFileSync(process.env.GITHUB_STEP_SUMMARY, `e2e ${proof.kind} proof for this tree: ${runs}\n`);
-              const flaky = flakyReleaseLine(proof);
-              if (flaky) {
-                console.log(`::warning::${flaky}`);
-                appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${flaky}\n`);
-              }
-            }
-          } catch (error) {
-            console.warn(`Could not verify prior full run. Running the release suite. ${error.message}`);
-          }
-          JS
+        run: node test/e2e/ci-release-gate.mjs before
 
-  # Run the full authoritative gate (Biome, typecheck, tests, fallow, audit, Semgrep,
-  # gitleaks) on Linux first. Semgrep has no native Windows build and the security scan
-  # is best-effort there, so gating on Linux keeps it deterministic. The build only runs
-  # if this passes.
+  # The authoritative gate on Linux. It reuses a pass for this exact tree when there is one, and
+  # always runs the dependency audit, Semgrep and gitleaks again.
   gate:
     uses: ./.github/workflows/verify.yml
     needs: release-notes-check
 
-  # The full e2e suite at the tag's commit (spec docs/specs/archive/2026-09-29-remote-e2e-lean-loop.md
-  # §14 Q2): only passed proceeds (a flaky scenario fails the gate); a QUARANTINED-FAIL doesn't block. `gate` already
-  # runs verify, so e2e doesn't repeat it.
+  # The full e2e suite at the tag's commit, when no earlier run proved the tree: only passed proceeds
+  # (a flaky scenario fails the gate); a QUARANTINED-FAIL doesn't block. `gate` already runs verify.
   e2e:
     if: needs.release-notes-check.outputs.reused-e2e != 'true'
     uses: ./.github/workflows/e2e.yml
@@ -74,14 +50,29 @@ jobs:
       selection: full
       verify: false
 
-  build-and-publish:
-    needs: [release-notes-check, gate, e2e]
+  # "Re-run failed jobs" would turn a failed scenario green, so the tree's results are read again.
+  e2e-verdict:
+    needs: [release-notes-check, e2e]
     if: >-
       ${{ !cancelled() &&
       needs.release-notes-check.result == 'success' &&
-      needs.gate.result == 'success' &&
       (needs.e2e.result == 'success' ||
         (needs.e2e.result == 'skipped' && needs.release-notes-check.outputs.reused-e2e == 'true')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/ci-release-gate.mjs after
+
+  build-and-publish:
+    needs: [gate, e2e-verdict]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.e2e-verdict.result == 'success' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

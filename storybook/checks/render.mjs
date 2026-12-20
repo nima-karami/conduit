@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { availableParallelism } from 'node:os';
@@ -8,22 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
-import { catalogue } from './components.mjs';
 import { auditControlFont } from './control-font.mjs';
 import { auditInkClip } from './ink-clip.mjs';
-import {
-  indexedStoryIds,
-  judgeVisit,
-  motionSettings,
-  storiesToVisit,
-  unseenPrivateComponents,
-  visitProblemDetail,
-} from './render-judge.mjs';
+import { judgeVisit, motionSettings, visitProblemDetail } from './render-judge.mjs';
+import { mergeProblems, planRender, renderJobs, renderOptions, shardJobs } from './render-plan.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
 
 const site = fileURLToPath(new URL('../out/site', import.meta.url));
-const repo = fileURLToPath(new URL('../../', import.meta.url));
-const themes = ['aero-dark', 'aero', 'neon'];
 const deadline = 20_000;
 const mimeTypes = {
   css: 'text/css',
@@ -66,41 +57,25 @@ async function serve(req, res) {
   }
 }
 
-async function selectedStories() {
+async function requestedRender() {
   const { values, positionals } = parseArgs({
     options: {
-      all: { type: 'boolean' },
-      base: { type: 'string' },
-      only: { type: 'string', multiple: true },
+      ...renderOptions,
+      plan: { type: 'string' },
+      shard: { type: 'string' },
+      report: { type: 'string' },
     },
     allowPositionals: true,
   });
-  const modes = [values.all, values.base, values.only].filter(Boolean);
-  if (modes.length !== 1 || (positionals.length && !values.only)) {
-    throw new Error('Usage: render.mjs --all | --base <commit> | --only <story files…>');
-  }
-  const { stories, preview } = JSON.parse(
-    await readFile(resolve(site, 'story-modules.json'), 'utf8'),
-  );
-  const { entries } = JSON.parse(await readFile(resolve(site, 'index.json'), 'utf8'));
-  let files;
-  if (values.only) {
-    files = [...values.only, ...positionals].map((file) => file.replace(/^\.\//, ''));
-    for (const file of files) {
-      if (!Object.hasOwn(stories, file)) throw new Error(`Unknown story file: ${file}`);
-    }
-  } else {
-    const changed = values.base
-      ? execFileSync('git', ['diff', '--name-only', '-z', values.base, '--'], {
-          cwd: repo,
-          encoding: 'utf8',
-        }).split('\0')
-      : [];
-    files = storiesToVisit({ stories, preview, changed, all: values.all });
-  }
+  const plan = values.plan
+    ? JSON.parse(await readFile(values.plan, 'utf8'))
+    : await planRender(values, positionals);
+  const jobs = renderJobs(plan.ids);
+  if (values.shard && !values.report) throw new Error('--shard needs --report <file>');
   return {
-    ids: indexedStoryIds(entries, Object.keys(stories), files, values.all),
-    all: values.all === true,
+    plan,
+    jobs: values.shard ? shardJobs(jobs, values.shard) : jobs,
+    report: values.report,
   };
 }
 
@@ -262,8 +237,9 @@ function createVisitor(page, origin, session, all) {
 }
 
 async function main() {
-  const { ids, all } = await selectedStories();
-  if (!ids.length) {
+  const { plan, jobs, report } = await requestedRender();
+  const all = plan.base === 'all';
+  if (!jobs.length) {
     console.log('No affected stories');
     return;
   }
@@ -282,7 +258,6 @@ async function main() {
     const { chromium } = loadPlaywright();
     const browser = await chromium.launch({ headless: true });
     try {
-      const jobs = themes.flatMap((theme) => ids.map((id) => ({ id, theme })));
       const started = performance.now();
       const workers = renderPoolSize(jobs.length, availableParallelism());
       const results = await renderPool(
@@ -332,14 +307,18 @@ async function main() {
         .slice(0, 10)) {
         console.log(`  ${(duration / 1000).toFixed(2)} s  ${label}`);
       }
-      const unseen = all
-        ? unseenPrivateComponents(
-            catalogue(repo),
-            results.map(({ renderedComponentIds }) => renderedComponentIds),
-          )
-        : [];
-      for (const id of unseen) console.error(`Private component never rendered: ${id}`);
-      if (unseen.length || results.some(({ problems }) => problems.length)) process.exitCode = 1;
+      const visits = {
+        visited: results.map(({ label }) => label),
+        renderedComponentIds: [
+          ...new Set(results.flatMap(({ renderedComponentIds }) => renderedComponentIds)),
+        ],
+      };
+      // A shard sees only its share, so CI judges the whole from the reports.
+      if (report) writeFileSync(report, JSON.stringify(visits));
+      const incomplete = report ? [] : mergeProblems(plan, [visits]);
+      for (const problem of incomplete) console.error(problem);
+      if (incomplete.length || results.some(({ problems }) => problems.length))
+        process.exitCode = 1;
     } finally {
       await browser.close();
     }

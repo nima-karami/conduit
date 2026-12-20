@@ -80,6 +80,8 @@ jobs:
   verify:
     if: inputs.verify
     uses: ./.github/workflows/verify.yml
+    with:
+      base: ${{ inputs.base }}
 
   prepare:
     runs-on: ubuntu-latest
@@ -443,7 +445,7 @@ jobs:
               quarantine: read("test/e2e/quarantine.json"),
               quarantineCandidates: quarantineCandidates(history, { now }),
               sha: process.env.GITHUB_SHA, nonce: process.env.NONCE, selection: process.env.SELECTION,
-              runId: run.id, url: run.html_url, queuedAt: run.created_at, startedAt: run.run_started_at,
+              runId: run.id, runAttempt: run.run_attempt, url: run.html_url, queuedAt: run.created_at, startedAt: run.run_started_at,
               finishedAt: new Date().toISOString(), verify: process.env.VERIFY_RESULT,
               prepare: process.env.PREPARE_RESULT,
               artifactUrls, excluded: process.env.EXCLUDED ? JSON.parse(process.env.EXCLUDED) : {},
@@ -485,10 +487,10 @@ jobs:
           path: out/result.json
           if-no-files-found: error
           retention-days: 90
-      # Release proof by scope (ci-full-proof.mjs scopeProof): whatever the verdict, since a rerun
-      # can make a failed run's set clean. The tagger reads only first attempts on this tree.
+      # What any run on this tree reported, whatever its verdict, selection or attempt: a failure
+      # blocks the tree's release (ci-full-proof.mjs treeBlockers).
       - id: scope-proof
-        if: always() && github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && ((inputs.selection == 'affected' && inputs.base != '') || inputs.rerun != '')
+        if: always()
         run: |
           [ -f out/result.json ] || exit 0
           echo "artifact=e2e-tree-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
