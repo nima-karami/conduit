@@ -330,11 +330,12 @@ describe('selectAffected: recent merged diffs', () => {
 
     it('select everything again once a scenario imports one, directly or through a helper', () => {
       const [file] = OTHER_PLATFORM_FILES;
-      for (const imports of [
+      const importers: Record<string, string[]>[] = [
         { 'cwd.e2e.mjs': [file] },
         { 'mac-update.e2e.mjs': [file] },
         { 'harness.mjs': [file], 'cwd.e2e.mjs': ['harness.mjs'] },
-      ]) {
+      ];
+      for (const imports of importers) {
         const usage = { ...current.usage, imports: { ...current.usage.imports, ...imports } };
         expect(selectAffected([m(paths[0])], { ...current, usage }).kind).toBe('full');
       }
