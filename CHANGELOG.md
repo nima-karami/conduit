@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Bash terminals no longer show stray quotes before the prompt, and Files and Changes follow `cd` in them. A `PROMPT_COMMAND` you already had keeps working.
+
 ## [0.82.1] — 2026-12-20
 
 ### Fixed

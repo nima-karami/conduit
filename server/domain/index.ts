@@ -1325,7 +1325,7 @@ export function createDomain(deps: DomainDeps): Domain {
       log.warn('pty', 'add-dir skipped', { sessionId: id, root });
     let spec = withServerEnv(plan.spec, deps.env);
     if (settings().trackCwd) {
-      const aug = cwdReportingAugmentation(def?.id ?? s.agentId, spec.args);
+      const aug = cwdReportingAugmentation(def?.id ?? s.agentId, spec.args, spec.env);
       if (aug?.args) spec = { ...spec, args: [...spec.args, ...aug.args] };
       if (aug?.env) spec = { ...spec, env: { ...spec.env, ...aug.env } };
     }

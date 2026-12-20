@@ -40,4 +40,6 @@ jobs:
           test/unit/install-plan.test.ts
           test/unit/bootstrap.test.ts
           test/unit/machine-errors.test.ts
+      - name: Test the folder report in the bash 3.2 that macOS ships
+        run: npx vitest run test/unit/cwd-reporting-bash.test.ts
       - run: node test/e2e/net-ssh-bootstrap.e2e.mjs
