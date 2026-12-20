@@ -47,6 +47,8 @@ import {
 // The gate wants the fake's output to settle (busy window + 3 s quiet + a tick) before the text,
 // then the echo and the Enter; the slack covers a loaded runner (see conduit-mcp-gate).
 const NOTICE_WITHIN_MS = 20_000;
+// A notice comes at least this long after the last one (NOTICE_SPACING_MS, src/conduit-mcp/notice-gate.ts).
+const NOTICE_SPACING_MS = 30_000;
 // Long enough that a notice the gate would have let through had time to land.
 const PULL_ONLY_WAIT_MS = 12_000;
 
@@ -163,6 +165,7 @@ await runScenario(
       NOTICE_WITHIN_MS,
     );
     assert(read, `no INBOX: ${JSON.stringify(cliRecords(recordsDir, 'claude1', 'INPUT'))}`);
+    const lastNoticeBy = Date.now();
     log('the notice was typed and the fake read the message ✓');
 
     // 4. amendment A1: unbound clients are pull-only
@@ -190,7 +193,11 @@ await runScenario(
     await nameRecipient(sid2, ideName);
     await compose(ideName, 'for the ide client');
     await compose(shellName, 'after a prompt');
-    const stillBound = await until(() => hasBody('claude1', 'after a prompt'), NOTICE_WITHIN_MS);
+    const spacingLeft = Math.max(0, lastNoticeBy + NOTICE_SPACING_MS - Date.now());
+    const stillBound = await until(
+      () => hasBody('claude1', 'after a prompt'),
+      spacingLeft + NOTICE_WITHIN_MS,
+    );
     assert(stillBound, 'a prompt typed into the bound CLI unbound it');
     assert(!hasBody('ide1', 'for the ide client'), 'an unbound claude-code client got a notice');
     const typedIde = cliRecords(recordsDir, 'ide1', 'INPUT').filter((r) =>
