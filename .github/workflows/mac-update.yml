@@ -34,9 +34,11 @@ on:
 permissions:
   contents: read
 
+# A test cancelled after it began blocks its tree's Mac files (ci-mac-proof.mjs), so only a pull
+# request, whose newer push brings a new tree, cancels the run before it. The rest wait their turn.
 concurrency:
   group: mac-update-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   mac-update:

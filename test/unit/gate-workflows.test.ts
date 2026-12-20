@@ -156,6 +156,18 @@ describe('mac-update.yml', () => {
     expect(text).toContain("job.name.startsWith('mac-update / ')");
   });
 
+  it('cancels a running test only for a newer push to the same pull request', () => {
+    const { concurrency } = parse(
+      readFileSync(join(__dirname, '../../.github/workflows/mac-update.yml'), 'utf8'),
+    );
+    expect(concurrency.group).toBe('mac-update-$' + '{{ github.ref }}');
+    const cancels = (event_name: string) =>
+      jobRuns({ if: String(concurrency['cancel-in-progress']) }, { github: { event_name } });
+    expect(cancels('pull_request')).toBe(true);
+    for (const event of ['schedule', 'workflow_dispatch', 'push', 'workflow_call'])
+      expect(cancels(event), event).toBe(false);
+  });
+
   it('runs the test in one job with no matrix', () => {
     const jobs = jobsOf('mac-update.yml');
     expect(Object.keys(jobs)).toEqual(['mac-update']);
