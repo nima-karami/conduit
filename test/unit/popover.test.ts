@@ -163,6 +163,37 @@ describe('Popover', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('the trigger scrolling its own text does not close; the page scrolling under it does', async () => {
+    const frames = heldFrames();
+    const onClose = vi.fn();
+    const page = document.createElement('div');
+    const trigger = document.createElement('div');
+    const field = document.createElement('input');
+    trigger.append(field);
+    page.append(trigger);
+    document.body.append(page);
+
+    await render({
+      at: { x: 10, y: 10 },
+      onClose,
+      triggerRef: { current: trigger },
+      children: createElement('span', null, 'hi'),
+    });
+    await act(async () => frames.run());
+
+    // A pasted value wider than the field scrolls the field, as a browser does.
+    await act(async () => {
+      field.dispatchEvent(new Event('scroll'));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      page.dispatchEvent(new Event('scroll'));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    page.remove();
+  });
+
   it('window blur and resize close', async () => {
     const onClose = vi.fn();
     await render({ at: { x: 10, y: 10 }, onClose, children: createElement('span', null, 'hi') });

@@ -10,6 +10,7 @@ All notable user-facing changes to Conduit. Format follows
 
 - Bash terminals no longer show stray quotes before the prompt, and Files and Changes follow `cd` in them. A `PROMPT_COMMAND` you already had keeps working.
 - Opening a folder or file from the OS no longer shows two "Open in Conduit" dialogs when an error appears while it is open, as it can while the background service is still starting.
+- Typing or pasting a ref into a Compare field no longer closes its suggestions, so Enter picks it instead of putting the old value back.
 
 ## [0.82.2] — 2026-12-20
 
