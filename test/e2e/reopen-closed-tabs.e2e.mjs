@@ -56,6 +56,15 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await close('b.ts');
   await close('a.ts');
   await selectSession(page, s2);
+  // Selecting a session lands the keyboard in its terminal, which keeps Ctrl+Shift+T (shortcut
+  // precedence spec §1), so leave it the way a user would first.
+  await page.waitForFunction(() =>
+    document.activeElement?.classList.contains('xterm-helper-textarea'),
+  );
+  await page.keyboard.press('Control+`');
+  await page.waitForFunction(
+    () => !document.activeElement?.classList.contains('xterm-helper-textarea'),
+  );
   for (const name of ['a.ts', 'b.ts', 'c.ts']) {
     await page.keyboard.press('Control+Shift+t');
     assert(await waitActive(page, name), `expected to reopen ${name}`);
