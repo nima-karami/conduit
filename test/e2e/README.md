@@ -29,8 +29,35 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
   the `e2e-state` artifact (timings, flaky history, coverage map) and a sweep of stale `ci/e2e/*`
   refs. The schedule can reuse a passing full-suite run for the same tree and skip new coverage.
   Only a run on `main` publishes `e2e-state`, and only main's is ever read; a
-  `mode=nightly` dispatch elsewhere uploads `e2e-state-dry-run` instead. **Releases** require full-suite
-  proof for the release tree (`release.yml` → `e2e.yml`).
+  `mode=nightly` dispatch elsewhere uploads `e2e-state-dry-run` instead.
+- **Releases** need a clean `--release` or `--full` run on the release tree. `npm run release -- tag` and
+  `release.yml` use the same decision (`releaseDecision` in `ci-full-proof.mjs`):
+  - A scenario that failed, timed out or passed only on a retry, in any run or attempt on that tree,
+    blocks the tree. A rerun doesn't clear it. Fix it, commit, and run `--release` on the new tree.
+  - A scenario that started and never reported (UNFINISHED: a hang, the time limit, a lost machine) blocks
+    the tree too. Each shard writes down a scenario before it starts it.
+  - Only a scenario whose shard never started (INFRA) can be supplied by `-- --rerun <runId>`.
+  - A run whose report was lost still counts against the tree: `prepare` leaves an `e2e-ran-<tree>`
+    marker, and the decision reads the shards' journals and jobs. Evidence it can't read refuses the
+    release.
+  - With no results at all, the tag runs the full suite itself, and publishes only on that suite's proof.
+  - "Previous release" is the last published GitHub release, so a refused tag's changes are tested again.
+    When the releases can't be read, everything counts.
+- **Mac files** wait for `mac-update.yml` to pass on the release tree, earlier or in the tag run itself.
+  An attempt of it on that tree in the last 90 days, in any run, that failed, timed out or was cancelled
+  after it began holds them back as a failed scenario does. A job no runner took doesn't count.
+  Windows and Linux files don't wait.
+- **The Linux checks** (`verify.yml`) are skipped when the same tree already passed them on `main`, in a
+  dispatched run or in the nightly, on the same Node and Ubuntu version within 14 days. Pull requests
+  always run them. The dependency audit, Semgrep and secret scan run every time. On a tag, the earlier
+  run must also have rendered every story affected since the previous release, or all of them.
+- **Stories** are rendered on up to four runners: those a change affects on pull requests, pushes and
+  tags, and all of them in `verify.yml`'s nightly run. The Storybook build lists what each story imports,
+  including fonts and worker code, and what builds and renders them. A changed file that none of those
+  name, and that isn't in a known unrelated folder, renders every story, and so does a base that isn't an
+  ancestor of the tree. The nightly has its own README badge, red until a nightly passes, and
+  `npm run release -- tag` prints its result before tagging. It doesn't block a release. To render everything by hand, run
+  `gh workflow run verify.yml --ref <branch> -f stories=all`.
 - **`quarantine.json`** (`{ "scenarios": { "<name>": { "reason", "since" } } }`, reviewed edits
   only): a listed scenario still runs, but its failure is `QUARANTINED-FAIL` and doesn't fail the
   run. The report lists quarantine candidates (FLAKY 3+ times in 14 nightly days).

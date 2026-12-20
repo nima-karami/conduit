@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
@@ -33,11 +33,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const workers = {
     absWorkingDir: repo,
     bundle: true,
+    metafile: true,
     target: 'es2022',
     platform: 'browser',
     outdir,
   };
-  await Promise.all([
+  const builds = await Promise.all([
     build({
       ...workers,
       format: 'iife',
@@ -54,7 +55,25 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       format: 'esm',
       entryPoints: { 'pdf.worker': 'pdfjs-dist/build/pdf.worker.min.mjs' },
     }),
+    // Built only for its list of imports: the code that builds and renders the stories.
+    build({
+      absWorkingDir: repo,
+      bundle: true,
+      metafile: true,
+      write: false,
+      outdir,
+      format: 'esm',
+      platform: 'node',
+      packages: 'external',
+      logLevel: 'error',
+      entryPoints: ['storybook/main.ts', 'storybook/run.mjs', 'storybook/checks/render.mjs'],
+    }),
   ]);
+  const inputs = builds.flatMap(({ metafile }) => Object.keys(metafile.inputs));
+  writeFileSync(
+    new URL('./out/build-inputs.json', import.meta.url),
+    JSON.stringify(inputs.filter((file) => !file.includes('node_modules/')).sort()),
+  );
   for (const icon of ['icon.png', 'icon-dev.png']) {
     copyFileSync(
       new URL(`../assets/${icon}`, import.meta.url),

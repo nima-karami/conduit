@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EXIT_NOT_RUN } from '../e2e/platform.mjs';
 import { selectRunProfiles, tellsOfLeftover } from '../e2e/smoke-select.mjs';
@@ -87,6 +88,15 @@ describe('what the runner does before it runs anything', () => {
   );
 });
 
+const RUNNER_FILES = [
+  'run-smoke.mjs',
+  'smoke-select.mjs',
+  'platform.mjs',
+  'proc-table.mjs',
+  'hc-binary.mjs',
+  'mac-process-helpers.mjs',
+];
+
 describe('the cleanup after a pass', () => {
   // The real runner beside a scenario that passes and a teardown that only writes down its calls.
   const runPassing = (left: string[], flags: string[] = []) => {
@@ -96,14 +106,7 @@ describe('the cleanup after a pass', () => {
       const temp = join(root, 'tmp');
       mkdirSync(e2e, { recursive: true });
       mkdirSync(temp);
-      for (const file of [
-        'run-smoke.mjs',
-        'smoke-select.mjs',
-        'platform.mjs',
-        'proc-table.mjs',
-        'hc-binary.mjs',
-        'mac-process-helpers.mjs',
-      ])
+      for (const file of RUNNER_FILES)
         copyFileSync(join(process.cwd(), 'test', 'e2e', file), join(e2e, file));
       const name = process.platform === 'darwin' ? 'mac-passing' : 'passing';
       writeFileSync(
@@ -247,5 +250,124 @@ describe('tellsOfLeftover', () => {
     'teardown: failed: refused',
   ])('says what a pass left behind: %s', (line) => {
     expect(tellsOfLeftover(line)).toBe(true);
+  });
+});
+
+describe('the journal a dying shard leaves', () => {
+  // The scenario reads the journal as the runner left it at each attempt's start. The runner is the
+  // real one; only the teardown is replaced, and it can end the runner the way a lost machine does.
+  const run = (
+    scenario: string,
+    { names = ['one'], dieInCleanup = false, flags = ['--retry'], dieInWrite = 0 } = {},
+  ) => {
+    const root = mkdtempSync(join(tmpdir(), 'conduit-unit-'));
+    try {
+      const e2e = join(root, 'test', 'e2e');
+      const temp = join(root, 'tmp');
+      mkdirSync(e2e, { recursive: true });
+      mkdirSync(temp);
+      for (const file of RUNNER_FILES)
+        copyFileSync(join(process.cwd(), 'test', 'e2e', file), join(e2e, file));
+      const prefix = process.platform === 'darwin' ? 'mac-' : '';
+      const rows = join(root, 'rows.json');
+      const seen = join(root, 'seen.jsonl');
+      for (const name of names)
+        writeFileSync(
+          join(e2e, `${prefix}${name}.e2e.mjs`),
+          `import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
+           import { tmpdir } from 'node:os';
+           import { join } from 'node:path';
+           mkdtempSync(join(tmpdir(), 'conduit-ud-' + process.env.E2E_RUN_ID + '-'));
+           const rows = JSON.parse(readFileSync(${JSON.stringify(rows)}, 'utf8'));
+           appendFileSync(${JSON.stringify(seen)}, JSON.stringify(rows.map((r) => r.status)) + '\\n');
+           const attempt = process.env.E2E_ATTEMPT;
+           ${scenario}`,
+        );
+      writeFileSync(
+        join(e2e, 'harness-server-teardown.mjs'),
+        `export async function leftRunning() { return []; }
+         export async function teardownScenarioServer() { ${dieInCleanup ? "process.kill(process.ppid, 'SIGKILL');" : ''} }`,
+      );
+      // Dies halfway through the runner's `dieInWrite`th write of the journal, as a lost machine can.
+      const preload = join(root, 'preload.mjs');
+      writeFileSync(
+        preload,
+        `import fs from 'node:fs';
+         import { syncBuiltinESMExports } from 'node:module';
+         const write = fs.writeFileSync;
+         let count = 0;
+         fs.writeFileSync = (path, data, ...rest) => {
+           if (String(path).startsWith(${JSON.stringify(rows)}) && ++count === ${dieInWrite}) {
+             write(path, String(data).slice(0, String(data).length / 2));
+             process.kill(process.pid, 'SIGKILL');
+           }
+           return write(path, data, ...rest);
+         };
+         syncBuiltinESMExports();`,
+      );
+      spawnSync(
+        process.execPath,
+        [
+          ...(dieInWrite ? ['--import', pathToFileURL(preload).href] : []),
+          join(e2e, 'run-smoke.mjs'),
+          ...names.map((name) => prefix + name),
+          ...flags,
+          '--json',
+          rows,
+        ],
+        {
+          encoding: 'utf8',
+          timeout: 30_000,
+          windowsHide: true,
+          env: {
+            ...process.env,
+            GITHUB_ACTIONS: '',
+            CONDUIT_E2E_LOCAL_FULL: '1',
+            CONDUIT_HC_BINARY: process.execPath,
+            TMPDIR: temp,
+            TEMP: temp,
+            TMP: temp,
+          },
+        },
+      );
+      const lines = readFileSync(seen, 'utf8').trim().split('\n');
+      return {
+        seen: lines.map((line) => JSON.parse(line) as string[]),
+        rows: JSON.parse(readFileSync(rows, 'utf8')) as { status: string; attempts: number }[],
+      };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it('holds the failed first attempt before the cleanup and the retry', () => {
+    const { seen, rows } = run("process.exit(attempt === '1' ? 1 : 0);");
+    expect(seen).toEqual([['UNFINISHED'], ['FAIL']]);
+    expect(rows).toMatchObject([{ status: 'FLAKY', attempts: 2 }]);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps that failure when the shard dies cleaning up',
+    () => {
+      const { seen, rows } = run('process.exit(1);', { dieInCleanup: true });
+      expect(seen).toEqual([['UNFINISHED']]);
+      expect(rows).toMatchObject([{ status: 'FAIL', attempts: 1 }]);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps the last whole journal when it dies writing one',
+    () => {
+      const { rows } = run('process.exit(0);', { dieInWrite: 2 });
+      expect(rows).toMatchObject([{ status: 'UNFINISHED' }]);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')('names a scenario that began and never ended', () => {
+    for (const flags of [['--retry'], ['--repeat', '2']]) {
+      const die = { names: ['one', 'two'], flags };
+      const { rows } = run("process.kill(process.ppid, 'SIGKILL');", die);
+      expect(rows).toMatchObject([{ status: 'UNFINISHED' }]);
+    }
   });
 });

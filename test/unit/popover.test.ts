@@ -50,9 +50,31 @@ afterEach(async () => {
   root = null;
   if (r) await act(async () => r.unmount());
   host?.remove();
+  vi.unstubAllGlobals();
 });
 
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+/**
+ * Frames that run only when the test says. jsdom's run on a real 16 ms clock, so a busy machine could
+ * pass one between two lines that a browser keeps inside the same frame.
+ */
+function heldFrames() {
+  const pending = new Map<number, FrameRequestCallback>();
+  let last = 0;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    pending.set(++last, callback);
+    return last;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => pending.delete(id));
+  return {
+    run() {
+      const due = [...pending.values()];
+      pending.clear();
+      for (const callback of due) callback(performance.now());
+    },
+  };
+}
 
 describe('Popover', () => {
   it('renders its frame as a child of document.body with class popover plus the caller class', async () => {
@@ -123,15 +145,18 @@ describe('Popover', () => {
   });
 
   it('a scroll event delivered before the first frame after opening does not close (it predates it)', async () => {
+    const frames = heldFrames();
     const onClose = vi.fn();
     await render({ at: { x: 10, y: 10 }, onClose, children: createElement('span', null, 'hi') });
+    // As slow as a loaded machine: no frame may run in this time.
+    await new Promise((r) => setTimeout(r, 50));
 
     await act(async () => {
       document.dispatchEvent(new Event('scroll'));
     });
     expect(onClose).not.toHaveBeenCalled();
 
-    await act(nextFrame);
+    await act(async () => frames.run());
     await act(async () => {
       document.dispatchEvent(new Event('scroll'));
     });

@@ -5,7 +5,12 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { changelogSection } from '../../src/changelog';
-import { nextReleaseVersion, releaseChangelog, releaseReadme } from '../../tools/release.mjs';
+import {
+  describeNightlyStories,
+  nextReleaseVersion,
+  releaseChangelog,
+  releaseReadme,
+} from '../../tools/release.mjs';
 
 describe('release preparation', () => {
   const date = '2026-11-18';
@@ -79,22 +84,52 @@ describe('Release workflow', () => {
 });
 
 describe('release proof wiring', () => {
-  it('release.yml skips its full e2e on the same proof the tag check accepts', () => {
-    const release = readFileSync(resolve('.github/workflows/release.yml'), 'utf8');
-    const tool = readFileSync(resolve('tools/release.mjs'), 'utf8');
-    for (const text of [release, tool]) {
-      expect(text).toContain('findReleaseProof(');
+  const workflow = (name: string) =>
+    parse(readFileSync(resolve('.github/workflows', name), 'utf8'));
+
+  it('the tag command and release.yml refuse on the same decision', () => {
+    for (const file of ['tools/release.mjs', 'test/e2e/ci-release-gate.mjs']) {
+      const text = readFileSync(resolve(file), 'utf8');
+      expect(text).toContain('releaseDecision(');
       expect(text).toContain('previousReleaseBase(');
     }
   });
 
-  it('e2e.yml declares the rerun dispatch input the client probes for, and keeps scope evidence', () => {
+  it('release.yml reads the results before the suite and again before anything is published', () => {
+    const { jobs } = workflow('release.yml');
+    const runs = (job: string) => jobs[job].steps.map((step: { run?: string }) => step.run);
+    expect(runs('release-notes-check')).toContain('node test/e2e/ci-release-gate.mjs before');
+    expect(runs('e2e-verdict')).toContain('node test/e2e/ci-release-gate.mjs after');
+    expect(jobs['build-and-publish'].needs).toEqual(['gate', 'e2e-verdict']);
+    expect(jobs['build-and-publish'].if).toContain("needs.e2e-verdict.result == 'success'");
+    expect(jobs['build-and-publish'].if).toContain("needs.gate.result == 'success'");
+  });
+
+  it('e2e.yml declares the rerun input and keeps every result, whatever the trigger or attempt', () => {
     const text = readFileSync(resolve('.github/workflows/e2e.yml'), 'utf8');
-    const workflow = parse(text);
-    expect(workflow.on.workflow_dispatch.inputs.rerun).toMatchObject({ type: 'string' });
+    const { on, jobs } = workflow('e2e.yml');
+    expect(on.workflow_dispatch.inputs.rerun).toMatchObject({ type: 'string' });
     expect(text).toMatch(/^ {6}rerun:\s*$/m);
-    const steps = workflow.jobs.report.steps as { id?: string; run?: string }[];
-    expect(steps.find((step) => step.id === 'scope-proof')?.run).toContain('e2e-tree-');
+    const steps = jobs.report.steps as { id?: string; run?: string; if?: string }[];
+    const keep = steps.find((step) => step.id === 'scope-proof');
+    expect(keep?.run).toContain('e2e-tree-');
+    expect(keep?.if).toBe('always()');
+  });
+
+  it('prints the nightly result before it creates the tag', () => {
+    const text = readFileSync(resolve('tools/release.mjs'), 'utf8');
+    const printed = text.indexOf('console.log(nightlyStories(repo))');
+    expect(printed).toBeGreaterThan(-1);
+    expect(printed).toBeLessThan(text.indexOf("git('tag', '-a'"));
+  });
+
+  it('tells the owner about a nightly render that is not passing', () => {
+    const run = { head_sha: 'abcdef123', html_url: 'https://x/1' };
+    const pending = { ...run, status: 'in_progress', conclusion: null };
+    const red = { ...run, status: 'completed', conclusion: 'failure' };
+    expect(describeNightlyStories([pending, red])).toContain('NOT PASSING (failure)');
+    expect(describeNightlyStories([{ ...red, conclusion: 'success' }])).toContain('passed');
+    expect(describeNightlyStories([])).toContain('no finished run');
   });
 });
 

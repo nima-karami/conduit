@@ -4,15 +4,62 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Allow other workflows (e.g. release.yml) to run this exact gate as a job, so the
-  # authoritative quality + security checks always run on Linux before a release builds.
+  # Nightly: every story in every theme (test/README.md). The run shows red on the README badge, and
+  # `npm run release -- tag` prints its result.
+  schedule:
+    - cron: '41 6 * * *'
+  # release.yml and e2e.yml run this exact gate as a job.
   workflow_call:
+    inputs:
+      base:
+        description: Render the stories affected since this commit
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      stories:
+        description: affected (since base, or the previous release) | all
+        type: choice
+        options: [affected, all]
+        default: affected
+      base:
+        description: Render the stories affected since this commit
+        type: string
+        default: ''
 
 permissions:
   contents: read
+  actions: read
+
+env:
+  # Keep in sync with e2e.yml.
+  PLAYWRIGHT_VERSION: 1.63.0
 
 jobs:
-  verify:
+  # Whether these checks already passed for this exact tree (test/e2e/ci-checks-proof.mjs).
+  evidence:
+    runs-on: ubuntu-latest
+    outputs:
+      reused: ${{ steps.find.outputs.reused }}
+      need: ${{ steps.find.outputs.need }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ inputs.base }}
+          STORIES: ${{ inputs.stories }}
+        run: node test/e2e/ci-checks-proof.mjs find
+
+  # Never reused: new advisories, Semgrep's unpinned rules and commits outside the tree can each
+  # change these results while the tree stays the same.
+  fresh:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -22,37 +69,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            storybook/package-lock.json
-
-      - run: npm ci
-      - run: npm ci --prefix storybook
-
-      - name: Deterministic checks (Biome format + lint)
-        run: npm run check
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Build (bundle main + preload + renderer)
-        run: npm run build
-
-      - name: Build Storybook
-        run: npm run storybook:build
-
-      - name: Storybook coverage
-        run: npm run storybook:coverage
-
-      - name: Unit tests
-        run: npm run test:unit
-
-      - name: Rust tray helper checks
-        run: npm run tray:check
-
-      - name: Codebase analysis (Fallow — dead code + duplication)
-        run: npm run fallow:check
 
       - name: Dependency audit (npm, high+)
         run: npm run audit
@@ -76,15 +92,10 @@ jobs:
           ./gitleaks git . --redact --no-banner --exit-code 1
           rm -f gitleaks gitleaks.tar.gz
 
-      - name: Complexity hotspots (Fallow health, advisory)
-        continue-on-error: true
-        run: npx fallow health
-
-  storybook:
+  verify:
+    needs: evidence
+    if: needs.evidence.outputs.reused != 'true'
     runs-on: ubuntu-latest
-    env:
-      # Keep in sync with e2e.yml.
-      PLAYWRIGHT_VERSION: 1.63.0
     steps:
       - uses: actions/checkout@v5
         with:
@@ -100,9 +111,107 @@ jobs:
 
       - run: npm ci
       - run: npm ci --prefix storybook
-      - run: npm run build
+
+      - name: Deterministic checks (Biome format + lint)
+        run: npm run check
+
+      - name: Fixed sleeps in e2e scenarios
+        run: npm run check:e2e-sleeps
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build (bundle main + preload + renderer)
+        run: npm run build
+
+      # Built here as well as in `storybook`: waiting for that job would take longer than the build.
+      - name: Build Storybook
+        run: npm run storybook:build
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Rust tray helper checks
+        run: npm run tray:check
+
+      - name: Codebase analysis (Fallow — dead code + duplication)
+        run: npm run fallow:check
+
+      - name: Complexity hotspots (Fallow health, advisory)
+        continue-on-error: true
+        run: npx fallow health
+
+  storybook:
+    needs: evidence
+    if: needs.evidence.outputs.reused != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            storybook/package-lock.json
+
+      - run: npm ci
+      - run: npm ci --prefix storybook
       - run: npm run storybook:build
       - run: npm run storybook:coverage
+
+      - id: plan
+        name: Choose the stories to render
+        env:
+          NEED: ${{ needs.evidence.outputs.need }}
+        run: |
+          if [ "$NEED" = all ]; then
+            node storybook/checks/render-plan.mjs --all --out plan.json
+          else
+            node storybook/checks/render-plan.mjs --base "$NEED" --out plan.json
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storybook-site
+          path: |
+            storybook/out/site
+            !storybook/out/site/story-modules.json
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storybook-plan
+          path: plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  storybook-browser:
+    needs: storybook
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            storybook/package-lock.json
+
+      - run: npm ci
+      - run: npm ci --prefix storybook
+      - run: npm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: storybook-site
+          path: storybook/out/site
 
       - name: Install Playwright and Chromium headless shell
         run: |
@@ -121,16 +230,89 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 "$origin/index.json" >/dev/null
           npm run storybook:viewers -- "$origin" playwright
 
+  stories:
+    needs: storybook
+    if: needs.storybook.outputs.shards != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.storybook.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: storybook-site
+          path: storybook/out/site
+      - uses: actions/download-artifact@v4
+        with:
+          name: storybook-plan
+
+      # npx's cache is one of the places loadPlaywright looks, so the app's packages aren't needed.
+      - name: Install Chromium headless shell
+        run: npx --yes "playwright@$PLAYWRIGHT_VERSION" install --with-deps --only-shell chromium
+
       - name: Render stories in all three themes
         env:
-          BEFORE: ${{ github.event.before }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            npm run storybook:check -- --all
-          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            npm run storybook:check -- --base "origin/$GITHUB_BASE_REF"
-          elif [[ "$GITHUB_EVENT_NAME" == push && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
-            npm run storybook:check -- --base "$BEFORE"
-          else
-            npm run storybook:check -- --all
-          fi
+          mkdir report
+          node storybook/checks/render.mjs --plan plan.json --shard "$SHARD" --report "report/${SHARD%/*}.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storybook-report-${{ strategy.job-index }}
+          path: report/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Also where a full render proves that every private component was drawn by some runner.
+  record:
+    needs: [evidence, verify, storybook, storybook-browser, stories]
+    if: >-
+      ${{ !cancelled() &&
+      needs.evidence.outputs.reused != 'true' &&
+      needs.verify.result == 'success' &&
+      needs.storybook.result == 'success' &&
+      needs.storybook-browser.result == 'success' &&
+      (needs.stories.result == 'success' || needs.stories.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: storybook-plan
+      - if: needs.stories.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: storybook-report-*
+          path: reports
+          merge-multiple: true
+      - name: Every planned story was rendered
+        run: |
+          mkdir -p reports
+          node storybook/checks/render-plan.mjs --merge reports --plan plan.json
+
+      - id: record
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PLAN: plan.json
+        run: node test/e2e/ci-checks-proof.mjs record
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.record.outputs.artifact }}
+          path: checks.json
+          if-no-files-found: error
+          # Bounds how far the runner image can drift from the one that was tested.
+          retention-days: 14

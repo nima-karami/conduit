@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,9 +15,11 @@ import { TOOL_NAMES } from '../../src/conduit-mcp/tool-policy';
 import {
   isE2eIrrelevant,
   markVersionOnly,
+  OTHER_PLATFORM_FILES,
   parseNameStatus,
   parseZeroContextDiff,
   registeredToolNames,
+  runsOnlyElsewhere,
   scenarioUsage,
   selectAffected,
   withMapBuildHunks,
@@ -310,6 +320,55 @@ describe('selectAffected: recent merged diffs', () => {
   it('retains full coverage for helpers whose import consumers cannot be identified', () => {
     const changed = [m('test/e2e/conduit-mcp-helpers.mjs')];
     expect(selectAffected(changed, { ...current, usage: undefined }).kind).toBe('full');
+  });
+
+  describe('files only the Mac and Linux jobs run', () => {
+    const paths = OTHER_PLATFORM_FILES.map((file) => `test/e2e/${file}`);
+
+    it('exist, so a renamed file cannot leave this rule guarding nothing', () => {
+      for (const path of paths) expect(existsSync(path), path).toBe(true);
+    });
+
+    it('count as used by a file that only runs them by path', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'conduit-usage-'));
+      try {
+        const [file] = OTHER_PLATFORM_FILES;
+        writeFileSync(join(dir, file), '');
+        writeFileSync(join(dir, 'cwd.e2e.mjs'), `spawn(node, [join(here, '${file}')]);`);
+        const { imports } = scenarioUsage(dir, ['tool']);
+        expect(runsOnlyElsewhere(`test/e2e/${file}`, imports)).toBe(false);
+        writeFileSync(join(dir, 'cwd.e2e.mjs'), `spawn(node, ['test/e2e/${file}']);`);
+        const again = scenarioUsage(dir, ['tool']).imports;
+        expect(runsOnlyElsewhere(`test/e2e/${file}`, again)).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('stay unused by everything the Windows suite loads', () => {
+      for (const path of paths) {
+        expect(runsOnlyElsewhere(path, current.usage.imports), path).toBe(true);
+      }
+    });
+
+    it('select only the core smoke set', () => {
+      for (const path of paths)
+        expect(selectAffected([m(path)], current).names).toEqual(current.core);
+    });
+
+    it('select everything again once a scenario imports one, directly or through a helper', () => {
+      const [file] = OTHER_PLATFORM_FILES;
+      const importers: Record<string, string[]>[] = [
+        { 'cwd.e2e.mjs': [file] },
+        { 'mac-update.e2e.mjs': [file] },
+        { 'harness.mjs': [file], 'cwd.e2e.mjs': ['harness.mjs'] },
+      ];
+      for (const imports of importers) {
+        const usage = { ...current.usage, imports: { ...current.usage.imports, ...imports } };
+        expect(selectAffected([m(paths[0])], { ...current, usage }).kind).toBe('full');
+      }
+      expect(selectAffected([m(paths[0])], { ...current, usage: undefined }).kind).toBe('full');
+    });
   });
 
   it('reads every name in the product tool registry', () => {

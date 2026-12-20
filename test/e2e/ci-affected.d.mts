@@ -29,6 +29,8 @@ interface ScenarioUsage {
   imports: Record<string, string[]>;
   mcp: string[];
 }
+export const OTHER_PLATFORM_FILES: readonly string[];
+export function runsOnlyElsewhere(path: string, imports: Record<string, string[]>): boolean;
 export function registeredToolNames(dir: string): string[];
 export function scenarioUsage(dir: string, toolNames?: string[]): ScenarioUsage;
 export function selectAffected(

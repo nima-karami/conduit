@@ -80,6 +80,8 @@ jobs:
   verify:
     if: inputs.verify
     uses: ./.github/workflows/verify.yml
+    with:
+      base: ${{ inputs.base }}
 
   prepare:
     runs-on: ubuntu-latest
@@ -167,7 +169,7 @@ jobs:
           REPEAT: ${{ inputs.repeat || '1' }}
         run: |
           node --input-type=module -e '
-            import { existsSync, readdirSync, readFileSync, appendFileSync } from "node:fs";
+            import { existsSync, readdirSync, readFileSync, appendFileSync, writeFileSync } from "node:fs";
             import { planShards } from "./test/e2e/ci-shard-plan.mjs";
             import { repeatMatrix } from "./test/e2e/ci-repeat-plan.mjs";
             import { resolveTimings } from "./test/e2e/ci-state.mjs";
@@ -212,6 +214,7 @@ jobs:
               names: s.names,
               ...(s.runs ? { runs: s.runs, attemptBase: s.attemptBase } : {}),
             })) };
+            writeFileSync("ran.json", JSON.stringify({ runId: Number(process.env.GITHUB_RUN_ID), plan }));
             appendFileSync(process.env.GITHUB_OUTPUT, [
               `matrix=${JSON.stringify({ include })}`,
               `plan=${JSON.stringify(plan)}`,
@@ -219,6 +222,16 @@ jobs:
               `count=${shards.length}`,
             ].join("\n") + "\n");
           '
+          echo "marker=e2e-ran-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      # Before any shard can start: a run whose report is lost must still be known to have run
+      # (ci-full-proof.mjs treeEvidence).
+      - if: steps.plan.outputs.marker != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.plan.outputs.marker }}
+          path: ran.json
+          if-no-files-found: error
+          retention-days: 90
 
   shard:
     needs: prepare
@@ -334,7 +347,10 @@ jobs:
           git config --global user.name "conduit-e2e"
           git config --global user.email "conduit-e2e@users.noreply.github.com"
       # Fails the job when a scenario failed; the report classifies from the JSON, not from this.
+      # ci-shard-account.mjs finds this step by name. Its limit is below the job's, so a hang still
+      # leaves time to upload the journal that names the scenario.
       - name: Run scenarios
+        timeout-minutes: 38
         shell: pwsh
         env:
           E2E_NAMES: ${{ matrix.names }}
@@ -348,12 +364,12 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'e2e-out'
           New-Item -ItemType Directory -Force "$out/results", "$out/artifacts" | Out-Null
-          node test/e2e/run-smoke.mjs @($env:E2E_NAMES -split " ") --json "$out/results/shard-$env:SHARD.json" --artifacts "$out/artifacts" --retry --quarantine test/e2e/quarantine.json --repeat ${{ matrix.runs || 1 }}${{ matrix.attemptBase && format(' --attempt-base {0}', matrix.attemptBase) || '' }}
+          node test/e2e/run-smoke.mjs @($env:E2E_NAMES -split " ") --json "$out/results/shard-$env:SHARD-attempt-$env:GITHUB_RUN_ATTEMPT.json" --artifacts "$out/artifacts" --retry --quarantine test/e2e/quarantine.json --repeat ${{ matrix.runs || 1 }}${{ matrix.attemptBase && format(' --attempt-base {0}', matrix.attemptBase) || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: e2e-results-${{ matrix.shard }}
-          path: ${{ runner.temp }}/e2e-out/results/
+          path: ${{ runner.temp }}/e2e-out/results/*.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
@@ -415,10 +431,12 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > run.json
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" > jobs.json
           mkdir -p out
           node --input-type=module -e '
             import { existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
             import { mergeResults, summaryMarkdown } from "./test/e2e/ci-merge-results.mjs";
+            import { journalFiles, startedShards, withLostJournals } from "./test/e2e/ci-shard-account.mjs";
             import { quarantineCandidates, updateFlakyHistory } from "./test/e2e/ci-state.mjs";
             const read = (f) => JSON.parse(readFileSync(f, "utf8"));
             const readState = (f) => (existsSync(`state/${f}`) ? read(`state/${f}`) : null);
@@ -428,10 +446,11 @@ jobs:
               const m = /^e2e-fail-(\d+)$/.exec(a.name);
               if (m) artifactUrls[m[1]] = `${run.html_url}/artifacts/${a.id}`;
             }
-            const shardFiles = existsSync("results") ? readdirSync("results").map((f) => ({
-              shard: Number(/shard-(\d+)/.exec(f)[1]), results: read(`results/${f}`),
-            })) : [];
             const plan = process.env.PLAN ? JSON.parse(process.env.PLAN) : { shards: [] };
+            const journals = journalFiles(existsSync("results") ? readdirSync("results") : [])
+              .map(({ shard, file }) => ({ shard, results: read(`results/${file}`) }));
+            const started = startedShards(read("jobs.json").flatMap((page) => page.jobs));
+            const shardFiles = withLostJournals(plan, journals, started);
             const now = Date.now();
             // A nightly counts its own flakes, as the state job will record them.
             let history = readState("flaky-history.json") ?? {};
@@ -443,7 +462,7 @@ jobs:
               quarantine: read("test/e2e/quarantine.json"),
               quarantineCandidates: quarantineCandidates(history, { now }),
               sha: process.env.GITHUB_SHA, nonce: process.env.NONCE, selection: process.env.SELECTION,
-              runId: run.id, url: run.html_url, queuedAt: run.created_at, startedAt: run.run_started_at,
+              runId: run.id, runAttempt: run.run_attempt, url: run.html_url, queuedAt: run.created_at, startedAt: run.run_started_at,
               finishedAt: new Date().toISOString(), verify: process.env.VERIFY_RESULT,
               prepare: process.env.PREPARE_RESULT,
               artifactUrls, excluded: process.env.EXCLUDED ? JSON.parse(process.env.EXCLUDED) : {},
@@ -485,10 +504,10 @@ jobs:
           path: out/result.json
           if-no-files-found: error
           retention-days: 90
-      # Release proof by scope (ci-full-proof.mjs scopeProof): whatever the verdict, since a rerun
-      # can make a failed run's set clean. The tagger reads only first attempts on this tree.
+      # What any run on this tree reported, whatever its verdict, selection or attempt: a failure
+      # blocks the tree's release (ci-full-proof.mjs treeBlockers).
       - id: scope-proof
-        if: always() && github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && ((inputs.selection == 'affected' && inputs.base != '') || inputs.rerun != '')
+        if: always()
         run: |
           [ -f out/result.json ] || exit 0
           echo "artifact=e2e-tree-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"

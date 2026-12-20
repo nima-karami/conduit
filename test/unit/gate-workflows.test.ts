@@ -1,0 +1,402 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { reusableChecks } from '../e2e/ci-checks-proof.mjs';
+import { type ReleaseDecision, releaseInventory } from '../e2e/ci-full-proof.mjs';
+import { gate } from '../e2e/ci-release-gate.mjs';
+import { fakeGh, runWithGh, type Stored } from './ci-artifact-fixture';
+import { jobRuns } from './gh-expression';
+
+interface Step {
+  id?: string;
+  name?: string;
+  uses?: string;
+  run?: string;
+  if?: string;
+  env?: Record<string, string>;
+  with?: Record<string, string | number>;
+  'continue-on-error'?: boolean;
+  'timeout-minutes'?: number;
+}
+interface Job {
+  needs?: string | string[];
+  if?: string;
+  uses?: string;
+  with?: Record<string, unknown>;
+  steps: Step[];
+  strategy?: { matrix: Record<string, unknown> };
+  'timeout-minutes'?: number;
+  'continue-on-error'?: boolean;
+}
+const jobsOf = (name: string): Record<string, Job> =>
+  parse(readFileSync(join(__dirname, '../../.github/workflows', name), 'utf8')).jobs;
+const results = (jobs: Record<string, string>, outputs: Record<string, object> = {}) => ({
+  needs: Object.fromEntries(
+    Object.entries(jobs).map(([job, result]) => [job, { result, outputs: outputs[job] ?? {} }]),
+  ),
+});
+const NOT_PASSED = ['failure', 'cancelled', 'skipped'];
+
+describe('verify.yml', () => {
+  const jobs = jobsOf('verify.yml');
+  const reused = (value: string) => ({ evidence: { reused: value } });
+
+  it('skips a check only for reused evidence or an empty selection', () => {
+    for (const job of ['verify', 'storybook']) {
+      expect(jobRuns(jobs[job], results({ evidence: 'success' }, reused('false')))).toBe(true);
+      expect(jobRuns(jobs[job], results({ evidence: 'success' }, reused('true')))).toBe(false);
+    }
+    const planned = (shards: string) =>
+      results({ storybook: 'success' }, { storybook: { shards } });
+    expect(jobRuns(jobs.stories, planned('["1/1"]'))).toBe(true);
+    expect(jobRuns(jobs.stories, planned('[]'))).toBe(false);
+    expect(jobRuns(jobs['storybook-browser'], planned('[]'))).toBe(true);
+    expect(jobRuns(jobs.fresh, {})).toBe(true);
+  });
+
+  it('records evidence only when every check passed', () => {
+    const passed = {
+      evidence: 'success',
+      verify: 'success',
+      storybook: 'success',
+      'storybook-browser': 'success',
+      stories: 'success',
+    };
+    const records = (patch = {}, evidence = 'false') =>
+      jobRuns(jobs.record, results({ ...passed, ...patch }, reused(evidence)));
+    expect(records()).toBe(true);
+    expect(records({ stories: 'skipped' })).toBe(true);
+    expect(records({}, 'true')).toBe(false);
+    for (const result of ['failure', 'cancelled']) expect(records({ stories: result })).toBe(false);
+    for (const job of ['verify', 'storybook', 'storybook-browser'])
+      for (const result of NOT_PASSED) expect(records({ [job]: result }), job).toBe(false);
+  });
+
+  it('never turns a failing step into a pass, apart from the advisory hotspots', () => {
+    for (const [name, job] of Object.entries(jobs)) {
+      expect(job['continue-on-error'], name).toBeUndefined();
+      for (const step of job.steps) {
+        const advisory = step.run === 'npx fallow health';
+        expect(step['continue-on-error'], step.name ?? step.run).toBe(advisory || undefined);
+        if (step.run) expect(step.if, step.run).toBeUndefined();
+      }
+    }
+  });
+
+  it('gives every runner its own share, and checks the shares before it records them', () => {
+    expect(jobs.stories.strategy?.matrix).toEqual({
+      shard: expect.stringContaining('fromJSON(needs.storybook.outputs.shards)'),
+    });
+    const render = jobs.stories.steps.find(({ run }) => run?.includes('render.mjs'));
+    expect(render?.env?.SHARD).toBe('$' + '{{ matrix.shard }}');
+    expect(render?.run).toContain('--plan plan.json --shard "$SHARD" --report');
+    const steps = jobs.record.steps.map(({ run }) => run ?? '');
+    const merge = steps.findIndex((run) => run.includes('--merge reports --plan plan.json'));
+    expect(merge).toBeGreaterThan(-1);
+    expect(steps.findIndex((run) => run.includes('ci-checks-proof.mjs record'))).toBeGreaterThan(
+      merge,
+    );
+  });
+});
+
+describe('e2e.yml', () => {
+  const jobs = jobsOf('e2e.yml');
+  const at = (job: string, match: (step: Step) => boolean) => {
+    const index = jobs[job].steps.findIndex(match);
+    expect(index).toBeGreaterThan(-1);
+    return index;
+  };
+
+  it('leaves a marker for the release gate before any shard can start', () => {
+    const plan = jobs.prepare.steps[at('prepare', ({ id }) => id === 'plan')];
+    expect(plan.run).toContain(
+      'echo "marker=e2e-ran-$(git rev-parse \'HEAD^{tree}\')" >> "$GITHUB_OUTPUT"',
+    );
+    expect(plan.run).toContain(
+      'writeFileSync("ran.json", JSON.stringify({ runId: Number(process.env.GITHUB_RUN_ID), plan }))',
+    );
+    const upload = at('prepare', ({ with: w }) => w?.path === 'ran.json');
+    expect(upload).toBeGreaterThan(at('prepare', ({ id }) => id === 'plan'));
+    const marker = jobs.prepare.steps[upload];
+    expect(marker.uses).toMatch(/^actions\/upload-artifact@/);
+    expect(marker.if).toBe("steps.plan.outputs.marker != ''");
+    expect(marker.with).toMatchObject({
+      name: '$' + '{{ steps.plan.outputs.marker }}',
+      'if-no-files-found': 'error',
+    });
+    // As long as the Mac gate looks back, and longer than any release takes.
+    expect(Number(marker.with?.['retention-days'])).toBeGreaterThanOrEqual(90);
+    expect(marker['continue-on-error']).toBeUndefined();
+    expect([jobs.shard.needs].flat()).toContain('prepare');
+  });
+
+  it("keeps each attempt's journal, with time left to upload it after a hang", () => {
+    const run = jobs.shard.steps[at('shard', ({ name }) => name === 'Run scenarios')];
+    expect(run.run).toContain('shard-$env:SHARD-attempt-$env:GITHUB_RUN_ATTEMPT.json');
+    expect(run['timeout-minutes']).toBeLessThan(Number(jobs.shard['timeout-minutes']) - 5);
+    const upload = at('shard', ({ with: w }) => String(w?.name).startsWith('e2e-results-'));
+    expect(jobs.shard.steps[upload].if).toBe('always()');
+  });
+
+  it('reports the shards that lost their journal', () => {
+    const merge = jobs.report.steps[at('report', ({ name }) => name === 'Merge results')];
+    expect(merge.run).toMatch(/shardFiles = withLostJournals\(plan, journals, started\)/);
+    expect(merge.run).toMatch(/attempts\/\$GITHUB_RUN_ATTEMPT\/jobs.*> jobs\.json/);
+  });
+});
+
+describe('mac-update.yml', () => {
+  // ci-mac-proof.mjs counts every job of mac-update.yml, and in release.yml the jobs of its call.
+  it('is called from release.yml as `mac-update`, the name the Mac gate reads', () => {
+    expect(jobsOf('release.yml')['mac-update'].uses).toBe('./.github/workflows/mac-update.yml');
+    const text = readFileSync(join(__dirname, '../../test/e2e/ci-mac-proof.mjs'), 'utf8');
+    expect(text).toContain("job.name.startsWith('mac-update / ')");
+  });
+
+  it('cancels a running test only for a newer push to the same pull request', () => {
+    const { concurrency } = parse(
+      readFileSync(join(__dirname, '../../.github/workflows/mac-update.yml'), 'utf8'),
+    );
+    expect(concurrency.group).toBe('mac-update-$' + '{{ github.ref }}');
+    const cancels = (event_name: string) =>
+      jobRuns({ if: String(concurrency['cancel-in-progress']) }, { github: { event_name } });
+    expect(cancels('pull_request')).toBe(true);
+    for (const event of ['schedule', 'workflow_dispatch', 'push', 'workflow_call'])
+      expect(cancels(event), event).toBe(false);
+  });
+
+  it('runs the test in one job with no matrix', () => {
+    const jobs = jobsOf('mac-update.yml');
+    expect(Object.keys(jobs)).toEqual(['mac-update']);
+    expect(jobs['mac-update'].strategy).toBeUndefined();
+  });
+});
+
+describe('release.yml', () => {
+  const jobs = jobsOf('release.yml');
+
+  it('allows a release only after its own suite passed, or with an earlier proof', () => {
+    const verdict = (e2e: string, reused: string, check = 'success') =>
+      jobRuns(
+        jobs['e2e-verdict'],
+        results(
+          { 'release-notes-check': check, e2e },
+          { 'release-notes-check': { 'reused-e2e': reused } },
+        ),
+      );
+    expect(verdict('success', 'false')).toBe(true);
+    expect(verdict('skipped', 'true')).toBe(true);
+    expect(verdict('skipped', 'false')).toBe(false);
+    expect(verdict('skipped', '')).toBe(false);
+    for (const reused of ['true', 'false']) {
+      expect(verdict('failure', reused)).toBe(false);
+      expect(verdict('cancelled', reused)).toBe(false);
+      expect(verdict('success', reused, 'failure')).toBe(false);
+    }
+    const proof = (reused: string) =>
+      results(
+        { 'release-notes-check': 'success' },
+        {
+          'release-notes-check': { 'reused-e2e': reused },
+        },
+      );
+    expect(jobRuns(jobs.e2e, proof('false'))).toBe(true);
+    expect(jobRuns(jobs.e2e, proof(''))).toBe(true);
+    expect(jobRuns(jobs.e2e, proof('true'))).toBe(false);
+  });
+
+  it('publishes nothing unless both gates passed', () => {
+    const publishes = (gateResult: string, verdict: string) =>
+      jobRuns(jobs['build-and-publish'], results({ gate: gateResult, 'e2e-verdict': verdict }));
+    expect(publishes('success', 'success')).toBe(true);
+    for (const bad of NOT_PASSED) {
+      expect(publishes(bad, 'success')).toBe(false);
+      expect(publishes('success', bad)).toBe(false);
+    }
+  });
+
+  it('holds back only the Mac files for the signed update test', () => {
+    const verdict = (update: string, reused: string, check = 'success') =>
+      jobRuns(
+        jobs['mac-update-verdict'],
+        results(
+          { 'mac-update-check': check, 'mac-update': update },
+          { 'mac-update-check': { reused } },
+        ),
+      );
+    const publishes = (result: string, ready = 'true') =>
+      jobRuns(
+        jobs['build-mac'],
+        results(
+          { 'mac-signing-check': 'success', 'mac-update-verdict': result },
+          { 'mac-signing-check': { ready } },
+        ),
+      );
+    const mac = (update: string, reused: string, check = 'success', ready = 'true') =>
+      verdict(update, reused, check) && publishes('success', ready);
+    expect(publishes('success')).toBe(true);
+    for (const result of NOT_PASSED) expect(publishes(result)).toBe(false);
+    expect(mac('success', 'false')).toBe(true);
+    expect(mac('skipped', 'true')).toBe(true);
+    expect(mac('skipped', 'false')).toBe(false);
+    expect(mac('failure', 'false')).toBe(false);
+    expect(mac('failure', 'true')).toBe(false);
+    expect(mac('cancelled', 'false')).toBe(false);
+    expect(mac('success', 'false', 'failure')).toBe(false);
+    expect(mac('success', 'false', 'success', 'false')).toBe(false);
+    for (const [name, job] of Object.entries(jobs)) {
+      if (/mac/.test(name)) continue;
+      for (const need of [job.needs ?? []].flat()) expect(need, name).not.toMatch(/mac/);
+    }
+  });
+});
+
+describe('the README badges', () => {
+  it('keep a red nightly visible beside a green push', () => {
+    const badges = [...readFileSync('README.md', 'utf8').matchAll(/badge\.svg(\?[^"]*)?"/g)];
+    expect(badges.map(([, query]) => query)).toEqual([
+      '?branch=main&event=push',
+      '?event=schedule',
+    ]);
+  });
+});
+
+describe('what a verify run may reuse', () => {
+  const tree = 'a'.repeat(40);
+  const run = {
+    id: 7,
+    path: '.github/workflows/verify.yml',
+    event: 'push',
+    head_branch: 'main',
+    head_sha: 'tested',
+    run_attempt: 1,
+    head_repository: { full_name: 'owner/repo' },
+    head_commit: { tree_id: tree },
+  };
+  const passed = { verify: 'success', storybook: 'success', 'storybook-browser': 'success' };
+  const find = (env: object, toolchain: object) =>
+    reusableChecks(
+      {
+        GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_EVENT_NAME: 'push',
+        ImageOS: 'ubuntu26',
+        ...env,
+      },
+      { tree, need: 'all' },
+      fakeGh(
+        [
+          {
+            id: 1,
+            name: `checks-${tree}`,
+            runId: 7,
+            file: 'checks.json',
+            content: {
+              schema: 1,
+              tree,
+              sha: 'tested',
+              runId: 7,
+              attempt: 1,
+              jobs: { ...passed, stories: 'success' },
+              stories: { base: 'all', selected: 3 },
+              toolchain,
+            },
+          },
+        ],
+        { 7: run },
+      ),
+    ).run?.id;
+  const here = { node: process.versions.node, os: 'ubuntu26' };
+
+  it('needs the Node and OS it is running on, and is never a pull request', () => {
+    expect(find({}, here)).toBe(7);
+    expect(find({}, { ...here, node: '1.0.0' })).toBeUndefined();
+    expect(find({}, { ...here, os: 'ubuntu24' })).toBeUndefined();
+    expect(find({ ImageOS: 'ubuntu28' }, here)).toBeUndefined();
+    expect(find({ GITHUB_EVENT_NAME: 'pull_request' }, here)).toBeUndefined();
+  });
+});
+
+describe('the e2e gate of a tag', () => {
+  const run = { id: 1, html_url: 'https://x/1' };
+  const proven: ReleaseDecision = { status: 'proven', kind: 'full', run, reruns: [], supplied: [] };
+  const blocked: ReleaseDecision = { status: 'blocked', blockers: [] };
+  const unreadable: ReleaseDecision = { status: 'unreadable', unreadable: [] };
+  const missing: ReleaseDecision = { status: 'missing', partial: null };
+
+  it('skips the suite only with proof, and lets nothing else through after it', () => {
+    expect(gate('before', proven)).toEqual({ refused: false, reused: true });
+    expect(gate('before', blocked)).toEqual({ refused: true, reused: false });
+    for (const decision of [unreadable, missing])
+      expect(gate('before', decision)).toEqual({ refused: false, reused: false });
+    expect(gate('after', proven).refused).toBe(false);
+    for (const decision of [blocked, unreadable, missing])
+      expect(gate('after', decision).refused).toBe(true);
+  });
+
+  // The command release.yml runs, beside a `gh` that answers from a file.
+  it.skipIf(process.platform === 'win32')(
+    'exits and reports accordingly',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'conduit-gate-'));
+      try {
+        const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+        const rows = [...releaseInventory()].map(([name, kind]) =>
+          kind === 'excluded'
+            ? { name, status: 'EXCLUDED', attempts: 0 }
+            : { name, status: 'PASS', attempts: 1 },
+        );
+        const suite = { selection: 'full', status: 'passed', runId: 5, runAttempt: 1, sha: 'tag' };
+        const tagRun = {
+          id: 5,
+          path: '.github/workflows/release.yml',
+          event: 'push',
+          run_attempt: 1,
+          head_sha: 'tag',
+          head_repository: { full_name: 'owner/repo' },
+          head_commit: { tree_id: tree },
+          html_url: 'https://x/5',
+        };
+        const report = (results: object[] | Error): Stored => ({
+          id: 1,
+          name: `e2e-tree-${tree}`,
+          runId: 5,
+          file: 'result.json',
+          content: results instanceof Error ? results : { ...suite, results },
+        });
+        const command = (phase: string, artifacts: Stored[]) => {
+          const list = (name: string) =>
+            `repos/owner/repo/actions/artifacts?name=${name}-${tree}&per_page=100`;
+          return runWithGh(
+            ['test/e2e/ci-release-gate.mjs', phase],
+            fakeGh(artifacts, { 5: tagRun }, { releases: [[]] }),
+            [
+              'repos/owner/repo/releases?per_page=100',
+              list('e2e-tree'),
+              list('e2e-ran'),
+              list('e2e-full'),
+              'repos/owner/repo/actions/runs/5',
+              'repos/owner/repo/actions/artifacts/1/zip',
+            ],
+            { GITHUB_REF_NAME: 'v999.0.0', GITHUB_RUN_ID: '5' },
+          );
+        };
+        const broken = rows.find(({ status }) => status === 'PASS');
+        const failed = rows.map((row) => (row === broken ? { ...row, status: 'FAIL' } : row));
+        expect(command('before', [report(rows)])).toEqual([0, 'reused=true']);
+        expect(command('before', [])).toEqual([0, 'reused=false']);
+        expect(command('before', [report(new Error('gone'))])).toEqual([0, 'reused=false']);
+        expect(command('before', [report(failed)])).toEqual([1, '']);
+        expect(command('after', [report(rows)])).toEqual([0, '']);
+        expect(command('after', [])).toEqual([1, '']);
+        expect(command('after', [report(new Error('gone'))])).toEqual([1, '']);
+        expect(command('after', [report(failed)])).toEqual([1, '']);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+});

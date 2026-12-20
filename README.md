@@ -10,7 +10,8 @@ Run several CLI agents — Claude Code, Codex, Gemini, Aider, or any command-lin
 side in **real embedded terminals**, grouped into Spaces, with git, review and an editor built in.
 
 <p>
-  <a href="https://github.com/nima-karami/conduit/actions/workflows/verify.yml"><img alt="CI" src="https://github.com/nima-karami/conduit/actions/workflows/verify.yml/badge.svg" /></a>
+  <a href="https://github.com/nima-karami/conduit/actions/workflows/verify.yml"><img alt="CI" src="https://github.com/nima-karami/conduit/actions/workflows/verify.yml/badge.svg?branch=main&event=push" /></a>
+  <a href="https://github.com/nima-karami/conduit/actions/workflows/verify.yml?query=event%3Aschedule"><img alt="Nightly checks" src="https://github.com/nima-karami/conduit/actions/workflows/verify.yml/badge.svg?event=schedule" /></a>
   <img alt="Version" src="https://img.shields.io/github/v/release/nima-karami/conduit?label=version&color=d9775c" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-4c8a6b" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3a3f4b" />
@@ -178,8 +179,9 @@ Conduit is an experiment in **agentic development**: AI agents specify, plan, wr
 review the work, and coordinate with each other through Conduit itself. The human role is
 direction — filing bugs, making product and design calls, approving releases. **The code itself is not human-reviewed.** What stands in for review:
 
-- Run `npm run verify` for the local gate. CI runs its own build, tests, code checks and
-  security scans. The pre-commit hook runs lint-staged.
+- Run `npm run verify` for the local gate. CI runs the same checks, or reuses
+  their result when the same code already passed. Security scans always run again. The pre-commit
+  hook runs lint-staged.
 - Changes are verified against the **real built app** with Playwright-Electron scenarios.
 - Larger changes get an adversarial review by an independent agent before merge.
 - The [spec index](./docs/specs/INDEX.md), [architecture decisions](./docs/adr) and
