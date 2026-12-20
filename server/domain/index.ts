@@ -74,7 +74,7 @@ import { folderKey } from '../../src/folder-key';
 import { probeFolders } from '../../src/folder-probe';
 import { type DroppedRoot, type FolderProbeDeps, probeFolder } from '../../src/folder-validation';
 import { GIT_TIMEOUT, runGit } from '../../src/git-exec';
-import { getGitInfo } from '../../src/git-info';
+import { interrogateGit } from '../../src/git-info';
 import { lastNonEmptyLine } from '../../src/last-line';
 import { batchGuarded, firstCmdMetachar } from '../../src/launch-args';
 import { previewLaunch } from '../../src/launch-preview';
@@ -2173,7 +2173,7 @@ export function createDomain(deps: DomainDeps): Domain {
     'sessions.probeFolders': async (p) => ({
       results: await probeFolders(Array.isArray(p.paths) ? p.paths : [], {
         probe: (raw) => probeFolder(raw, probeDeps),
-        gitInfo: (d) => getGitInfo(d, { timeoutMs: GIT_TIMEOUT.metadata }),
+        interrogate: (d) => interrogateGit(d, { timeoutMs: GIT_TIMEOUT.history, skipDirty: true }),
       }),
     }),
     'projects.create': (p) => {

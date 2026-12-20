@@ -14,6 +14,10 @@ import { RemoteFolderPicker } from './remote-folder-picker';
 const MAX_RECENT = 10;
 /** A native dialog can sit open for as long as the user likes. */
 const PICK_TIMEOUT_MS = 120_000;
+const PROBE_ERROR = {
+  'folder-unreadable': "Couldn't read folder",
+  'branch-unreadable': "Couldn't read branch",
+};
 
 export interface NewSessionFoldersProps {
   folders: string[];
@@ -106,7 +110,7 @@ export function NewSessionFolders({
                   key === flashKey ? ' ns-folder--flash' : ''
                 }`}
                 data-folder={f}
-                data-exists={probe === undefined ? undefined : String(probe.exists)}
+                data-exists={probe?.exists === undefined ? undefined : String(probe.exists)}
               >
                 <span className="ns-folder__dot" aria-hidden />
                 <span className="ns-folder__text">
@@ -121,6 +125,9 @@ export function NewSessionFolders({
                   </span>
                 </span>
                 {missing && <span className="ns-folder__missing">Not found</span>}
+                {probe?.error && (
+                  <span className="ns-folder__missing">{PROBE_ERROR[probe.error]}</span>
+                )}
                 {home && <span className="ns-folder__home">Home</span>}
                 {!home && !missing && (
                   <button

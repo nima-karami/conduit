@@ -573,6 +573,19 @@ describe('NewSessionModal', () => {
     }
   });
 
+  it('shows an unreadable branch without marking its folder missing', async () => {
+    await render({ home: '/w/a' });
+    const request = last('folder:probe');
+    if (!request) throw new Error('no probe request');
+    await emit({
+      type: 'folder:probeResult',
+      requestId: request.requestId,
+      results: [{ path: '/w/a', exists: true, branchUnreadable: true }],
+    });
+    expect(q('.ns-folder--home')?.getAttribute('data-exists')).toBe('true');
+    expect(q('.ns-folder--home .ns-folder__missing')?.textContent).toBe("Couldn't read branch");
+  });
+
   it('folder probe service-unavailable shows the shared banner retry message', async () => {
     await render({ home: '/w/a', agentId: 'cli:claude' });
     const req = last('folder:probe');
@@ -586,6 +599,7 @@ describe('NewSessionModal', () => {
     expect(q('.ns__error')?.textContent).toBe(
       "Conduit's background service isn't running — Retry from the banner.",
     );
+    expect(q('.ns-folder--home .ns-folder__missing')?.textContent).toBe("Couldn't read folder");
   });
 
   it('stale preview reply ignored', async () => {

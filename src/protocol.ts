@@ -222,6 +222,7 @@ export interface FolderProbeResult {
   exists: boolean;
   branch?: string;
   detached?: boolean;
+  branchUnreadable?: true;
 }
 export type LaunchPreviewError =
   | 'home-missing'

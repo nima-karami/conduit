@@ -174,8 +174,15 @@ export function NewSessionModal({
         if (!reply || signal.aborted) return;
         setProbeUnavailable(reply.error === 'server-unavailable');
         // Unprobed, so the next folder edit after a reconnect asks again.
-        if (reply.error) for (const p of paths) probed.current.delete(folderKey(p));
-        else dispatch({ type: 'probed', results: reply.results });
+        if (reply.error) {
+          for (const p of paths) probed.current.delete(folderKey(p));
+          dispatch({ type: 'probeFailed', paths });
+        } else {
+          for (const result of reply.results) {
+            if (result.branchUnreadable) probed.current.delete(folderKey(result.path));
+          }
+          dispatch({ type: 'probed', results: reply.results });
+        }
       });
     }
   }, [state.folders, machineId]);
