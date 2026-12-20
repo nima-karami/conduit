@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseDocs, parseSessions, serializeDocs, serializeSessions } from '../../src/persistence';
+import {
+  parseDocs,
+  parseSessions,
+  restoreDocsReply,
+  serializeDocs,
+  serializeSessions,
+} from '../../src/persistence';
 import type { PersistedDoc } from '../../src/protocol';
 import { COMMAND_AGENT_ID } from '../../src/session-command';
 import type { Session } from '../../src/types';
@@ -384,6 +390,35 @@ describe('persistence — editor tabs (docs.json)', () => {
     const parsed = parseDocs(blob);
     expect(parsed).toEqual(docs);
     expect(parsed.some((d) => 'group' in d)).toBe(false);
+  });
+});
+
+describe('restoreDocsReply — the answer to every ready', () => {
+  const tabs: PersistedDoc[] = [{ kind: 'file', path: '/r/a.txt', sessionId: 's1' }];
+  const reply = (docs: PersistedDoc[]) => ({ type: 'restoreDocs', docs });
+
+  it('answers with no tabs when none are saved', () => {
+    expect(restoreDocsReply({ restoreSessions: true, reopened: false, lastDocs: [] })).toEqual(
+      reply([]),
+    );
+  });
+
+  it('answers with no tabs when restore is off and the window was not reopened', () => {
+    expect(restoreDocsReply({ restoreSessions: false, reopened: false, lastDocs: tabs })).toEqual(
+      reply([]),
+    );
+  });
+
+  it('a reopened window gets its tabs with restore off', () => {
+    expect(restoreDocsReply({ restoreSessions: false, reopened: true, lastDocs: tabs })).toEqual(
+      reply(tabs),
+    );
+  });
+
+  it('restore on with saved tabs answers with them', () => {
+    expect(restoreDocsReply({ restoreSessions: true, reopened: false, lastDocs: tabs })).toEqual(
+      reply(tabs),
+    );
   });
 });
 

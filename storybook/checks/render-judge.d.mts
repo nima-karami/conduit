@@ -15,12 +15,14 @@ export interface StoryVisit {
 export function visitProblemDetail(visit: StoryVisit, interruption?: string): string;
 
 export function judgeVisit(visit: StoryVisit): string[];
-export function storiesToVisit(input: {
+interface StorySelection {
   stories: Record<string, string[]>;
   preview: string[];
+  build: string[];
   changed: string[];
-  all: boolean;
-}): string[];
+}
+export function everyStoryReason(input: StorySelection): string | null;
+export function storiesToVisit(input: StorySelection & { all: boolean }): string[];
 
 export function indexedStoryIds(
   entries: Record<string, { id: string; type: string; importPath: string }>,

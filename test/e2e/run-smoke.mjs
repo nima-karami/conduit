@@ -15,7 +15,8 @@
  *                                       [--repeat K] [--attempt-base N]
  *
  *   --names-file  JSON array of names, added to the positional ones
- *   --json        result rows `[{ name, status, seconds, attempts }]`, rewritten after each scenario;
+ *   --json        result rows `[{ name, status, seconds, attempts }]`, rewritten as each scenario starts
+ *                 (UNFINISHED), fails before a retry, and ends;
  *                 in repeat mode each attempt is `{ name, attempt, status, seconds, exit }`
  *   --artifacts   failure artifacts root: each non-PASS attempt's log (and, from the harness, its
  *                 trace and screenshots) lands in <dir>/<name>/attempt-<n>/
@@ -33,7 +34,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -366,38 +367,44 @@ async function main() {
   }
   const retry = mode.retry;
 
-  function recordJson() {
-    if (args.json) writeFileSync(args.json, `${JSON.stringify(results, null, 2)}\n`);
+  /**
+   * Puts this scenario's row in the journal, over the one that said it had started. A shard can die at
+   * any point, and what the journal says then decides whether a rerun may stand in for the scenario.
+   */
+  function record(index, row) {
+    results[index] = { ...row, status: applyQuarantine(row.name, row.status, quarantine) };
+    if (!args.json) return;
+    // Renamed into place: half a file would lose every earlier row too.
+    writeFileSync(`${args.json}.tmp`, `${JSON.stringify(results, null, 2)}\n`);
+    renameSync(`${args.json}.tmp`, args.json);
   }
 
   for (const name of names) {
     if (mode.active) {
       for (let local = 1; local <= mode.count; local++) {
         const attempt = mode.attemptBase + local - 1;
+        const index = results.length;
         process.stdout.write(`  ${name} ... `);
+        record(index, { name, attempt, status: 'UNFINISHED', seconds: 0 });
         const last = await runAttempt(name, attempt);
         const status = applyQuarantine(name, last.status, quarantine);
         const exitNote = status === 'FAIL' ? `, exit ${last.exit}` : '';
         console.log(`${ICON[status] ?? '✗'} ${status} (${last.seconds}s${exitNote})`);
-        results.push({
-          name,
-          attempt,
-          status,
-          seconds: last.seconds,
-          exit: last.exit,
-        });
         // Before the cleanup, so a job cancelled during it keeps the result.
-        recordJson();
+        record(index, { name, attempt, status, seconds: last.seconds, exit: last.exit });
         await afterAttempt(last);
         if (local < mode.count || name !== names[names.length - 1]) await settle();
       }
       continue;
     }
+    const index = results.length;
     process.stdout.write(`  ${name} ... `);
+    record(index, { name, status: 'UNFINISHED', seconds: 0, attempts: 1 });
     const first = await runAttempt(name, 1);
     let last = first;
     if (retry && shouldRetryScenario(name, first.status, quarantine)) {
       console.log(`${first.status} (${first.seconds}s, exit ${first.exit}), retrying`);
+      record(index, { name, status: first.status, seconds: first.seconds, attempts: 1 });
       await afterFailure(first);
       await settle();
       process.stdout.write(`  ${name} (attempt 2) ... `);
@@ -413,10 +420,7 @@ async function main() {
     if (status === 'FLAKY') {
       flakyFirst.push({ name, firstStatus: first.status, firstSeconds: first.seconds });
     }
-    results.push({ name, status, seconds: last.seconds, attempts: last === first ? 1 : 2 });
-    // Rewritten after every scenario, before its cleanup, so a shard that dies mid-run still reports
-    // what it finished.
-    recordJson();
+    record(index, { name, status, seconds: last.seconds, attempts: last === first ? 1 : 2 });
     await afterAttempt(last);
     if (name !== names[names.length - 1]) await settle();
   }

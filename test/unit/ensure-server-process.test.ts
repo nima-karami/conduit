@@ -37,6 +37,11 @@ function isGone(pid: number): boolean {
   }
 }
 
+const missing = [vendoredHc, mainJs].filter((file) => !existsSync(file));
+// A job that exists to run this (linux-native.yml) must fail without its prerequisites, not skip.
+if (process.env.CONDUIT_REQUIRE_HC === '1' && missing.length > 0) {
+  throw new Error(`Needs ${missing.join(' and ')}`);
+}
 const enabled = process.platform !== 'win32' && existsSync(vendoredHc);
 
 const run = (args: string[]) =>

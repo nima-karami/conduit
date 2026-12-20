@@ -29,15 +29,36 @@ export function judgeVisit(visit) {
   return detail ? [`${visit.id} [${visit.theme}] ${detail}`] : [];
 }
 
-const buildInputs =
-  /^(?:package(?:-lock)?\.json|assets\/icon[^/]*\.png|storybook\/(?:main\.ts|run\.mjs|\.npmrc|package(?:-lock)?\.json|plugins\/.+|checks\/(?:components|control-font|ink-clip|render(?:-judge|-pool)?)\.mjs)|webview\/ts\.worker\.ts)$/;
+// The render jobs' browser and commands are in verify.yml.
+const RENDER_WORKFLOW = '.github/workflows/verify.yml';
+/** Files no story, build step or render reads. A story that did would list the file, and that wins. */
+const IRRELEVANT = [
+  /^(?:\.claude|\.github|\.husky|\.vscode|build|design|docs|electron|native|resources|scripts|server|test|tools|types)\//,
+  /^storybook\/coverage\//,
+  /^assets\/(?:mac|tray)\/|^assets\/[^/]+\.ico$/,
+  /^[^/]+\.md$/,
+  /^(?:LICENSE|THIRD_PARTY_NOTICES\.txt|audit-exceptions\.json|biome\.json|esbuild\.(?:mjs|d\.mts)|nimbus\.project\.json|vitest\.config\.ts)$/,
+  /^\.(?:fallowrc\.json|gitattributes|gitignore|gitleaks\.toml|lintstagedrc\.json)$/,
+];
+/** Code the bundlers would have listed if a story reached it. */
+const BUNDLED = /^(?:src|webview|storybook\/[^/]+)\/.+\.(?:[cm]?[jt]sx?|css)$/;
 
-export function storiesToVisit({ stories, preview, changed, all }) {
+/** Why every story has to be rendered, or null when the affected ones are enough. */
+export function everyStoryReason({ stories, preview, build, changed }) {
+  const shared = new Set([...preview, ...build, RENDER_WORKFLOW]);
+  const mapped = new Set(Object.entries(stories).flat(2));
+  for (const file of changed) {
+    if (shared.has(file)) return `${file} reaches every story`;
+    if (mapped.has(file) || BUNDLED.test(file)) continue;
+    if (!IRRELEVANT.some((pattern) => pattern.test(file)))
+      return `${file} can't be traced to the stories it reaches`;
+  }
+  return null;
+}
+
+export function storiesToVisit({ stories, preview, build, changed, all }) {
   const files = new Set(changed);
-  const visitAll =
-    all ||
-    changed.some((file) => buildInputs.test(file)) ||
-    preview.some((file) => files.has(file));
+  const visitAll = all || everyStoryReason({ stories, preview, build, changed }) !== null;
   return Object.keys(stories)
     .filter((file) => visitAll || files.has(file) || stories[file].some((dep) => files.has(dep)))
     .sort();

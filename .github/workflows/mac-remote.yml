@@ -1,15 +1,52 @@
 name: Mac linked machine
 
 on:
+  schedule:
+    - cron: '2 9 * * *'
   workflow_dispatch:
   pull_request:
     paths:
-      - 'src/network/**'
-      - 'server/network/**'
-      - 'server/lifecycle/**'
-      - 'build/runtime-pins.json'
-      - 'test/e2e/net-ssh-bootstrap.e2e.mjs'
       - '.github/workflows/mac-remote.yml'
+      - 'build/fetch-runtime.mjs'
+      - 'build/runtime-pins.json'
+      - 'electron/linux-recursive-watch.ts'
+      - 'electron/watch-dir.ts'
+      - 'esbuild.mjs'
+      - 'package-lock.json'
+      - 'package.json'
+      - 'server/**'
+      - 'src/**'
+      - 'test/e2e/c2-auth.mjs'
+      - 'test/e2e/c2-peer.mjs'
+      - 'test/e2e/conduit-mcp-helpers.mjs'
+      - 'test/e2e/coverage-capture.mjs'
+      - 'test/e2e/failure-artifacts.mjs'
+      - 'test/e2e/fixtures/**'
+      - 'test/e2e/harness*.mjs'
+      - 'test/e2e/hc-binary.mjs'
+      - 'test/e2e/hc-pins.mjs'
+      - 'test/e2e/load-playwright.mjs'
+      - 'test/e2e/local-guard.mjs'
+      - 'test/e2e/mac-process-helpers.mjs'
+      - 'test/e2e/main-process-patch.mjs'
+      - 'test/e2e/net-helpers.mjs'
+      - 'test/e2e/net-ssh-bootstrap.e2e.mjs'
+      - 'test/e2e/permissions-policy-helpers.mjs'
+      - 'test/e2e/platform*.mjs'
+      - 'test/e2e/proc-table.mjs'
+      - 'test/e2e/smoke-select.mjs'
+      - 'test/helpers/**'
+      - 'test/unit/agent-setup-commands.test.ts'
+      - 'test/unit/bootstrap.test.ts'
+      - 'test/unit/cwd-reporting*.test.ts'
+      - 'test/unit/fs-deny.test.ts'
+      - 'test/unit/install-plan.test.ts'
+      - 'test/unit/link-protocol.test.ts'
+      - 'test/unit/machine-errors.test.ts'
+      - 'test/unit/machine-platform.test.ts'
+      - 'test/unit/network-link-file.test.ts'
+      - 'test/unit/network-link-manager.test.ts'
+      - 'test/unit/remote-scripts.test.ts'
 
 permissions:
   contents: read
@@ -40,4 +77,6 @@ jobs:
           test/unit/install-plan.test.ts
           test/unit/bootstrap.test.ts
           test/unit/machine-errors.test.ts
+      - name: Test the folder report in the bash 3.2 that macOS ships
+        run: npx vitest run test/unit/cwd-reporting-bash.test.ts
       - run: node test/e2e/net-ssh-bootstrap.e2e.mjs

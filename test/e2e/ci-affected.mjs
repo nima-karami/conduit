@@ -39,6 +39,12 @@ export const MAP_SCHEMA = 3;
 const SCENARIO_PATH = /^test\/e2e\/([^/]+)\.e2e\.mjs$/;
 const IMPORT_ONLY_HELPER =
   /^test\/e2e\/(net-helpers|permissions-policy-helpers|conduit-mcp-helpers)\.mjs$/;
+// Only the Mac and Linux jobs run these.
+export const OTHER_PLATFORM_FILES = [
+  'mac-installed-app',
+  'mac-signed-update',
+  'platform-results',
+].map((name) => `${name}.mjs`);
 const LOCAL_IMPORT =
   /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\bnew\s+URL\s*\(\s*)['"](\.\.?\/[^'"]+\.mjs)['"]/g;
 const MCP_PATH =
@@ -72,18 +78,36 @@ export function scenarioUsage(dir, toolNames = registeredToolNames(dir)) {
     const fullPath = join(entry.parentPath, entry.name);
     const file = relative(dir, fullPath).split(sep).join('/');
     const source = readFileSync(fullPath, 'utf8');
-    imports[file] = [...source.matchAll(LOCAL_IMPORT)].map((match) =>
-      posix.join(posix.dirname(file), match[1]),
+    // A file can also be run by path, so one named in any string counts as used.
+    const named = OTHER_PLATFORM_FILES.filter(
+      (other) =>
+        other !== file && new RegExp(`['"\`/]${other.replace('.', '\\.')}['"\`]`).test(source),
     );
+    imports[file] = [
+      ...[...source.matchAll(LOCAL_IMPORT)].map((match) =>
+        posix.join(posix.dirname(file), match[1]),
+      ),
+      ...named,
+    ];
     if (mcpUse.test(source)) mcp.push(file);
   }
   return { imports, mcp: [...dependentFiles(imports, mcp)] };
+}
+
+/** Holds only while nothing else in test/e2e imports or names the file: then the Windows suite can't load it. */
+export function runsOnlyElsewhere(path, imports) {
+  const file = path.replace(/^test\/e2e\//, '');
+  return (
+    OTHER_PLATFORM_FILES.includes(file) &&
+    [...dependentFiles(imports, [file])].every((user) => OTHER_PLATFORM_FILES.includes(user))
+  );
 }
 
 function testSelection({ path, versionOnly }, { all, usage }) {
   if (versionOnly) return all.filter((name) => UPDATES.test(name));
   const direct = SCENARIO_PATH.exec(path);
   if (direct) return all.includes(direct[1]) ? [direct[1]] : [];
+  if (usage && runsOnlyElsewhere(path, usage.imports)) return [];
   const helper = IMPORT_ONLY_HELPER.exec(path);
   if (helper && usage) {
     const dependents = dependentFiles(usage.imports, [`${helper[1]}.mjs`]);
@@ -440,7 +464,7 @@ function main([base, mapFile, outFile]) {
     r = selectAffected(map?.schema === MAP_SCHEMA ? withMapBuildHunks(changed, map) : changed, {
       map,
       all,
-      usage: changed.some(({ path }) => IMPORT_ONLY_HELPER.test(path) || MCP_PATH.test(path))
+      usage: changed.some(({ path }) => path.startsWith('test/e2e/') || MCP_PATH.test(path))
         ? scenarioUsage('test/e2e')
         : undefined,
       core: read('test/e2e/core-smoke.json'),

@@ -1,0 +1,107 @@
+name: linux-native
+
+# What only a real Linux desktop app or a real terminal core can prove. The nightly e2e suite runs on
+# Windows, where these scenarios skip or check only their Windows half, and verify.yml has no hc, so
+# the server test skips there.
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/linux-native.yml'
+      - 'build/fetch-runtime.mjs'
+      - 'build/runtime-pins.json'
+      - 'electron/**'
+      - 'esbuild.mjs'
+      - 'package-lock.json'
+      - 'package.json'
+      - 'server/**'
+      - 'src/**'
+      - 'test/e2e/c2-auth.mjs'
+      - 'test/e2e/c2-peer.mjs'
+      - 'test/e2e/conduit-agent-setup.e2e.mjs'
+      - 'test/e2e/conduit-mcp-helpers.mjs'
+      - 'test/e2e/coverage-capture.mjs'
+      - 'test/e2e/failure-artifacts.mjs'
+      - 'test/e2e/file-manager-integration.e2e.mjs'
+      - 'test/e2e/fixtures/**'
+      - 'test/e2e/goto-matrix.mjs'
+      - 'test/e2e/harness*.mjs'
+      - 'test/e2e/hc-binary.mjs'
+      - 'test/e2e/hc-pins.mjs'
+      - 'test/e2e/load-playwright.mjs'
+      - 'test/e2e/local-guard.mjs'
+      - 'test/e2e/mac-process-helpers.mjs'
+      - 'test/e2e/main-process-patch.mjs'
+      - 'test/e2e/middle-click-fixture.mjs'
+      - 'test/e2e/middle-click-terminal.e2e.mjs'
+      - 'test/e2e/nav-history-fixture.mjs'
+      - 'test/e2e/net-helpers.mjs'
+      - 'test/e2e/net-ssh-bootstrap.e2e.mjs'
+      - 'test/e2e/paste-linux.e2e.mjs'
+      - 'test/e2e/permissions-policy-helpers.mjs'
+      - 'test/e2e/platform*.mjs'
+      - 'test/e2e/primary-selection-close.e2e.mjs'
+      - 'test/e2e/proc-table.mjs'
+      - 'test/e2e/run-smoke.mjs'
+      - 'test/e2e/smoke-select.mjs'
+      - 'test/unit/ensure-server-process.test.ts'
+      - 'tsconfig.json'
+      - 'webview/components/doc-tabs.tsx'
+      - 'webview/components/terminal-pane.tsx'
+      - 'webview/middle-click.ts'
+      - 'webview/terminal-paste.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The version e2e.yml pins.
+  PLAYWRIGHT_VERSION: 1.63.0
+  SCENARIOS: >-
+    conduit-agent-setup file-manager-integration middle-click-terminal net-ssh-bootstrap paste-linux
+    primary-selection-close
+
+jobs:
+  linux-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          HUSKY: '0'
+      # Electron downloads on first launch otherwise, inside the first scenario's time limit.
+      - run: node node_modules/electron/install.js
+      - run: npm run build
+      - run: node build/fetch-runtime.mjs
+      - name: Server lifecycle against the pinned hc
+        run: npx vitest run test/unit/ensure-server-process.test.ts
+        env:
+          CONDUIT_REQUIRE_HC: '1'
+      # Deliberately not a dependency; see e2e.yml.
+      - run: npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+      - name: Linux scenarios
+        run: |
+          node test/e2e/run-smoke.mjs $SCENARIOS --json results.json --artifacts linux-artifacts
+          node test/e2e/platform-results.mjs results.json $SCENARIOS
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-failures
+          path: |
+            results.json
+            linux-artifacts/
+          if-no-files-found: warn
+          retention-days: 7

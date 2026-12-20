@@ -1,10 +1,20 @@
 /**
- * The temporary keychain that signs a Mac build. It never joins the search list, and passwords go
- * through stdin, because other processes can read an argument list.
+ * The temporary keychain that signs a Mac build. Passwords go through stdin, because other
+ * processes can read an argument list.
+ * On a GitHub-hosted runner it joins the user's search list while it exists: codesign there finds no identity
+ * outside that list, even with `--keychain` (measured on macOS 15 and 26). On anyone's own Mac the
+ * list is never changed.
  *   node tools/mac-keychain.mjs create|delete <keychain>
  */
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,7 +38,38 @@ const quoted = (path) => {
   return `"${path}"`;
 };
 
-export function createKeychain({ keychain, p12, password, sha256, run = runCommand }) {
+/** A self-hosted runner can be someone's own Mac, so GITHUB_ACTIONS alone isn't enough. */
+const isGithubMachine = (env) =>
+  env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
+
+// `delete` runs in a later step than `create`, so the list to put back is kept in a file.
+const savedListOf = (keychain) => `${keychain}.search-list.json`;
+
+const setSearchList = (paths, run) =>
+  run('security', ['list-keychains', '-d', 'user', '-s', ...paths]);
+
+function saveSearchList(keychain, run) {
+  const listed = run('security', ['list-keychains', '-d', 'user']);
+  const paths = [...listed.matchAll(/^\s*"(.+)"\s*$/gm)].map(([, path]) => path);
+  writeFileSync(savedListOf(keychain), JSON.stringify(paths));
+  return paths;
+}
+
+function restoreSearchList(keychain, run) {
+  const saved = savedListOf(keychain);
+  if (!existsSync(saved)) return;
+  setSearchList(JSON.parse(readFileSync(saved, 'utf8')), run);
+  rmSync(saved);
+}
+
+export function createKeychain({
+  keychain,
+  p12,
+  password,
+  sha256,
+  run = runCommand,
+  env = process.env,
+}) {
   assertPassword(password);
   if (existsSync(keychain)) throw new Error(`${keychain} already exists`);
   const own = randomBytes(32).toString('hex');
@@ -43,6 +84,8 @@ export function createKeychain({ keychain, p12, password, sha256, run = runComma
   const redact = (text) => text.replaceAll(password, '***').replaceAll(own, '***');
   let complaints = '';
   try {
+    // Before the keychain exists, so the list to put back can't name it.
+    const searchList = isGithubMachine(env) ? saveSearchList(keychain, run) : null;
     complaints = run('security', ['-i'], { input: `${script.join('\n')}\n`, output: 'stderr' });
     // `security -i` can exit 0 after a failed line, so check the result too.
     const certificates = certificateHashes(
@@ -54,6 +97,7 @@ export function createKeychain({ keychain, p12, password, sha256, run = runComma
     if (!identities.toLowerCase().includes(match.sha1)) {
       throw new Error('The keychain has no code-signing identity with a private key');
     }
+    if (searchList) setSearchList([...searchList, keychain], run);
   } catch (error) {
     deleteKeychain(keychain, run);
     // No `cause`: the original error may quote a password.
@@ -62,7 +106,12 @@ export function createKeychain({ keychain, p12, password, sha256, run = runComma
 }
 
 export function deleteKeychain(keychain, run = runCommand) {
-  if (existsSync(keychain)) run('security', ['delete-keychain', keychain]);
+  try {
+    if (existsSync(keychain)) run('security', ['delete-keychain', keychain]);
+  } finally {
+    // After the delete, which edits the list itself.
+    restoreSearchList(keychain, run);
+  }
 }
 
 export function createFromSecrets({ keychain, signingFile, env, run = runCommand }) {
@@ -74,7 +123,7 @@ export function createFromSecrets({ keychain, signingFile, env, run = runCommand
   try {
     const p12 = join(dir, 'certificate.p12');
     writeFileSync(p12, Buffer.from(env.MAC_CSC_LINK, 'base64'), { mode: 0o600 });
-    createKeychain({ keychain, p12, password: env.MAC_CSC_KEY_PASSWORD, sha256, run });
+    createKeychain({ keychain, p12, password: env.MAC_CSC_KEY_PASSWORD, sha256, run, env });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

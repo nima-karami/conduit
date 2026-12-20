@@ -6,7 +6,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -20,15 +20,44 @@ const BIN = {
   trayCheck: join('tools', 'tray-check.mjs'),
 };
 
+const CACHE = join('node_modules', '.cache', 'verify-quick');
+/**
+ * What decides how imports resolve: the lockfiles, and what npm last installed (it writes
+ * node_modules/.package-lock.json). tsc's build info keeps a file's errors until the file changes,
+ * so an import that failed before an install would keep failing after it.
+ */
+const RESOLUTION = [
+  'package-lock.json',
+  join('storybook', 'package-lock.json'),
+  join('node_modules', '.package-lock.json'),
+  join('storybook', 'node_modules', '.package-lock.json'),
+];
+const INSTALLS = { '.': 'npm ci', storybook: 'npm ci --prefix storybook' };
+
+const hash = (...parts) => {
+  const digest = createHash('sha256');
+  for (const part of parts) digest.update(part ?? '\0missing').update('\0');
+  return digest.digest('hex').slice(0, 8);
+};
+const readOrNull = (path) => (existsSync(path) ? readFileSync(path) : null);
+
+/** The command that installs what is missing, or null when both installs are there. */
+export function missingInstall(cwd, exists = existsSync) {
+  const missing = Object.entries(INSTALLS).filter(
+    ([dir]) => !exists(join(cwd, dir, 'node_modules', '.package-lock.json')),
+  );
+  return missing.length ? missing.map(([, command]) => command).join(' && ') : null;
+}
+
 /**
  * The steps, in order. Build info lives under node_modules/.cache, which a worktree may share
- * through a junction, so its file name carries a hash of the checkout path.
+ * through a junction, so its file name carries a hash of the checkout path, then of `RESOLUTION`.
  *
- * @param {{ files: string[], base: string, cwd: string }} o
+ * @param {{ files: string[], base: string, cwd: string, read?: (path: string) => Buffer | string | null }} o
  * @returns {{ name: string, tool: 'biome' | 'tsc' | 'vitest' | 'trayCheck' | 'storyCoverage', args: string[] }[]}
  */
-export function quickSteps({ files, base, cwd }) {
-  const tag = createHash('sha256').update(cwd).digest('hex').slice(0, 8);
+export function quickSteps({ files, base, cwd, read = readOrNull }) {
+  const tag = `${hash(cwd)}-${hash(...RESOLUTION.map((file) => read(join(cwd, file))))}`;
   const steps = [];
   if (files.length) {
     steps.push({
@@ -51,12 +80,7 @@ export function quickSteps({ files, base, cwd }) {
         '--noEmit',
         '--incremental',
         '--tsBuildInfoFile',
-        join(
-          'node_modules',
-          '.cache',
-          'verify-quick',
-          `${cfg.replaceAll('/', '-')}-${tag}.tsbuildinfo`,
-        ),
+        join(CACHE, `${cfg.replaceAll('/', '-')}-${tag}.tsbuildinfo`),
       ],
     });
   }
@@ -66,6 +90,20 @@ export function quickSteps({ files, base, cwd }) {
   if (checkStories) steps.push({ name: 'storybook:coverage', tool: 'storyCoverage', args: [] });
   steps.push({ name: 'vitest --changed', tool: 'vitest', args: ['run', '--changed', base] });
   return steps;
+}
+
+/** Build info this checkout wrote under an older install: it can't be used again, only kept wrongly. */
+export function staleBuildInfo(names, current) {
+  const owner = (name) => name.replace(/-[0-9a-f]{8}\.tsbuildinfo$/, '');
+  const mine = new Set(current.map(owner));
+  return names.filter((name) => mine.has(owner(name)) && !current.includes(name));
+}
+
+function removeStaleBuildInfo(steps) {
+  const current = steps
+    .filter(({ tool }) => tool === 'tsc')
+    .map(({ args }) => args.at(-1).split(/[\\/]/).at(-1));
+  for (const name of staleBuildInfo(readdirSync(CACHE), current)) rmSync(join(CACHE, name));
 }
 
 function git(...args) {
@@ -82,10 +120,17 @@ function main() {
       ...git('ls-files', '--others', '--exclude-standard'),
     ]),
   ].sort();
-  mkdirSync(join('node_modules', '.cache', 'verify-quick'), { recursive: true });
+  const install = missingInstall(process.cwd());
+  if (install) {
+    console.log(`[verify:quick] FAIL packages are not installed: run ${install}`);
+    process.exit(1);
+  }
+  mkdirSync(CACHE, { recursive: true });
+  const steps = quickSteps({ files, base, cwd: process.cwd() });
+  removeStaleBuildInfo(steps);
   console.log(`[verify:quick] ${files.length} changed file(s) since ${base.slice(0, 7)}`);
   let failed = 0;
-  for (const step of quickSteps({ files, base, cwd: process.cwd() })) {
+  for (const step of steps) {
     const t = Date.now();
     const r = spawnSync(process.execPath, [BIN[step.tool], ...step.args], { stdio: 'inherit' });
     const s = ((Date.now() - t) / 1000).toFixed(1);

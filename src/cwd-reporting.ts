@@ -54,10 +54,12 @@ function hasFishCommandFlag(args: string[]): boolean {
  *
  * @param agentId  The agent id (e.g. `shell:pwsh`), or undefined for fallback shells.
  * @param baseArgs The shell's base argument list (as returned by detectShells / registry).
+ * @param env      The environment the shell will start with.
  */
 export function cwdReportingAugmentation(
   agentId: string | undefined,
   baseArgs: string[],
+  env: Readonly<Record<string, string | undefined>> = {},
 ): { args?: string[]; env?: Record<string, string> } | null {
   if (!agentId?.startsWith('shell:')) return null;
 
@@ -71,9 +73,14 @@ export function cwdReportingAugmentation(
 
     case 'shell:bash':
     case 'shell:gitbash': {
-      // Prepend to any inherited PROMPT_COMMAND.
       const emit = `printf '\\033]9;9;%s\\007' "$PWD"`;
-      return { env: { PROMPT_COMMAND: `${emit}; \${PROMPT_COMMAND:-}` } };
+      // Joined here: a `${PROMPT_COMMAND}` left for bash to expand is this hook itself.
+      // Up to 0.82.1 the hook did leave it, and a Conduit started from such a terminal inherits that.
+      const inherited = env.PROMPT_COMMAND?.replaceAll(`${emit}; \${PROMPT_COMMAND:-}`, () => emit);
+      // Conduit started from one of its own terminals already has the hook.
+      if (inherited?.includes(emit)) return { env: { PROMPT_COMMAND: inherited } };
+      // Theirs goes first, to see the real `$?`. A newline also ends one that closes with `;` or a comment.
+      return { env: { PROMPT_COMMAND: inherited ? `${inherited}\n${emit}` : emit } };
     }
 
     case 'shell:fish': {

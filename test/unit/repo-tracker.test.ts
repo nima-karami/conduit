@@ -599,6 +599,103 @@ describe('createRepoTracker', () => {
     expect(h.reads).toEqual([{ root: '/w/A', lines: true }]);
   });
 
+  it('a demand rise while a shown run interrogates is met by that same run', async () => {
+    const h = harness();
+    h.visible.add('s1');
+    const release = h.gateInterrogations();
+    h.tracker.setSessionRepos('s1', [info('/w/A', 'home')]);
+    await flush(0);
+    expect(h.interrogations).toEqual(['/w/A']);
+    h.wants.add('s1');
+    h.tracker.linesDemandChanged();
+    release();
+    await settleAll();
+    expect(h.reads).toEqual([{ root: '/w/A', lines: true }]);
+    expect(h.tracker.snapshotsFor('s1')['/w/A'].lines).toBe(true);
+  });
+
+  it('a demand rise left to a run that then fails before reading still gets its read', async () => {
+    const h = harness();
+    h.visible.add('s1');
+    const release = h.gateInterrogations();
+    h.tracker.setSessionRepos('s1', [info('/w/A', 'home')]);
+    await flush(0);
+    // An answer that throws when read stands in for any unexpected error before the read.
+    h.git.set('/w/A', {
+      get failure(): undefined {
+        h.git.delete('/w/A');
+        throw new Error('boom');
+      },
+    } as unknown as GitInterrogation);
+    h.wants.add('s1');
+    h.tracker.linesDemandChanged();
+    release();
+    await settleAll();
+    expect(h.logs.map((l) => l.msg)).toContain('[repo-tracker] refresh failed');
+    expect(h.reads).toEqual([{ root: '/w/A', lines: true }]);
+  });
+
+  it('an interrogation that keeps throwing with lines wanted runs a bounded number of times', async () => {
+    const h = harness();
+    h.visible.add('s1');
+    h.wants.add('s1');
+    let answers = 0;
+    // Owed meta first, so every later mark carries meta, then a throw on every answer.
+    h.git.set('/w/A', {
+      info: { kind: 'none' },
+      get failure() {
+        answers++;
+        if (answers === 1) return 'timeout';
+        throw new Error('boom');
+      },
+    } as unknown as GitInterrogation);
+    h.tracker.setSessionRepos('s1', [info('/w/A', 'home')]);
+    await flush(0);
+    const release = h.gateInterrogations();
+    h.tracker.onWatchedPath(edit('/w/A/a.ts'));
+    await settleAll();
+    h.tracker.linesDemandChanged();
+    release();
+    await flush(10_000);
+    expect(h.interrogations.length).toBeLessThanOrEqual(5);
+  });
+
+  it('a read that throws is not taken for a demand still waiting on it', async () => {
+    const h = harness();
+    h.visible.add('s1');
+    h.wants.add('s1');
+    h.readResult.set('/w/A', {
+      get ok(): boolean {
+        throw new Error('boom');
+      },
+    } as unknown as RepoRead);
+    h.tracker.setSessionRepos('s1', [info('/w/A', 'home')]);
+    await settleAll();
+    await flush(60_000);
+    expect(h.reads).toEqual([{ root: '/w/A', lines: true }]);
+  });
+
+  it('a hidden run before its read does not stand in for a demand rise', async () => {
+    const h = harness();
+    h.visible.add('s1');
+    h.tracker.setSessionRepos('s1', [info('/w/A', 'home')]);
+    await settleAll();
+    h.visible.delete('s1');
+    h.tracker.visibilityChanged();
+    h.clear();
+    const release = h.gateInterrogations();
+    h.tracker.sessionTurnEnded('s1');
+    await flush(10_000);
+    expect(h.interrogations).toEqual(['/w/A']);
+    h.visible.add('s1');
+    h.wants.add('s1');
+    h.tracker.visibilityChanged();
+    h.tracker.linesDemandChanged();
+    release();
+    await settleAll();
+    expect(h.reads.at(-1)).toEqual({ root: '/w/A', lines: true });
+  });
+
   it('a demand rise during a run reading names only re-reads with lines', async () => {
     const h = harness();
     h.visible.add('s1');

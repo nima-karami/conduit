@@ -1,7 +1,26 @@
-import { isAbsolute, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 const withSlashes = (path: string) => path.replaceAll('\\', '/');
+
+/** The files a stylesheet loads. Vite inlines them, so its module graph never names them. */
+export function stylesheetFiles(file: string, read = (path: string) => readFileSync(path, 'utf8')) {
+  const files = new Set<string>();
+  const pending = [file];
+  for (const sheet of pending) {
+    const text = read(sheet).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const match of text.matchAll(/(?:url\(\s*|@import\s+(?!url\())(["']?)([^"')\s]+)\1/g)) {
+      const target = match[2];
+      if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(target)) continue;
+      const path = resolve(dirname(sheet), target.split(/[?#]/)[0]);
+      if (files.has(path)) continue;
+      files.add(path);
+      if (path.endsWith('.css')) pending.push(path);
+    }
+  }
+  return [...files];
+}
 
 export function bundleReport(repo: string): Plugin {
   return {
@@ -36,6 +55,10 @@ export function bundleReport(repo: string): Plugin {
           seen.add(id);
           const file = repoFile(id);
           if (file) files.add(file);
+          if (file?.endsWith('.css')) {
+            for (const path of stylesheetFiles(join(repo, file)))
+              files.add(withSlashes(relative(repo, path)));
+          }
           const info = this.getModuleInfo(id);
           if (info) pending.push(...info.importedIds, ...info.dynamicallyImportedIds);
         }
@@ -55,7 +78,12 @@ export function bundleReport(repo: string): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'story-modules.json',
-        source: JSON.stringify({ modules: [...modules].map(withSlashes).sort(), stories, preview }),
+        source: JSON.stringify({
+          modules: [...modules].map(withSlashes).sort(),
+          stories,
+          preview,
+          build: JSON.parse(readFileSync(join(repo, 'storybook/out/build-inputs.json'), 'utf8')),
+        }),
       });
     },
   };
