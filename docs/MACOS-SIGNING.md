@@ -157,3 +157,8 @@ electron-builder doesn't list untrusted certificates, so `identity` stays `null`
 the helper apps, `node` and `conduit-hc`, then the app. It takes `CONDUIT_MAC_KEYCHAIN` and
 `CONDUIT_MAC_SHA256`. With neither, the build is unsigned and loses its `app-update.yml`, so it never
 looks for updates. With only one, the build fails.
+
+On a GitHub-hosted runner, `codesign` finds the certificate only in a keychain on the user's search
+list, so [tools/mac-keychain.mjs](../tools/mac-keychain.mjs) adds the temporary keychain there. It puts
+the earlier list back when it deletes the keychain, or when creating it fails. It never changes the
+list on your own Mac.

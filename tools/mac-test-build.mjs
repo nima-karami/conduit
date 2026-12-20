@@ -116,7 +116,7 @@ export function buildTestApp(args, { root, platform, env, run = runCommand, comp
     const build = copyProject({ root, project, version: args.version, run });
     compile(project, buildEnv);
     if (certificate) {
-      createKeychain({ keychain, p12: args.cert, ...certificate, run });
+      createKeychain({ keychain, p12: args.cert, ...certificate, run, env });
       buildEnv.CONDUIT_MAC_KEYCHAIN = keychain;
       buildEnv.CONDUIT_MAC_SHA256 = certificate.sha256;
     }

@@ -7,6 +7,7 @@ export function createKeychain(options: {
   password: string;
   sha256: string;
   run?: Run;
+  env?: Record<string, string | undefined>;
 }): void;
 export function deleteKeychain(keychain: string, run?: Run): void;
 export function createFromSecrets(options: {
