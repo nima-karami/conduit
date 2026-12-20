@@ -27,6 +27,7 @@ import {
   runScenario,
   showRightView,
 } from './harness.mjs';
+import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 
 if (!e2ePlatformSupported()) {
   console.log('[html-viewer] SKIP — suite does not run on this platform (macOS)');
@@ -138,6 +139,27 @@ runScenario('html-viewer', async ({ app, page, log }) => {
     'the allow bar offers Allow',
   );
   log(`remote load blocked and surfaced: "${barText?.trim()}" ✓`);
+
+  // ── The tab's menu offers the page's own entries, after the path ones ────
+  const htmlTab = page.locator('.tabbar [role="tab"]', { hasText: 'report.html' });
+  await htmlTab.dblclick(); // a preview tab's menu has an extra Keep Open
+  await page.waitForSelector('.tabbar [role="tab"][aria-selected="true"]:not(.tab--preview)');
+  await htmlTab.click({ button: 'right' });
+  await assertMenuGroups(page, 'HTML editor tab', [
+    [
+      'Close',
+      'Close others',
+      'Close to the right',
+      'Close to the left',
+      'Close all',
+      'Reopen closed tab',
+    ],
+    ['Copy path', 'Copy name', REVEAL, 'View source', 'Open externally'],
+    ['Split Right', 'Move to Other Group'],
+  ]);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.ctxmenu', { state: 'detached' });
+  log('the HTML tab menu adds View source and Open externally to the path group ✓');
 
   // ── Source toggle round-trips ────────────────────────────────────────────
   await page.locator('.viewer__toggle', { hasText: 'View source' }).first().click();

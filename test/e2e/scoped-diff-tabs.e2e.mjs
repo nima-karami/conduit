@@ -35,6 +35,7 @@ import {
   tapBridge,
 } from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
+import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 
 const NAME = 'scoped-diff-tabs';
 if (!e2ePlatformSupported()) {
@@ -272,6 +273,18 @@ async function stagedAndUnstagedTabs(page) {
 
 async function unscopedOpenerUnchanged(page) {
   await (await changeRow(page, 'Changes', 'both.ts')).click({ button: 'right' });
+  await assertMenuGroups(
+    page,
+    'change row',
+    [
+      ['Open diff', 'Open file'],
+      ['Copy path', REVEAL],
+      ['Stage all', 'Unstage all'],
+      ['Stash changes', 'Pop stash'],
+      ['Discard all changes'],
+    ],
+    ['Discard all changes'],
+  );
   await page.getByRole('menuitem', { name: 'Open diff', exact: true }).click();
   await waitActiveTab(page, 'both.ts');
   const all = await waitDiff(page, { added: [STAGED_MARK, UNSTAGED_MARK] });

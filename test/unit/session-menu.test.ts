@@ -106,6 +106,7 @@ describe('buildSessionMenu — entries, order and separators', () => {
     expect(labels(items)).toEqual([...HEAD, ...ATTENTION, ...TAIL]);
     expect(seps(items)).toEqual(['Timed message…', 'Rename', 'Copy home path', 'Close']);
     expect(items[0].separatorBefore).toBeFalsy();
+    expect(labels(items.filter((i) => i.danger))).toEqual(['Close', 'Close others', 'Close all']);
   });
 
   it('puts Move under next to the existing move actions', () => {

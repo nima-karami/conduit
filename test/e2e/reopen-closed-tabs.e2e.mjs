@@ -1,6 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert, captureHiddenWindow, openSession, runCommand, runScenario } from './harness.mjs';
+import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 import {
   activeSessionId,
   clickLine,
@@ -129,6 +130,18 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await dirty.click({ button: 'right' });
   const unavailable = page.getByRole('menuitem', { name: /Reopen closed tab/i });
   await unavailable.waitFor({ state: 'visible' });
+  await assertMenuGroups(page, 'editor tab', [
+    [
+      'Close',
+      'Close others',
+      'Close to the right',
+      'Close to the left',
+      'Close all',
+      'Reopen closed tab',
+    ],
+    ['Copy path', 'Copy name', REVEAL],
+    ['Split Right', 'Move to Other Group'],
+  ]);
   assert(await unavailable.isDisabled(), 'Cancel does not add a reopen entry');
   await page.keyboard.press('Escape');
   const tabsBeforeCancelUndo = await page.locator('[data-tabid^="file:"]').count();
