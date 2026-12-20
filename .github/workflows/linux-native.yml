@@ -39,8 +39,6 @@ on:
       - 'webview/components/terminal-pane.tsx'
       - 'webview/middle-click.ts'
       - 'webview/terminal-paste.ts'
-  push:
-    branches: ['ci/platform/linux*']
 
 permissions:
   contents: read
