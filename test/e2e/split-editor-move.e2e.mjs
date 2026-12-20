@@ -185,7 +185,8 @@ async function waitReviewSettled(page, g) {
 }
 
 // The bundled closures own the saved anchor and measured slots; debugger logpoints observe
-// those values without changing the scroll/restore code under test.
+// those values without changing the scroll/restore code under test. `waitReviewSettled` waits on
+// the saved anchor, so losing that point fails here by name; the other points only explain a failure.
 async function traceReviewMove(page) {
   const cdp = await page.context().newCDPSession(page);
   const scripts = [];
@@ -204,36 +205,19 @@ async function traceReviewMove(page) {
     return { lineNumber, match: lines[lineNumber].match(pattern) };
   };
   const save = at('function mergeReviewViewState(', /store\.set\((\w+), (\w+)\)/);
-  const restore = at(
-    '// webview/components/review-view.tsx',
-    /const (\w+) = (?:\w+ \? )?getViewState\((\w+)\)/,
-  );
-  const restored = at(lines[restore.lineNumber], /(\w+)\.scrollTop = (\w+);/);
-  const measured = at('const slot = cardHeight + GAP', /(\w+)\.set\((\w+), (\w+)\)/);
-  const previous = at(
-    'const slot = cardHeight + GAP',
-    /const (\w+) = (\w+)\.get\((\w+)\) \?\? estimateSlot/,
-  );
   const [saveId, next] = save.match.slice(1);
-  const [saved, restoreId] = restore.match.slice(1);
-  const [element, top] = restored.match.slice(1);
-  const [table, key, slot] = measured.match.slice(1);
-  const [oldHeight, previousTable] = previous.match.slice(1);
-  assert(table === previousTable, 'RV diagnostics: previous and next heights use different tables');
   const points = [
     [
       save.lineNumber,
       `(window.__rvSaved ??= {})[${saveId}] = {topPath: ${next}.topPath, offset: ${next}.offset}`,
     ],
-    [
-      restored.lineNumber + 1,
-      `console.log('[RV restore]', JSON.stringify({id: ${restoreId}, saved: {topPath: ${saved}.topPath, offset: ${saved}.offset}, requested: ${top}, actual: ${element}.scrollTop}))`,
-    ],
-    [
-      measured.lineNumber,
-      `console.log('[RV onMeasure]', JSON.stringify({key: ${key}, old: ${oldHeight}, next: ${slot}, width: scrollerRef.current?.clientWidth, scrollTop: scrollerRef.current?.scrollTop, group: scrollerRef.current?.closest('.editor-group')?.dataset.group}))`,
-    ],
   ];
+  try {
+    points.push(...explainingPoints(lines, at));
+  } catch (error) {
+    // A refactor may reshape these lines; that must not hide the assertions they explain.
+    log(`[RV diagnostics unavailable] ${error.message}`);
+  }
   const listener = (message) => {
     if (message.text().startsWith('[RV ')) log(message.text());
   };
@@ -248,6 +232,34 @@ async function traceReviewMove(page) {
     page.off('console', listener);
     await cdp.detach();
   };
+}
+
+function explainingPoints(lines, at) {
+  const restore = at(
+    '// webview/components/review-view.tsx',
+    /const (\w+) = (?:\w+ \? )?getViewState\((\w+)\)/,
+  );
+  const restored = at(lines[restore.lineNumber], /(\w+)\.scrollTop = (\w+);/);
+  const measured = at('const slot = cardHeight + GAP', /(\w+)\.set\((\w+), (\w+)\)/);
+  const previous = at(
+    'const slot = cardHeight + GAP',
+    /const (\w+) = (\w+)\.get\((\w+)\) \?\? estimatedSlot/,
+  );
+  const [saved, restoreId] = restore.match.slice(1);
+  const [element, top] = restored.match.slice(1);
+  const [table, key, slot] = measured.match.slice(1);
+  const [oldHeight, previousTable] = previous.match.slice(1);
+  assert(table === previousTable, 'RV diagnostics: previous and next heights use different tables');
+  return [
+    [
+      restored.lineNumber + 1,
+      `console.log('[RV restore]', JSON.stringify({id: ${restoreId}, saved: {topPath: ${saved}.topPath, offset: ${saved}.offset}, requested: ${top}, actual: ${element}.scrollTop}))`,
+    ],
+    [
+      measured.lineNumber,
+      `console.log('[RV onMeasure]', JSON.stringify({key: ${key}, old: ${oldHeight}, next: ${slot}, width: scrollerRef.current?.clientWidth, scrollTop: scrollerRef.current?.scrollTop, group: scrollerRef.current?.closest('.editor-group')?.dataset.group}))`,
+    ],
+  ];
 }
 
 async function pressMove(page, g, key) {
@@ -363,12 +375,7 @@ try {
   await phaseMoveOneGroup(page);
 
   await phaseMove(page);
-  // The trace reads bundle internals that refactors legitimately reshape; losing it must not
-  // hide the Review assertions it exists to explain.
-  const stopReviewTrace = await traceReviewMove(page).catch((error) => {
-    console.log(`[RV diagnostics unavailable] ${error.message}`);
-    return async () => {};
-  });
+  const stopReviewTrace = await traceReviewMove(page);
   try {
     await phaseReviewMove(page);
   } finally {
