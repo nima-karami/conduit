@@ -125,7 +125,7 @@ async function connectInspector(pid, startedAfter) {
     for (const { reject } of waiting.values()) reject(new Error(`${pid} closed its inspector`));
     waiting.clear();
   };
-  return (expression) =>
+  const evaluate = (expression) =>
     new Promise((resolve, reject) => {
       nextId += 1;
       waiting.set(nextId, { resolve, reject });
@@ -143,6 +143,12 @@ async function connectInspector(pid, startedAfter) {
       }
       return result.result.value;
     });
+  const detach = () =>
+    new Promise((resolve) => {
+      socket.addEventListener('close', resolve);
+      socket.close();
+    });
+  return { evaluate, detach };
 }
 
 /** Runs in the page: keeps what the host sends, for the checks to read. */
@@ -163,7 +169,7 @@ function recordHostMessages() {
 
 /** Attaches to the copy `pid`, started after the time `startedAfter`, once its window is up. */
 export async function attach(pid, startedAfter) {
-  const evaluate = await connectInspector(pid, startedAfter);
+  const { evaluate, detach } = await connectInspector(pid, startedAfter);
   const inMain = (fn, ...args) =>
     evaluate(`(${fn})(process.mainModule.require('electron'), ...${JSON.stringify(args)})`);
   const inPage = (fn, ...args) =>
@@ -177,6 +183,8 @@ export async function attach(pid, startedAfter) {
 
   const app = {
     pid,
+    /** Needed before the app can exit: Node waits for a connected debugger to leave. */
+    detach,
     inMain,
     inPage,
     version: () => inMain(({ app: electronApp }) => electronApp.getVersion()),

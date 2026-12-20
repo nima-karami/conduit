@@ -70,27 +70,22 @@ function install(dir) {
 }
 
 async function quit(app) {
-  // The reply is lost when the app exits first.
-  await app
-    .inMain(({ app: electronApp }) => setImmediate(() => electronApp.quit()))
-    .catch(() => {});
-  await confirmIfAsked(app);
+  await app.inMain(({ app: electronApp }) => setImmediate(() => electronApp.quit()));
+  await confirmQuit(app);
   await waitFor('the app to quit', () => mainPids().length === 0);
 }
 
-/** A running agent makes Conduit ask first. An idle shell may not, and the app may be gone. */
-async function confirmIfAsked(app) {
+/** The shell is still running, so Conduit asks before a quit and before an update. */
+async function confirmQuit(app) {
   const primary = '.confirm .confirm__actions .btn:last-child';
-  const asked = await waitFor(
-    'the app to ask or leave',
-    async () =>
-      !isAlive(app.pid) ||
-      (await app.inPage((query) => Boolean(document.querySelector(query)), primary)),
-    15_000,
-  ).catch(() => false);
-  if (!asked || !isAlive(app.pid)) return;
-  step(`it asks: ${await app.inPage(() => document.querySelector('.confirm').innerText)}`);
+  await waitFor('Conduit to ask about the running session', () =>
+    app.inPage((query) => Boolean(document.querySelector(query)), primary),
+  );
+  step(
+    `it asks: ${JSON.stringify(await app.inPage(() => document.querySelector('.confirm').innerText))}`,
+  );
   await app.click(primary);
+  await app.detach();
 }
 
 async function refusesForeignUpdate({ feed, identity, folder }) {
@@ -146,7 +141,7 @@ async function installsOwnUpdate({ feed, identity, sessionId, shell }) {
   step('ready; clicking Relaunch to update');
   const clicked = Date.now();
   await before.click('[data-update-toast] .update-card__action');
-  await confirmIfAsked(before);
+  await confirmQuit(before);
 
   // Nothing here starts the new version: macOS's updater has to.
   const newPid = await waitFor(
