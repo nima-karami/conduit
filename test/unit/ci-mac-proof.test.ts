@@ -129,6 +129,56 @@ describe('a failed signed Mac update test on the tree', () => {
       ],
     };
     expect(gate('after', going).refused).toBe(false);
+    // Any finished attempt, not only the last.
+    const retried = {
+      [`actions/workflows/mac-update.yml/runs?${since}`]: [
+        { workflow_runs: [{ ...passed, run_attempt: 2, status: 'in_progress' }] },
+      ],
+      'actions/runs/7/attempts/1/jobs': [{ jobs: [] }],
+      'actions/runs/7/attempts/2/jobs': [{ jobs: [] }],
+    };
+    expect(gate('after', retried)).toMatchObject({
+      refused: true,
+      lines: [expect.stringContaining('https://x/runs/7, attempt 1, lists no jobs')],
+    });
+  });
+
+  // Shapes copied from GitHub's jobs API, names changed.
+  const cancelledOnRunner = {
+    conclusion: 'cancelled',
+    created_at: '2026-08-10T21:34:53Z',
+    started_at: '2026-08-10T21:34:55Z',
+    completed_at: '2026-08-10T21:35:42Z',
+    runner_id: 1000000548,
+    runner_name: 'GitHub Actions 1000000548',
+    runner_group_name: 'GitHub Actions',
+    status: 'completed',
+    steps: [],
+  };
+  const neverTaken = {
+    conclusion: 'cancelled',
+    created_at: '2026-08-06T21:13:34Z',
+    started_at: '2026-08-06T21:13:34Z',
+    completed_at: '2026-08-06T21:28:35Z',
+    runner_id: 0,
+    runner_name: '',
+    runner_group_name: '',
+    status: 'completed',
+    steps: [],
+  };
+  const withJob = (shape: object) => ({
+    'actions/runs/9/attempts/1/jobs': [{ jobs: [{ ...shape, name: 'mac-update / mac-update' }] }],
+  });
+
+  it('blocks on a test cancelled after a runner took it, even with no steps listed', () => {
+    expect(gate('after', withJob(cancelledOnRunner)).refused).toBe(true);
+    const { runner_name: _, ...byId } = cancelledOnRunner;
+    expect(gate('after', withJob(byId)).refused).toBe(true);
+    expect(gate('after', withJob({ ...cancelledOnRunner, runner_id: 0 })).refused).toBe(true);
+  });
+
+  it('ignores a cancelled test no runner took, however long it waited', () => {
+    expect(gate('after', withJob(neverTaken)).refused).toBe(false);
   });
 
   it('is not blocked by a job no runner took, another job, another tree or a fork', () => {

@@ -23,13 +23,16 @@ const TESTS = {
 };
 
 /**
- * A failure, a time limit, or a cancel after the job began (a hung test stopped by hand, or a limit
- * GitHub reports as a cancel). A job no runner ever took ran nothing, so it says nothing.
+ * A failure, a time limit, or a cancel after a runner took the job (a hung test stopped by hand, or a
+ * limit GitHub reports as a cancel). Such a job can list no steps, so the runner is what shows it
+ * began. A job no runner took ran nothing and says nothing, however long it waited for one.
  */
 function failedTest(job) {
   if (job.conclusion === 'failure' || job.conclusion === 'timed_out') return true;
+  if (job.conclusion !== 'cancelled') return false;
   return (
-    job.conclusion === 'cancelled' &&
+    Boolean(job.runner_name) ||
+    job.runner_id > 0 ||
     (job.steps ?? []).some((step) => step.conclusion && step.conclusion !== 'skipped')
   );
 }
