@@ -73,6 +73,7 @@ import {
 } from '../src/file-service';
 import { folderKey } from '../src/folder-key';
 import { locateFolder } from '../src/folder-locate';
+import { FOLDER_PROBE_RPC_MS } from '../src/folder-probe';
 import { type DndOpts, fsCopy, fsMove } from '../src/fs-dnd';
 import { fsImport, type ImportConflictPolicy } from '../src/fs-import';
 import {
@@ -176,7 +177,7 @@ import {
   upsertRepo,
 } from '../src/repo-history';
 import { detectRepos, scanSessionRepos } from '../src/repo-scan';
-import { createRepoScanScheduler } from '../src/repo-scan-scheduler';
+import { createRepoScanScheduler, shouldDeferRepoScanOnHide } from '../src/repo-scan-scheduler';
 import { revealActionFor } from '../src/reveal-action';
 import {
   contentHash,
@@ -1249,6 +1250,11 @@ app.whenReady().then(() => {
       /** The TS index's per-root state, so a scenario can see a leak no window would show. */
       indexState: () =>
         [...projectIndexState].map(([root, s]) => ({ root, windows: [...s.streams.keys()] })),
+      backgroundRepoRefresh: (id: string, root: string) => ({
+        visible: gitDemand.isVisible(id),
+        scanDeferred: deferredRepoScans.has(id),
+        scheduler: repoTrackerHost.tracker.backgroundRefreshState(root),
+      }),
     };
   }
 
@@ -1396,6 +1402,11 @@ app.whenReady().then(() => {
     },
     (ids) => {
       for (const id of ids) {
+        // A hidden session still needs its initial repo list for turn-end refreshes.
+        if (
+          !shouldDeferRepoScanOnHide(store.get(id)?.repos !== undefined, repoScanner.hasPending(id))
+        )
+          continue;
         repoScanner.forget(id);
         deferredRepoScans.add(id);
       }
@@ -1477,7 +1488,12 @@ app.whenReady().then(() => {
       repoTrackerHost.tracker.setSessionRepos(sessionId, repos);
       afterReposChanged();
     },
-    onError: (sessionId, e) => log.error('repo', `scan failed for ${sessionId}: ${String(e)}`),
+    onError: (sessionId, e) => {
+      log.error('repo', `scan failed for ${sessionId}: ${String(e)}`);
+      const session = store.get(sessionId);
+      if (session && session.repos === undefined && !gitDemand.isVisible(sessionId))
+        deferredRepoScans.add(sessionId);
+    },
   });
   const scheduleRepoScan = (sessionId: string, force = false) => {
     if (!force && store.get(sessionId)?.repos !== undefined && !gitDemand.isVisible(sessionId)) {
@@ -3300,7 +3316,11 @@ app.whenReady().then(() => {
           replyHere({
             type: 'folder:probeResult',
             requestId: m.requestId,
-            ...(await callServer('sessions.probeFolders', { paths: m.paths })),
+            ...(await callServer(
+              'sessions.probeFolders',
+              { paths: m.paths },
+              { timeoutMs: FOLDER_PROBE_RPC_MS },
+            )),
           });
           break;
         case 'fs:copyImage': {
@@ -5172,6 +5192,15 @@ app.whenReady().then(() => {
       }
       const message = err instanceof Error ? err.message : String(err);
       log.error('ipc', `handler failed: ${m.type}`, { message });
+      if (m.type === 'folder:probe' && typeof m.requestId === 'number') {
+        replyHere({
+          type: 'folder:probeResult',
+          requestId: m.requestId,
+          results: [],
+          error: 'probe-failed',
+        });
+        return;
+      }
       replyHere({ type: 'error', message });
     }
   }

@@ -1,3 +1,7 @@
+export function shouldDeferRepoScanOnHide(hasRepos: boolean, scanPending: boolean): boolean {
+  return hasRepos || !scanPending;
+}
+
 export function createRepoScanScheduler<T>(deps: {
   scan: (sessionId: string) => Promise<T>;
   apply: (sessionId: string, result: T) => void;
@@ -28,6 +32,7 @@ export function createRepoScanScheduler<T>(deps: {
     }
   };
   return {
+    hasPending: (id: string) => scans.has(id),
     schedule(id: string) {
       const entry = scans.get(id) ?? { version: 0, running: false, dirty: false };
       scans.set(id, entry);

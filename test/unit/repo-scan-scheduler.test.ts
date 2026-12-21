@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createRepoScanScheduler } from '../../src/repo-scan-scheduler';
+import { createRepoScanScheduler, shouldDeferRepoScanOnHide } from '../../src/repo-scan-scheduler';
 
 afterEach(() => vi.useRealTimers());
 
@@ -47,3 +47,15 @@ it('forget drops in-flight results and queued rescans', async () => {
   expect(applied).toEqual([]);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it.each([
+  [false, true, false],
+  [false, false, true],
+  [true, true, true],
+  [true, false, true],
+])(
+  'decides whether to defer on hide with repos=%s and a pending scan=%s',
+  (hasRepos, pending, expected) => {
+    expect(shouldDeferRepoScanOnHide(hasRepos, pending)).toBe(expected);
+  },
+);

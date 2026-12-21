@@ -33,8 +33,6 @@ await windowsOnlyScenario('demand-watch', 'cmd.exe shell sessions');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-/** Mirrors src/repo-refresh-scheduler.ts BACKGROUND_COOLDOWN_MS (an .mjs can't import the TS). */
-const BACKGROUND_COOLDOWN_MS = 10_000;
 
 function initRepo(root) {
   mkdirSync(root, { recursive: true });
@@ -200,7 +198,28 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   };
 
   const sidA = await openSession(page, { path: repoA, agentId: 'shell:cmd' });
+  // Hiding a session must still allow its first scan to register repos for turn-end refreshes.
+  await app.evaluate(() => globalThis.__conduitHold.hold('scan'));
   const sidB = await openSession(page, { path: repoB, agentId: 'shell:cmd' });
+  const refreshB = () =>
+    app.evaluate(
+      (_electron, { id, root }) => {
+        const { visible, scanDeferred, scheduler } = globalThis.__conduitHold.backgroundRepoRefresh(
+          id,
+          root,
+        );
+        return { visible, scanDeferred, scheduler, now: Date.now() };
+      },
+      { id: sidB, root: repoB },
+    );
+  await until(
+    async () => {
+      const status = await refreshB();
+      return { ...status, ok: status.visible };
+    },
+    5000,
+    'B never became visible before hiding',
+  );
   const sidC = await openSession(page, { path: repoC, agentId: 'shell:cmd' });
   log('sessions', JSON.stringify({ sidA, sidB, sidC }));
 
@@ -222,9 +241,20 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   log('1 ✓ AC-1 only the shown repo holds a watch');
 
   // ── 2. AC-2/3: writes into hidden B run no git ─────────────────────────────
+  await app.evaluate(() => globalThis.__conduitHold.release('scan'));
+  await until(
+    async () => {
+      const status = await refreshB();
+      const { scheduler } = status;
+      return {
+        ...status,
+        ok: scheduler !== null && !scheduler.pending && !scheduler.running,
+      };
+    },
+    20_000,
+    'B did not finish its first scan and refresh while hidden',
+  );
   await settleGit();
-  // Step 3 times B's cooldown from its last run, which this reset would otherwise erase.
-  const lastRunB = Math.max(0, ...(await gitCalls(repoB)).map((c) => c.at));
   await resetGit();
   writeFileSync(join(repoB, 'seed.txt'), `seed-${Date.now()}\n`);
   writeFileSync(join(repoB, 'b-one.txt'), 'one\n');
@@ -235,15 +265,27 @@ runScenario('demand-watch', async ({ app, page, log }) => {
     assert(p.git.length === 0, `AC-2/3: hidden writes ran git for B: ${fmt(p.git)}`);
     assert(p.live.length === 0, `AC-1: B gained a watch: ${JSON.stringify(p.live)}`);
   }
+  assert((await handles(repoC)) === 0, 'AC-1: C gained a watch after the scans were released');
   log('2 ✓ AC-2/3 hidden writes run no git');
 
   // ── 3. AC-4: a reported turn end in hidden B refreshes it once ─────────────
-  // A turn-end mark inside the hidden cooldown of B's last run arms only at lastStart + 10 s
-  // (spec §3.4), outside this step's window; start the turn after it.
-  {
-    const gap = lastRunB + BACKGROUND_COOLDOWN_MS + 500 - Date.now();
-    if (gap > 0) await wait(gap);
-  }
+  // Separate B's turn-end refresh from startup work and its trailing cooldown (spec §3.4).
+  await until(
+    async () => {
+      const status = await refreshB();
+      const { scheduler, now } = status;
+      return {
+        ...status,
+        ok:
+          scheduler !== null &&
+          !scheduler.pending &&
+          !scheduler.running &&
+          (scheduler.eligibleAt === null || now >= scheduler.eligibleAt),
+      };
+    },
+    20_000,
+    'B never became eligible for its turn-end refresh',
+  );
   await resetGit();
   const completionsB = () =>
     page.evaluate(

@@ -2107,6 +2107,7 @@ body.resizing .panel__resize::after {
 }
 .ns-folder__home,
 .ns-folder__missing,
+.ns-folder__probe-error,
 .ns-folder__make {
   flex: 0 0 auto;
   padding: 3px 8px;
@@ -2123,6 +2124,11 @@ body.resizing .panel__resize::after {
   font-weight: 600;
   color: var(--amber);
   background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.ns-folder__probe-error {
+  font-weight: 600;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 .ns-folder__make {
   border: 0;

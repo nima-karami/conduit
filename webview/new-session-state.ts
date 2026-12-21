@@ -10,9 +10,10 @@ import type { AgentDefinition } from '../src/types';
 /** Spec §2.3 counts home among the 32, so a dialog session always fits the host's home + MAX_ROOTS. */
 export const MAX_DIALOG_FOLDERS = MAX_ROOTS;
 export interface FolderProbe {
-  exists: boolean;
+  exists?: boolean;
   branch?: string;
   detached?: boolean;
+  error?: 'folder-unreadable' | 'branch-unreadable';
 }
 export interface NewSessionState {
   machineId: string | null;
@@ -49,6 +50,7 @@ export type NewSessionAction =
   | { type: 'setProject'; projectId: string | null }
   | { type: 'newProject'; name: string }
   | { type: 'probed'; results: FolderProbeResult[] }
+  | { type: 'probeFailed'; paths: string[] }
   | { type: 'revalidate' }
   | { type: 'clearStartError' }
   | { type: 'start' }
@@ -180,11 +182,17 @@ export function reduceNewSession(
       const probes = { ...s.probes };
       for (const r of a.results) {
         probes[folderKey(r.path)] = {
-          exists: r.exists,
+          ...(r.folderUnreadable ? { error: 'folder-unreadable' } : { exists: r.exists }),
           ...(r.branch === undefined ? {} : { branch: r.branch }),
           ...(r.detached ? { detached: true } : {}),
+          ...(r.branchUnreadable ? { error: 'branch-unreadable' } : {}),
         };
       }
+      return { ...s, probes };
+    }
+    case 'probeFailed': {
+      const probes = { ...s.probes };
+      for (const path of a.paths) probes[folderKey(path)] = { error: 'folder-unreadable' };
       return { ...s, probes };
     }
     case 'revalidate': {

@@ -14,7 +14,7 @@ vi.mock('../../webview/bridge', () => ({
   },
 }));
 
-import { requestHost } from '../../webview/host-request';
+import { requestHost, requestHostUntilAbort } from '../../webview/host-request';
 
 const emit = (m: HostToWebview) => {
   for (const l of [...h.listeners]) l(m);
@@ -56,6 +56,25 @@ describe('requestHost', () => {
     expect(h.listeners.size).toBe(1);
     vi.advanceTimersByTime(500);
     expect(await p).toBeNull();
+    expect(h.listeners.size).toBe(0);
+  });
+
+  it('unsubscribes a request when its owner aborts it', async () => {
+    const controller = new AbortController();
+    const p = requestHostUntilAbort(pick, ['folder:picked'], controller.signal);
+    expect(h.listeners.size).toBe(1);
+    controller.abort();
+    expect(await p).toBeNull();
+    expect(h.listeners.size).toBe(0);
+  });
+
+  it('does not post a request for an owner that has already aborted it', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      requestHostUntilAbort(pick, ['folder:picked'], controller.signal),
+    ).resolves.toBeNull();
+    expect(h.posted).toHaveLength(0);
     expect(h.listeners.size).toBe(0);
   });
 
