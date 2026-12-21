@@ -119,8 +119,7 @@ runScenario('server-runtime', async ({ log }) => {
         .map((e) => e.data)
         .join('');
     const ringFile = async (sessionId) => {
-      services.scrollback.flushPending();
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await services.scrollback.flushPending();
       return readFile(join(directory, `scrollback-${sessionId}.json`), 'utf8');
     };
     const labels = (sessionId, ids) => ({
