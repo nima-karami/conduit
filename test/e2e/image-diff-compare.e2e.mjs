@@ -4,6 +4,7 @@ import { rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   assert,
+  captureHiddenWindow,
   fixtureMkdtemp,
   openHistory,
   openReview,
@@ -292,7 +293,14 @@ async function checkSwipeDivider(page, diff, divider) {
   await stage.press('Control+0');
 }
 
-async function checkFlip(page, diff) {
+async function saveWindow(app, name) {
+  // The hidden Review can stop painting before DevTools gets a frame for the screenshot.
+  const png = await captureHiddenWindow(app);
+  assert(png, `could not capture ${name}`);
+  writeFileSync(join(process.env.E2E_ARTIFACT_DIR, name), Buffer.from(png, 'base64'));
+}
+
+async function checkFlip(app, page, diff) {
   const stage = diff.locator('.imgdiff__stage');
   const original = diff.locator('[data-side="original"] img');
   const changed = diff.locator('[data-side="changed"] img');
@@ -360,9 +368,7 @@ async function checkFlip(page, diff) {
       );
       const [originalPixel, changedPixel] = await samplePixels(page, [left, right], y);
       if ((originalPixel[0] !== 0x28 || changedPixel[0] !== 0x45) && process.env.E2E_ARTIFACT_DIR) {
-        await page.screenshot({
-          path: join(process.env.E2E_ARTIFACT_DIR, 'swipe-pixel-failure.png'),
-        });
+        await saveWindow(app, 'swipe-pixel-failure.png');
       }
       assert(
         originalPixel[0] === 0x28,
@@ -420,7 +426,7 @@ async function compareRange(page) {
 
 await runScenario(
   'image-diff-compare',
-  async ({ page, log }) => {
+  async ({ app, page, log }) => {
     page.setDefaultTimeout(12000);
     // Removed by the harness once the app, whose processes hold it, has gone.
     const root = fixtureMkdtemp('conduit-image-compare-');
@@ -433,7 +439,7 @@ await runScenario(
     const after = await geometry(card);
     assert(after.height === initial.height, 'zoom and pan must not resize the card');
     assert(after.scrollTop === initial.scrollTop, 'zoom and pan must not scroll the list');
-    await checkFlip(page, card.locator('.imgdiff'));
+    await checkFlip(app, page, card.locator('.imgdiff'));
     await checkReviewScroll(page, card);
     log(
       'working Review: fitted pixels, stable card and scroll, linked zoom and pan, A/B and slider pixels',
@@ -473,9 +479,7 @@ await runScenario(
       .getByText('Could not read image — no preview.')
       .waitFor();
     if (process.env.E2E_ARTIFACT_DIR) {
-      await page.screenshot({
-        path: join(process.env.E2E_ARTIFACT_DIR, 'image-diff-notices.png'),
-      });
+      await saveWindow(app, 'image-diff-notices.png');
     }
 
     await compareRange(page);
