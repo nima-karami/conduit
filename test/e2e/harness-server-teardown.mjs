@@ -414,25 +414,25 @@ export async function leftRunning({
  * hc can outlive every command-line marker: a systemd service starts with the profile in its
  * environment, and can still be starting when the first server probe runs.
  */
-function linuxHcProcesses(names) {
-  return readProcTable().flatMap(({ pid, comm }) => {
+function linuxHcProcesses(names, { readTable = readProcTable, readFile = readFileSync } = {}) {
+  return readTable().flatMap(({ pid, comm }) => {
     if (!/^(conduit-hc|herdr-core|hc)$/.test(comm)) return [];
     try {
-      const env = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+      const env = readFile(`/proc/${pid}/environ`, 'utf8').split('\0');
       if (
         !env.includes(`HC_SESSION=${names.hcSession}`) ||
         !env.includes(`XDG_STATE_HOME=${names.hcStateHome}`)
       ) {
         return [];
       }
-      const [bin, command] = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+      const [bin, command] = readFile(`/proc/${pid}/cmdline`, 'utf8').split('\0');
       if (
         !/^(conduit-hc|herdr-core|hc)$/.test(basename(bin)) ||
         !['serve', 'hold'].includes(command)
       ) {
         return [];
       }
-      const cgroup = readFileSync(`/proc/${pid}/cgroup`, 'utf8');
+      const cgroup = readFile(`/proc/${pid}/cgroup`, 'utf8');
       const units = cgroup.match(/\/hc-(?:serve|hold)-[a-f0-9]+\.service(?=\n|$)/g) ?? [];
       return [{ pid, unit: units[0]?.slice(1) }];
     } catch (e) {
@@ -442,16 +442,16 @@ function linuxHcProcesses(names) {
   });
 }
 
-function stopLinuxHc(processes, log) {
+function stopLinuxHc(processes, log, exec, kill = killTree) {
   for (const { pid, unit } of processes) {
     log(`teardown: stopping late hc ${unit ?? pid}`);
     if (unit) {
-      const stopped = realExec('systemctl', ['--user', 'stop', unit], {
+      const stopped = exec('systemctl', ['--user', 'stop', unit], {
         timeout: LEFTOVER_WAIT_MS,
       });
       if (stopped.status === 0) continue;
     }
-    killTree(pid);
+    kill(pid);
   }
 }
 
@@ -463,7 +463,7 @@ const realExec = (bin, args, opts) =>
  * @param {{ userDataDir: string, log: (...a: any[]) => void, platform?: string, tmpdir: string,
  *   env?: Record<string, string | undefined>, exec?: Exec, stopAll?: typeof stopAllViaServer,
  *   appVersion?: string, listProcs?: () => ProcessRow[],
- *   waitMs?: number }} o
+ *   waitMs?: number, linuxProc?: {readTable: typeof readProcTable, readFile: typeof readFileSync, kill: typeof killTree} }} o
  */
 export async function teardownScenarioServer({
   userDataDir,
@@ -476,6 +476,7 @@ export async function teardownScenarioServer({
   appVersion,
   listProcs,
   waitMs = LEFTOVER_WAIT_MS,
+  linuxProc,
 }) {
   const names = teardownNames(userDataDir, platform, tmpdir);
   assertOwnSession(names.hcSession, env.HC_SESSION);
@@ -510,7 +511,10 @@ export async function teardownScenarioServer({
     try {
       for (;;) {
         const left = profileLeftovers(list(), userDataDir, names);
-        const linuxHc = !simulated && platform === 'linux' ? linuxHcProcesses(names) : [];
+        const linuxHc =
+          platform === 'linux' && (!simulated || linuxProc)
+            ? linuxHcProcesses(names, linuxProc)
+            : [];
         const endpoints = simulated ? [] : await leftRunning({ userDataDir, tmpdir, platform });
         const survivors = [
           ...left.map((p) => `${p.ProcessId} ${p.Name}`),
@@ -526,7 +530,7 @@ export async function teardownScenarioServer({
             log(`teardown: STILL RUNNING for this profile: ${survivors.join(', ')}`);
             return false;
           }
-          if (linuxHc.length) stopLinuxHc(linuxHc, log);
+          if (linuxHc.length) stopLinuxHc(linuxHc, log, exec, linuxProc?.kill);
           await stop();
         }
         // A quiet snapshot can fall between the endpoint probe and a queued service starting.

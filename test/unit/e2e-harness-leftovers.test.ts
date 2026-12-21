@@ -228,6 +228,50 @@ describe('teardownScenarioServer leftovers', () => {
     expect(quiet).toBe(true);
   });
 
+  it('falls back to the owned PID when systemd cannot stop its late hc service', async () => {
+    const dir = '/tmp/conduit-ud-linux-leftovers';
+    const names = td.teardownNames(dir, 'linux', '/tmp');
+    const own = [`HC_SESSION=${names.hcSession}`, `XDG_STATE_HOME=${names.hcStateHome}`];
+    const unit = 'hc-serve-0123abcd.service';
+    const calls: string[][] = [];
+    const killed: number[] = [];
+    const quiet = await td.teardownScenarioServer({
+      userDataDir: dir,
+      tmpdir: '/tmp',
+      platform: 'linux',
+      env: { CONDUIT_HC_BINARY: '/test/conduit-hc' },
+      appVersion: '1.0.0',
+      stopAll: async () => ({ outcome: 'no-server' }),
+      exec: (bin: string, args: string[]) => {
+        calls.push([bin, ...args]);
+        return { status: bin === 'systemctl' ? 1 : 0 };
+      },
+      linuxProc: {
+        readTable: () =>
+          [101, 102, 103]
+            .filter((pid) => !killed.includes(pid))
+            .map((pid) => ({ pid, comm: 'conduit-hc' })),
+        readFile: (file: string) => {
+          const [, pid, leaf] = /\/proc\/(\d+)\/(\w+)/.exec(file) ?? [];
+          if (leaf === 'environ') {
+            if (pid === '102') return [own[0], 'XDG_STATE_HOME=/other'].join('\0');
+            if (pid === '103') return ['HC_SESSION=conduit-other', own[1]].join('\0');
+            return own.join('\0');
+          }
+          if (leaf === 'cmdline') return '/test/conduit-hc\0serve\0';
+          return `0::/user.slice/user-1000.slice/user@1000.service/app.slice/${unit}\n`;
+        },
+        kill: (pid: number) => killed.push(pid),
+      },
+      log: () => {},
+    });
+    expect(quiet).toBe(true);
+    expect(calls.filter(([bin]) => bin === 'systemctl')).toEqual([
+      ['systemctl', '--user', 'stop', unit],
+    ]);
+    expect(killed).toEqual([101]);
+  });
+
   it('is silent when the profile has nothing left', async () => {
     expect((await run(() => [])).some((l) => l.includes('STILL RUNNING'))).toBe(false);
   });
