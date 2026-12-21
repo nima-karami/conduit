@@ -126,8 +126,14 @@ try {
   log('E1 ✓ two groups, right active with b.ts');
 
   // E2
-  await page.waitForSelector(`${G(1)} .monaco-editor`, { timeout: 15000 });
-  await page.waitForSelector(`${G(2)} .monaco-editor`, { timeout: 15000 });
+  await page
+    .locator(`${G(1)} .monaco-editor`)
+    .first()
+    .waitFor({ timeout: 15000 });
+  await page
+    .locator(`${G(2)} .monaco-editor`)
+    .first()
+    .waitFor({ timeout: 15000 });
   await page.locator(`${G(2)} .monaco-editor`).click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.type('X');
@@ -263,7 +269,7 @@ try {
     timeout: 45000,
   });
   await revealSessionRow(page, sid);
-  await page.waitForSelector(`.session:has-text("${repoName}")`, { timeout: 20000 });
+  await page.locator(`.session:has-text("${repoName}")`).first().waitFor({ timeout: 20000 });
   await page.locator('.session', { hasText: repoName }).first().click();
   await page
     .waitForFunction(() => document.querySelectorAll('.editor-group').length === 2, null, {

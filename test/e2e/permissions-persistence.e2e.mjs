@@ -11,7 +11,15 @@ import {
   tapMcp,
   until,
 } from './conduit-mcp-helpers.mjs';
-import { assert, closeApp, launchApp, runScenario, stopServer } from './harness.mjs';
+import {
+  assert,
+  cleanupProfiles,
+  closeApp,
+  evaluateMain,
+  launchApp,
+  runScenario,
+  stopServer,
+} from './harness.mjs';
 
 const userDataDir = fakeAgentProfile('permissions-persistence');
 const { env } = isolatedHome(userDataDir);
@@ -437,7 +445,8 @@ await runScenario(
             `wrong screenshot theme ${theme}`,
           );
           for (const width of [1320, 1024]) {
-            await app.evaluate(
+            await evaluateMain(
+              app,
               (electron, width) =>
                 electron.BrowserWindow.getAllWindows()[0].setContentSize(width, 820),
               width,
@@ -896,7 +905,7 @@ await runScenario(
         await second.cleanup();
       }
     } finally {
-      for (const themed of themedApps) await themed.cleanup();
+      await cleanupProfiles(...themedApps.map((app) => ({ app })));
     }
   },
   { userDataDir, env },

@@ -8,7 +8,7 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
-import { openSession, profileDir, REPO, tapBridge, typeLine } from './harness.mjs';
+import { evaluateMain, openSession, profileDir, REPO, tapBridge, typeLine } from './harness.mjs';
 import { projectedAssignment, saveAssignmentPage } from './permissions-policy-helpers.mjs';
 
 /** The installed-CLI fake (plan 2026-10-27-conduit-mcp-install T5.1); reads Install's entry. */
@@ -115,7 +115,7 @@ export const normalizePath = (value) => {
 export function conduitCommand(app) {
   // The server writes the entry with its own node (process.execPath), which the unpackaged layout
   // (electron/runtime-layout.ts) takes from CONDUIT_NODE_BINARY or else the first node on PATH.
-  return app.evaluate(({ app: electronApp }) => {
+  return evaluateMain(app, ({ app: electronApp }) => {
     const { existsSync } = process.getBuiltinModule('node:fs');
     const path = process.getBuiltinModule('node:path');
     const exe = process.platform === 'win32' ? 'node.exe' : 'node';
@@ -246,11 +246,8 @@ export async function openFake(page, path, { projectId, agentId = FAKE_AGENT_ID 
     agentId,
     ...(projectId !== undefined ? { projectId } : {}),
   });
-  const ok = await until(
-    () => records(sessionId, 'READY').some((r) => r.tools.includes('list_sessions')),
-    30_000,
-  );
-  if (!ok) throw new Error(`fake agent in ${sessionId} never reported READY with tools`);
+  const ok = await until(() => toolsSeen(sessionId).includes('list_sessions'), 30_000);
+  if (!ok) throw new Error(`fake agent in ${sessionId} never listed Conduit's tools`);
   const handle = await handleOf(page, sessionId);
   return { sessionId, handle };
 }
@@ -333,12 +330,20 @@ export function setMessaging(page, on) {
   );
 }
 
-/** The session's current tool list: its last re-list after a list_changed, else its first. */
-export function toolsSeen(sessionId) {
-  const relisted = records(sessionId, 'TOOLS');
+/**
+ * A fake agent's current tool list: its last re-list after a list_changed, else its first. READY
+ * alone is not enough to wait on: the shim answers an empty list until Conduit's server is
+ * connected, and the tools then arrive through list_changed.
+ * @param {(kind: string) => any[]} recordsOf the agent's records of one kind
+ */
+export function currentTools(recordsOf) {
+  const relisted = recordsOf('TOOLS');
   if (relisted.length > 0) return relisted[relisted.length - 1].tools;
-  return records(sessionId, 'READY')[0]?.tools ?? [];
+  return recordsOf('READY')[0]?.tools ?? [];
 }
+
+/** `currentTools` of a session in this scenario's own records dir. */
+export const toolsSeen = (sessionId) => currentTools((kind) => records(sessionId, kind));
 
 const SEG = { On: 'on', Off: 'off', Ask: 'ask', Inherit: 'inherit' };
 // A layer field equal to the lower point is absent from the projection, so a wait for it never ends.

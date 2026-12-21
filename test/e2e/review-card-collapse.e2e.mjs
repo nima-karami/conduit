@@ -57,10 +57,13 @@ runScenario('review-card-collapse', async ({ page, log }) => {
   await openSession(page, { path: root.replace(/\\/g, '/') });
 
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
 
   // Wait for the big card's diff to render (its hunk rows appear once the host streams the diff).
-  await page.waitForSelector(`${bigSel} .rhunks .rline`, { state: 'attached', timeout: 20000 });
+  await page
+    .locator(`${bigSel} .rhunks .rline`)
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
 
   // (a) BOUNDED portion: the all-add 1000-line file renders ≈PORTION rows, not all 1000.
   const bigRows = await page.$$eval(`${bigSel} .rline`, (els) => els.length);
@@ -84,7 +87,10 @@ runScenario('review-card-collapse', async ({ page, log }) => {
 
   // (a2) ALWAYS-WRAP: a 4000-char unbreakable line must NOT produce a horizontal scrollbar —
   // the row's scrollWidth stays within its clientWidth (spec 2026-06-29-review-changes-polish §11).
-  await page.waitForSelector(`${longSel} .rhunks .rline`, { state: 'attached', timeout: 20000 });
+  await page
+    .locator(`${longSel} .rhunks .rline`)
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
   const wrap = await page.$eval(`${longSel} .rline`, (el) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
@@ -180,7 +186,7 @@ runScenario('review-card-collapse', async ({ page, log }) => {
 
   // Expand again → body returns.
   await page.$eval(`${bigSel} .rcard__toggle`, (el) => el.click());
-  await page.waitForSelector(`${bigSel} .rhunks`, { state: 'attached', timeout: 8000 });
+  await page.locator(`${bigSel} .rhunks`).first().waitFor({ state: 'attached', timeout: 8000 });
   const reExpanded = await page.getAttribute(`${bigSel} .rcard__toggle`, 'aria-expanded');
   log(`re-expanded: aria-expanded=${reExpanded}`);
   assert(

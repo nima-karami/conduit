@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeDTO } from '../../src/protocol';
 import { ReviewView } from '../../webview/components/review-view';
+import { getReviewNav } from '../../webview/review-nav-store';
 import { setNoteTarget } from '../../webview/review-note-target';
 import { reviewViewKey } from '../../webview/review-repos';
 import { reviewSourceKey } from '../../webview/review-scope';
@@ -141,5 +142,61 @@ describe('Review scroll ownership on mount', () => {
     expect(scroller.scrollTop).toBe(1008);
     resize(225, 184);
     expect(scroller.scrollTop).toBe(2008);
+  });
+});
+
+describe('Review navigator scroll ownership', () => {
+  function pickFile(index: number) {
+    const navigator = getReviewNav();
+    if (!navigator) throw new Error('Review navigator missing');
+    act(() => navigator.onPick(navigator.files[index]));
+  }
+
+  function growPreviousCard() {
+    const observer = observers.find(({ target }) => target.matches('.rcard[data-path="f09.txt"]'));
+    if (!observer) throw new Error('Previous card measurement observer missing');
+    cardHeight = 384;
+    act(() => observer.report());
+  }
+
+  it.each([
+    { source: 'navigator', jump: () => pickFile(10) },
+    {
+      source: 'note glyph',
+      jump: () =>
+        act(() => setNoteTarget({ root: '/repo', path: 'f10.txt', line: 1, noteId: 'clamped' })),
+    },
+  ])('keeps the file anchored after a clamped jump from the $source', ({ jump }) => {
+    const scroller = mount();
+    let limit = 1950;
+    let scrollTop = scroller.scrollTop;
+    Object.defineProperties(scroller, {
+      scrollHeight: { get: () => limit + scroller.clientHeight },
+      scrollTop: {
+        get: () => scrollTop,
+        set: (next: number) => {
+          scrollTop = Math.min(next, limit);
+        },
+      },
+    });
+
+    jump();
+    expect(scroller.scrollTop).toBe(1950);
+    limit = 3000;
+    growPreviousCard();
+    expect(scroller.scrollTop).toBe(2200);
+  });
+
+  it('yields to a manual scroll while earlier cards are still measuring', () => {
+    const scroller = mount();
+    pickFile(10);
+    expect(scroller.scrollTop).toBe(2000);
+    act(() => {
+      scroller.scrollTop = 1920;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    growPreviousCard();
+    expect(scroller.scrollTop).toBe(1920);
   });
 });

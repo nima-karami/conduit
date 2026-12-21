@@ -21,6 +21,7 @@ import {
   assert,
   createProject,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -66,11 +67,11 @@ async function rowMenu(page, sid, item) {
   await page
     .locator(`[data-agent-tree] .session[data-sessionid="${sid}"]`)
     .click({ button: 'right', position: { x: 30, y: 10 } });
-  await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
   await page
     .locator('.ctxmenu__item', { has: page.locator('.ctxmenu__label', { hasText: item }) })
     .click();
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 /** This window's persisted sidebarUi, or null until the debounced layout write lands. */
@@ -178,13 +179,14 @@ try {
   );
   assert(order0[0].startsWith('group:'), `the tree opens with a group header, got ${order0[0]}`);
 
-  const bounds = await app1.evaluate(({ BrowserWindow }) =>
+  const bounds = await evaluateMain(app1, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].getBounds(),
   );
   const projectsBefore = await page.evaluate(() =>
     Object.fromEntries((window.__sessions || []).map((s) => [s.id, s.projectId ?? null])),
   );
-  const windowCountBefore = await app1.evaluate(
+  const windowCountBefore = await evaluateMain(
+    app1,
     ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
   );
   // Use a point outside the window: a handled drop must consume dragend before tear-out.
@@ -223,7 +225,8 @@ try {
       (window.__sessions || []).some((s) => s.id === child && s.treeParentId === parent),
     { child: sid2, parent: sid1 },
   );
-  const windowCountAfter = await app1.evaluate(
+  const windowCountAfter = await evaluateMain(
+    app1,
     ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
   );
   assert(windowCountAfter === windowCountBefore, 'the handled drop does not tear out a window');
@@ -254,7 +257,7 @@ try {
 
   await selectSpace(page, projectId);
   const rowSel = `[data-agent-tree] .session[data-sessionid="${sid1}"]`;
-  await page.waitForSelector(rowSel, { state: 'attached', timeout: 5000 });
+  await page.locator(rowSel).first().waitFor({ state: 'attached', timeout: 5000 });
   assert(
     (await page.locator(`[data-agent-tree] .session[data-sessionid="${sid2}"]`).count()) === 0,
     'selecting dnd-proj hides the agent without a Space',
@@ -263,7 +266,7 @@ try {
   assert((await header.getAttribute('aria-expanded')) === 'true', 'Pinned starts expanded');
 
   await header.click();
-  await page.waitForSelector(rowSel, { state: 'detached', timeout: 5000 });
+  await page.locator(rowSel).first().waitFor({ state: 'detached', timeout: 5000 });
   assert(
     (await header.getAttribute('aria-expanded')) === 'false',
     'a folded group says aria-expanded=false',

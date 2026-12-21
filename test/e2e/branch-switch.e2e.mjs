@@ -1,18 +1,20 @@
 /**
  * Slice B — git branch SWITCHER (FULL, runtime-observable).
  *
- * Drives the REAL hidden Electron app: seeds a throwaway git repo with two branches
- * (main + feature) as a session cwd, opens the repo head's branch chip menu, and asserts the
- * host's safe switch semantics across the IPC boundary (a mock wouldn't count). Every
+ * Drives the REAL hidden Electron app: seeds a throwaway git repo with four branches as a session
+ * cwd, opens the repo head's branch chip menu, and asserts the host's safe switch semantics across
+ * the IPC boundary (a mock wouldn't count). Every
  * git:refsResult / git:switchResult must echo the repo's root (docs/specs/archive/2026-09-23-mf-changes.md
  * §2.3, AC6):
- *   - git:refsResult lists both branches, current marked; the chip menu lists them too.
- *   - pick feature in the chip menu while idle+clean → ok=true; session.repoGit[root].branch
- *     becomes 'feature', the chip reads feature and its live region announces
- *     "Switched to feature"; home unchanged.
+ *   - git:refsResult lists every branch, current marked; the chip menu lists them, current first.
+ *   - filter while idle+clean with a real pointer resting on a lower match, then Enter → the top
+ *     match, not the row under the pointer, is switched to: ok=true, session.repoGit[root].branch
+ *     and the chip read feat-alpha, the live region announces it; home unchanged. (The gate's
+ *     cases are in test/unit/picker-menus-resting-pointer.test.ts.)
  *   - switch while the session is BUSY → ok=false reason='busy'; NO checkout ran.
  *   - switch with a DIRTY tree → ok=false reason='dirty'; NO checkout ran.
  *   - invalid (bogus) ref → ok=false reason='failed'; NO checkout ran.
+ *   - a click on a row switches too.
  *
  * Captures a screenshot of the open dropdown to .autoloop/evidence/branch-switch.png.
  * Skips gracefully if git is unavailable or on non-win32 (the app/harness is Windows-only).
@@ -54,6 +56,7 @@ if (!hasGit()) {
 
 const log = makeLog('branch-switch');
 const tmps = [];
+const BRANCHES = ['main', 'feat-alpha', 'feat-beta', 'fix-gamma'];
 const evidenceDir = join(REPO, '.autoloop', 'evidence');
 mkdirSync(evidenceDir, { recursive: true });
 
@@ -63,7 +66,7 @@ function git(root, args) {
     .trim();
 }
 
-function mkRepoTwoBranches() {
+function mkRepoWithBranches() {
   const root = mkdtempSync(join(tmpdir(), 'conduit-brsw-'));
   tmps.push(root);
   try {
@@ -78,7 +81,7 @@ function mkRepoTwoBranches() {
   writeFileSync(join(root, 'a.txt'), 'one\n');
   git(root, ['add', '-A']);
   git(root, ['commit', '-m', 'init']);
-  git(root, ['branch', 'feature']);
+  for (const b of BRANCHES.slice(1)) git(root, ['branch', b]);
   return root;
 }
 
@@ -135,6 +138,64 @@ async function postSwitch(page, sid, repoRoot, ref) {
   return waitSwitch(page);
 }
 
+/** Rests the real pointer on the second row, then filters so a lower match slides under it. */
+async function filterUnderRestingPointer(page, rows) {
+  const box = await rows.nth(1).boundingBox();
+  assert(box, 'the second row should have a box');
+  const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  await page.mouse.move(at.x - 30, at.y, { steps: 1 });
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  await page.keyboard.type('feat');
+  await page.waitForFunction(
+    () => document.querySelectorAll('.branch-chip-menu .git-branch-menu__row').length === 2,
+    null,
+    { timeout: 5000 },
+  );
+  // Chromium sends the stationary pointer a same-point move after layout on its own schedule;
+  // sending one here makes the row under it see exactly that, without moving. Input dispatch
+  // returns once the page has handled the move, and two frames let anything it set render.
+  await page.evaluate(() => {
+    window.__restingMoves = [];
+    addEventListener(
+      'pointermove',
+      (e) => {
+        const row = e.target instanceof Element ? e.target.closest('.git-branch-menu__row') : null;
+        window.__restingMoves.push(row?.textContent?.trim() ?? null);
+      },
+      { capture: true },
+    );
+  });
+  await page.mouse.move(at.x, at.y);
+  const state = await page.evaluate(
+    ({ x, y }) =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const list = [...document.querySelectorAll('.branch-chip-menu .git-branch-menu__row')];
+            const under = document.elementFromPoint(x, y)?.closest('.git-branch-menu__row');
+            resolve({
+              moves: window.__restingMoves,
+              labels: list.map((el) => el.textContent?.trim()),
+              under: under?.matches(':hover') ? under.textContent?.trim() : null,
+              active: list.findIndex((el) => el.classList.contains('ctxmenu__item--active')),
+            });
+          }),
+        ),
+      ),
+    at,
+  );
+  log('resting pointer:', JSON.stringify(state));
+  assert(
+    state.moves.at(-1) === 'feat-beta',
+    `the same-point move should reach feat-beta, got ${JSON.stringify(state.moves)}`,
+  );
+  assert(state.under === 'feat-beta', `the pointer should hover feat-beta, got ${state.under}`);
+  assert(
+    state.active === 0 && state.labels[0] === 'feat-alpha',
+    `the top match should stay active under the resting pointer, got ${JSON.stringify(state)}`,
+  );
+}
+
 let launched;
 try {
   launched = await launchApp();
@@ -142,7 +203,7 @@ try {
   await tapBridge(page);
   await tapGit(page);
 
-  const repo = mkRepoTwoBranches().replace(/\\/g, '/');
+  const repo = mkRepoWithBranches().replace(/\\/g, '/');
   const sid = await openSession(page, { path: repo });
   log('opened session on main:', sid);
 
@@ -173,24 +234,23 @@ try {
     .waitForFunction(() => window.__refs ?? null, null, { timeout: 5000 })
     .then((h) => h.jsonValue());
   log('git:refsResult:', JSON.stringify(refs));
-  assert(refs.branches.includes('main'), 'refs must include main');
-  assert(refs.branches.includes('feature'), 'refs must include feature');
+  for (const b of BRANCHES) assert(refs.branches.includes(b), `refs must include ${b}`);
   assert(refs.current === 'main', `current must be main, got ${refs.current}`);
   assert(sameRoot(refs.repoRoot, repoRoot), `refs must echo repoRoot, got ${refs.repoRoot}`);
   const menu = page.locator('.branch-chip-menu');
   const rows = menu.locator('.git-branch-menu__row');
   await rows.first().waitFor({ state: 'visible', timeout: 5000 });
-  const rowNames = await rows.allTextContents();
+  const rowNames = (await rows.allTextContents()).map((t) => t.trim());
   assert(
-    rowNames.some((t) => t.includes('main')) && rowNames.some((t) => t.includes('feature')),
-    `chip menu must list main + feature, got ${JSON.stringify(rowNames)}`,
+    JSON.stringify(rowNames) === JSON.stringify(BRANCHES),
+    `chip menu must list the current branch, then the rest, got ${JSON.stringify(rowNames)}`,
   );
   const checked = await menu.locator('[role="menuitemradio"][aria-checked="true"]').textContent();
   assert(checked?.includes('main'), `current row must be main, got ${checked}`);
   await page.screenshot({ path: join(evidenceDir, 'branch-switch.png') });
-  log('PASS: refs list both branches, current marked, repoRoot echoed ✓');
+  log('PASS: refs list every branch, current marked, repoRoot echoed ✓');
 
-  // ── Pick feature in the chip menu while idle + clean → ok=true, branch becomes feature ──
+  // ── Filter under a resting pointer, then Enter, while idle + clean → the top match ──
   // The shell's startup output keeps the session busy for a busy window; the switch is only
   // "idle" once that has drained.
   await page.waitForFunction(
@@ -201,29 +261,30 @@ try {
   await page.evaluate(() => {
     window.__switch = null;
   });
-  await menu.locator('[role="menuitemradio"]', { hasText: 'feature' }).click();
+  await filterUnderRestingPointer(page, rows);
+  await page.keyboard.press('Enter');
   const r1 = await waitSwitch(page);
   log('switch idle+clean result:', JSON.stringify(r1));
   assert(r1.ok === true, `expected ok=true, got ${JSON.stringify(r1)}`);
   assert(sameRoot(r1.repoRoot, repoRoot), `switch must echo repoRoot, got ${r1.repoRoot}`);
-  await gitForSession(page, sid, repo, 'feature', 5000);
+  await gitForSession(page, sid, repo, 'feat-alpha', 5000);
   await page.waitForFunction(
     () =>
       document.querySelector('.repo-head .branch-chip .branch-chip__ref-label')?.textContent ===
-      'feature',
+      'feat-alpha',
     null,
     { timeout: 5000 },
   );
   const live = await page.locator('.repo-head .branch-chip__live').textContent();
-  assert(live === 'Switched to feature', `live region must announce the switch, got "${live}"`);
+  assert(live === 'Switched to feat-alpha', `live region must announce the switch, got "${live}"`);
   const onDisk1 = git(repo, ['symbolic-ref', '--short', 'HEAD']);
-  assert(onDisk1 === 'feature', `on-disk HEAD should be feature, got ${onDisk1}`);
+  assert(onDisk1 === 'feat-alpha', `on-disk HEAD should be feat-alpha, got ${onDisk1}`);
   const homeAfter = await page.evaluate(
     (id) => (window.__sessions || []).find((s) => s.id === id)?.home ?? null,
     sid,
   );
   assert(homeAfter === homeBefore, 'home must be unchanged by a switch');
-  log('PASS: idle+clean switch to feature works; home unchanged ✓');
+  log('PASS: Enter switched to the top match; home unchanged ✓');
 
   // ── Switch while BUSY → ok=false reason=busy, no checkout ───────────────────
   // Start a long-running process so the host marks the session busy; wait for the
@@ -286,6 +347,18 @@ try {
   assert(headAfterBogus === headBeforeBogus, 'no checkout may run for an unknown ref');
   assert(sameRoot(r4.repoRoot, repoRoot), `failed refusal must echo repoRoot, got ${r4.repoRoot}`);
   log('PASS: invalid ref rejected, no checkout ✓');
+
+  // ── A click on a row ───────────────────────────────────────────────────────
+  await page.evaluate(() => {
+    window.__switch = null;
+  });
+  await page.locator('.repo-head .branch-chip').click();
+  await menu.locator('[role="menuitemradio"]', { hasText: 'main' }).click();
+  const r5 = await waitSwitch(page);
+  assert(r5.ok === true, `expected the clicked row to switch, got ${JSON.stringify(r5)}`);
+  const onDisk5 = git(repo, ['symbolic-ref', '--short', 'HEAD']);
+  assert(onDisk5 === 'main', `on-disk HEAD should be main, got ${onDisk5}`);
+  log('PASS: a clicked row switches ✓');
 
   log('PASS ✓ branch chip switcher: all assertions passed');
   await launched.cleanup();

@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { installGitProbe, readGitProbe, resetGitProbe, statusCalls } from './git-probe.mjs';
 import {
   assert,
+  evaluateMain,
   openChangesTab,
   openSession,
   removeDir,
@@ -231,7 +232,7 @@ runScenario('repo-tracker-fanout', async ({ app, page, log }) => {
     );
     log('ticket card → list from cache, 0 new status');
 
-    const ownWatches = await app.evaluate(() => globalThis.__gitDirWatches);
+    const ownWatches = await evaluateMain(app, () => globalThis.__gitDirWatches);
     const watchesOf = (dir) => Object.entries(ownWatches).find(([k]) => k === key(dir))?.[1] ?? 0;
     // repoA/.git is the shown worktree's common dir, so the ticket needs it; repoB is hidden-only.
     assert(

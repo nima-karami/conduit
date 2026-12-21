@@ -1,3 +1,4 @@
+import { pauseOverlayBackground } from './hidden-window-frames.mjs';
 /**
  * overlay-popovers (spec docs/specs/archive/2026-09-07-overlay-layers.md, plan
  * docs/plans/2026-09-07-overlay-layers.plan.md T3.0) — real-app proof that the two bespoke
@@ -29,10 +30,12 @@ import {
   closeApp,
   finishScenario,
   launchApp,
+  leaveTerminalFocus,
   makeLog,
   openReview,
   openSession,
   profileDir,
+  runCommand,
 } from './harness.mjs';
 
 const log = makeLog('overlay-popovers');
@@ -54,8 +57,9 @@ function seedNeonProfile() {
 
 let launched;
 try {
-  launched = await launchApp({ userDataDir: seedNeonProfile() });
+  launched = await launchApp({ userDataDir: seedNeonProfile(), defaultBackground: true });
   const { app, page } = launched;
+  await pauseOverlayBackground(page);
 
   // ── (2) Compare ref combobox list must not be clipped under Neon ───────────────────────────
   const rootA = mkdtempSync(join(tmpdir(), 'conduit-overlay-popovers-cmp-'));
@@ -74,7 +78,7 @@ try {
     { timeout: 10000 },
   );
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   log('session A open on Neon, Review tab open ✓');
 
   // The commit picker is one of the three menus that portal themselves and carry `.ctxmenu`
@@ -83,7 +87,7 @@ try {
   // fixed` lands in body flow (below the fold), and every click-based assertion still passes
   // because Playwright scrolls a target into view first.
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 8000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 8000 });
   const anchored = await page.evaluate(() => {
     // measured while the picker is open, before the Compare row is clicked
     const menu = document.querySelector('.commit-picker');
@@ -120,7 +124,16 @@ try {
   await page
     .locator('.commit-picker__list .commit-picker__row', { hasText: 'Compare refs…' })
     .click();
-  await page.waitForSelector('.compare-dialog', { state: 'visible', timeout: 8000 });
+  await page.locator('.compare-dialog').first().waitFor({ state: 'visible', timeout: 8000 });
+  // The loading marker also disappears when the app fails to read refs.
+  await page
+    .locator('.compare-dialog__loading')
+    .first()
+    .waitFor({ state: 'detached', timeout: 15000 });
+  assert(
+    !(await page.locator('.compare-dialog__status--error').isVisible()),
+    '(2) Compare must load refs and history without showing an error',
+  );
   log('compare dialog open ✓');
 
   const baseInput = '.compare-dialog__slots .cmp-field:nth-child(1) .cmp-combo__input';
@@ -131,7 +144,13 @@ try {
   // click on an element that was already focused.
   await page.evaluate(() => document.activeElement?.blur?.());
   await page.click(baseInput);
-  await page.waitForSelector('[role="listbox"]', { state: 'visible', timeout: 5000 });
+  const compareList = page.getByRole('listbox');
+  const mainOption = compareList.getByRole('option', { name: 'main', exact: true });
+  const options = compareList.getByRole('option');
+  await mainOption.waitFor({ state: 'visible', timeout: 5000 });
+  await options.filter({ hasText: 'init seed' }).waitFor({ state: 'visible', timeout: 5000 });
+  // The stacking check needs an option inside the list's own scrollport.
+  await options.last().scrollIntoViewIfNeeded();
 
   const geo2 = await page.evaluate(() => {
     const el = document.querySelector('[role="listbox"]');
@@ -185,6 +204,7 @@ try {
     (await page.locator('[role="listbox"]').count()) === 1,
     '(2) the list must stay attached while typing a query',
   );
+  await mainOption.waitFor({ state: 'visible', timeout: 5000 });
   log('(2) list stays attached while typing ✓');
 
   // Spec §12 accepts that the dialog's Tab trap no longer walks the option rows now that the list
@@ -219,7 +239,7 @@ try {
   log('(2) Tab trap enumerates dialog controls only, never the portaled options ✓');
 
   await page.keyboard.press('Escape');
-  await page.waitForSelector('[role="listbox"]', { state: 'detached', timeout: 5000 });
+  await page.locator('[role="listbox"]').first().waitFor({ state: 'detached', timeout: 5000 });
   assert(
     await page.locator('.compare-dialog').isVisible(),
     '(2) the dialog must remain open after the first Escape (list-close only)',
@@ -227,46 +247,17 @@ try {
   log('(2) first Escape closed only the list; dialog remains open ✓');
 
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.compare-dialog', { state: 'detached', timeout: 5000 });
+  await page.locator('.compare-dialog').first().waitFor({ state: 'detached', timeout: 5000 });
   log('(2) second Escape closed the dialog ✓');
 
   // ── (4) arch type picker for the last port in a scrolled inspector ─────────────────────────
   const rootB = mkdtempSync(join(tmpdir(), 'conduit-overlay-popovers-arch-'));
   mkdirSync(join(rootB, '.conduit'), { recursive: true });
 
-  await openSession(page, { path: rootB });
-  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 20000 });
-  let opened = false;
-  for (let attempt = 0; attempt < 4 && !opened; attempt++) {
-    await page
-      .locator('.xterm-helper-textarea')
-      .first()
-      .focus()
-      .catch(() => {});
-    await page.keyboard.press('Control+Backquote');
-    try {
-      await page.waitForFunction(() => !document.activeElement?.closest('.xterm'), null, {
-        timeout: 250,
-      });
-    } catch (error) {
-      if (error.name !== 'TimeoutError') throw error;
-      continue;
-    }
-    await page.keyboard.press('Control+Shift+P');
-    const palette = await page
-      .waitForSelector('.palette', { state: 'visible', timeout: 3000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!palette) continue;
-    await page.keyboard.type('architecture');
-    await page.keyboard.press('Enter');
-    opened = await page
-      .waitForSelector('.archnode', { timeout: 6000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!opened) await page.keyboard.press('Escape').catch(() => {});
-  }
-  assert(opened, '(4) architecture canvas should open (via the command palette)');
+  const archSession = await openSession(page, { path: rootB });
+  await leaveTerminalFocus(page, { selected: archSession });
+  await runCommand(page, 'Open architecture canvas');
+  await page.locator('.archnode').first().waitFor({ timeout: 6000 });
   await page.waitForFunction(() => !!window.__archDoc, null, { timeout: 5000 });
   const gid = await page.evaluate(() => window.__archGraphId);
   const a = await page.evaluate((g) => window.__archDoc.graphs[g].nodes[0].id, gid);
@@ -289,7 +280,7 @@ try {
   }
   log(`(4) added ${PORT_COUNT} input ports ✓`);
 
-  await page.waitForSelector('.arch__inspector', { state: 'visible', timeout: 5000 });
+  await page.locator('.arch__inspector').first().waitFor({ state: 'visible', timeout: 5000 });
   // Scroll the inspector's port list all the way down so the last chip sits at the very bottom
   // of the (clipped) scrollport — the position the audit named as the reproduction case.
   await page.locator('.arch__inspector').evaluate((el) => {
@@ -299,7 +290,7 @@ try {
   const lastChip = page.locator('.arch__portlist .arch__portrow .typechip').last();
   await lastChip.waitFor({ state: 'visible', timeout: 5000 });
   await lastChip.click();
-  await page.waitForSelector('.typepicker', { state: 'visible', timeout: 5000 });
+  await page.locator('.typepicker').first().waitFor({ state: 'visible', timeout: 5000 });
 
   const geo4 = await page.evaluate(() => {
     const el = document.querySelector('.typepicker');
@@ -335,7 +326,7 @@ try {
   log('(4) type picker parented to body, fully inside the viewport, search field visible ✓');
 
   await page.locator('.react-flow__pane').click({ position: { x: 40, y: 40 } });
-  await page.waitForSelector('.typepicker', { state: 'detached', timeout: 5000 });
+  await page.locator('.typepicker').first().waitFor({ state: 'detached', timeout: 5000 });
   log('(4) outside mousedown on the canvas closed the picker ✓');
 
   log('all assertions passed ✓');

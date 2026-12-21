@@ -10,7 +10,7 @@ import { loadPlaywright } from '../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../test/e2e/visual/text-fit.mjs';
 import { auditControlFont } from './control-font.mjs';
 import { auditInkClip } from './ink-clip.mjs';
-import { judgeVisit, motionSettings, visitProblemDetail } from './render-judge.mjs';
+import { judgeVisit, storyMedia, visitProblemDetail } from './render-judge.mjs';
 import { mergeProblems, planRender, renderJobs, renderOptions, shardJobs } from './render-plan.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
 
@@ -126,35 +126,52 @@ function createVisitor(page, origin, session, all) {
           storageTypes: 'indexeddb,cache_storage',
         });
       };
-      const load = async (motion) => {
-        const settings = motionSettings(motion);
-        await page.emulateMedia({ reducedMotion: settings.media });
+      // A story's parameters can ask for other media (storyMedia) and for a real pointer resting
+      // on one element (`hover: '<selector>'`), which synthetic events never give `:hover`. The
+      // parameters are known only once the story is prepared, so a story that asks for other
+      // media is loaded again under them; its checks wait for the hover they asked for.
+      const load = async (asked = {}) => {
+        const settings = storyMedia(asked);
+        await page.emulateMedia(settings.media);
         const params = new URLSearchParams({
           id,
           viewMode: 'story',
           globals: `theme:${theme};reduceMotion:${settings.global}`,
         });
         await page.goto(`${origin}/iframe.html?${params}`, { waitUntil: 'domcontentloaded' });
-        const ready = await page.waitForFunction(
-          ({ id, motion }) => {
-            const { storyReady, storyError } = document.documentElement.dataset;
-            const story = globalThis.__STORYBOOK_PREVIEW__?.storyRenders.find(
-              (item) => item.id === id,
-            )?.story;
-            if (motion !== 'allowed' && story?.parameters.motion === 'allowed') return 'animate';
-            return storyReady === 'true' || storyError !== undefined;
-          },
-          { id, motion },
-        );
-        try {
-          return (await ready.jsonValue()) === 'animate';
-        } finally {
-          await ready.dispose();
+        let hovered = false;
+        for (;;) {
+          const step = await page.waitForFunction(
+            ({ id, media, hovered }) => {
+              const { storyReady, storyError } = document.documentElement.dataset;
+              const story = globalThis.__STORYBOOK_PREVIEW__?.storyRenders.find(
+                (item) => item.id === id,
+              )?.story;
+              if (story) {
+                const { motion, forcedColors, hover } = story.parameters;
+                const wants = { motion, forcedColors };
+                if (
+                  (motion === 'allowed') !== (media.motion === 'allowed') ||
+                  (forcedColors === 'active') !== (media.forcedColors === 'active')
+                )
+                  return { reload: wants };
+                if (hover && !hovered && document.querySelector(hover)) return { hover };
+              }
+              return storyReady === 'true' || storyError !== undefined ? { done: true } : false;
+            },
+            { id, media: asked, hovered },
+          );
+          const next = await step.jsonValue();
+          await step.dispose();
+          if (next.hover) {
+            await page.hover(next.hover, { timeout: deadline });
+            hovered = true;
+          } else return next.reload ?? null;
         }
       };
 
-      // The prepared story supplies the opt-in before its reduced-motion render can be judged.
-      if (await load()) {
+      const wanted = await load();
+      if (wanted) {
         await clearOrigin();
         await page.context().clearCookies();
         for (const evidence of [
@@ -164,7 +181,7 @@ function createVisitor(page, origin, session, all) {
           visitResult.faults,
         ])
           evidence.length = 0;
-        await load('allowed');
+        if (await load(wanted)) throw new Error(`${id} asked for other media twice`);
       }
       await delay(300);
       const state = await page.evaluate((id) => {

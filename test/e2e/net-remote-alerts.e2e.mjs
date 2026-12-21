@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   assert,
   clickNotification,
+  evaluateMain,
   getSpyCalls,
   phase,
   pollUntil,
@@ -103,7 +104,7 @@ await runScenario(
         (await bodies(app)).filter((body) => body === finished).length === 1,
         'duplicate finish notification',
       );
-      const focuses = () => app.evaluate(() => globalThis.__remoteAlertFocuses);
+      const focuses = () => evaluateMain(app, () => globalThis.__remoteAlertFocuses);
       const beforeClick = await focuses();
       await clickNotification(app, finished);
       assert((await focuses()) === beforeClick + 1, 'click did not focus the app window');

@@ -67,9 +67,28 @@ runScenario('terminal-osc8-file-link', async ({ app, page, log }) => {
   log('fixture', home, outside);
 
   await spyMain(app, [{ api: 'openExternal' }]);
-  // uri-refused is a debug record (plan T8.3).
-  await page.evaluate(() =>
-    window.agentDeck.post({ type: 'updateSettings', settings: { logLevel: 'debug' } }),
+  // uri-refused is a debug record (plan T8.3). The message replaces every UI setting, so it is sent
+  // over the live ones: a missing key goes back to its default, and the default background, drawn
+  // in software at full rate, slows each page call to seconds (hidden-window-frames.mjs).
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let sent = false;
+        const off = window.agentDeck.subscribe((m) => {
+          if (m.type !== 'state') return;
+          if (!sent) {
+            sent = true;
+            window.agentDeck.post({
+              type: 'updateSettings',
+              settings: { ...m.settings, logLevel: 'debug' },
+            });
+          } else if (m.settings?.logLevel === 'debug') {
+            off();
+            resolve();
+          }
+        });
+        window.agentDeck.post({ type: 'ready' });
+      }),
   );
   await page.evaluate(() => {
     window.__terms = {};
@@ -298,14 +317,14 @@ runScenario('terminal-osc8-file-link', async ({ app, page, log }) => {
 
   // ── 8. right-click: a confined target gets the link menu, a refused one today's menu ─
   const menuLabels = async () => {
-    await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+    await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
     const labels = await page.evaluate(() =>
       Array.from(document.querySelectorAll('.ctxmenu .ctxmenu__label')).map(
         (el) => el.textContent?.trim() ?? '',
       ),
     );
     await page.keyboard.press('Escape');
-    await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+    await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
     return labels;
   };
   await printOsc8(`file:///${home}/src/a.ts`, 'OSC8-MENU');

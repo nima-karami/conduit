@@ -38,7 +38,7 @@ async function phaseDeleteOpen({ page, root, log }) {
   await openFile(page, 'gone.ts');
   await row(page, 'gone.ts').click();
   await page.keyboard.press('Delete');
-  await page.waitForSelector('.confirm', { state: 'visible', timeout: 8000 });
+  await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger').click();
   await waitFor(() => !existsSync(join(root, 'gone.ts')), 'the delete on disk', 10000);
   await waitFor(async () => (await tab(page, 'gone.ts').count()) === 0, 'the deleted tab to close');

@@ -17,15 +17,17 @@ import {
   sleep,
   waitExit,
 } from './dirty-quit-helpers.mjs';
-import { openSession } from './harness.mjs';
+import { evaluateMain, openSession } from './harness.mjs';
 
 const closeLastWindow = (app) =>
-  app.evaluate((electron) => electron.BrowserWindow.getAllWindows()[0]?.close());
+  evaluateMain(app, (electron) => electron.BrowserWindow.getAllWindows()[0]?.close());
 
 await runPhases('dirty-quit', {
   async saveAll({ log, track }) {
     const d = await launchDirty();
     track(d.launched);
+    // The running line below names no busy count, so the new shells must have settled first.
+    await d.page.waitForFunction(() => (window.__sessions || []).every((s) => !s.busy));
     await closeLastWindow(d.app);
     const dialog = await dirtyDialog(d.page);
     const title = await dialog.locator('.confirm__title').textContent();
@@ -84,12 +86,12 @@ await runPhases('dirty-quit', {
   async cancel({ log, track }) {
     const d = await launchDirty();
     track(d.launched);
-    await d.app.evaluate(({ app }) => app.quit());
+    await evaluateMain(d.app, ({ app }) => app.quit());
     await dirtyDialog(d.page);
     await clickDialog(d.page, 'Cancel');
     await sleep(800);
     assert(
-      (await d.app.evaluate((e) => e.BrowserWindow.getAllWindows().length)) === 1,
+      (await evaluateMain(d.app, (e) => e.BrowserWindow.getAllWindows().length)) === 1,
       'window stays open after Cancel',
     );
     assert((await sessionStatus(d.page, d.sid)) === 'running', 'session still running');
@@ -99,7 +101,7 @@ await runPhases('dirty-quit', {
       .count();
     assert(exitedWarn === 0, 'no "Terminal exited" dialog after a cancelled quit (C3)');
     // The cancelled quit must not leave persistence frozen (A4/I1): a new session reaches disk.
-    const userData = await d.app.evaluate(({ app }) => app.getPath('userData'));
+    const userData = await evaluateMain(d.app, ({ app }) => app.getPath('userData'));
     await openSession(d.page, { path: d.root });
     const sessionsFile = join(userData, 'sessions.json');
     const persisted = () => {

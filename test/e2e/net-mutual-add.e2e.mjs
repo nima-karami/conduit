@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   assert,
+  cleanupProfiles,
   finishScenario,
   launchApp,
   logicalLines,
@@ -64,6 +65,15 @@ async function addMachine(page, target) {
   await setupDialog.waitFor({ state: 'hidden', timeout: WAIT });
 }
 
+async function disconnectPeer(server) {
+  if (!server || server.c2.closed) return;
+  const { machines } = await networkState(server);
+  for (const { machine_id: machine } of machines) {
+    const result = await server.c2.call('machines.disconnect', { machine });
+    assert(result.ok, `disconnect: ${JSON.stringify(result)}`);
+  }
+}
+
 async function launchPair({ theme, old = false } = {}) {
   const ssh = sshFixture();
   let a;
@@ -72,10 +82,13 @@ async function launchPair({ theme, old = false } = {}) {
   let remote;
   const cleanup = async () => {
     try {
-      await Promise.allSettled([local?.cleanup(), remote?.cleanup()]);
-      await Promise.all([a?.stop(), b?.stop()]);
+      // B stays live while cleanup verifies A. A retry from B would spawn a new
+      // --link-stdio process naming A's profile after A's server has stopped.
+      await disconnectPeer(b);
     } finally {
-      ssh.cleanup();
+      await cleanupProfiles({ app: local, server: a }, { app: remote, server: b }).finally(
+        ssh.cleanup,
+      );
     }
   };
   try {

@@ -61,7 +61,7 @@ try {
     (repo) => window.agentDeck.post({ type: 'openRepo', path: repo, agentId: 'shell:cmd' }),
     REPO.replace(/\\/g, '/'),
   );
-  await page1.waitForSelector('.termpane', { state: 'attached', timeout: 25000 });
+  await page1.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
 
   const sid = await page1
     .waitForFunction(

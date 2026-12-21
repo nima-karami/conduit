@@ -179,6 +179,10 @@ const menuItem = (label: string) =>
   [...document.querySelectorAll<HTMLElement>('.ctxmenu__item')].find(
     (el) => el.textContent === label,
   );
+const separatedLabels = () =>
+  [...document.querySelectorAll('.ctxmenu__sep')].map(
+    (el) => el.parentElement?.querySelector('.ctxmenu__item')?.textContent,
+  );
 async function contextMenu(el: Element) {
   await act(async () => {
     el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
@@ -192,6 +196,8 @@ describe('Sidebar: Space menus', () => {
     await render({ onNewInProject, onOpenBoard });
     await contextMenu(space('p-a'));
     expect(menuLabels()).toEqual(['New agent in space', 'Open board', 'Rename…', 'Delete space…']);
+    expect(separatedLabels()).toEqual(['Delete space…']);
+    expect(menuItem('Delete space…')?.classList).toContain('ctxmenu__item--danger');
     await act(async () => menuItem('New agent in space')?.click());
     expect(onNewInProject).toHaveBeenCalledWith('p-a');
     await contextMenu(space('p-a'));
@@ -294,6 +300,18 @@ describe('Sidebar: Space menus', () => {
 });
 
 describe('Sidebar: pane menu', () => {
+  it('the All row offers New agent alone', async () => {
+    await render();
+    await contextMenu(space('all'));
+    expect(menuLabels()).toEqual(['New agent']);
+  });
+
+  it('a status group header has no menu of its own: the pane menu opens from it', async () => {
+    await render();
+    await contextMenu(document.querySelector('[data-agent-tree] [data-agent-group]') as Element);
+    expect(menuLabels()).toEqual(['New agent', 'Close all sessions', 'Close all stale sessions']);
+  });
+
   it('empty list space offers New agent and the bulk closes', async () => {
     const onCloseAll = vi.fn();
     await render({ onCloseAll });

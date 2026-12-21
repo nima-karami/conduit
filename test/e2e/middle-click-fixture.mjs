@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { defaultShellAgent, openSession, REPO, spyMain } from './harness.mjs';
+import { defaultShellAgent, evaluateMain, openSession, REPO, spyMain } from './harness.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
 
@@ -156,7 +156,8 @@ export const htmlPage = (title, body = '', style = '') =>
 /** Sends a real down/up click at (x, y) to the guest showing `url`, from the main process, so it
  *  reaches the host's `input-event` gesture record. False when no such guest exists. */
 export function clickGuest(app, url, button, x, y, modifiers = []) {
-  return app.evaluate(
+  return evaluateMain(
+    app,
     ({ webContents }, a) => {
       const g = webContents
         .getAllWebContents()
@@ -175,7 +176,8 @@ export function clickGuest(app, url, button, x, y, modifiers = []) {
 /** Runs `js` in the guest showing `url` WITH page-side user activation — which must never reach
  *  the host's gesture record. False when no such guest exists. */
 export function guestScript(app, url, js) {
-  return app.evaluate(
+  return evaluateMain(
+    app,
     async ({ webContents }, a) => {
       const g = webContents
         .getAllWebContents()
@@ -208,7 +210,7 @@ export async function poll(fn, timeout, interval = 150) {
 
 /** Every `<webview>` guest's URL and loading state, read in the main process. */
 export function guestState(app) {
-  return app.evaluate(({ webContents }) =>
+  return evaluateMain(app, ({ webContents }) =>
     webContents
       .getAllWebContents()
       .filter((w) => w.getType() === 'webview')
@@ -233,11 +235,11 @@ export async function serveHtml(pages) {
  */
 export async function openWebTab(app, page, url, title) {
   await page.click('.omnibar');
-  await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10000 });
+  await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.fill('.palette__input', '>open web page');
-  await page.waitForSelector('.palette__title', { timeout: 8000 });
+  await page.locator('.palette__title').first().waitFor({ timeout: 8000 });
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.modal__input', { state: 'visible', timeout: 8000 });
+  await page.locator('.modal__input').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.fill('.modal__input', url);
   await page.keyboard.press('Enter');
   const loaded = await poll(

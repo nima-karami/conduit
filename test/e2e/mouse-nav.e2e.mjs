@@ -51,7 +51,7 @@ runScenario('mouse-nav', async ({ app, page, log }) => {
 
   // Switch to the Files tab and wait for the tree rows to load.
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const row = (name) => page.locator('.filerow', { hasText: name }).first();
 
   // Open a.txt and b.txt as permanent tabs, building nav history a → b.
@@ -132,15 +132,15 @@ runScenario('mouse-nav', async ({ app, page, log }) => {
 
   // Dirty a tab, then middle-click it → the unsaved-changes confirm appears (stays open).
   await page.locator('.tabbar [role="tab"]', { hasText: 'a.txt' }).first().click();
-  await page.waitForSelector('.monaco-editor', { timeout: 10000 });
+  await page.locator('.monaco-editor').first().waitFor({ timeout: 10000 });
   await page.locator('.monaco-editor').first().click();
   await page.keyboard.type('dirty');
-  await page.waitForSelector('.tab--dirty', { timeout: 10000 });
+  await page.locator('.tab--dirty').first().waitFor({ timeout: 10000 });
   await page
     .locator('.tabbar [role="tab"]', { hasText: 'a.txt' })
     .first()
     .click({ button: 'middle' });
-  await page.waitForSelector('.confirm[role="alertdialog"]', { timeout: 10000 });
+  await page.locator('.confirm[role="alertdialog"]').first().waitFor({ timeout: 10000 });
   const confirmText = await page.locator('.confirm__title').first().textContent();
   assert(
     /Unsaved changes/i.test(confirmText ?? ''),

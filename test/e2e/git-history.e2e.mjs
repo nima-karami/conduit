@@ -85,7 +85,10 @@ try {
 
   // The chip appears once the session's git is interrogated (async, off the state broadcast).
   await openChangesTab(page);
-  await page.waitForSelector('.repo-head .branch-chip', { state: 'attached', timeout: 25000 });
+  await page
+    .locator('.repo-head .branch-chip')
+    .first()
+    .waitFor({ state: 'attached', timeout: 25000 });
 
   // Branch-chip polish (regression guard): the chip is a real <button>, and a missing
   // `background` reset let the native buttonface fill paint an off-palette pill at rest. The fill
@@ -106,8 +109,8 @@ try {
   await openHistory(page);
 
   // (b) the graph renders rows in the DOM.
-  await page.waitForSelector('.gh', { state: 'attached', timeout: 15000 });
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 15000 });
+  await page.locator('.gh').first().waitFor({ state: 'attached', timeout: 15000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 15000 });
   const rowCount = await page.evaluate(() => document.querySelectorAll('.gh__row').length);
   log(`rendered ${rowCount} commit row(s) in the DOM`);
   assert(rowCount >= 1, 'expected ≥1 .gh__row rendered');
@@ -145,8 +148,11 @@ try {
     window.__gh.commitDiffs = [];
   });
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__detail .commitview', { state: 'attached', timeout: 15000 });
-  await page.waitForSelector('.gh__resizer', { state: 'attached', timeout: 5000 });
+  await page
+    .locator('.gh__detail .commitview')
+    .first()
+    .waitFor({ state: 'attached', timeout: 15000 });
+  await page.locator('.gh__resizer').first().waitFor({ state: 'attached', timeout: 5000 });
   await page.waitForFunction(() => (window.__gh?.commitDiffs?.length ?? 0) > 0, null, {
     timeout: 15000,
   });
@@ -187,7 +193,7 @@ try {
     `expected {error:'unknown repo', files:[], root echoed}, got ${JSON.stringify({ ...unknown, files: unknown.files.length })}`,
   );
   log("PASS (c1c): git:commitDiff {root:'<tmp>/nope'} → error 'unknown repo', files [] ✓");
-  await page.waitForSelector('.gh__detail .commitview .gh__file', {
+  await page.locator('.gh__detail .commitview .gh__file').first().waitFor({
     state: 'attached',
     timeout: 12000,
   });
@@ -198,16 +204,16 @@ try {
 
   // (c1b) the detail pane has a × that closes it → back to the full-height ledger. Click it,
   // assert the detail detaches and the ledger still renders, then re-open for (c2).
-  await page.waitForSelector('.gh__detail-close', { state: 'attached', timeout: 5000 });
+  await page.locator('.gh__detail-close').first().waitFor({ state: 'attached', timeout: 5000 });
   await page.click('.gh__detail-close', { force: true });
-  await page.waitForSelector('.gh__detail', { state: 'detached', timeout: 8000 });
+  await page.locator('.gh__detail').first().waitFor({ state: 'detached', timeout: 8000 });
   const ledgerStillThere = await page.evaluate(
     () => document.querySelectorAll('.gh__row').length >= 1,
   );
   assert(ledgerStillThere, 'expected the ledger to remain after closing the detail pane');
   log('PASS (c1b): × closes the detail pane back to the full ledger ✓');
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__detail .commitview .gh__file', {
+  await page.locator('.gh__detail .commitview .gh__file').first().waitFor({
     state: 'attached',
     timeout: 12000,
   });
@@ -215,7 +221,7 @@ try {
   // (c2) clicking a changed file opens a `commit-diff` editor tab (preview) with the diff
   // viewer — this is the only thing that opens a tab.
   await page.click('.gh__detail .commitview .gh__file', { force: true });
-  await page.waitForSelector('.commit-diffhost', { state: 'attached', timeout: 15000 });
+  await page.locator('.commit-diffhost').first().waitFor({ state: 'attached', timeout: 15000 });
   const fileIsPreview = await page.evaluate(() => !!document.querySelector('.tab.tab--preview'));
   assert(fileIsPreview, 'expected the commit-diff tab to open as a preview (italic) tab');
   log('PASS (c2): file click → commit-diff preview tab with the diff viewer ✓');
@@ -225,7 +231,7 @@ try {
   // Re-activate the History graph tab — opening the commit / commit-diff tabs switched the
   // active doc away, and the Slice B assertions drive the `.gh` view.
   await page.click('[data-tabid="git-history:@git-history"]', { force: true });
-  await page.waitForSelector('.gh', { state: 'attached', timeout: 10000 });
+  await page.locator('.gh').first().waitFor({ state: 'attached', timeout: 10000 });
 
   // ===== Slice B =====================================================================
   // This repo has 450+ commits, so the full set is loaded (limit 500) — good for
@@ -238,7 +244,7 @@ try {
     timeout: 20000,
   });
   // Give the re-render a tick to settle the windowed rows.
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 10000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 10000 });
 
   const totalCommits = await page.evaluate(
     () => window.__gh.history[window.__gh.history.length - 1].commits.length,
@@ -357,7 +363,7 @@ try {
   // `.ctxmenu` of `role=menuitem` rows, first row "All branches"), not a native <select>.
   // Opening it lists the loaded refs; picking one narrows the set.
   await page.click('.gh__reffilter');
-  await page.waitForSelector('.ctxmenu', { state: 'attached', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'attached', timeout: 8000 });
   const refValues = await page.evaluate(() =>
     [...document.querySelectorAll('.ctxmenu__item')]
       .map((b) => b.textContent.trim())
@@ -377,7 +383,7 @@ try {
   );
   // Clear the filter: reopen and pick "All branches".
   await page.click('.gh__reffilter');
-  await page.waitForSelector('.ctxmenu', { state: 'attached', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'attached', timeout: 8000 });
   await page.getByRole('menuitem', { name: 'All branches', exact: true }).click();
 
   // (d) REFRESH SEAM: clicking the view's refresh button re-interrogates git on the same
@@ -411,7 +417,7 @@ try {
     'expected a fresh monotonic requestId on each refresh (newest-wins guard)',
   );
   // The view must still render its rows after the refresh round-trips (didn't crash / blank).
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 12000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 12000 });
   log(
     'PASS (B-d): view re-requests history with a fresh monotonic requestId on the refresh seam ✓',
   );

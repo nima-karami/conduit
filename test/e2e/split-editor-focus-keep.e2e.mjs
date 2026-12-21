@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { changeRow, commitBase, installTabHelpers } from './changes-fixture.mjs';
 import {
   assert,
+  evaluateMain,
   openChangesTab,
   openSession,
   runScenario,
@@ -237,7 +238,9 @@ runScenario('split-editor-focus-keep', async ({ app, page, log }) => {
   await page.locator(`${G(1)} .xterm:visible`).click();
   await page.keyboard.type('echo keep-typing');
   await page
-    .waitForSelector(`${G(2)} .monaco-diff-editor .editor.modified`, { timeout: 15000 })
+    .locator(`${G(2)} .monaco-diff-editor .editor.modified`)
+    .first()
+    .waitFor({ timeout: 15000 })
     .catch(() => assert(false, 'LM: the diff never mounted'));
   await sleep(600);
   const keptXterm = await xtermFocused();
@@ -247,7 +250,7 @@ runScenario('split-editor-focus-keep', async ({ app, page, log }) => {
   );
   if (!keptXterm) misses.push('LM: the late diff mount took focus from xterm');
   if (!typed) misses.push('LM: the typed text is not in the prompt');
-  await app.evaluate(() => {
+  await evaluateMain(app, () => {
     global.__holdDiffs = false;
   });
 

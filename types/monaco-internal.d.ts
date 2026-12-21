@@ -70,6 +70,12 @@ declare module 'monaco-editor/esm/vs/language/typescript/tsWorker.js' {
     content: string;
     version: number;
   }
+  /** What the worker returns for one navigation. */
+  export interface TsNavAnswer {
+    entries: TsDefinitionInfo[] | undefined;
+    /** The type-check of the file a miss came from; absent when the answer needed none. */
+    diagnostics?: TsDiagnostic[];
+  }
   /** The slice of `ts.LanguageService` the extra worker methods delegate to. */
   export interface TsLanguageService {
     getTypeDefinitionAtPosition(fileName: string, position: number): TsDefinitionInfo[] | undefined;
@@ -82,6 +88,8 @@ declare module 'monaco-editor/esm/vs/language/typescript/tsWorker.js' {
     protected _extraLibs: Record<string, TsExtraLib>;
     /** The single lookup `readFile`, `fileExists` and `getScriptSnapshot` all go through. */
     protected _getScriptText(fileName: string): string | undefined;
+    /** The synced copy of an open model, if there is one. */
+    protected _getModel(fileName: string): object | null;
     getScriptVersion(fileName: string): string;
     /** monaco's own suffix→ScriptKind switch; `.mts`/`.cts` fall through it. */
     getScriptKind(fileName: string): number;
@@ -94,6 +102,7 @@ declare module 'monaco-editor/esm/vs/language/typescript/tsWorker.js' {
       position: number,
     ): Promise<TsReferenceEntry[] | undefined>;
     getSemanticDiagnostics(fileName: string): Promise<TsDiagnostic[]>;
+    updateExtraLibs(extraLibs: Record<string, TsExtraLib>): Promise<void>;
   }
 }
 

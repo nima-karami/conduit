@@ -37,6 +37,7 @@ import {
 } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   openSession,
   profileDir,
   runScenario,
@@ -47,6 +48,8 @@ import {
 // The gate wants the fake's output to settle (busy window + 3 s quiet + a tick) before the text,
 // then the echo and the Enter; the slack covers a loaded runner (see conduit-mcp-gate).
 const NOTICE_WITHIN_MS = 20_000;
+// A notice comes at least this long after the last one (NOTICE_SPACING_MS, src/conduit-mcp/notice-gate.ts).
+const NOTICE_SPACING_MS = 30_000;
 // Long enough that a notice the gate would have let through had time to land.
 const PULL_ONLY_WAIT_MS = 12_000;
 
@@ -69,7 +72,9 @@ await runScenario(
     writeFileSync(configPath, JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
     mkdirSync(join(homeDir, '.claude'), { recursive: true });
     writeFileSync(settingsPath, JSON.stringify(USER_SETTINGS));
-    const runtimeHome = await app.evaluate(() => process.getBuiltinModule('node:os').homedir());
+    const runtimeHome = await evaluateMain(app, () =>
+      process.getBuiltinModule('node:os').homedir(),
+    );
     assert(
       normalizePath(runtimeHome) === normalizePath(homeDir),
       `Electron homedir ${runtimeHome} should be the isolated ${homeDir}`,
@@ -153,7 +158,11 @@ await runScenario(
       await page.getByRole('checkbox', { name: recipientName, exact: true }).check();
       await page.locator('.mcpmsg-compose__body').click();
       await page.keyboard.type(body);
-      await page.locator('.mcpmsg-compose button', { hasText: 'Send' }).click();
+      const send = page.locator('.mcpmsg-compose button', { hasText: 'Send' });
+      await send.waitFor();
+      const queuedAt = Date.now();
+      await send.click();
+      return queuedAt;
     };
     const hasBody = (label, body) =>
       cliRecords(recordsDir, label, 'INBOX').some((r) => r.bodies.some((b) => b.includes(body)));
@@ -163,6 +172,24 @@ await runScenario(
       NOTICE_WITHIN_MS,
     );
     assert(read, `no INBOX: ${JSON.stringify(cliRecords(recordsDir, 'claude1', 'INPUT'))}`);
+    // Read the host's submission timestamp so time spent polling the fake's inbox does not
+    // extend the next notice's deadline.
+    const logPath = join(userDataDir, 'server.log');
+    const submittedAt = () =>
+      existsSync(logPath) &&
+      readFileSync(logPath, 'utf8')
+        .split('\n')
+        .slice(0, -1)
+        .map((line) => JSON.parse(line))
+        .find(
+          (r) =>
+            r.scope === 'conduit-mcp' &&
+            r.data?.sessionId === sid &&
+            (r.msg === 'notice late echo submitted' ||
+              (r.msg === 'notice result' && r.data.outcome === 'submitted')),
+        )?.ts;
+    assert(await until(submittedAt, NOTICE_WITHIN_MS), 'the first notice had no submission record');
+    const lastNoticeAt = submittedAt();
     log('the notice was typed and the fake read the message ✓');
 
     // 4. amendment A1: unbound clients are pull-only
@@ -189,9 +216,14 @@ await runScenario(
     const ideName = 'Install check IDE client';
     await nameRecipient(sid2, ideName);
     await compose(ideName, 'for the ide client');
-    await compose(shellName, 'after a prompt');
-    const stillBound = await until(() => hasBody('claude1', 'after a prompt'), NOTICE_WITHIN_MS);
-    assert(stillBound, 'a prompt typed into the bound CLI unbound it');
+    const queuedAt = await compose(shellName, 'after a prompt');
+    const eligibleAt = Math.max(queuedAt, lastNoticeAt + NOTICE_SPACING_MS);
+    const deadline = eligibleAt + NOTICE_WITHIN_MS;
+    const stillBound = await until(
+      () => Date.now() <= deadline && hasBody('claude1', 'after a prompt'),
+      Math.max(0, deadline - Date.now()),
+    );
+    assert(stillBound, 'the bound CLI did not read its second notice within 20 s of eligibility');
     assert(!hasBody('ide1', 'for the ide client'), 'an unbound claude-code client got a notice');
     const typedIde = cliRecords(recordsDir, 'ide1', 'INPUT').filter((r) =>
       r.line.includes('[conduit]'),

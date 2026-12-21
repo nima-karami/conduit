@@ -47,6 +47,7 @@ import {
 import {
   assert,
   createProject,
+  evaluateMain,
   filterAgents,
   openSession,
   phase,
@@ -101,7 +102,7 @@ const runningCount = (page) =>
 const treeRows = (page) => page.locator('[data-agent-tree] .session').count();
 
 async function checkUpdateLabelFits(app, page, log) {
-  const size = await app.evaluate(({ BrowserWindow }) => {
+  const size = await evaluateMain(app, ({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     const previous = win.getContentSize();
     win.setContentSize(1320, 820);
@@ -118,14 +119,18 @@ async function checkUpdateLabelFits(app, page, log) {
         ['downloading', 'Updating · 42%'],
         ['ready', 'Update ready'],
       ]) {
-        await app.evaluate(({ BrowserWindow }, state) => {
-          BrowserWindow.getAllWindows()[0].webContents.send('to-webview', {
-            type: 'updateStatus',
-            status: state,
-            version: '9.9.9',
-            percent: 42,
-          });
-        }, status);
+        await evaluateMain(
+          app,
+          ({ BrowserWindow }, state) => {
+            BrowserWindow.getAllWindows()[0].webContents.send('to-webview', {
+              type: 'updateStatus',
+              status: state,
+              version: '9.9.9',
+              percent: 42,
+            });
+          },
+          status,
+        );
         await waitItem(page, 'update', label, `${theme} ${status}`);
         const facts = await page.evaluate(async () => {
           await document.fonts.ready;
@@ -162,13 +167,17 @@ async function checkUpdateLabelFits(app, page, log) {
       }
     }
   } finally {
-    await app.evaluate(({ BrowserWindow }, previous) => {
-      BrowserWindow.getAllWindows()[0].webContents.send('to-webview', {
-        type: 'updateStatus',
-        status: 'up-to-date',
-      });
-      BrowserWindow.getAllWindows()[0].setContentSize(...previous);
-    }, size);
+    await evaluateMain(
+      app,
+      ({ BrowserWindow }, previous) => {
+        BrowserWindow.getAllWindows()[0].webContents.send('to-webview', {
+          type: 'updateStatus',
+          status: 'up-to-date',
+        });
+        BrowserWindow.getAllWindows()[0].setContentSize(...previous);
+      },
+      size,
+    );
     await page.evaluate((previous) => {
       if (previous === undefined) delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = previous;

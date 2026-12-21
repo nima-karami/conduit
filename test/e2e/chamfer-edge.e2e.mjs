@@ -19,7 +19,7 @@ import { assert, closeApp, runScenario } from './harness.mjs';
 const CHAMFERED = '.chamfer, .chamfer--sm, .session, .modal, .btn, .ctxmenu, .rcard, .term-follow';
 
 runScenario('chamfer-edge', async ({ app, page, log }) => {
-  await page.waitForSelector('.sidebar', { state: 'attached', timeout: 20000 });
+  await page.locator('.sidebar').first().waitFor({ state: 'attached', timeout: 20000 });
 
   /** Surfaces on screen whose diagonal colour differs from their own border colour. */
   const survey = (sel) =>
@@ -87,7 +87,7 @@ runScenario('chamfer-edge', async ({ app, page, log }) => {
   await page.evaluate(() =>
     document.querySelector('.sidebar button[aria-label="New agent"]')?.click(),
   );
-  await page.waitForSelector('.modal', { timeout: 10000 });
+  await page.locator('.modal').first().waitFor({ timeout: 10000 });
   // The survey reads computed style, which an entrance animation is still moving.
   await page.waitForFunction(
     () => document.querySelector('.modal')?.getAnimations({ subtree: true }).length === 0,

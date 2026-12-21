@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   getSpyCalls,
   openSession,
   runScenario,
@@ -153,7 +154,8 @@ runScenario('terminal-osc8-link', async ({ app, page, log }) => {
   await page.mouse.click(x, y);
   // Polls the host spy (as middle-click-terminal does): the open, then a bounded look for a duplicate.
   const openExternalCount = (n, ms) =>
-    app.evaluate(
+    evaluateMain(
+      app,
       (_, { n, ms }) =>
         new Promise((resolve) => {
           const t0 = Date.now();

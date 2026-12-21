@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   openSession,
   runScenario,
   tapBridge,
@@ -36,7 +37,10 @@ await runScenario('terminal-kitty-keys', async ({ app, page, log }) => {
 
   const sid = await openSession(page, { path: work.replace(/\\/g, '/') });
   await page.locator(`.session[data-sessionid="${sid}"]`).click();
-  await page.waitForSelector(`.session--active[data-sessionid="${sid}"]`, { timeout: 5000 });
+  await page
+    .locator(`.session--active[data-sessionid="${sid}"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await page.waitForFunction((id) => !!window.__terms?.[id], sid, { timeout: 20000 });
   await page.waitForFunction((id) => (window.__terms?.[id]?.element?.offsetWidth ?? 0) > 0, sid, {
     timeout: 20000,
@@ -61,7 +65,7 @@ await runScenario('terminal-kitty-keys', async ({ app, page, log }) => {
 
   const drainPtyIn = () => page.evaluate(() => window.__ptyIn.splice(0).join(''));
   const pressCtrlEnter = async () => {
-    await app.evaluate(({ BrowserWindow }) => {
+    await evaluateMain(app, ({ BrowserWindow }) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents;
       contents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', modifiers: ['control'] });
       contents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter', modifiers: ['control'] });

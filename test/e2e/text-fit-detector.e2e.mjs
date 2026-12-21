@@ -1,7 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isolatedHome } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, launchApp, profileDir, removeDir } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  finishScenario,
+  launchApp,
+  profileDir,
+  removeDir,
+} from './harness.mjs';
 import { auditTextFit } from './visual/text-fit.mjs';
 
 const profile = profileDir('text-fit-detector');
@@ -62,11 +69,15 @@ try {
   try {
     const [page] = await Promise.all([
       app.waitForEvent('window'),
-      app.evaluate(async ({ BrowserWindow }, path) => {
-        const window = new BrowserWindow({ width: 900, height: 720, show: false });
-        await window.loadFile(path);
-        window.setContentSize(900, 720);
-      }, fixture),
+      evaluateMain(
+        app,
+        async ({ BrowserWindow }, path) => {
+          const window = new BrowserWindow({ width: 900, height: 720, show: false });
+          await window.loadFile(path);
+          window.setContentSize(900, 720);
+        },
+        fixture,
+      ),
     ]);
     await page.waitForFunction(() => window.innerWidth >= 600 && window.innerHeight >= 400);
     const findings = await auditTextFit(page);

@@ -407,13 +407,9 @@ export async function readDiff(
   };
 
   if (mediaKindForPath(absPath) === 'image' && gitShowBuffer) {
-    // A missing blob on either side is how "added"/"deleted" is expressed, so both reads
-    // collapse a failure to null rather than throwing.
     const workBuf =
-      side === 'index'
-        ? await gitShowBuffer(absPath, 'index').catch(() => null)
-        : await readWorkImage(absPath);
-    const headBuf = await gitShowBuffer(absPath, base).catch(() => null);
+      side === 'index' ? await gitShowBuffer(absPath, 'index') : await readWorkImage(absPath);
+    const headBuf = await gitShowBuffer(absPath, base);
     if (isUnmerged(workBuf) || isUnmerged(headBuf)) return conflicted;
     return buildImageDiff(absPath, workBuf, headBuf);
   }
@@ -421,7 +417,7 @@ export async function readDiff(
   let work = '';
   let binary = false;
   if (side === 'index') {
-    const staged = await gitShow(absPath, 'index').catch(() => '');
+    const staged = await gitShow(absPath, 'index');
     if (isUnmerged(staged)) return conflicted;
     if (staged.length > MAX_BYTES) {
       return {
@@ -448,7 +444,7 @@ export async function readDiff(
       /* file may be deleted in the working tree */
     }
   }
-  const headRead = await gitShow(absPath, base).catch(() => '');
+  const headRead = await gitShow(absPath, base);
   if (isUnmerged(headRead)) return conflicted;
   const head = headRead;
   if (head.length > MAX_BYTES) {

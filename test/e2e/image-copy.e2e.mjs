@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   fixtureMkdtemp,
   openSession,
   pollUntil,
@@ -29,7 +30,8 @@ await runScenario(
   'image-copy',
   async ({ app, page, log }) => {
     const root = fixtureMkdtemp('conduit-image-copy-');
-    const png = await app.evaluate(
+    const png = await evaluateMain(
+      app,
       ({ nativeImage }, colors) =>
         nativeImage
           .createFromBitmap(Buffer.from(colors, 'hex'), { width: 96, height: 64 })
@@ -56,10 +58,10 @@ await runScenario(
       await stage.and(page.getByRole('img', { name, exact: true })).waitFor({ state: 'visible' });
       await image.waitFor({ state: 'visible' });
     };
-    const clearImage = () => app.evaluate(({ clipboard }) => clipboard.clear());
+    const clearImage = () => evaluateMain(app, ({ clipboard }) => clipboard.clear());
     const expectImage = async (width, height, expected) => {
       const read = () =>
-        app.evaluate(({ clipboard }) => {
+        evaluateMain(app, ({ clipboard }) => {
           const bitmap = clipboard.readImage();
           return { ...bitmap.getSize(), pixels: bitmap.toBitmap().toString('hex') };
         });

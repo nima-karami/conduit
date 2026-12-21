@@ -153,7 +153,7 @@ export async function replayPinnedAWithBackgroundB(page) {
   await treeRow(page, 'a.ts').first().waitFor({ state: 'visible', timeout: 20000 });
   await treeRow(page, 'a.ts').first().dblclick();
   await waitActive(page, 'a.ts', 15000);
-  await page.waitForSelector('.monaco-editor', { state: 'visible', timeout: 15000 });
+  await page.locator('.monaco-editor').first().waitFor({ state: 'visible', timeout: 15000 });
   await focusEditor(page);
 
   await showRightView(page, 'changes');
@@ -179,6 +179,6 @@ export const paletteRow = (page, title) =>
 
 export async function openPalette(page, query) {
   await page.click('.omnibar');
-  await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10000 });
+  await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.fill('.palette__input', query);
 }

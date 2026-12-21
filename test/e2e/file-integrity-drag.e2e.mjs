@@ -28,7 +28,7 @@ import {
   row,
   runFileIntegrity,
 } from './file-integrity-helpers.mjs';
-import { assert } from './harness.mjs';
+import { assert, evaluateMain } from './harness.mjs';
 import { dragFilesTo } from './native-file-drag-helpers.mjs';
 
 async function phaseDragMove({ app, page, root, log }) {
@@ -49,7 +49,7 @@ async function phaseDragMove({ app, page, root, log }) {
   await page.keyboard.press('Control+S');
   await waitFor(() => disk(root, 'mdir/m.ts') === 'Mone\n', 'Ctrl+S to write mdir/m.ts');
   assert(!existsSync(join(root, 'm.ts')), 'the old m.ts is never recreated');
-  const old = (await app.evaluate(() => global.__writeSpy)).filter(
+  const old = (await evaluateMain(app, () => global.__writeSpy)).filter(
     (w) =>
       w.path.replace(/\\/g, '/').toLowerCase() ===
       join(root, 'm.ts').replace(/\\/g, '/').toLowerCase(),
@@ -68,7 +68,7 @@ async function phaseDragReplace({ page, root, log }) {
   });
   await rRows.nth(1).waitFor({ state: 'attached', timeout: 10000 });
   await rRows.nth(0).dblclick(); // rdir/r.ts — the tree lists the folder's child first
-  await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15000 });
+  await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15000 });
   await rRows.nth(1).dblclick(); // r.ts at the root
   await waitFor(async () => (await tab(page, 'r.ts').count()) === 1, 'the r.ts tabs');
   await waitFor(
@@ -90,7 +90,7 @@ async function phaseDragReplace({ page, root, log }) {
   }, rootModel);
 
   await dragFilesTo(page, rRows.nth(1), row(page, 'rdir'), [join(root, 'r.ts')]);
-  await page.waitForSelector('.confirm .btn--danger', { state: 'visible', timeout: 8000 });
+  await page.locator('.confirm .btn--danger').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
   await waitFor(() => !existsSync(join(root, 'r.ts')), 'the move on disk', 10000);
   await waitFor(
@@ -122,7 +122,7 @@ async function phaseDragReplaceDirty({ app, page, root, log, shot }) {
   });
   await qRows.nth(1).waitFor({ state: 'attached', timeout: 10000 });
   await qRows.nth(0).dblclick(); // qdir/q.ts
-  await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15000 });
+  await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15000 });
   await qRows.nth(1).dblclick(); // q.ts at the root
   await waitFor(
     async () => (await modelUris(page)).filter((u) => u.endsWith('/q.ts')).length === 2,
@@ -135,7 +135,7 @@ async function phaseDragReplaceDirty({ app, page, root, log, shot }) {
   await editModel(page, srcUri, 'S');
 
   await dragFilesTo(page, qRows.nth(1), row(page, 'qdir'), [join(root, 'q.ts')]);
-  await page.waitForSelector('.confirm .btn--danger', { state: 'visible', timeout: 8000 });
+  await page.locator('.confirm .btn--danger').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
   await waitFor(() => !existsSync(join(root, 'q.ts')), 'the move on disk', 10000);
   await sleep(500);

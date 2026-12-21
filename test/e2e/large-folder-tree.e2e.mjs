@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, closeApp, openSession, runScenario, stopServer } from './harness.mjs';
+import {
+  assert,
+  closeApp,
+  evaluateMain,
+  openSession,
+  runScenario,
+  stopServer,
+} from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 runScenario('large-folder-tree', async ({ app, page, log }) => {
@@ -50,7 +57,7 @@ runScenario('large-folder-tree', async ({ app, page, log }) => {
     await page.waitForFunction(() => window.__treeSearch?.length === 24, null, {
       timeout: 30000,
     });
-    const pulse = await app.evaluate(() => {
+    const pulse = await evaluateMain(app, () => {
       clearInterval(globalThis.__treeTimer);
       return globalThis.__treePulse;
     });

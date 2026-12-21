@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitFor } from './auto-save-helpers.mjs';
-import { assert, openSession, runScenario, showRightView } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario, showRightView } from './harness.mjs';
 import {
   dragFilesTo,
   dropNativeFiles,
@@ -52,7 +52,7 @@ await runScenario('native-file-drag', async ({ app, page, log }) => {
   const mixed = [file, folder];
   await startFilesDrag(page, folderRow, mixed);
   // This probe stops before the call to Electron. The real OS drag requires desktop input.
-  const nativeLog = await app.evaluate(() => globalThis.__conduitNativeDragLog);
+  const nativeLog = await evaluateMain(app, () => globalThis.__conduitNativeDragLog);
   assert(
     JSON.stringify([...nativeLog[0]].sort()) === JSON.stringify([...mixed].sort()),
     `main reached native start with both validated paths: ${JSON.stringify(nativeLog)}`,

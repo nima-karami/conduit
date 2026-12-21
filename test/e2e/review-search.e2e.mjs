@@ -130,11 +130,11 @@ runScenario('review-search', async ({ page, log }) => {
 
   // ── Open Review on the top commit (the 200-file source) ──────────────────────────────────
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 20000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 20000 });
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__review-commit', { state: 'visible', timeout: 15000 });
+  await page.locator('.gh__review-commit').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.click('.gh__review-commit');
-  await page.waitForSelector('.review .rcard', { state: 'attached', timeout: 45000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'attached', timeout: 45000 });
   const shown = await page
     .waitForFunction(
       (want) => {
@@ -152,7 +152,7 @@ runScenario('review-search', async ({ page, log }) => {
   // ── (1) `/` opens the bar; the count reports every match across the whole changeset ───────
   await page.evaluate(() => document.querySelector('.review__scroll')?.focus());
   await page.keyboard.press('/');
-  await page.waitForSelector(BAR, { state: 'visible', timeout: 8000 });
+  await page.locator(BAR).first().waitFor({ state: 'visible', timeout: 8000 });
   assert(
     await page.evaluate((s) => document.querySelector(s)?.getAttribute('role') === 'search', BAR),
     'the find bar must expose role="search" (§9)',
@@ -228,7 +228,7 @@ runScenario('review-search', async ({ page, log }) => {
 
   // ── (4) A row past the 40-row cap is searched, and Enter lifts the cap ────────────────────
   await page.click('.review__more', { force: true });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.ctxmenu__item', { hasText: 'Expand all' }).click({ force: true });
   await search(page, 'ZQCAPPED');
   await waitForStatus(page, /^1 \/ 1$/);
@@ -277,7 +277,7 @@ runScenario('review-search', async ({ page, log }) => {
 
   // ── (6) Esc closes the bar and leaves Review open ─────────────────────────────────────────
   await page.keyboard.press('Escape');
-  await page.waitForSelector(BAR, { state: 'detached', timeout: 8000 });
+  await page.locator(BAR).first().waitFor({ state: 'detached', timeout: 8000 });
   assert(await page.isVisible('.review'), 'the first Esc closes search only, never Review');
   log('Esc unwound search first, Review stayed open ✓');
 
@@ -285,7 +285,7 @@ runScenario('review-search', async ({ page, log }) => {
   // Both columns are windowed, so their ROW COUNTS prove nothing on their own; the filter's own
   // "n of m" readout is over the whole list, which is what "narrows" has to mean here.
   await page.fill('.rightpane .review__filterinput', 'f042');
-  await page.waitForSelector('.rightpane .review__filtercount', {
+  await page.locator('.rightpane .review__filtercount').first().waitFor({
     state: 'visible',
     timeout: 10000,
   });
@@ -312,7 +312,7 @@ runScenario('review-search', async ({ page, log }) => {
   );
   await page.click('.rightpane .review__filterinput');
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.rightpane .review__filtercount', {
+  await page.locator('.rightpane .review__filtercount').first().waitFor({
     state: 'detached',
     timeout: 8000,
   });
@@ -321,7 +321,7 @@ runScenario('review-search', async ({ page, log }) => {
 
   // ── (8) Working source: partial coverage, then "Search all files" ─────────────────────────
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.click('.commit-picker__list .commit-picker__row:has(.commit-picker__working)');
   await page.waitForFunction(
     (want) => {
@@ -335,7 +335,7 @@ runScenario('review-search', async ({ page, log }) => {
   );
   await page.evaluate(() => document.querySelector('.review__scroll')?.focus());
   await page.keyboard.press('/');
-  await page.waitForSelector(BAR, { state: 'visible', timeout: 8000 });
+  await page.locator(BAR).first().waitFor({ state: 'visible', timeout: 8000 });
   await search(page, 'ZQWORK');
   await waitForStatus(page, /in \d+ of 198 files/);
   const partial = await status(page);

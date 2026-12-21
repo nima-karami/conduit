@@ -10,12 +10,12 @@
 import {
   callTool,
   FAKE_AGENT_ID,
-  records,
   sessions,
   setSessionPolicy,
+  toolsSeen,
   until,
 } from './conduit-mcp-helpers.mjs';
-import { assert } from './harness.mjs';
+import { assert, evaluateMain } from './harness.mjs';
 
 /** One escaped attribute value for a CSS selector. */
 const attr = (v) => String(v).replace(/["\\]/g, '\\$&');
@@ -155,7 +155,7 @@ export async function openChild(page, parentId, { path, label }) {
   assert(r?.session_id && !r.error, `open_session from ${parentId}: ${JSON.stringify(r)}`);
   const id = r.session_id;
   assert(
-    await until(() => records(id, 'READY').some((x) => x.tools.includes('open_session')), 30_000),
+    await until(() => toolsSeen(id).includes('open_session'), 30_000),
     `the child ${id} never finished its MCP handshake`,
   );
   const s = await waitFact(
@@ -182,7 +182,7 @@ export async function killAll(page) {
  * hit-test is a no-op. Returns whether the Space accepted the drag and showed its drop cue.
  */
 export async function dragRowOntoSpace(app, page, sessionId, spaceKey) {
-  const bounds = await app.evaluate(({ BrowserWindow }) =>
+  const bounds = await evaluateMain(app, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].getBounds(),
   );
   return page.evaluate(
@@ -219,11 +219,11 @@ export async function dragRowOntoSpace(app, page, sessionId, spaceKey) {
 /** Session menu → Move to space… → the picker's row for `spaceName`. */
 export async function moveViaPicker(page, sessionId, spaceName) {
   await row(page, sessionId).locator('.session__name').click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { timeout: 5_000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5_000 });
   await page.locator('.ctxmenu__item', { hasText: exact('Move to space…') }).click();
-  await page.waitForSelector('.projpicker', { timeout: 5_000 });
+  await page.locator('.projpicker').first().waitFor({ timeout: 5_000 });
   await page.locator('.projpicker__row', { hasText: exact(spaceName) }).click();
-  await page.waitForSelector('.projpicker', { state: 'detached', timeout: 5_000 });
+  await page.locator('.projpicker').first().waitFor({ state: 'detached', timeout: 5_000 });
 }
 
 /** What holds keyboard focus: a row's id, `group:<key>`, or the element's aria-label. */

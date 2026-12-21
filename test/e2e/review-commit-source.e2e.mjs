@@ -44,11 +44,11 @@ runScenario('review-commit-source', async ({ page, log }) => {
   // Open History from the git band (the spec entry point); the band only renders once the
   // host produced GitInfo, so its presence is real host→renderer proof.
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 15000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 15000 });
 
   // Select the top (most-recent) commit → "add beta" → its inline detail lists beta.txt.
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__detail .commitview .gh__file', {
+  await page.locator('.gh__detail .commitview .gh__file').first().waitFor({
     state: 'attached',
     timeout: 15000,
   });
@@ -62,12 +62,12 @@ runScenario('review-commit-source', async ({ page, log }) => {
   );
 
   // Click the new "Review changes" button in the commit detail.
-  await page.waitForSelector('.gh__review-commit', { state: 'visible', timeout: 8000 });
+  await page.locator('.gh__review-commit').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.click('.gh__review-commit');
 
   // The singleton Review tab opens with source = that commit and renders its files.
-  await page.waitForSelector('.review', { state: 'attached', timeout: 15000 });
-  await page.waitForSelector('.review .rcard', { state: 'attached', timeout: 12000 });
+  await page.locator('.review').first().waitFor({ state: 'attached', timeout: 15000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'attached', timeout: 12000 });
   const reviewFiles = await page.$$eval('.review .rcard', (els) =>
     els.map((e) => e.getAttribute('data-path') ?? '').sort(),
   );
@@ -98,12 +98,12 @@ runScenario('review-commit-source', async ({ page, log }) => {
 
   // Switch the breadcrumb back to Working tree (same singleton tab).
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.click('.commit-picker__list .commit-picker__row:has(.commit-picker__working)');
 
   // Now the SAME tab shows the working-tree change (alpha.txt, modified, uncommitted) — and
   // NOT the commit's beta.txt.
-  await page.waitForSelector('.review .rcard[data-path="alpha.txt"]', {
+  await page.locator('.review .rcard[data-path="alpha.txt"]').first().waitFor({
     state: 'attached',
     timeout: 12000,
   });

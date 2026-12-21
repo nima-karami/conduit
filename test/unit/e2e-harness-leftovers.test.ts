@@ -180,6 +180,40 @@ it('finishScenario logs an ownHc guard refusal and still exits with the scenario
   }
 });
 
+it('cleans other profiles without deleting one whose app shutdown failed', async () => {
+  vi.stubEnv('CONDUIT_HC_BINARY', 'unit-test-hc');
+  try {
+    const { cleanupProfiles } = await import('../e2e/harness.mjs');
+    const firstError = new Error('first shutdown failed');
+    const laterError = new Error('third shutdown failed');
+    const calls: string[] = [];
+    const profile = (id: string, error?: Error) => ({
+      app: {
+        cleanup: async () => {
+          calls.push(`close ${id}`);
+          if (error) throw error;
+        },
+      },
+      server: {
+        userData: `/tmp/${id}`,
+        stop: async () => {
+          calls.push(`delete ${id}`);
+        },
+      },
+    });
+    await expect(
+      cleanupProfiles(
+        profile('first', firstError),
+        profile('second'),
+        profile('third', laterError),
+      ),
+    ).rejects.toMatchObject({ cause: firstError, errors: [firstError, laterError] });
+    expect(calls).toEqual(['close first', 'close second', 'delete second', 'close third']);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 describe('teardownScenarioServer leftovers', () => {
   const run = async (listProcs: () => unknown[]) => {
     const logs: string[] = [];
@@ -193,10 +227,85 @@ describe('teardownScenarioServer leftovers', () => {
       exec: () => ({ status: 0 }),
       listProcs,
       waitMs: 0,
+      scanWaitMs: 0,
       log: (...a: unknown[]) => logs.push(a.join(' ')),
     });
     return logs;
   };
+
+  it('stops a core that starts after the initial stop commands', async () => {
+    let scans = 0;
+    let stops = 0;
+    let running = false;
+    const quiet = await td.teardownScenarioServer({
+      userDataDir: DIR,
+      tmpdir: '/tmp',
+      platform: 'win32',
+      env: { CONDUIT_HC_BINARY: '/test/conduit-hc' },
+      appVersion: '1.0.0',
+      stopAll: async () => ({ outcome: 'no-server' }),
+      exec: (_bin: string, args: string[]) => {
+        if (args.join(' ') === 'server stop') {
+          ++stops;
+          running = false;
+        }
+        return { status: 0 };
+      },
+      listProcs: () => {
+        if (++scans === 2) running = true;
+        return running ? [holder(instance)] : [];
+      },
+      waitMs: 5_000,
+      log: () => {},
+    });
+    expect(stops).toBeGreaterThan(1);
+    expect(running).toBe(false);
+    expect(quiet).toBe(true);
+  });
+
+  it('falls back to the owned PID when systemd cannot stop its late hc service', async () => {
+    const dir = '/tmp/conduit-ud-linux-leftovers';
+    const names = td.teardownNames(dir, 'linux', '/tmp');
+    const own = [`HC_SESSION=${names.hcSession}`, `XDG_STATE_HOME=${names.hcStateHome}`];
+    const unit = 'hc-serve-0123abcd.service';
+    const calls: string[][] = [];
+    const killed: number[] = [];
+    const quiet = await td.teardownScenarioServer({
+      userDataDir: dir,
+      tmpdir: '/tmp',
+      platform: 'linux',
+      env: { CONDUIT_HC_BINARY: '/test/conduit-hc' },
+      appVersion: '1.0.0',
+      stopAll: async () => ({ outcome: 'no-server' }),
+      exec: (bin: string, args: string[]) => {
+        calls.push([bin, ...args]);
+        return { status: bin === 'systemctl' ? 1 : 0 };
+      },
+      linuxProc: {
+        readTable: () =>
+          [101, 102, 103]
+            .filter((pid) => !killed.includes(pid))
+            .map((pid) => ({ pid, comm: 'conduit-hc' })),
+        readFile: (file: string) => {
+          const [, pid, leaf] = /\/proc\/(\d+)\/(\w+)/.exec(file) ?? [];
+          if (leaf === 'environ') {
+            if (pid === '102') return [own[0], 'XDG_STATE_HOME=/other'].join('\0');
+            if (pid === '103') return ['HC_SESSION=conduit-other', own[1]].join('\0');
+            return own.join('\0');
+          }
+          if (leaf === 'cmdline') return '/test/conduit-hc\0serve\0';
+          return `0::/user.slice/user-1000.slice/user@1000.service/app.slice/${unit}\n`;
+        },
+        kill: (pid: number) => killed.push(pid),
+      },
+      log: () => {},
+    });
+    expect(quiet).toBe(true);
+    expect(calls.filter(([bin]) => bin === 'systemctl')).toEqual([
+      ['systemctl', '--user', 'stop', unit],
+    ]);
+    expect(killed).toEqual([101]);
+  });
 
   it('is silent when the profile has nothing left', async () => {
     expect((await run(() => [])).some((l) => l.includes('STILL RUNNING'))).toBe(false);
@@ -221,5 +330,58 @@ describe('teardownScenarioServer leftovers', () => {
     expect(logs.join('\n')).toContain('teardown: process scan failed');
     expect(logs.join('\n')).toContain('ETIMEDOUT');
     expect((await run(() => [])).join('\n')).not.toContain('process scan failed');
+  });
+
+  const timedOut = () => Object.assign(new Error('query timed out'), { code: 'ETIMEDOUT' });
+  const verify = async (listProcs: (timeoutMs: number) => unknown[], scanWaitMs: number) => {
+    const logs: string[] = [];
+    const verified = await td.teardownScenarioServer({
+      userDataDir: DIR,
+      tmpdir: '/tmp',
+      platform: 'win32',
+      env: { CONDUIT_HC_BINARY: '/test/conduit-hc' },
+      appVersion: '1.0.0',
+      stopAll: async () => ({ outcome: 'no-server' }),
+      exec: () => ({ status: 0 }),
+      listProcs,
+      scanWaitMs,
+      log: (...a: unknown[]) => logs.push(a.join(' ')),
+    });
+    return { verified, logs: logs.join('\n') };
+  };
+
+  it('asks again after one scan times out, and verifies on the clean scans that follow', async () => {
+    let scans = 0;
+    const { verified, logs } = await verify(() => {
+      if (++scans === 1) throw timedOut();
+      return [];
+    }, 10_000);
+    expect(verified).toBe(true);
+    expect(scans).toBe(3);
+    expect(logs).toContain('process scan timed out, asking again');
+    expect(logs).not.toContain('process scan failed');
+  });
+
+  it('leaves the profile unverified when every scan times out until the deadline', async () => {
+    const limits: number[] = [];
+    const { verified, logs } = await verify((timeoutMs) => {
+      limits.push(timeoutMs);
+      throw timedOut();
+    }, 1_200);
+    expect(verified).toBe(false);
+    expect(limits.length).toBeGreaterThan(1);
+    expect(Math.max(...limits)).toBeLessThanOrEqual(1_200);
+    expect(logs).toContain('process scan failed: ETIMEDOUT');
+  });
+
+  it('does not ask again after a scan that failed for another reason', async () => {
+    let scans = 0;
+    const { verified, logs } = await verify(() => {
+      ++scans;
+      throw new Error('PowerShell exit 3');
+    }, 10_000);
+    expect(verified).toBe(false);
+    expect(scans).toBe(1);
+    expect(logs).toContain('process scan failed: PowerShell exit 3');
   });
 });

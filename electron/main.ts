@@ -73,6 +73,7 @@ import {
 } from '../src/file-service';
 import { folderKey } from '../src/folder-key';
 import { locateFolder } from '../src/folder-locate';
+import { FOLDER_PROBE_RPC_MS } from '../src/folder-probe';
 import { type DndOpts, fsCopy, fsMove } from '../src/fs-dnd';
 import { fsImport, type ImportConflictPolicy } from '../src/fs-import';
 import {
@@ -176,7 +177,7 @@ import {
   upsertRepo,
 } from '../src/repo-history';
 import { detectRepos, scanSessionRepos } from '../src/repo-scan';
-import { createRepoScanScheduler } from '../src/repo-scan-scheduler';
+import { createRepoScanScheduler, shouldDeferRepoScanOnHide } from '../src/repo-scan-scheduler';
 import { revealActionFor } from '../src/reveal-action';
 import {
   contentHash,
@@ -248,7 +249,6 @@ import {
   appendPipelineQueueEntry,
   listSpecs,
   type ProposalKind,
-  planWriteRefusal,
   readArchitectureForProject,
   readArchitectureProposal,
   readBoardForProject,
@@ -265,7 +265,6 @@ import {
   writeBoardArtifactFile,
   writePipelineArtifactFile,
   writePlanCommentsFile,
-  writePlanFile,
   writeReviewNotesArtifactFile,
   writeSpec,
 } from './conduit-fs';
@@ -312,6 +311,7 @@ import { createOsFileClipboard, spawnPowerShell } from './os-file-clipboard';
 import { showOsNotification } from './os-notification';
 import { createPathLinkResolver } from './path-link-resolver';
 import { PlanWatcher } from './plan-watcher';
+import { PlanWriter } from './plan-writer';
 import {
   PREVIEW_PARTITION,
   previewStat,
@@ -340,7 +340,11 @@ import {
   waitForServerSnapshot,
 } from './server-calls';
 import { type AppLog, ServerCallError, ServerClient } from './server-client';
-import { createPendingAppCreateMatcher, createServerEventRouter } from './server-events';
+import {
+  createNetworkStateDelivery,
+  createPendingAppCreateMatcher,
+  createServerEventRouter,
+} from './server-events';
 import { createServerLifecycle } from './server-lifecycle';
 import { SessionFolderRuntime } from './session-folder-runtime';
 import { installSkill, listSkills } from './skills-service';
@@ -1249,6 +1253,11 @@ app.whenReady().then(() => {
       /** The TS index's per-root state, so a scenario can see a leak no window would show. */
       indexState: () =>
         [...projectIndexState].map(([root, s]) => ({ root, windows: [...s.streams.keys()] })),
+      backgroundRepoRefresh: (id: string, root: string) => ({
+        visible: gitDemand.isVisible(id),
+        scanDeferred: deferredRepoScans.has(id),
+        scheduler: repoTrackerHost.tracker.backgroundRefreshState(root),
+      }),
     };
   }
 
@@ -1396,6 +1405,11 @@ app.whenReady().then(() => {
     },
     (ids) => {
       for (const id of ids) {
+        // A hidden session still needs its initial repo list for turn-end refreshes.
+        if (
+          !shouldDeferRepoScanOnHide(store.get(id)?.repos !== undefined, repoScanner.hasPending(id))
+        )
+          continue;
         repoScanner.forget(id);
         deferredRepoScans.add(id);
       }
@@ -1477,7 +1491,12 @@ app.whenReady().then(() => {
       repoTrackerHost.tracker.setSessionRepos(sessionId, repos);
       afterReposChanged();
     },
-    onError: (sessionId, e) => log.error('repo', `scan failed for ${sessionId}: ${String(e)}`),
+    onError: (sessionId, e) => {
+      log.error('repo', `scan failed for ${sessionId}: ${String(e)}`);
+      const session = store.get(sessionId);
+      if (session && session.repos === undefined && !gitDemand.isVisible(sessionId))
+        deferredRepoScans.add(sessionId);
+    },
   });
   const scheduleRepoScan = (sessionId: string, force = false) => {
     if (!force && store.get(sessionId)?.repos !== undefined && !gitDemand.isVisible(sessionId)) {
@@ -1876,6 +1895,9 @@ app.whenReady().then(() => {
       broadcast({ type: 'plan:comments', root, slug, comments, origin: 'external' });
     }
   });
+  const planWriter = new PlanWriter((root, slug, fingerprint) =>
+    planWatcher.recordWrite(root, slug, 'plan', fingerprint),
+  );
 
   const folders = new SessionFolderRuntime({
     store,
@@ -2697,6 +2719,10 @@ app.whenReady().then(() => {
     });
   };
 
+  const networkStateDelivery = createNetworkStateDelivery((message) => {
+    needsCounts?.network(message.state);
+    broadcast(message);
+  });
   const router = createServerEventRouter({
     store,
     terminals,
@@ -2709,8 +2735,8 @@ app.whenReady().then(() => {
         lastMcp = m;
         needsCounts?.needs(m.state);
       }
-      if (m.type === 'network:state') needsCounts?.network(m.state);
-      broadcast(m);
+      if (m.type === 'network:state') networkStateDelivery.publish(m);
+      else broadcast(m);
     },
     sendToWindow: (id, m) => {
       const w = windows.get(id);
@@ -2914,9 +2940,16 @@ app.whenReady().then(() => {
           serverCalls.connected(c);
           // The snapshot has no linked machines, and network.changed may be a long way off.
           if (needsCounts)
-            c.call('link.list', {}).then(needsCounts.network, (err: unknown) =>
-              log.warn('server', 'link.list failed', { err: String(err) }),
-            );
+            void networkStateDelivery
+              .reply(
+                () => c.call('link.list', {}),
+                (message) => {
+                  if (lifecycle?.client() === c) needsCounts?.network(message.state);
+                },
+              )
+              .catch((err: unknown) =>
+                log.warn('server', 'link.list failed', { err: String(err) }),
+              );
           terminals.serverConnected();
           c.call('server.setLogging', {
             logging: settings.logging,
@@ -3300,7 +3333,11 @@ app.whenReady().then(() => {
           replyHere({
             type: 'folder:probeResult',
             requestId: m.requestId,
-            ...(await callServer('sessions.probeFolders', { paths: m.paths })),
+            ...(await callServer(
+              'sessions.probeFolders',
+              { paths: m.paths },
+              { timeoutMs: FOLDER_PROBE_RPC_MS },
+            )),
           });
           break;
         case 'fs:copyImage': {
@@ -3486,7 +3523,8 @@ app.whenReady().then(() => {
             : await getHistory(cwd, {
                 limit: m.limit,
                 before: m.before,
-                log: (msg) => log.error('git', msg),
+                log: (msg) =>
+                  log.error('git', msg, { sessionId: m.sessionId, requestId: m.requestId }),
               });
           const layout = assignLanes(commits);
           replyHere({
@@ -3736,27 +3774,25 @@ app.whenReady().then(() => {
         case 'plan:write': {
           const root = normalizeRoot(m.root);
           if (!root) break;
-          // Before the fingerprint, not inside the write: a slug the write would reject anyway
-          // must not leave a fingerprint keyed on it, and markdown the loader would
-          // refuse must not reach the disk (electron/conduit-fs.ts planWriteRefusal).
-          const refusal = planWriteRefusal(m.slug, m.markdown);
-          if (refusal) {
-            broadcast({ type: 'plan:error', root, slug: m.slug, op: 'write', message: refusal });
-            break;
-          }
-          // Recorded BEFORE the write, unlike the notes path: the fs event can land before the
-          // promise settles, and an unrecorded write comes back to the editor as an external
-          // edit mid-keystroke (plan §"Settled decisions").
-          planWatcher.recordWrite(root, m.slug, 'plan', contentHash(m.markdown));
           try {
-            await writePlanFile(root, m.slug, m.markdown);
-            broadcast({
-              type: 'plan:doc',
-              root,
-              slug: m.slug,
-              markdown: m.markdown,
-              origin: 'write-ack',
-            });
+            const result = await planWriter.write(root, m.slug, m.base, m.markdown);
+            broadcast(
+              result.kind === 'written'
+                ? {
+                    type: 'plan:doc',
+                    root,
+                    slug: m.slug,
+                    markdown: m.markdown,
+                    origin: 'write-ack',
+                  }
+                : {
+                    type: 'plan:doc',
+                    root,
+                    slug: m.slug,
+                    markdown: result.markdown,
+                    origin: 'external',
+                  },
+            );
           } catch (err) {
             broadcast({
               type: 'plan:error',
@@ -3860,7 +3896,10 @@ app.whenReady().then(() => {
           const session = store.get(m.sessionId);
           if (!session) break;
           const cwd = await requestRepoRoot(session, m.repoRoot);
-          const echoRoot = m.repoRoot !== undefined ? { repoRoot: m.repoRoot } : {};
+          const echo = {
+            ...(m.repoRoot !== undefined ? { repoRoot: m.repoRoot } : {}),
+            ...(m.requestId !== undefined ? { requestId: m.requestId } : {}),
+          };
           if (cwd === null) {
             replyHere({
               type: 'git:refsResult',
@@ -3870,11 +3909,12 @@ app.whenReady().then(() => {
               remotes: [],
               tags: [],
               error: 'unknown repo',
-              ...echoRoot,
+              ...echo,
             });
             break;
           }
-          const { branches, current, remotes, tags } = await listRefs(cwd);
+          const { branches, current, remotes, tags, error } = await listRefs(cwd);
+          if (error) log.warn('git', 'ref enumeration failed', { cwd, error });
           log.debug('git', 'refs', {
             sessionId: m.sessionId,
             count: branches.length,
@@ -3889,7 +3929,8 @@ app.whenReady().then(() => {
             current,
             remotes,
             tags,
-            ...echoRoot,
+            ...(error && { error }),
+            ...echo,
           });
           break;
         }
@@ -4723,7 +4764,7 @@ app.whenReady().then(() => {
           break;
         }
         case 'network:get':
-          replyHere({ type: 'network:state', state: await callServer('link.list', {}) });
+          await networkStateDelivery.reply(() => callServer('link.list', {}), replyHere);
           break;
         case 'remote:config': {
           if (
@@ -5172,6 +5213,15 @@ app.whenReady().then(() => {
       }
       const message = err instanceof Error ? err.message : String(err);
       log.error('ipc', `handler failed: ${m.type}`, { message });
+      if (m.type === 'folder:probe' && typeof m.requestId === 'number') {
+        replyHere({
+          type: 'folder:probeResult',
+          requestId: m.requestId,
+          results: [],
+          error: 'probe-failed',
+        });
+        return;
+      }
       replyHere({ type: 'error', message });
     }
   }

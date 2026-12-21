@@ -126,12 +126,14 @@ export const reviewRefs = [
 export function reviewRefsHost(state: 'ready' | 'empty' | 'loading' | 'error'): StoryHostSpec {
   return {
     on: {
-      'git:refs'({ sessionId, repoRoot }, emit) {
+      'git:refs'({ sessionId, repoRoot, requestId }, emit) {
         if (state === 'loading') return;
         emit({
           type: 'git:refsResult',
           sessionId,
           repoRoot,
+          // Compare drops a refs reply that doesn't echo its own request (compare-dialog.tsx).
+          ...(requestId === undefined ? {} : { requestId }),
           branches: state === 'ready' ? ['main', reviewBranch] : ['main'],
           current: 'main',
           remotes: [],
@@ -233,6 +235,11 @@ export function reviewHistoryHost(state: 'ready' | 'empty' | 'loading' | 'error'
     },
   };
 }
+
+/** Refs load and history doesn't, as when `git log` alone hits its deadline. */
+export const reviewHistoryFailedHost: StoryHostSpec = {
+  on: { ...reviewHistoryHost('error').on, ...reviewRefsHost('ready').on },
+};
 
 export function reviewArtwork(edition: 'original' | 'revised') {
   const color = edition === 'original' ? '#216869' : '#284782';

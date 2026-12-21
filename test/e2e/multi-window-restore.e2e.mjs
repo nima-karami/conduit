@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import {
   answerQuitAsks,
   assert,
+  evaluateMain,
   finishScenario,
   launchElectron,
   makeLog,
@@ -92,7 +93,7 @@ async function openSessionIn(page, { path, agentId = 'shell:cmd' }) {
     ({ p, a }) => window.agentDeck.post({ type: 'openRepo', path: p, agentId: a }),
     { p: path.replace(/\\/g, '/'), a: agentId },
   );
-  await page.waitForSelector('.termpane', { state: 'attached', timeout: 25000 });
+  await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
   return page
     .waitForFunction(
       (ids) => {
@@ -157,13 +158,16 @@ try {
 
     // win:new → window-2.
     const win2Promise = app.waitForEvent('window', { timeout: 20000 });
-    const idsBefore = await app.evaluate((e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
+    const idsBefore = await evaluateMain(app, (e) =>
+      e.BrowserWindow.getAllWindows().map((w) => w.id),
+    );
     await page1.evaluate(() => window.agentDeck.post({ type: 'win:new' }));
     const page2 = await win2Promise;
     await page2.waitForLoadState('domcontentloaded');
     await page2.waitForFunction(() => !!window.agentDeck, null, { timeout: 20000 });
     await tap(page2);
-    const win2Id = await app.evaluate(
+    const win2Id = await evaluateMain(
+      app,
       (e, before) =>
         e.BrowserWindow.getAllWindows()
           .map((w) => w.id)
@@ -174,7 +178,7 @@ try {
     log('launch1: window-2 id =', win2Id);
 
     // Resize window-2 so a bounds round-trip is observable on restore.
-    await app.evaluate((e, { id, b }) => e.BrowserWindow.fromId(id)?.setBounds(b), {
+    await evaluateMain(app, (e, { id, b }) => e.BrowserWindow.fromId(id)?.setBounds(b), {
       id: win2Id,
       b: WIN2_BOUNDS,
     });
@@ -202,7 +206,7 @@ try {
     // bound app.close() and force-kill any orphaned Electron child before relaunch (the two
     // launches MUST NOT overlap — they share one userData dir + the single-instance lock).
     await answerQuitAsks(app, { proceed: true });
-    await app.evaluate((e) => e.app.quit()).catch(() => {});
+    await evaluateMain(app, (e) => e.app.quit()).catch(() => {});
     const layoutFile = join(userDataDir, 'windows.json');
     const persistDeadline = Date.now() + 15000;
     while (!existsSync(layoutFile) && Date.now() < persistDeadline) {
@@ -235,7 +239,9 @@ try {
     let winCount = 0;
     const deadline = Date.now() + 15000;
     while (Date.now() < deadline) {
-      winCount = await app.evaluate((e) => e.BrowserWindow.getAllWindows().length).catch(() => 0);
+      winCount = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length).catch(
+        () => 0,
+      );
       if (winCount >= 2) break;
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -285,7 +291,8 @@ try {
 
     // Bounds round-trip: the window owning B should be ≈ the resized WIN2_BOUNDS.
     const win2Id = await pageB.page.evaluate(() => window.__winId);
-    const restoredBounds = await app.evaluate(
+    const restoredBounds = await evaluateMain(
+      app,
       (e, id) => e.BrowserWindow.fromId(id)?.getBounds(),
       win2Id,
     );

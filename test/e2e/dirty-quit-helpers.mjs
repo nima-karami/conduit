@@ -12,6 +12,7 @@ import {
   assert,
   captureFailure,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -35,7 +36,7 @@ export function makeRoot(files = { 'a.ts': ORIGINAL }) {
 /** Open the Files tab of the active session and dirty `name` by typing `text` at its start. */
 export async function dirtyFile(page, name = 'a.ts', text = 'EDIT') {
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   await openFile(page, name);
   await typeAtStart(page, text);
 }
@@ -71,9 +72,10 @@ export async function clickDialog(page, label) {
 export async function waitExit(app, ms = 10000) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    const n = await app
-      .evaluate((electron) => electron.BrowserWindow.getAllWindows().length)
-      .catch(() => 0);
+    const n = await evaluateMain(
+      app,
+      (electron) => electron.BrowserWindow.getAllWindows().length,
+    ).catch(() => 0);
     if (n === 0) return true;
     await sleep(150);
   }
@@ -84,7 +86,7 @@ export const sessionStatus = (page, sid) =>
   page.evaluate((id) => (window.__sessions || []).find((s) => s.id === id)?.status ?? null, sid);
 
 export const windowCount = (app) =>
-  app.evaluate((electron) => electron.BrowserWindow.getAllWindows().length).catch(() => 0);
+  evaluateMain(app, (electron) => electron.BrowserWindow.getAllWindows().length).catch(() => 0);
 
 /** Run each selected phase in turn with the harness exit convention (0 pass / 1 fail / 2 error). */
 export async function runPhases(name, phases) {

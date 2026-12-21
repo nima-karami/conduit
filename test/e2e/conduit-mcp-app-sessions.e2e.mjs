@@ -37,20 +37,21 @@ import {
   tapMcp,
   until,
 } from './conduit-mcp-helpers.mjs';
-import { assert, phase, removeDir, runScenario } from './harness.mjs';
+import { assert, evaluateMain, phase, removeDir, runScenario } from './harness.mjs';
 
 const errCode = (r) => r?.error?.code;
 const errMessage = (r) => r?.error?.message ?? '';
 
 /** A second window over `win:new`, as dirty-quit-windows opens one. */
 async function newWindow(app, page) {
-  const before = await app.evaluate((e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
+  const before = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
   const next = app.waitForEvent('window', { timeout: 20_000 });
   await page.evaluate(() => window.agentDeck.post({ type: 'win:new' }));
   const page2 = await next;
   await page2.waitForLoadState('domcontentloaded');
   await page2.waitForFunction(() => !!window.agentDeck, null, { timeout: 20_000 });
-  const id = await app.evaluate(
+  const id = await evaluateMain(
+    app,
     (e, ids) =>
       e.BrowserWindow.getAllWindows()
         .map((w) => w.id)
@@ -220,7 +221,7 @@ await runScenario(
     const f = await callTool(page, c.sessionId, 'open_file', { path: 'fixture.txt' });
     assert(f?.opened, `C's open_file: ${JSON.stringify(f)}`);
     await tab(page, 'fixture.txt').waitFor({ timeout: 15_000 });
-    await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await typeAtStart(page, 'DIRTY ');
     assert(await until(() => isDirty(page, 'fixture.txt'), 5_000), 'fixture.txt never went dirty');
     await makeActive(a.sessionId);
@@ -260,7 +261,7 @@ await runScenario(
     const fOpen = await callTool(w2.page, fw.sessionId, 'open_file', { path: 'far.txt' });
     assert(fOpen?.opened, `F's open_file: ${JSON.stringify(fOpen)}`);
     await tab(w2.page, 'far.txt').waitFor({ timeout: 15_000 });
-    await w2.page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await w2.page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await typeAtStart(w2.page, 'FAR ');
     assert(await until(() => isDirty(w2.page, 'far.txt'), 5_000), 'far.txt never went dirty');
     assert(

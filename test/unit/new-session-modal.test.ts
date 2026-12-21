@@ -555,6 +555,77 @@ describe('NewSessionModal', () => {
     );
   });
 
+  it('shows the branch when the host folder probe takes more than five seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      await render({ home: '/w/a' });
+      const request = last('folder:probe');
+      expect(request?.paths).toEqual(['/w/a']);
+      await act(async () => vi.advanceTimersByTime(5406));
+      await emit({
+        type: 'folder:probeResult',
+        requestId: request?.requestId ?? -1,
+        results: [{ path: '/w/a', exists: true, branch: 'main' }],
+      });
+      expect(q('.ns-folder--home .ns-folder__branch')?.textContent).toBe(' · main');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unsubscribes an outstanding folder probe when the dialog unmounts', async () => {
+    await render({ home: '/w/a' });
+    await answerPreview();
+    await answerBriefPreview();
+    expect(h.listeners.size).toBe(1);
+    await act(async () => root?.unmount());
+    root = null;
+    expect(h.listeners.size).toBe(0);
+  });
+
+  it('reprobes an unreadable branch on the next folder edit', async () => {
+    await render({ home: '/w/a' });
+    const request = last('folder:probe');
+    if (!request) throw new Error('no probe request');
+    await emit({
+      type: 'folder:probeResult',
+      requestId: request.requestId,
+      results: [{ path: '/w/a', exists: true, branchUnreadable: true }],
+    });
+    await click(q('.ns-folders__add'));
+    await click(qa('.ns-addmenu [role="menuitem"]').find((item) => item.textContent === 'Browse…'));
+    const pick = last('folder:pick');
+    await emit({ type: 'folder:picked', requestId: pick?.requestId ?? -1, path: '/w/new' });
+    expect(last('folder:probe')?.paths).toEqual(['/w/a', '/w/new']);
+  });
+
+  it('shows a failed folder probe without a service-down banner', async () => {
+    await render({ home: '/w/a' });
+    const request = last('folder:probe');
+    if (!request) throw new Error('no probe request');
+    await emit({
+      type: 'folder:probeResult',
+      requestId: request.requestId,
+      results: [],
+      error: 'probe-failed',
+    });
+    expect(q('.ns-folder--home .ns-folder__probe-error')?.textContent).toBe("Couldn't read folder");
+    expect(q('.ns__error')).toBeNull();
+  });
+
+  it('shows an unreadable branch without marking its folder missing', async () => {
+    await render({ home: '/w/a' });
+    const request = last('folder:probe');
+    if (!request) throw new Error('no probe request');
+    await emit({
+      type: 'folder:probeResult',
+      requestId: request.requestId,
+      results: [{ path: '/w/a', exists: true, branchUnreadable: true }],
+    });
+    expect(q('.ns-folder--home')?.getAttribute('data-exists')).toBe('true');
+    expect(q('.ns-folder--home .ns-folder__probe-error')?.textContent).toBe("Couldn't read branch");
+  });
+
   it('folder probe service-unavailable shows the shared banner retry message', async () => {
     await render({ home: '/w/a', agentId: 'cli:claude' });
     const req = last('folder:probe');
@@ -568,6 +639,7 @@ describe('NewSessionModal', () => {
     expect(q('.ns__error')?.textContent).toBe(
       "Conduit's background service isn't running — Retry from the banner.",
     );
+    expect(q('.ns-folder--home .ns-folder__probe-error')?.textContent).toBe("Couldn't read folder");
   });
 
   it('stale preview reply ignored', async () => {

@@ -16,7 +16,15 @@
  *
  * Run: node test/e2e/run-smoke.mjs find-widget   (needs `npm run build` first)
  */
-import { assert, closeApp, openSession, REPO, runScenario, showRightView } from './harness.mjs';
+import {
+  assert,
+  closeApp,
+  evaluateMain,
+  openSession,
+  REPO,
+  runScenario,
+  showRightView,
+} from './harness.mjs';
 
 const THEMES = [
   { id: 'aero-dark', label: 'Aero Dark' },
@@ -57,11 +65,15 @@ async function samplePixels(app, page, clip, points) {
   // No `animations: 'disabled'`: that waits for every transition to settle, and the suite runs
   // the window hidden, where rAF is throttled to ~1fps and Monaco's 200ms slide-in never does.
   const png = await page.screenshot({ clip });
-  const { width, height, bmp } = await app.evaluate(({ nativeImage }, b64) => {
-    const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
-    const size = img.getSize();
-    return { width: size.width, height: size.height, bmp: img.getBitmap().toString('base64') };
-  }, png.toString('base64'));
+  const { width, height, bmp } = await evaluateMain(
+    app,
+    ({ nativeImage }, b64) => {
+      const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+      const size = img.getSize();
+      return { width: size.width, height: size.height, bmp: img.getBitmap().toString('base64') };
+    },
+    png.toString('base64'),
+  );
   const px = Buffer.from(bmp, 'base64');
   assert(px.length >= width * height * 4, 'bitmap shorter than its own reported size');
   const sx = width / clip.width;
@@ -132,7 +144,7 @@ const PROBE = `() => {
 runScenario('find-widget', async ({ app, page, log }) => {
   await openSession(page, { path: REPO });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   await fileRowByName(page, 'webview').first().click();
   await fileRowByName(page, 'app.tsx').first().waitFor({ state: 'attached', timeout: 20000 });
   await fileRowByName(page, 'app.tsx').first().click();
@@ -201,7 +213,7 @@ runScenario('find-widget', async ({ app, page, log }) => {
 
     await clickCode();
     await page.keyboard.press('Control+f');
-    await page.waitForSelector('.find-widget.visible', { timeout: 10000 });
+    await page.locator('.find-widget.visible').first().waitFor({ timeout: 10000 });
     // Monaco re-themes on a rAF after the app puts data-theme on <html>, and a hidden window's
     // rAF is throttled — so wait for the widget's OWN colour to have moved rather than assuming.
     await page.waitForFunction(

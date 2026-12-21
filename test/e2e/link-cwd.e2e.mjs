@@ -28,6 +28,7 @@ import {
   assert,
   openSession,
   runScenario,
+  waitForShellPrompt,
   windowsOnlyScenario,
   writeToTerminal,
 } from './harness.mjs';
@@ -113,7 +114,7 @@ runScenario('link-cwd', async ({ page, log }) => {
   log('pinned repo-b ✓');
 
   // cd the terminal INTO repo-a so its live cwd repo diverges from the pin.
-  await page.waitForFunction(() => (window.__cap || '').length > 0, null, { timeout: 20000 });
+  await waitForShellPrompt(page, sid);
   await page.evaluate(
     ({ id, dir }) => {
       window.__cap = '';
@@ -258,7 +259,7 @@ runScenario('link-cwd', async ({ page, log }) => {
   log('routed', JSON.stringify(routed));
   assert(routed.ok === true, `commit link should activate, got ${JSON.stringify(routed)}`);
 
-  await page.waitForSelector('.review', { state: 'attached', timeout: 8000 });
+  await page.locator('.review').first().waitFor({ state: 'attached', timeout: 8000 });
   const label = await page.textContent('.review__source');
   assert(
     !!label && label.includes(alpha.slice(0, 7)),

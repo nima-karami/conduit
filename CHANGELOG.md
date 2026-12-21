@@ -8,10 +8,22 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Go to Definition on an import Conduit can't find now tells you so while files are still being indexed, instead of saying it couldn't resolve in time.
+- Keys typed just as a restored terminal reopens are no longer lost.
+- Autosave in the plan editor no longer overwrites a change an agent made to the plan while you were typing. Conduit asks which version to keep. If Conduit can't read the plan file (it is locked, over 2 MB or not valid UTF-8), it now reports a failed save instead of replacing the file.
 - Bash terminals no longer show stray quotes before the prompt, and Files and Changes follow `cd` in them. A `PROMPT_COMMAND` you already had keeps working.
 - Opening a folder or file from the OS no longer shows two "Open in Conduit" dialogs when an error appears while it is open, as it can while the background service is still starting.
 - Typing or pasting a ref into a Compare field no longer closes its suggestions, so Enter picks it instead of putting the old value back.
+- A scheduled or auto-resume message no longer presses Enter before the agent has shown the pasted text, which could leave a long message unsent. If the agent shows nothing at all, Conduit waits up to 5 seconds before pressing Enter.
 - When Changes is open as a session starts, Conduit counts each repo's changed lines once instead of twice.
+- The New session folder list shows the branch even when Git is slow to reply, and says when it couldn't read the folder or branch.
+- Changes refreshes after an agent turn even if its session was hidden before the first Git scan.
+- Clicking a file in Review keeps it in view while earlier diffs load.
+- In Review's source menu, **Compare refs…** is now above the commits, so it no longer moves as you click it.
+- Compare keeps its branch and tag fields when only the commit history fails to load, with Retry beside them.
+- Compare waits for Git on busy machines and offers Retry if it cannot load refs or commit history.
+- When Git cannot read a diff, the tab shows an error and offers Retry.
+- A linked terminal stays available when a delayed status reply arrives after it reconnects.
 
 ## [0.82.2] — 2026-12-20
 

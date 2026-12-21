@@ -5,7 +5,15 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { APP_VERSION } from './auto-resume-helpers.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
-import { assert, logicalLines, pollUntil, REPO, runScenario, writeToTerminal } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  logicalLines,
+  pollUntil,
+  REPO,
+  runScenario,
+  writeToTerminal,
+} from './harness.mjs';
 import { SERVER_PROTOCOL_GENERATION, teardownNames } from './harness-server-teardown.mjs';
 import { ECHO_AGENT, linkView, networkState, startServer } from './net-helpers.mjs';
 import { bracketedPastes } from './paste-input.mjs';
@@ -125,10 +133,14 @@ await runScenario(
         });
       }, key);
 
-      const png = await app.evaluate(({ clipboard, nativeImage }, image) => {
-        clipboard.writeImage(nativeImage.createFromDataURL(`data:image/png;base64,${image}`));
-        return clipboard.readImage().toPNG().toString('base64');
-      }, PNG);
+      const png = await evaluateMain(
+        app,
+        ({ clipboard, nativeImage }, image) => {
+          clipboard.writeImage(nativeImage.createFromDataURL(`data:image/png;base64,${image}`));
+          return clipboard.readImage().toPNG().toString('base64');
+        },
+        PNG,
+      );
 
       const readInput = () => page.evaluate(() => window.__pasteInput);
       const checkImage = async (index, expected) => {

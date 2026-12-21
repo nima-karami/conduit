@@ -40,7 +40,7 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
   const root = writeFixtureRepo({ files });
   await openSession(page, { path: root });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const row = (name) =>
     page.locator('.filerow', {
       has: page.locator('.filerow__name', { hasText: exactText(name) }),
@@ -60,7 +60,7 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
 
   await row('a.ts').first().dblclick();
   await waitTab(page, 'a.ts');
-  await page.waitForSelector('.monaco-editor', { timeout: 15000 });
+  await page.locator('.monaco-editor').first().waitFor({ timeout: 15000 });
   await page.locator('.monaco-editor').first().click();
   await watchStatus(page);
 
@@ -404,7 +404,7 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
   );
   const activeBeforeRecent = (await tabInfo(page)).find((t) => t.active)?.title;
   await page.click('.omnibar');
-  await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10000 });
+  await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10000 });
   const recentRow = page
     .locator('.palette__group', {
       has: page.locator('.palette__gtitle', { hasText: /^Recent$/ }),

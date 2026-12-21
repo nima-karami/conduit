@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 import { CompareDialog } from '../../../webview/components/compare-dialog';
 import { demoActiveSessionId, demoHome } from '../../fixtures/base';
-import { reviewBranch, reviewHistoryHost } from '../../fixtures/review';
+import { reviewBranch, reviewHistoryFailedHost, reviewHistoryHost } from '../../fixtures/review';
 
 const meta = {
   component: CompareDialog,
@@ -16,6 +16,7 @@ type Story = StoryObj<typeof meta>;
 export const ChooseRefs: Story = {};
 export const Loading: Story = { parameters: { host: reviewHistoryHost('loading') } };
 export const RefsFailed: Story = { parameters: { host: reviewHistoryHost('error') } };
+export const HistoryFailed: Story = { parameters: { host: reviewHistoryFailedHost } };
 export const EditingRange: Story = {
   args: {
     source: {

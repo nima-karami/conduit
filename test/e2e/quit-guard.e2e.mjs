@@ -11,6 +11,7 @@
 
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -19,6 +20,7 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { pauseOverlayBackground } from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('quit-guard', 'cmd.exe shell sessions');
@@ -34,12 +36,13 @@ const watchWindowClosed = (app) =>
       globalThis.__qgClosed = true;
     });
   });
-const windowEverClosed = (app) => app.evaluate(() => globalThis.__qgClosed === true);
+const windowEverClosed = (app) => evaluateMain(app, () => globalThis.__qgClosed === true);
 
 let launched = null;
 try {
   launched = await launchApp();
   const { app, page } = launched;
+  await pauseOverlayBackground(page);
 
   // ── Setup: tap the bridge and capture confirmQuit messages ─────────────────
   await tapBridge(page);
@@ -74,7 +77,7 @@ try {
   // ── Part 1: trigger close with running session — should be preventDefault'd ─
 
   // Trigger win.close() from the main process.
-  await app.evaluate((electron) => {
+  await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
     if (win) win.close();
@@ -97,7 +100,7 @@ try {
   log('confirmQuit arrived in renderer ✓');
 
   // Verify the window is still open (close was preventDefault'd).
-  const windowStillOpen = await app.evaluate((electron) => {
+  const windowStillOpen = await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     return BrowserWindow.getAllWindows().length > 0;
   });
@@ -134,12 +137,10 @@ try {
     if (error.name !== 'TimeoutError') throw error;
   }
 
-  const windowAliveAfterWait = await app
-    .evaluate((electron) => {
-      const { BrowserWindow } = electron;
-      return BrowserWindow.getAllWindows().length > 0;
-    })
-    .catch(() => false);
+  const windowAliveAfterWait = await evaluateMain(app, (electron) => {
+    const { BrowserWindow } = electron;
+    return BrowserWindow.getAllWindows().length > 0;
+  }).catch(() => false);
   assert(
     windowAliveAfterWait,
     `Window must still be alive after ${AUTO_DISMISS_WAIT_MS}ms with no decision (no auto-dismiss/auto-quit)`,
@@ -172,7 +173,7 @@ try {
     });
   });
 
-  const windowOpenAfterCancel = await app.evaluate((electron) => {
+  const windowOpenAfterCancel = await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     return BrowserWindow.getAllWindows().length > 0;
   });
@@ -182,7 +183,7 @@ try {
   // ── Part 3: proceed — app quits ────────────────────────────────────────────
 
   // Trigger close again.
-  await app.evaluate((electron) => {
+  await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
     if (win) win.close();
@@ -215,12 +216,10 @@ try {
   let closedAfterProceed = false;
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    const windowCount = await app
-      .evaluate((electron) => {
-        const { BrowserWindow } = electron;
-        return BrowserWindow.getAllWindows().length;
-      })
-      .catch(() => 0);
+    const windowCount = await evaluateMain(app, (electron) => {
+      const { BrowserWindow } = electron;
+      return BrowserWindow.getAllWindows().length;
+    }).catch(() => 0);
     if (windowCount === 0) {
       closedAfterProceed = true;
       break;
@@ -240,6 +239,7 @@ try {
 
   launched = await launchApp();
   const { app: app2, page: page2 } = launched;
+  await pauseOverlayBackground(page2);
   await tapBridge(page2);
 
   await page2.evaluate(() => {
@@ -290,7 +290,7 @@ try {
     });
   });
 
-  const windowOpenAfterUpdateCancel = await app2.evaluate((electron) => {
+  const windowOpenAfterUpdateCancel = await evaluateMain(app2, (electron) => {
     const { BrowserWindow } = electron;
     return BrowserWindow.getAllWindows().length > 0;
   });
@@ -339,7 +339,13 @@ try {
       if (document.querySelector('[role="alertdialog"]')) console.log('__qg:dialog');
     }).observe(document.body, { childList: true, subtree: true });
   });
-  await app2.evaluate((electron) => {
+  // The window count below comes over another connection than the page's console, and can get here
+  // first. The page's own close event follows its console messages.
+  const pageClosed = page2.waitForEvent('close', { timeout: 10000 }).then(
+    () => true,
+    () => false,
+  );
+  await evaluateMain(app2, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
     if (win) win.close();
@@ -348,9 +354,10 @@ try {
   let appClosed = false;
   const noPromptDeadline = Date.now() + 10000;
   while (Date.now() < noPromptDeadline) {
-    const windowCount = await app2
-      .evaluate((electron) => electron.BrowserWindow.getAllWindows().length)
-      .catch(() => 0);
+    const windowCount = await evaluateMain(
+      app2,
+      (electron) => electron.BrowserWindow.getAllWindows().length,
+    ).catch(() => 0);
     if (windowCount === 0) {
       appClosed = true;
       break;
@@ -358,6 +365,7 @@ try {
     // Plain setTimeout — the page closes mid-loop once the app quits.
     await new Promise((r) => setTimeout(r, 100));
   }
+  assert(await pageClosed, 'The page should close within 10 s when nothing is running or dirty');
   assert(!dialogShown, 'No dialog may show when nothing is running or dirty on close');
   assert(askedWithoutDialog, 'The close guard must still ask the renderer (confirmQuit)');
   assert(appClosed, 'App should close within 10 s when nothing is running or dirty');

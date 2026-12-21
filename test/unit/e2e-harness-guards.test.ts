@@ -43,4 +43,18 @@ describe('e2e harness choke points', () => {
       .map(rel);
     expect(offenders).toEqual([]);
   });
+
+  // The host fills a missing key with its default, so a partial payload silently turns the
+  // background `launchElectron` stilled back on, and the scenario runs into its deadline.
+  it('every updateSettings payload is spread over the live settings', () => {
+    const payloads = mjsFiles(E2E).flatMap((f) =>
+      [
+        ...readFileSync(f, 'utf8').matchAll(
+          /type:\s*'updateSettings',\s*settings:\s*(\{\s*\.\.\.|\{|\w+)/g,
+        ),
+      ].map((m) => ({ file: rel(f), start: m[1] })),
+    );
+    expect(payloads.length).toBeGreaterThan(10);
+    expect(payloads.filter((p) => p.start === '{').map((p) => p.file)).toEqual([]);
+  });
 });

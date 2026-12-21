@@ -8,13 +8,13 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, closeApp, runScenario } from './harness.mjs';
+import { assert, closeApp, evaluateMain, runScenario } from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 const DEF = 'Go to Definition';
 
 runScenario('settings-quit-flush', async ({ app, page, log }) => {
-  const userData = await app.evaluate(({ app: a }) => a.getPath('userData'));
+  const userData = await evaluateMain(app, ({ app: a }) => a.getPath('userData'));
   const onDisk = () => {
     try {
       return JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).settings.shortcuts;

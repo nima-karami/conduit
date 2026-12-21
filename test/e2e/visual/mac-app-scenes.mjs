@@ -10,6 +10,7 @@ import { isolatedHome } from '../conduit-mcp-helpers.mjs';
 import {
   assert,
   closeApp,
+  evaluateMain,
   fixtureMkdtemp,
   launchApp,
   openSession,
@@ -27,7 +28,8 @@ const REFUSED = { status: 'refused', version: VERSION, message: UPDATE_MESSAGES.
 
 /** The channel and shape the updater's own broadcast uses, as in update-toast.e2e.mjs. */
 const sendUpdate = (app, status) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     ({ BrowserWindow }, message) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('to-webview', message);
     },
@@ -165,6 +167,8 @@ export async function runMacAppScenes({ theme, scenes, prepare, capture }) {
     env: { CONDUIT_E2E: '1', ...env, PROMPT: '$G ', BASH_SILENCE_DEPRECATION_WARNING: '1' },
     userDataDir,
     openFolder: false,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
   });
   const { app, page, cleanup } = launched;
   try {

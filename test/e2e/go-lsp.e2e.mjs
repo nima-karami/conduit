@@ -28,6 +28,7 @@ import {
 import {
   assert,
   closeApp,
+  evaluateMain,
   installUriPathKey,
   launchApp,
   openSession,
@@ -231,7 +232,8 @@ async function editorScenarios(app, page, sid, dir, log) {
   await page.evaluate(() => {
     window.__lspStates = [];
     window.agentDeck.subscribe((m) => {
-      if (m.type === 'lsp:status') window.__lspStates.push(m.status.state);
+      if (m.type === 'lsp:status')
+        window.__lspStates.push({ state: m.status.state, pid: m.status.pid });
     });
   });
   await openDoc(app, page, sid, main);
@@ -364,15 +366,26 @@ async function editorScenarios(app, page, sid, dir, log) {
   writeFileSync(helper, 'package main\n\nfunc helper() {}\n');
 
   // ── #7: palette restart ──
+  const { pid: oldPid } = await waitReady(page, log);
+  await page.evaluate(() => {
+    window.__lspStates.length = 0;
+  });
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.palette__input').fill('>Restart Go language server');
   const row = page.locator('.palette__title', { hasText: /^Restart Go language server$/ });
   await row.first().waitFor({ state: 'visible', timeout: 5000 });
   await row.first().click();
-  await page.waitForFunction(() => window.__lspStates.includes('stopped'), null, {
-    timeout: 10_000,
-  });
+  // The old gopls went: it reports 'stopped', or, when an editor request lands mid-stop, a new one
+  // is ready first and the stop never reports (electron/lsp-manager.ts stopRecord).
+  await page.waitForFunction(
+    (old) =>
+      window.__lspStates.some(
+        (s) => s.state === 'stopped' || (s.state === 'ready' && s.pid !== null && s.pid !== old),
+      ),
+    oldPid,
+    { timeout: 10_000 },
+  );
   log(`palette restart → states ${JSON.stringify(await page.evaluate(() => window.__lspStates))}`);
   await openDoc(app, page, sid, main);
   await clearTransients(page);
@@ -470,7 +483,7 @@ runScenario('go-lsp', async ({ app, page, log }) => {
   const sid = await openSession(page, { path: dir });
 
   // ── Workspace Trust T1: an untrusted folder is Restricted — no gopls process at all ──
-  const appPid = await app.evaluate(() => process.pid);
+  const appPid = await evaluateMain(app, () => process.pid);
   const opened = await openGoDoc(page, main);
   log(`lsp:open → ${JSON.stringify(opened)}`);
   assert(
@@ -559,7 +572,9 @@ runScenario('go-lsp', async ({ app, page, log }) => {
 
   // ── E7: no orphans after a normal quit ──
   const live = await waitReady(page, log);
-  const profile = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
+  const profile = await evaluateMain(app, ({ app: electronApp }) =>
+    electronApp.getPath('userData'),
+  );
   const quitTree = recordTree(live.pid);
   log(`recorded gopls tree before quit: ${quitTree.map((p) => `${p.name}:${p.pid}`).join(', ')}`);
   assert(/gopls/i.test(quitTree[0].name), `snapshot pid ${live.pid} is not gopls`);
@@ -587,7 +602,7 @@ runScenario('go-lsp', async ({ app, page, log }) => {
     );
     // Asked of the main process itself: Playwright's app.process() is a launcher PARENT of the
     // real Electron main on Windows, and killing it leaves the app (and gopls) running.
-    const mainPid = await second.app.evaluate(() => process.pid);
+    const mainPid = await evaluateMain(second.app, () => process.pid);
     assert(
       killTree.some((p) => p.pid === s2.pid) && recordTree(mainPid).some((p) => p.pid === s2.pid),
       `gopls ${s2.pid} is not a descendant of the main process ${mainPid}`,

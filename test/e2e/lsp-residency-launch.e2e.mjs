@@ -11,7 +11,15 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, watch } from 'no
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { openDoc } from './goto-matrix.mjs';
-import { assert, closeApp, launchApp, openSession, runScenario, tapBridge } from './harness.mjs';
+import {
+  assert,
+  closeApp,
+  evaluateMain,
+  launchApp,
+  openSession,
+  runScenario,
+  tapBridge,
+} from './harness.mjs';
 import {
   assertInstalled,
   hostResolves,
@@ -105,7 +113,9 @@ runScenario('lsp-residency-launch', async ({ app, page, log }) => {
   await openDoc(app, page, sid, py.main);
   await openDoc(app, page, sid, rs.main);
   await page.locator('.tabbar [data-tabid="__terminal__"]').click();
-  const profile = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
+  const profile = await evaluateMain(app, ({ app: electronApp }) =>
+    electronApp.getPath('userData'),
+  );
   const docsPath = join(profile, 'docs.json');
   const docsSaved = await new Promise((resolve) => {
     const signal = AbortSignal.timeout(800);
@@ -150,7 +160,7 @@ runScenario('lsp-residency-launch', async ({ app, page, log }) => {
     });
     // The launch folder's own session opens active; ours is selected the way a user would.
     const name = basename(dir);
-    await p2.waitForSelector(`.session:has-text("${name}")`, { timeout: 20_000 });
+    await p2.locator(`.session:has-text("${name}")`).first().waitFor({ timeout: 20_000 });
     await p2.locator('.session', { hasText: name }).first().click();
     const pyTab = p2.locator('.tabbar [role="tab"]', { hasText: 'main.py' });
     await pyTab.waitFor({ state: 'visible', timeout: 20_000 });

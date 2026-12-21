@@ -34,7 +34,9 @@ import {
   profileDir,
   tapBridge,
 } from './harness.mjs';
+import { pauseOverlayBackground, stillBackground } from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
+import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 
 const NAME = 'scoped-diff-tabs';
 if (!e2ePlatformSupported()) {
@@ -186,8 +188,7 @@ async function activateTab(page, title) {
 /**
  * Samples, once per animation frame, how many distinct token classes each side of the diff
  * editor paints. A side with no tokenization paints everything as the default `mtk1`, so a count
- * of 1 means "plain". Armed BEFORE the click, because in the hidden e2e window a frame is ~1 s
- * and the interesting frames are the first few after mount.
+ * of 1 means "plain". Arm before the click to catch the first painted frame.
  */
 const armPaintOrder = (page, title) =>
   page.evaluate((want) => {
@@ -201,11 +202,17 @@ const armPaintOrder = (page, title) =>
         ),
       ).size;
     const tick = () => {
+      // Playwright's click and the Git read can consume the frame budget before either side mounts.
+      if (
+        window.__sd.active() !== want ||
+        !document.querySelector('.difftab .editor .view-lines')
+      ) {
+        requestAnimationFrame(tick);
+        return;
+      }
       n += 1;
-      // Until the tab switch commits, the editor on screen is the previous tab's.
-      const onTarget = window.__sd.active() === want;
-      const o = onTarget ? classes('original') : 0;
-      const m = onTarget ? classes('modified') : 0;
+      const o = classes('original');
+      const m = classes('modified');
       window.__paint.push([n, o, m]);
       if ((o > 1 && m > 1) || n > 60) return;
       requestAnimationFrame(tick);
@@ -272,6 +279,18 @@ async function stagedAndUnstagedTabs(page) {
 
 async function unscopedOpenerUnchanged(page) {
   await (await changeRow(page, 'Changes', 'both.ts')).click({ button: 'right' });
+  await assertMenuGroups(
+    page,
+    'change row',
+    [
+      ['Open diff', 'Open file'],
+      ['Copy path', REVEAL],
+      ['Stage all', 'Unstage all'],
+      ['Stash changes', 'Pop stash'],
+      ['Discard all changes'],
+    ],
+    ['Discard all changes'],
+  );
   await page.getByRole('menuitem', { name: 'Open diff', exact: true }).click();
   await waitActiveTab(page, 'both.ts');
   const all = await waitDiff(page, { added: [STAGED_MARK, UNSTAGED_MARK] });
@@ -286,7 +305,7 @@ async function unscopedOpenerUnchanged(page) {
 async function reviewCardAtScope(page) {
   await closeTab(page, 'both.ts (Working Tree)');
   await openReview(page);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 15000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.getByRole('radio', { name: 'Unstaged', exact: true }).click();
   await page.waitForFunction(
     () => {
@@ -432,7 +451,7 @@ async function restartKeepsScope(page, root) {
   await tapBridge(next);
   await installTabHelpers(next);
   const repoName = root.replace(/\\/g, '/').split('/').filter(Boolean).pop();
-  await next.waitForSelector(`.session:has-text("${repoName}")`, { timeout: 45000 });
+  await next.locator(`.session:has-text("${repoName}")`).first().waitFor({ timeout: 45000 });
   await next.locator('.session', { hasText: repoName }).first().click();
   await next.waitForFunction(
     () => {
@@ -469,39 +488,37 @@ async function restartKeepsScope(page, root) {
   return next;
 }
 
-/**
- * The host catches every blob/fs failure itself, so there is no natural way to make a read
- * fail. Rewrite the host's `fileDiff` replies for `leaf` into error DTOs while the flag is set.
- */
-const setDiffFailure = (app, leaf, on) =>
+const setGitUnavailable = (app, unavailable) =>
   patchMain(
     app,
-    (electron, [l, flag]) => {
-      global.__failDiffLeaf = flag ? l : null;
-      const wc = electron.BrowserWindow.getAllWindows()[0].webContents;
-      if (wc.__failWrapped) return;
-      wc.__failWrapped = true;
-      const send = wc.send.bind(wc);
-      wc.send = (channel, msg, ...rest) => {
-        const leafNow = global.__failDiffLeaf;
-        if (leafNow && msg?.type === 'fileDiff' && msg.doc.path.endsWith(leafNow))
-          msg = { ...msg, doc: { ...msg.doc, head: '', work: '', error: 'e2e: injected failure' } };
-        return send(channel, msg, ...rest);
-      };
+    (_electron, disabled) => {
+      if (disabled) {
+        globalThis.__diffOriginalPath = process.env.PATH;
+        process.env.PATH = '';
+      } else if (globalThis.__diffOriginalPath === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = globalThis.__diffOriginalPath;
+      }
     },
-    [leaf, on],
+    unavailable,
   );
 
 async function retryRecoversAndKeepsFocus(page) {
-  await setDiffFailure(launched.app, 'both.ts', true);
-  await (await changeRow(page, 'Staged', 'both.ts')).click();
-  await waitActiveTab(page, 'both.ts (Index)');
   const errorText = "Couldn't read this diff.";
-  await page.waitForFunction(
-    (t) => document.querySelector('.difftab .viewer__notice > div')?.textContent === t,
-    errorText,
-    { timeout: 15000 },
-  );
+  // A missing Git executable must reach the same error state as a timed-out Git read.
+  await setGitUnavailable(launched.app, true);
+  try {
+    await (await changeRow(page, 'Staged', 'both.ts')).click();
+    await waitActiveTab(page, 'both.ts (Index)');
+    await page.waitForFunction(
+      (t) => document.querySelector('.difftab .viewer__notice > div')?.textContent === t,
+      errorText,
+      { timeout: 15000 },
+    );
+  } finally {
+    await setGitUnavailable(launched.app, false);
+  }
   // An idle project must leave the Error state alone: nothing re-reads it behind the user's back.
   try {
     await page.waitForFunction(
@@ -517,7 +534,6 @@ async function retryRecoversAndKeepsFocus(page) {
   );
   assert(still === errorText, `the Error notice must hold while idle; now "${still}"`);
 
-  await setDiffFailure(launched.app, 'both.ts', false);
   await page.locator('.difftab .viewer__notice-action', { hasText: 'Retry' }).click();
   const d = await waitDiff(page, { added: [UNSTAGED_MARK] });
   assert(d?.added.includes(UNSTAGED_MARK), 'Retry must bring the real diff back');
@@ -536,8 +552,9 @@ let launched = null;
 let code = 0;
 try {
   const root = makeRepo();
-  launched = await launchApp({ userDataDir });
+  launched = await launchApp({ userDataDir, defaultBackground: true });
   const { page } = launched;
+  await pauseOverlayBackground(page);
   await tapBridge(page);
   await installTabHelpers(page);
   await openSession(page, { path: root.replace(/\\/g, '/') });
@@ -545,6 +562,7 @@ try {
 
   await stagedAndUnstagedTabs(page);
   await unscopedOpenerUnchanged(page);
+  await stillBackground(page);
   await reviewCardAtScope(page);
   await conflictedRowUnscoped(page);
   await editOnDiskRefreshes(page, root);

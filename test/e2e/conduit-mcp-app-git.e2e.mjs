@@ -105,7 +105,7 @@ await runScenario(
     const FILE = 'f.txt';
     const showFile = async () => {
       await page.locator('.tabbar [role="tab"]', { hasText: FILE }).first().click();
-      await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+      await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     };
     const fileText = () =>
       page.evaluate(() => {
@@ -119,7 +119,7 @@ await runScenario(
     await parkKeyboard(page, 'terminal');
     const opened = await callTool(page, a.sessionId, 'open_file', { path: FILE });
     assert(opened?.opened, `open_file: ${JSON.stringify(opened)}`);
-    await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await assertLanded(page, '.monaco-editor', `${a.handle} opened file`, 'terminal → open_file');
     log('open_file from a terminal caret lands focus in the editor ✓');
 
@@ -280,7 +280,7 @@ await runScenario(
     await keepsFocus('open_review onto an open find bar', async () => {
       await reviewWorking();
       await waitActiveTab(REVIEW);
-      await page.waitForSelector('.review .term-find__input', { timeout: 10_000 });
+      await page.locator('.review .term-find__input').first().waitFor({ timeout: 10_000 });
     });
     await parkKeyboard(page, 'terminal');
     await waitActiveTab(null);
@@ -298,7 +298,7 @@ await runScenario(
 
     phase('board');
     await runCommand(page, 'Open feature board');
-    await page.waitForSelector('.board', { timeout: 10_000 });
+    await page.locator('.board').first().waitFor({ timeout: 10_000 });
     await page.locator('.board__head button').first().focus();
     assert(
       await page.evaluate(() => !!document.activeElement?.closest('.board')),
@@ -306,8 +306,8 @@ await runScenario(
     );
     const fromBoard = await callTool(page, a.sessionId, 'open_file', { path: FILE });
     assert(fromBoard?.opened, `open_file from the Board: ${JSON.stringify(fromBoard)}`);
-    await page.waitForSelector('.board', { state: 'detached', timeout: 10_000 });
-    await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await page.locator('.board').first().waitFor({ state: 'detached', timeout: 10_000 });
+    await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await assertLanded(page, '.monaco-editor', `${a.handle} opened file`, 'Board → open_file');
     log('open_file from a caret on the Board brings the editor back and lands focus in it ✓');
 

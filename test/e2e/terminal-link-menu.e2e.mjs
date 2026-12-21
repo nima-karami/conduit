@@ -151,7 +151,7 @@ runScenario('terminal-link-menu', async ({ page, log }) => {
       );
     }
     await page.mouse.click(c.x, c.y, { button: 'right' });
-    await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+    await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
     return page.evaluate(() =>
       Array.from(document.querySelectorAll('.ctxmenu .ctxmenu__item')).map((el) => ({
         label: el.querySelector('.ctxmenu__label')?.textContent?.trim() ?? el.textContent?.trim(),
@@ -164,13 +164,13 @@ runScenario('terminal-link-menu', async ({ page, log }) => {
     page.locator('.ctxmenu .ctxmenu__item').filter({ hasText: label }).first().click();
 
   const dialogHome = async () => {
-    await page.waitForSelector('.modal.ns', { state: 'visible', timeout: 8000 });
+    await page.locator('.modal.ns').first().waitFor({ state: 'visible', timeout: 8000 });
     return page.locator('.ns-folder--home .ns-folder__path').first().innerText();
   };
 
   const escapeToTerminal = async () => {
     await page.keyboard.press('Escape');
-    await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 5000 });
+    await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 5000 });
     const cls = await page.evaluate(() => document.activeElement?.className ?? '');
     assert(
       cls.includes('xterm-helper-textarea'),
@@ -234,7 +234,7 @@ runScenario('terminal-link-menu', async ({ page, log }) => {
       `"${line}" should keep the terminal menu, got ${JSON.stringify(menu)}`,
     );
     await page.keyboard.press('Escape');
-    await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+    await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   }
   log('plain text and URL keep the four-item terminal menu ✓');
 });

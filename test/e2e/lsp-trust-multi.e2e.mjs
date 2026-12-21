@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeClangdFixture } from './clangd-fixture.mjs';
 import { openDoc } from './goto-matrix.mjs';
-import { assert, openSession, runScenario } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from './harness.mjs';
 import { assertInstalled, hostResolves, lsp, recordTree, waitServerState } from './lsp-fixture.mjs';
 import { writePythonFixture } from './python-fixture.mjs';
 import { writeRustFixture } from './rust-fixture.mjs';
@@ -51,7 +51,7 @@ runScenario('lsp-trust-multi', async ({ app, page, log }) => {
   const rs = writeRustFixture(join(dir, 'rs'));
   const cpp = writeClangdFixture(join(dir, 'cpp'));
   const sid = await openSession(page, { path: dir });
-  const appPid = await app.evaluate(() => process.pid);
+  const appPid = await evaluateMain(app, () => process.pid);
 
   // ── B2 ──
   const promptIds = new Set();

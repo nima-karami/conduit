@@ -30,7 +30,7 @@ import {
   row,
   runFileIntegrity,
 } from './file-integrity-helpers.mjs';
-import { assert } from './harness.mjs';
+import { assert, evaluateMain } from './harness.mjs';
 
 async function phaseFileRename({ app, page, root, log, shot }) {
   await setMode(page, 'off');
@@ -53,7 +53,7 @@ async function phaseFileRename({ app, page, root, log, shot }) {
     !(await modelUris(page)).some((u) => u.endsWith('/a.ts')),
     'no model is left on the old path',
   );
-  await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 10000 });
+  await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 10000 });
   const after = await cursorIn(page, '/b.ts');
   assert(
     JSON.stringify(after) === JSON.stringify(before),
@@ -138,12 +138,12 @@ async function phaseFolderRename({ app, page, root, log, shot }) {
 
   // The per-path auto-save writer moved with it: an automatic save lands on the new path.
   await setMode(page, 'afterDelay', 200);
-  await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 10000 });
+  await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 10000 });
   await editAt(page, 1, 1, 'Z');
   await waitFor(() => disk(root, 'dir2/c.ts') === 'ZYone\n', 'auto save to write dir2/c.ts');
   await sleep(500);
   assert(!existsSync(join(root, 'dir')), 'the old folder is never recreated');
-  const orphan = (await app.evaluate(() => global.__writeSpy)).filter((w) =>
+  const orphan = (await evaluateMain(app, () => global.__writeSpy)).filter((w) =>
     w.path.replace(/\\/g, '/').endsWith('/dir/c.ts'),
   );
   assert(orphan.length === 0, `no write targeted dir/c.ts (${orphan.length})`);

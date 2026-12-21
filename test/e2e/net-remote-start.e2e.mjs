@@ -1,7 +1,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assert, captureFailure, finishScenario, launchApp, phase, pollUntil } from './harness.mjs';
+import {
+  assert,
+  captureFailure,
+  cleanupProfiles,
+  finishScenario,
+  launchApp,
+  phase,
+  pollUntil,
+} from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
 import { networkState, pairServers, readAudit, startServer } from './net-helpers.mjs';
 import { linkedAgentsEnv, linkedAgentsProfile } from './net-remote-agents.e2e.mjs';
@@ -200,8 +208,7 @@ export async function runRemoteStart({ theme, prepare, capture } = {}) {
     throw error;
   } finally {
     client?.close();
-    await launched?.cleanup();
-    await Promise.all([peer?.stop(), guest?.stop()]);
+    await cleanupProfiles({ app: launched }, { server: peer }, { server: guest });
   }
 }
 

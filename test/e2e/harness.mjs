@@ -25,17 +25,27 @@ import {
   startCapture,
   stopTrace,
 } from './failure-artifacts.mjs';
+import { errorText } from './harness-error-text.mjs';
 import {
   assertOwnSession,
   hcEnv,
+  listProfileProcs,
   teardownNames,
   teardownScenarioServer,
 } from './harness-server-teardown.mjs';
 import { onPath, resolveHcBinary } from './hc-binary.mjs';
+import {
+  assertLaunchDraws,
+  backgroundToStill,
+  drawHiddenWindows,
+  launchFramesProbe,
+  stillBackground,
+  stopDrawingHidden,
+} from './hidden-window-frames.mjs';
 import { loadPlaywright } from './load-playwright.mjs';
 import { acquireE2eLock, setBelowNormal } from './local-guard.mjs';
 import { killMacTree, macLeftovers } from './mac-process-helpers.mjs';
-import { patchMain } from './main-process-patch.mjs';
+import { evaluateMain, patchMain } from './main-process-patch.mjs';
 import {
   defaultShellAgent,
   e2ePlatformSupported,
@@ -54,6 +64,7 @@ export const REPO = join(here, '..', '..');
 export {
   defaultShellAgent,
   e2ePlatformSupported,
+  evaluateMain,
   loadPlaywright,
   parseSttySize,
   shellPromptPattern,
@@ -92,7 +103,10 @@ const appProcess = new WeakMap();
  */
 function killAppTree(app) {
   const pid = appProcess.get(app)?.pid;
-  if (!pid) return;
+  if (pid) killProfilePid(pid);
+}
+
+function killProfilePid(pid) {
   if (process.platform === 'linux') {
     killTree(pid);
     return;
@@ -121,6 +135,7 @@ export async function shutdownApp(app, page) {
   if (!app) return;
   await stopCoverageWithin(app);
   await stopTrace(app);
+  await stopDrawingWithin(app);
   const graceful = (async () => {
     try {
       if (page) await closeApp(app, page);
@@ -135,8 +150,35 @@ export async function shutdownApp(app, page) {
   })();
   const timer = new Promise((r) => setTimeout(r, CLEANUP_GRACE_MS));
   await Promise.race([graceful, timer]);
-  await endApp(app);
+  if (!(await endApp(app))) throw new Error('Electron did not exit after a kill');
   await teardownServerFor(app);
+}
+
+/**
+ * A server fixture may delete its profile in stop(). A failed app cleanup must keep that
+ * profile owned by finishScenario and must not bypass teardown of the other fixtures.
+ * @param {...{app?: {cleanup: () => Promise<void>}, server?: {userData: string, stop: () => Promise<void>}}} profiles
+ */
+export async function cleanupProfiles(...profiles) {
+  const errors = [];
+  for (const { app, server } of profiles) {
+    try {
+      await app?.cleanup();
+      if (server) {
+        if (!(await teardownProfile(server.userData))) {
+          throw new Error(`Could not verify teardown of ${server.userData}`);
+        }
+        await server.stop();
+      }
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) {
+    throw new AggregateError(errors, `Profile cleanup failed: ${errors[0]?.message ?? errors[0]}`, {
+      cause: errors[0],
+    });
+  }
 }
 
 /** How long a force-killed Electron gets to actually leave before teardown goes on regardless. */
@@ -160,11 +202,13 @@ function appExited(app, ms) {
  * starts a new one (F9), which then outlives the scenario.
  */
 async function endApp(app) {
-  if (await appExited(app, 0)) return;
+  if (await appExited(app, 0)) return true;
   killAppTree(app);
-  if (!(await appExited(app, EXIT_WAIT_MS))) {
+  const exited = await appExited(app, EXIT_WAIT_MS);
+  if (!exited) {
     console.error(`[${scenarioName()}] app still running ${EXIT_WAIT_MS}ms after a kill`);
   }
+  return exited;
 }
 
 /**
@@ -179,56 +223,75 @@ export async function stopServer(app) {
   await teardownServerFor(app);
 }
 
-/** app -> its profile dir, until that app's server/hc teardown has run (once per app). */
-const pendingTeardown = new Map();
+/** The scenario owns a profile before Electron launches or ownHc can start its core. */
+const ownedProfiles = new Set();
+const appProfiles = new Map();
+const launchingProfiles = new Set();
+const rejectedLaunches = new Set();
+const closingProfiles = new Map();
 
-/**
- * Profiles a scenario drove with ownHc() without (or beyond) launching an app on them: ownHc can
- * start a core, and nothing else would ever stop it.
- */
-const hcOnlyProfiles = new Set();
-
-/** Profiles whose server teardown ran, for the Mac's check that nothing of them is left. */
-const tornDown = new Set();
-
-/**
- * The exit code once every teardown ran. A Mac pass that left a process of its own profile running,
- * or could not look, is a failure.
- */
-async function codeAfterLeftovers(code) {
-  if (process.platform !== 'darwin') return code;
-  let dirty = false;
-  for (const dir of tornDown) {
-    try {
-      const left = await macLeftovers(dir, teardownNames(dir, process.platform, tmpdir()));
-      if (left.length === 0) continue;
-      const list = left.map((p) => `${p.pid} ${p.program}`).join(', ');
-      console.error(`[${scenarioName()}] FAIL ✗ left running after teardown: ${list}`);
-    } catch (e) {
-      console.error(`[${scenarioName()}] FAIL ✗ could not check for leftovers:`, e?.message || e);
-    }
-    dirty = true;
+async function macProfileQuiet(dir) {
+  if (process.platform !== 'darwin') return true;
+  try {
+    const left = await macLeftovers(dir, teardownNames(dir, process.platform, tmpdir()));
+    if (left.length === 0) return true;
+    const list = left.map((p) => `${p.pid} ${p.program}`).join(', ');
+    console.error(`[${scenarioName()}] FAIL ✗ left running after teardown: ${list}`);
+  } catch (e) {
+    console.error(`[${scenarioName()}] FAIL ✗ could not check for leftovers:`, e?.message || e);
   }
-  return dirty && code === 0 ? 1 : code;
+  return false;
 }
 
-/** Runs after Electron is gone; teardownScenarioServer logs its own failures and only the session guard throws. */
 async function teardownServerFor(app) {
-  const userDataDir = pendingTeardown.get(app);
-  if (!userDataDir) return;
-  pendingTeardown.delete(app);
-  await teardownProfile(userDataDir);
+  const dir = appProfiles.get(app);
+  if (dir && !(await teardownProfile(dir))) {
+    throw new Error(`Could not verify teardown of ${dir}`);
+  }
 }
 
-/** The one way a profile's server and hc are stopped, so a Mac run checks every profile it used. */
-async function teardownProfile(userDataDir) {
-  hcOnlyProfiles.delete(userDataDir);
-  tornDown.add(userDataDir);
-  await teardownScenarioServer({
-    userDataDir,
-    tmpdir: tmpdir(),
-    log: (...a) => console.log(`[${scenarioName()}]`, ...a),
-  });
+async function stopRejectedLaunch(dir) {
+  const names = teardownNames(dir, process.platform, tmpdir());
+  const marker = `${RUN_MARKER}=${runId()}`;
+  // If Playwright never returned its ChildProcess, the run marker still identifies the launch.
+  const electrons = () =>
+    listProfileProcs(dir, names).filter(
+      ({ CommandLine }) =>
+        CommandLine?.includes(marker) && CommandLine.includes('--user-data-dir='),
+    );
+  for (const { ProcessId } of electrons()) killProfilePid(ProcessId);
+  return pollUntil(() => electrons().length === 0, EXIT_WAIT_MS);
+}
+
+async function teardownProfile(dir) {
+  if (!ownedProfiles.has(dir)) return true;
+  if (closingProfiles.has(dir)) return closingProfiles.get(dir);
+  const cleanup = (async () => {
+    if (launchingProfiles.has(dir)) return false;
+    const apps = [...appProfiles].filter(([, profile]) => profile === dir).map(([app]) => app);
+    for (const app of apps) {
+      if (!(await appExited(app, EXIT_WAIT_MS))) return false;
+    }
+    if (rejectedLaunches.has(dir) && !(await stopRejectedLaunch(dir))) return false;
+    const quiet = await teardownScenarioServer({
+      userDataDir: dir,
+      tmpdir: tmpdir(),
+      log: (...a) => console.log(`[${scenarioName()}]`, ...a),
+    });
+    const macQuiet = await macProfileQuiet(dir);
+    if (quiet && macQuiet) {
+      ownedProfiles.delete(dir);
+      rejectedLaunches.delete(dir);
+      for (const app of apps) appProfiles.delete(app);
+    }
+    return quiet && macQuiet;
+  })();
+  closingProfiles.set(dir, cleanup);
+  try {
+    return await cleanup;
+  } finally {
+    closingProfiles.delete(dir);
+  }
 }
 
 /** Failure capture must land before the runner's 210 s kill: 200 s deadline + this. */
@@ -244,6 +307,14 @@ async function stopCoverageWithin(...apps) {
     new Promise((r) => setTimeout(() => r('timeout'), CAPTURE_BUDGET_MS).unref()),
   ]);
   if (outcome === 'timeout') markCoverageIncomplete('coverage capture timed out');
+}
+
+/** A wedged main process must not hang teardown on drawing that ends with it anyway. */
+async function stopDrawingWithin(...apps) {
+  await Promise.race([
+    Promise.all(apps.map(stopDrawingHidden)),
+    new Promise((r) => setTimeout(r, 2000).unref()),
+  ]);
 }
 
 const liveApps = new Set();
@@ -318,6 +389,9 @@ export function profileDir(label = '') {
   return mkdtempSync(join(profileRoot(), `${profilePrefix(runId())}${label ? `${label}-` : ''}`));
 }
 
+const userDataDirOf = (args) =>
+  args.find((a) => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+
 function assertRunScopedProfile(args = []) {
   const dir = args
     .find((a) => a.startsWith('--user-data-dir='))
@@ -336,10 +410,20 @@ function assertRunScopedProfile(args = []) {
  * Playwright's `_electron.launch` options. Locally it holds the machine-wide e2e lock and drops to
  * below-normal priority first; on CI it traces the app for failure artifacts, and on the nightly
  * records coverage for `--affected`.
+ *
+ * `drawHidden: false` leaves hidden windows at Chromium's one frame a second, for a measurement the
+ * frame subscription would add to (hidden-window-frames.mjs). `defaultBackground: true` keeps the app's
+ * default background, which a drawn window otherwise goes without (`backgroundToStill`).
  */
 export async function launchElectron(
   launchOpts,
-  { headless = false, onWindow, settleOpen = true } = {},
+  {
+    headless = false,
+    onWindow,
+    settleOpen = true,
+    drawHidden = true,
+    defaultBackground = false,
+  } = {},
 ) {
   // Scenarios that skip runScenario pass here; the capture tools launch through this too.
   if ((process.argv[1] ?? '').endsWith('.e2e.mjs')) await endIfNotRunnable(scenarioName());
@@ -353,6 +437,9 @@ export async function launchElectron(
   launchStartedAt = Date.now();
   firstLaunchAt ??= launchStartedAt;
   armOnce(lockWaitMs);
+  const dir = userDataDirOf(launchOpts.args);
+  const drawn = !headless && drawHidden;
+  const still = drawn && !defaultBackground && backgroundToStill(dir);
   const { _electron } = loadPlaywright();
   const env = launchOpts.env ?? process.env;
   const withHc =
@@ -362,15 +449,28 @@ export async function launchElectron(
   const linuxArgs =
     process.platform === 'linux' ? ['--ozone-platform=headless', '--no-sandbox'] : [];
   // The runner's orphan sweep kills only apps carrying its own run id (run-smoke.mjs).
-  const app = await _electron.launch({
-    ...launchOpts,
-    env: withHc,
-    args: [...(launchOpts.args ?? []), ...linuxArgs, `${RUN_MARKER}=${runId()}`],
-  });
-  liveApps.add(app);
-  appProcess.set(app, app.process());
-  pendingTeardown.set(app, launchOpts.args.find((a) => a.startsWith('--user-data-dir=')).slice(16));
+  if (finishing) throw new Error('Cannot launch Electron while the scenario is exiting');
+  ownedProfiles.add(dir);
+  launchingProfiles.add(dir);
+  let app;
+  try {
+    app = await _electron.launch({
+      ...launchOpts,
+      env: withHc,
+      args: [...(launchOpts.args ?? []), ...linuxArgs, `${RUN_MARKER}=${runId()}`],
+    });
+    liveApps.add(app);
+    appProcess.set(app, app.process());
+    appProfiles.set(app, dir);
+  } catch (error) {
+    rejectedLaunches.add(dir);
+    throw error;
+  } finally {
+    launchingProfiles.delete(dir);
+  }
+  if (finishing) throw new Error('Electron launched while the scenario was exiting');
   app.once('close', () => liveApps.delete(app));
+  if (drawn) await drawHiddenWindows(app);
   if (onWindow) {
     for (const window of app.windows()) onWindow(window);
     app.on('window', onWindow);
@@ -381,7 +481,16 @@ export async function launchElectron(
   }
   startCapture(app);
   startCoverage(app);
+  // Before the open picker settles: its blurred layer over the moving background makes each page
+  // call take seconds on a runner, enough to spend the whole launch budget.
+  if (still) await stillBackground(await app.firstWindow());
   if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
+  if (drawn) {
+    assertLaunchDraws(
+      await (await app.firstWindow()).evaluate(launchFramesProbe),
+      'the first window',
+    );
+  }
   return app;
 }
 
@@ -392,8 +501,7 @@ export async function launchElectron(
  */
 function lowerAppTree(app) {
   const pass = () =>
-    app
-      .evaluate(({ app: a }) => a.getAppMetrics().map((m) => m.pid))
+    evaluateMain(app, ({ app: a }) => a.getAppMetrics().map((m) => m.pid))
       .then((pids) => setBelowNormal(pids))
       .catch(() => {
         /* the app closed first */
@@ -447,22 +555,21 @@ export function finishScenario(code) {
     } catch (e) {
       console.error('[harness] artifact capture failed:', e?.message || e);
     }
-    await Promise.all([...pendingTeardown.keys()].map(endApp));
-    for (const app of [...pendingTeardown.keys()]) {
+    await stopDrawingWithin(...liveApps);
+    if (launchingProfiles.size > 0) {
+      await pollUntil(() => launchingProfiles.size === 0, EXIT_WAIT_MS);
+    }
+    await Promise.all([...appProfiles.keys()].map(endApp));
+    for (const dir of ownedProfiles) {
       try {
-        await teardownServerFor(app);
+        if (await teardownProfile(dir)) continue;
+        console.error(`[harness] could not verify teardown of ${dir}`);
       } catch (e) {
         console.error('[harness] server teardown failed:', e?.message || e);
       }
+      if (code === 0) code = 1;
     }
-    for (const dir of [...hcOnlyProfiles]) {
-      try {
-        await teardownProfile(dir);
-      } catch (e) {
-        console.error('[harness] server teardown failed:', e?.message || e);
-      }
-    }
-    process.exit(await codeAfterLeftovers(code));
+    process.exit(code);
   })();
   return finishing;
 }
@@ -515,15 +622,19 @@ async function settleColdOpen(app, page) {
       const accept = picker.getByRole('button', { name: /^(Start|Open) session$/ });
       if (await accept.isEnabled()) await picker.press('Enter');
     }
-    const r = await app.evaluate(async (_, ms) => {
-      if (process.env.CONDUIT_E2E !== '1') return { state: 'done' };
-      if (!('__coldOpen' in global)) return { state: 'pending' };
-      const timeout = new Promise((res) => setTimeout(() => res({ state: 'pending' }), ms));
-      return Promise.race([
-        global.__coldOpen.then((sessionId) => ({ state: 'done', sessionId })),
-        timeout,
-      ]);
-    }, 100);
+    const r = await evaluateMain(
+      app,
+      async (_, ms) => {
+        if (process.env.CONDUIT_E2E !== '1') return { state: 'done' };
+        if (!('__coldOpen' in global)) return { state: 'pending' };
+        const timeout = new Promise((res) => setTimeout(() => res({ state: 'pending' }), ms));
+        return Promise.race([
+          global.__coldOpen.then((sessionId) => ({ state: 'done', sessionId })),
+          timeout,
+        ]);
+      },
+      100,
+    );
     if (r.state === 'done') {
       if (r.sessionId) {
         // Its row may be legitimately hidden (a Space filter is on, or its group is folded), so the
@@ -556,8 +667,9 @@ async function settleColdOpen(app, page) {
  * `preload`: a CommonJS file Electron runs before main.js, for a seam that must exist before the app
  * starts. It must take itself out of `process.argv`, or the app opens it as a file.
  * `settleOpen: false` leaves an open dialog that is up at launch for the scenario to answer.
+ * `drawHidden`, `defaultBackground`: see launchElectron.
  *
- * @param {{ extraArgs?: string[], openFolder?: boolean, preload?: string, settleOpen?: boolean }} [opts]
+ * @param {{ extraArgs?: string[], openFolder?: boolean, preload?: string, settleOpen?: boolean, drawHidden?: boolean, defaultBackground?: boolean }} [opts]
  * @returns {{ app, page, userDataDir: string, cleanup: () => Promise<void> }}
  */
 export async function launchApp({
@@ -567,6 +679,8 @@ export async function launchApp({
   openFolder = true,
   preload,
   settleOpen,
+  drawHidden,
+  defaultBackground,
 } = {}) {
   const electronPath = require('electron');
   // A caller may pass a fixed user-data dir to relaunch against the same profile (e.g. a
@@ -585,7 +699,7 @@ export async function launchApp({
       // A caller may override the child env (e.g. prepend a stub `git` to PATH to prove timeouts).
       ...(env ? { env: { ...process.env, ...serverRuntimeEnv(env), ...env } } : {}),
     },
-    { settleOpen },
+    { settleOpen, drawHidden, defaultBackground },
   );
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
@@ -599,7 +713,7 @@ export async function launchApp({
 }
 
 export async function captureHiddenWindow(app) {
-  return app.evaluate(async ({ BrowserWindow }) => {
+  return evaluateMain(app, async ({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
     if (!window || window.isVisible()) return null;
     window.webContents.invalidate();
@@ -643,6 +757,41 @@ export async function tapBridge(page) {
     // second launch in durability where sessions are already restored).
     window.agentDeck.post({ type: 'ready' });
   });
+}
+
+/** A session switch can restore either its editor or its terminal. */
+export async function leaveTerminalFocus(page, { selected, closed } = {}) {
+  const focused = await page.waitForFunction(
+    ({ selected, closed }) => {
+      const id = document.querySelector('.session.session--active')?.getAttribute('data-sessionid');
+      if (!id || (selected && id !== selected) || id === closed) return false;
+      if (closed && window.__sessions?.some((session) => session.id === closed)) return false;
+      const element = document.activeElement;
+      if (!element?.getClientRects().length) return false;
+      const terminal = element.closest('.termhost[data-sessionid]');
+      if (
+        terminal?.getAttribute('data-sessionid') === id &&
+        element.classList.contains('xterm-helper-textarea')
+      )
+        return 'terminal';
+      // The center only renders documents owned by the selected session. Scope the tab to
+      // the focused editor's group so a split group's active tab cannot satisfy this wait.
+      const group = element.closest('.editor-group');
+      if (element.closest('.monaco-editor') && group?.querySelector('.tab--active[role="tab"]')) {
+        return 'editor';
+      }
+      return false;
+    },
+    { selected, closed },
+  );
+  const terminalFocused = (await focused.jsonValue()) === 'terminal';
+  await focused.dispose();
+  if (terminalFocused) {
+    await page.keyboard.press('Control+`');
+    await page.waitForFunction(
+      () => !document.activeElement?.classList.contains('xterm-helper-textarea'),
+    );
+  }
 }
 
 /**
@@ -693,7 +842,7 @@ export async function openSession(
       cid: cardId ?? null,
     },
   );
-  await page.waitForSelector('.termpane', { state: 'attached', timeout: 25000 });
+  await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
   // A session the app opens on its own (e.g. its startup folder) can appear after `before` was taken,
   // so prefer the new session whose folder name matches; the basename survives realpath aliasing.
   const want = path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop().toLowerCase();
@@ -781,7 +930,7 @@ export function shownRightView(page) {
 /** Show the right panel's Changes view (opening the panel if closed) and wait for its header. */
 export async function openChangesTab(page) {
   await showRightView(page, 'changes');
-  await page.waitForSelector('.changes__header', { state: 'visible', timeout: 15000 });
+  await page.locator('.changes__header').first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 /**
@@ -797,7 +946,9 @@ export async function runCommand(page, title) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+P' : 'Control+Shift+P');
-  await page.waitForSelector('.palette', { state: 'visible', timeout: 5000 });
+  // Returning an unused element handle can time out after Playwright already saw the palette.
+  const palette = page.locator('.palette');
+  await palette.waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.type(title);
   const row = page
     .locator('.palette__row')
@@ -805,7 +956,7 @@ export async function runCommand(page, title) {
     .first();
   await row.waitFor({ state: 'visible', timeout: 5000 });
   await row.click();
-  await page.waitForSelector('.palette', { state: 'hidden', timeout: 5000 });
+  await palette.waitFor({ state: 'hidden', timeout: 5000 });
 }
 
 /** The center view on screen, read off the view itself now the header switcher is gone. */
@@ -909,7 +1060,7 @@ export async function revealSessionRow(page, id) {
     if (await shown()) return;
     await page.waitForTimeout(200);
   }
-  await page.waitForSelector(sel, { state: 'attached', timeout: 5000 });
+  await page.locator(sel).first().waitFor({ state: 'attached', timeout: 5000 });
 }
 
 /**
@@ -919,9 +1070,9 @@ export async function revealSessionRow(page, id) {
 export async function openReview(page) {
   if (await page.isVisible('.review')) return;
   await openChangesTab(page);
-  await page.waitForSelector('.changes__review', { state: 'visible', timeout: 25000 });
+  await page.locator('.changes__review').first().waitFor({ state: 'visible', timeout: 25000 });
   await page.click('.changes__review');
-  await page.waitForSelector('.review', { state: 'visible', timeout: 20000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 20000 });
 }
 
 /** Wait until the active session's first repo interrogation has landed (any non-`none` GitInfo). */
@@ -944,7 +1095,7 @@ export async function waitForRepoGit(page) {
 export async function openHistory(page, { repo } = {}) {
   if (await page.isVisible('.review')) {
     await page.click('.tab[data-tabid="__terminal__"]');
-    await page.waitForSelector('.review', { state: 'hidden', timeout: 10000 });
+    await page.locator('.review').first().waitFor({ state: 'hidden', timeout: 10000 });
   }
   await openChangesTab(page);
   const heads = page.locator('.repo-head');
@@ -956,7 +1107,7 @@ export async function openHistory(page, { repo } = {}) {
   await page.waitForFunction((el) => !el.disabled, await chip.elementHandle(), { timeout: 25000 });
   await chip.click();
   await page.locator('.branch-chip-menu [role="menuitem"]', { hasText: 'View history' }).click();
-  await page.waitForSelector('.gh', { state: 'visible', timeout: 20000 });
+  await page.locator('.gh').first().waitFor({ state: 'visible', timeout: 20000 });
 }
 
 /**
@@ -971,7 +1122,8 @@ export async function webContentsType(app, page) {
   const cdp = await app.context().newCDPSession(page);
   try {
     const { targetInfo } = await cdp.send('Target.getTargetInfo');
-    return await app.evaluate(
+    return await evaluateMain(
+      app,
       ({ webContents }, id) => webContents.fromDevToolsTargetId(id)?.getType() ?? null,
       targetInfo.targetId,
     );
@@ -1050,17 +1202,17 @@ export async function answerQuitAsks(app, { proceed }) {
 export async function closeApp(app, _page) {
   await stopCoverageWithin(app);
   await stopTrace(app);
-  const startIds = await app
-    .evaluate((electron) => electron.BrowserWindow.getAllWindows().map((w) => w.id))
-    .catch(() => []);
+  await stopDrawingWithin(app);
+  const startIds = await evaluateMain(app, (electron) =>
+    electron.BrowserWindow.getAllWindows().map((w) => w.id),
+  ).catch(() => []);
   const answerer = await answerQuitAsks(app, { proceed: true });
-  await app.evaluate((electron) => electron.app.quit()).catch(() => {});
+  await evaluateMain(app, (electron) => electron.app.quit()).catch(() => {});
   // Closing the last window comes before Electron releases the profile's singleton lock.
   if (!(await appExited(app, EXIT_WAIT_MS))) {
     // Tells an ask nobody answered (windows open, main responsive) from a hung main process.
     const main = await Promise.race([
-      app
-        .evaluate((electron) => electron.BrowserWindow.getAllWindows().map((w) => w.id))
+      evaluateMain(app, (electron) => electron.BrowserWindow.getAllWindows().map((w) => w.id))
         .then((ids) => `responsive, windows ${JSON.stringify(ids)}`)
         .catch((e) => `evaluate failed: ${e?.message || e}`),
       new Promise((r) => setTimeout(() => r('no answer within 2000 ms'), 2000)),
@@ -1078,7 +1230,7 @@ export async function closeApp(app, _page) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Main-process spy (app.evaluate)
+// Main-process spy (evaluateMain)
 // ──────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -1190,15 +1342,20 @@ export async function spyMain(app, apiSpecs) {
  * @returns {Promise<Array<{ api: string, args: unknown[], ts: number }>>}
  */
 export async function getSpyCalls(app) {
-  return app.evaluate(() => global.__spyCalls || []);
+  // Overlay calls can contain native images. Keep the spy's original JSON snapshot.
+  return JSON.parse(await evaluateMain(app, () => JSON.stringify(global.__spyCalls || [])));
 }
 
 export async function clickNotification(app, body) {
-  await app.evaluate((_, text) => {
-    const click = global.__notificationClicks?.get(text);
-    if (!click) throw new Error(`No recorded notification with body: ${text}`);
-    click();
-  }, body);
+  await evaluateMain(
+    app,
+    (_, text) => {
+      const click = global.__notificationClicks?.get(text);
+      if (!click) throw new Error(`No recorded notification with body: ${text}`);
+      click();
+    },
+    body,
+  );
 }
 
 /**
@@ -1206,7 +1363,7 @@ export async function clickNotification(app, body) {
  * @param {object} app
  */
 export async function clearSpyCalls(app) {
-  await app.evaluate(() => {
+  await evaluateMain(app, () => {
     global.__spyCalls = [];
     global.__notificationClicks?.clear();
   });
@@ -1444,7 +1601,7 @@ export async function holdBackLocalFonts(app, page, delayMs) {
     const waitUntil = options?.waitUntil ?? 'domcontentloaded';
     await Promise.all([
       page.waitForNavigation({ waitUntil, timeout: options?.timeout }),
-      app.evaluate(({ BrowserWindow }) => {
+      evaluateMain(app, ({ BrowserWindow }) => {
         BrowserWindow.getAllWindows()[0].webContents.reloadIgnoringCache();
       }),
     ]);
@@ -1463,7 +1620,7 @@ export async function holdBackLocalFonts(app, page, delayMs) {
  * @param {object} [_page]
  */
 export async function tapLocalFontRequests(app, _page) {
-  return app.evaluate(() => globalThis.__e2eFontHold?.urls ?? []);
+  return evaluateMain(app, () => globalThis.__e2eFontHold?.urls ?? []);
 }
 
 /** At mount: the terminal font's faces are registered and none of them has loaded yet. */
@@ -1492,7 +1649,7 @@ export async function assertFontsPending(page, label) {
 
 /** After the run: the hold actually delayed at least one terminal face file. */
 export async function assertFontsHeldBack(hold, label) {
-  const requests = await hold.app.evaluate(() => globalThis.__e2eFontHold?.requests ?? 0);
+  const requests = await evaluateMain(hold.app, () => globalThis.__e2eFontHold?.requests ?? 0);
   assert(
     requests > 0,
     `font hold-back not exercised (${label}): no local terminal face request was held`,
@@ -1502,8 +1659,8 @@ export async function assertFontsHeldBack(hold, label) {
 /** Snapshot the hold tap and this document's face states while a reload is under investigation. */
 export async function fontHoldDiagnostics(hold, page) {
   const [requests, urls, documentState] = await Promise.all([
-    hold.app.evaluate(() => globalThis.__e2eFontHold?.requests ?? 0),
-    hold.app.evaluate(() => globalThis.__e2eFontHold?.urls ?? []),
+    evaluateMain(hold.app, () => globalThis.__e2eFontHold?.requests ?? 0),
+    evaluateMain(hold.app, () => globalThis.__e2eFontHold?.urls ?? []),
     page.evaluate(() => ({
       navigationMs: Math.round(performance.now()),
       status: document.fonts.status,
@@ -1887,7 +2044,7 @@ const HC_PINNED = /HC_PINNED_VERSION = '([^']+)'/.exec(
 export function ownHc(userDataDir, args, { timeout = 30000 } = {}) {
   const names = teardownNames(userDataDir, process.platform, tmpdir());
   assertOwnSession(names.hcSession, process.env.HC_SESSION);
-  hcOnlyProfiles.add(userDataDir);
+  ownedProfiles.add(userDataDir);
   const env = {
     ...hcEnv(process.env, names),
     CONDUIT_USER_XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? '',
@@ -1939,12 +2096,12 @@ class AssertionError extends Error {
  *   launched app only — never mutate this process's env: the harness itself resolves Playwright
  *   through it. `userDataDir`: a profile the scenario prepared (from `profileDir()`), e.g. with an
  *   agents.json written before launch. `openFolder: false` leaves argv without the repo fixture.
- *   `preload`, `settleOpen`: see launchApp.
+ *   `preload`, `settleOpen`, `drawHidden`, `defaultBackground`: see launchApp.
  */
 export async function runScenario(
   name,
   fn,
-  { env, userDataDir, openFolder, preload, settleOpen } = {},
+  { env, userDataDir, openFolder, preload, settleOpen, drawHidden, defaultBackground } = {},
 ) {
   await endIfNotRunnable(name);
 
@@ -1952,7 +2109,15 @@ export async function runScenario(
   let launched = null;
   let code = 0;
   try {
-    launched = await launchApp({ env, userDataDir, openFolder, preload, settleOpen });
+    launched = await launchApp({
+      env,
+      userDataDir,
+      openFolder,
+      preload,
+      settleOpen,
+      drawHidden,
+      defaultBackground,
+    });
     await fn({
       app: launched.app,
       page: launched.page,
@@ -1967,7 +2132,7 @@ export async function runScenario(
       code = 1;
     } else {
       console.error(`[${name}] ERROR:`, e?.message || e);
-      if (e?.stack) console.error(e.stack);
+      console.error(errorText(e));
       code = 2;
     }
   }

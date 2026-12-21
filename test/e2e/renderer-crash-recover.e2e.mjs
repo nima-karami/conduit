@@ -25,12 +25,14 @@ import { join } from 'node:path';
 import {
   assert,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
   openSession,
   waitForShellPrompt,
 } from './harness.mjs';
+import { crashRenderer } from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 if (!e2ePlatformSupported()) {
@@ -44,11 +46,15 @@ const AFTER = `RECOVERED-${Date.now()}`;
 
 /** Run `src` in the (possibly just-reloaded) renderer, from the main process. */
 function evalRenderer(app, src) {
-  return app.evaluate(({ BrowserWindow }, code) => {
-    const w = BrowserWindow.getAllWindows()[0];
-    if (!w || w.isDestroyed() || w.webContents.isDestroyed()) throw new Error('window gone');
-    return w.webContents.executeJavaScript(code);
-  }, src);
+  return evaluateMain(
+    app,
+    ({ BrowserWindow }, code) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      if (!w || w.isDestroyed() || w.webContents.isDestroyed()) throw new Error('window gone');
+      return w.webContents.executeJavaScript(code);
+    },
+    src,
+  );
 }
 
 /** Poll `src` until it evaluates truthy in the renderer; throw an assertion after `timeout`. */
@@ -97,13 +103,7 @@ try {
     timeout: 15000,
   });
   // ConPTY needs a moment to spawn and paint; input typed before the prompt exists is lost.
-  if (process.platform === 'win32') {
-    await page.waitForFunction(() => /Microsoft Windows|>/.test(window.__cap || ''), null, {
-      timeout: 25000,
-    });
-  } else {
-    await waitForShellPrompt(page, sid, 25000);
-  }
+  await waitForShellPrompt(page, sid, 25000);
 
   // Seeds the ring AND proves the PTY works before the crash — the post-crash assertions are
   // only meaningful against a shell that was demonstrably alive.
@@ -127,7 +127,7 @@ try {
     });
     w.webContents.debugger.attach('1.3');
   });
-  await app.evaluate(async ({ BrowserWindow }) => {
+  await evaluateMain(app, async ({ BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows()[0];
     await w.webContents.debugger.sendCommand('Page.enable');
     await w.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
@@ -135,30 +135,30 @@ try {
     });
   });
 
-  const pidBefore = await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].webContents.getOSProcessId(),
-  );
-
-  await app.evaluate(({ BrowserWindow }) => {
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.forcefullyCrashRenderer();
+  let mainExit = null;
+  app.process().once('exit', (exitCode) => {
+    mainExit = `0x${(exitCode ?? 0).toString(16)}`;
   });
+  const pidBefore = await crashRenderer(app);
   log('renderer crashed (pid', pidBefore, ')');
 
   const recovered = await (async () => {
     const deadline = Date.now() + 45000;
-    while (Date.now() < deadline) {
-      const info = await app
-        .evaluate(({ BrowserWindow }) => {
-          const w = BrowserWindow.getAllWindows()[0];
-          if (!w || w.isDestroyed()) return null;
-          return { reloads: global.__reloads, pid: w.webContents.getOSProcessId() };
-        })
-        .catch(() => null);
+    while (Date.now() < deadline && mainExit === null) {
+      const info = await evaluateMain(app, ({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows()[0];
+        if (!w || w.isDestroyed()) return null;
+        return { reloads: global.__reloads, pid: w.webContents.getOSProcessId() };
+      }).catch(() => null);
       if (info && info.reloads > 0) return info;
       await new Promise((r) => setTimeout(r, 200));
     }
     return null;
   })();
+  assert(
+    mainExit === null,
+    `The app's main process died with the renderer (exit code ${mainExit}).`,
+  );
   assert(recovered, 'Window never recovered after the renderer crash — it is still black.');
   assert(
     recovered.pid !== pidBefore,
@@ -222,12 +222,10 @@ try {
          window.agentDeck.post({ type: 'quitDecision', requestId: m.requestId, proceed: true });
      })`,
   ).catch(() => {});
-  await app
-    .evaluate(({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows()[0];
-      if (w) w.close();
-    })
-    .catch(() => {});
+  await evaluateMain(app, ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    if (w) w.close();
+  }).catch(() => {});
 
   log('PASS ✓');
 } catch (e) {

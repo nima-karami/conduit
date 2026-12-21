@@ -31,8 +31,6 @@ if (!e2ePlatformSupported()) {
 
 const log = (...a) => console.log('[explorer-dnd-polish]', ...a);
 const project = mkdtempSync(join(tmpdir(), 'conduit-dndpolish-'));
-// A file used by the DOM F2 test, present before the tree first loads.
-writeFileSync(join(project, 'component.tsx'), 'export const X = 1;\n');
 
 let launched;
 try {
@@ -103,6 +101,9 @@ try {
   log('case-only rename (Foo.ts → foo.ts) survives ✓');
 
   // ── Test 3: F2 selects only the filename stem ──────────────────────────────
+  // Only a listing that includes the new folders should expose the click target.
+  // Otherwise those folders can shift the row between mouse down and mouse up.
+  writeFileSync(join(project, 'component.tsx'), 'export const X = 1;\n');
   await showRightView(page, 'files');
   await page.evaluate(
     (p) => window.agentDeck.post({ type: 'readDir', path: p }),

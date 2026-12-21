@@ -37,7 +37,7 @@ runScenario('review-navigator', async ({ page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await openReview(page);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 15000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 15000 });
 
   // (1) Diffstat summary header: "N files · +X −Y" (design 5b).
   const summary = (await page.textContent('.review__sub'))?.trim() ?? '';
@@ -53,19 +53,28 @@ runScenario('review-navigator', async ({ page, log }) => {
   // and action bar in place — they are independent of pane visibility. A visibility toggle is
   // not a mode transition, so reopening does not reassert the Changes tab on its own (spec
   // §2.1) — the header's panel toggle is what a user reaches for, so this exercises that too.
-  await page.waitForSelector('.rightpane .review__navrow', { state: 'visible', timeout: 8000 });
+  await page
+    .locator('.rightpane .review__navrow')
+    .first()
+    .waitFor({ state: 'visible', timeout: 8000 });
   await page.keyboard.press('Control+Shift+E');
-  await page.waitForSelector('.rightpane', { state: 'detached', timeout: 8000 });
-  await page.waitForSelector('.review__head', { state: 'visible', timeout: 8000 });
-  await page.waitForSelector('.review__actionbar', { state: 'visible', timeout: 8000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'detached', timeout: 8000 });
+  await page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('.review__actionbar').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.keyboard.press('Control+Shift+E');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 8000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 8000 });
   // openReview enters from the Changes tab; put the pane on Files so the panel button's
   // "Show changes" path is the one exercised, as the old tab-row entry left it.
   await showRightView(page, 'files');
-  await page.waitForSelector('.rightpane .review__navrow', { state: 'detached', timeout: 8000 });
+  await page
+    .locator('.rightpane .review__navrow')
+    .first()
+    .waitFor({ state: 'detached', timeout: 8000 });
   await page.click('.review__panel');
-  await page.waitForSelector('.rightpane .review__navrow', { state: 'visible', timeout: 8000 });
+  await page
+    .locator('.rightpane .review__navrow')
+    .first()
+    .waitFor({ state: 'visible', timeout: 8000 });
   const { navRows, cardCount } = await page.evaluate(() => ({
     navRows: document.querySelectorAll('.rightpane .review__navrow').length,
     cardCount: document.querySelectorAll('.review .rcard').length,

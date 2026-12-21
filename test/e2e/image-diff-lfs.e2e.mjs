@@ -65,7 +65,7 @@ function makeRepo(dir) {
 /** Every <img> in the card decoded to real pixels, and none fell back to the error notice. */
 async function cardImagesDecode(page, rel, want) {
   const card = `.review .rcard[data-path="${rel}"]`;
-  await page.waitForSelector(card, { state: 'visible', timeout: 15000 });
+  await page.locator(card).first().waitFor({ state: 'visible', timeout: 15000 });
   await page.locator(card).scrollIntoViewIfNeeded();
   return page
     .waitForFunction(
@@ -96,7 +96,7 @@ runScenario('image-diff-lfs', async ({ app, page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
 
   // 1) Working tree vs HEAD: the HEAD side is an LFS blob read by the host.
   await cardImagesDecode(page, 'modified.png', 2);
@@ -104,12 +104,12 @@ runScenario('image-diff-lfs', async ({ app, page, log }) => {
 
   // 2) Commit range v1…main: both sides come from git.
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 8000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 8000 });
   await page
     .locator('.commit-picker__list .commit-picker__row', { hasText: 'Compare refs…' })
     .click();
   const dialog = '.compare-dialog';
-  await page.waitForSelector(dialog, { state: 'visible', timeout: 8000 });
+  await page.locator(dialog).first().waitFor({ state: 'visible', timeout: 8000 });
   for (const [nth, ref] of [
     [1, 'v1'],
     [3, 'main'],
@@ -117,14 +117,14 @@ runScenario('image-diff-lfs', async ({ app, page, log }) => {
     const input = `${dialog} .compare-dialog__slots .cmp-field:nth-child(${nth}) .cmp-combo__input`;
     await page.click(input);
     await page.fill(input, ref);
-    await page.waitForSelector('.cmp-combo__menu .cmp-combo__row', {
+    await page.locator('.cmp-combo__menu .cmp-combo__row').first().waitFor({
       state: 'visible',
       timeout: 5000,
     });
     await page.press(input, 'Enter');
   }
   const compare = `${dialog} .compare-dialog__actions .btn--primary`;
-  await page.waitForSelector(`${compare}:not([disabled])`, { timeout: 5000 });
+  await page.locator(`${compare}:not([disabled])`).first().waitFor({ timeout: 5000 });
   await page.click(compare);
   await cardImagesDecode(page, 'added.png', 1);
   const shot = join(tmpdir(), 'conduit-shot-lfs-review.png');

@@ -192,7 +192,7 @@ await runScenario(
     phase('editor caret');
     const file = await callTool(page, a.sessionId, 'open_file', { path: 'w.txt' });
     assert(file?.opened, `open_file: ${JSON.stringify(file)}`);
-    await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await parkKeyboard(page, 'editor');
     const fromEditor = await callTool(page, a.sessionId, 'open_url', { url: `${url}e` });
     assert(same(fromEditor, { opened: `${url}e` }), `from editor: ${JSON.stringify(fromEditor)}`);

@@ -86,7 +86,7 @@ try {
   log('launch 1: session', sid);
 
   await showRightView(page1, 'files');
-  await page1.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page1.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const row1 = (name) => page1.locator('.filerow', { hasText: name }).first();
 
   // Double-click a.txt → permanent tab.
@@ -173,7 +173,7 @@ try {
   // so select our restored session (unique temp-repo name) to surface its tabs, exactly as a
   // user with several sessions would click the one they want.
   const repoName = repoArg.split('/').filter(Boolean).pop();
-  await page2.waitForSelector(`.session:has-text("${repoName}")`, { timeout: 20000 });
+  await page2.locator(`.session:has-text("${repoName}")`).first().waitFor({ timeout: 20000 });
   await page2.locator('.session', { hasText: repoName }).first().click();
   // The selected restored session's tabs should render in the strip.
   await page2.waitForFunction(

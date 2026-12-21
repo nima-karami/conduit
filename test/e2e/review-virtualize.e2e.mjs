@@ -97,18 +97,26 @@ async function navBoundary(page, rootA, rootB) {
  * say, one that counts group headers — times out here and fails the equality assertion below.
  */
 const settledPerf = async (page) => {
-  await page
+  const settled = await page
     .waitForFunction(
-      () =>
-        window.__conduitReviewPerf?.mountedCardCount === document.querySelectorAll('.rcard').length,
+      () => {
+        const perf = window.__conduitReviewPerf;
+        const cards = document.querySelectorAll('.rcard').length;
+        return perf?.mountedCardCount === cards && { perf, cards };
+      },
       null,
       { timeout: 5000 },
     )
-    .catch(() => {});
-  return page.evaluate(() => ({
-    perf: window.__conduitReviewPerf,
-    cards: document.querySelectorAll('.rcard').length,
-  }));
+    .then((handle) => handle.jsonValue())
+    .catch(() => null);
+  // Never agreed: the last reading, so the equality assertion names both counts.
+  return (
+    settled ??
+    page.evaluate(() => ({
+      perf: window.__conduitReviewPerf,
+      cards: document.querySelectorAll('.rcard').length,
+    }))
+  );
 };
 
 runScenario('review-virtualize', async ({ page, log }) => {
@@ -118,7 +126,7 @@ runScenario('review-virtualize', async ({ page, log }) => {
   await openSession(page, { path: root.replace(/\\/g, '/') });
 
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
 
   // Wait for the host's change list to land (the header reports the count).
   const total = await waitForTotal(page, FILE_COUNT);
@@ -263,7 +271,7 @@ runScenario('review-virtualize', async ({ page, log }) => {
     { timeout: 10000 },
   );
   const lastCard = `.rcard[data-root="${keyA}"][data-path="${lastA}"] .rcard__toggle`;
-  await page.waitForSelector(lastCard, { state: 'attached', timeout: 10000 });
+  await page.locator(lastCard).first().waitFor({ state: 'attached', timeout: 10000 });
   await page.focus(lastCard);
   await page.keyboard.press('J');
   const ring = await page

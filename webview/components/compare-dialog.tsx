@@ -6,9 +6,8 @@
  *
  * Reuses the shipped range engine wholesale (A1): on confirm it emits the same `{kind:'range'}`
  * the in-band builder did, so the Review render path is untouched. The host validates every picked
- * ref exactly (electron/main.ts) — the renderer never spawns git. Enumeration uses a RENDERER-side
- * timeout (mirroring CommitPickerMenu's LOAD_TIMEOUT_MS) for a Retry-able enum error, so the
- * shared fire-and-forget `git:refsResult` broadcast keeps no error channel (spec §3).
+ * ref exactly (electron/main.ts). Failed refs replace the form with Retry; failed history only costs
+ * the commit rows, so the form stays and Retry sits in it.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -18,7 +17,7 @@ import {
   type RefEndpoint,
   shortSha,
 } from '../../src/git-range';
-import { isStaleHistory } from '../../src/git-search';
+import { GIT_REFS_REPLY_TIMEOUT_MS } from '../../src/git-timeouts';
 import type { Rect } from '../../src/menu-position';
 import type { CommitNode } from '../../src/protocol';
 import { post, subscribe } from '../bridge';
@@ -47,7 +46,9 @@ const STR = {
   useCommit: (sha7: string) => `Use commit ${sha7}`,
   noMatch: 'No refs or commits match',
   loading: 'Loading refs…',
-  enumError: "Couldn't load refs",
+  loadingCommits: 'Loading commits…',
+  enumError: "Couldn't load branches and tags",
+  historyError: "Couldn't load commits. You can still paste a SHA.",
   retry: 'Retry',
   pickTwo: 'Pick two different points',
   pickBoth: 'Choose a base and a target to compare',
@@ -57,10 +58,14 @@ const STR = {
 } as const;
 
 const HISTORY_LIMIT = 150;
-const LOAD_TIMEOUT_MS = 8000;
+let nextRefsRequestId = 1;
+// The History view and commit picker use non-negative IDs on the same reply channel.
+let nextHistoryRequestId = -1;
 /** Per-section render cap: deep ref/commit lists filter client-side, so a long section collapses
  *  to a "refine search" hint rather than flooding the dropdown (spec §4). */
 const SECTION_RENDER_CAP = 50;
+
+type LoadPhase = 'loading' | 'ready' | 'error';
 
 interface RefLists {
   branches: string[];
@@ -380,7 +385,8 @@ export function CompareDialog({
   const [head, setHead] = useState<RefEndpoint | null>(prefill?.head ?? null);
   const [refs, setRefs] = useState<RefLists>(EMPTY_REFS);
   const [commits, setCommits] = useState<CommitNode[]>([]);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refsPhase, setRefsPhase] = useState<LoadPhase>('loading');
+  const [historyPhase, setHistoryPhase] = useState<LoadPhase>('loading');
 
   const rootRef = useRef<HTMLDivElement>(null);
   const baseInputRef = useRef<HTMLInputElement>(null);
@@ -388,37 +394,46 @@ export function CompareDialog({
   const baseId = useId();
   const targetId = useId();
 
-  const reqCounter = useRef(0);
-  const latestReqId = useRef(0);
-  const gotRefs = useRef(false);
-  const gotCommits = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestHistoryRequestId = useRef(0);
+  const latestRefsRequestId = useRef(0);
+  const refsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const historyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const load = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
+  const loadHistory = useCallback(() => {
+    clearTimeout(historyTimer.current);
     if (!sessionId) {
-      setPhase('ready');
+      setHistoryPhase('ready');
       return;
     }
-    gotRefs.current = false;
-    gotCommits.current = false;
-    reqCounter.current += 1;
-    latestReqId.current = reqCounter.current;
-    setPhase('loading');
-    const root = repoRoot ? { repoRoot } : {};
-    post({ type: 'git:refs', sessionId, ...root });
+    latestHistoryRequestId.current = nextHistoryRequestId--;
+    setHistoryPhase('loading');
+    historyTimer.current = setTimeout(() => setHistoryPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
     post({
       type: 'git:history',
       sessionId,
       limit: HISTORY_LIMIT,
-      requestId: reqCounter.current,
-      ...root,
+      requestId: latestHistoryRequestId.current,
+      ...(repoRoot ? { repoRoot } : {}),
     });
-    timer.current = setTimeout(() => setPhase('error'), LOAD_TIMEOUT_MS);
   }, [sessionId, repoRoot]);
 
+  const load = useCallback(() => {
+    clearTimeout(refsTimer.current);
+    if (sessionId) {
+      latestRefsRequestId.current = nextRefsRequestId++;
+      setRefsPhase('loading');
+      refsTimer.current = setTimeout(() => setRefsPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
+      post({
+        type: 'git:refs',
+        sessionId,
+        requestId: latestRefsRequestId.current,
+        ...(repoRoot ? { repoRoot } : {}),
+      });
+    } else setRefsPhase('ready');
+    loadHistory();
+  }, [sessionId, repoRoot, loadHistory]);
+
   useEffect(() => {
-    load();
     const unsub = subscribe((msg) => {
       if (
         (msg.type !== 'git:refsResult' && msg.type !== 'git:historyResult') ||
@@ -427,23 +442,30 @@ export function CompareDialog({
       )
         return;
       if (msg.type === 'git:refsResult') {
-        setRefs({ branches: msg.branches, remotes: msg.remotes, tags: msg.tags });
-        gotRefs.current = true;
+        if (msg.requestId !== latestRefsRequestId.current) return;
+        clearTimeout(refsTimer.current);
+        if (!msg.error) setRefs({ branches: msg.branches, remotes: msg.remotes, tags: msg.tags });
+        setRefsPhase(msg.error ? 'error' : 'ready');
       } else {
-        if (isStaleHistory(msg.requestId, latestReqId.current)) return;
-        setCommits(msg.commits);
-        gotCommits.current = true;
-      }
-      if (gotRefs.current && gotCommits.current) {
-        if (timer.current) clearTimeout(timer.current);
-        setPhase('ready');
+        if (msg.requestId !== latestHistoryRequestId.current) return;
+        clearTimeout(historyTimer.current);
+        if (msg.state !== 'error') setCommits(msg.commits);
+        setHistoryPhase(msg.state === 'error' ? 'error' : 'ready');
       }
     });
+    load();
     return () => {
       unsub();
-      if (timer.current) clearTimeout(timer.current);
+      clearTimeout(refsTimer.current);
+      clearTimeout(historyTimer.current);
     };
   }, [sessionId, repoRoot, load]);
+
+  // The pressed Retry unmounts; without this, focus falls out of the dialog to the page.
+  const retryHistory = () => {
+    baseInputRef.current?.focus();
+    loadHistory();
+  };
 
   // Focus the Base field on open; restore focus to the trigger that opened the dialog on close.
   useEffect(() => {
@@ -514,7 +536,7 @@ export function CompareDialog({
           </span>
         </div>
 
-        {phase === 'error' ? (
+        {refsPhase === 'error' ? (
           <div className="compare-dialog__status compare-dialog__status--error">
             <span>{STR.enumError}</span>
             <button type="button" className="btn" onClick={load}>
@@ -556,6 +578,15 @@ export function CompareDialog({
               />
             </div>
 
+            {historyPhase === 'error' && (
+              <div className="compare-dialog__status compare-dialog__status--error" role="alert">
+                <span>{STR.historyError}</span>
+                <button type="button" className="btn" onClick={retryHistory}>
+                  {STR.retry}
+                </button>
+              </div>
+            )}
+
             <div className="compare-dialog__preview" aria-live="polite">
               <span className="compare-dialog__preview-label" dir="ltr">
                 {preview.text}
@@ -564,8 +595,10 @@ export function CompareDialog({
             </div>
 
             <div className="compare-dialog__actions">
-              {phase === 'loading' && (
-                <span className="compare-dialog__loading">{STR.loading}</span>
+              {(refsPhase === 'loading' || historyPhase === 'loading') && (
+                <span className="compare-dialog__loading">
+                  {refsPhase === 'loading' ? STR.loading : STR.loadingCommits}
+                </span>
               )}
               <button type="button" className="btn" onClick={onCancel}>
                 {STR.cancel}

@@ -58,7 +58,7 @@ await runNewSession('new-session-folders-start', async ({ fx, log, launch, close
   log('row: claude, codex, Shell ✓ (AC1)');
 
   await page.locator('.ns-folders__add').click();
-  await page.waitForSelector('.ns-addmenu', { state: 'visible' });
+  await page.locator('.ns-addmenu').first().waitFor({ state: 'visible' });
   const menu = await page.evaluate(() => {
     const browse = document.querySelector('.ns-addmenu__browse')?.getBoundingClientRect();
     return {
@@ -73,7 +73,7 @@ await runNewSession('new-session-folders-start', async ({ fx, log, launch, close
     `Browse… must be on screen without scrolling (bottom ${menu.browseBottom}, viewport ${menu.viewport})`,
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ns-addmenu', { state: 'detached' });
+  await page.locator('.ns-addmenu').first().waitFor({ state: 'detached' });
   assert(await page.isVisible('.modal.ns'), 'Escape closes the menu first, not the dialog');
   log('Add folder menu: 10 recents, Browse… reachable, Esc closes the menu only ✓');
 
@@ -110,7 +110,7 @@ await runNewSession('new-session-folders-start', async ({ fx, log, launch, close
   );
 
   await page.locator('.ns__foot .btn--primary').click();
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 10000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 10000 });
   const s1 = await page.evaluate(
     () => window.__results.find((m) => m.type === 'openRepo:result')?.sessionId,
   );

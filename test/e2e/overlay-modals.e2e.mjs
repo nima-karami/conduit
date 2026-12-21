@@ -73,7 +73,7 @@ function backdropGeometry(page, selector) {
 
 const closeTo = (a, b, tol) => Math.abs(a - b) <= tol;
 
-runScenario('overlay-modals', async ({ page, log }) => {
+async function overlayModals({ page, log }) {
   // ── Session A: a plain fixture tree for the explorer-conflict, mermaid and timed-message
   // findings. Same root serves all three — none of them touches the others' fixture files. ──
   const rootA = mkdtempSync(join(tmpdir(), 'conduit-overlay-modals-'));
@@ -181,7 +181,10 @@ runScenario('overlay-modals', async ({ page, log }) => {
     );
     el?.closest('.filerow')?.click();
   });
-  await page.waitForSelector('.mermaid-diagram__svg svg', { state: 'attached', timeout: 30000 });
+  await page
+    .locator('.mermaid-diagram__svg svg')
+    .first()
+    .waitFor({ state: 'attached', timeout: 30000 });
   await page.evaluate(() => document.querySelector('.mermaid-diagram__expand')?.click());
   await page.waitForFunction(
     () => {
@@ -216,7 +219,7 @@ runScenario('overlay-modals', async ({ page, log }) => {
 
   // ── (1) Explorer name-collision confirm is centred on the WINDOW ────────────────────────────
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 20000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 20000 });
 
   const aDir = join(rootA, 'a');
   const bDir = join(rootA, 'b');
@@ -287,9 +290,9 @@ runScenario('overlay-modals', async ({ page, log }) => {
 
   // ── Displacement: pushing a modal (Settings) dismisses an already-open ContextMenu (N7) ─────
   await (await rowByPath(page, join(rootA, 'diagram.md'))).click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.press('Control+,');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.locator('.settings__navitem').first().waitFor({ state: 'visible', timeout: 5000 });
   assert(
     (await page.locator('.ctxmenu').count()) === 0,
@@ -311,10 +314,10 @@ runScenario('overlay-modals', async ({ page, log }) => {
   await page.click('.topbar__logo');
   if (await page.isVisible('.rightpane')) {
     await page.keyboard.press('Control+Shift+E');
-    await page.waitForSelector('.rightpane', { state: 'detached', timeout: 8000 });
+    await page.locator('.rightpane').first().waitFor({ state: 'detached', timeout: 8000 });
   }
   await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 15000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.rightpane .review__navrow').length > 0,
     null,
@@ -353,7 +356,10 @@ runScenario('overlay-modals', async ({ page, log }) => {
   mkdirSync(join(rootC, '.conduit'), { recursive: true });
 
   await openSession(page, { path: rootC });
-  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 20000 });
+  await page
+    .locator('.xterm-helper-textarea')
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
   let archOpened = false;
   for (let attempt = 0; attempt < 4 && !archOpened; attempt++) {
     await page
@@ -372,14 +378,18 @@ runScenario('overlay-modals', async ({ page, log }) => {
     }
     await page.keyboard.press('Control+Shift+P');
     const palette = await page
-      .waitForSelector('.palette', { state: 'visible', timeout: 3000 })
+      .locator('.palette')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true)
       .catch(() => false);
     if (!palette) continue;
     await page.keyboard.type('architecture');
     await page.keyboard.press('Enter');
     archOpened = await page
-      .waitForSelector('.archnode', { timeout: 6000 })
+      .locator('.archnode')
+      .first()
+      .waitFor({ timeout: 6000 })
       .then(() => true)
       .catch(() => false);
     if (!archOpened) await page.keyboard.press('Escape').catch(() => {});
@@ -419,4 +429,9 @@ runScenario('overlay-modals', async ({ page, log }) => {
 
   await page.locator('.confirm .confirm__actions button').first().click(); // Cancel
   await page.locator('.confirm').first().waitFor({ state: 'detached', timeout: 5000 });
-});
+}
+
+// The suite's one everyday run over the default background: panels, dialogs and a terminal stack
+// over a full-window animated layer and translucent, blurred chrome (harness backgroundToStill). Not
+// drawn at full rate: on the runners' software GPU that took it from 50 s to 109 s (run 50678861969).
+runScenario('overlay-modals', overlayModals, { defaultBackground: true, drawHidden: false });

@@ -19,7 +19,7 @@ import {
   openChangesPanel,
   waitActiveTab,
 } from './changes-fixture.mjs';
-import { assert, openSession, runScenario } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from './harness.mjs';
 import {
   activeTab,
   clickLine,
@@ -188,7 +188,7 @@ runScenario('editor-nav-history-moves', async ({ app, page, log }) => {
       `burst: ${name} cursor to 60, got ${await cursorLine(page)}`,
     );
   }
-  await app.evaluate(({ BrowserWindow }) => {
+  await evaluateMain(app, ({ BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows()[0];
     for (let i = 0; i < 3; i++) w.emit('app-command', { preventDefault() {} }, 'browser-backward');
   });

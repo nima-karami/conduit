@@ -126,6 +126,48 @@ describe('BranchSwitcherList under a resting pointer (review r2)', () => {
   });
 });
 
+describe('BranchSwitcherList row states', () => {
+  const show = async (switching: boolean) => {
+    await mount(
+      createElement(BranchSwitcherList, {
+        sessionId: 's',
+        repoRoot: '/r',
+        switchable: true,
+        switching,
+        onSelect: () => {},
+        onArrowUpFromFilter: () => {},
+      }),
+    );
+    await emit({
+      type: 'git:refsResult',
+      sessionId: 's',
+      repoRoot: '/r',
+      branches: ['main', 'dev'],
+      current: 'main',
+      remotes: [],
+      tags: [],
+    });
+    return rows('.git-branch-menu__row').map((el) => ({
+      branch: el.textContent,
+      checked: el.getAttribute('aria-checked'),
+      ariaDisabled: el.getAttribute('aria-disabled'),
+      disabled: (el as HTMLButtonElement).disabled,
+    }));
+  };
+
+  // A disabled current row takes the disabled opacity: the one row the menu confirms goes faintest.
+  it('marks the current branch with aria, never by disabling it', async () => {
+    expect(await show(false)).toEqual([
+      { branch: 'main', checked: 'true', ariaDisabled: 'true', disabled: false },
+      { branch: 'dev', checked: 'false', ariaDisabled: null, disabled: false },
+    ]);
+  });
+
+  it('disables every row while a switch runs', async () => {
+    expect((await show(true)).map((row) => row.disabled)).toEqual([true, true]);
+  });
+});
+
 describe('CommitPickerMenu under a resting pointer (review r2)', () => {
   const ROW = '.commit-picker__row';
   const commit = (sha: string, subject: string): CommitNode => ({

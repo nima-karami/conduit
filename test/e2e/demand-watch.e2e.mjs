@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { report } from './attention-footer-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   openChangesTab,
   openSession,
   removeDir,
@@ -33,8 +34,6 @@ await windowsOnlyScenario('demand-watch', 'cmd.exe shell sessions');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-/** Mirrors src/repo-refresh-scheduler.ts BACKGROUND_COOLDOWN_MS (an .mjs can't import the TS). */
-const BACKGROUND_COOLDOWN_MS = 10_000;
 
 function initRepo(root) {
   mkdirSync(root, { recursive: true });
@@ -137,19 +136,23 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   );
 
   const probe = (repo) =>
-    app.evaluate((_electron, r) => {
-      const s = globalThis.__demandWatch;
-      return {
-        live: s.live[r].map((e) => e.path),
-        opens: s.opens[r].length,
-        w5: s.w5[r].length,
-        git: s.git[r],
-      };
-    }, norm(repo));
+    evaluateMain(
+      app,
+      (_electron, r) => {
+        const s = globalThis.__demandWatch;
+        return {
+          live: s.live[r].map((e) => e.path),
+          opens: s.opens[r].length,
+          w5: s.w5[r].length,
+          git: s.git[r],
+        };
+      },
+      norm(repo),
+    );
   const handles = async (repo) => (await probe(repo)).live.length;
   const gitCalls = async (repo) => (await probe(repo)).git;
   const resetGit = () =>
-    app.evaluate(() => {
+    evaluateMain(app, () => {
       const s = globalThis.__demandWatch;
       for (const k of Object.keys(s.git)) s.git[k] = [];
     });
@@ -200,7 +203,29 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   };
 
   const sidA = await openSession(page, { path: repoA, agentId: 'shell:cmd' });
+  // Hiding a session must still allow its first scan to register repos for turn-end refreshes.
+  await evaluateMain(app, () => globalThis.__conduitHold.hold('scan'));
   const sidB = await openSession(page, { path: repoB, agentId: 'shell:cmd' });
+  const refreshB = () =>
+    evaluateMain(
+      app,
+      (_electron, { id, root }) => {
+        const { visible, scanDeferred, scheduler } = globalThis.__conduitHold.backgroundRepoRefresh(
+          id,
+          root,
+        );
+        return { visible, scanDeferred, scheduler, now: Date.now() };
+      },
+      { id: sidB, root: repoB },
+    );
+  await until(
+    async () => {
+      const status = await refreshB();
+      return { ...status, ok: status.visible };
+    },
+    5000,
+    'B never became visible before hiding',
+  );
   const sidC = await openSession(page, { path: repoC, agentId: 'shell:cmd' });
   log('sessions', JSON.stringify({ sidA, sidB, sidC }));
 
@@ -222,6 +247,19 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   log('1 ✓ AC-1 only the shown repo holds a watch');
 
   // ── 2. AC-2/3: writes into hidden B run no git ─────────────────────────────
+  await evaluateMain(app, () => globalThis.__conduitHold.release('scan'));
+  await until(
+    async () => {
+      const status = await refreshB();
+      const { scheduler } = status;
+      return {
+        ...status,
+        ok: scheduler !== null && !scheduler.pending && !scheduler.running,
+      };
+    },
+    20_000,
+    'B did not finish its first scan and refresh while hidden',
+  );
   await settleGit();
   await resetGit();
   writeFileSync(join(repoB, 'seed.txt'), `seed-${Date.now()}\n`);
@@ -233,16 +271,27 @@ runScenario('demand-watch', async ({ app, page, log }) => {
     assert(p.git.length === 0, `AC-2/3: hidden writes ran git for B: ${fmt(p.git)}`);
     assert(p.live.length === 0, `AC-1: B gained a watch: ${JSON.stringify(p.live)}`);
   }
+  assert((await handles(repoC)) === 0, 'AC-1: C gained a watch after the scans were released');
   log('2 ✓ AC-2/3 hidden writes run no git');
 
   // ── 3. AC-4: a reported turn end in hidden B refreshes it once ─────────────
-  // A turn-end mark inside the hidden cooldown of B's last run arms only at lastStart + 10 s
-  // (spec §3.4), outside this step's window; start the turn after it.
-  {
-    const lastB = Math.max(0, ...(await gitCalls(repoB)).map((c) => c.at));
-    const gap = lastB + BACKGROUND_COOLDOWN_MS + 500 - Date.now();
-    if (gap > 0) await wait(gap);
-  }
+  // Separate B's turn-end refresh from startup work and its trailing cooldown (spec §3.4).
+  await until(
+    async () => {
+      const status = await refreshB();
+      const { scheduler, now } = status;
+      return {
+        ...status,
+        ok:
+          scheduler !== null &&
+          !scheduler.pending &&
+          !scheduler.running &&
+          (scheduler.eligibleAt === null || now >= scheduler.eligibleAt),
+      };
+    },
+    20_000,
+    'B never became eligible for its turn-end refresh',
+  );
   await resetGit();
   const completionsB = () =>
     page.evaluate(
@@ -420,13 +469,13 @@ runScenario('demand-watch', async ({ app, page, log }) => {
       win.minimize();
     }
   });
-  const minimized = await app.evaluate(({ BrowserWindow }) =>
+  const minimized = await evaluateMain(app, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].isMinimized(),
   );
   assert(minimized === true, 'the window did not minimize');
   await until(
     async () => {
-      const seen = await app.evaluate(() => globalThis.__dwMinimizeSeen);
+      const seen = await evaluateMain(app, () => globalThis.__dwMinimizeSeen);
       const live = (await probe(repoA)).live;
       return { ok: seen && live.length === 0, minimizeEvent: seen, live };
     },
@@ -454,7 +503,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   });
   await until(
     () =>
-      app.evaluate((electron) => ({
+      evaluateMain(app, (electron) => ({
         ok:
           globalThis.__dwRestoreSeen === true &&
           !electron.BrowserWindow.getAllWindows()[0].isMinimized(),
@@ -464,7 +513,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
     'the window never emitted restore',
   );
   // No visible window may stay up on the machine running the suite.
-  await app.evaluate((electron) => electron.BrowserWindow.getAllWindows()[0].hide());
+  await evaluateMain(app, (electron) => electron.BrowserWindow.getAllWindows()[0].hide());
   await until(
     async () => {
       const p = await probe(repoA);

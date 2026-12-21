@@ -30,7 +30,7 @@ async function launch() {
     { headless: true },
   );
   const page = await app.firstWindow();
-  await page.waitForSelector('.centerpane', { timeout: 20000 });
+  await page.locator('.centerpane').first().waitFor({ timeout: 20000 });
   return { app, page };
 }
 

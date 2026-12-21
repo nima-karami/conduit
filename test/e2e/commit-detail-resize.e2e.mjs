@@ -84,9 +84,9 @@ async function launch() {
 // row, and return the resulting `.gh__detail` pane height (px).
 async function openHistoryDetailHeight(page) {
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 20000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 20000 });
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__detail', { state: 'attached', timeout: 15000 });
+  await page.locator('.gh__detail').first().waitFor({ state: 'attached', timeout: 15000 });
   return page.evaluate(
     () => document.querySelector('.gh__detail')?.getBoundingClientRect().height ?? -1,
   );

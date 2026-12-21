@@ -15,7 +15,7 @@
  */
 
 import { realpathSync } from 'node:fs';
-import { assert, installUriPathKey, showRightView } from './harness.mjs';
+import { assert, evaluateMain, installUriPathKey, pollUntil, showRightView } from './harness.mjs';
 import { uriPathKey } from './platform.mjs';
 
 export { uriPathKey };
@@ -64,6 +64,8 @@ export async function tapIndex(page) {
           skipped: m.skipped ?? 0,
           capped: m.capped ?? 0,
           done: m.supplemental ? (prev.done ?? false) : m.done,
+          first: prev.first ?? m.files[0]?.path,
+          last: (m.supplemental ? null : m.files.at(-1)?.path) ?? prev.last,
         },
       };
       const sum = (key) => Object.values(roots).reduce((n, r) => n + (r[key] ?? 0), 0);
@@ -82,9 +84,11 @@ export async function tapIndex(page) {
 }
 
 /**
- * Wait until `root`'s own full index stream is done. Not the last chunk's `done`: the harness's
- * session streams the app's repo too, and when that finishes last the fixture may not have been
- * indexed at all (goto-matrix-config row 18 timed out on exactly that).
+ * Wait until `root` and every other project that has started streaming are fully indexed. The app's
+ * repo joins whenever a slow launch leaves the harness's own session active for 1.5 s, and until it
+ * is done "index complete" is false: the worker is still taking in files and rebuilding.
+ * `root` is named because the last chunk's `done` says nothing about it (goto-matrix-config row 18
+ * timed out on a fixture that had not been indexed at all).
  */
 export async function waitForIndexReady(page, log, root) {
   const keys = [...new Set([root, realpathSync.native(root)])].map((p) =>
@@ -92,24 +96,73 @@ export async function waitForIndexReady(page, log, root) {
   );
   try {
     await page.waitForFunction(
-      (want) =>
-        Object.entries(window.__idx?.roots ?? {}).some(
-          ([r, v]) =>
-            v.done && want.includes(r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()),
-        ),
+      (want) => {
+        const roots = Object.entries(window.__idx?.roots ?? {});
+        return (
+          roots.every(([, v]) => v.done) &&
+          roots.some(([r]) =>
+            want.includes(r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()),
+          )
+        );
+      },
       keys,
       { timeout: INDEX_READY_MS },
     );
   } catch (e) {
     if (e?.name !== 'TimeoutError') throw e;
     const roots = await page.evaluate(() => window.__idx?.roots);
-    assert(false, `index of ${root} never finished (streamed roots ${JSON.stringify(roots)})`);
+    assert(
+      false,
+      `index of ${root} and every project beside it never finished (streamed roots ${JSON.stringify(roots)})`,
+    );
   }
+  await page.evaluate((active) => {
+    window.__idxReadyFor = active;
+  }, keys);
   const idx = await page.evaluate(() => window.__idx);
   log?.(
     `index complete: ${idx.total} files in ${idx.chunks} chunk(s) · skipped ${idx.skipped} · capped ${idx.capped} · roots ${JSON.stringify(idx.roots)}`,
   );
   return idx;
+}
+
+/**
+ * Wait until the TS worker holds what was streamed and has built the project from it. `done` only
+ * means the window received the files: the app hands them on at most once a second, and the first
+ * build of a few thousand took over 6 s on a slow runner, the app's own limit for a navigation.
+ * These scenarios check where a navigation lands and what it says, not how fast the first one is.
+ * Needs an open TS file: Monaco has no TypeScript worker before that.
+ */
+async function waitForWorkerCaughtUp(page) {
+  const caughtUp = () =>
+    page.evaluate(async () => {
+      const getWorker = await window.monaco.typescript.getTypeScriptWorker().catch((error) => {
+        // Monaco sets TypeScript up on its own time after the first TS file opens.
+        if (error === 'TypeScript not registered!') return null;
+        throw error;
+      });
+      if (!getWorker) return false;
+      const worker = await getWorker();
+      const holds = async (path) => {
+        const uri = window.monaco.Uri.file(path.replace(/\\/g, '/')).toString();
+        return (await worker.getScriptText(uri)) !== undefined;
+      };
+      for (const [r, { first, last }] of Object.entries(window.__idx.roots)) {
+        if (!last || (await holds(last))) continue;
+        // Over its memory budget the app drops a background project whole, never the active one.
+        const active = window.__idxReadyFor.includes(
+          r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(),
+        );
+        if (active || (await holds(first))) return false;
+      }
+      // Answered only once the project is built.
+      await worker.getCompilerOptionsDiagnostics('');
+      return true;
+    });
+  assert(
+    await pollUntil(caughtUp, INDEX_READY_MS),
+    'the TypeScript worker never caught up with the index',
+  );
 }
 
 /**
@@ -146,7 +199,8 @@ export async function waitForIndexStarted(page) {
  */
 export async function openDoc(app, page, sessionId, absPath) {
   const p = absPath.replace(/\\/g, '/');
-  await app.evaluate(
+  await evaluateMain(
+    app,
     (electron, { path, sid }) => {
       const w = electron.BrowserWindow.getAllWindows()[0];
       w?.webContents.send('to-webview', {
@@ -177,6 +231,9 @@ export async function openDoc(app, page, sessionId, absPath) {
     p,
     { timeout: 20000 },
   );
+  if (/\.[cm]?tsx?$/i.test(p) && (await page.evaluate(() => !!window.__idxReadyFor))) {
+    await waitForWorkerCaughtUp(page);
+  }
 }
 
 /**
@@ -190,7 +247,7 @@ export async function openDoc(app, page, sessionId, absPath) {
  */
 export async function openViaTree(page, rootPath, relParts) {
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const root = rootPath.replace(/\\/g, '/');
   const levels = relParts.map((_, i) => `${root}/${relParts.slice(0, i + 1).join('/')}`);
   const leaf = levels[levels.length - 1];
@@ -557,7 +614,7 @@ export async function trigger(page, kind, label = 'Go to Definition') {
       return { x: r.left + vp.left + 2, y: r.top + vp.top + vp.height / 2 };
     });
     await page.mouse.click(at.x, at.y, { button: 'right' });
-    await page.waitForSelector('.ctxmenu', { timeout: 8000 });
+    await page.locator('.ctxmenu').first().waitFor({ timeout: 8000 });
     // A real right-click also moves the caret, and the synthesized coordinate lands a pixel
     // or two off inside proportional glyphs — which would silently change WHICH symbol the
     // row is asking about. Restore the position the row chose; the menu dispatch (the thing
@@ -648,7 +705,9 @@ export async function readNavMenu(page) {
   });
   await page.mouse.click(at.x, at.y, { button: 'right' });
   const opened = await page
-    .waitForSelector('.ctxmenu', { timeout: 4000 })
+    .locator('.ctxmenu')
+    .first()
+    .waitFor({ timeout: 4000 })
     .then(() => true)
     .catch(() => false);
   if (!opened) return { opened: false, rows: [] };

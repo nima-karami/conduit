@@ -725,6 +725,7 @@ export function ReviewView({
   // the user was on after each measurement until the offset stops moving — the ResizeObserver
   // reports the new heights over the next frame or two (Lane B plan, assumption 14).
   const keepInViewRef = useRef<string | null>(null);
+  const navigationAnchorRef = useRef<{ path: string; scrollTop: number } | null>(null);
   const activePathRef = useRef<string | null>(null);
   // View-state memory (spec 2026-06-30): in a ref so the [viewKey]-only reset effect can
   // read the id without re-firing on prop re-identity. `scrollRestoredRef` makes restore one-shot;
@@ -1252,6 +1253,7 @@ export function ReviewView({
       return;
     }
     const el = scrollerRef.current;
+    navigationAnchorRef.current = null;
     if (el) el.scrollTop = 0;
     setScrollTop(0);
     setFocusedPath(null);
@@ -1288,6 +1290,7 @@ export function ReviewView({
       return;
     }
     const el = scrollerRef.current;
+    navigationAnchorRef.current = null;
     if (el) el.scrollTop = 0;
     setScrollTop(0);
   }, [fileFilter]);
@@ -1335,7 +1338,7 @@ export function ReviewView({
   // offset math the windower/anchor use (resolveReviewAnchor sums heightOf up to the target), so
   // setting scrollTop mounts + positions the card; the reveal nonce expands it if collapsed.
   const scrollToFile = useStableCallback(
-    (key: string, showAll?: boolean) => {
+    (key: string, { showAll = false } = {}) => {
       const el = scrollerRef.current;
       if (!el || itemIndexOfKey.get(key) === undefined) return;
       const top = resolveReviewAnchor({ topPath: key, offset: 0 }, itemCount, heightOf, indexOfKey);
@@ -1344,8 +1347,9 @@ export function ReviewView({
       pendingWidthAnchorRef.current = null;
       scrollRestoredRef.current = true;
       el.scrollTop = top;
-      setScrollTop(top);
-      setReveal((r) => ({ path: key, nonce: r.nonce + 1, showAll: showAll === true }));
+      navigationAnchorRef.current = { path: key, scrollTop: el.scrollTop };
+      setScrollTop(el.scrollTop);
+      setReveal((r) => ({ path: key, nonce: r.nonce + 1, showAll }));
     },
     [itemCount, heightOf, itemIndexOfKey, indexOfKey],
   );
@@ -1394,7 +1398,7 @@ export function ReviewView({
           shouldCaptureReviewWidthAnchor(
             viewportWidth,
             width,
-            pendingWidthAnchorRef.current !== null,
+            pendingWidthAnchorRef.current !== null || navigationAnchorRef.current !== null,
             scrollRestoredRef.current,
           ) &&
           itemCount > 0
@@ -1427,6 +1431,37 @@ export function ReviewView({
     setScrollTop(top);
   }, [viewportWidth, itemCount, heightOf, indexOfKey]);
 
+  // A file jump can land against placeholders or hit the scroll limit. Resolve its file
+  // again after the window commits new measurements, when the browser can scroll to the new top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measurements and the jump commit can change the scroll limit.
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    const anchor = navigationAnchorRef.current;
+    if (!el || !anchor || !viewportHeight || el.clientWidth !== viewportWidth) return;
+    const limit = el.scrollHeight - el.clientHeight;
+    if (el.scrollTop !== Math.min(anchor.scrollTop, limit) || !itemIndexOfKey.has(anchor.path)) {
+      navigationAnchorRef.current = null;
+      return;
+    }
+    el.scrollTop = resolveReviewAnchor(
+      { topPath: anchor.path, offset: 0 },
+      itemCount,
+      heightOf,
+      indexOfKey,
+    );
+    anchor.scrollTop = el.scrollTop;
+    setScrollTop(el.scrollTop);
+  }, [
+    heightOf,
+    indexOfKey,
+    itemCount,
+    itemIndexOfKey,
+    measureTick,
+    reveal.nonce,
+    viewportHeight,
+    viewportWidth,
+  ]);
+
   // Re-measure invalidation on font-scale change: row heights are scale-derived, so cached
   // measurements would misplace cards. Drop the cache and re-measure on the next mount.
   useEffect(() => {
@@ -1452,7 +1487,7 @@ export function ReviewView({
           shouldCaptureReviewWidthAnchor(
             viewportWidth,
             actualWidth,
-            pendingWidthAnchorRef.current !== null,
+            pendingWidthAnchorRef.current !== null || navigationAnchorRef.current !== null,
             scrollRestoredRef.current,
           )
         ) {
@@ -1471,9 +1506,9 @@ export function ReviewView({
       if (table.get(key) === slot) return;
       table.set(key, slot);
 
-      // Scroll anchoring: a card ABOVE the viewport that changes height shifts the scroller by
-      // the delta, so the content under the viewport stays put (no jump).
-      const idx = itemIndexOfKey.get(key);
+      // A navigator jump has its own anchor. Otherwise, shift by the height delta of any card
+      // wholly above the viewport so that the content under the viewport stays put.
+      const idx = navigationAnchorRef.current ? undefined : itemIndexOfKey.get(key);
       if (el && idx !== undefined && !widthChanged) {
         let itemTop = 0;
         for (let i = 0; i < idx; i++) itemTop += heightOf(i);
@@ -1565,6 +1600,7 @@ export function ReviewView({
         invalidateReviewMeasurementPath(memory.measuredByWidth, key, viewportWidth);
       }
     }
+    navigationAnchorRef.current = null;
     keepInViewRef.current = activePathRef.current;
     setBulk((b) => ({ collapsed, nonce: b.nonce + 1 }));
     setAnnounce(collapsed ? 'Collapsed every file' : 'Expanded every file');
@@ -1691,7 +1727,7 @@ export function ReviewView({
   // nothing else fires, so the entry would never come back and the slot would stay on its estimate.
   const [rowTarget, setRowTarget] = useState({ path: '', seq: -1, nonce: 0 });
   const revealMatch = useStableCallback((m: ReviewMatch) => {
-    scrollToFile(m.path, true);
+    scrollToFile(m.path, { showAll: true });
     setRowTarget((t) => ({ path: m.path, seq: m.seq, nonce: t.nonce + 1 }));
   });
 
@@ -1709,6 +1745,7 @@ export function ReviewView({
       : null;
     if (!row) return;
     rowRevealedRef.current = rowTarget.nonce;
+    navigationAnchorRef.current = null;
     syncCardHeight(row, rowTarget.path);
     row.scrollIntoView({ block: 'center' });
   }, [rowTarget, view.startIndex, view.endIndex, measureTick]);
@@ -1830,6 +1867,7 @@ export function ReviewView({
         : card.querySelector<HTMLElement>('.rcard__toggle');
     if (!target) return;
     revealedRef.current = cursor.reveal;
+    navigationAnchorRef.current = null;
     syncCardHeight(target, currentPath);
     target.scrollIntoView({ block: 'nearest' });
     target.focus({ preventScroll: true });
@@ -2338,9 +2376,19 @@ export function ReviewView({
         // when the open hid the focused element (spec 2026-10-30-conduit-mcp-app-control §2.1).
         tabIndex={-1}
         onKeyDown={onKeyDown}
+        onWheelCapture={(e) => {
+          if (e.deltaY !== 0 && !e.ctrlKey && !e.metaKey) navigationAnchorRef.current = null;
+        }}
         onScroll={() => {
           const el = scrollerRef.current;
           if (!el) return;
+          const anchor = navigationAnchorRef.current;
+          if (
+            anchor &&
+            el.scrollTop !== Math.min(anchor.scrollTop, el.scrollHeight - el.clientHeight)
+          ) {
+            navigationAnchorRef.current = null;
+          }
           setScrollTop(el.scrollTop);
           lastAnchorRef.current = computeReviewAnchor(
             el.scrollTop,

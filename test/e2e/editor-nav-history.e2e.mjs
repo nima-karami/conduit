@@ -7,7 +7,7 @@
  * substring, so that also runs the -moves and -lifecycle files).
  */
 
-import { assert, openSession, runScenario } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from './harness.mjs';
 import {
   activeTab,
   announcement,
@@ -95,7 +95,7 @@ runScenario('editor-nav-history', async ({ app, page, log }) => {
       'palette "Go back"',
       async () => {
         await page.keyboard.press('Control+Shift+P');
-        await page.waitForSelector('.palette', { state: 'visible', timeout: 5000 });
+        await page.locator('.palette').first().waitFor({ state: 'visible', timeout: 5000 });
         await page.keyboard.type('Go back');
         await page
           .locator('.palette__row')
@@ -108,7 +108,7 @@ runScenario('editor-nav-history', async ({ app, page, log }) => {
       ? [
           'Windows app-command',
           () =>
-            app.evaluate(({ BrowserWindow }) =>
+            evaluateMain(app, ({ BrowserWindow }) =>
               BrowserWindow.getAllWindows()[0].emit(
                 'app-command',
                 { preventDefault() {} },

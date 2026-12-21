@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   assert,
+  captureHiddenWindow,
+  fixtureMkdtemp,
   openHistory,
   openReview,
   openSession,
@@ -175,7 +176,11 @@ async function checkReviewScroll(page, card) {
   const zoom = card.locator('.imgstage__zoom');
   const fit = await zoom.innerText();
   const readScroll = () => viewport.evaluate((el) => el.scrollTop);
-  await stage.hover({ position: { x: 90, y: 90 } });
+  // The wheel must take over even while the navigator still owns the latest jump.
+  await page.locator(`.rightpane .review__navrow[data-path="${PATH}"] .review__navbtn`).click();
+  const bounds = await stage.boundingBox();
+  assert(bounds, 'the navigator must reveal the stage before the wheel check');
+  await page.mouse.move(bounds.x + 90, bounds.y + 90);
   const before = await readScroll();
   const end = await viewport.evaluate((el) => el.scrollHeight - el.clientHeight);
   const delta = end - before >= 125 ? 125 : -125;
@@ -288,7 +293,14 @@ async function checkSwipeDivider(page, diff, divider) {
   await stage.press('Control+0');
 }
 
-async function checkFlip(page, diff) {
+async function saveWindow(app, name) {
+  // The hidden Review can stop painting before DevTools gets a frame for the screenshot.
+  const png = await captureHiddenWindow(app);
+  assert(png, `could not capture ${name}`);
+  writeFileSync(join(process.env.E2E_ARTIFACT_DIR, name), Buffer.from(png, 'base64'));
+}
+
+async function checkFlip(app, page, diff) {
   const stage = diff.locator('.imgdiff__stage');
   const original = diff.locator('[data-side="original"] img');
   const changed = diff.locator('[data-side="changed"] img');
@@ -356,9 +368,7 @@ async function checkFlip(page, diff) {
       );
       const [originalPixel, changedPixel] = await samplePixels(page, [left, right], y);
       if ((originalPixel[0] !== 0x28 || changedPixel[0] !== 0x45) && process.env.E2E_ARTIFACT_DIR) {
-        await page.screenshot({
-          path: join(process.env.E2E_ARTIFACT_DIR, 'swipe-pixel-failure.png'),
-        });
+        await saveWindow(app, 'swipe-pixel-failure.png');
       }
       assert(
         originalPixel[0] === 0x28,
@@ -416,123 +426,106 @@ async function compareRange(page) {
 
 await runScenario(
   'image-diff-compare',
-  async ({ page, log }) => {
+  async ({ app, page, log }) => {
     page.setDefaultTimeout(12000);
-    const root = mkdtempSync(join(tmpdir(), 'conduit-image-compare-'));
-    let session;
-    try {
-      seed(root);
-      session = await openSession(page, { path: root });
-      await openReview(page);
-      const card = await checkReview(page);
-      const initial = await geometry(card);
-      await zoomAndPan(page, card.locator('.imgdiff'));
-      const after = await geometry(card);
-      assert(after.height === initial.height, 'zoom and pan must not resize the card');
-      assert(after.scrollTop === initial.scrollTop, 'zoom and pan must not scroll the list');
-      await checkFlip(page, card.locator('.imgdiff'));
-      await checkReviewScroll(page, card);
-      log(
-        'working Review: fitted pixels, stable card and scroll, linked zoom and pan, A/B and slider pixels',
-      );
+    // Removed by the harness once the app, whose processes hold it, has gone.
+    const root = fixtureMkdtemp('conduit-image-compare-');
+    seed(root);
+    await openSession(page, { path: root });
+    await openReview(page);
+    const card = await checkReview(page);
+    const initial = await geometry(card);
+    await zoomAndPan(page, card.locator('.imgdiff'));
+    const after = await geometry(card);
+    assert(after.height === initial.height, 'zoom and pan must not resize the card');
+    assert(after.scrollTop === initial.scrollTop, 'zoom and pan must not scroll the list');
+    await checkFlip(app, page, card.locator('.imgdiff'));
+    await checkReviewScroll(page, card);
+    log(
+      'working Review: fitted pixels, stable card and scroll, linked zoom and pan, A/B and slider pixels',
+    );
 
-      await openHistory(page);
-      await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
-      await page.locator('.gh__detail .commitview .gh__file', { hasText: PATH }).click();
-      await page.locator('.commit-diffhost .imgstage__img--ready').first().waitFor();
-      await openHistory(page);
-      await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
-      await page
-        .locator('.gh__detail .commitview .gh__file', { hasText: 'z-unreadable.svg' })
-        .click();
-      await page
-        .locator('.commit-diffhost')
-        .getByText('Could not read image — no preview.')
-        .waitFor();
-      await openHistory(page);
-      await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
-      await page.locator('.gh__review-commit').click();
-      await page.locator('.review__source[title^="Reviewing commit"]').waitFor();
-      await checkReview(page);
-      const capped = page.locator('.review .rcard[data-path="z-cap.svg"]');
-      await page
-        .locator('.rightpane .review__navrow[data-path="z-cap.svg"] .review__navbtn')
-        .click();
-      await capped.getByText('Image is larger than 25 MB — no preview.').waitFor();
-      assert(
-        !(await capped.getByText('Deleted', { exact: true }).count()),
-        'over cap must not show Deleted',
-      );
+    await openHistory(page);
+    await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
+    await page.locator('.gh__detail .commitview .gh__file', { hasText: PATH }).click();
+    await page.locator('.commit-diffhost .imgstage__img--ready').first().waitFor();
+    await openHistory(page);
+    await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
+    await page
+      .locator('.gh__detail .commitview .gh__file', { hasText: 'z-unreadable.svg' })
+      .click();
+    await page
+      .locator('.commit-diffhost')
+      .getByText('Could not read image — no preview.')
+      .waitFor();
+    await openHistory(page);
+    await page.locator('.gh__row', { hasText: 'Changed image' }).first().click();
+    await page.locator('.gh__review-commit').click();
+    await page.locator('.review__source[title^="Reviewing commit"]').waitFor();
+    await checkReview(page);
+    const capped = page.locator('.review .rcard[data-path="z-cap.svg"]');
+    await page.locator('.rightpane .review__navrow[data-path="z-cap.svg"] .review__navbtn').click();
+    await capped.getByText('Image is larger than 25 MB — no preview.').waitFor();
+    assert(
+      !(await capped.getByText('Deleted', { exact: true }).count()),
+      'over cap must not show Deleted',
+    );
 
-      await page
-        .locator('.rightpane .review__navrow[data-path="z-unreadable.svg"] .review__navbtn')
-        .click();
-      await page
-        .locator('.review .rcard[data-path="z-unreadable.svg"]')
-        .getByText('Could not read image — no preview.')
-        .waitFor();
-      if (process.env.E2E_ARTIFACT_DIR) {
-        await page.screenshot({
-          path: join(process.env.E2E_ARTIFACT_DIR, 'image-diff-notices.png'),
-        });
-      }
-
-      await compareRange(page);
-      await checkReview(page);
-      await page
-        .locator('.rightpane .review__navrow[data-path="z-cap.svg"] .review__navbtn')
-        .click();
-      await capped.getByText('Image is larger than 25 MB — no preview.').waitFor();
-      log('History, commit Review, and range Review: image diff and cap notice render');
-
-      await page.locator('button[data-tabid="__terminal__"]').click();
-      await showRightView(page, 'changes');
-      for (const [name, dimensions, side] of [
-        ['added.svg', '12 × 9 px', 'changed'],
-        ['z-removed.svg', '16 × 16 px', 'original'],
-      ]) {
-        await page.locator('.rightpane').getByText(name, { exact: true }).click();
-        const diff = page.locator('.imgdiff');
-        await diff.getByText(dimensions, { exact: false }).waitFor();
-        await diff.locator('.imgstage__img--ready').waitFor();
-        assert((await diff.locator('img').count()) === 1, `${name} needs a single image`);
-        assert(
-          (await diff.locator(`[data-side="${side}"] img`).boundingBox()).width ===
-            Number(dimensions.split(' ')[0]),
-          'small single-sided images must open at natural scale',
-        );
-        assert(
-          !(await diff.getByRole('group', { name: 'Image diff mode' }).count()),
-          'single-sided diff needs no compare controls',
-        );
-      }
-      await page.locator('.rightpane').getByText(PATH, { exact: true }).click();
-      const diff = page.locator('.imgdiff');
-      const stage = diff.locator('.imgdiff__stage');
-      await diff.locator('.imgstage__img--ready').first().waitFor();
-      const before = await diff.locator('.imgstage__zoom').innerText();
-      await stage.hover();
-      await page.mouse.wheel(0, -125);
-      assert(
-        await pollUntil(
-          async () => (await diff.locator('.imgstage__zoom').innerText()) !== before,
-          3000,
-        ),
-        'plain wheel must zoom a standalone diff',
-      );
-      log(
-        'Changes: single-sided small images open at natural size and wheel zooms the standalone comparison',
-      );
-    } finally {
-      if (session) {
-        await page.evaluate((id) => window.agentDeck.post({ type: 'kill', id }), session);
-        await page.waitForFunction(
-          (id) => (window.__sessions ?? []).every((item) => item.id !== id),
-          session,
-        );
-      }
-      rmSync(root, { recursive: true, force: true });
+    await page
+      .locator('.rightpane .review__navrow[data-path="z-unreadable.svg"] .review__navbtn')
+      .click();
+    await page
+      .locator('.review .rcard[data-path="z-unreadable.svg"]')
+      .getByText('Could not read image — no preview.')
+      .waitFor();
+    if (process.env.E2E_ARTIFACT_DIR) {
+      await saveWindow(app, 'image-diff-notices.png');
     }
+
+    await compareRange(page);
+    await checkReview(page);
+    await page.locator('.rightpane .review__navrow[data-path="z-cap.svg"] .review__navbtn').click();
+    await capped.getByText('Image is larger than 25 MB — no preview.').waitFor();
+    log('History, commit Review, and range Review: image diff and cap notice render');
+
+    await page.locator('button[data-tabid="__terminal__"]').click();
+    await showRightView(page, 'changes');
+    for (const [name, dimensions, side] of [
+      ['added.svg', '12 × 9 px', 'changed'],
+      ['z-removed.svg', '16 × 16 px', 'original'],
+    ]) {
+      await page.locator('.rightpane').getByText(name, { exact: true }).click();
+      const diff = page.locator('.imgdiff');
+      await diff.getByText(dimensions, { exact: false }).waitFor();
+      await diff.locator('.imgstage__img--ready').waitFor();
+      assert((await diff.locator('img').count()) === 1, `${name} needs a single image`);
+      assert(
+        (await diff.locator(`[data-side="${side}"] img`).boundingBox()).width ===
+          Number(dimensions.split(' ')[0]),
+        'small single-sided images must open at natural scale',
+      );
+      assert(
+        !(await diff.getByRole('group', { name: 'Image diff mode' }).count()),
+        'single-sided diff needs no compare controls',
+      );
+    }
+    await page.locator('.rightpane').getByText(PATH, { exact: true }).click();
+    const diff = page.locator('.imgdiff');
+    const stage = diff.locator('.imgdiff__stage');
+    await diff.locator('.imgstage__img--ready').first().waitFor();
+    const before = await diff.locator('.imgstage__zoom').innerText();
+    await stage.hover();
+    await page.mouse.wheel(0, -125);
+    assert(
+      await pollUntil(
+        async () => (await diff.locator('.imgstage__zoom').innerText()) !== before,
+        3000,
+      ),
+      'plain wheel must zoom a standalone diff',
+    );
+    log(
+      'Changes: single-sided small images open at natural size and wheel zooms the standalone comparison',
+    );
   },
   { openFolder: false },
 );

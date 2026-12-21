@@ -18,9 +18,9 @@ import {
   handleOf,
   mcpState,
   openFake,
-  records,
   sessions,
   tapMcp,
+  toolsSeen,
   until,
 } from './conduit-mcp-helpers.mjs';
 import { assert, phase, removeDir, runScenario } from './harness.mjs';
@@ -152,10 +152,9 @@ await runScenario(
 
     await makeActive(SEEDED_ID);
     assert(
-      await until(
-        () => records(SEEDED_ID, 'READY').some((r) => r.tools.includes('list_sessions')),
-        30_000,
-      ),
+      // Not the READY record: an agent that starts before Conduit's server answers gets an empty list
+      // first, then the tools through list_changed.
+      await until(() => toolsSeen(SEEDED_ID).includes('list_sessions'), 30_000),
       `${SEEDED_ID} never came up with tools`,
     );
     log(`${await handleOf(page, SEEDED_ID)} relaunched with tools`);

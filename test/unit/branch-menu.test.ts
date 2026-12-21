@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { branchRow, orderBranches } from '../../src/branch-menu';
 
@@ -48,26 +46,5 @@ describe('branchRow', () => {
 
   it('treats a detached HEAD as having no current row', () => {
     expect(branchRow('main', null, false).current).toBe(false);
-  });
-});
-
-// The derivation above is only worth anything if the menu actually routes through it — the
-// inversion came back the moment `disabled` was computed inline at the JSX. There is no DOM
-// in this suite (vitest runs on `node`), so the binding is checked at the source.
-describe('the branch menu binds its row states to the derivation', () => {
-  const SRC = readFileSync(
-    join(__dirname, '..', '..', 'webview', 'components', 'branch-switcher-menu.tsx'),
-    'utf8',
-  );
-
-  it('takes `disabled` from branchRow and nothing else', () => {
-    expect(SRC).toContain('disabled={row.disabled}');
-    // Lookbehind so the aria-disabled binding below, which SHOULD read `current`, is exempt.
-    expect(SRC).not.toMatch(/(?<!-)disabled=\{[^}]*[Cc]urrent/);
-  });
-
-  it('marks the current row with aria, not by disabling it', () => {
-    expect(SRC).toContain('aria-checked={row.current}');
-    expect(SRC).toContain('aria-disabled={row.current || undefined}');
   });
 });

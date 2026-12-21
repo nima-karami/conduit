@@ -42,7 +42,10 @@ try {
 
   // Open the architecture canvas via the command palette. Retried because on a saturated machine
   // the palette/shortcut occasionally doesn't register (env flake, not a product bug).
-  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 20000 });
+  await page
+    .locator('.xterm-helper-textarea')
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
   let opened = false;
   for (let attempt = 0; attempt < 4 && !opened; attempt++) {
     await page
@@ -60,14 +63,18 @@ try {
       .catch(() => {});
     await page.keyboard.press('Control+Shift+P');
     const palette = await page
-      .waitForSelector('.palette', { state: 'visible', timeout: 3000 })
+      .locator('.palette')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true)
       .catch(() => false);
     if (!palette) continue;
     await page.keyboard.type('architecture');
     await page.keyboard.press('Enter');
     opened = await page
-      .waitForSelector('.archnode', { timeout: 6000 })
+      .locator('.archnode')
+      .first()
+      .waitFor({ timeout: 6000 })
       .then(() => true)
       .catch(() => false);
     if (!opened) await page.keyboard.press('Escape').catch(() => {});
@@ -240,7 +247,7 @@ try {
   // declared output; Escape steps UP to the parent (does not close the canvas).
   await page.locator(`.react-flow__node[data-id="${a}"] .archnode__drill`).click();
   await page.waitForFunction((g) => window.__archGraphId !== g, gid, { timeout: 5000 });
-  await page.waitForSelector('.archboundary--out', { timeout: 5000 });
+  await page.locator('.archboundary--out').first().waitFor({ timeout: 5000 });
   const boundaryText = await page.locator('.archboundary--out').innerText();
   assert(/result/.test(boundaryText), 'boundary:out should surface the parent output "result"');
   assert((await page.locator('.arch__crumb').count()) === 2, 'breadcrumb should show two levels');
@@ -303,7 +310,7 @@ try {
     .locator(`.react-flow__node[data-id="${a}"] .archnode__col--out .archport`)
     .first()
     .click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   assert(
     /Edit interface/.test(await page.locator('.ctxmenu__item').first().innerText()),
     'ref-typed port menu should lead with Edit interface…',
@@ -313,12 +320,12 @@ try {
     'port menu last danger item should be Remove port',
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 
   await page
     .locator(`.react-flow__node[data-id="${a}"] .archnode__head`)
     .click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const bodyItems = await page.locator('.ctxmenu__item').allInnerTexts();
   assert(
     bodyItems.some((t) => /Add input port/.test(t)),
@@ -333,20 +340,20 @@ try {
     'Delete component should be the danger item',
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   log('context menus (port + body) ✓');
 
   // Keyboard invocation (spec C §10): focus node A, Shift+F10 opens its menu with the first item
   // pre-highlighted; Escape closes and returns focus to the node.
   await page.locator(`.react-flow__node[data-id="${a}"]`).focus();
   await page.keyboard.press('Shift+F10');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   assert(
     (await page.locator('.ctxmenu__item--active').count()) === 1,
     'Shift+F10 should open the menu with the first item highlighted',
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.waitForFunction(
     (id) => !!document.activeElement?.closest(`.react-flow__node[data-id="${id}"]`),
     a,
@@ -383,7 +390,7 @@ try {
   await page
     .locator(`.react-flow__node[data-id="${compId}"] .archnode__head`)
     .click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.ctxmenu__item', { hasText: 'Explode component' }).click();
   await page.waitForFunction(
     ([g, aid, cid]) => {
@@ -398,7 +405,7 @@ try {
   // Named groups (slice D followup): Select all (via the pane menu, avoiding flaky shift-click) →
   // Group → a named box appears; Ungroup via its context menu keeps the member nodes.
   await page.locator('.react-flow__pane').click({ button: 'right', position: { x: 40, y: 40 } });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.ctxmenu__item', { hasText: 'Select all' }).click();
   const groupBtn = page.locator('.arch__makegroup');
   await groupBtn.waitFor({ state: 'visible', timeout: 5000 });
@@ -410,11 +417,11 @@ try {
     (await page.evaluate((g) => window.__archDoc.graphs[g].groups[0].memberIds.length, gid)) >= 2,
     'the group should contain the selected components',
   );
-  await page.waitForSelector('.archgroup', { timeout: 5000 });
+  await page.locator('.archgroup').first().waitFor({ timeout: 5000 });
   log('make group ✓');
 
   await page.locator('.archgroup__label').first().click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.ctxmenu__item', { hasText: 'Ungroup' }).click();
   await page.waitForFunction((g) => !window.__archDoc.graphs[g].groups, gid, { timeout: 5000 });
   assert(
@@ -430,7 +437,8 @@ try {
     gid,
   );
   await page.keyboard.down('Alt');
-  const overlay = await page.waitForSelector('.arch__spaceoverlay', {
+  const overlay = page.locator('.arch__spaceoverlay').first();
+  await overlay.waitFor({
     state: 'visible',
     timeout: 5000,
   });
@@ -464,14 +472,14 @@ try {
     JSON.stringify({ conduit: 1, kind: 'architecture', updatedAt: Date.now(), data: base }),
   );
   // Banner appears (via the armed host watcher); its primary action reads "Review changes".
-  await page.waitForSelector('.proposal', { timeout: 8000 });
+  await page.locator('.proposal').first().waitFor({ timeout: 8000 });
   assert(
     /Review changes/.test(await page.locator('.proposal__accept').innerText()),
     'the arch proposal banner should offer "Review changes", not blind Accept',
   );
   await page.locator('.proposal__accept').click();
   // Review mode: the review bar shows and the proposed node is on the canvas (editable draft).
-  await page.waitForSelector('.arch__reviewbar', { timeout: 5000 });
+  await page.locator('.arch__reviewbar').first().waitFor({ timeout: 5000 });
   await page.waitForFunction(
     () => {
       const g = window.__archDoc.graphs[window.__archGraphId];
@@ -488,7 +496,7 @@ try {
 
   // Apply: the reviewed doc becomes canonical and the proposal file is deleted.
   await page.locator('.arch__reviewapply').click();
-  await page.waitForSelector('.arch__reviewbar', { state: 'detached', timeout: 5000 });
+  await page.locator('.arch__reviewbar').first().waitFor({ state: 'detached', timeout: 5000 });
   const cleared = await waitGone(proposalPath, join(tmpProject, '.conduit'), 3000);
   assert(cleared, 'Apply should delete the consumed .proposed.json');
   const canonical = JSON.parse(

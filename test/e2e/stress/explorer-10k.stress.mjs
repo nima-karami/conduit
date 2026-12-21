@@ -28,7 +28,7 @@ runStress('explorer-10k', async ({ page, log }) => {
 
   const loadStart = Date.now();
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 25000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 25000 });
   await page.waitForFunction(
     (n) => (window.__conduitFilesPerf?.totalRowCount ?? 0) >= n,
     FILE_COUNT,

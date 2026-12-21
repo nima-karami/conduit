@@ -9,7 +9,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openSession, runCommand, runScenario, waitForRepoGit } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  openSession,
+  runCommand,
+  runScenario,
+  waitForRepoGit,
+} from './harness.mjs';
 
 const git = (dir, ...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
 
@@ -46,7 +53,7 @@ const navRowCount = (page) =>
   page.evaluate(() => document.querySelectorAll('.rightpane .review__navrow').length);
 
 const readRightPaneTab = async (app, { allowMissing = false } = {}) => {
-  const userDataDir = await app.evaluate((e) => e.app.getPath('userData'));
+  const userDataDir = await evaluateMain(app, (e) => e.app.getPath('userData'));
   const file = join(userDataDir, 'settings.json');
   // Not written until the first settings change — the default is what an absent file means.
   if (!existsSync(file)) {
@@ -72,10 +79,10 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
   // ── Gherkin 1: entering Review from a collapsed pane opens the navigator ─────────────────
   if (await page.isVisible('.rightpane')) {
     await page.keyboard.press('Control+Shift+E');
-    await page.waitForSelector('.rightpane', { state: 'detached', timeout: 8000 });
+    await page.locator('.rightpane').first().waitFor({ state: 'detached', timeout: 8000 });
   }
   await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 15000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.rightpane .review__navrow').length > 0,
     null,
@@ -167,7 +174,7 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
     `entering Review must not persist rightPaneTab; was ${rightPaneTabBaseline}, now ${rightPaneTabBeforeClose}`,
   );
   await page.locator('.tab', { hasText: 'Review Changes' }).locator('.tab__close').click();
-  await page.waitForSelector('.rightpane', { state: 'detached', timeout: 8000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'detached', timeout: 8000 });
   log('Gherkin 2a: closing Review collapses the auto-opened pane ✓');
   const rightPaneTabAfterClose = await readRightPaneTab(app);
   assert(
@@ -176,7 +183,7 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
   );
 
   await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 15000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForFunction(
     () =>
       document
@@ -190,9 +197,9 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
 
   // ── Gherkin 3: once the user has touched pane visibility, Review closing leaves it alone ─
   await page.keyboard.press('Control+Shift+E');
-  await page.waitForSelector('.rightpane', { state: 'detached', timeout: 8000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'detached', timeout: 8000 });
   await page.keyboard.press('Control+Shift+E');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 8000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.tab', { hasText: 'Review Changes' }).locator('.tab__close').click();
   await page.waitForTimeout(500);
   assert(await page.isVisible('.rightpane'), 'the pane must stay visible once the user owns it');
@@ -200,11 +207,11 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
 
   // ── Header panel toggle from a collapsed pane opens it ON CHANGES (spec §2.2) ─────────────
   await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.review__head', { state: 'visible', timeout: 15000 });
+  await page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.keyboard.press('Control+Shift+E');
-  await page.waitForSelector('.rightpane', { state: 'detached', timeout: 8000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'detached', timeout: 8000 });
   await page.click('.review__panel');
-  await page.waitForSelector('.rightpane .rnav', { state: 'visible', timeout: 8000 });
+  await page.locator('.rightpane .rnav').first().waitFor({ state: 'visible', timeout: 8000 });
   assert(
     (await readRightPaneTab(app)) === rightPaneTabBaseline,
     'opening the pane from the header must not persist rightPaneTab',
@@ -213,7 +220,7 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
 
   // ── Board view mid-review: the navigator is an editor-mode surface only ──────────────────
   await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 15000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.rightpane .review__navrow').length > 0,
     null,
@@ -241,7 +248,7 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
   log('Board view hides the navigator; the ordinary Changes list shows ✓');
 
   await runCommand(page, 'Open editor');
-  await page.waitForSelector('.rightpane .rnav', { state: 'visible', timeout: 8000 });
+  await page.locator('.rightpane .rnav').first().waitFor({ state: 'visible', timeout: 8000 });
   log('back to the editor view: the navigator reappears ✓');
 
   log('PASS ✓ review-mode-pane: mode transitions, restore-on-close, ownership, Board view');

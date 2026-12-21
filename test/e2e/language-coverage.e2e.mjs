@@ -15,7 +15,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commitBase } from './changes-fixture.mjs';
-import { assert, openReview, openSession, runScenario, windowsOnlyScenario } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  openReview,
+  openSession,
+  runScenario,
+  windowsOnlyScenario,
+} from './harness.mjs';
 
 await windowsOnlyScenario('language-coverage', 'Windows-only per the suite');
 
@@ -236,7 +243,8 @@ const atCreation = (page, name) =>
  * harness window throttles to seconds per open — over ~90 rows that alone overran the deadline.
  */
 async function open(app, page, sid, absPath, name) {
-  await app.evaluate(
+  await evaluateMain(
+    app,
     (electron, { path, sid }) => {
       electron.BrowserWindow.getAllWindows()[0]?.webContents.send('to-webview', {
         type: 'openFileInEditor',

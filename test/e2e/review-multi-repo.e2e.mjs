@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   openReview,
   openSession,
   pollUntil,
@@ -195,7 +196,7 @@ const menuRows = (page) =>
 
 async function openChipMenu(page) {
   await page.click('.review__chip');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
 }
 
 async function pickChipRow(page, label) {
@@ -205,12 +206,12 @@ async function pickChipRow(page, label) {
     .filter({ has: page.locator('span', { hasText: new RegExp(`^${escapeRe(label)}$`) }) })
     .first()
     .click();
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 async function closeMenu(page) {
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 const waitFor = (page, fn, arg, what, timeout = 15000) =>
@@ -275,7 +276,7 @@ async function addNote(page, sel, line, body) {
     .locator(`${sel} .rline__note[data-note-side="new"][data-note-line="${line}"]`)
     .first()
     .click({ force: true });
-  await page.waitForSelector('.rnote-composer__field', { state: 'visible', timeout: 8000 });
+  await page.locator('.rnote-composer__field').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.fill('.rnote-composer__field', body);
   await page.keyboard.press('Control+Enter');
   await waitFor(
@@ -337,7 +338,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
     window.agentDeck.post({ type: 'updateServerSettings', patch: { trackCwd: true } }),
   );
   await page.setViewportSize({ width: 1440, height: 860 });
-  const userDataDir = await app.evaluate((e) => e.app.getPath('userData'));
+  const userDataDir = await evaluateMain(app, (e) => e.app.getPath('userData'));
   const marksPath = join(userDataDir, 'review-marks.json');
 
   const sid = await openSession(page, { path: fx.home, roots: [fx.ci] });
@@ -349,7 +350,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
     'three repo groups',
     30000,
   );
-  await page.waitForSelector('.rcard .rline', { timeout: 20000 });
+  await page.locator('.rcard .rline').first().waitFor({ timeout: 20000 });
 
   // ── EARS 1 + 2: the chip, and the source trigger locked in All repos ────────────────────────
   assert((await page.locator('.review__chip').count()) === 1, 'a 3-repo session shows the chip');
@@ -541,7 +542,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
 
   // The picker is scoped to proto's history.
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 10000 });
   await waitFor(
     page,
     () => document.querySelectorAll('.commit-picker__row .commit-picker__sha').length > 0,
@@ -610,7 +611,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   log('EARS 5 / Gherkin: All repos → Working tree and every group back ✓');
 
   // ── EARS 10: grouped handoff into the live terminal ────────────────────────────────────────
-  await page.waitForSelector(card(k.rmb, 'README.md'), { timeout: 15000 });
+  await page.locator(card(k.rmb, 'README.md')).first().waitFor({ timeout: 15000 });
   await addNote(page, rmbReadme, 3, 'say what a room is');
   await addNote(page, ciReadme, 3, 'list the repos');
   await waitForSendLabel(page, /Copy as markdown/);
@@ -669,7 +670,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
 
   // ── EARS 9: bulk rules ───────────────────────────────────────────────────────────────────
   await page.click('.review__barmore');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const barDiscard = (await menuRows(page)).find((r) => r.label.startsWith('Discard all changes'));
   assert(!!barDiscard, 'the bar ··· menu must carry Discard all changes…');
   assert(barDiscard.disabled, 'Discard all changes… must be disabled in All repos');
@@ -680,7 +681,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   await closeMenu(page);
 
   await page.click('.rnav .changes__kebab');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const kebab = await menuRows(page);
   log(`nav kebab: ${JSON.stringify(kebab)}`);
   const byLabel = Object.fromEntries(kebab.map((r) => [r.label, r]));
@@ -769,7 +770,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   const menuReady = await pollUntil(
     async () => {
       await page.click('.rnav .changes__kebab');
-      await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+      await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
       mmKebab = await menuRows(page);
       await closeMenu(page);
       return mmKebab.find((r) => r.label === 'Stage all')?.disabled === false;
@@ -790,7 +791,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   await page
     .locator('.ctxmenu [role="menuitem"]', { hasText: 'Discard all changes' })
     .click({ timeout: 5000 });
-  await page.waitForSelector('.confirm', { state: 'visible', timeout: 5000 });
+  await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 5000 });
   const discardMsg = await page.textContent('.confirm .confirm__msg');
   assert(
     discardMsg ===
@@ -954,7 +955,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   await revealNavRow(page, targetRow);
   await page.locator(`${targetRow} .review__navbtn`).click();
   const targetCard = card(g.m, 'target.ts');
-  await page.waitForSelector(`${targetCard} .rline`, { timeout: 20000 });
+  await page.locator(`${targetCard} .rline`).first().waitFor({ timeout: 20000 });
   await addNote(page, targetCard, 2, 'why 100');
   await page.click(`${targetCard} .rcard__open`);
   await waitFor(
@@ -967,7 +968,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   );
   // Park Review at the top so the landing has somewhere to travel.
   await page.locator('.tab', { hasText: 'Review Changes' }).first().click();
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.evaluate(() => {
     const el = document.querySelector('.review__scroll');
     if (el) el.scrollTop = 0;
@@ -980,7 +981,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
     'Review parked on the first filler repo',
   );
   await page.locator('.tab', { hasText: 'target.ts' }).first().click();
-  await page.waitForSelector('.review', { state: 'hidden', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'hidden', timeout: 10000 });
   const glyph = page.locator('.monaco-editor .ndec').first();
   await glyph.waitFor({ state: 'attached', timeout: 20000 });
   const gBox = await glyph.boundingBox();
@@ -989,7 +990,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
     gBox.x + Math.max(gBox.width / 2, 2),
     gBox.y + Math.max(gBox.height / 2, 2),
   );
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   await waitFor(
     page,
     ([sel, m]) => {
@@ -1039,7 +1040,10 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   // ── EARS 1 (negative): a single-repo session has no chip and no groups ─────────────────────
   await openSession(page, { path: fx.solo });
   await openReview(page);
-  await page.waitForSelector('.review .rcard[data-path="app.ts"] .rline', { timeout: 20000 });
+  await page
+    .locator('.review .rcard[data-path="app.ts"] .rline')
+    .first()
+    .waitFor({ timeout: 20000 });
   const single = await page.evaluate(() => ({
     chip: document.querySelectorAll('.review__chip').length,
     groups: document.querySelectorAll('.review__group').length,

@@ -225,4 +225,31 @@ describe('plan save pending-at-keystroke', () => {
     expect(saveEl(container).textContent).toBe('Saved');
     expect(writes()).toHaveLength(1);
   });
+
+  it('closing the plan inside the debounce drops the typing, so the next agent edit just loads', async () => {
+    const container = await mountPlan();
+    // The store outlives each mount, so settle whatever the previous test left on disk.
+    await act(async () => {
+      bus.emit(doc(BODY, 'external'));
+    });
+    await settle(container);
+    await act(async () => {
+      const view = capture.ref?.current?.view();
+      if (!view) throw new Error('the editor exposed no ProseMirror view');
+      view.dispatch(view.state.tr.insertText(' LOST', endOfChild(view.state.doc, 1)));
+    });
+    expect(getPlanState(ROOT, SLUG)?.pendingWrite).toBe(true);
+
+    await act(async () => {
+      root?.unmount();
+    });
+    root = null;
+    expect(getPlanState(ROOT, SLUG)?.pendingWrite).toBe(false);
+
+    const theirs = '# Title\n\nAgent paragraph.\n';
+    bus.emit(doc(theirs, 'external'));
+    expect(getPlanState(ROOT, SLUG)?.conflict).toBeNull();
+    expect(getPlanState(ROOT, SLUG)?.disk).toBe(theirs);
+    expect(writes()).toEqual([]);
+  });
 });

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import {
   assert,
   closeApp,
+  evaluateMain,
   finishScenario,
   fixtureMkdtemp,
   launchApp,
@@ -39,7 +40,8 @@ try {
   launched = await launchApp({ openFolder: false });
   const { app, page } = launched;
   const resizeWindow = (height) =>
-    app.evaluate(
+    evaluateMain(
+      app,
       ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size),
       [WIDTH, height],
     );

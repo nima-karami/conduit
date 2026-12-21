@@ -1,111 +1,117 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { UNMERGED } from '../../src/file-service';
-import { runGit } from '../../src/git-exec';
+import { describe, expect, it, vi } from 'vitest';
+import { readDiffReply } from '../../src/file-service';
+import { type GitResult, runGit } from '../../src/git-exec';
 import { createGitShow } from '../../src/git-show';
 
-// Real repos, not a stubbed runner: the contract under test is what `git` itself returns.
-// Spawned through runGit like every other git call in the app.
-async function git(cwd: string, ...args: string[]): Promise<void> {
-  const r = await runGit(
-    ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', ...args],
-    { cwd },
-  );
-  if (!r.ok) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
-}
+vi.mock('../../src/git-exec', { spy: true });
 
-let repo: string;
-
-beforeAll(async () => {
-  repo = realpathSync(mkdtempSync(join(tmpdir(), 'git-show-')));
-  await git(repo, 'init', '-q');
-  mkdirSync(join(repo, 'nested', 'deep'), { recursive: true });
-  writeFileSync(join(repo, 'nested', 'deep', 'a.txt'), 'committed text\n');
-  await git(repo, 'add', '.');
-  await git(repo, 'commit', '-q', '-m', 'init');
+const outcome = (patch: Partial<GitResult>): GitResult => ({
+  ok: false,
+  stdout: '',
+  stdoutBuffer: Buffer.alloc(0),
+  stderr: '',
+  code: null,
+  notFound: false,
+  timedOut: false,
+  aborted: false,
+  truncated: false,
+  ...patch,
 });
 
-afterAll(() => {
-  rmSync(repo, { recursive: true, force: true });
-});
+const scope = { base: 'head' as const, side: 'index' as const };
 
-describe('createGitShow', () => {
-  it('gitShow returns the committed HEAD text of a path', async () => {
-    const api = createGitShow();
-    const abs = join(repo, 'nested', 'deep', 'a.txt');
-    expect(await api.gitShow(abs, 'head')).toBe('committed text\n');
-    expect(await api.gitShow(abs)).toBe('committed text\n');
+describe('Git diff reads', () => {
+  it('reports a timed-out root lookup and looks up the root again on Retry', async () => {
+    const git = vi.mocked(runGit);
+    git.mockReset();
+    git
+      .mockResolvedValueOnce(outcome({ timedOut: true }))
+      .mockResolvedValueOnce(outcome({ ok: true, stdout: '/fixture\n' }))
+      .mockResolvedValueOnce(outcome({ ok: true, stdoutBuffer: Buffer.from('staged\n') }))
+      .mockResolvedValueOnce(outcome({ ok: true, stdoutBuffer: Buffer.from('before\n') }));
+
+    const { gitShow, gitShowBuffer } = createGitShow();
+    const read = () => readDiffReply('/fixture/file.ts', gitShow, gitShowBuffer, scope);
+    expect(await read()).toMatchObject({ error: 'Could not locate the Git repository (timeout)' });
+    expect(await read()).toMatchObject({ head: 'before\n', work: 'staged\n' });
+    expect(git.mock.calls.map(([args]) => args)).toEqual([
+      ['rev-parse', '--show-toplevel'],
+      ['rev-parse', '--show-toplevel'],
+      ['show', ':file.ts'],
+      ['show', 'HEAD:file.ts'],
+    ]);
   });
 
-  it('gitShow of a path HEAD does not hold returns the empty "absent" result', async () => {
-    const api = createGitShow();
-    expect(await api.gitShow(join(repo, 'missing.txt'), 'head')).toBe('');
+  it('reports a failed index blob read when the HEAD side could still be read', async () => {
+    const git = vi.mocked(runGit);
+    git.mockReset();
+    git
+      .mockResolvedValueOnce(outcome({ ok: true, stdout: '/fixture\n' }))
+      .mockResolvedValueOnce(outcome({ timedOut: true }))
+      .mockResolvedValueOnce(outcome({ ok: true, stdoutBuffer: Buffer.from('before\n') }));
+
+    const { gitShow, gitShowBuffer } = createGitShow();
+    const dto = await readDiffReply('/fixture/file.ts', gitShow, gitShowBuffer, scope);
+    expect(dto).toMatchObject({ error: 'Could not read the index Git blob (timeout)' });
+    expect(git).toHaveBeenCalledTimes(2);
   });
 
-  it('gitShowBuffer of a path HEAD does not hold returns null', async () => {
-    const api = createGitShow();
-    expect(await api.gitShowBuffer(join(repo, 'missing.png'), 'head')).toBeNull();
+  it.each([
+    ['missing', '', false],
+    ['unmerged', '100644 object 1\tfile.ts\n', true],
+  ])('preserves a genuinely %s index blob', async (_label, entries, unmerged) => {
+    const git = vi.mocked(runGit);
+    git.mockReset();
+    git
+      .mockResolvedValueOnce(outcome({ ok: true, stdout: '/fixture\n' }))
+      .mockResolvedValueOnce(outcome({ code: 128 }))
+      .mockResolvedValueOnce(outcome({ ok: true, stdout: entries }))
+      .mockResolvedValueOnce(outcome({ ok: true, stdoutBuffer: Buffer.from('before\n') }));
+
+    const { gitShow, gitShowBuffer } = createGitShow();
+    const dto = await readDiffReply('/fixture/file.ts', gitShow, gitShowBuffer, scope);
+    expect(dto.error).toBeUndefined();
+    expect(dto.unmerged ?? false).toBe(unmerged);
+    expect(dto.work).toBe('');
+    expect(dto.head).toBe(unmerged ? '' : 'before\n');
   });
 
-  it('gitShowBuffer returns the raw committed bytes', async () => {
-    const api = createGitShow();
-    const buf = await api.gitShowBuffer(join(repo, 'nested', 'deep', 'a.txt'), 'head');
-    expect(Buffer.isBuffer(buf) && buf.toString('utf8')).toBe('committed text\n');
+  it.each([
+    {
+      label: 'show exits with a non-missing status',
+      reads: [outcome({ code: 1 })],
+      error: 'Could not read the index Git blob (failed)',
+    },
+    {
+      label: 'the index conflict check fails',
+      reads: [outcome({ code: 128 }), outcome({ timedOut: true })],
+      error: 'Could not check the Git index for conflicts (timeout)',
+    },
+  ])('reports Git failure when $label', async ({ reads, error }) => {
+    const git = vi.mocked(runGit);
+    git.mockReset();
+    git.mockResolvedValueOnce(outcome({ ok: true, stdout: '/fixture\n' }));
+    for (const read of reads) git.mockResolvedValueOnce(read);
+    git.mockResolvedValue(outcome({ ok: true, stdoutBuffer: Buffer.from('before\n') }));
+    const { gitShow, gitShowBuffer } = createGitShow();
+    expect(await readDiffReply('/fixture/file.ts', gitShow, gitShowBuffer, scope)).toMatchObject({
+      error,
+    });
   });
 
-  it('gitShow of an index path that is not unmerged returns the empty result', async () => {
-    const api = createGitShow();
-    expect(await api.gitShow(join(repo, 'missing.txt'), 'index')).toBe('');
-    expect(await api.gitShowBuffer(join(repo, 'missing.txt'), 'index')).toBeNull();
-  });
-
-  it('repoTopLevel of a nested directory is the repo root', async () => {
-    const api = createGitShow();
-    expect(await api.repoTopLevel(join(repo, 'nested', 'deep'))).toBe(repo);
-  });
-
-  it('repoTopLevel of a directory outside any repo is the empty string', async () => {
-    const api = createGitShow();
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'git-show-out-')));
-    try {
-      expect(await api.repoTopLevel(outside)).toBe('');
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
+  it('caches a successful determination that a directory is outside any repository', async () => {
+    const git = vi.mocked(runGit);
+    git.mockReset();
+    git.mockResolvedValue(outcome({ code: 128 }));
+    const { gitShow, gitShowBuffer } = createGitShow();
+    for (let i = 0; i < 2; i++) {
+      expect(await readDiffReply('/fixture/file.ts', gitShow, gitShowBuffer, scope)).toEqual({
+        path: '/fixture/file.ts',
+        head: '',
+        work: '',
+        binary: false,
+      });
     }
-  });
-
-  it('headShaFor returns the HEAD sha', async () => {
-    const api = createGitShow();
-    const head = await runGit(['rev-parse', 'HEAD'], { cwd: repo });
-    expect(await api.headShaFor(repo)).toBe(head.stdout.trim());
-  });
-
-  it('a conflicted index path reports UNMERGED, not an empty blob', async () => {
-    const api = createGitShow();
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'git-show-merge-')));
-    try {
-      await git(dir, 'init', '-q');
-      writeFileSync(join(dir, 'c.txt'), 'base\n');
-      await git(dir, 'add', '.');
-      await git(dir, 'commit', '-q', '-m', 'base');
-      await git(dir, 'checkout', '-q', '-b', 'other');
-      writeFileSync(join(dir, 'c.txt'), 'theirs\n');
-      await git(dir, 'commit', '-q', '-am', 'theirs');
-      await git(dir, 'checkout', '-q', '-');
-      writeFileSync(join(dir, 'c.txt'), 'ours\n');
-      await git(dir, 'commit', '-q', '-am', 'ours');
-      // A conflicting merge exits non-zero by design; git still needs an identity to start it.
-      const merge = await runGit(
-        ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'merge', 'other'],
-        { cwd: dir },
-      );
-      expect(merge.ok).toBe(false);
-      expect(await api.gitShow(join(dir, 'c.txt'), 'index')).toBe(UNMERGED);
-      expect(await api.gitShowBuffer(join(dir, 'c.txt'), 'index')).toBe(UNMERGED);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(git).toHaveBeenCalledTimes(1);
   });
 });

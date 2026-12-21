@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { setSessionPolicy, until } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  cleanupProfiles,
   finishScenario,
   launchApp,
   makeLog,
@@ -292,8 +293,7 @@ export async function linkedPermissionUi(
     assert(resultsOf(b, ba).length === beforeRace + 1, 'the raced request settled twice');
     await beforeCleanup?.();
   } finally {
-    await served?.cleanup();
-    await client?.cleanup();
+    await cleanupProfiles({ app: served }, { app: client });
   }
 }
 
@@ -645,8 +645,11 @@ async function run() {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }
-    await pair?.stopAll();
-    rmSync(sshDir, { recursive: true, force: true });
+    try {
+      await cleanupProfiles({ server: pair?.a }, { server: pair?.b });
+    } finally {
+      rmSync(sshDir, { recursive: true, force: true });
+    }
   }
 }
 

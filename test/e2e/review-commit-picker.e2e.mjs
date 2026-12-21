@@ -50,7 +50,7 @@ runScenario('review-commit-picker', async ({ page, log }) => {
   await openSession(page, { path: root.replace(/\\/g, '/') });
 
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   log('Review tab open');
 
   // The review-mode rework (spec 2026-09-05-review-mode) moved the source control OFF the
@@ -67,7 +67,7 @@ runScenario('review-commit-picker', async ({ page, log }) => {
 
   // Open the picker; the recent-commits list (sha + subject) must render from git:history.
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 10000 });
   const shaCount = await page
     .waitForFunction(() => document.querySelectorAll('.commit-picker__sha').length, null, {
       timeout: 15000,
@@ -85,15 +85,14 @@ runScenario('review-commit-picker', async ({ page, log }) => {
   );
   log(`picker open: ${shaCount} commit rows with sha+subject ✓`);
 
-  const lastRowText = await page.evaluate(() => {
-    const rows = document.querySelectorAll('.commit-picker__list .commit-picker__row');
-    return rows.length ? rows[rows.length - 1].textContent : null;
-  });
-  assert(
-    /Compare refs…/.test(lastRowText ?? ''),
-    `the picker's last row should be "Compare refs…"; got "${lastRowText}"`,
+  const secondRowText = await page.evaluate(
+    () => document.querySelectorAll('.commit-picker__list .commit-picker__row')[1]?.textContent,
   );
-  log('picker\'s last row is "Compare refs…" ✓');
+  assert(
+    /Compare refs…/.test(secondRowText ?? ''),
+    `"Compare refs…" should sit above the rows that load; row 2 is "${secondRowText}"`,
+  );
+  log('"Compare refs…" sits above the rows that load ✓');
 
   await page.screenshot({ path: shot1 });
   log(`screenshot (open picker): ${shot1}`);
@@ -109,7 +108,10 @@ runScenario('review-commit-picker', async ({ page, log }) => {
   await page.click('.commit-picker__list .commit-picker__row:has(.commit-picker__sha)');
 
   // The Review page re-scopes to that commit: only its added file (beta.txt) shows.
-  await page.waitForSelector('.rcard[data-path="beta.txt"]', { state: 'visible', timeout: 15000 });
+  await page
+    .locator('.rcard[data-path="beta.txt"]')
+    .first()
+    .waitFor({ state: 'visible', timeout: 15000 });
   const cardsAfterCommit = await page.evaluate(() =>
     [...document.querySelectorAll('.rcard')].map((c) => c.getAttribute('data-path')),
   );
@@ -126,9 +128,12 @@ runScenario('review-commit-picker', async ({ page, log }) => {
 
   // Reopen the picker and return to the working tree.
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.click('.commit-picker__list .commit-picker__row:has(.commit-picker__working)');
-  await page.waitForSelector('.rcard[data-path="alpha.txt"]', { state: 'visible', timeout: 15000 });
+  await page
+    .locator('.rcard[data-path="alpha.txt"]')
+    .first()
+    .waitFor({ state: 'visible', timeout: 15000 });
   const labelWorking = await page.textContent('.review__source .gh__reffilter-label');
   assert(
     /Working tree/.test(labelWorking ?? ''),
@@ -139,9 +144,9 @@ runScenario('review-commit-picker', async ({ page, log }) => {
   // Item 1: the commit-detail Review action is icon-only + right-floated. Open History, select a
   // commit, and inspect the .gh__review-commit button (no visible text, margin-left:auto).
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'visible', timeout: 15000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.click('.gh__row');
-  await page.waitForSelector('.gh__review-commit', { state: 'visible', timeout: 10000 });
+  await page.locator('.gh__review-commit').first().waitFor({ state: 'visible', timeout: 10000 });
   const reviewBtn = await page.evaluate(() => {
     const b = document.querySelector('.gh__review-commit');
     if (!b) return null;
@@ -168,7 +173,7 @@ runScenario('review-commit-picker', async ({ page, log }) => {
 
   // Item 1: the source control is contextual — switching to the terminal tab hides it.
   await page.click('[data-tabid="__terminal__"]');
-  await page.waitForSelector('.termstack', { state: 'visible', timeout: 10000 });
+  await page.locator('.termstack').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForFunction(() => !document.querySelector('.review__source'), null, {
     timeout: 8000,
   });

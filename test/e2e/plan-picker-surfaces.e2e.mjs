@@ -123,5 +123,8 @@ runScenario(
       'both pickers must fit in the viewport',
     );
   },
-  { openFolder: false },
+  // Over the default background, a picker on a translucent --surface* token shows through. Not
+  // drawn at full rate, which over that background took 111 s on the runners' software GPU
+  // (run 50684489294).
+  { openFolder: false, defaultBackground: true, drawHidden: false },
 );

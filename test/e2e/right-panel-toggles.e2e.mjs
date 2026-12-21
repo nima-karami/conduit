@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   openSession,
   pollUntil,
   runCommand,
@@ -54,7 +55,7 @@ const panel = (page) => page.locator('#right-pane');
 
 /** The persisted settings the host owns; absent until the first change (= defaults). */
 async function readSettings(app) {
-  const dir = await app.evaluate(({ app: a }) => a.getPath('userData'));
+  const dir = await evaluateMain(app, ({ app: a }) => a.getPath('userData'));
   const file = join(dir, 'settings.json');
   if (!existsSync(file)) return null;
   try {
@@ -247,7 +248,7 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
 
   await changes.click();
   await waitShown(page, 'changes', 'clicking an inactive toggle on a closed panel');
-  await page.waitForSelector('.changes__header', { state: 'visible', timeout: 15000 });
+  await page.locator('.changes__header').first().waitFor({ state: 'visible', timeout: 15000 });
   const reopenedWidth = await centerWidth(page);
   assert(
     Math.abs(reopenedWidth - openWidth) <= 2,
@@ -349,7 +350,7 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
   log('Mod+Shift+F opens Files + focuses search; the remembered view survives a reload ✓');
 
   // Opening a file follows into Files (reveal in tree), as a transient view of an open panel.
-  await page.waitForSelector('.changes__header', { state: 'visible', timeout: 15000 });
+  await page.locator('.changes__header').first().waitFor({ state: 'visible', timeout: 15000 });
   await blur(page);
   await page.keyboard.press('Control+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
@@ -360,7 +361,7 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
     .first();
   await fileRow.waitFor({ state: 'visible', timeout: 20000 });
   await fileRow.click();
-  await page.waitForSelector('.palette', { state: 'hidden', timeout: 5000 });
+  await page.locator('.palette').first().waitFor({ state: 'hidden', timeout: 5000 });
   await waitShown(page, 'files', 'opening a file reveals it in Files');
   s = await readSettings(app);
   assert(
@@ -383,9 +384,9 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
 
   // ── 7. Palette routes ─────────────────────────────────────────────────────
   await runCommand(page, 'Open feature board');
-  await page.waitForSelector('.board', { state: 'visible', timeout: 15000 });
+  await page.locator('.board').first().waitFor({ state: 'visible', timeout: 15000 });
   await runCommand(page, 'Open architecture canvas');
-  await page.waitForSelector('.arch', { state: 'visible', timeout: 15000 });
+  await page.locator('.arch').first().waitFor({ state: 'visible', timeout: 15000 });
   assert((await page.locator('.board').count()) === 0, 'the canvas replaces the board');
   await runCommand(page, 'Open editor');
   await page.waitForFunction(() => !document.querySelector('.board, .arch'), null, {
@@ -447,7 +448,7 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
   const panelRoot = page.locator('#right-pane');
   await panelRoot.focus();
   await panelRoot.press('Shift+F10');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const labels = await page
     .locator('.ctxmenu .ctxmenu__label')
     .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
@@ -457,7 +458,7 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
     `the keyboard panel context menu offers a move action (spec §7); items: ${JSON.stringify(labels)}`,
   );
   await page.locator('.ctxmenu .ctxmenu__item', { hasText: moveItem }).first().click();
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   s = await waitSettings(app, (x) => x.layout !== 'sessions,center,explorer');
   assert(
     s && s.layout !== 'sessions,center,explorer' && (await sideOfCenter()) !== 'right',

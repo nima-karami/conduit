@@ -28,7 +28,7 @@ runStress('monaco-2mb', async ({ page, log }) => {
   await openSession(page, { path: root });
 
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 25000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 25000 });
 
   const openStart = Date.now();
   await startPerf(page, 'monaco-2mb');
@@ -43,7 +43,7 @@ runStress('monaco-2mb', async ({ page, log }) => {
     null,
     { timeout: 30000 },
   );
-  await page.waitForSelector('.monaco-editor', { state: 'visible', timeout: 10000 });
+  await page.locator('.monaco-editor').first().waitFor({ state: 'visible', timeout: 10000 });
   const report = await stopPerf(page);
   const openMs = Date.now() - openStart;
 

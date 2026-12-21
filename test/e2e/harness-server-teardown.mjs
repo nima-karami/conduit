@@ -3,10 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect as netConnect } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { c2AuthIfRunning } from './c2-auth.mjs';
 import { resolveHcBinary } from './hc-binary.mjs';
-import { findByCmdline, readProcTable } from './proc-table.mjs';
+import { findByCmdline, killTree, readProcTable } from './proc-table.mjs';
 
 const require = createRequire(import.meta.url);
 const runtimeIdentity = () => require('../../out/server/instance-names.js');
@@ -203,6 +203,10 @@ export function profileLeftovers(procs, userDataDir, names) {
 
 const LEFTOVER_WAIT_MS = 3_000;
 const LEFTOVER_POLL_MS = 500;
+/** How long teardown may go without a readable process list before the profile is unverified. */
+const SCAN_WAIT_MS = 15_000;
+/** Under SCAN_WAIT_MS, so a hung listing leaves time to ask again. */
+const SCAN_TIMEOUT_MS = 5_000;
 
 const wqlLike = (value) =>
   value
@@ -220,7 +224,7 @@ const wqlLike = (value) =>
 export function listProfileProcs(
   userDataDir,
   names,
-  { platform = process.platform, run = spawnSync } = {},
+  { platform = process.platform, run = spawnSync, timeoutMs = SCAN_WAIT_MS } = {},
 ) {
   const needles = [
     ...new Set([
@@ -234,7 +238,7 @@ export function listProfileProcs(
   if (platform === 'darwin') {
     const r = run('ps', ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='], {
       encoding: 'utf8',
-      timeout: 15_000,
+      timeout: timeoutMs,
       maxBuffer: 64 * 1024 * 1024,
     });
     if (r.error) throw r.error;
@@ -269,7 +273,7 @@ export function listProfileProcs(
   const r = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     windowsHide: true,
-    timeout: 15_000,
+    timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, E2E_SCAN_FILTER: filter },
   });
@@ -410,6 +414,51 @@ export async function leftRunning({
   }
 }
 
+/**
+ * hc can outlive every command-line marker: a systemd service starts with the profile in its
+ * environment, and can still be starting when the first server probe runs.
+ */
+function linuxHcProcesses(names, { readTable = readProcTable, readFile = readFileSync } = {}) {
+  return readTable().flatMap(({ pid, comm }) => {
+    if (!/^(conduit-hc|herdr-core|hc)$/.test(comm)) return [];
+    try {
+      const env = readFile(`/proc/${pid}/environ`, 'utf8').split('\0');
+      if (
+        !env.includes(`HC_SESSION=${names.hcSession}`) ||
+        !env.includes(`XDG_STATE_HOME=${names.hcStateHome}`)
+      ) {
+        return [];
+      }
+      const [bin, command] = readFile(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+      if (
+        !/^(conduit-hc|herdr-core|hc)$/.test(basename(bin)) ||
+        !['serve', 'hold'].includes(command)
+      ) {
+        return [];
+      }
+      const cgroup = readFile(`/proc/${pid}/cgroup`, 'utf8');
+      const units = cgroup.match(/\/hc-(?:serve|hold)-[a-f0-9]+\.service(?=\n|$)/g) ?? [];
+      return [{ pid, unit: units[0]?.slice(1) }];
+    } catch (e) {
+      if (['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(e.code)) return [];
+      throw e;
+    }
+  });
+}
+
+function stopLinuxHc(processes, log, exec, kill = killTree) {
+  for (const { pid, unit } of processes) {
+    log(`teardown: stopping late hc ${unit ?? pid}`);
+    if (unit) {
+      const stopped = exec('systemctl', ['--user', 'stop', unit], {
+        timeout: LEFTOVER_WAIT_MS,
+      });
+      if (stopped.status === 0) continue;
+    }
+    kill(pid);
+  }
+}
+
 const realExec = (bin, args, opts) =>
   spawnSync(bin, args, { ...opts, encoding: 'utf8', windowsHide: true });
 
@@ -417,8 +466,8 @@ const realExec = (bin, args, opts) =>
  * An unowned session or missing pinned engine must fail before teardown can reach another install.
  * @param {{ userDataDir: string, log: (...a: any[]) => void, platform?: string, tmpdir: string,
  *   env?: Record<string, string | undefined>, exec?: Exec, stopAll?: typeof stopAllViaServer,
- *   appVersion?: string, listProcs?: () => ProcessRow[],
- *   waitMs?: number }} o
+ *   appVersion?: string, listProcs?: (timeoutMs: number) => ProcessRow[],
+ *   waitMs?: number, scanWaitMs?: number, linuxProc?: {readTable: typeof readProcTable, readFile: typeof readFileSync, kill: typeof killTree} }} o
  */
 export async function teardownScenarioServer({
   userDataDir,
@@ -431,6 +480,8 @@ export async function teardownScenarioServer({
   appVersion,
   listProcs,
   waitMs = LEFTOVER_WAIT_MS,
+  scanWaitMs = SCAN_WAIT_MS,
+  linuxProc,
 }) {
   const names = teardownNames(userDataDir, platform, tmpdir);
   assertOwnSession(names.hcSession, env.HC_SESSION);
@@ -439,31 +490,78 @@ export async function teardownScenarioServer({
     const version =
       appVersion ??
       JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
-    const r = await stopAll({
-      endpoint: names.serverEndpoint,
-      appVersion: version,
-      auth: c2AuthIfRunning(userDataDir),
-    });
-    log(`teardown: server.stopAll ${r.outcome}${r.detail ? ` (${r.detail})` : ''}`);
-    stopHc({ exec, bin, names, inheritedEnv: env, log });
-    // An injected exec is a simulated world: the real process table says nothing about it.
+    const simulated = exec !== realExec;
     const list =
-      listProcs ?? (exec === realExec ? () => listProfileProcs(userDataDir, names) : () => []);
-    try {
-      let left = profileLeftovers(list(), userDataDir, names);
-      for (let waited = 0; left.length > 0 && waited < waitMs; waited += LEFTOVER_POLL_MS) {
-        await new Promise((r) => setTimeout(r, LEFTOVER_POLL_MS));
-        left = profileLeftovers(list(), userDataDir, names);
+      listProcs ??
+      (simulated ? () => [] : (timeoutMs) => listProfileProcs(userDataDir, names, { timeoutMs }));
+    const stop = async (initial = false) => {
+      const r = await stopAll({
+        endpoint: names.serverEndpoint,
+        appVersion: version,
+        auth: c2AuthIfRunning(userDataDir),
+      });
+      log(`teardown: server.stopAll ${r.outcome}${r.detail ? ` (${r.detail})` : ''}`);
+      // An hc command can start a fresh core. In the follow-up sweep, only call it when
+      // the server or its own endpoint/holder records say there is something to stop.
+      if (
+        initial ||
+        simulated ||
+        r.outcome !== 'no-server' ||
+        (await leftRunning({ userDataDir, tmpdir, platform })).length
+      ) {
+        stopHc({ exec, bin, names, inheritedEnv: env, log });
       }
-      if (left.length > 0) {
-        log(
-          `teardown: STILL RUNNING for this profile: ${left.map((p) => `${p.ProcessId} ${p.Name}`).join(', ')}`,
-        );
+    };
+    await stop(true);
+    const deadline = Date.now() + waitMs;
+    const scanDeadline = Date.now() + scanWaitMs;
+    const pause = () => new Promise((resolve) => setTimeout(resolve, LEFTOVER_POLL_MS));
+    let quiet = false;
+    try {
+      for (;;) {
+        let procs;
+        try {
+          procs = list(Math.min(SCAN_TIMEOUT_MS, Math.max(1, scanDeadline - Date.now())));
+        } catch (e) {
+          // No answer says nothing about the profile, so only the deadline turns it into a verdict.
+          if (e?.code !== 'ETIMEDOUT' || Date.now() >= scanDeadline) throw e;
+          log('teardown: process scan timed out, asking again');
+          quiet = false;
+          await pause();
+          continue;
+        }
+        const left = profileLeftovers(procs, userDataDir, names);
+        const linuxHc =
+          platform === 'linux' && (!simulated || linuxProc)
+            ? linuxHcProcesses(names, linuxProc)
+            : [];
+        const endpoints = simulated ? [] : await leftRunning({ userDataDir, tmpdir, platform });
+        const survivors = [
+          ...left.map((p) => `${p.ProcessId} ${p.Name}`),
+          ...linuxHc.map((p) => p.unit ?? String(p.pid)),
+          ...endpoints,
+        ];
+        if (survivors.length === 0) {
+          if (quiet || waitMs === 0) return true;
+          quiet = true;
+        } else {
+          quiet = false;
+          if (Date.now() >= deadline) {
+            log(`teardown: STILL RUNNING for this profile: ${survivors.join(', ')}`);
+            return false;
+          }
+          if (linuxHc.length) stopLinuxHc(linuxHc, log, exec, linuxProc?.kill);
+          await stop();
+        }
+        // A quiet snapshot can fall between the endpoint probe and a queued service starting.
+        await pause();
       }
     } catch (e) {
       log(`teardown: process scan failed: ${e?.code ?? e?.message ?? e}`);
+      return false;
     }
   } catch (e) {
     log(`teardown: failed: ${e?.message || e}`);
+    return false;
   }
 }

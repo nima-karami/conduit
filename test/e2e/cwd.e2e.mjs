@@ -17,6 +17,7 @@
 import { basename, join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -25,6 +26,7 @@ import {
   showRightView,
   tapBridge,
   typeLine,
+  waitForShellPrompt,
   windowsOnlyScenario,
 } from './harness.mjs';
 
@@ -129,7 +131,7 @@ try {
   log('opened session:', sid);
 
   // Wait for the shell to emit its first prompt (initial cwd report).
-  await page.waitForFunction(() => window.__cap.length > 0, null, { timeout: 20000 });
+  await waitForShellPrompt(page, sid);
   await page.waitForFunction(
     (id) => !!(window.__sessions || []).find((x) => x.id === id)?.cwd,
     sid,
@@ -139,7 +141,7 @@ try {
   // cd into the subfolder.
   await page.evaluate(
     ({ s, sub }) => {
-      window.__cap = '';
+      window.__capBy[s] = '';
       window.agentDeck.post({
         type: 'term:input',
         sessionId: s,
@@ -150,9 +152,7 @@ try {
   );
 
   // Wait for a new prompt (after cd completes, the prompt hook fires again with the new cwd).
-  await page.waitForFunction(() => window.__cap.includes('>') || window.__cap.includes('$'), null, {
-    timeout: 15000,
-  });
+  await waitForShellPrompt(page, sid, 15000);
   const expectedCwd = SUB_PATH.replace(/\\/g, '/');
   await page.waitForFunction(
     ({ id, want }) => {
@@ -216,14 +216,14 @@ try {
   // answers, so a sync stat would block the main thread for the SMB timeout.
   await typeLine(page, sid, "[Console]::Write([char]27 + ']9;9;\\\\192.0.2.1\\share' + [char]7)");
   const t0 = Date.now();
-  await launched.app.evaluate(() => 1);
+  await evaluateMain(launched.app, () => 1);
   const roundTrip = Date.now() - t0;
   let roundTripAfter = 0;
   let cwdAfterUnc = null;
   assert(
     await observeNothingFor(3000, async () => {
       const t = Date.now();
-      await launched.app.evaluate(() => 1);
+      await evaluateMain(launched.app, () => 1);
       roundTripAfter = Date.now() - t;
       cwdAfterUnc = await page.evaluate((id) => {
         const s = (window.__sessions || []).find((x) => x.id === id);
@@ -271,7 +271,7 @@ try {
   });
   log('opened second session:', sid2);
 
-  await page.waitForFunction(() => window.__cap.length > 0, null, { timeout: 20000 });
+  await waitForShellPrompt(page, sid2);
 
   // Record the current cwd (should be null or the repo root since trackCwd is off).
   const cwdBefore = await page.evaluate((id) => {
@@ -284,7 +284,7 @@ try {
   const sub2 = join(REPO, 'electron');
   await page.evaluate(
     ({ s, sub }) => {
-      window.__cap = '';
+      window.__capBy[s] = '';
       window.agentDeck.post({
         type: 'term:input',
         sessionId: s,
@@ -293,9 +293,7 @@ try {
     },
     { s: sid2, sub: sub2 },
   );
-  await page.waitForFunction(() => window.__cap.includes('>') || window.__cap.includes('$'), null, {
-    timeout: 15000,
-  });
+  await waitForShellPrompt(page, sid2, 15000);
   const expectedSub2 = sub2.replace(/\\/g, '/');
   let cwdAfterCdOff;
   assert(

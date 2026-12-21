@@ -24,7 +24,7 @@ import {
   tapIndex,
   waitForIndexReady,
 } from './goto-matrix.mjs';
-import { assert, openSession, runScenario } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from './harness.mjs';
 
 /** Below this the path's last glyph (or its ellipsis) visually touches the badge. */
 const MIN_BADGE_GAP = 4;
@@ -167,14 +167,14 @@ runScenario('peek-tree-layout', async ({ app, page, log }) => {
     await clearTransients(page);
     await placeCursor(page, target, 'PartnerAdapter');
     await page.keyboard.press(key);
-    await page.waitForSelector('.zone-widget .reference-file', { timeout: 20000 });
+    await page.locator('.zone-widget .reference-file').first().waitFor({ timeout: 20000 });
     // The tree lays out on the frame after it mounts.
     await waitPeekRowsAtRest(page, 6, -1, 10000);
   };
 
   for (const size of ['default', 'narrow']) {
     if (size === 'narrow') {
-      await app.evaluate((electron) =>
+      await evaluateMain(app, (electron) =>
         electron.BrowserWindow.getAllWindows()[0].setSize(1100, 800),
       );
       await page.waitForFunction(() => window.innerWidth <= 1100, null, { timeout: 5000 });

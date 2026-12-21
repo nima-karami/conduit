@@ -13,6 +13,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   openSession,
   runScenario,
   showRightView,
@@ -219,11 +220,12 @@ async function phaseSections({ page, log, sid }) {
   log('cd moved cwd; sections unchanged ✓');
 }
 
-const queuePicks = (app, paths) => app.evaluate((_e, p) => global.__pickDirHook.queue(p), paths);
+const queuePicks = (app, paths) =>
+  evaluateMain(app, (_e, p) => global.__pickDirHook.queue(p), paths);
 
 /** The window is hidden, so OS focus never arrives; drive the host's own focus handler. */
 const emitFocus = (app) =>
-  app.evaluate(({ BrowserWindow }) => {
+  evaluateMain(app, ({ BrowserWindow }) => {
     for (const w of BrowserWindow.getAllWindows()) w.emit('focus');
   });
 
@@ -320,7 +322,7 @@ async function phaseActions({ app, page, log, sid }) {
 
   // D16/AC17: a dirty tab under the folder refuses the remove and posts nothing.
   await rowIn(page, 'ci-image', 'b.txt').first().dblclick();
-  await page.waitForSelector('.monaco-editor', { timeout: 15000 });
+  await page.locator('.monaco-editor').first().waitFor({ timeout: 15000 });
   await page.locator('.monaco-editor .view-lines').first().click();
   await page.keyboard.press('End');
   await page.keyboard.type('x');

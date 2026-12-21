@@ -11,6 +11,7 @@ import {
   assert,
   clearSpyCalls,
   closeApp,
+  evaluateMain,
   getSpyCalls,
   openSession,
   phase,
@@ -61,7 +62,8 @@ runScenario('middle-click-surfaces-links', async ({ app, page, log }) => {
     const externalCalls = async () =>
       (await getSpyCalls(app)).filter((c) => c.api === 'openExternal');
     const waitForCalls = (count, ms) =>
-      app.evaluate(
+      evaluateMain(
+        app,
         (_, { count, ms }) =>
           new Promise((resolve) => {
             const deadline = Date.now() + ms;
@@ -143,7 +145,9 @@ runScenario('middle-click-surfaces-links', async ({ app, page, log }) => {
     'Opened d.ts in a background tab',
   );
   const menuClosed = await page
-    .waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 })
+    .locator('.ctxmenu')
+    .first()
+    .waitFor({ state: 'detached', timeout: 5000 })
     .then(() => true)
     .catch(() => false);
   assert(menuClosed, 'S11: the breadcrumb dropdown should close after a middle-click select');
@@ -169,7 +173,7 @@ runScenario('middle-click-surfaces-links', async ({ app, page, log }) => {
   );
   log('AC-10 palette stays open with its input focused ✓');
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.palette', { state: 'detached', timeout: 5000 });
+  await page.locator('.palette').first().waitFor({ state: 'detached', timeout: 5000 });
 
   await closeApp(app, page);
 });

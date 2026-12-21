@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { until } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, launchApp, makeLog, phase } from './harness.mjs';
+import { assert, cleanupProfiles, finishScenario, launchApp, makeLog, phase } from './harness.mjs';
 import {
   LinkProxy,
   linkView,
@@ -232,10 +232,9 @@ async function run() {
     throw error;
   } finally {
     try {
-      await launched?.cleanup();
+      await cleanupProfiles({ app: launched, server: pair?.b }, { server: pair?.a });
     } finally {
       await proxy?.close();
-      await pair?.stopAll();
     }
   }
 }

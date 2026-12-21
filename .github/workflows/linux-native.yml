@@ -30,6 +30,7 @@ on:
       - 'test/e2e/harness*.mjs'
       - 'test/e2e/hc-binary.mjs'
       - 'test/e2e/hc-pins.mjs'
+      - 'test/e2e/hidden-window-frames.mjs'
       - 'test/e2e/load-playwright.mjs'
       - 'test/e2e/local-guard.mjs'
       - 'test/e2e/mac-process-helpers.mjs'

@@ -7,7 +7,7 @@
  * (mac-preload-helpers.mjs) and the scenario sends its events. A real download, signature check and
  * install are mac-signed-update.mjs.
  */
-import { answerQuitAsks, assert, openSession, runScenario } from './harness.mjs';
+import { answerQuitAsks, assert, evaluateMain, openSession, runScenario } from './harness.mjs';
 import {
   askShell,
   clickDock,
@@ -30,20 +30,21 @@ const REFUSAL =
 
 /** An event of electron-updater, the library that checks and downloads. */
 const fromUpdater = (app, event, info) =>
-  app.evaluate((_, [name, data]) => global.__conduitUpdater.emit(name, data), [event, info]);
+  evaluateMain(app, (_, [name, data]) => global.__conduitUpdater.emit(name, data), [event, info]);
 
 /** An event of Electron's own updater, which is macOS's answer. */
 const fromMacOS = (app, event, error) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     ({ autoUpdater }, [name, message]) =>
       message === null ? autoUpdater.emit(name) : autoUpdater.emit(name, new Error(message)),
     [event, error ?? null],
   );
 
-const installs = (app) => app.evaluate(() => global.__e2eMac.installs);
+const installs = (app) => evaluateMain(app, () => global.__e2eMac.installs);
 
 const cardIs = (page, state) =>
-  page.waitForSelector(`${CARD}[data-update-state="${state}"]`, {
+  page.locator(`${CARD}[data-update-state="${state}"]`).first().waitFor({
     state: 'visible',
     timeout: 10_000,
   });
@@ -65,7 +66,7 @@ await runScenario(
   async ({ app, page: first, log }) => {
     let page = await readyPage(first);
     assert(
-      await app.evaluate(() => typeof global.__conduitUpdater?.emit === 'function'),
+      await evaluateMain(app, () => typeof global.__conduitUpdater?.emit === 'function'),
       'CONDUIT_E2E_UPDATER did not start the updater in this unpackaged app (electron/updater.ts)',
     );
     const root = fixtureRoot('mac-update');

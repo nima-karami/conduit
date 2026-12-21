@@ -23,6 +23,7 @@ import {
 } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   openSession,
   profileDir,
   runScenario,
@@ -44,7 +45,9 @@ const DETECT_WITHIN_MS = 15_000;
 await runScenario(
   'conduit-mcp-install-banner',
   async ({ app, page, log }) => {
-    const runtimeHome = await app.evaluate(() => process.getBuiltinModule('node:os').homedir());
+    const runtimeHome = await evaluateMain(app, () =>
+      process.getBuiltinModule('node:os').homedir(),
+    );
     assert(
       normalizePath(runtimeHome) === normalizePath(homeDir),
       `Electron homedir ${runtimeHome} should be the isolated ${homeDir}`,
@@ -89,7 +92,7 @@ await runScenario(
     await page.locator(`.session[data-sessionid="${sid}"]`).click();
     await banner.waitFor({ timeout: 10_000 });
     await page.click('.omnibar');
-    await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10_000 });
+    await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10_000 });
     await page.fill('.palette__input', '>Set up Conduit MCP');
     await page
       .locator('.palette__row', { hasText: 'Set up Conduit MCP' })

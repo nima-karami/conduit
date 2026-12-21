@@ -222,6 +222,8 @@ export interface FolderProbeResult {
   exists: boolean;
   branch?: string;
   detached?: boolean;
+  branchUnreadable?: true;
+  folderUnreadable?: true;
 }
 export type LaunchPreviewError =
   | 'home-missing'
@@ -1039,7 +1041,7 @@ export type HostToWebview =
       type: 'folder:probeResult';
       requestId: number;
       results: FolderProbeResult[];
-      error?: 'server-unavailable';
+      error?: 'server-unavailable' | 'probe-failed';
     }
   | { type: 'fs:copyImageResult'; requestId: number; outcome: 'copied' | 'invalid' | 'failed' }
   | { type: 'fs:nativeDragState'; dragId: string; phase: 'started'; paths: string[] }
@@ -1172,6 +1174,7 @@ export type HostToWebview =
       tags: string[];
       error?: string;
       repoRoot?: string;
+      requestId?: number;
     }
   // Outcome of a `git:switch`. `ok:true` → the host scheduled a git refresh; the new branch
   // arrives on the next `state`. A refusal/failure carries a reason + pre-localized message
@@ -1401,7 +1404,9 @@ export type WebviewToHost =
   // host owns every byte under `.conduit/plans/` — the renderer never touches disk — and echoes
   // the result to every window. A patch rather than a list so two windows converge on a merge.
   | { type: 'plan:load'; root: string; slug: string }
-  | { type: 'plan:write'; root: string; slug: string; markdown: string }
+  // `base` is the version the edit was made on (null: no file). The host writes only over that
+  // version and answers anything else with an `external` plan:doc, so an agent's edit survives.
+  | { type: 'plan:write'; root: string; slug: string; markdown: string; base: string | null }
   | { type: 'plan:setComments'; root: string; slug: string; patch: PlanCommentPatch }
   // Create or replace one schedule by id. The host sanitizes, validates, caps, RECOMPUTES
   // `nextAt` from the trigger, re-arms, persists and broadcasts (§3).
@@ -1777,7 +1782,7 @@ export type WebviewToHost =
   | { type: 'session:dragEnd'; sessionId: string; screenX: number; screenY: number }
   // Branch switcher (git-indicator Slice B). Fetch the dropdown's branch list for a
   // session's activeCwd; the host replies with `git:refsResult` to the requesting window.
-  | { type: 'git:refs'; sessionId: string; repoRoot?: string }
+  | { type: 'git:refs'; sessionId: string; repoRoot?: string; requestId?: number }
   // Request an in-place branch switch. `target` is a discriminated union so a future
   // `worktree` kind slots in without a breaking change (only `branch` is implemented). The
   // host validates `ref` against its own enumerated branch set, refuses if the session is

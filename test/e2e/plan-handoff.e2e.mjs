@@ -166,7 +166,7 @@ try {
   assert(gutterUp, 'hovering a block must reveal the .plan__gutter comment affordance');
   await gutter.click();
 
-  await page.waitForSelector('.plan__composer .rnote-composer__field', {
+  await page.locator('.plan__composer .rnote-composer__field').first().waitFor({
     state: 'visible',
     timeout: 5000,
   });

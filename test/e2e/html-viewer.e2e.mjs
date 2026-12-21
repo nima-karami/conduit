@@ -21,12 +21,14 @@ import { join } from 'node:path';
 import {
   assert,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   openSession,
   pollUntil,
   runScenario,
   showRightView,
 } from './harness.mjs';
+import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 
 if (!e2ePlatformSupported()) {
   console.log('[html-viewer] SKIP — suite does not run on this platform (macOS)');
@@ -49,15 +51,19 @@ fetch('https://cdn.example.invalid/chart.js')
 
 /** Read the guest's own DOM through the main process. */
 const inGuest = (app, expr) =>
-  app.evaluate(async ({ webContents }, src) => {
-    const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
-    if (!guest) return { error: 'no guest webContents' };
-    try {
-      return await guest.executeJavaScript(src);
-    } catch (e) {
-      return { error: String(e) };
-    }
-  }, expr);
+  evaluateMain(
+    app,
+    async ({ webContents }, src) => {
+      const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+      if (!guest) return { error: 'no guest webContents' };
+      try {
+        return await guest.executeJavaScript(src);
+      } catch (e) {
+        return { error: String(e) };
+      }
+    },
+    expr,
+  );
 
 runScenario('html-viewer', async ({ app, page, log }) => {
   const root = mkdtempSync(join(tmpdir(), 'conduit-hv-'));
@@ -70,12 +76,12 @@ runScenario('html-viewer', async ({ app, page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const row = (name) => page.locator('.filerow', { hasText: name }).first();
 
   // ── An .html file opens RENDERED, not in the editor ──────────────────────
   await row('report.html').click();
-  await page.waitForSelector('.htmlview__frame', { state: 'attached', timeout: 20000 });
+  await page.locator('.htmlview__frame').first().waitFor({ state: 'attached', timeout: 20000 });
   const src = await page.getAttribute('.htmlview__frame', 'src');
   assert(
     src?.startsWith('conduit-preview://'),
@@ -127,7 +133,7 @@ runScenario('html-viewer', async ({ app, page, log }) => {
 
   // ── The network is blocked, and the user is told by whom ─────────────────
   assert(probe.net === 'blocked', `a remote resource load must be cancelled, got ${probe.net}`);
-  await page.waitForSelector('.htmlview__bar', { timeout: 10000 });
+  await page.locator('.htmlview__bar').first().waitFor({ timeout: 10000 });
   const barText = await page.locator('.htmlview__bar-text').first().textContent();
   assert(
     /cdn\.example\.invalid/.test(barText ?? ''),
@@ -139,9 +145,33 @@ runScenario('html-viewer', async ({ app, page, log }) => {
   );
   log(`remote load blocked and surfaced: "${barText?.trim()}" ✓`);
 
+  // ── The tab's menu offers the page's own entries, after the path ones ────
+  const htmlTab = page.locator('.tabbar [role="tab"]', { hasText: 'report.html' });
+  await htmlTab.dblclick(); // a preview tab's menu has an extra Keep Open
+  await page
+    .locator('.tabbar [role="tab"][aria-selected="true"]:not(.tab--preview)')
+    .first()
+    .waitFor();
+  await htmlTab.click({ button: 'right' });
+  await assertMenuGroups(page, 'HTML editor tab', [
+    [
+      'Close',
+      'Close others',
+      'Close to the right',
+      'Close to the left',
+      'Close all',
+      'Reopen closed tab',
+    ],
+    ['Copy path', 'Copy name', REVEAL, 'View source', 'Open externally'],
+    ['Split Right', 'Move to Other Group'],
+  ]);
+  await page.keyboard.press('Escape');
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached' });
+  log('the HTML tab menu adds View source and Open externally to the path group ✓');
+
   // ── Source toggle round-trips ────────────────────────────────────────────
   await page.locator('.viewer__toggle', { hasText: 'View source' }).first().click();
-  await page.waitForSelector('.docpanel .monaco-editor', { timeout: 20000 });
+  await page.locator('.docpanel .monaco-editor').first().waitFor({ timeout: 20000 });
   assert(
     (await page.locator('.htmlview__frame').count()) === 0,
     'the guest is gone in source view',
@@ -153,7 +183,7 @@ runScenario('html-viewer', async ({ app, page, log }) => {
   log('View source shows the HTML in Monaco ✓');
 
   await page.locator('.viewer__toggle', { hasText: 'View rendered' }).first().click();
-  await page.waitForSelector('.htmlview__frame', { state: 'attached', timeout: 20000 });
+  await page.locator('.htmlview__frame').first().waitFor({ state: 'attached', timeout: 20000 });
   log('View rendered brings the page back ✓');
 
   // ── A non-HTML file is untouched by any of this ──────────────────────────

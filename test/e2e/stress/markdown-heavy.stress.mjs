@@ -31,12 +31,12 @@ runStress('markdown-heavy', async ({ page, log }) => {
   await openSession(page, { path: root });
 
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 25000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 25000 });
 
   const renderStart = Date.now();
   await startPerf(page, 'markdown-heavy');
   await page.locator('.filerow', { hasText: 'heavy.md' }).first().click();
-  await page.waitForSelector('.markdown', { state: 'visible', timeout: 30000 });
+  await page.locator('.markdown').first().waitFor({ state: 'visible', timeout: 30000 });
   // Wait until most headings have rendered (the full-doc parse has landed).
   await page.waitForFunction(
     (n) => document.querySelectorAll('.markdown h2').length >= n,

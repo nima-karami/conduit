@@ -37,6 +37,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -85,7 +86,7 @@ try {
         window.agentDeck.post({ type: 'requestProject', auto: true, path: p, sessionId: id }),
       { id: sessionId, p: projectRoot.replace(/\\/g, '/') },
     );
-    await app.evaluate(() => 1);
+    await evaluateMain(app, () => 1);
   };
 
   /** Bounded window for a negative: write-through must stay paused while the conflict stands. */

@@ -1,6 +1,7 @@
 import {
   assert,
   clearSpyCalls,
+  evaluateMain,
   finishScenario,
   getSpyCalls,
   launchApp,
@@ -104,7 +105,7 @@ try {
   });
 
   // Log focus state so we can diagnose blur failures.
-  const focusedBeforePoll = await app.evaluate((electron) => {
+  const focusedBeforePoll = await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
     return win ? win.isFocused() : null;

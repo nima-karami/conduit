@@ -57,7 +57,7 @@ runScenario('review-compact-header', async ({ page, log }) => {
 
   await page.setViewportSize({ width: 900, height: 700 });
   await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 15000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.rightpane .review__navrow').length > 0,
     null,
@@ -169,7 +169,7 @@ runScenario('review-compact-header', async ({ page, log }) => {
 
   // ── overflow menu: three checkable scope rows ────────────────────────────────────────────
   await page.click('.review__more');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const SCOPE_LABELS = ['All', 'Staged', 'Unstaged'];
   const allCheckable = await page.evaluate(() =>
     [...document.querySelectorAll('.ctxmenu [role="menuitemcheckbox"]')].map((el) => ({
@@ -193,9 +193,9 @@ runScenario('review-compact-header', async ({ page, log }) => {
   // Pick Staged, reopen, confirm it stuck.
   const staged = page.getByRole('menuitemcheckbox', { name: 'Staged', exact: true });
   await staged.click();
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.click('.review__more');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const stagedChecked = await page.evaluate(() => {
     const rows = [...document.querySelectorAll('.ctxmenu [role="menuitemcheckbox"]')];
     const row = rows.find((el) => el.textContent?.trim() === 'Staged');
@@ -209,7 +209,7 @@ runScenario('review-compact-header', async ({ page, log }) => {
   // Back to All — nothing is actually staged in this fixture, and the bar (with Stage all /
   // the bar `…` menu) only renders while `files.length > 0`.
   await page.getByRole('menuitemcheckbox', { name: 'All', exact: true }).click();
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.rightpane .review__navrow').length > 0,
     null,
@@ -240,7 +240,7 @@ runScenario('review-compact-header', async ({ page, log }) => {
   assert(scopeVisibleWide === true, '.review__scope must be visible again at a wide header');
 
   await page.click('.review__more');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const scopeRowsWide = await page.evaluate(
     (wanted) =>
       [...document.querySelectorAll('.ctxmenu [role="menuitemcheckbox"]')].filter((el) =>
@@ -251,11 +251,11 @@ runScenario('review-compact-header', async ({ page, log }) => {
   log(`scope rows at 1440px: ${scopeRowsWide}`);
   assert(scopeRowsWide === 0, 'the overflow menu must not carry scope rows at a wide header');
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 
   // ── bar `…` menu opens ABOVE the bar (T4.2) ──────────────────────────────────────────────
   await page.click('.review__barmore');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const barMenuInfo = await page.evaluate(() => {
     const menu = document.querySelector('.ctxmenu');
     const bar = document.querySelector('.review__actionbar');
@@ -273,7 +273,7 @@ runScenario('review-compact-header', async ({ page, log }) => {
     `bar overflow menu (height ${barMenuInfo.menuHeight}) must open above the bar (bottom ${barMenuInfo.menuBottom} vs bar top ${barMenuInfo.barTop})`,
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 
   // ── multi-repo: the repo chip goes glyph-only in a compact header (spec 2026-09-23-mf-review §7.3)
   const home = mkdtempSync(join(tmpdir(), 'conduit-review-compact-multi-'));
@@ -283,7 +283,7 @@ runScenario('review-compact-header', async ({ page, log }) => {
   await page.click('.topbar__logo');
   await page.setViewportSize({ width: 900, height: 700 });
   if (!(await page.isVisible('.review'))) await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.review__chip', { state: 'visible', timeout: 20000 });
+  await page.locator('.review__chip').first().waitFor({ state: 'visible', timeout: 20000 });
   // `compact` comes from a ResizeObserver, which the hidden e2e window delivers late (measured
   // ~1s after the chip appeared). Wait for it to settle; the assertions below still decide.
   await page

@@ -1,6 +1,14 @@
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, captureHiddenWindow, openSession, runCommand, runScenario } from './harness.mjs';
+import {
+  assert,
+  captureHiddenWindow,
+  leaveTerminalFocus,
+  openSession,
+  runCommand,
+  runScenario,
+} from './harness.mjs';
+import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 import {
   activeSessionId,
   clickLine,
@@ -16,7 +24,11 @@ import {
 runScenario('reopen-closed-tabs', async ({ app, page }) => {
   const root = makeNavFixture();
   const s1 = await openSession(page, { path: root });
-  const s2 = await openSession(page, { path: makeNavFixture() });
+  const secondRoot = makeNavFixture(['survivor.ts']);
+  const s2 = await openSession(page, { path: secondRoot });
+  // Returning here restores an open editor, so the global shortcut must work without terminal focus.
+  await openViaTree(page, secondRoot, ['survivor.ts']);
+  assert(await waitActive(page, 'survivor.ts'), 'the other session has an editor to restore');
   const tab = (title) => page.locator('.tabbar [role="tab"]').filter({ hasText: title }).first();
   const open = async (name) => {
     await openViaTree(page, root, [name]);
@@ -55,6 +67,9 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await close('b.ts');
   await close('a.ts');
   await selectSession(page, s2);
+  assert(await waitActive(page, 'survivor.ts'), 'selecting the other session restores its editor');
+  await clickLine(page, 1);
+  await leaveTerminalFocus(page, { selected: s2 });
   for (const name of ['a.ts', 'b.ts', 'c.ts']) {
     await page.keyboard.press('Control+Shift+t');
     assert(await waitActive(page, name), `expected to reopen ${name}`);
@@ -114,7 +129,7 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await page.keyboard.press('Control+Shift+t');
   assert(await waitActive(page, 'a.ts'), 'reopen skips a deleted top entry in a single press');
 
-  await page.waitForSelector('.monaco-editor :focus', { state: 'attached', timeout: 5000 });
+  await page.locator('.monaco-editor :focus').first().waitFor({ state: 'attached', timeout: 5000 });
   await page.keyboard.type('unsaved');
   const dirty = page.locator('.tabbar [role="tab"].tab--dirty', { hasText: 'a.ts' });
   await dirty.waitFor({ state: 'visible' });
@@ -129,6 +144,18 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await dirty.click({ button: 'right' });
   const unavailable = page.getByRole('menuitem', { name: /Reopen closed tab/i });
   await unavailable.waitFor({ state: 'visible' });
+  await assertMenuGroups(page, 'editor tab', [
+    [
+      'Close',
+      'Close others',
+      'Close to the right',
+      'Close to the left',
+      'Close all',
+      'Reopen closed tab',
+    ],
+    ['Copy path', 'Copy name', REVEAL],
+    ['Split Right', 'Move to Other Group'],
+  ]);
   assert(await unavailable.isDisabled(), 'Cancel does not add a reopen entry');
   await page.keyboard.press('Escape');
   const tabsBeforeCancelUndo = await page.locator('[data-tabid^="file:"]').count();
@@ -159,7 +186,7 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
 
   await open('x.ts');
   await tab('b.ts').click();
-  await page.waitForSelector('.monaco-editor :focus', { state: 'attached' });
+  await page.locator('.monaco-editor :focus').first().waitFor({ state: 'attached' });
   await page.keyboard.type('unsaved');
   const dirtyBulkTab = page.locator('.tabbar [role="tab"].tab--dirty', { hasText: 'b.ts' });
   await dirtyBulkTab.waitFor({ state: 'visible' });

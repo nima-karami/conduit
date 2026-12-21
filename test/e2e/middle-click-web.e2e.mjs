@@ -167,7 +167,7 @@ runScenario('middle-click-web', async ({ app, page: win, log }) => {
     const URL2 = `http://127.0.0.1:${port2}/`;
     await win.fill('.webview__address', URL2);
     await win.press('.webview__address', 'Enter');
-    await win.waitForSelector('.webview__error', { state: 'visible', timeout: 15000 });
+    await win.locator('.webview__error').first().waitFor({ state: 'visible', timeout: 15000 });
     await new Promise((resolve) => probe.listen(port2, '127.0.0.1', resolve));
     try {
       await win.click('.webview__error button');

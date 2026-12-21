@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { basename, join } from 'node:path';
 import { numstatCalls, statusCalls } from '../git-probe.mjs';
-import { patchMain } from '../main-process-patch.mjs';
+import { evaluateMain, patchMain } from '../main-process-patch.mjs';
 import { gitCommitAll, initGitRepo } from './harness-stress.mjs';
 
 const AGENT_FILE = /^agent-\d+-\d+\.txt$/;
@@ -230,7 +230,7 @@ export async function machineIdle({ ms = 2000, maxBusy = 0.3 } = {}) {
 /** Opens `sessionId` in the split pane via its card context menu "Open in split pane". */
 export async function openSplit(page, sessionId) {
   await page.locator(`.session[data-sessionid="${sessionId}"]`).click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.ctxmenu .ctxmenu__item', { hasText: 'Open in split pane' }).first().click();
   await page.waitForFunction(
     () =>
@@ -269,7 +269,7 @@ export async function startHostLag(app) {
   });
 }
 export async function readHostLag(app) {
-  const gaps = await app.evaluate(() => {
+  const gaps = await evaluateMain(app, () => {
     const g = globalThis.__hostLag?.gaps ?? [];
     if (globalThis.__hostLag) globalThis.__hostLag.gaps = [];
     return g;

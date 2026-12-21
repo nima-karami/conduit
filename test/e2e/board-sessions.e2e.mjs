@@ -150,7 +150,7 @@ runScenario('board-sessions', async ({ app, page, log }) => {
     const closeBoard = async () => {
       if ((await page.locator('.board').count()) > 0) {
         await runCommand(page, 'Open editor');
-        await page.waitForSelector('.board', { state: 'detached', timeout: 10000 });
+        await page.locator('.board').first().waitFor({ state: 'detached', timeout: 10000 });
       }
     };
     const activateViaSidebar = async (id, what) => {
@@ -159,7 +159,10 @@ runScenario('board-sessions', async ({ app, page, log }) => {
         page.locator(`.session[data-sessionid="${id}"]`),
         `the sidebar card for ${what}`,
       );
-      await page.waitForSelector(`.session--active[data-sessionid="${id}"]`, { timeout: 10000 });
+      await page
+        .locator(`.session--active[data-sessionid="${id}"]`)
+        .first()
+        .waitFor({ timeout: 10000 });
     };
     const assertOnlyActive = async (id, what) => {
       const active = await page
@@ -219,9 +222,9 @@ runScenario('board-sessions', async ({ app, page, log }) => {
     // ── Scenario 2: start a second session from the card ────────────────────
     const pill = card.locator('button.bcard__start');
     await realClick(pill, '+ Start session');
-    await page.waitForSelector('.modal.ns', { state: 'visible', timeout: 10000 });
+    await page.locator('.modal.ns').first().waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
-    await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 10000 });
+    await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 10000 });
     const focusBack = await page.evaluate((title) => {
       const a = document.activeElement;
       return (
@@ -232,7 +235,7 @@ runScenario('board-sessions', async ({ app, page, log }) => {
     assert(focusBack, 'cancelling New session returns focus to the card’s + Start session');
 
     await realClick(pill, '+ Start session (again)');
-    await page.waitForSelector('.modal.ns', { state: 'visible', timeout: 10000 });
+    await page.locator('.modal.ns').first().waitFor({ state: 'visible', timeout: 10000 });
     const dialogText = await page.locator('.modal.ns').innerText();
     assert(
       dialogText.includes(`Start a session for "${TITLE}"`),
@@ -294,8 +297,11 @@ runScenario('board-sessions', async ({ app, page, log }) => {
     await realClick(title, 'the card title');
     await card.locator('button.bcard__session').nth(1).focus();
     await page.keyboard.press('Enter');
-    await page.waitForSelector(`.session--active[data-sessionid="${S2}"]`, { timeout: 10000 });
-    await page.waitForSelector('.board', { state: 'detached', timeout: 10000 });
+    await page
+      .locator(`.session--active[data-sessionid="${S2}"]`)
+      .first()
+      .waitFor({ timeout: 10000 });
+    await page.locator('.board').first().waitFor({ state: 'detached', timeout: 10000 });
     await assertOnlyActive(S2, 'Enter on S2’s row');
     // The mouse jump is proven here, while S1 still exists: once S1 is gone S2 is H's only session,
     // and H's board is only on screen while an H session is active (spec L7), so no later click
@@ -303,8 +309,11 @@ runScenario('board-sessions', async ({ app, page, log }) => {
     await activateViaSidebar(S1, 'S1');
     await openBoard();
     await realClick(card.locator('button.bcard__session').nth(1), 'the linked row for S2');
-    await page.waitForSelector(`.session--active[data-sessionid="${S2}"]`, { timeout: 10000 });
-    await page.waitForSelector('.board', { state: 'detached', timeout: 10000 });
+    await page
+      .locator(`.session--active[data-sessionid="${S2}"]`)
+      .first()
+      .waitFor({ timeout: 10000 });
+    await page.locator('.board').first().waitFor({ state: 'detached', timeout: 10000 });
     await assertOnlyActive(S2, 'a mouse click on S2’s row');
     await page.evaluate((id) => window.agentDeck.post({ type: 'kill', id }), S1);
     await page.waitForFunction((id) => !window.__sessions.some((s) => s.id === id), S1, {

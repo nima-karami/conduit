@@ -11,6 +11,7 @@ import {
   assert,
   captureFailure,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   fixtureMkdtemp,
   launchApp,
@@ -59,7 +60,7 @@ export async function openFile(page, name) {
     name,
     { timeout: 15000 },
   );
-  await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15000 });
+  await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15000 });
 }
 
 export async function activate(page, name) {
@@ -83,14 +84,14 @@ export const isDirty = (page, name) =>
 export async function closeTab(page, name, choice) {
   await tab(page, name).click({ button: 'middle' });
   if (choice) {
-    await page.waitForSelector('.confirm[role="alertdialog"]', { timeout: 5000 });
+    await page.locator('.confirm[role="alertdialog"]').first().waitFor({ timeout: 5000 });
     await page.locator('.confirm__actions button', { hasText: choice }).first().click();
   }
 }
 
 export async function paletteSaveAll(page) {
   await page.keyboard.press('Control+Shift+P');
-  await page.waitForSelector('.palette', { state: 'visible', timeout: 5000 });
+  await page.locator('.palette').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.type('Save All');
   await page.locator('.palette', { hasText: 'Save All' }).waitFor({ timeout: 5000 });
   await page.keyboard.press('Enter');
@@ -164,7 +165,7 @@ export async function spyWrites(app) {
   });
 }
 export const writesTo = async (app, name) =>
-  (await app.evaluate(() => global.__writeSpy)).filter((w) =>
+  (await evaluateMain(app, () => global.__writeSpy)).filter((w) =>
     w.path.replace(/\\/g, '/').endsWith(`/${name}`),
   );
 
@@ -198,7 +199,7 @@ export async function runAutoSave(name, { before = {}, files, phases }) {
         await openSession(page, { path: root });
         await spyWrites(app);
         await showRightView(page, 'files');
-        await page.waitForSelector('.filerow__name', { timeout: 20000 });
+        await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
         for (const [phase, run] of selected) {
           log(`— phase ${phase}`);
           await run({ app, page, root, log, shot: shotter(page) });

@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { showOsNotification } from '../../electron/os-notification';
-import type { PatchArguments } from '../e2e/main-process-patch.mjs';
 
 const native = vi.hoisted(() => ({
   on: vi.fn(),
@@ -20,22 +19,25 @@ const electron = Object.defineProperty({}, 'Notification', {
   get: () => class {},
 });
 const app = {
-  evaluate: async (evaluate: (module: object, arg: unknown) => unknown, arg?: unknown) =>
-    evaluate(electron, arg),
-  async evaluateHandle(
-    evaluate: (module: object, arg: PatchArguments) => Promise<void>,
-    arg: PatchArguments,
+  async evaluateHandle<T, Args extends unknown[]>(
+    evaluate: (module: object, ...args: Args) => Promise<T>,
+    ...args: Args
   ) {
-    await evaluate(electron, arg);
-    return { dispose() {} };
+    const result = evaluate(electron, ...args);
+    const value = await result;
+    if (value !== undefined) {
+      expect(Reflect.get(globalThis, '__conduitMainResults').has(result)).toBe(true);
+      expect(typeof value).toBe('string');
+    }
+    return { jsonValue: async () => value, dispose() {} };
   },
 };
 
 afterEach(() => {
-  Reflect.deleteProperty(globalThis, '__conduitMainPatchAcknowledgement');
   Reflect.deleteProperty(globalThis, '__conduitE2eNotification');
   Reflect.deleteProperty(globalThis, '__notificationClicks');
   Reflect.deleteProperty(globalThis, '__spyCalls');
+  Reflect.deleteProperty(globalThis, '__conduitMainResults');
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -61,11 +63,13 @@ it('installs the shared recorder without redefining the Electron export', async 
       args: [{ title: 'Conduit', body: 'build finished on studio' }],
     }),
   ]);
+  expect(globalThis).toHaveProperty('__conduitMainResults', expect.any(Set));
   expect(native.supported).not.toHaveBeenCalled();
   expect(native.show).not.toHaveBeenCalled();
   await clickNotification(app, 'build finished on studio');
   expect(clicked).toHaveBeenCalledTimes(1);
   await clearSpyCalls(app);
+  expect(await getSpyCalls(app)).toEqual([]);
   await expect(clickNotification(app, 'build finished on studio')).rejects.toThrow(
     'No recorded notification',
   );

@@ -17,9 +17,9 @@ function fakeApp({ hostFails = false } = {}) {
   const onWindow: ((p: Page) => void)[] = [];
   const pages: Page[] = [{}];
   const app = {
-    evaluate: async (_fn: unknown, arg?: unknown) => {
+    evaluateHandle: async (_fn: unknown, { arg }: { arg: unknown }) => {
       if (hostFails) throw new Error('host gone');
-      return arg ? true : [];
+      return { jsonValue: async () => JSON.stringify(arg ? true : [[]]), dispose() {} };
     },
     context: () => ({
       newCDPSession: async (page: Page) => ({

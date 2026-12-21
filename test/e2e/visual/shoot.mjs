@@ -33,6 +33,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { evaluateMain } from '../main-process-patch.mjs';
 import { EXIT_NOT_RUN } from '../platform.mjs';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
 import { selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
@@ -187,7 +188,11 @@ async function captureLibrary(ctx, scene) {
       .getByRole('cell', { name: 'Design refs, Skills' })
       .waitFor({ state: 'visible' });
   } else if (scene === 'settings-library-warning') {
-    await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), libraryHome);
+    await evaluateMain(
+      app,
+      (_electron, path) => globalThis.__pickDirHook.queue([path]),
+      libraryHome,
+    );
     await button('Add folder…').click();
     await page
       .getByRole('alertdialog', { name: 'Share this folder?' })
@@ -415,7 +420,7 @@ const SCENES = {
 
   async review({ page, shot, nap }) {
     await openReview(page);
-    await page.waitForSelector('.review__head', { state: 'visible', timeout: 20000 });
+    await page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 20000 });
     await nap(4000);
     await shot('review');
   },
@@ -524,14 +529,13 @@ const SCENES = {
    */
   async 'review-commit'({ click, page, shot, nap }) {
     await openReview(page);
-    await page.waitForSelector('.review__head', { state: 'visible', timeout: 20000 });
+    await page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 20000 });
     await nap(4000);
     await click('.review__source');
-    await nap(1500);
-    // Row 0 is "Working tree"; the first real commit is the one after it.
-    await page.evaluate(() => {
-      document.querySelectorAll('.commit-picker__row')[1]?.click();
-    });
+    const lastCommit = page.locator('.commit-picker__row', { hasText: 'Last commit' });
+    await lastCommit.waitFor({ state: 'visible', timeout: 10000 });
+    await shot('review-source-picker');
+    await lastCommit.click();
     await nap(4000);
     await shot('review-commit');
   },
@@ -898,6 +902,8 @@ async function runTheme(theme, sceneNames, repo) {
     },
     userDataDir,
     openFolder: repo !== undefined,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
   });
 
   let shots = 0;
@@ -987,7 +993,8 @@ async function runTheme(theme, sceneNames, repo) {
   };
 
   try {
-    await app.evaluate(
+    await evaluateMain(
+      app,
       (electron, s) => electron.BrowserWindow.getAllWindows()[0].setContentSize(s.w, s.h),
       { w: width, h: height },
     );
@@ -1019,7 +1026,7 @@ async function runTheme(theme, sceneNames, repo) {
         (p) => window.agentDeck.post({ type: 'openRepo', path: p, agentId: 'shell:pwsh' }),
         repo,
       );
-      await page.waitForSelector('.termpane', { state: 'attached', timeout: 25_000 });
+      await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25_000 });
       await sleep(4000);
       sessionId = await page.evaluate(() => (window.__sessions || []).slice(-1)[0]?.id);
       // One project holding the first session, so every shot shows the grouped rail with
@@ -1387,7 +1394,8 @@ async function captureOfflineGuest(page, profile, visual) {
 }
 
 function setHiddenSceneSize(app) {
-  return app.evaluate(
+  return evaluateMain(
+    app,
     ({ BrowserWindow }, size) => {
       const window = BrowserWindow.getAllWindows()[0];
       if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
@@ -1456,6 +1464,8 @@ async function captureLinks(theme, sceneNames, withOffline) {
   const { app, page, cleanup } = await launchApp({
     userDataDir,
     openFolder: false,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
     env: {
       CONDUIT_E2E: '1',
       ...isolatedHome(userDataDir).env,
@@ -1491,7 +1501,8 @@ async function captureLinks(theme, sceneNames, withOffline) {
         const dialog = page.getByRole('dialog', { name: 'New session' });
         const start = dialog.getByRole('button', { name: 'Start session', exact: true });
         if (!(await start.isEnabled())) {
-          await electronApp.evaluate(
+          await evaluateMain(
+            electronApp,
             (_electron, dir) => globalThis.__pickDirHook.queue([dir]),
             userDataDir,
           );
@@ -1819,6 +1830,8 @@ async function captureLinkedAgents(theme, names, fixture) {
     userDataDir: fixture.linkedAgentsProfile(theme),
     env: fixture.linkedAgentsEnv(),
     openFolder: false,
+    // Captures are compared with the design references, which show the default background.
+    defaultBackground: true,
   });
   const captured = new Set();
   let shots = 0;

@@ -171,7 +171,7 @@ runScenario('editor-nav-history-lifecycle', async ({ page, log }) => {
   await openFile(page, root, 'l14a.ts');
   await openFile(page, root, 'l14b.ts');
   await runCommand(page, 'Open feature board');
-  await page.waitForSelector('.board', { state: 'visible', timeout: 5000 });
+  await page.locator('.board').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.press('Alt+ArrowLeft');
   const editorShown = await page
     .waitForFunction(() => !document.querySelector('.board, .arch'), null, { timeout: 5000 })

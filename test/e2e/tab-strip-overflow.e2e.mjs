@@ -3,21 +3,19 @@
  *
  * `* { scrollbar-color }` makes Chromium ignore `.tabbar::-webkit-scrollbar`, so an overflowing
  * strip drew a classic 15px scrollbar that took layout height, and centring lifted its tabs by
- * half of it (and clipped Neon's top accent). In each theme, on a fresh profile (a hidden window
- * doesn't repaint on a live theme swap):
+ * half of it (and clipped Neon's top accent). Neon runs here, as the theme with a strip of its own;
+ * the `OverflowingSplit` story (editor-groups.stories.tsx) holds the layout in every theme:
  *   OV1 one group, no overflow → baseline tab top and strip height
  *   OV2 one group, overflowing → the same tab top and strip height
  *   WH  a real wheel over the strip scrolls it back to its start and on until the last tab is
  *       fully in view — the strip draws no scrollbar, so the wheel and the chevron are the only
  *       ways along it
  *   PK  picking a scrolled-out tab from the overflow chevron's list brings it fully into view
- *       (WH and PK in the first theme only: nothing themed scrolls the strip, and every real-input
- *       step in a hidden window costs seconds against the runner's cap)
  *   OV3 two groups, the left overflowing and the right not → every tab on both strips at the
  *       baseline top, both strips at the baseline height
  *   SE  the two strips never abut without a rule: either ground shows between them (a gutter) or
  *       group 2's strip draws a left border
- * With CONDUIT_SHOTS_DIR set, one screenshot per theme of the split strips is written there.
+ * With CONDUIT_SHOTS_DIR set, a screenshot of the split strips is written there.
  */
 
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -41,7 +39,7 @@ if (!e2ePlatformSupported()) {
 }
 
 const log = makeLog('tab-strip-overflow');
-const THEMES = ['aero', 'aero-dark', 'neon'];
+const THEME = 'neon';
 const SHOTS = process.env.CONDUIT_SHOTS_DIR;
 
 const repo = mkdtempSync(join(tmpdir(), 'conduit-strip-overflow-'));
@@ -199,7 +197,7 @@ async function runOn(theme, userDataDir) {
       `${theme} OV2: overflowing tab tops ${one.tops}, not ${top}`,
     );
 
-    if (theme === THEMES[0]) await scrollAlong(page, theme, last);
+    await scrollAlong(page, theme, last);
 
     await page.locator(`${G(1)} .monaco-editor`).click();
     await page.keyboard.press('Control+Backslash');
@@ -255,7 +253,7 @@ async function runOn(theme, userDataDir) {
 
 let code = 0;
 try {
-  for (const theme of THEMES) await runTheme(theme);
+  await runTheme(THEME);
   log('PASS ✓ tab-strip-overflow: all assertions passed');
 } catch (e) {
   if (e?.name === 'AssertionError') {

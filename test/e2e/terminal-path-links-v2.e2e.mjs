@@ -251,7 +251,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
 
   // ── 1. ambiguous → picker ──────────────────────────────────────────────────────────
   await clickAt(LINE_AMBIG, 3);
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.pathpick [role="option"]').length === 3,
     null,
@@ -306,7 +306,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   assert(repoBIdx >= 0, `no repoB row in ${JSON.stringify(rows1)}`);
   for (let i = 0; i < repoBIdx; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.pathpick', { state: 'detached', timeout: 5000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.waitForFunction(() => (window.monaco?.editor.getEditors() ?? []).length > 0, null, {
     timeout: 15000,
   });
@@ -321,7 +321,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   // ── 3. last pick ranks first ───────────────────────────────────────────────────────
   await backToTerminal();
   await clickAt(LINE_AMBIG, 3);
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   const rows3 = await pickerRowsText();
   assert(
     /^repoB(?!-)/.test(rows3[0] ?? ''),
@@ -331,7 +331,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
 
   // ── 4. Esc closes, focus back in the terminal ──────────────────────────────────────
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.pathpick', { state: 'detached', timeout: 5000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'detached', timeout: 5000 });
   const focusCls = await page.evaluate(() => document.activeElement?.className ?? '');
   assert(
     focusCls.includes('xterm-helper-textarea'),
@@ -398,7 +398,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   await backToTerminal();
   const tabs7 = (await tabInfo(page)).length;
   await clickAt(LINE_AMBIG, 3);
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   const rows7 = await pickerRowsText();
   const repoAIdx = rows7.findIndex((t) => /^repoA(?!-)/.test(t));
   assert(
@@ -407,7 +407,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   );
   for (let i = 0; i < repoAIdx; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.toast', { state: 'visible', timeout: 5000 });
+  await page.locator('.toast').first().waitFor({ state: 'visible', timeout: 5000 });
   const toastText = await page.locator('.toast').last().textContent();
   assert(
     /no longer exists/.test(toastText ?? ''),
@@ -429,7 +429,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   await waitForOutput(page, sid, LINE_CTX);
   await waitQuiet();
   await clickAt(LINE_CTX, 3);
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   const rowsCtx = await pickerRowsText();
   log('context rows:', JSON.stringify(rowsCtx));
   // T7.2 made context a label only, so the last pick (repoB) keeps row 0 and only the label moves.
@@ -443,7 +443,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
     `exactly the repoA row should say "working here", got ${JSON.stringify(rowsCtx)}`,
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.pathpick', { state: 'detached', timeout: 5000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'detached', timeout: 5000 });
   log('step 7b: the context root labels the repoA row "working here" ✓');
 
   // ── 8. a resting pointer under the clamped menu and picker takes neither ───────────
@@ -457,7 +457,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
     const colsBefore = await page.evaluate((id) => window.__terms[id].cols, sid);
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press('Control+Shift+E');
-    await page.waitForSelector('.rightpane', { state: 'hidden', timeout: 8000 });
+    await page.locator('.rightpane').first().waitFor({ state: 'hidden', timeout: 8000 });
     // The right-aligned line below is padded to the terminal's width, so wait for the refit.
     await page.waitForFunction(
       ({ id, before }) => window.__terms[id].cols > before,
@@ -496,7 +496,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
     };
   });
   const c8 = await clickAt(LINE_BOTTOM, LINE_BOTTOM.length - 6, { button: 'right' });
-  await page.waitForSelector('.ctxmenu[role="menu"]', { state: 'visible', timeout: 10000 });
+  await page.locator('.ctxmenu[role="menu"]').first().waitFor({ state: 'visible', timeout: 10000 });
   /** Where the pointer rests relative to `rowSel` rows under `frameSel`, and whether the row
    *  under it paints a hover fill a row it is not over does not (one highlight only). */
   const restingOn = (frameSel, rowSel, at = c8) =>
@@ -565,7 +565,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   );
   assert(/^Copy path/.test(copy8 ?? ''), `the second item should be Copy path, got "${copy8}"`);
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.pathpick [role="option"]').length === 3,
     null,
@@ -584,16 +584,16 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
   });
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.pathpick', { state: 'detached', timeout: 5000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.mouse.move(pickAt.x, pickAt.y);
   await clickAt(LINE_BOTTOM, LINE_BOTTOM.length - 6, { button: 'right' });
-  await page.waitForSelector('.ctxmenu[role="menu"]', { state: 'visible', timeout: 10000 });
+  await page.locator('.ctxmenu[role="menu"]').first().waitFor({ state: 'visible', timeout: 10000 });
   // Home first: parking the pointer may have highlighted a menu row, and the assertions above
   // already proved where ArrowDown starts under a resting pointer.
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.pathpick [role="option"]').length === 3,
     null,
@@ -620,7 +620,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
     /^repoA-wt/.test(pick8.top) ? '/t-123/repoa-wt' : /^repoB/.test(pick8.top) ? '/repob' : '/repoa'
   }/${DEEP_DIR}/index.ts`;
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.pathpick', { state: 'detached', timeout: 5000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'detached', timeout: 5000 });
   const copied8 = norm((await page.evaluate(() => window.__copied))[0]);
   assert(copied8.endsWith(topRepo), `Enter should copy the top-ranked ${topRepo}, got ${copied8}`);
   log('step 8: a resting pointer takes neither the menu item nor the picker row ✓');
@@ -639,14 +639,14 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   await openPalette(page, '>Terminal: Open Detected Link');
   await paletteRow(page, 'Terminal: Open Detected Link…').waitFor({ timeout: 5000 });
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   const rows9 = await pickerRowsText();
   log('detected links:', JSON.stringify(rows9));
   const elidedIdx = rows9.findIndex((t) => t.startsWith(LINE_ELIDED));
   assert(elidedIdx >= 0, `the picker should list ${LINE_ELIDED}, got ${JSON.stringify(rows9)}`);
   for (let i = 0; i < elidedIdx; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.pathpick', { state: 'detached', timeout: 5000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'detached', timeout: 5000 });
   // The terminal tab was active; the pick makes repoB's index.ts the active tab.
   await page.waitForFunction(
     () =>
@@ -670,7 +670,7 @@ runScenario('terminal-path-links-v2', async ({ page, log }) => {
   await backToTerminal();
   await page.evaluate((id) => window.__terms[id].focus(), sid);
   await page.keyboard.press('Shift+F10');
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const kb = await page.evaluate(() => ({
     active: document.querySelector('.ctxmenu .ctxmenu__item--active .ctxmenu__label')?.textContent,
     labels: Array.from(document.querySelectorAll('.ctxmenu .ctxmenu__label')).map(
