@@ -3,6 +3,12 @@ import type { MainPatchApplication } from './main-process-patch.mjs';
 
 export function ownHc(userDataDir: string, args: string[]): unknown;
 export function finishScenario(code: number): Promise<never>;
+export function cleanupProfiles(
+  ...profiles: Array<{
+    app?: { cleanup: () => Promise<void> };
+    server?: { userData: string; stop: () => Promise<void> };
+  }>
+): Promise<void>;
 export function pollUntil<T>(
   fn: () => T | Promise<T>,
   timeoutMs: number,

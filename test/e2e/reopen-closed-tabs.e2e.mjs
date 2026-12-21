@@ -1,6 +1,13 @@
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, captureHiddenWindow, openSession, runCommand, runScenario } from './harness.mjs';
+import {
+  assert,
+  captureHiddenWindow,
+  leaveTerminalFocus,
+  openSession,
+  runCommand,
+  runScenario,
+} from './harness.mjs';
 import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 import {
   activeSessionId,
@@ -17,7 +24,11 @@ import {
 runScenario('reopen-closed-tabs', async ({ app, page }) => {
   const root = makeNavFixture();
   const s1 = await openSession(page, { path: root });
-  const s2 = await openSession(page, { path: makeNavFixture() });
+  const secondRoot = makeNavFixture(['survivor.ts']);
+  const s2 = await openSession(page, { path: secondRoot });
+  // Returning here restores an open editor, so the global shortcut must work without terminal focus.
+  await openViaTree(page, secondRoot, ['survivor.ts']);
+  assert(await waitActive(page, 'survivor.ts'), 'the other session has an editor to restore');
   const tab = (title) => page.locator('.tabbar [role="tab"]').filter({ hasText: title }).first();
   const open = async (name) => {
     await openViaTree(page, root, [name]);
@@ -56,15 +67,9 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await close('b.ts');
   await close('a.ts');
   await selectSession(page, s2);
-  // Selecting a session lands the keyboard in its terminal, which keeps Ctrl+Shift+T (shortcut
-  // precedence spec §1), so leave it the way a user would first.
-  await page.waitForFunction(() =>
-    document.activeElement?.classList.contains('xterm-helper-textarea'),
-  );
-  await page.keyboard.press('Control+`');
-  await page.waitForFunction(
-    () => !document.activeElement?.classList.contains('xterm-helper-textarea'),
-  );
+  assert(await waitActive(page, 'survivor.ts'), 'selecting the other session restores its editor');
+  await clickLine(page, 1);
+  await leaveTerminalFocus(page, { selected: s2 });
   for (const name of ['a.ts', 'b.ts', 'c.ts']) {
     await page.keyboard.press('Control+Shift+t');
     assert(await waitActive(page, name), `expected to reopen ${name}`);

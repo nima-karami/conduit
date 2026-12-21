@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   assert,
+  cleanupProfiles,
   finishScenario,
   launchApp,
   logicalLines,
@@ -72,8 +73,7 @@ async function launchPair({ theme, old = false } = {}) {
   let remote;
   const cleanup = async () => {
     try {
-      await Promise.allSettled([local?.cleanup(), remote?.cleanup()]);
-      await Promise.all([a?.stop(), b?.stop()]);
+      await cleanupProfiles({ app: local, server: a }, { app: remote, server: b });
     } finally {
       ssh.cleanup();
     }

@@ -124,16 +124,16 @@ function runRemote() {
     process.stdin.pipe(child.stdin);
     child.stdout.pipe(dropAgentReply(dropReplyPath, () => child.kill())).pipe(process.stdout);
   }
-  const pidLine = `fake-ssh: pid ${child.pid}\n`;
-  process.stderr.write(pidLine);
-  // A scenario reads child pids from this file, so it needs no shell to redirect stderr.
-  if (process.env.FAKE_SSH_STDERR_LOG) appendFileSync(process.env.FAKE_SSH_STDERR_LOG, pidLine);
-
   // Signals to the stand-in reach the command it runs, so a test that kills the ssh child does not
   // leave the remote command orphaned.
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     process.on(signal, () => child.kill(signal));
   }
+
+  const pidLine = `fake-ssh: pid ${child.pid}\n`;
+  process.stderr.write(pidLine);
+  // A scenario reads child pids from this file, so it needs no shell to redirect stderr.
+  if (process.env.FAKE_SSH_STDERR_LOG) appendFileSync(process.env.FAKE_SSH_STDERR_LOG, pidLine);
   child.on('error', (error) => {
     process.stderr.write(`fake-ssh: ${error.message}\n`);
     process.exit(127);

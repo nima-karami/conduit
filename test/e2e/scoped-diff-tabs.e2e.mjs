@@ -1,3 +1,4 @@
+import { pauseOverlayBackground, stillBackground } from './hidden-window-frames.mjs';
 /**
  * scoped-diff-tabs — a Changes row opens the side of the file it sits under: Staged → HEAD→index
  * `<name> (Index)`, Changes → index→worktree `<name> (Working Tree)` (spec
@@ -549,8 +550,9 @@ let launched = null;
 let code = 0;
 try {
   const root = makeRepo();
-  launched = await launchApp({ userDataDir });
+  launched = await launchApp({ userDataDir, defaultBackground: true });
   const { page } = launched;
+  await pauseOverlayBackground(page);
   await tapBridge(page);
   await installTabHelpers(page);
   await openSession(page, { path: root.replace(/\\/g, '/') });
@@ -558,6 +560,7 @@ try {
 
   await stagedAndUnstagedTabs(page);
   await unscopedOpenerUnchanged(page);
+  await stillBackground(page);
   await reviewCardAtScope(page);
   await conflictedRowUnscoped(page);
   await editOnDiskRefreshes(page, root);

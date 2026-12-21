@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   assert,
   captureFailure,
+  cleanupProfiles,
   finishScenario,
   launchApp,
   phase,
@@ -416,8 +417,7 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
     throw error;
   } finally {
     a?.c2.close();
-    await launched?.cleanup();
-    await Promise.all([b?.stop(), c?.stop()]);
+    await cleanupProfiles({ app: launched }, { server: b }, { server: c });
   }
 }
 

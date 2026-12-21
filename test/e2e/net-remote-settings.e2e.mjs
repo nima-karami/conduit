@@ -35,9 +35,8 @@ const main = process.argv[1] && resolve(process.argv[1]) === SCENARIO_PATH;
 const proxy = main && process.argv[2] === PROXY;
 const WAIT_MS = 25_000;
 
-const { assert, captureHiddenWindow, closeApp, finishScenario, launchApp, phase } = proxy
-  ? {}
-  : await import('./harness.mjs');
+const { assert, captureHiddenWindow, cleanupProfiles, closeApp, finishScenario, launchApp, phase } =
+  proxy ? {} : await import('./harness.mjs');
 const { until } = proxy ? {} : await import('./conduit-mcp-helpers.mjs');
 const { networkState, startServerPair } = proxy ? {} : await import('./net-helpers.mjs');
 const { linkRequestPair } = proxy ? {} : await import('./net-requests.e2e.mjs');
@@ -581,9 +580,11 @@ export async function runRemoteSettings({
       'An older peer recorded a configuration refusal',
     );
   } finally {
-    await Promise.allSettled([own?.cleanup(), peer?.cleanup()]);
-    await pair?.stopAll();
-    rmSync(work, { recursive: true, force: true });
+    try {
+      await cleanupProfiles({ app: own, server: pair?.a }, { app: peer, server: pair?.b });
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   }
 }
 

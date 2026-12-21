@@ -1,6 +1,14 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assert, captureFailure, finishScenario, launchApp, phase, pollUntil } from './harness.mjs';
+import {
+  assert,
+  captureFailure,
+  cleanupProfiles,
+  finishScenario,
+  launchApp,
+  phase,
+  pollUntil,
+} from './harness.mjs';
 import { addSshMachine, appServerClient } from './net-app-helpers.mjs';
 import { ECHO_AGENT, networkState, startServer } from './net-helpers.mjs';
 import { linkedAgentsEnv, linkedAgentsProfile } from './net-remote-agents.e2e.mjs';
@@ -179,9 +187,7 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
     throw error;
   } finally {
     client?.close();
-    await launched?.cleanup();
-    await peerWindow?.cleanup();
-    await peer?.stop();
+    await cleanupProfiles({ app: launched }, { app: peerWindow, server: peer });
   }
 }
 

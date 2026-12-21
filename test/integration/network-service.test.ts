@@ -1975,7 +1975,7 @@ describe('network service over C2 calls', { timeout: 60_000 }, () => {
       code: started.code.join(' '),
       addresses: started.inviteAddresses,
     });
-    await until(() => b.net.state().pairing?.state === 'confirm');
+    await until(() => [a, b].every(({ net }) => net.state().pairing?.state === 'confirm'));
     await call(a.net, 'pairing.confirm', { pairingId: started.pairingId });
     await call(b.net, 'pairing.confirm', { pairingId: joined.pairingId });
     await until(

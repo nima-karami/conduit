@@ -11,7 +11,14 @@ import {
   tapMcp,
   until,
 } from './conduit-mcp-helpers.mjs';
-import { assert, closeApp, launchApp, runScenario, stopServer } from './harness.mjs';
+import {
+  assert,
+  cleanupProfiles,
+  closeApp,
+  launchApp,
+  runScenario,
+  stopServer,
+} from './harness.mjs';
 
 const userDataDir = fakeAgentProfile('permissions-persistence');
 const { env } = isolatedHome(userDataDir);
@@ -896,7 +903,7 @@ await runScenario(
         await second.cleanup();
       }
     } finally {
-      for (const themed of themedApps) await themed.cleanup();
+      await cleanupProfiles(...themedApps.map((app) => ({ app })));
     }
   },
   { userDataDir, env },
