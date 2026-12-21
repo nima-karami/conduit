@@ -1336,7 +1336,18 @@ export async function spyMain(app, apiSpecs) {
  * @returns {Promise<Array<{ api: string, args: unknown[], ts: number }>>}
  */
 export async function getSpyCalls(app) {
-  return app.evaluate(() => global.__spyCalls || []);
+  // V8 holds the promise it creates for a plain result weakly. As in patchMain, keep
+  // our own promise alive. A primitive handle also avoids another awaitPromise call
+  // when Playwright reads jsonValue() from an object handle.
+  const handle = await app.evaluateHandle(() => {
+    globalThis.__conduitSpySnapshot = Promise.resolve(JSON.stringify(global.__spyCalls || []));
+    return globalThis.__conduitSpySnapshot;
+  });
+  try {
+    return JSON.parse(await handle.jsonValue());
+  } finally {
+    await handle.dispose();
+  }
 }
 
 export async function clickNotification(app, body) {

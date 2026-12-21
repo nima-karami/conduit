@@ -20,8 +20,11 @@ interface MainProcessEvaluator {
 }
 
 export function spyMain(app: MainPatchApplication, apiSpecs: Array<{ api: string }>): Promise<void>;
-export function getSpyCalls(
-  app: MainProcessEvaluator,
-): Promise<Array<{ api: string; args: unknown[]; ts: number }>>;
+export function getSpyCalls(app: {
+  evaluateHandle(callback: () => Promise<string>): Promise<{
+    jsonValue(): Promise<string>;
+    dispose(): void | Promise<void>;
+  }>;
+}): Promise<Array<{ api: string; args: unknown[]; ts: number }>>;
 export function clickNotification(app: MainProcessEvaluator, body: string): Promise<void>;
 export function clearSpyCalls(app: MainProcessEvaluator): Promise<void>;
