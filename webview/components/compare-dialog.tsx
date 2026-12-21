@@ -17,6 +17,7 @@ import {
   shortSha,
 } from '../../src/git-range';
 import { isStaleHistory } from '../../src/git-search';
+import { GIT_REFS_REPLY_TIMEOUT_MS } from '../../src/git-timeouts';
 import type { Rect } from '../../src/menu-position';
 import type { CommitNode } from '../../src/protocol';
 import { post, subscribe } from '../bridge';
@@ -55,8 +56,6 @@ const STR = {
 } as const;
 
 const HISTORY_LIMIT = 150;
-// Git can spend two five-second read attempts before the host reports a ref timeout.
-const LOAD_TIMEOUT_MS = 15_000;
 let nextRefsRequestId = 1;
 /** Per-section render cap: deep ref/commit lists filter client-side, so a long section collapses
  *  to a "refine search" hint rather than flooding the dropdown (spec §4). */
@@ -405,7 +404,7 @@ export function CompareDialog({
     reqCounter.current += 1;
     latestRefsRequestId.current = nextRefsRequestId++;
     setPhase('loading');
-    timer.current = setTimeout(() => setPhase('error'), LOAD_TIMEOUT_MS);
+    timer.current = setTimeout(() => setPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
     const root = repoRoot ? { repoRoot } : {};
     post({ type: 'git:refs', sessionId, requestId: latestRefsRequestId.current, ...root });
     post({

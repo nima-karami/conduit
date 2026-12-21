@@ -159,7 +159,14 @@ describe('Review navigator scroll ownership', () => {
     act(() => observer.report());
   }
 
-  it('keeps the selected file anchored when its initial scroll is clamped', () => {
+  it.each([
+    { source: 'navigator', jump: () => pickFile(10) },
+    {
+      source: 'note glyph',
+      jump: () =>
+        act(() => setNoteTarget({ root: '/repo', path: 'f10.txt', line: 1, noteId: 'clamped' })),
+    },
+  ])('keeps the file anchored after a clamped jump from the $source', ({ jump }) => {
     const scroller = mount();
     let limit = 1950;
     let scrollTop = scroller.scrollTop;
@@ -173,7 +180,7 @@ describe('Review navigator scroll ownership', () => {
       },
     });
 
-    pickFile(10);
+    jump();
     expect(scroller.scrollTop).toBe(1950);
     limit = 3000;
     growPreviousCard();

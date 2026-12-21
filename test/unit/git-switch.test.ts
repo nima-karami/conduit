@@ -125,6 +125,31 @@ describe('listRefs', () => {
       });
     },
   );
+
+  it('falls back to separate bounded reads when the combined list exceeds the output limit', async () => {
+    const run = vi.fn(async (_gitBin: string, args: string[]) => {
+      const heads = args.includes('refs/heads');
+      const remotes = args.includes('refs/remotes');
+      if (heads && remotes) return gitResult({ ok: false, code: null, truncated: true });
+      if (args[0] === 'symbolic-ref' || heads) return gitResult({ stdout: 'main\n' });
+      if (remotes) {
+        expect(args).toContain('--count=500');
+        return gitResult({
+          stdout: ' \trefs/remotes/origin/HEAD\torigin\n \trefs/remotes/origin/main\torigin/main\n',
+        });
+      }
+      return gitResult({ stdout: 'v1\n' });
+    });
+    await vi.mocked(runGitBin).withImplementation(run, async () => {
+      expect(await listRefs('/repo')).toEqual({
+        branches: ['main'],
+        current: 'main',
+        remotes: ['origin/main'],
+        tags: ['v1'],
+      });
+      expect(run).toHaveBeenCalledTimes(5);
+    });
+  });
 });
 
 describe('parseLocalAndRemoteRefs', () => {
@@ -133,7 +158,7 @@ describe('parseLocalAndRemoteRefs', () => {
       [
         '*\trefs/heads/main\tmain',
         ' \trefs/heads/origin/dev\theads/origin/dev',
-        ' \trefs/remotes/origin/HEAD\torigin/HEAD',
+        ' \trefs/remotes/origin/HEAD\torigin',
         ' \trefs/remotes/origin/dev\tremotes/origin/dev',
       ].join('\r\n'),
     );
@@ -157,7 +182,7 @@ describe('parseLocalAndRemoteRefs', () => {
       const ref = `origin/topic-${i}`;
       return ` \trefs/remotes/${ref}\t${ref}`;
     });
-    rows.unshift(' \trefs/remotes/origin/HEAD\torigin/HEAD');
+    rows.unshift(' \trefs/remotes/origin/HEAD\torigin');
     const { remotes } = parseLocalAndRemoteRefs(rows.join('\n'));
     expect(remotes).toHaveLength(499);
     expect(remotes.at(-1)).toBe('origin/topic-498');

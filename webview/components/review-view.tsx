@@ -1338,7 +1338,7 @@ export function ReviewView({
   // offset math the windower/anchor use (resolveReviewAnchor sums heightOf up to the target), so
   // setting scrollTop mounts + positions the card; the reveal nonce expands it if collapsed.
   const scrollToFile = useStableCallback(
-    (key: string, { showAll = false, anchor = false } = {}) => {
+    (key: string, { showAll = false } = {}) => {
       const el = scrollerRef.current;
       if (!el || itemIndexOfKey.get(key) === undefined) return;
       const top = resolveReviewAnchor({ topPath: key, offset: 0 }, itemCount, heightOf, indexOfKey);
@@ -1347,7 +1347,7 @@ export function ReviewView({
       pendingWidthAnchorRef.current = null;
       scrollRestoredRef.current = true;
       el.scrollTop = top;
-      navigationAnchorRef.current = anchor ? { path: key, scrollTop: el.scrollTop } : null;
+      navigationAnchorRef.current = { path: key, scrollTop: el.scrollTop };
       setScrollTop(el.scrollTop);
       setReveal((r) => ({ path: key, nonce: r.nonce + 1, showAll }));
     },
@@ -1431,7 +1431,7 @@ export function ReviewView({
     setScrollTop(top);
   }, [viewportWidth, itemCount, heightOf, indexOfKey]);
 
-  // A navigator jump can land against placeholders or hit the scroll limit. Resolve its file
+  // A file jump can land against placeholders or hit the scroll limit. Resolve its file
   // again after the window commits new measurements, when the browser can scroll to the new top.
   // biome-ignore lint/correctness/useExhaustiveDependencies: measurements and the jump commit can change the scroll limit.
   useLayoutEffect(() => {
@@ -1745,6 +1745,7 @@ export function ReviewView({
       : null;
     if (!row) return;
     rowRevealedRef.current = rowTarget.nonce;
+    navigationAnchorRef.current = null;
     syncCardHeight(row, rowTarget.path);
     row.scrollIntoView({ block: 'center' });
   }, [rowTarget, view.startIndex, view.endIndex, measureTick]);
@@ -2059,9 +2060,7 @@ export function ReviewView({
     }
   });
 
-  const pickFile = useStableCallback((f: ReviewFile) =>
-    scrollToFile(reviewFileKey(f), { anchor: true }),
-  );
+  const pickFile = useStableCallback((f: ReviewFile) => scrollToFile(reviewFileKey(f)));
   const navModel = useMemo<ReviewNavModel>(
     () => ({
       source,

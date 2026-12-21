@@ -4,8 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
-// Default per-call deadlines by operation weight (ms). Callers pass one of these or their own.
-export const GIT_TIMEOUT = { metadata: 2000, diff: 10000, history: 5000, blame: 10000 } as const;
+export { GIT_TIMEOUT } from './git-timeouts';
 
 const DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
 

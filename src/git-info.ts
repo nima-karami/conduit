@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { GIT_TIMEOUT, type GitFailure, gitFailureOf, gitFailureText, runGitBin } from './git-exec';
+import { GIT_REF_READ_ATTEMPTS } from './git-timeouts';
 import type { GitInfo, GitOperation } from './types';
 
 /**
@@ -355,28 +356,26 @@ export function parseRefList(stdout: string): string[] {
   return [...new Set(names)];
 }
 
-/** Remote-tracking refs, excluding the symbolic `<remote>/HEAD` alias (noise, not a branch). */
-export function parseRemoteList(stdout: string): string[] {
-  return parseRefList(stdout).filter((r) => !r.endsWith('/HEAD'));
-}
-
 export function parseLocalAndRemoteRefs(stdout: string): BranchList & { remotes: string[] } {
   const branches: string[] = [];
   const remotes: string[] = [];
   let current: string | null = null;
+  let remoteCount = 0;
   for (const line of stdout.split('\n')) {
     const [head, full, short] = line.trimEnd().split('\t');
     if (!short) continue;
     if (full.startsWith('refs/heads/')) {
       branches.push(short);
       if (head === '*') current = short;
-    } else if (full.startsWith('refs/remotes/') && remotes.length < REMOTE_CAP) {
-      remotes.push(short);
+    } else if (full.startsWith('refs/remotes/') && remoteCount < REMOTE_CAP) {
+      remoteCount += 1;
+      // Git can shorten a remote's symbolic HEAD to the remote name alone.
+      if (!full.endsWith('/HEAD')) remotes.push(short);
     }
   }
   return {
     branches: parseBranchList(branches.join('\n')),
-    remotes: parseRemoteList(remotes.join('\n')),
+    remotes: [...new Set(remotes)],
     current,
   };
 }
@@ -394,8 +393,9 @@ async function forEachRef(
       timeoutMs,
       maxBuffer: MAX_BUFFER,
     });
-  const first = await read();
-  const res = retryTimeout && first.timedOut ? await read() : first;
+  const attempts = retryTimeout ? GIT_REF_READ_ATTEMPTS : 1;
+  let res = await read();
+  for (let attempt = 1; res.timedOut && attempt < attempts; attempt++) res = await read();
   if (res.notFound) gitAvailable = false;
   return res;
 }
@@ -416,10 +416,22 @@ async function listLocalAndRemoteRefs(cwd: string, gitBin: string, timeoutMs: nu
   // Keep the output bound when a repository has too many remote refs to enumerate in one read.
   const [local, remotes] = await Promise.all([
     listBranches(cwd, { gitBin, timeoutMs }),
-    forEachRef(gitBin, [`--count=${REMOTE_CAP}`, '--sort=refname', 'refs/remotes'], cwd, timeoutMs),
+    forEachRef(
+      gitBin,
+      [`--count=${REMOTE_CAP}`, '--sort=refname', 'refs/remotes'],
+      cwd,
+      timeoutMs,
+      {
+        format: COMBINED_BRANCH_FORMAT,
+      },
+    ),
   ]);
   const error = local.error ?? gitFailureOf(remotes);
-  return { ...local, remotes: parseRemoteList(remotes.stdout), ...(error && { error }) };
+  return {
+    ...local,
+    remotes: parseLocalAndRemoteRefs(remotes.stdout).remotes,
+    ...(error && { error }),
+  };
 }
 
 /** All ref kinds the Compare dialog offers, in one bounded enumeration. */
