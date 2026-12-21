@@ -725,6 +725,37 @@ export async function tapBridge(page) {
   });
 }
 
+/** A session switch can restore either its editor or its terminal. */
+export async function leaveTerminalFocus(page, { selected, closed } = {}) {
+  await page.waitForFunction(
+    ({ selected, closed }) => {
+      const id = document.querySelector('.session.session--active')?.getAttribute('data-sessionid');
+      if (!id || (selected && id !== selected) || id === closed) return false;
+      if (closed && window.__sessions?.some((session) => session.id === closed)) return false;
+      const pane = document.querySelector(`.termhost[data-sessionid="${CSS.escape(id)}"] .xterm`);
+      return pane?.getClientRects().length || document.querySelector('.tab--active[role="tab"]');
+    },
+    { selected, closed },
+  );
+  // Focus restoration can run in the frame after the session's view commits.
+  const terminalFocused = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            resolve(document.activeElement?.classList.contains('xterm-helper-textarea'));
+          }),
+        );
+      }),
+  );
+  if (terminalFocused) {
+    await page.keyboard.press('Control+`');
+    await page.waitForFunction(
+      () => !document.activeElement?.classList.contains('xterm-helper-textarea'),
+    );
+  }
+}
+
 /**
  * Drive `openRepo` (no native folder dialog), wait for `.termpane`, for the new session to
  * appear in `window.__sessions`, and for that session's PTY to have actually produced output.

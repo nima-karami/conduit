@@ -29,6 +29,7 @@ import {
   assert,
   closeApp,
   launchApp,
+  leaveTerminalFocus,
   openSession,
   profileDir,
   showRightView,
@@ -154,15 +155,7 @@ async function phaseSessionClose({ app, page, log }) {
   await waitFor(() => isDirty(page, 'gone.ts'), 'gone.ts dirty');
   await page.evaluate((id) => window.agentDeck.post({ type: 'kill', id }), sid);
   await waitFor(async () => (await tab(page, 'gone.ts').count()) === 0, 'the session tab to go');
-  // The surviving session's terminal takes the keyboard, and a focused terminal keeps
-  // Ctrl+Shift+P (shortcut precedence spec §1), so leave it the way a user would first.
-  await page.waitForFunction(() =>
-    document.activeElement?.classList.contains('xterm-helper-textarea'),
-  );
-  await page.keyboard.press('Control+`');
-  await page.waitForFunction(
-    () => !document.activeElement?.classList.contains('xterm-helper-textarea'),
-  );
+  await leaveTerminalFocus(page, { closed: sid });
   await paletteSaveAll(page);
   await sleep(800);
   assert(disk(other, 'gone.ts') === 'one\n', "Save All must not write a closed session's buffer");
