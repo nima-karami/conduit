@@ -18,11 +18,12 @@ import type { TerminalHost } from './terminal-host';
 type OpenFileInEditor = Extract<HostToWebview, { type: 'openFileInEditor' }>;
 type NetworkStateMessage = Extract<HostToWebview, { type: 'network:state' }>;
 
-export function createNetworkStateDelivery() {
+export function createNetworkStateDelivery(broadcast: (message: NetworkStateMessage) => void) {
   let latest: NetworkStateMessage | undefined;
   return {
-    record(message: NetworkStateMessage): void {
+    publish(message: NetworkStateMessage): void {
       latest = message;
+      broadcast(message);
     },
     async reply(
       read: () => Promise<NetworkStateMessage['state']>,

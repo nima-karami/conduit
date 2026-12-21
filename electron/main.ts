@@ -2717,7 +2717,10 @@ app.whenReady().then(() => {
     });
   };
 
-  const networkStateDelivery = createNetworkStateDelivery();
+  const networkStateDelivery = createNetworkStateDelivery((message) => {
+    needsCounts?.network(message.state);
+    broadcast(message);
+  });
   const router = createServerEventRouter({
     store,
     terminals,
@@ -2730,11 +2733,8 @@ app.whenReady().then(() => {
         lastMcp = m;
         needsCounts?.needs(m.state);
       }
-      if (m.type === 'network:state') {
-        networkStateDelivery.record(m);
-        needsCounts?.network(m.state);
-      }
-      broadcast(m);
+      if (m.type === 'network:state') networkStateDelivery.publish(m);
+      else broadcast(m);
     },
     sendToWindow: (id, m) => {
       const w = windows.get(id);
@@ -2938,9 +2938,16 @@ app.whenReady().then(() => {
           serverCalls.connected(c);
           // The snapshot has no linked machines, and network.changed may be a long way off.
           if (needsCounts)
-            c.call('link.list', {}).then(needsCounts.network, (err: unknown) =>
-              log.warn('server', 'link.list failed', { err: String(err) }),
-            );
+            void networkStateDelivery
+              .reply(
+                () => c.call('link.list', {}),
+                (message) => {
+                  if (lifecycle?.client() === c) needsCounts?.network(message.state);
+                },
+              )
+              .catch((err: unknown) =>
+                log.warn('server', 'link.list failed', { err: String(err) }),
+              );
           terminals.serverConnected();
           c.call('server.setLogging', {
             logging: settings.logging,

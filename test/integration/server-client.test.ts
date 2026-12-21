@@ -140,14 +140,13 @@ describe('ServerClient', () => {
     client = connection;
     const hello = await connection.open();
     const seen: unknown[] = [];
-    const delivery = createNetworkStateDelivery();
+    const delivery = createNetworkStateDelivery((message) => seen.push(message.state));
     await connection.subscribe({
       snapshot() {},
       event: (event) => {
         if (event.type !== 'network.changed') return;
         const { data: state } = event as ServerEventEnvelope<'network.changed'>;
-        delivery.record({ type: 'network:state', state });
-        seen.push(state);
+        delivery.publish({ type: 'network:state', state });
       },
     });
     const calls = createServerCalls(() => ({
@@ -160,6 +159,28 @@ describe('ServerClient', () => {
       (message) => seen.push(message.state),
     );
     expect(seen).toEqual([connected, connected]);
+  });
+
+  it('answers network:get with the fresh query when the last broadcast predates it', async () => {
+    const earlier = {
+      machineId: 'controller',
+      selfName: 'Before',
+      listening: [],
+      links: [],
+      pairing: null,
+      pendingInvite: null,
+      machines: [],
+    };
+    const fresh = { ...earlier, selfName: 'After' };
+    const broadcast = vi.fn();
+    const reply = vi.fn();
+    const delivery = createNetworkStateDelivery(broadcast);
+    delivery.publish({ type: 'network:state', state: earlier });
+
+    await delivery.reply(async () => fresh, reply);
+
+    expect(broadcast).toHaveBeenCalledExactlyOnceWith({ type: 'network:state', state: earlier });
+    expect(reply).toHaveBeenCalledExactlyOnceWith({ type: 'network:state', state: fresh });
   });
 
   it('a subscribe refused for auth drops the connection so the lifecycle redials', async () => {
