@@ -25,6 +25,7 @@ import {
   startCapture,
   stopTrace,
 } from './failure-artifacts.mjs';
+import { errorText } from './harness-error-text.mjs';
 import {
   assertOwnSession,
   hcEnv,
@@ -2120,7 +2121,7 @@ export async function runScenario(
       code = 1;
     } else {
       console.error(`[${name}] ERROR:`, e?.message || e);
-      if (e?.stack) console.error(e.stack);
+      console.error(errorText(e));
       code = 2;
     }
   }
