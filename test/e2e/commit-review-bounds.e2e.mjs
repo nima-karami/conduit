@@ -181,8 +181,6 @@ runScenario('commit-review-bounds', async ({ page, log }) => {
     state: 'visible',
     timeout: 8000,
   });
-  // Not `:last-of-type` anymore — the picker always appends a trailing "Compare refs…" row
-  // after the pasted-SHA one (spec 2026-09-05-review-mode).
   await page.locator('.commit-picker__list button', { hasText: 'Review commit' }).click();
 
   await page.waitForFunction(

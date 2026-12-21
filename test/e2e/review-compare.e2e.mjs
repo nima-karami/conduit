@@ -8,7 +8,8 @@
  * Asserts: the dialog opens from the source picker's "Compare refs…" row; comparing tag↔branch,
  * remote↔local, and a pasted SHA renders the expected diff; the checked-out
  * branch is UNCHANGED (no-checkout guarantee, D); Swap flips the slots; identical endpoints disable
- * Compare; an unknown ref shows the error state with Retry.
+ * Compare; an unknown ref shows the error state with Retry; "Compare refs…" stays under a pressed
+ * pointer while the commits load.
  *
  * GOTCHA (CLAUDE.md): the runner serves ./out — run `npm run build` before this scenario.
  * Teardown uses closeApp (NEVER a bare app.close(), which hangs on the quit-guard).
@@ -18,7 +19,15 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, closeApp, openReview, openSession, runScenario } from './harness.mjs';
+import {
+  assert,
+  closeApp,
+  evaluateMain,
+  openReview,
+  openSession,
+  runScenario,
+} from './harness.mjs';
+import { patchMain } from './main-process-patch.mjs';
 
 function git(dir, ...args) {
   return execFileSync('git', args, { cwd: dir }).toString().trim();
@@ -48,6 +57,8 @@ function makeRepo(dir) {
   // feature branch adds a file (main...feature shows feature-only.txt).
   git(dir, 'checkout', '-q', '-b', 'feature');
   commit(dir, 'feature-only.txt', 'a\nb\nc\n', 'add feature file');
+  // Enough rows that the loaded picker is taller than a short window has room for.
+  for (let i = 0; i < 12; i++) git(dir, 'commit', '--allow-empty', '-qm', `step ${i}`);
   git(dir, 'checkout', '-q', 'main');
   // main advances past the tag so v1.0.0...main is a non-empty diff.
   commit(dir, 'main-only.txt', 'm1\nm2\n', 'main work');
@@ -79,6 +90,62 @@ async function openCompareDialog(page) {
     .locator('.commit-picker__list .commit-picker__row', { hasText: 'Compare refs…' })
     .click();
   await page.locator(DIALOG).first().waitFor({ state: 'visible', timeout: 8000 });
+}
+
+/** Lets a step hold back the host's history replies. */
+function controlHistory(app) {
+  return patchMain(app, ({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0];
+    const send = webContents.send.bind(webContents);
+    let mode = 'pass';
+    let held = [];
+    webContents.send = (channel, msg, ...rest) => {
+      if (msg?.type !== 'git:historyResult' || mode === 'pass') return send(channel, msg, ...rest);
+      held.push([channel, msg, ...rest]);
+    };
+    globalThis.__setHistoryMode = (next) => {
+      mode = next;
+      const ready = held;
+      held = [];
+      if (mode === 'pass') for (const args of ready) send(...args);
+    };
+  });
+}
+
+const setHistoryMode = (app, mode) =>
+  evaluateMain(app, (_electron, next) => globalThis.__setHistoryMode(next), mode);
+
+const setHeight = (app, height) =>
+  evaluateMain(
+    app,
+    ({ BrowserWindow }, next) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      const [width, previous] = w.getContentSize();
+      w.setContentSize(width, next);
+      return previous;
+    },
+    height,
+  );
+
+/** Press on "Compare refs…" while the picker is loading, release after its commits land. */
+async function pressCompareWhileLoading(app, page) {
+  await setHistoryMode(app, 'hold');
+  await page.click('.review__source');
+  await page.locator('.commit-picker[aria-busy="true"]').waitFor({ state: 'visible' });
+  const row = page.locator('.commit-picker__row', { hasText: 'Compare refs…' });
+  const before = await row.boundingBox();
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await setHistoryMode(app, 'pass');
+  await page.locator('.commit-picker[aria-busy="false"]').waitFor({ state: 'visible' });
+  await page.locator('.commit-picker__sha').first().waitFor({ state: 'visible' });
+  const after = await row.boundingBox();
+  assert(
+    after.y === before.y,
+    `"Compare refs…" moved while the commits loaded: y ${before.y} → ${after.y}`,
+  );
+  await page.mouse.up();
+  await page.locator(DIALOG).waitFor({ state: 'visible', timeout: 8000 });
 }
 
 runScenario('review-compare', async ({ app, page, log }) => {
@@ -188,6 +255,22 @@ runScenario('review-compare', async ({ app, page, log }) => {
     timeout: 5000,
   });
   log('unknown ref shows the error state with Retry ✓');
+
+  // 7) The picker's Compare row holds still while commits load, at full height and in a window too
+  // short for the loaded list.
+  await controlHistory(app);
+  await pressCompareWhileLoading(app, page);
+  log('"Compare refs…" keeps its place while commits load ✓');
+  await page.click('.compare-dialog__actions .btn:not(.btn--primary)');
+  await page.locator(DIALOG).waitFor({ state: 'detached' });
+  const fullHeight = await setHeight(app, 560);
+  await page.waitForFunction(() => window.innerHeight <= 560);
+  await pressCompareWhileLoading(app, page);
+  log('"Compare refs…" keeps its place in a short window ✓');
+  await page.click('.compare-dialog__actions .btn:not(.btn--primary)');
+  await page.locator(DIALOG).waitFor({ state: 'detached' });
+  await setHeight(app, fullHeight);
+  await page.waitForFunction((h) => window.innerHeight >= h, fullHeight);
 
   log(
     'PASS ✓ review-compare: dialog from icon+row, tag/remote/SHA compare, no-checkout, swap, identical, error',
