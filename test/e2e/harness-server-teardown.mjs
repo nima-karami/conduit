@@ -203,6 +203,10 @@ export function profileLeftovers(procs, userDataDir, names) {
 
 const LEFTOVER_WAIT_MS = 3_000;
 const LEFTOVER_POLL_MS = 500;
+/** How long teardown may go without a readable process list before the profile is unverified. */
+const SCAN_WAIT_MS = 15_000;
+/** Under SCAN_WAIT_MS, so a hung listing leaves time to ask again. */
+const SCAN_TIMEOUT_MS = 5_000;
 
 const wqlLike = (value) =>
   value
@@ -220,7 +224,7 @@ const wqlLike = (value) =>
 export function listProfileProcs(
   userDataDir,
   names,
-  { platform = process.platform, run = spawnSync } = {},
+  { platform = process.platform, run = spawnSync, timeoutMs = SCAN_WAIT_MS } = {},
 ) {
   const needles = [
     ...new Set([
@@ -234,7 +238,7 @@ export function listProfileProcs(
   if (platform === 'darwin') {
     const r = run('ps', ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='], {
       encoding: 'utf8',
-      timeout: 15_000,
+      timeout: timeoutMs,
       maxBuffer: 64 * 1024 * 1024,
     });
     if (r.error) throw r.error;
@@ -269,7 +273,7 @@ export function listProfileProcs(
   const r = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     windowsHide: true,
-    timeout: 15_000,
+    timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, E2E_SCAN_FILTER: filter },
   });
@@ -462,8 +466,8 @@ const realExec = (bin, args, opts) =>
  * An unowned session or missing pinned engine must fail before teardown can reach another install.
  * @param {{ userDataDir: string, log: (...a: any[]) => void, platform?: string, tmpdir: string,
  *   env?: Record<string, string | undefined>, exec?: Exec, stopAll?: typeof stopAllViaServer,
- *   appVersion?: string, listProcs?: () => ProcessRow[],
- *   waitMs?: number, linuxProc?: {readTable: typeof readProcTable, readFile: typeof readFileSync, kill: typeof killTree} }} o
+ *   appVersion?: string, listProcs?: (timeoutMs: number) => ProcessRow[],
+ *   waitMs?: number, scanWaitMs?: number, linuxProc?: {readTable: typeof readProcTable, readFile: typeof readFileSync, kill: typeof killTree} }} o
  */
 export async function teardownScenarioServer({
   userDataDir,
@@ -476,6 +480,7 @@ export async function teardownScenarioServer({
   appVersion,
   listProcs,
   waitMs = LEFTOVER_WAIT_MS,
+  scanWaitMs = SCAN_WAIT_MS,
   linuxProc,
 }) {
   const names = teardownNames(userDataDir, platform, tmpdir);
@@ -486,7 +491,9 @@ export async function teardownScenarioServer({
       appVersion ??
       JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
     const simulated = exec !== realExec;
-    const list = listProcs ?? (simulated ? () => [] : () => listProfileProcs(userDataDir, names));
+    const list =
+      listProcs ??
+      (simulated ? () => [] : (timeoutMs) => listProfileProcs(userDataDir, names, { timeoutMs }));
     const stop = async (initial = false) => {
       const r = await stopAll({
         endpoint: names.serverEndpoint,
@@ -507,17 +514,30 @@ export async function teardownScenarioServer({
     };
     await stop(true);
     const deadline = Date.now() + waitMs;
+    const scanDeadline = Date.now() + scanWaitMs;
+    const pause = () => new Promise((resolve) => setTimeout(resolve, LEFTOVER_POLL_MS));
     let quiet = false;
     try {
       for (;;) {
-        const left = profileLeftovers(list(), userDataDir, names);
+        let procs;
+        try {
+          procs = list(Math.min(SCAN_TIMEOUT_MS, Math.max(1, scanDeadline - Date.now())));
+        } catch (e) {
+          // No answer says nothing about the profile, so only the deadline turns it into a verdict.
+          if (e?.code !== 'ETIMEDOUT' || Date.now() >= scanDeadline) throw e;
+          log('teardown: process scan timed out, asking again');
+          quiet = false;
+          await pause();
+          continue;
+        }
+        const left = profileLeftovers(procs, userDataDir, names);
         const linuxHc =
           platform === 'linux' && (!simulated || linuxProc)
             ? linuxHcProcesses(names, linuxProc)
             : [];
         const endpoints = simulated ? [] : await leftRunning({ userDataDir, tmpdir, platform });
         const survivors = [
-          ...left.map((p) => `${p.ProcessId} ${p.Name}`),
+          ...left.map((p) => `${p.ProcessId} ${p.Name} [${p.CommandLine}]`),
           ...linuxHc.map((p) => p.unit ?? String(p.pid)),
           ...endpoints,
         ];
@@ -534,7 +554,7 @@ export async function teardownScenarioServer({
           await stop();
         }
         // A quiet snapshot can fall between the endpoint probe and a queued service starting.
-        await new Promise((resolve) => setTimeout(resolve, LEFTOVER_POLL_MS));
+        await pause();
       }
     } catch (e) {
       log(`teardown: process scan failed: ${e?.code ?? e?.message ?? e}`);

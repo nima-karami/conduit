@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   descendantsOf,
   findByCmdline,
   killTree,
   parseStat,
   readProcTable,
+  warmProcessScan,
 } from '../e2e/proc-table.mjs';
 
 describe('parseStat', () => {
@@ -159,5 +160,27 @@ describe('profileRows (Linux listProfileProcs)', () => {
       .map((r: { ProcessId: number }) => r.ProcessId)
       .sort((a: number, b: number) => a - b);
     expect(ids).toEqual([1, 62, 80]);
+  });
+});
+
+describe('warmProcessScan', () => {
+  const warm = (
+    platform: NodeJS.Platform,
+    result: { status: number | null; error?: { code: string } },
+  ) => {
+    const logs: string[] = [];
+    const run = vi.fn(() => result);
+    warmProcessScan({ platform, run, log: (line: string) => logs.push(line) });
+    return { calls: run.mock.calls.length, log: logs.join('\n') };
+  };
+
+  it('starts PowerShell only on Windows, and says when it failed', () => {
+    expect(warm('linux', { status: 0 })).toEqual({ calls: 0, log: '' });
+    const ok = warm('win32', { status: 0 });
+    expect(ok.calls).toBe(1);
+    expect(ok.log).toMatch(/first process scan: \d+ ms$/);
+    expect(warm('win32', { status: null, error: { code: 'ETIMEDOUT' } }).log).toContain(
+      'failed: ETIMEDOUT',
+    );
   });
 });

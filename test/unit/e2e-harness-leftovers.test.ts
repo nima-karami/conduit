@@ -227,6 +227,7 @@ describe('teardownScenarioServer leftovers', () => {
       exec: () => ({ status: 0 }),
       listProcs,
       waitMs: 0,
+      scanWaitMs: 0,
       log: (...a: unknown[]) => logs.push(a.join(' ')),
     });
     return logs;
@@ -329,5 +330,58 @@ describe('teardownScenarioServer leftovers', () => {
     expect(logs.join('\n')).toContain('teardown: process scan failed');
     expect(logs.join('\n')).toContain('ETIMEDOUT');
     expect((await run(() => [])).join('\n')).not.toContain('process scan failed');
+  });
+
+  const timedOut = () => Object.assign(new Error('query timed out'), { code: 'ETIMEDOUT' });
+  const verify = async (listProcs: (timeoutMs: number) => unknown[], scanWaitMs: number) => {
+    const logs: string[] = [];
+    const verified = await td.teardownScenarioServer({
+      userDataDir: DIR,
+      tmpdir: '/tmp',
+      platform: 'win32',
+      env: { CONDUIT_HC_BINARY: '/test/conduit-hc' },
+      appVersion: '1.0.0',
+      stopAll: async () => ({ outcome: 'no-server' }),
+      exec: () => ({ status: 0 }),
+      listProcs,
+      scanWaitMs,
+      log: (...a: unknown[]) => logs.push(a.join(' ')),
+    });
+    return { verified, logs: logs.join('\n') };
+  };
+
+  it('asks again after one scan times out, and verifies on the clean scans that follow', async () => {
+    let scans = 0;
+    const { verified, logs } = await verify(() => {
+      if (++scans === 1) throw timedOut();
+      return [];
+    }, 10_000);
+    expect(verified).toBe(true);
+    expect(scans).toBe(3);
+    expect(logs).toContain('process scan timed out, asking again');
+    expect(logs).not.toContain('process scan failed');
+  });
+
+  it('leaves the profile unverified when every scan times out until the deadline', async () => {
+    const limits: number[] = [];
+    const { verified, logs } = await verify((timeoutMs) => {
+      limits.push(timeoutMs);
+      throw timedOut();
+    }, 1_200);
+    expect(verified).toBe(false);
+    expect(limits.length).toBeGreaterThan(1);
+    expect(Math.max(...limits)).toBeLessThanOrEqual(1_200);
+    expect(logs).toContain('process scan failed: ETIMEDOUT');
+  });
+
+  it('does not ask again after a scan that failed for another reason', async () => {
+    let scans = 0;
+    const { verified, logs } = await verify(() => {
+      ++scans;
+      throw new Error('PowerShell exit 3');
+    }, 10_000);
+    expect(verified).toBe(false);
+    expect(scans).toBe(1);
+    expect(logs).toContain('process scan failed: PowerShell exit 3');
   });
 });
