@@ -7,7 +7,7 @@
  * substring, so that also runs the -moves and -lifecycle files).
  */
 
-import { assert, openSession, runScenario } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from './harness.mjs';
 import {
   activeTab,
   announcement,
@@ -108,7 +108,7 @@ runScenario('editor-nav-history', async ({ app, page, log }) => {
       ? [
           'Windows app-command',
           () =>
-            app.evaluate(({ BrowserWindow }) =>
+            evaluateMain(app, ({ BrowserWindow }) =>
               BrowserWindow.getAllWindows()[0].emit(
                 'app-command',
                 { preventDefault() {} },

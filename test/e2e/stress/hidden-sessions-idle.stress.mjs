@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { report } from '../attention-footer-helpers.mjs';
 import { installGitProbe, readGitProbe, resetGitProbe, statusCalls } from '../git-probe.mjs';
 import { openDoc } from '../goto-matrix.mjs';
-import { revealSessionRow } from '../harness.mjs';
+import { evaluateMain, revealSessionRow } from '../harness.mjs';
 import { patchMain } from '../main-process-patch.mjs';
 import {
   assertInvariant,
@@ -127,7 +127,7 @@ async function hiddenSessionsIdle({ app, page, log }) {
     [...idleRepos, ...showRepos],
   );
   const watches = () =>
-    app.evaluate(() => {
+    evaluateMain(app, () => {
       const s = globalThis.__hiddenIdle;
       return { all: s.all, live: { ...s.live }, max: { ...s.max }, paths: { ...s.paths } };
     });
@@ -181,7 +181,7 @@ async function hiddenSessionsIdle({ app, page, log }) {
   const settled = await waitUnwatched(gated, 15_000);
   log(`hidden repos released: ${JSON.stringify(gated.map((r) => settled.live[norm(r)]))}`);
   // The open phase showed every session once; "throughout" starts once that has settled.
-  await app.evaluate(() => globalThis.__hiddenIdle.resetMax());
+  await evaluateMain(app, () => globalThis.__hiddenIdle.resetMax());
 
   // ── S-idle: writers and 1 Hz sampling run together ─────────────────────────
   await resetGitProbe(app);
@@ -199,7 +199,8 @@ async function hiddenSessionsIdle({ app, page, log }) {
   while (Date.now() < writeEnd + SETTLE_MS) {
     const t = Date.now();
     const [cpu, w] = await Promise.all([
-      app.evaluate(
+      evaluateMain(
+        app,
         (electron) =>
           electron.app.getAppMetrics().find((m) => m.type === 'Browser')?.cpu?.percentCPUUsage ??
           null,
@@ -210,7 +211,7 @@ async function hiddenSessionsIdle({ app, page, log }) {
     await wait(Math.max(0, 1000 - (Date.now() - t)));
   }
   const writes = await writesP;
-  const rss = await app.evaluate(() => process.memoryUsage().rss);
+  const rss = await evaluateMain(app, () => process.memoryUsage().rss);
   const writeCalls = await readGitProbe(app);
   log(
     `write window ${Date.now() - writeStart} ms, ${writes.length} writes, ${samples.length} samples`,
@@ -254,7 +255,7 @@ async function hiddenSessionsIdle({ app, page, log }) {
     // Written while hidden, so only a catch-up run after the show can list it.
     const name = `agent-9-${i}.txt`;
     writeFileSync(join(repo, name), `${name}\n`);
-    const shownAt = await app.evaluate(() => Date.now());
+    const shownAt = await evaluateMain(app, () => Date.now());
     await activate(sid);
     const deadline = Date.now() + SHOW_TIMEOUT_MS;
     let refreshedAt;

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   openSession,
   runScenario,
   tapBridge,
@@ -61,7 +62,7 @@ await runScenario('terminal-kitty-keys', async ({ app, page, log }) => {
 
   const drainPtyIn = () => page.evaluate(() => window.__ptyIn.splice(0).join(''));
   const pressCtrlEnter = async () => {
-    await app.evaluate(({ BrowserWindow }) => {
+    await evaluateMain(app, ({ BrowserWindow }) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents;
       contents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', modifiers: ['control'] });
       contents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter', modifiers: ['control'] });

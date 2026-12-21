@@ -17,6 +17,7 @@ import {
 } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   launchApp,
   openSession,
   phase,
@@ -253,7 +254,7 @@ export async function driveGuestLinks(
     await shot(ann, invite, '01-invite');
     await button(invite, 'Copy invite').click();
     await button(invite, 'Copied').waitFor({ timeout });
-    let copiedInvite = await annApp.evaluate(({ clipboard }) => clipboard.readText());
+    let copiedInvite = await evaluateMain(annApp, ({ clipboard }) => clipboard.readText());
     assert(
       copiedInvite.replaceAll('\r\n', '\n').startsWith(codeBlock),
       'Copy invite did not copy the address and words',
@@ -301,13 +302,17 @@ export async function driveGuestLinks(
       await inviteText.waitFor({ timeout });
       await button(invite, 'Copy invite').click();
       await button(invite, 'Copied').waitFor({ timeout });
-      copiedInvite = await annApp.evaluate(({ clipboard }) => clipboard.readText());
+      copiedInvite = await evaluateMain(annApp, ({ clipboard }) => clipboard.readText());
       await openNewLink(sam, 'I have an invite');
     }
     await paste.click();
     await sam.keyboard.press('ControlOrMeta+a');
     // The two hidden Chromium instances can have separate clipboards under headless ozone.
-    await samApp.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), copiedInvite);
+    await evaluateMain(
+      samApp.app,
+      ({ clipboard }, text) => clipboard.writeText(text),
+      copiedInvite,
+    );
     await sam.keyboard.press('ControlOrMeta+v');
     await joinInvite.getByText(`Found ${address}`, { exact: false }).waitFor({ timeout });
     await visual(sam, joinInvite, 'NXS1_05-join-parsed');

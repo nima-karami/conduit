@@ -14,8 +14,10 @@
  * once the app is up, so startup-only functions are never credited, and `--affected` runs the full
  * suite for a change to one.
  */
+
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { evaluateMain } from './main-process-patch.mjs';
 
 const BUNDLES = ['webview.js', 'main.js'];
 const START = { callCount: true, detailed: false };
@@ -86,8 +88,9 @@ export function startCoverage(app, log = console.log) {
   tracked.set(app, entry);
   meta.launches++;
   writeMeta();
-  entry.host = app
-    .evaluate(async (_electron, start) => {
+  entry.host = evaluateMain(
+    app,
+    async (_electron, start) => {
       const inspector = process.mainModule.require('node:inspector');
       const session = new inspector.Session();
       session.connect();
@@ -99,8 +102,9 @@ export function startCoverage(app, log = console.log) {
       await post('Profiler.startPreciseCoverage', start);
       globalThis.__e2eCoverage = post;
       return true;
-    }, START)
-    .catch(warn);
+    },
+    START,
+  ).catch(warn);
   const begin = (page) => {
     if (entry.windows.length + 1 > meta.windows) {
       meta.windows = entry.windows.length + 1;
@@ -144,7 +148,7 @@ export async function stopCoverage(app) {
   if (!(await entry.host)) lost('host coverage never started');
   else {
     try {
-      const result = await app.evaluate(async () => {
+      const result = await evaluateMain(app, async () => {
         const { result: scripts } = await globalThis.__e2eCoverage('Profiler.takePreciseCoverage');
         return scripts.filter((s) => /[\\/]out[\\/]main\.js$/.test(s.url));
       });

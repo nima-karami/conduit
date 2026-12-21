@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchElectron,
   logicalLines,
@@ -44,7 +45,8 @@ const EXPECTED = [...RUN1, ...RUN2];
 const rowsOf = (page, id) => page.evaluate((s) => window.__terms?.[s]?.rows ?? 0, id);
 
 const setContentHeight = (app, h) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     ({ BrowserWindow }, size) => {
       const w = BrowserWindow.getAllWindows()[0];
       // The window's own minimum keeps the pane well above 12 rows.
@@ -82,7 +84,7 @@ async function waitCapQuiet(page, id, quietMs = 400) {
 /** Resize until the pane holds `rows`, then wait for ConPTY's repaint for it to go quiet. */
 async function resizeToRows(app, page, id, rows, pxPerRow) {
   const current = await rowsOf(page, id);
-  const [, h] = await app.evaluate(({ BrowserWindow }) =>
+  const [, h] = await evaluateMain(app, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].getContentSize(),
   );
   await setContentHeight(app, Math.round(h - (current - rows) * pxPerRow));

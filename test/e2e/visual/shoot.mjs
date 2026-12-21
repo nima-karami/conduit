@@ -33,6 +33,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { evaluateMain } from '../main-process-patch.mjs';
 import { EXIT_NOT_RUN } from '../platform.mjs';
 import { ensureFixtureRepo, setArchProposal } from './fixture-repo.mjs';
 import { selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
@@ -187,7 +188,11 @@ async function captureLibrary(ctx, scene) {
       .getByRole('cell', { name: 'Design refs, Skills' })
       .waitFor({ state: 'visible' });
   } else if (scene === 'settings-library-warning') {
-    await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), libraryHome);
+    await evaluateMain(
+      app,
+      (_electron, path) => globalThis.__pickDirHook.queue([path]),
+      libraryHome,
+    );
     await button('Add folder…').click();
     await page
       .getByRole('alertdialog', { name: 'Share this folder?' })
@@ -989,7 +994,8 @@ async function runTheme(theme, sceneNames, repo) {
   };
 
   try {
-    await app.evaluate(
+    await evaluateMain(
+      app,
       (electron, s) => electron.BrowserWindow.getAllWindows()[0].setContentSize(s.w, s.h),
       { w: width, h: height },
     );
@@ -1389,7 +1395,8 @@ async function captureOfflineGuest(page, profile, visual) {
 }
 
 function setHiddenSceneSize(app) {
-  return app.evaluate(
+  return evaluateMain(
+    app,
     ({ BrowserWindow }, size) => {
       const window = BrowserWindow.getAllWindows()[0];
       if (window.isVisible()) throw new Error('Visual verification requires a hidden window');
@@ -1495,7 +1502,8 @@ async function captureLinks(theme, sceneNames, withOffline) {
         const dialog = page.getByRole('dialog', { name: 'New session' });
         const start = dialog.getByRole('button', { name: 'Start session', exact: true });
         if (!(await start.isEnabled())) {
-          await electronApp.evaluate(
+          await evaluateMain(
+            electronApp,
             (_electron, dir) => globalThis.__pickDirHook.queue([dir]),
             userDataDir,
           );

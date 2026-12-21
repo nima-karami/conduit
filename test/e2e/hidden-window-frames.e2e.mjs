@@ -7,7 +7,7 @@
  * Asked from the main process, because Playwright's page dies with the crashed renderer.
  */
 
-import { assert, pollUntil, runScenario } from './harness.mjs';
+import { assert, evaluateMain, pollUntil, runScenario } from './harness.mjs';
 import {
   assertDraws,
   crashRenderer,
@@ -25,7 +25,7 @@ runScenario(
       const took = await probeWindowFrames(app, index);
       log(`${what}: 10 frames in ${assertDraws(took, what)} ms`);
     };
-    const shown = await app.evaluate(({ BrowserWindow }) =>
+    const shown = await evaluateMain(app, ({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().some((w) => w.isVisible()),
     );
     assert(!shown, 'no window is shown, so the rates below are those of hidden windows');
@@ -67,18 +67,22 @@ runScenario(
       },
       { url: PAGE, probe: framesProbe },
     );
-    const tab = await app.evaluate(() => globalThis.__webTabFrames);
+    const tab = await evaluateMain(app, () => globalThis.__webTabFrames);
     log(`a web tab: 10 frames in ${assertDraws(tab, 'a web tab')} ms`);
 
     const pid = await crashRenderer(app, 1);
     const back = await pollUntil(
       () =>
-        app.evaluate(async ({ BrowserWindow }, before) => {
-          const { webContents } = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id)[1];
-          if (webContents.isCrashed() || webContents.isLoading()) return false;
-          if (webContents.getOSProcessId() === before) return false;
-          return webContents.executeJavaScript('!!document.querySelector("#root > *")');
-        }, pid),
+        evaluateMain(
+          app,
+          async ({ BrowserWindow }, before) => {
+            const { webContents } = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id)[1];
+            if (webContents.isCrashed() || webContents.isLoading()) return false;
+            if (webContents.getOSProcessId() === before) return false;
+            return webContents.executeJavaScript('!!document.querySelector("#root > *")');
+          },
+          pid,
+        ),
       30000,
     );
     assert(back, 'the crashed window came back');

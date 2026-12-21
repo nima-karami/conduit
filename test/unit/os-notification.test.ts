@@ -19,8 +19,6 @@ const electron = Object.defineProperty({}, 'Notification', {
   get: () => class {},
 });
 const app = {
-  evaluate: async (evaluate: (module: object, arg: unknown) => unknown, arg?: unknown) =>
-    evaluate(electron, arg),
   async evaluateHandle<T, Args extends unknown[]>(
     evaluate: (module: object, ...args: Args) => Promise<T>,
     ...args: Args
@@ -28,7 +26,7 @@ const app = {
     const result = evaluate(electron, ...args);
     const value = await result;
     if (value !== undefined) {
-      expect(Reflect.get(globalThis, '__conduitSpySnapshot')).toBe(result);
+      expect(Reflect.get(globalThis, '__conduitMainResults').has(result)).toBe(true);
       expect(typeof value).toBe('string');
     }
     return { jsonValue: async () => value, dispose() {} };
@@ -36,11 +34,10 @@ const app = {
 };
 
 afterEach(() => {
-  Reflect.deleteProperty(globalThis, '__conduitMainPatchAcknowledgement');
   Reflect.deleteProperty(globalThis, '__conduitE2eNotification');
   Reflect.deleteProperty(globalThis, '__notificationClicks');
   Reflect.deleteProperty(globalThis, '__spyCalls');
-  Reflect.deleteProperty(globalThis, '__conduitSpySnapshot');
+  Reflect.deleteProperty(globalThis, '__conduitMainResults');
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -66,7 +63,7 @@ it('installs the shared recorder without redefining the Electron export', async 
       args: [{ title: 'Conduit', body: 'build finished on studio' }],
     }),
   ]);
-  expect(globalThis).toHaveProperty('__conduitSpySnapshot', expect.any(Promise));
+  expect(globalThis).toHaveProperty('__conduitMainResults', expect.any(Set));
   expect(native.supported).not.toHaveBeenCalled();
   expect(native.show).not.toHaveBeenCalled();
   await clickNotification(app, 'build finished on studio');

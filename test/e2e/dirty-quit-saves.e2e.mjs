@@ -16,9 +16,9 @@ import {
   waitExit,
   windowCount,
 } from './dirty-quit-helpers.mjs';
-import { patchMain } from './main-process-patch.mjs';
+import { evaluateMain, patchMain } from './main-process-patch.mjs';
 
-const quit = (app) => app.evaluate(({ app: a }) => a.quit());
+const quit = (app) => evaluateMain(app, ({ app: a }) => a.quit());
 const disk = (root) => readFileSync(join(root, 'a.ts'), 'utf8');
 
 await runPhases('dirty-quit-saves', {

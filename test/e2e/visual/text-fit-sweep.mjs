@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FAKE_AGENT, FAKE_AGENT_ID, isolatedHome } from '../conduit-mcp-helpers.mjs';
 import {
+  evaluateMain,
   finishScenario,
   launchApp,
   openChangesTab,
@@ -455,9 +456,13 @@ const SCENES = {
   /** The update notices as the updater and the post-update launch deliver them. */
   async 'update-toasts'(c) {
     const deliver = (msg) =>
-      c.app.evaluate(({ BrowserWindow }, m) => {
-        for (const w of BrowserWindow.getAllWindows()) w.webContents.send('to-webview', m);
-      }, msg);
+      evaluateMain(
+        c.app,
+        ({ BrowserWindow }, m) => {
+          for (const w of BrowserWindow.getAllWindows()) w.webContents.send('to-webview', m);
+        },
+        msg,
+      );
     await deliver({ type: 'releaseNotes', version: '0.80.1', notes: '- Fixed', showToast: true });
     await deliver({ type: 'updateStatus', status: 'downloading', version: '0.80.2', percent: 42 });
     // The post-update toast shows once per launch and an earlier scene may have closed it; the
@@ -723,7 +728,8 @@ async function capturePass({
 
   const sessions = [];
   try {
-    await app.evaluate(
+    await evaluateMain(
+      app,
       (electron, s) => electron.BrowserWindow.getAllWindows()[0].setContentSize(s.w, s.h),
       { w: width, h: height },
     );

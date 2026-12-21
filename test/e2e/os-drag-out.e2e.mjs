@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import {
   assert,
   closeApp,
+  evaluateMain,
   openSession,
   runScenario,
   showRightView,
@@ -45,7 +46,8 @@ mkdirSync(win32.resolve(project, 'docs'));
  * and will-download handlers the page cannot observe.
  */
 const waitLogCount = (app, { log, kind = null, min, timeout }) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     (_e, a) =>
       new Promise((resolve) => {
         const deadline = Date.now() + a.timeout;
@@ -61,20 +63,25 @@ const waitLogCount = (app, { log, kind = null, min, timeout }) =>
     { log, kind, min, timeout },
   );
 const DOWNLOAD_LOG = '__conduitDownloadLog';
-const downloadLog = (app) => app.evaluate(() => globalThis.__conduitDownloadLog);
+const downloadLog = (app) => evaluateMain(app, () => globalThis.__conduitDownloadLog);
 /** The app window's webContents id, and a real download it starts (not a drag). */
 const appContentsId = (app) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     ({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('index.html'))
         ?.webContents.id,
   );
 const pageDownload = (app, url) =>
-  app.evaluate(({ BrowserWindow }, u) => {
-    BrowserWindow.getAllWindows()
-      .find((w) => w.webContents.getURL().includes('index.html'))
-      ?.webContents.downloadURL(u);
-  }, url);
+  evaluateMain(
+    app,
+    ({ BrowserWindow }, u) => {
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().includes('index.html'))
+        ?.webContents.downloadURL(u);
+    },
+    url,
+  );
 const dragStartOn = (locator) =>
   locator.evaluate((el) => {
     const dt = new DataTransfer();
@@ -118,7 +125,7 @@ await runScenario('os-drag-out', async ({ app, page, log }) => {
     );
   }
 
-  const clip = await app.evaluate(() => globalThis.__conduitClipboardLog);
+  const clip = await evaluateMain(app, () => globalThis.__conduitClipboardLog);
   assert(Array.isArray(clip), '__conduitClipboardLog is installed under CONDUIT_E2E');
   const toasts = await page.locator('.toast--error').count();
   if (WIN32_OS_CLIPBOARD) {
@@ -180,7 +187,7 @@ await runScenario('os-drag-out', async ({ app, page, log }) => {
   log('file tab dragstart → DownloadURL + host grant ✓');
 
   const allow = (url) =>
-    app.evaluate((_e, a) => globalThis.__conduitAllowDownload(a.url, a.cid), { url, cid });
+    evaluateMain(app, (_e, a) => globalThis.__conduitAllowDownload(a.url, a.cid), { url, cid });
   assert((await allow(otherUrl)) === false, 'another file than the armed one is refused');
   // allow() above records a 'download' entry too, so wait for one beyond the current count.
   const downloadsBefore = (await downloadLog(app)).filter((e) => e.kind === 'download').length;

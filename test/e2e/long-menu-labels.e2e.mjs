@@ -2,7 +2,7 @@ import { copyFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { isolatedHome } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, launchApp, profileDir, REPO } from './harness.mjs';
+import { assert, evaluateMain, finishScenario, launchApp, profileDir, REPO } from './harness.mjs';
 
 const profile = profileDir('long-menu-labels');
 const fixture = join(profile, 'fixture.html');
@@ -155,16 +155,20 @@ try {
   });
   const [page] = await Promise.all([
     app.waitForEvent('window'),
-    app.evaluate(async ({ BrowserWindow }, path) => {
-      const fixtureWindow = new BrowserWindow({
-        width: 600,
-        height: 560,
-        useContentSize: true,
-        show: false,
-      });
-      await fixtureWindow.loadFile(path);
-      fixtureWindow.setContentSize(600, 560);
-    }, fixture),
+    evaluateMain(
+      app,
+      async ({ BrowserWindow }, path) => {
+        const fixtureWindow = new BrowserWindow({
+          width: 600,
+          height: 560,
+          useContentSize: true,
+          show: false,
+        });
+        await fixtureWindow.loadFile(path);
+        fixtureWindow.setContentSize(600, 560);
+      },
+      fixture,
+    ),
   ]);
   await page.waitForFunction(() => innerWidth === 600 && innerHeight === 560);
   const trigger = page.getByRole('button', { name: 'Workspace font' });

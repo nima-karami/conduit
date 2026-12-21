@@ -30,7 +30,7 @@ import {
   row,
   runFileIntegrity,
 } from './file-integrity-helpers.mjs';
-import { assert } from './harness.mjs';
+import { assert, evaluateMain } from './harness.mjs';
 
 async function phaseFileRename({ app, page, root, log, shot }) {
   await setMode(page, 'off');
@@ -143,7 +143,7 @@ async function phaseFolderRename({ app, page, root, log, shot }) {
   await waitFor(() => disk(root, 'dir2/c.ts') === 'ZYone\n', 'auto save to write dir2/c.ts');
   await sleep(500);
   assert(!existsSync(join(root, 'dir')), 'the old folder is never recreated');
-  const orphan = (await app.evaluate(() => global.__writeSpy)).filter((w) =>
+  const orphan = (await evaluateMain(app, () => global.__writeSpy)).filter((w) =>
     w.path.replace(/\\/g, '/').endsWith('/dir/c.ts'),
   );
   assert(orphan.length === 0, `no write targeted dir/c.ts (${orphan.length})`);

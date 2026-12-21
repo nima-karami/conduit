@@ -18,6 +18,7 @@ import {
   assert,
   clearSpyCalls,
   closeApp,
+  evaluateMain,
   getSpyCalls,
   openSession,
   pollUntil,
@@ -145,7 +146,8 @@ runScenario('middle-click-terminal', async ({ app, page, log }) => {
   assert(bg.ok === true, `path link should activate, got ${JSON.stringify(bg)}`);
   // Polls the host spy until `n` openExternal calls exist or `ms` pass; returns the count.
   const openExternalCount = (n, ms) =>
-    app.evaluate(
+    evaluateMain(
+      app,
       (_, { n, ms }) =>
         new Promise((resolve) => {
           const t0 = Date.now();

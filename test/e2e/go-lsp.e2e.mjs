@@ -28,6 +28,7 @@ import {
 import {
   assert,
   closeApp,
+  evaluateMain,
   installUriPathKey,
   launchApp,
   openSession,
@@ -482,7 +483,7 @@ runScenario('go-lsp', async ({ app, page, log }) => {
   const sid = await openSession(page, { path: dir });
 
   // ── Workspace Trust T1: an untrusted folder is Restricted — no gopls process at all ──
-  const appPid = await app.evaluate(() => process.pid);
+  const appPid = await evaluateMain(app, () => process.pid);
   const opened = await openGoDoc(page, main);
   log(`lsp:open → ${JSON.stringify(opened)}`);
   assert(
@@ -571,7 +572,9 @@ runScenario('go-lsp', async ({ app, page, log }) => {
 
   // ── E7: no orphans after a normal quit ──
   const live = await waitReady(page, log);
-  const profile = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
+  const profile = await evaluateMain(app, ({ app: electronApp }) =>
+    electronApp.getPath('userData'),
+  );
   const quitTree = recordTree(live.pid);
   log(`recorded gopls tree before quit: ${quitTree.map((p) => `${p.name}:${p.pid}`).join(', ')}`);
   assert(/gopls/i.test(quitTree[0].name), `snapshot pid ${live.pid} is not gopls`);
@@ -599,7 +602,7 @@ runScenario('go-lsp', async ({ app, page, log }) => {
     );
     // Asked of the main process itself: Playwright's app.process() is a launcher PARENT of the
     // real Electron main on Windows, and killing it leaves the app (and gopls) running.
-    const mainPid = await second.app.evaluate(() => process.pid);
+    const mainPid = await evaluateMain(second.app, () => process.pid);
     assert(
       killTree.some((p) => p.pid === s2.pid) && recordTree(mainPid).some((p) => p.pid === s2.pid),
       `gopls ${s2.pid} is not a descendant of the main process ${mainPid}`,

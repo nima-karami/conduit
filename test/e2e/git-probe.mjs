@@ -4,7 +4,7 @@
  * `runGitBin` (src/git-exec.ts) reads the property at call time, so the patch sees every call.
  */
 
-import { patchMain } from './main-process-patch.mjs';
+import { evaluateMain, patchMain } from './main-process-patch.mjs';
 
 const PROBE_CAP = 200000;
 
@@ -41,7 +41,7 @@ export async function installGitProbe(app) {
 
 /** @param app Playwright ElectronApplication (the harness resolves playwright by path, never by bare import) */
 export async function resetGitProbe(app) {
-  await app.evaluate(() => {
+  await evaluateMain(app, () => {
     if (globalThis.__gitProbe) globalThis.__gitProbe.calls = [];
   });
 }
@@ -51,7 +51,7 @@ export async function resetGitProbe(app) {
  * @returns {Promise<Array<{at:number; cwd:string; sub:string; args:string[]}>>}
  */
 export async function readGitProbe(app) {
-  return app.evaluate(() => globalThis.__gitProbe?.calls ?? []);
+  return evaluateMain(app, () => globalThis.__gitProbe?.calls ?? []);
 }
 
 /** The change-list read: `status --porcelain -z --untracked-files=all` (src/project-info.ts). */

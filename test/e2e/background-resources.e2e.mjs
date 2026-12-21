@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openSession, runScenario, shutdownApp } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario, shutdownApp } from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 runScenario('background-resources', async ({ app, page, log }) => {
@@ -61,38 +61,38 @@ runScenario('background-resources', async ({ app, page, log }) => {
     const ids = [];
     for (let i = 0; i < 8; i++) {
       ids.push(await openSession(page, { path: folder }));
-      await app.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+      await evaluateMain(app, () => new Promise((resolve) => setTimeout(resolve, 500)));
     }
     await page.evaluate(
       (shown) => window.agentDeck.post({ type: 'visible', ids: shown }),
       [ids[6], ids[7]],
     );
-    await app.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+    await evaluateMain(app, () => new Promise((resolve) => setTimeout(resolve, 1000)));
     assert(
-      (await app.evaluate(() => globalThis.__resources.handles)) === 1,
+      (await evaluateMain(app, () => globalThis.__resources.handles)) === 1,
       'one shared watch for eight sessions, and no git-dir watch beside it',
     );
-    await app.evaluate(() => {
+    await evaluateMain(app, () => {
       globalThis.__resources.calls = 0;
       globalThis.__resources.commands = [];
     });
     writeFileSync(head, readFileSync(head, 'utf8'));
-    await app.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1000)));
-    const calls = await app.evaluate(() => globalThis.__resources.calls);
+    await evaluateMain(app, () => new Promise((resolve) => setTimeout(resolve, 1000)));
+    const calls = await evaluateMain(app, () => globalThis.__resources.calls);
     assert(
       calls > 0 && calls <= 8,
       `split-visible shared root refresh is bounded: ${calls} git commands`,
     );
     await page.evaluate(() => window.agentDeck.post({ type: 'visible', ids: [] }));
-    await app.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
-    await app.evaluate(() => {
+    await evaluateMain(app, () => new Promise((resolve) => setTimeout(resolve, 300)));
+    await evaluateMain(app, () => {
       globalThis.__resources.calls = 0;
     });
     writeFileSync(head, readFileSync(head, 'utf8'));
-    await app.evaluate(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await evaluateMain(app, () => new Promise((resolve) => setTimeout(resolve, 600)));
     assert(
-      (await app.evaluate(() => globalThis.__resources.calls)) === 0,
-      `hidden sessions defer Git interrogation: ${JSON.stringify(await app.evaluate(() => globalThis.__resources.commands))}`,
+      (await evaluateMain(app, () => globalThis.__resources.calls)) === 0,
+      `hidden sessions defer Git interrogation: ${JSON.stringify(await evaluateMain(app, () => globalThis.__resources.commands))}`,
     );
     const marker = `BACKGROUND_${Date.now()}`;
     await page.evaluate(
@@ -106,9 +106,9 @@ runScenario('background-resources', async ({ app, page, log }) => {
       { timeout: 10000 },
     );
     await page.evaluate((id) => window.agentDeck.post({ type: 'visible', ids: [id] }), ids[0]);
-    await app.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+    await evaluateMain(app, () => new Promise((resolve) => setTimeout(resolve, 1000)));
     assert(
-      (await app.evaluate(() => globalThis.__resources.calls)) > 0,
+      (await evaluateMain(app, () => globalThis.__resources.calls)) > 0,
       'returning to a hidden session refreshes Git',
     );
     await page.evaluate(

@@ -20,6 +20,7 @@ import {
   answerQuitAsks,
   assert,
   closeApp,
+  evaluateMain,
   openSession,
   removeDir,
   runScenario,
@@ -34,15 +35,16 @@ const SETTLE_MS = 3000;
 const MARKER = '@sr3marker/*';
 
 const slash = (p) => p.replace(/\\/g, '/');
-const hold = (app, at) => app.evaluate((_, a) => global.__conduitHold.hold(a), at);
-const release = (app, at) => app.evaluate((_, a) => global.__conduitHold.release(a), at);
-const indexState = (app) => app.evaluate(() => global.__conduitHold.indexState());
-const windowIds = (app) => app.evaluate((e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
+const hold = (app, at) => evaluateMain(app, (_, a) => global.__conduitHold.hold(a), at);
+const release = (app, at) => evaluateMain(app, (_, a) => global.__conduitHold.release(a), at);
+const indexState = (app) => evaluateMain(app, () => global.__conduitHold.indexState());
+const windowIds = (app) =>
+  evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
 
 async function waitHeld(app, at, what) {
   const deadline = Date.now() + BUDGET_MS;
   while (Date.now() < deadline) {
-    if ((await app.evaluate((_, a) => global.__conduitHold.heldCount(a), at)) > 0) return;
+    if ((await evaluateMain(app, (_, a) => global.__conduitHold.heldCount(a), at)) > 0) return;
     await new Promise((r) => setTimeout(r, 100));
   }
   assert(false, what);
@@ -101,7 +103,7 @@ function makeFolder(parent, name) {
 /** Close a window and wait until it is gone. */
 async function closeWindow(app, id, what) {
   await answerQuitAsks(app, { proceed: true });
-  await app.evaluate((e, w) => e.BrowserWindow.fromId(w)?.close(), id);
+  await evaluateMain(app, (e, w) => e.BrowserWindow.fromId(w)?.close(), id);
   const closeBy = Date.now() + BUDGET_MS;
   while ((await windowIds(app)).includes(id)) {
     assert(Date.now() < closeBy, what);
@@ -125,7 +127,10 @@ async function assertNoStateFor(app, dir, id, what) {
 runScenario('index-window-streams', async ({ app, page, log }) => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'conduit-index-window-streams-')));
   try {
-    assert(await app.evaluate(() => !!global.__conduitHold), 'the smoke-only holds are installed');
+    assert(
+      await evaluateMain(app, () => !!global.__conduitHold),
+      'the smoke-only holds are installed',
+    );
     const ws = makeFolder(root, 'ws');
     const late = makeFolder(root, 'late');
     const seeded = makeFolder(root, 'seeded');

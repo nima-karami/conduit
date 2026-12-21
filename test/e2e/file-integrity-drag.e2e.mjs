@@ -28,7 +28,7 @@ import {
   row,
   runFileIntegrity,
 } from './file-integrity-helpers.mjs';
-import { assert } from './harness.mjs';
+import { assert, evaluateMain } from './harness.mjs';
 import { dragFilesTo } from './native-file-drag-helpers.mjs';
 
 async function phaseDragMove({ app, page, root, log }) {
@@ -49,7 +49,7 @@ async function phaseDragMove({ app, page, root, log }) {
   await page.keyboard.press('Control+S');
   await waitFor(() => disk(root, 'mdir/m.ts') === 'Mone\n', 'Ctrl+S to write mdir/m.ts');
   assert(!existsSync(join(root, 'm.ts')), 'the old m.ts is never recreated');
-  const old = (await app.evaluate(() => global.__writeSpy)).filter(
+  const old = (await evaluateMain(app, () => global.__writeSpy)).filter(
     (w) =>
       w.path.replace(/\\/g, '/').toLowerCase() ===
       join(root, 'm.ts').replace(/\\/g, '/').toLowerCase(),

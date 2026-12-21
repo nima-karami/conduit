@@ -19,6 +19,7 @@ import {
   assert,
   assertFontsHeldBack,
   assertFontsPending,
+  evaluateMain,
   finishScenario,
   holdBackLocalFonts,
   launchElectron,
@@ -66,7 +67,8 @@ writeFileSync(
 );
 
 const setContentSize = (app, w, h) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     ({ BrowserWindow }, size) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(size.w, size.h);
     },

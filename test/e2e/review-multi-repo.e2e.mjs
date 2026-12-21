@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   openReview,
   openSession,
   pollUntil,
@@ -337,7 +338,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
     window.agentDeck.post({ type: 'updateServerSettings', patch: { trackCwd: true } }),
   );
   await page.setViewportSize({ width: 1440, height: 860 });
-  const userDataDir = await app.evaluate((e) => e.app.getPath('userData'));
+  const userDataDir = await evaluateMain(app, (e) => e.app.getPath('userData'));
   const marksPath = join(userDataDir, 'review-marks.json');
 
   const sid = await openSession(page, { path: fx.home, roots: [fx.ci] });

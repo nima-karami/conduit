@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import {
   answerQuitAsks,
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -111,7 +112,9 @@ try {
   assert(sidA, 'Expected a session id for A in window 1');
 
   // ── New Window via win:new → 2nd window appears ─────────────────────────────
-  const idsBefore = await app.evaluate((e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
+  const idsBefore = await evaluateMain(app, (e) =>
+    e.BrowserWindow.getAllWindows().map((w) => w.id),
+  );
   const win2Promise = app.waitForEvent('window', { timeout: 20000 });
   await page1.evaluate(() => window.agentDeck.post({ type: 'win:new' }));
   const page2 = await win2Promise;
@@ -120,10 +123,11 @@ try {
   await tap(page2);
   log('window-2 opened');
 
-  const winCount = await app.evaluate((e) => e.BrowserWindow.getAllWindows().length);
+  const winCount = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length);
   assert(winCount === 2, `Expected 2 windows after win:new, got ${winCount}`);
   // Identify window 2's BrowserWindow id (the one not present before win:new).
-  const win2Id = await app.evaluate(
+  const win2Id = await evaluateMain(
+    app,
     (e, before) =>
       e.BrowserWindow.getAllWindows()
         .map((w) => w.id)
@@ -407,7 +411,8 @@ try {
   // unambiguous. (Under CONDUIT_E2E the windows are hidden; setBounds still applies.)
   // minWidth/minHeight (900×560) + DPI scaling mean a smaller request is clamped, so place
   // the windows far apart on x to keep them non-overlapping after clamping.
-  await app.evaluate(
+  await evaluateMain(
+    app,
     (e, { w1id, w2id }) => {
       e.BrowserWindow.fromId(w1id)?.setBounds({ x: 0, y: 50, width: 900, height: 560 });
       e.BrowserWindow.fromId(w2id)?.setBounds({ x: 1100, y: 50, width: 900, height: 560 });
@@ -415,9 +420,13 @@ try {
     { w1id: await page1.evaluate(() => window.__winId), w2id: win2Id },
   );
   // setBounds is synchronous in the host, so getBounds already reflects it.
-  const b1 = await app.evaluate((e, id) => e.BrowserWindow.fromId(id)?.getBounds(), win2Id);
+  const b1 = await evaluateMain(app, (e, id) => e.BrowserWindow.fromId(id)?.getBounds(), win2Id);
   const w1Id = await page1.evaluate(() => window.__winId);
-  const w1Bounds = await app.evaluate((e, id) => e.BrowserWindow.fromId(id)?.getBounds(), w1Id);
+  const w1Bounds = await evaluateMain(
+    app,
+    (e, id) => e.BrowserWindow.fromId(id)?.getBounds(),
+    w1Id,
+  );
   log('window bounds: w1 =', JSON.stringify(w1Bounds), 'w2 =', JSON.stringify(b1));
 
   // ── DROP OVER WINDOW-1: S moves window-2 → window-1, PTY survives ─────────────
@@ -474,7 +483,7 @@ try {
 
   // ── DROP OVER SOURCE WINDOW: no-op (S stays put, no new window) ───────────────
   // S now lives in window-1. Drop at a point inside window-1's own bounds → no-op.
-  const winsBeforeNoop = await app.evaluate((e) => e.BrowserWindow.getAllWindows().length);
+  const winsBeforeNoop = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length);
   await page1.evaluate(
     ({ id, p }) =>
       window.agentDeck.post({
@@ -492,7 +501,7 @@ try {
     sidS,
     'DROP-ON-SOURCE: S left window-1 (it must stay: no-op)',
   );
-  const winsAfterNoop = await app.evaluate((e) => e.BrowserWindow.getAllWindows().length);
+  const winsAfterNoop = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length);
   assert(
     winsAfterNoop === winsBeforeNoop,
     `DROP-ON-SOURCE: no new window (had ${winsBeforeNoop}, now ${winsAfterNoop})`,
@@ -500,8 +509,8 @@ try {
   log('PASS drag drop-on-source: dropping S back on window-1 was a no-op ✓');
 
   // ── DROP ON EMPTY DESKTOP: tear out a NEW window with S ──────────────────────
-  const winsBeforeTear = await app.evaluate((e) => e.BrowserWindow.getAllWindows().length);
-  const winIdsBeforeTear = await app.evaluate((e) =>
+  const winsBeforeTear = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length);
+  const winIdsBeforeTear = await evaluateMain(app, (e) =>
     e.BrowserWindow.getAllWindows().map((w) => w.id),
   );
   // A point far from both windows (both live in the 50..1400 x-band above) → no window there.
@@ -521,12 +530,13 @@ try {
     .then(() => true)
     .catch(() => false);
   assert(tornOut, 'DROP-ON-DESKTOP: a new window must spawn for the tear-out');
-  const winsAfterTear = await app.evaluate((e) => e.BrowserWindow.getAllWindows().length);
+  const winsAfterTear = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length);
   assert(
     winsAfterTear === winsBeforeTear + 1,
     `DROP-ON-DESKTOP: exactly one new window (had ${winsBeforeTear}, now ${winsAfterTear})`,
   );
-  const newWinId = await app.evaluate(
+  const newWinId = await evaluateMain(
+    app,
     (e, before) =>
       e.BrowserWindow.getAllWindows()
         .map((w) => w.id)
@@ -580,13 +590,15 @@ try {
     .catch(() => {});
   // The torn-out window now owns nothing; every close is still asked, so answer it.
   await answerQuitAsks(app, { proceed: true });
-  await app.evaluate((e, id) => e.BrowserWindow.fromId(id)?.close(), newWinId);
-  await app
-    .evaluate((e, n) => {
+  await evaluateMain(app, (e, id) => e.BrowserWindow.fromId(id)?.close(), newWinId);
+  await evaluateMain(
+    app,
+    (e, n) => {
       // best-effort settle handled by poll below
       return e.BrowserWindow.getAllWindows().length === n;
-    }, 2)
-    .catch(() => {});
+    },
+    2,
+  ).catch(() => {});
 
   // Re-align the close section below: window-2 now owns the moved session S; kill it there.
   await page2.evaluate((id) => window.agentDeck.post({ type: 'kill', id }), sidS);
@@ -600,12 +612,14 @@ try {
   await page2
     .waitForFunction(() => (window.__sessions || []).length === 0, null, { timeout: 10000 })
     .catch(() => {});
-  await app.evaluate((e, id) => e.BrowserWindow.fromId(id)?.close(), win2Id);
+  await evaluateMain(app, (e, id) => e.BrowserWindow.fromId(id)?.close(), win2Id);
   // Poll for window-1-only.
   let oneLeft = false;
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
-    const n = await app.evaluate((e) => e.BrowserWindow.getAllWindows().length).catch(() => -1);
+    const n = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length).catch(
+      () => -1,
+    );
     if (n === 1) {
       oneLeft = true;
       break;

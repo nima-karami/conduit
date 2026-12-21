@@ -17,7 +17,15 @@ import {
   waitForSubmits,
   workFolder,
 } from './auto-resume-helpers.mjs';
-import { assert, closeApp, hcTerminalOf, openSession, phase, runScenario } from './harness.mjs';
+import {
+  assert,
+  closeApp,
+  evaluateMain,
+  hcTerminalOf,
+  openSession,
+  phase,
+  runScenario,
+} from './harness.mjs';
 
 const RESET_IN_S = 20;
 const profile = autoResumeProfile('auto-resume-windowless');
@@ -36,9 +44,9 @@ await runScenario(
 
       phase('quit: no window, no app');
       await closeApp(app, page);
-      const windows = await app
-        .evaluate((e) => e.BrowserWindow.getAllWindows().length)
-        .catch(() => 0);
+      const windows = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().length).catch(
+        () => 0,
+      );
       assert(windows === 0, `${windows} window(s) still open`);
       assert(
         hcTerminalOf(userDataDir, sid)?.address === terminal.address,

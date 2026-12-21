@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   openSession,
   pollUntil,
   runCommand,
@@ -54,7 +55,7 @@ const panel = (page) => page.locator('#right-pane');
 
 /** The persisted settings the host owns; absent until the first change (= defaults). */
 async function readSettings(app) {
-  const dir = await app.evaluate(({ app: a }) => a.getPath('userData'));
+  const dir = await evaluateMain(app, ({ app: a }) => a.getPath('userData'));
   const file = join(dir, 'settings.json');
   if (!existsSync(file)) return null;
   try {

@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { serialize } from 'node:v8';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -17,9 +18,9 @@ function fakeApp({ hostFails = false } = {}) {
   const onWindow: ((p: Page) => void)[] = [];
   const pages: Page[] = [{}];
   const app = {
-    evaluate: async (_fn: unknown, arg?: unknown) => {
+    evaluateHandle: async (_fn: unknown, { arg }: { arg: unknown }) => {
       if (hostFails) throw new Error('host gone');
-      return arg ? true : [];
+      return { jsonValue: async () => serialize(arg ? true : []).toString('base64'), dispose() {} };
     },
     context: () => ({
       newCDPSession: async (page: Page) => ({

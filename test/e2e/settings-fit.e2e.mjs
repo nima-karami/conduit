@@ -15,7 +15,7 @@ import {
   tapMcp,
   until,
 } from './conduit-mcp-helpers.mjs';
-import { assert, runScenario } from './harness.mjs';
+import { assert, evaluateMain, runScenario } from './harness.mjs';
 
 const MIN_GAP = 8;
 const userDataDir = fakeAgentProfile('settings-fit');
@@ -102,7 +102,7 @@ await runScenario(
     const wide = `settings-fit ${'/very/long/unbroken/path/segment'.repeat(12)}`;
     await page.evaluate((message) => window.agentDeck.post({ type: 'log', message }), wide);
 
-    await app.evaluate((electron) =>
+    await evaluateMain(app, (electron) =>
       electron.BrowserWindow.getAllWindows()[0].setContentSize(900, 560),
     );
     await page.waitForFunction(() => window.innerWidth === 900);

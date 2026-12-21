@@ -15,7 +15,7 @@
  */
 
 import { realpathSync } from 'node:fs';
-import { assert, installUriPathKey, showRightView } from './harness.mjs';
+import { assert, evaluateMain, installUriPathKey, showRightView } from './harness.mjs';
 import { uriPathKey } from './platform.mjs';
 
 export { uriPathKey };
@@ -146,7 +146,8 @@ export async function waitForIndexStarted(page) {
  */
 export async function openDoc(app, page, sessionId, absPath) {
   const p = absPath.replace(/\\/g, '/');
-  await app.evaluate(
+  await evaluateMain(
+    app,
     (electron, { path, sid }) => {
       const w = electron.BrowserWindow.getAllWindows()[0];
       w?.webContents.send('to-webview', {

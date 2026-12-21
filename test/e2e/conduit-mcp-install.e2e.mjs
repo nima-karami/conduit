@@ -37,6 +37,7 @@ import {
 } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   openSession,
   profileDir,
   runScenario,
@@ -71,7 +72,9 @@ await runScenario(
     writeFileSync(configPath, JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
     mkdirSync(join(homeDir, '.claude'), { recursive: true });
     writeFileSync(settingsPath, JSON.stringify(USER_SETTINGS));
-    const runtimeHome = await app.evaluate(() => process.getBuiltinModule('node:os').homedir());
+    const runtimeHome = await evaluateMain(app, () =>
+      process.getBuiltinModule('node:os').homedir(),
+    );
     assert(
       normalizePath(runtimeHome) === normalizePath(homeDir),
       `Electron homedir ${runtimeHome} should be the isolated ${homeDir}`,

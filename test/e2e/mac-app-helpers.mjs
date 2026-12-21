@@ -7,6 +7,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   fixtureMkdtemp,
   logicalLines,
   pollUntil,
@@ -47,7 +48,7 @@ export async function until(fn, what, timeoutMs = 15_000, intervalMs = 50) {
 }
 
 export const windowIds = (app) =>
-  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.id));
+  evaluateMain(app, ({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.id));
 
 export const windowCount = (app, count) =>
   until(async () => (await windowIds(app)).length === count, `${count} open window(s)`);
@@ -64,7 +65,7 @@ export const focusWindow = async (app, page) =>
 
 /** The Dock click of a running app. */
 export const clickDock = (app) =>
-  app.evaluate(({ app: electronApp }) => {
+  evaluateMain(app, ({ app: electronApp }) => {
     electronApp.emit('activate', {}, false);
   });
 
@@ -206,7 +207,7 @@ export async function setServerSetting(page, patch) {
  * enabled, type }] }` per top-level menu, or null when none is set.
  */
 export const readAppMenu = (app) =>
-  app.evaluate(({ Menu }) => {
+  evaluateMain(app, ({ Menu }) => {
     const menu = Menu.getApplicationMenu();
     if (!menu) return null;
     return menu.items.map((top) => ({
@@ -254,7 +255,8 @@ export async function clickAppMenu(app, menuLabel, itemLabel, { pointer = true }
     async () => (await appMenuItem(app, menuLabel, itemLabel)).enabled,
     `${menuLabel} > ${itemLabel} to be enabled; macOS runs nothing else`,
   );
-  await app.evaluate(
+  await evaluateMain(
+    app,
     ({ Menu }, [top, label, triggeredByAccelerator]) => {
       const submenu = Menu.getApplicationMenu().items.find((m) => m.label === top).submenu;
       submenu.items

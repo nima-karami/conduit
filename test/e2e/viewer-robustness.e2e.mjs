@@ -43,7 +43,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { assert, closeApp, openSession, runScenario, showRightView } from './harness.mjs';
+import {
+  assert,
+  closeApp,
+  evaluateMain,
+  openSession,
+  runScenario,
+  showRightView,
+} from './harness.mjs';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Fixture generation (no dependencies: PNG is hand-encoded, PDF hand-written)
@@ -311,13 +318,17 @@ const probeOverlay = () => {
 /** Resize the (hidden) window, or just read its width with `width = 0`. setBounds still
  *  applies to a window launched with `show: false`, so the renderer really re-lays out. */
 async function resizeWindow(app, width) {
-  return app.evaluate(({ BrowserWindow }, w) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (!win) return 0;
-    const b = win.getBounds();
-    if (w > 0) win.setBounds({ ...b, width: w });
-    return win.getBounds().width;
-  }, width);
+  return evaluateMain(
+    app,
+    ({ BrowserWindow }, w) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) return 0;
+      const b = win.getBounds();
+      if (w > 0) win.setBounds({ ...b, width: w });
+      return win.getBounds().width;
+    },
+    width,
+  );
 }
 
 /**

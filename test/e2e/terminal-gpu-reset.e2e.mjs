@@ -23,7 +23,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openSession, REPO, runScenario, windowsOnlyScenario } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  openSession,
+  REPO,
+  runScenario,
+  windowsOnlyScenario,
+} from './harness.mjs';
 
 await windowsOnlyScenario('terminal-gpu-reset', 'cmd.exe shell sessions');
 
@@ -54,7 +61,8 @@ const webglRecordsSince = (since) =>
 // A point in the window gutter, outside every panel.
 const GUTTER = { x: 2, y: 440 };
 const gutterRgb = (app) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     async ({ BrowserWindow }, { p, tries }) => {
       const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
       for (let i = 0; i < tries; i++) {
@@ -72,7 +80,7 @@ const gutterRgb = (app) =>
   );
 
 const killGpu = async (app) => {
-  const pid = await app.evaluate(({ app: a }) => {
+  const pid = await evaluateMain(app, ({ app: a }) => {
     const gpu = a.getAppMetrics().find((m) => m.type === 'GPU');
     if (!gpu) return null;
     process.kill(gpu.pid);
@@ -83,7 +91,8 @@ const killGpu = async (app) => {
 };
 
 const assertGpuRestarted = async (app, killed) => {
-  const pid = await app.evaluate(
+  const pid = await evaluateMain(
+    app,
     ({ app: a }) => a.getAppMetrics().find((m) => m.type === 'GPU')?.pid ?? null,
   );
   assert(pid && pid !== killed, `the GPU process did not restart (pid ${pid})`);
@@ -105,15 +114,19 @@ const glyphPixels = async (app, page, sid) => {
   let best = 0;
   for (let i = 0; i < CAPTURES; i++) {
     if (i > 0) await page.waitForTimeout(250);
-    const bright = await app.evaluate(async ({ BrowserWindow }, r) => {
-      const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
-      const bmp = (await win.webContents.capturePage(r)).toBitmap();
-      let n = 0;
-      for (let j = 0; j + 3 < bmp.length; j += 4) {
-        if (bmp[j] + bmp[j + 1] + bmp[j + 2] > 480) n++;
-      }
-      return n;
-    }, rect);
+    const bright = await evaluateMain(
+      app,
+      async ({ BrowserWindow }, r) => {
+        const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
+        const bmp = (await win.webContents.capturePage(r)).toBitmap();
+        let n = 0;
+        for (let j = 0; j + 3 < bmp.length; j += 4) {
+          if (bmp[j] + bmp[j + 1] + bmp[j + 2] > 480) n++;
+        }
+        return n;
+      },
+      rect,
+    );
     best = Math.max(best, bright);
   }
   return best;

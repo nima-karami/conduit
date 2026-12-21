@@ -22,6 +22,7 @@ import {
 } from './dirty-quit-helpers.mjs';
 import {
   answerQuitAsks,
+  evaluateMain,
   launchApp,
   openSession,
   profileDir,
@@ -36,13 +37,14 @@ const disk = (root) => readFileSync(join(root, 'a.ts'), 'utf8');
 const scrim = (page) => page.locator('.quit-scrim');
 
 async function newWindow(app, page) {
-  const before = await app.evaluate((e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
+  const before = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
   const next = app.waitForEvent('window', { timeout: 20000 });
   await page.evaluate(() => window.agentDeck.post({ type: 'win:new' }));
   const page2 = await next;
   await page2.waitForLoadState('domcontentloaded');
   await page2.waitForFunction(() => !!window.agentDeck, null, { timeout: 20000 });
-  const id = await app.evaluate(
+  const id = await evaluateMain(
+    app,
     (e, ids) =>
       e.BrowserWindow.getAllWindows()
         .map((w) => w.id)
@@ -52,7 +54,8 @@ async function newWindow(app, page) {
   return { page: page2, id };
 }
 
-const closeWindow = (app, id) => app.evaluate((e, wid) => e.BrowserWindow.fromId(wid)?.close(), id);
+const closeWindow = (app, id) =>
+  evaluateMain(app, (e, wid) => e.BrowserWindow.fromId(wid)?.close(), id);
 
 /** Which of `pages` shows the unsaved-files dialog first. */
 async function firstAsked(pages, timeout = 10000) {
@@ -125,7 +128,7 @@ await runPhases('dirty-quit-windows', {
     const w2 = await newWindow(app, page);
     await openSession(w2.page, { path: root2 });
     await dirtyFile(w2.page);
-    await app.evaluate(({ app: a }) => a.quit());
+    await evaluateMain(app, ({ app: a }) => a.quit());
     const first = await firstAsked([page, w2.page]);
     const second = first === page ? w2.page : page;
     const [firstRoot, secondRoot] = first === page ? [root1, root2] : [root2, root1];
@@ -158,7 +161,7 @@ await runPhases('dirty-quit-windows', {
     });
     // Closed in creation order: a quit asks unfocused windows in that order too, so the window that
     // already answered is first in line while it is still unloading (the order that exposes S4).
-    const ids = await app.evaluate(({ BrowserWindow }) =>
+    const ids = await evaluateMain(app, ({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()
         .map(({ id }) => id)
         .sort((a, b) => a - b),
@@ -179,9 +182,13 @@ await runPhases('dirty-quit-windows', {
       },
       ids,
     );
-    await app.evaluate((e, order) => {
-      for (const id of order) e.BrowserWindow.fromId(id)?.close();
-    }, ids);
+    await evaluateMain(
+      app,
+      (e, order) => {
+        for (const id of order) e.BrowserWindow.fromId(id)?.close();
+      },
+      ids,
+    );
     assert(await waitExit(app, 15000), 'the app exits after both windows close (S4)');
     // The second close queues behind the first, then finds itself the last window and becomes a
     // quit — which must not ask the window that already answered its own close again (plan T6.1).

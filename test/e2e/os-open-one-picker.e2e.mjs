@@ -4,7 +4,7 @@
  * they shared a React key: replacing the error left a second picker behind. Seen when the background
  * service starts late: its first failed calls raise errors as the launch picker appears.
  */
-import { assert, runScenario } from './harness.mjs';
+import { assert, evaluateMain, runScenario } from './harness.mjs';
 
 runScenario(
   'os-open-one-picker',
@@ -13,10 +13,14 @@ runScenario(
     const error = page.locator('.modal__backdrop').filter({ hasText: 'Something went wrong' });
     const pickers = () => picker.count();
     const hostError = (message) =>
-      app.evaluate(({ BrowserWindow }, text) => {
-        for (const window of BrowserWindow.getAllWindows())
-          window.webContents.send('to-webview', { type: 'error', message: text });
-      }, message);
+      evaluateMain(
+        app,
+        ({ BrowserWindow }, text) => {
+          for (const window of BrowserWindow.getAllWindows())
+            window.webContents.send('to-webview', { type: 'error', message: text });
+        },
+        message,
+      );
     /** The number in the React key of the component that owns this dialog. */
     const keyNumber = (dialog) =>
       dialog.evaluate((element) => {

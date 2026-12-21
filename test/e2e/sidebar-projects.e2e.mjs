@@ -24,6 +24,7 @@ import {
   assert,
   createProject,
   e2ePlatformSupported,
+  evaluateMain,
   filterAgents,
   finishScenario,
   launchApp,
@@ -584,7 +585,8 @@ try {
   const home = (await sessionById(page, sLone)).home;
   // The host writes the clipboard after the menu action; wait for the home path (a machine with a
   // dead clipboard never matches and falls to the precondition probe below).
-  await launched.app.evaluate(
+  await evaluateMain(
+    launched.app,
     ({ clipboard }, want) =>
       new Promise((resolve) => {
         const deadline = Date.now() + 3000;
@@ -596,13 +598,13 @@ try {
       }),
     home,
   );
-  const clip = await launched.app.evaluate(({ clipboard }) => clipboard.readText());
+  const clip = await evaluateMain(launched.app, ({ clipboard }) => clipboard.readText());
   // A machine whose clipboard refuses every write (paste.e2e's precondition: OpenClipboard error 5)
   // can't prove this step. Tell it apart from a product miss with a round-trip in the main process,
   // and fail at the end with that reason so the phases after this one still run and prove.
   let clipboardPrecondition = null;
   if (clip !== home) {
-    const probe = await launched.app.evaluate(({ clipboard }) => {
+    const probe = await evaluateMain(launched.app, ({ clipboard }) => {
       clipboard.writeText('conduit-clipboard-probe');
       return clipboard.readText();
     });
@@ -618,7 +620,7 @@ try {
 
   // ── Drop a row on another Space row, then on its own, then on All ────────
   // dragend reports a point inside this window, so the host's cross-window hit-test no-ops.
-  const bounds = await launched.app.evaluate(({ BrowserWindow }) =>
+  const bounds = await evaluateMain(launched.app, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].getBounds(),
   );
   const home_x = Math.round(bounds.x + bounds.width / 2);

@@ -5,7 +5,7 @@
  *
  * The full-screen events are sent, not caused: real full screen would show the test window.
  */
-import { assert, openSession, pollUntil, runScenario, typeLine } from './harness.mjs';
+import { assert, evaluateMain, openSession, pollUntil, runScenario, typeLine } from './harness.mjs';
 import {
   fixtureRoot,
   focusWindow,
@@ -34,7 +34,7 @@ const fullScreenEvent = async (app, page, event) =>
 
 /** The Dock badge and status icon as macOS has them; the tooltip and menu as last set. */
 const readCounts = (app) =>
-  app.evaluate(({ app: electronApp }) => {
+  evaluateMain(app, ({ app: electronApp }) => {
     const trays = global.__e2eMac.trays;
     const tray = trays[0];
     return {

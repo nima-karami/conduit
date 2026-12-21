@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { autoResumeProfile, workFolder } from './auto-resume-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   loadPlaywright,
@@ -187,12 +188,18 @@ async function assertImagePaste({ app, page }) {
     sid,
     { timeout: 5000 },
   );
-  const imageOnly = await app.evaluate(({ clipboard, nativeImage }, url) => {
-    clipboard.clear();
-    clipboard.writeImage(nativeImage.createFromDataURL(url));
-    const image = clipboard.readImage();
-    return clipboard.readText() === '' && !image.isEmpty() ? image.toPNG().toString('base64') : '';
-  }, PNG_1X1);
+  const imageOnly = await evaluateMain(
+    app,
+    ({ clipboard, nativeImage }, url) => {
+      clipboard.clear();
+      clipboard.writeImage(nativeImage.createFromDataURL(url));
+      const image = clipboard.readImage();
+      return clipboard.readText() === '' && !image.isEmpty()
+        ? image.toPNG().toString('base64')
+        : '';
+    },
+    PNG_1X1,
+  );
   assert(
     imageOnly,
     `PRECONDITION (clipboard): could not set image-only clipboard. ${clipboardDiagnosis()}`,
@@ -296,10 +303,14 @@ try {
   // Electron's clipboard.writeText fails SILENTLY when Windows refuses OpenClipboard, and the
   // paste then reaches the child as nothing at all —
   // which reads exactly like a paste regression. Read it back so that case names itself.
-  const roundTrip = await app.evaluate(({ clipboard }, t) => {
-    clipboard.writeText(t);
-    return clipboard.readText();
-  }, payload);
+  const roundTrip = await evaluateMain(
+    app,
+    ({ clipboard }, t) => {
+      clipboard.writeText(t);
+      return clipboard.readText();
+    },
+    payload,
+  );
   if (roundTrip !== payload) {
     assert(
       false,

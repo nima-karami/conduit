@@ -9,7 +9,14 @@ import {
   resetGitProbe,
   statusCalls,
 } from './git-probe.mjs';
-import { assert, openChangesTab, openSession, runScenario, shutdownApp } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  openChangesTab,
+  openSession,
+  runScenario,
+  shutdownApp,
+} from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 runScenario('nested-repo-resources', async ({ app, page, log }) => {
@@ -81,7 +88,7 @@ runScenario('nested-repo-resources', async ({ app, page, log }) => {
     /** Zero every counter; the window a measurement covers starts here. */
     async function mark() {
       await resetGitProbe(app);
-      await app.evaluate(() => {
+      await evaluateMain(app, () => {
         const probe = globalThis.__nestedProbe;
         probe.calls = 0;
         probe.peak = probe.active;
@@ -99,7 +106,7 @@ runScenario('nested-repo-resources', async ({ app, page, log }) => {
       return { repos: per.size, max: Math.max(0, ...per.values()) };
     };
     async function measure(label, start) {
-      const metrics = await app.evaluate(() => {
+      const metrics = await evaluateMain(app, () => {
         const probe = globalThis.__nestedProbe;
         const cpu = process.cpuUsage(probe.cpu);
         return {
@@ -234,9 +241,10 @@ runScenario('nested-repo-resources', async ({ app, page, log }) => {
         { timeout: 10000 },
       );
       await pause(1000);
-      const beforeIdle = await app.evaluate(() => globalThis.__nestedProbe.calls);
+      const beforeIdle = await evaluateMain(app, () => globalThis.__nestedProbe.calls);
       await pause(2000);
-      const idleCalls = (await app.evaluate(() => globalThis.__nestedProbe.calls)) - beforeIdle;
+      const idleCalls =
+        (await evaluateMain(app, () => globalThis.__nestedProbe.calls)) - beforeIdle;
       log(`${count} repos idle Git commands over 2s: ${idleCalls}`);
       assert(idleCalls === 0, 'unchanged nested repos do not continuously poll Git');
       const deleting = await mark();
@@ -335,7 +343,7 @@ runScenario('nested-repo-resources', async ({ app, page, log }) => {
     if (process.env.CONDUIT_NESTED_METRICS)
       writeFileSync(process.env.CONDUIT_NESTED_METRICS, JSON.stringify(measurements, null, 2));
   } finally {
-    await app.evaluate(() => clearInterval(globalThis.__nestedProbe?.timer)).catch(() => {});
+    await evaluateMain(app, () => clearInterval(globalThis.__nestedProbe?.timer)).catch(() => {});
     // shutdownApp, not closeApp: a quit leaves the agents running in the fixture (F4), and their
     // cwd pins it against the delete below.
     await shutdownApp(app, page);

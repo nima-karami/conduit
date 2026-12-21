@@ -11,6 +11,7 @@ import {
   assert,
   clearSpyCalls,
   closeApp,
+  evaluateMain,
   getSpyCalls,
   openSession,
   phase,
@@ -61,7 +62,8 @@ runScenario('middle-click-surfaces-links', async ({ app, page, log }) => {
     const externalCalls = async () =>
       (await getSpyCalls(app)).filter((c) => c.api === 'openExternal');
     const waitForCalls = (count, ms) =>
-      app.evaluate(
+      evaluateMain(
+        app,
         (_, { count, ms }) =>
           new Promise((resolve) => {
             const deadline = Date.now() + ms;

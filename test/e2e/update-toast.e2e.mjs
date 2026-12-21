@@ -15,7 +15,7 @@
  *    captured at the host so nothing installs or quits; ready notes open the bundled-notes dialog.
  */
 
-import { assert, runCommand, runScenario } from './harness.mjs';
+import { assert, evaluateMain, runCommand, runScenario } from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
 import { auditVCenter } from './visual/v-center.mjs';
 
@@ -25,10 +25,14 @@ const STACK = '[data-toast-stack]';
 
 /** Deliver an updateStatus to every window exactly as the updater's broadcast does. */
 const sendUpdate = (app, msg) =>
-  app.evaluate(({ BrowserWindow }, m) => {
-    for (const w of BrowserWindow.getAllWindows())
-      w.webContents.send('to-webview', { type: 'updateStatus', ...m });
-  }, msg);
+  evaluateMain(
+    app,
+    ({ BrowserWindow }, m) => {
+      for (const w of BrowserWindow.getAllWindows())
+        w.webContents.send('to-webview', { type: 'updateStatus', ...m });
+    },
+    msg,
+  );
 
 /**
  * Wrap the host's `to-host` listeners: record every message whose type is in `record`, and keep
@@ -56,7 +60,7 @@ async function tapHostMessages(app, { record, swallow = [] }) {
     { record, swallow },
   );
 }
-const hostSeen = (app) => app.evaluate(() => globalThis.__e2eHostTap?.seen ?? []);
+const hostSeen = (app) => evaluateMain(app, () => globalThis.__e2eHostTap?.seen ?? []);
 
 /** Count the updateStatus messages the renderer has received, so a send can be awaited. */
 const armUpdateCounter = (page) =>
@@ -426,7 +430,7 @@ runScenario('update-toast', async ({ app, page, log }) => {
       .count()) === 1,
     'incoming notes dialog names the available version',
   );
-  const currentVersion = await app.evaluate(({ app }) => app.getVersion());
+  const currentVersion = await evaluateMain(app, ({ app }) => app.getVersion());
   assert(
     (await dialog.textContent())?.includes(`you have v${currentVersion}`),
     'incoming notes dialog identifies the installed version',
@@ -466,7 +470,7 @@ runScenario('update-toast', async ({ app, page, log }) => {
     `the message is the existing { type: 'updateRelaunch' } (got ${JSON.stringify(relaunched[0].msg)})`,
   );
   assert(
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length > 0),
+    await evaluateMain(app, ({ BrowserWindow }) => BrowserWindow.getAllWindows().length > 0),
     'the captured relaunch neither quit nor installed',
   );
   log('ready: What’s new opens incoming notes; Later closes; Relaunch posts updateRelaunch ✓');
@@ -485,15 +489,19 @@ runScenario('update-toast', async ({ app, page, log }) => {
   log('checking / up-to-date / error show no card ✓');
 
   // ── One middle per row: the post-update toast's message, What's new and close, and the card ──
-  await app.evaluate(({ BrowserWindow }, version) => {
-    for (const w of BrowserWindow.getAllWindows())
-      w.webContents.send('to-webview', {
-        type: 'releaseNotes',
-        version,
-        notes: '- notes',
-        showToast: true,
-      });
-  }, VERSION);
+  await evaluateMain(
+    app,
+    ({ BrowserWindow }, version) => {
+      for (const w of BrowserWindow.getAllWindows())
+        w.webContents.send('to-webview', {
+          type: 'releaseNotes',
+          version,
+          notes: '- notes',
+          showToast: true,
+        });
+    },
+    VERSION,
+  );
   await page.waitForSelector('[data-post-update-toast]', { state: 'visible', timeout: 5000 });
   await deliver(app, page, { status: 'downloading', version: VERSION, percent: 42 });
   await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });

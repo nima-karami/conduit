@@ -15,7 +15,7 @@ import {
   reviewCliRemoval,
   reviewCliSetup,
 } from './conduit-mcp-helpers.mjs';
-import { assert, profileDir, runScenario } from './harness.mjs';
+import { assert, evaluateMain, profileDir, runScenario } from './harness.mjs';
 
 const userDataDir = profileDir('cursor-connect');
 const { homeDir, env } = isolatedHome(userDataDir);
@@ -32,7 +32,9 @@ await runScenario(
       .locator('.mcp-install-row__head')
       .getByText('Not installed', { exact: false })
       .waitFor({ timeout: 10_000 });
-    const runtimeHome = await app.evaluate(() => process.getBuiltinModule('node:os').homedir());
+    const runtimeHome = await evaluateMain(app, () =>
+      process.getBuiltinModule('node:os').homedir(),
+    );
     assert(
       normalizePath(runtimeHome) === normalizePath(homeDir),
       `Electron homedir ${runtimeHome} should match the isolated home ${homeDir}`,

@@ -24,14 +24,12 @@ function appFixture(windows = [windowFixture()]) {
   const electron = { app: host, BrowserWindow: { getAllWindows: () => windows } };
   return {
     electron,
-    evaluate: async (fn: (host: typeof electron, arg: unknown) => unknown, arg?: unknown) =>
-      fn(electron, arg),
     evaluateHandle: async (
       fn: (host: typeof electron, arg: unknown) => Promise<unknown>,
       arg: unknown,
     ) => {
-      await fn(electron, arg);
-      return { dispose: async () => {} };
+      const value = await fn(electron, arg);
+      return { jsonValue: async () => value, dispose: async () => {} };
     },
   };
 }

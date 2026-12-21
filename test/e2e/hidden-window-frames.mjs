@@ -13,7 +13,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { patchMain } from './main-process-patch.mjs';
+import { evaluateMain, patchMain } from './main-process-patch.mjs';
 
 /** Draw every window `app` has or opens. Web tabs draw at the rate of the window holding them. */
 export function drawHiddenWindows(app) {
@@ -105,26 +105,28 @@ export function drawHiddenWindows(app) {
  * @returns {Promise<number>} the OS process id of the renderer that was crashed
  */
 export function crashRenderer(app, index = 0) {
-  return app.evaluate(({ BrowserWindow }, index) => {
-    const windows = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id);
-    const { webContents } = windows[index];
-    const pid = webContents.getOSProcessId();
-    globalThis.__pauseDrawingForCrash?.(webContents);
-    webContents.forcefullyCrashRenderer();
-    return pid;
-  }, index);
+  return evaluateMain(
+    app,
+    ({ BrowserWindow }, index) => {
+      const windows = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id);
+      const { webContents } = windows[index];
+      const pid = webContents.getOSProcessId();
+      globalThis.__pauseDrawingForCrash?.(webContents);
+      webContents.forcefullyCrashRenderer();
+      return pid;
+    },
+    index,
+  );
 }
 
 /** End the frame subscriptions. Safe on an app that has gone, never started them, or was stopped before. */
 export async function stopDrawingHidden(app) {
-  await app
-    .evaluate(() => {
-      globalThis.__stopDrawingHidden?.();
-      globalThis.__stopDrawingHidden = undefined;
-    })
-    .catch(() => {
-      /* the app has already gone, and its subscriptions with it */
-    });
+  await evaluateMain(app, () => {
+    globalThis.__stopDrawingHidden?.();
+    globalThis.__stopDrawingHidden = undefined;
+  }).catch(() => {
+    /* the app has already gone, and its subscriptions with it */
+  });
 }
 
 const LAUNCH_FRAMES = 10;
@@ -212,7 +214,8 @@ export const framesProbe = {
 };
 
 export function probeWindowFrames(app, index = 0) {
-  return app.evaluate(
+  return evaluateMain(
+    app,
     ({ BrowserWindow }, { index, probe }) => {
       const windows = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id);
       const { webContents } = windows[index];

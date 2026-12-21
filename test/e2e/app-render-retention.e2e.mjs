@@ -9,7 +9,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openReview, openSession, pollUntil, runScenario } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  openReview,
+  openSession,
+  pollUntil,
+  runScenario,
+} from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 const ROUNDS = 30;
@@ -74,7 +81,7 @@ runScenario('app-render-retention', async ({ app, page, log }) => {
     for (const type of ['ready', 'network:get']) window.agentDeck.post({ type });
   });
   const unseen = async () => {
-    const seen = await app.evaluate(() => globalThis.__seen());
+    const seen = await evaluateMain(app, () => globalThis.__seen());
     return TYPES.filter((type) => !seen.includes(type));
   };
   assert(
@@ -87,7 +94,7 @@ runScenario('app-render-retention', async ({ app, page, log }) => {
   const send = async (types, rounds) => {
     for (let i = 0; i < rounds; i++) {
       for (const type of types) {
-        await app.evaluate((_e, [t, n, w]) => globalThis.__replay(t, n, w), [type, i, WEIGHT]);
+        await evaluateMain(app, (_e, [t, n, w]) => globalThis.__replay(t, n, w), [type, i, WEIGHT]);
         // A render per message: two in one render would remake both callbacks together.
         sent += 1;
         await page.waitForFunction((n) => window.__rendered >= n, sent, {
