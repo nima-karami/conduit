@@ -17,6 +17,7 @@
 import { basename, join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -215,14 +216,14 @@ try {
   // answers, so a sync stat would block the main thread for the SMB timeout.
   await typeLine(page, sid, "[Console]::Write([char]27 + ']9;9;\\\\192.0.2.1\\share' + [char]7)");
   const t0 = Date.now();
-  await launched.app.evaluate(() => 1);
+  await evaluateMain(launched.app, () => 1);
   const roundTrip = Date.now() - t0;
   let roundTripAfter = 0;
   let cwdAfterUnc = null;
   assert(
     await observeNothingFor(3000, async () => {
       const t = Date.now();
-      await launched.app.evaluate(() => 1);
+      await evaluateMain(launched.app, () => 1);
       roundTripAfter = Date.now() - t;
       cwdAfterUnc = await page.evaluate((id) => {
         const s = (window.__sessions || []).find((x) => x.id === id);

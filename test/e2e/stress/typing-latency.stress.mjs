@@ -33,7 +33,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { constants, cpus, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { revealSessionRow } from '../harness.mjs';
+import { evaluateMain, revealSessionRow } from '../harness.mjs';
 import { patchMain } from '../main-process-patch.mjs';
 import {
   assertInvariant,
@@ -391,7 +391,7 @@ const STAMP_SRC = String.raw`_\s?(\d{1,2}):(\d{2}):(\d{2})[.,](\d{2})`;
  * machine). inLeg = main → server → hc → ConPTY → cmd; outLeg = cmd → ConPTY → hc → main.
  */
 async function stampProbes(page, app, sid) {
-  await app.evaluate(() => {
+  await evaluateMain(app, () => {
     globalThis.__tlMain.ins = [];
     globalThis.__tlMain.outs = [];
   });
@@ -407,7 +407,7 @@ async function stampProbes(page, app, sid) {
     )
     .catch(() => {});
   await waitForPrompt(page);
-  const main = await app.evaluate(() => globalThis.__tlMain);
+  const main = await evaluateMain(app, () => globalThis.__tlMain);
   const day = new Date();
   const rows = [];
   for (let i = 0; i < STAMP_PROBES; i++) {
@@ -508,7 +508,7 @@ runStress(NAME, async ({ app, page, log }) => {
       await page.evaluate(() => {
         window.__tl.keys = [];
       });
-      await app.evaluate(() => {
+      await evaluateMain(app, () => {
         globalThis.__tlMain.ins = [];
         globalThis.__tlMain.outs = [];
       });
@@ -523,7 +523,7 @@ runStress(NAME, async ({ app, page, log }) => {
           parsed,
         })),
       );
-      const main = await app.evaluate(() => globalThis.__tlMain);
+      const main = await evaluateMain(app, () => globalThis.__tlMain);
       const recs = joinStages(keys, injects, main);
       sub[kind] = summarize(recs);
       raw[`${p}-${kind}`] = recs;

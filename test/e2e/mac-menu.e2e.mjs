@@ -8,6 +8,7 @@ import { openFile } from './auto-save-helpers.mjs';
 import {
   assert,
   centerViewShown,
+  evaluateMain,
   hcTerminalOf,
   openSession,
   runScenario,
@@ -149,7 +150,7 @@ await runScenario(
     const sid = await openSession(page, { path: folder });
     await focusWindow(app, page);
 
-    const name = await app.evaluate(({ app: electronApp }) => electronApp.name);
+    const name = await evaluateMain(app, ({ app: electronApp }) => electronApp.name);
     await until(() => readAppMenu(app), 'an application menu');
     const shown = (await readAppMenu(app)).map((top) => [
       top.label,

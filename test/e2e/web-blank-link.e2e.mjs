@@ -9,7 +9,14 @@
  * that is the page-side activation the host gate must NOT trust.
  */
 
-import { assert, clearSpyCalls, closeApp, getSpyCalls, runScenario } from './harness.mjs';
+import {
+  assert,
+  clearSpyCalls,
+  closeApp,
+  evaluateMain,
+  getSpyCalls,
+  runScenario,
+} from './harness.mjs';
 import {
   clickGuest,
   guestScript,
@@ -51,7 +58,8 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Focuses `#id` from page script, then presses a real Enter. */
 const pressEnterOn = (app, url, id) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     async ({ webContents }, a) => {
       const g = webContents
         .getAllWebContents()
@@ -67,7 +75,7 @@ const pressEnterOn = (app, url, id) =>
   );
 
 const windowCount = (app) =>
-  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  evaluateMain(app, ({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 
 runScenario('web-blank-link', async ({ app, page: win, log }) => {
   const { server, origin } = await serveHtml(PAGES);

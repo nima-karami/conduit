@@ -16,6 +16,7 @@ import {
   assert,
   closeApp,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   openSession,
   pollUntil,
@@ -63,15 +64,19 @@ const canPreview = (page, path) =>
   );
 
 const inGuest = (app, expr) =>
-  app.evaluate(async ({ webContents }, src) => {
-    const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
-    if (!guest) return { error: 'no guest webContents' };
-    try {
-      return await guest.executeJavaScript(src);
-    } catch (e) {
-      return { error: String(e) };
-    }
-  }, expr);
+  evaluateMain(
+    app,
+    async ({ webContents }, src) => {
+      const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+      if (!guest) return { error: 'no guest webContents' };
+      try {
+        return await guest.executeJavaScript(src);
+      } catch (e) {
+        return { error: String(e) };
+      }
+    },
+    expr,
+  );
 
 runScenario('preview-origin', async ({ app, page, log }) => {
   const parent = mkdtempSync(join(tmpdir(), 'conduit-po-'));

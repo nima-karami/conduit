@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { report } from './attention-footer-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   openChangesTab,
   openSession,
   removeDir,
@@ -135,19 +136,23 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   );
 
   const probe = (repo) =>
-    app.evaluate((_electron, r) => {
-      const s = globalThis.__demandWatch;
-      return {
-        live: s.live[r].map((e) => e.path),
-        opens: s.opens[r].length,
-        w5: s.w5[r].length,
-        git: s.git[r],
-      };
-    }, norm(repo));
+    evaluateMain(
+      app,
+      (_electron, r) => {
+        const s = globalThis.__demandWatch;
+        return {
+          live: s.live[r].map((e) => e.path),
+          opens: s.opens[r].length,
+          w5: s.w5[r].length,
+          git: s.git[r],
+        };
+      },
+      norm(repo),
+    );
   const handles = async (repo) => (await probe(repo)).live.length;
   const gitCalls = async (repo) => (await probe(repo)).git;
   const resetGit = () =>
-    app.evaluate(() => {
+    evaluateMain(app, () => {
       const s = globalThis.__demandWatch;
       for (const k of Object.keys(s.git)) s.git[k] = [];
     });
@@ -199,10 +204,11 @@ runScenario('demand-watch', async ({ app, page, log }) => {
 
   const sidA = await openSession(page, { path: repoA, agentId: 'shell:cmd' });
   // Hiding a session must still allow its first scan to register repos for turn-end refreshes.
-  await app.evaluate(() => globalThis.__conduitHold.hold('scan'));
+  await evaluateMain(app, () => globalThis.__conduitHold.hold('scan'));
   const sidB = await openSession(page, { path: repoB, agentId: 'shell:cmd' });
   const refreshB = () =>
-    app.evaluate(
+    evaluateMain(
+      app,
       (_electron, { id, root }) => {
         const { visible, scanDeferred, scheduler } = globalThis.__conduitHold.backgroundRepoRefresh(
           id,
@@ -241,7 +247,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   log('1 ✓ AC-1 only the shown repo holds a watch');
 
   // ── 2. AC-2/3: writes into hidden B run no git ─────────────────────────────
-  await app.evaluate(() => globalThis.__conduitHold.release('scan'));
+  await evaluateMain(app, () => globalThis.__conduitHold.release('scan'));
   await until(
     async () => {
       const status = await refreshB();
@@ -463,13 +469,13 @@ runScenario('demand-watch', async ({ app, page, log }) => {
       win.minimize();
     }
   });
-  const minimized = await app.evaluate(({ BrowserWindow }) =>
+  const minimized = await evaluateMain(app, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].isMinimized(),
   );
   assert(minimized === true, 'the window did not minimize');
   await until(
     async () => {
-      const seen = await app.evaluate(() => globalThis.__dwMinimizeSeen);
+      const seen = await evaluateMain(app, () => globalThis.__dwMinimizeSeen);
       const live = (await probe(repoA)).live;
       return { ok: seen && live.length === 0, minimizeEvent: seen, live };
     },
@@ -497,7 +503,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
   });
   await until(
     () =>
-      app.evaluate((electron) => ({
+      evaluateMain(app, (electron) => ({
         ok:
           globalThis.__dwRestoreSeen === true &&
           !electron.BrowserWindow.getAllWindows()[0].isMinimized(),
@@ -507,7 +513,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
     'the window never emitted restore',
   );
   // No visible window may stay up on the machine running the suite.
-  await app.evaluate((electron) => electron.BrowserWindow.getAllWindows()[0].hide());
+  await evaluateMain(app, (electron) => electron.BrowserWindow.getAllWindows()[0].hide());
   await until(
     async () => {
       const p = await probe(repoA);

@@ -13,6 +13,7 @@ import {
   assert,
   assertCall,
   clearSpyCalls,
+  evaluateMain,
   finishScenario,
   getSpyCalls,
   launchApp,
@@ -42,7 +43,8 @@ try {
   await openSession(page, { path: DIR_PATH, agentId: 'shell:cmd' });
 
   const waitForCall = (api, path) =>
-    app.evaluate(
+    evaluateMain(
+      app,
       (_, { api, path }) =>
         new Promise((resolve) => {
           const deadline = Date.now() + 500;

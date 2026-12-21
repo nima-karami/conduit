@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { sleep, until } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  evaluateMain,
   logicalLines,
   openSession,
   PROBE_AGENT_ID,
@@ -90,7 +91,7 @@ await runScenario(
 
     phase('resize');
     const before = await xtermSize(page, sid);
-    await app.evaluate(({ BrowserWindow }) => {
+    await evaluateMain(app, ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows()[0];
       const [width, height] = w.getSize();
       w.setSize(width - 240, height - 160);

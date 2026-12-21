@@ -11,6 +11,7 @@ import {
   assert,
   captureFailure,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   fixtureMkdtemp,
   launchApp,
@@ -164,7 +165,7 @@ export async function spyWrites(app) {
   });
 }
 export const writesTo = async (app, name) =>
-  (await app.evaluate(() => global.__writeSpy)).filter((w) =>
+  (await evaluateMain(app, () => global.__writeSpy)).filter((w) =>
     w.path.replace(/\\/g, '/').endsWith(`/${name}`),
   );
 

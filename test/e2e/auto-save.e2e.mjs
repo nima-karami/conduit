@@ -28,7 +28,7 @@ import {
   waitForModel,
   writesTo,
 } from './auto-save-helpers.mjs';
-import { assert } from './harness.mjs';
+import { assert, evaluateMain } from './harness.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 const banner = (page) => page.locator('.viewer__banner--warn');
@@ -135,7 +135,7 @@ async function spyBlame(app) {
     });
   });
 }
-const blameRequests = async (app) => (await app.evaluate(() => global.__blameSpy)).length;
+const blameRequests = async (app) => (await evaluateMain(app, () => global.__blameSpy)).length;
 const cursorIn = (page, name) =>
   page.evaluate((n) => {
     const ed = window.monaco.editor

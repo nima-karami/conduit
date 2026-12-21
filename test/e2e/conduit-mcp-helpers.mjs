@@ -8,7 +8,7 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
-import { openSession, profileDir, REPO, tapBridge, typeLine } from './harness.mjs';
+import { evaluateMain, openSession, profileDir, REPO, tapBridge, typeLine } from './harness.mjs';
 import { projectedAssignment, saveAssignmentPage } from './permissions-policy-helpers.mjs';
 
 /** The installed-CLI fake (plan 2026-10-27-conduit-mcp-install T5.1); reads Install's entry. */
@@ -115,7 +115,7 @@ export const normalizePath = (value) => {
 export function conduitCommand(app) {
   // The server writes the entry with its own node (process.execPath), which the unpackaged layout
   // (electron/runtime-layout.ts) takes from CONDUIT_NODE_BINARY or else the first node on PATH.
-  return app.evaluate(({ app: electronApp }) => {
+  return evaluateMain(app, ({ app: electronApp }) => {
     const { existsSync } = process.getBuiltinModule('node:fs');
     const path = process.getBuiltinModule('node:path');
     const exe = process.platform === 'win32' ? 'node.exe' : 'node';

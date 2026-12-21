@@ -9,7 +9,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openSession, runCommand, runScenario, waitForRepoGit } from './harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  openSession,
+  runCommand,
+  runScenario,
+  waitForRepoGit,
+} from './harness.mjs';
 
 const git = (dir, ...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
 
@@ -46,7 +53,7 @@ const navRowCount = (page) =>
   page.evaluate(() => document.querySelectorAll('.rightpane .review__navrow').length);
 
 const readRightPaneTab = async (app, { allowMissing = false } = {}) => {
-  const userDataDir = await app.evaluate((e) => e.app.getPath('userData'));
+  const userDataDir = await evaluateMain(app, (e) => e.app.getPath('userData'));
   const file = join(userDataDir, 'settings.json');
   // Not written until the first settings change — the default is what an absent file means.
   if (!existsSync(file)) {

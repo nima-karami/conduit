@@ -14,6 +14,7 @@ import {
   assert,
   closeApp,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -176,7 +177,7 @@ export async function clearFolders(page) {
 }
 
 export async function browseAdd(app, page, paths) {
-  await app.evaluate((_e, p) => global.__pickDirHook.queue(p), paths);
+  await evaluateMain(app, (_e, p) => global.__pickDirHook.queue(p), paths);
   for (const _ of paths) {
     const before = await q(page, '.ns-folder').count();
     await page.locator('.ns-folders__add').click();
@@ -219,7 +220,7 @@ export async function spyHostMessages(app) {
     ipcMain.on('to-host', (_e, m) => global.__hostMsgs.push(m?.type));
   });
 }
-export const hostMsgs = (app) => app.evaluate(() => global.__hostMsgs);
+export const hostMsgs = (app) => evaluateMain(app, () => global.__hostMsgs);
 
 /** The next `state`'s agent ids (a `ready` forces one). */
 export const stateAgents = (page) =>

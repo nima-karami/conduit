@@ -1,14 +1,15 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, fixtureMkdtemp, runScenario, tapBridge } from './harness.mjs';
+import { assert, evaluateMain, fixtureMkdtemp, runScenario, tapBridge } from './harness.mjs';
 
 runScenario(
   'os-file-open',
   async ({ app, page, userDataDir, log }) => {
     await tapBridge(page);
-    const exe = await app.evaluate(({ app: electronApp }) => electronApp.getPath('exe'));
+    const exe = await evaluateMain(app, ({ app: electronApp }) => electronApp.getPath('exe'));
     const emit = (paths) =>
-      app.evaluate(
+      evaluateMain(
+        app,
         ({ app: electronApp }, argv) => {
           electronApp.emit('second-instance', null, argv);
         },
@@ -131,16 +132,16 @@ runScenario(
 
     const coldDir = makeFolder('cold one');
     const coldFile = makeFile(coldDir, 'cold.ts');
-    await app.evaluate(() => global.__osOpenColdHook.setRendererReady(false));
+    await evaluateMain(app, () => global.__osOpenColdHook.setRendererReady(false));
     await emit([coldFile]);
     const deadline = Date.now() + 10_000;
     let depth = 0;
     while (!depth && Date.now() < deadline) {
-      depth = await app.evaluate(() => global.__osOpenColdHook.pendingCount());
+      depth = await evaluateMain(app, () => global.__osOpenColdHook.pendingCount());
       if (!depth) await new Promise((resolve) => setTimeout(resolve, 50));
     }
     assert(depth === 1 && !(await picker.isVisible()), 'cold open should wait in the host queue');
-    await app.evaluate(() => global.__osOpenColdHook.flush());
+    await evaluateMain(app, () => global.__osOpenColdHook.flush());
     await picker.getByText(coldFile, { exact: true }).waitFor();
     assert(
       (await inField.textContent()) === 'New session',

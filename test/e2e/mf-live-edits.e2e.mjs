@@ -43,6 +43,7 @@ import { basename, join } from 'node:path';
 import {
   assert,
   closeApp,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -213,7 +214,7 @@ async function renameAway(from, to) {
  * follows a blur, a presence report apart (the host coalesces reports per tick).
  */
 const focusWindow = (app) =>
-  app.evaluate(async ({ BrowserWindow }) => {
+  evaluateMain(app, async ({ BrowserWindow }) => {
     const all = BrowserWindow.getAllWindows();
     for (const w of all) w.emit('blur');
     await new Promise((resolve) => setImmediate(resolve));
@@ -813,7 +814,7 @@ async function phaseLocate({ app, page, sid }) {
     ),
     'Locate: the home is missing again',
   );
-  await app.evaluate((_e, p) => global.__pickDirHook.queue([p]), P);
+  await evaluateMain(app, (_e, p) => global.__pickDirHook.queue([p]), P);
   const from = await mark(page, sid);
   await page.locator('.session-stale button', { hasText: 'Locate…' }).click();
   assert(

@@ -15,6 +15,7 @@ import {
   assert,
   cleanupProfiles,
   closeApp,
+  evaluateMain,
   launchApp,
   runScenario,
   stopServer,
@@ -444,7 +445,8 @@ await runScenario(
             `wrong screenshot theme ${theme}`,
           );
           for (const width of [1320, 1024]) {
-            await app.evaluate(
+            await evaluateMain(
+              app,
               (electron, width) =>
                 electron.BrowserWindow.getAllWindows()[0].setContentSize(width, 820),
               width,

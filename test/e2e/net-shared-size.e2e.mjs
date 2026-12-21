@@ -5,6 +5,7 @@ import {
   assert,
   cleanupProfiles,
   closeApp,
+  evaluateMain,
   finishScenario,
   launchApp,
   logicalLines,
@@ -56,7 +57,8 @@ process.stdin.on('data', (bytes) => {
 `;
 
 export async function sizeWindow(app, width, height) {
-  const [actualWidth, actualHeight] = await app.evaluate(
+  const [actualWidth, actualHeight] = await evaluateMain(
+    app,
     ({ BrowserWindow }, size) => {
       const window = BrowserWindow.getAllWindows()[0];
       window.setContentSize(size.width, size.height);

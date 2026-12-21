@@ -22,7 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeAllDocs, openDoc } from './goto-matrix.mjs';
-import { assert, openSession, runScenario } from './harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from './harness.mjs';
 
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const LOG_LINE = '2026-10-08T12:00:00.123Z ERROR boom "x"';
@@ -241,7 +241,8 @@ async function scenario({ app, page, log }, root) {
   await page.waitForFunction(() => !!window.__settings, null, { timeout: 10000 });
 
   // AC-A1 — Markdown renders; YAML colours and folds.
-  await app.evaluate(
+  await evaluateMain(
+    app,
     (electron, { path, sid }) => {
       electron.BrowserWindow.getAllWindows()[0]?.webContents.send('to-webview', {
         type: 'openFileInEditor',

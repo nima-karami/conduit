@@ -14,6 +14,7 @@ import { tapMcp, until } from './conduit-mcp-helpers.mjs';
 import {
   assert,
   cleanupProfiles,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -637,7 +638,7 @@ async function run() {
           path: join(evidence, `remote-editor-runtime-${action}-error.png`),
         });
         const originalTheme = await page.evaluate(() => document.documentElement.dataset.theme);
-        const originalSize = await launched.app.evaluate((electron) =>
+        const originalSize = await evaluateMain(launched.app, (electron) =>
           electron.BrowserWindow.getAllWindows()[0].getContentSize(),
         );
         const setTheme = async (theme) => {
@@ -668,7 +669,7 @@ async function run() {
           );
         };
         try {
-          await launched.app.evaluate((electron) =>
+          await evaluateMain(launched.app, (electron) =>
             electron.BrowserWindow.getAllWindows()[0].setContentSize(1024, 820),
           );
           await page.waitForFunction(() => window.innerWidth === 1024);
@@ -691,7 +692,8 @@ async function run() {
           }
         } finally {
           await setTheme(originalTheme);
-          await launched.app.evaluate(
+          await evaluateMain(
+            launched.app,
             (electron, size) => electron.BrowserWindow.getAllWindows()[0].setContentSize(...size),
             originalSize,
           );

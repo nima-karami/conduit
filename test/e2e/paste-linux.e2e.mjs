@@ -6,7 +6,7 @@
 //   image     → xterm pastes a staged path the child can read
 //   empty     → nothing reaches the child
 //
-// The clipboard is set from the MAIN process (app.evaluate). Headless Ozone keeps its own
+// The clipboard is set from the MAIN process (evaluateMain). Headless Ozone keeps its own
 // in-process clipboard, so the user's desktop clipboard is never touched.
 //
 // Run locally:  npm run e2e -- paste-linux
@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import {
   assert,
   defaultShellAgent,
+  evaluateMain,
   finishScenario,
   openSession,
   runScenario,
@@ -105,11 +106,18 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
   };
 
   // 1. Image only: the child gets a path to the clipboard PNG.
-  const imageClip = await app.evaluate(({ clipboard, nativeImage }, url) => {
-    clipboard.clear();
-    clipboard.writeImage(nativeImage.createFromDataURL(url));
-    return { image: clipboard.readImage().toPNG().toString('base64'), text: clipboard.readText() };
-  }, PNG_1X1);
+  const imageClip = await evaluateMain(
+    app,
+    ({ clipboard, nativeImage }, url) => {
+      clipboard.clear();
+      clipboard.writeImage(nativeImage.createFromDataURL(url));
+      return {
+        image: clipboard.readImage().toPNG().toString('base64'),
+        text: clipboard.readText(),
+      };
+    },
+    PNG_1X1,
+  );
   assert(
     imageClip.image && imageClip.text === '',
     `PRECONDITION (clipboard): image-only clipboard was not set: ${JSON.stringify(imageClip)}`,
@@ -126,11 +134,15 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
   assert(readFileSync(path).toString('base64') === imageClip.image, 'the staged PNG bytes differ');
 
   // 2. Text: xterm paste(), bracketed because the reader enabled DECSET 2004 first.
-  const textClip = await app.evaluate(({ clipboard }, t) => {
-    clipboard.clear();
-    clipboard.writeText(t);
-    return clipboard.readText();
-  }, TEXT);
+  const textClip = await evaluateMain(
+    app,
+    ({ clipboard }, t) => {
+      clipboard.clear();
+      clipboard.writeText(t);
+      return clipboard.readText();
+    },
+    TEXT,
+  );
   assert(textClip === TEXT, `PRECONDITION (clipboard): text clipboard read back "${textClip}"`);
   const wantText = Buffer.from(`${BRACKET_OPEN}${TEXT}${BRACKET_CLOSE}`);
   const textBytes = await runReader('text', { bytes: wantText.length, bracketed: true });
@@ -142,7 +154,7 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
 
   // 3. Empty clipboard: nothing may reach the child. The reader is bounded so a stray byte or
   // a missing one cannot hang the scenario; READY is awaited before the keystroke.
-  const emptyClip = await app.evaluate(({ clipboard }) => {
+  const emptyClip = await evaluateMain(app, ({ clipboard }) => {
     clipboard.clear();
     return {
       text: clipboard.readText(),

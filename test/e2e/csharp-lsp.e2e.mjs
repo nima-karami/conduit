@@ -21,7 +21,7 @@ import {
   writeCsharpFixture,
 } from './csharp-fixture.mjs';
 import { clearTransients, observe, openDoc, placeCursor, pointOn } from './goto-matrix.mjs';
-import { assert, closeApp, launchApp, openSession, runScenario } from './harness.mjs';
+import { assert, closeApp, evaluateMain, launchApp, openSession, runScenario } from './harness.mjs';
 import { recordTree, survivorsAfter, waitDefinition, waitServerState } from './lsp-fixture.mjs';
 
 const waitCsState = (page, state, log, ms) => waitServerState(page, 'csharp', state, log, ms);
@@ -62,7 +62,7 @@ async function runPalette(page, query, title) {
 /** B2 + B6. With csharp-ls installed the open is Restricted and raises a prompt unasked; without
  *  it the server is absent and nothing is asked — either way nothing from .NET may run. */
 async function untrustedAndPrompt(app, page, sid, program, installed, log) {
-  const appPid = await app.evaluate(() => process.pid);
+  const appPid = await evaluateMain(app, () => process.pid);
   await openDoc(app, page, sid, program);
   const held = await waitCsState(page, installed ? 'restricted' : 'absent', log);
   assert(held.pid === null, `an untrusted server has a pid: ${JSON.stringify(held)}`);
@@ -239,7 +239,9 @@ runScenario('csharp-lsp', async ({ app, page, log }) => {
   const { program } = writeCsharpFixture(dir);
   const sid = await openSession(page, { path: dir });
   await untrustedAndPrompt(app, page, sid, program, installed, log);
-  const profile = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
+  const profile = await evaluateMain(app, ({ app: electronApp }) =>
+    electronApp.getPath('userData'),
+  );
   await closeApp(app, page);
 
   await missingScenario(dir, program, log);

@@ -5,6 +5,7 @@ import {
   assert,
   captureFailure,
   cleanupProfiles,
+  evaluateMain,
   finishScenario,
   launchApp,
   phase,
@@ -121,9 +122,13 @@ export async function runSpaceSync({ theme, prepare, capture } = {}) {
     phase('a saved OS open choice still asks about access before starting');
     const file = join(userDataDir, 'open-from-os.txt');
     writeFileSync(file, 'OS placement prompt');
-    await launched.app.evaluate(({ app }, target) => {
-      app.emit('second-instance', null, [app.getPath('exe'), target]);
-    }, file);
+    await evaluateMain(
+      launched.app,
+      ({ app }, target) => {
+        app.emit('second-instance', null, [app.getPath('exe'), target]);
+      },
+      file,
+    );
     const osPicker = page.getByRole('dialog', { name: 'Open in Conduit' });
     const placement = page.getByRole('alertdialog', { name: 'Start in “OS consent”?' });
     await placement.getByText(/allowing close session/).waitFor({ state: 'visible' });

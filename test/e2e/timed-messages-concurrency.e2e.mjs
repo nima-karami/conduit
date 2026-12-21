@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import {
   assert,
   closeApp,
+  evaluateMain,
   finishScenario,
   launchElectron,
   makeLog,
@@ -323,7 +324,7 @@ try {
     { timeout: 10000 },
   );
 
-  const minimized = await app.evaluate((electron) => {
+  const minimized = await evaluateMain(app, (electron) => {
     const win = electron.BrowserWindow.getAllWindows()[0];
     win.minimize();
     // Under CONDUIT_E2E the window was created with show:false, and a window that was never shown
@@ -347,7 +348,8 @@ try {
   const gotB3 = await readDump(dumpB3);
   // Read the window state BEFORE anything can restore it: an assertion made after a restore
   // would prove only that the fire happened, not that it happened while minimized.
-  const stillMinimized = await app.evaluate(
+  const stillMinimized = await evaluateMain(
+    app,
     (electron) => electron.BrowserWindow.getAllWindows()[0]?.isMinimized() ?? false,
   );
   assert(stillMinimized === true, 'the window was restored before the assertion');

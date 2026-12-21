@@ -15,7 +15,7 @@ import {
   toolsSeen,
   until,
 } from './conduit-mcp-helpers.mjs';
-import { assert } from './harness.mjs';
+import { assert, evaluateMain } from './harness.mjs';
 
 /** One escaped attribute value for a CSS selector. */
 const attr = (v) => String(v).replace(/["\\]/g, '\\$&');
@@ -182,7 +182,7 @@ export async function killAll(page) {
  * hit-test is a no-op. Returns whether the Space accepted the drag and showed its drop cue.
  */
 export async function dragRowOntoSpace(app, page, sessionId, spaceKey) {
-  const bounds = await app.evaluate(({ BrowserWindow }) =>
+  const bounds = await evaluateMain(app, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].getBounds(),
   );
   return page.evaluate(

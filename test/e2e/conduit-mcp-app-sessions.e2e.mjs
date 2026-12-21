@@ -37,20 +37,21 @@ import {
   tapMcp,
   until,
 } from './conduit-mcp-helpers.mjs';
-import { assert, phase, removeDir, runScenario } from './harness.mjs';
+import { assert, evaluateMain, phase, removeDir, runScenario } from './harness.mjs';
 
 const errCode = (r) => r?.error?.code;
 const errMessage = (r) => r?.error?.message ?? '';
 
 /** A second window over `win:new`, as dirty-quit-windows opens one. */
 async function newWindow(app, page) {
-  const before = await app.evaluate((e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
+  const before = await evaluateMain(app, (e) => e.BrowserWindow.getAllWindows().map((w) => w.id));
   const next = app.waitForEvent('window', { timeout: 20_000 });
   await page.evaluate(() => window.agentDeck.post({ type: 'win:new' }));
   const page2 = await next;
   await page2.waitForLoadState('domcontentloaded');
   await page2.waitForFunction(() => !!window.agentDeck, null, { timeout: 20_000 });
-  const id = await app.evaluate(
+  const id = await evaluateMain(
+    app,
     (e, ids) =>
       e.BrowserWindow.getAllWindows()
         .map((w) => w.id)

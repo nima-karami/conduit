@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { basename, join } from 'node:path';
 import { numstatCalls, statusCalls } from '../git-probe.mjs';
-import { patchMain } from '../main-process-patch.mjs';
+import { evaluateMain, patchMain } from '../main-process-patch.mjs';
 import { gitCommitAll, initGitRepo } from './harness-stress.mjs';
 
 const AGENT_FILE = /^agent-\d+-\d+\.txt$/;
@@ -269,7 +269,7 @@ export async function startHostLag(app) {
   });
 }
 export async function readHostLag(app) {
-  const gaps = await app.evaluate(() => {
+  const gaps = await evaluateMain(app, () => {
     const g = globalThis.__hostLag?.gaps ?? [];
     if (globalThis.__hostLag) globalThis.__hostLag.gaps = [];
     return g;

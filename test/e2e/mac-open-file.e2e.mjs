@@ -3,7 +3,7 @@
  * while it runs, with its window minimized, and with no window open. Finder itself needs an
  * installed app, so the scenario sends Electron's `open-file`, one event per path as macOS does.
  */
-import { assert, runScenario } from './harness.mjs';
+import { assert, evaluateMain, runScenario } from './harness.mjs';
 import {
   closeWindow,
   fixtureRoot,
@@ -24,16 +24,20 @@ const windowless = makeFolder(root, 'windowless folder', { 'later.ts': 'export c
 
 /** One Finder selection: every event in the same turn. Returns how many were claimed. */
 const openFromFinder = (app, paths) =>
-  app.evaluate(({ app: electronApp }, files) => {
-    let claimed = 0;
-    const ev = {
-      preventDefault: () => {
-        claimed += 1;
-      },
-    };
-    for (const file of files) electronApp.emit('open-file', ev, file);
-    return claimed;
-  }, paths);
+  evaluateMain(
+    app,
+    ({ app: electronApp }, files) => {
+      let claimed = 0;
+      const ev = {
+        preventDefault: () => {
+          claimed += 1;
+        },
+      };
+      for (const file of files) electronApp.emit('open-file', ev, file);
+      return claimed;
+    },
+    paths,
+  );
 
 const sessionAt = (page, home) =>
   page.evaluate((h) => (window.__sessions ?? []).find((s) => s.home === h)?.id ?? null, home);
@@ -64,7 +68,7 @@ await runScenario(
   async ({ app, page: first, log }) => {
     const page = await readyPage(first);
 
-    const early = await app.evaluate(() => global.__e2eMac.early);
+    const early = await evaluateMain(app, () => global.__e2eMac.early);
     assert(early, 'Conduit never listened for open-file while it loaded');
     assert(early.ready === false, 'the early open came after ready, so it proves nothing');
     assert(early.prevented === 1, 'Conduit left the early open to the default handler');
@@ -94,7 +98,10 @@ await runScenario(
       };
     });
     await openFromFinder(app, [back]);
-    await until(() => app.evaluate(() => global.__e2eRestored === true), 'the window to come back');
+    await until(
+      () => evaluateMain(app, () => global.__e2eRestored === true),
+      'the window to come back',
+    );
     await accept(page, back);
     log('an open brought a minimized window back ✓');
 

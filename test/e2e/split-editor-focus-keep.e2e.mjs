@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { changeRow, commitBase, installTabHelpers } from './changes-fixture.mjs';
 import {
   assert,
+  evaluateMain,
   openChangesTab,
   openSession,
   runScenario,
@@ -247,7 +248,7 @@ runScenario('split-editor-focus-keep', async ({ app, page, log }) => {
   );
   if (!keptXterm) misses.push('LM: the late diff mount took focus from xterm');
   if (!typed) misses.push('LM: the typed text is not in the prompt');
-  await app.evaluate(() => {
+  await evaluateMain(app, () => {
     global.__holdDiffs = false;
   });
 

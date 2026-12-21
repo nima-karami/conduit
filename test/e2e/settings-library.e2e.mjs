@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, runScenario } from './harness.mjs';
+import { assert, evaluateMain, runScenario } from './harness.mjs';
 
 async function click(page, locator) {
   await locator.waitFor({ state: 'visible' });
@@ -60,7 +60,7 @@ await runScenario(
 
       const refused = join(temp, '.ssh');
       mkdirSync(refused);
-      await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), refused);
+      await evaluateMain(app, (_electron, path) => globalThis.__pickDirHook.queue([path]), refused);
       await click(page, button('Add folder…'));
       await library
         .getByRole('alert')
@@ -68,7 +68,7 @@ await runScenario(
         .waitFor({ state: 'visible' });
       await collection.filter({ hasText: '0 files' }).waitFor({ state: 'visible' });
 
-      await app.evaluate((_electron, path) => globalThis.__pickDirHook.queue([path]), folder);
+      await evaluateMain(app, (_electron, path) => globalThis.__pickDirHook.queue([path]), folder);
       await click(page, button('Add folder…'));
       await collection.filter({ hasText: '2 files' }).waitFor({ state: 'visible' });
       const tree = library.getByRole('treegrid', { name: 'Library files' });

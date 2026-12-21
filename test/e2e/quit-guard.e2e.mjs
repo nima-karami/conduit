@@ -11,6 +11,7 @@
 
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -35,7 +36,7 @@ const watchWindowClosed = (app) =>
       globalThis.__qgClosed = true;
     });
   });
-const windowEverClosed = (app) => app.evaluate(() => globalThis.__qgClosed === true);
+const windowEverClosed = (app) => evaluateMain(app, () => globalThis.__qgClosed === true);
 
 let launched = null;
 try {
@@ -76,7 +77,7 @@ try {
   // ── Part 1: trigger close with running session — should be preventDefault'd ─
 
   // Trigger win.close() from the main process.
-  await app.evaluate((electron) => {
+  await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
     if (win) win.close();
@@ -99,7 +100,7 @@ try {
   log('confirmQuit arrived in renderer ✓');
 
   // Verify the window is still open (close was preventDefault'd).
-  const windowStillOpen = await app.evaluate((electron) => {
+  const windowStillOpen = await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     return BrowserWindow.getAllWindows().length > 0;
   });
@@ -136,12 +137,10 @@ try {
     if (error.name !== 'TimeoutError') throw error;
   }
 
-  const windowAliveAfterWait = await app
-    .evaluate((electron) => {
-      const { BrowserWindow } = electron;
-      return BrowserWindow.getAllWindows().length > 0;
-    })
-    .catch(() => false);
+  const windowAliveAfterWait = await evaluateMain(app, (electron) => {
+    const { BrowserWindow } = electron;
+    return BrowserWindow.getAllWindows().length > 0;
+  }).catch(() => false);
   assert(
     windowAliveAfterWait,
     `Window must still be alive after ${AUTO_DISMISS_WAIT_MS}ms with no decision (no auto-dismiss/auto-quit)`,
@@ -174,7 +173,7 @@ try {
     });
   });
 
-  const windowOpenAfterCancel = await app.evaluate((electron) => {
+  const windowOpenAfterCancel = await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     return BrowserWindow.getAllWindows().length > 0;
   });
@@ -184,7 +183,7 @@ try {
   // ── Part 3: proceed — app quits ────────────────────────────────────────────
 
   // Trigger close again.
-  await app.evaluate((electron) => {
+  await evaluateMain(app, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
     if (win) win.close();
@@ -217,12 +216,10 @@ try {
   let closedAfterProceed = false;
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    const windowCount = await app
-      .evaluate((electron) => {
-        const { BrowserWindow } = electron;
-        return BrowserWindow.getAllWindows().length;
-      })
-      .catch(() => 0);
+    const windowCount = await evaluateMain(app, (electron) => {
+      const { BrowserWindow } = electron;
+      return BrowserWindow.getAllWindows().length;
+    }).catch(() => 0);
     if (windowCount === 0) {
       closedAfterProceed = true;
       break;
@@ -293,7 +290,7 @@ try {
     });
   });
 
-  const windowOpenAfterUpdateCancel = await app2.evaluate((electron) => {
+  const windowOpenAfterUpdateCancel = await evaluateMain(app2, (electron) => {
     const { BrowserWindow } = electron;
     return BrowserWindow.getAllWindows().length > 0;
   });
@@ -348,7 +345,7 @@ try {
     () => true,
     () => false,
   );
-  await app2.evaluate((electron) => {
+  await evaluateMain(app2, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
     if (win) win.close();
@@ -357,9 +354,10 @@ try {
   let appClosed = false;
   const noPromptDeadline = Date.now() + 10000;
   while (Date.now() < noPromptDeadline) {
-    const windowCount = await app2
-      .evaluate((electron) => electron.BrowserWindow.getAllWindows().length)
-      .catch(() => 0);
+    const windowCount = await evaluateMain(
+      app2,
+      (electron) => electron.BrowserWindow.getAllWindows().length,
+    ).catch(() => 0);
     if (windowCount === 0) {
       appClosed = true;
       break;

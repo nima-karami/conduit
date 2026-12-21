@@ -22,6 +22,7 @@
 import {
   assert,
   assertFontsHeldBack,
+  evaluateMain,
   fontHoldDiagnostics,
   holdBackLocalFonts,
   logicalLines,
@@ -140,14 +141,15 @@ async function tapHostMessages(app, { record, swallow = [] }) {
 }
 /** The renderer's `fonts`-scope log records since `since` (main-process clock). */
 const fontLogs = (app, since) =>
-  app.evaluate(
+  evaluateMain(
+    app,
     (_, t) =>
       (globalThis.__e2eHostTap?.seen ?? [])
         .filter((x) => x.at >= t && x.msg.scope === 'fonts')
         .map((x) => ({ message: x.msg.message, level: x.msg.level, data: x.msg.data })),
     since,
   );
-const mainNow = (app) => app.evaluate(() => Date.now());
+const mainNow = (app) => evaluateMain(app, () => Date.now());
 
 /** Cancel the local mono faces outright, so the boot load rejects (or finds no face). */
 async function failLocalFonts(app) {

@@ -21,6 +21,7 @@ import {
   assert,
   createProject,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -178,13 +179,14 @@ try {
   );
   assert(order0[0].startsWith('group:'), `the tree opens with a group header, got ${order0[0]}`);
 
-  const bounds = await app1.evaluate(({ BrowserWindow }) =>
+  const bounds = await evaluateMain(app1, ({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].getBounds(),
   );
   const projectsBefore = await page.evaluate(() =>
     Object.fromEntries((window.__sessions || []).map((s) => [s.id, s.projectId ?? null])),
   );
-  const windowCountBefore = await app1.evaluate(
+  const windowCountBefore = await evaluateMain(
+    app1,
     ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
   );
   // Use a point outside the window: a handled drop must consume dragend before tear-out.
@@ -223,7 +225,8 @@ try {
       (window.__sessions || []).some((s) => s.id === child && s.treeParentId === parent),
     { child: sid2, parent: sid1 },
   );
-  const windowCountAfter = await app1.evaluate(
+  const windowCountAfter = await evaluateMain(
+    app1,
     ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
   );
   assert(windowCountAfter === windowCountBefore, 'the handled drop does not tear out a window');

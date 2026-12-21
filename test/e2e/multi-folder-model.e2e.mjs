@@ -39,6 +39,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  evaluateMain,
   finishScenario,
   launchApp,
   makeLog,
@@ -589,7 +590,7 @@ const PHASES = [
             if (m?.type === 'requestProject') globalThis.__mfmRequestProject.push(m);
           });
         });
-        const requests = () => app.evaluate(() => globalThis.__mfmRequestProject);
+        const requests = () => evaluateMain(app, () => globalThis.__mfmRequestProject);
         await page.evaluate(() => {
           window.__mfmFs = [];
           window.agentDeck.subscribe((m) => {
@@ -630,7 +631,7 @@ const PHASES = [
           },
           [key(home), key(attached)],
         );
-        const folderStats = () => app.evaluate(() => globalThis.__mfmFolderStats);
+        const folderStats = () => evaluateMain(app, () => globalThis.__mfmFolderStats);
 
         await page.evaluate(() => {
           window.__mfmFs = [];
@@ -662,7 +663,7 @@ const PHASES = [
           `watch: exactly one fsChanged {root, folders} for one write (got ${JSON.stringify(fires)})`,
         );
 
-        await app.evaluate(() => {
+        await evaluateMain(app, () => {
           globalThis.__mfmRequestProject = [];
         });
         await page.evaluate(() => {
@@ -717,7 +718,7 @@ const PHASES = [
         const quietFrom = Date.now();
         const idle = async () => ({
           fs: await page.evaluate(() => window.__mfmFs.length),
-          ...(await app.evaluate(() => ({
+          ...(await evaluateMain(app, () => ({
             requestProject: globalThis.__mfmRequestProject.length,
             gitStatus: globalThis.__mfmGitStatus,
           }))),
@@ -768,7 +769,7 @@ const PHASES = [
         await removeDir(root);
         const removedAt = Date.now();
         // The window is hidden, so OS focus never arrives; drive the host's own focus handler.
-        await app.evaluate(({ BrowserWindow }) => {
+        await evaluateMain(app, ({ BrowserWindow }) => {
           for (const w of BrowserWindow.getAllWindows()) w.emit('focus');
         });
         assert(

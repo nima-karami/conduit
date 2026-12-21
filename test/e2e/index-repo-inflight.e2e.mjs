@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import {
   assert,
   closeApp,
+  evaluateMain,
   openSession,
   removeDir,
   runScenario,
@@ -66,13 +67,13 @@ async function waitLibs(page, { present = [], absent = [] }, what) {
   }
 }
 
-const hold = (app, at) => app.evaluate((_, a) => global.__conduitHold.hold(a), at);
-const release = (app, at) => app.evaluate((_, a) => global.__conduitHold.release(a), at);
+const hold = (app, at) => evaluateMain(app, (_, a) => global.__conduitHold.hold(a), at);
+const release = (app, at) => evaluateMain(app, (_, a) => global.__conduitHold.release(a), at);
 
 async function waitHeld(app, at, what) {
   const deadline = Date.now() + BUDGET_MS;
   while (Date.now() < deadline) {
-    if ((await app.evaluate((_, a) => global.__conduitHold.heldCount(a), at)) > 0) return;
+    if ((await evaluateMain(app, (_, a) => global.__conduitHold.heldCount(a), at)) > 0) return;
     await new Promise((r) => setTimeout(r, 100));
   }
   assert(false, what);
@@ -83,7 +84,10 @@ runScenario('index-repo-inflight', async ({ app, page, log }) => {
   const ws = join(root, 'ws');
   const repoA = join(ws, 'repoA');
   try {
-    assert(await app.evaluate(() => !!global.__conduitHold), 'the smoke-only holds are installed');
+    assert(
+      await evaluateMain(app, () => !!global.__conduitHold),
+      'the smoke-only holds are installed',
+    );
     mkdirSync(join(repoA, 'src'), { recursive: true });
     mkdirSync(join(repoA, 'gen'), { recursive: true });
     writeFileSync(join(repoA, '.gitignore'), 'gen/\n');

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, profileDir, runScenario } from './harness.mjs';
+import { assert, evaluateMain, profileDir, runScenario } from './harness.mjs';
 
 const packageJson = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -32,28 +32,32 @@ writeFileSync(join(userDataDir, 'settings.json'), JSON.stringify({ version: 1, s
 
 async function logNotesFailure(app, page, log) {
   try {
-    const inputs = await app.evaluate(({ app }, expectedVersion) => {
-      const fs = require('node:fs');
-      const path = require('node:path');
-      const settingsPath = path.join(app.getPath('userData'), 'settings.json');
-      const settingsExist = fs.existsSync(settingsPath);
-      const persisted = settingsExist ? JSON.parse(fs.readFileSync(settingsPath, 'utf8')) : null;
-      const changelogPath = app.isPackaged
-        ? path.join(process.resourcesPath, 'CHANGELOG.md')
-        : path.join(app.getAppPath(), 'CHANGELOG.md');
-      return {
-        expectedVersion,
-        version: app.getVersion(),
-        packaged: app.isPackaged,
-        appPath: app.getAppPath(),
-        settingsPath,
-        settingsExist,
-        settingsSchemaVersion: persisted?.version ?? null,
-        lastSeenVersion: persisted?.settings?.lastSeenVersion ?? null,
-        changelogPath,
-        changelogExists: fs.existsSync(changelogPath),
-      };
-    }, currentVersion);
+    const inputs = await evaluateMain(
+      app,
+      ({ app }, expectedVersion) => {
+        const fs = require('node:fs');
+        const path = require('node:path');
+        const settingsPath = path.join(app.getPath('userData'), 'settings.json');
+        const settingsExist = fs.existsSync(settingsPath);
+        const persisted = settingsExist ? JSON.parse(fs.readFileSync(settingsPath, 'utf8')) : null;
+        const changelogPath = app.isPackaged
+          ? path.join(process.resourcesPath, 'CHANGELOG.md')
+          : path.join(app.getAppPath(), 'CHANGELOG.md');
+        return {
+          expectedVersion,
+          version: app.getVersion(),
+          packaged: app.isPackaged,
+          appPath: app.getAppPath(),
+          settingsPath,
+          settingsExist,
+          settingsSchemaVersion: persisted?.version ?? null,
+          lastSeenVersion: persisted?.settings?.lastSeenVersion ?? null,
+          changelogPath,
+          changelogExists: fs.existsSync(changelogPath),
+        };
+      },
+      currentVersion,
+    );
     log(`release-notes host inputs: ${JSON.stringify(inputs)}`);
   } catch (error) {
     log(`release-notes host diagnostics unavailable: ${error.stack ?? error}`);

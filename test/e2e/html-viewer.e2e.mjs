@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import {
   assert,
   e2ePlatformSupported,
+  evaluateMain,
   finishScenario,
   openSession,
   pollUntil,
@@ -50,15 +51,19 @@ fetch('https://cdn.example.invalid/chart.js')
 
 /** Read the guest's own DOM through the main process. */
 const inGuest = (app, expr) =>
-  app.evaluate(async ({ webContents }, src) => {
-    const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
-    if (!guest) return { error: 'no guest webContents' };
-    try {
-      return await guest.executeJavaScript(src);
-    } catch (e) {
-      return { error: String(e) };
-    }
-  }, expr);
+  evaluateMain(
+    app,
+    async ({ webContents }, src) => {
+      const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+      if (!guest) return { error: 'no guest webContents' };
+      try {
+        return await guest.executeJavaScript(src);
+      } catch (e) {
+        return { error: String(e) };
+      }
+    },
+    expr,
+  );
 
 runScenario('html-viewer', async ({ app, page, log }) => {
   const root = mkdtempSync(join(tmpdir(), 'conduit-hv-'));
