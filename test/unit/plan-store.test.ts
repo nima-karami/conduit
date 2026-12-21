@@ -4,6 +4,7 @@ import type { PlanComment, PlanCommentsData } from '../../src/plan-comments';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import {
   baselineFor,
+  discardPending,
   getPlanState,
   loadPlan,
   markPending,
@@ -223,6 +224,48 @@ describe('plan store', () => {
     bus.emit(doc('moved', B, 'load'));
     writePlan(ROOT, 'moved', '# Title\n\nMine.\n');
     expect(bases()).toEqual([A]);
+  });
+
+  it('typing that starts while a write is in flight is based on that write', () => {
+    const C = '# Title\n\nGamma paragraph.\n';
+    open('pause');
+    writePlan(ROOT, 'pause', B);
+    markPending(ROOT, 'pause');
+    writePlan(ROOT, 'pause', C);
+    expect(bases()).toEqual([A, B]);
+  });
+
+  it('later keystrokes keep the version the typing started from', () => {
+    open('keys');
+    markPending(ROOT, 'keys');
+    bus.emit(doc('keys', B, 'load'));
+    markPending(ROOT, 'keys');
+    writePlan(ROOT, 'keys', '# Title\n\nMine.\n');
+    expect(bases()).toEqual([A]);
+  });
+
+  it('a conflict outlives the ack of an earlier write when the agent edits again', () => {
+    const C = '# Title\n\nGamma paragraph.\n';
+    open('standing');
+    writePlan(ROOT, 'standing', B);
+    bus.emit(doc('standing', A, 'external'));
+    bus.emit(doc('standing', B, 'write-ack'));
+    expect(getPlanState(ROOT, 'standing')?.pendingWrite).toBe(false);
+
+    bus.emit(doc('standing', C, 'external'));
+    expect(getPlanState(ROOT, 'standing')?.conflict).toEqual({ theirs: C });
+  });
+
+  it('discarded typing no longer conflicts, but a write still in flight does', () => {
+    open('dropped');
+    markPending(ROOT, 'dropped');
+    discardPending(ROOT, 'dropped');
+    expect(getPlanState(ROOT, 'dropped')?.pendingWrite).toBe(false);
+
+    writePlan(ROOT, 'dropped', B);
+    markPending(ROOT, 'dropped');
+    discardPending(ROOT, 'dropped');
+    expect(getPlanState(ROOT, 'dropped')?.pendingWrite).toBe(true);
   });
 
   it('typing that follows a posted write outlives its ack and conflicts with an agent edit', () => {

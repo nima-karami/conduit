@@ -298,6 +298,13 @@ export function markPending(root: string, slug: string): void {
   if (!state.pendingWrite) update(key, { pendingWrite: true });
 }
 
+/** The typing `markPending` announced is gone, unsaved: an agent edit has nothing to clash with. */
+export function discardPending(root: string, slug: string): void {
+  const key = keyOf(root, slug);
+  if (!editBase.delete(key)) return;
+  update(key, { pendingWrite: hasUnsaved(key) });
+}
+
 function postWrite(
   key: string,
   root: string,

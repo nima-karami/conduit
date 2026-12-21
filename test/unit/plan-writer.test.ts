@@ -72,6 +72,12 @@ describe('PlanWriter', () => {
     expect(disk()).toBe(MINE);
   });
 
+  it('treats an absent file and an empty one as the same version', async () => {
+    expect(await writer.write(root, SLUG, '', MINE)).toEqual({ kind: 'written' });
+    fs.writeFileSync(planPath(root, SLUG), '');
+    expect(await writer.write(root, SLUG, null, MINE)).toEqual({ kind: 'written' });
+  });
+
   it('reports a plan deleted under the edit instead of bringing it back', async () => {
     expect(await writer.write(root, SLUG, BASE, MINE)).toEqual({ kind: 'stale', markdown: null });
     expect(fs.existsSync(planPath(root, SLUG))).toBe(false);
