@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseSource, sourceFiles } from '../../storybook/checks/components.mjs';
-import { motionSettings } from '../../storybook/checks/render-judge.mjs';
+import { motionSettings, storyMedia } from '../../storybook/checks/render-judge.mjs';
 
 interface Node {
   type: string;
@@ -137,6 +137,20 @@ it('allows browser and app motion only when a story explicitly opts in', () => {
   expect(motionSettings('allowed')).toEqual({ media: 'no-preference', global: 'off' });
 });
 
+it('emulates forced colours only for a story that asks for them', () => {
+  const plain = { reducedMotion: 'reduce', forcedColors: 'none' };
+  expect(storyMedia()).toEqual({ media: plain, global: 'on' });
+  expect(storyMedia({ forcedColors: 'none' })).toEqual({ media: plain, global: 'on' });
+  expect(storyMedia({ forcedColors: 'active' })).toEqual({
+    media: { reducedMotion: 'reduce', forcedColors: 'active' },
+    global: 'on',
+  });
+  expect(storyMedia({ motion: 'allowed' })).toEqual({
+    media: { reducedMotion: 'no-preference', forcedColors: 'none' },
+    global: 'off',
+  });
+});
+
 it('reserves the render motion opt-in for the Flow background story, which takes it', () => {
   const root = resolve('storybook');
   const files = [
@@ -158,28 +172,64 @@ it('reserves the render motion opt-in for the Flow background story, which takes
 });
 
 it.each([
-  ['a double-quoted key', `export const A = { parameters: { "motion": "allowed" } };`],
-  ['a value held in a constant', `export const A = { parameters: { motion: MODE } };`],
-  ['a shorthand', `export const A = { parameters: { motion } };`],
-  ['a template value', 'export const A = { parameters: { motion: `allowed` } };'],
-  ['an assignment', `A.parameters.motion = 'allowed';`],
-  ['a computed key', `export const A = { parameters: { [KEY]: 'allowed' } };`],
-  ['a computed story key', `export const A = { [PARAMS]: { motion: 'reduced' } };`],
-  ['a computed assignment', `A.parameters[KEY] = 'allowed';`],
-  ['a story spread from Flow', `export const A = { ...Flow };`],
-])('sees an opt-in written as %s', (_, source) => {
-  expect(motionOptIns(source, 'a.tsx').length).toBeGreaterThan(0);
-});
-
-it.each([
-  ['a meta opt-in every story inherits', `const meta = { parameters: { motion: 'allowed' } };`],
-  ['a default export opt-in', `export default { parameters: { motion: 'allowed' } };`],
-  ['Flow turning motion off', `export const Flow = { parameters: { motion: 'disabled' } };`],
+  [
+    'a double-quoted key',
+    `export const A = { parameters: { "motion": "allowed" } };`,
+    ['A.parameters.motion = "allowed"'],
+  ],
+  [
+    'a value held in a constant',
+    `export const A = { parameters: { motion: MODE } };`,
+    ['A.parameters.motion = <not a literal>'],
+  ],
+  [
+    'a shorthand',
+    `export const A = { parameters: { motion } };`,
+    ['A.parameters.motion = <not a literal>'],
+  ],
+  [
+    'a template value',
+    'export const A = { parameters: { motion: `allowed` } };',
+    ['A.parameters.motion = <not a literal>'],
+  ],
+  ['an assignment', `A.parameters.motion = 'allowed';`, ['assigns module…motion = "allowed"']],
+  [
+    'a computed key',
+    `export const A = { parameters: { [KEY]: 'allowed' } };`,
+    ['computed key in A'],
+  ],
+  [
+    'a computed story key',
+    `export const A = { [PARAMS]: { motion: 'reduced' } };`,
+    ['computed key in A', 'A.[computed].motion = "reduced"'],
+  ],
+  ['a computed assignment', `A.parameters[KEY] = 'allowed';`, ['computed assignment in module']],
+  ['a story spread from Flow', `export const A = { ...Flow };`, ['reuses Flow in A']],
+  [
+    'a meta opt-in every story inherits',
+    `const meta = { parameters: { motion: 'allowed' } };`,
+    ['meta.parameters.motion = "allowed"'],
+  ],
+  [
+    'a default export opt-in',
+    `export default { parameters: { motion: 'allowed' } };`,
+    ['default.parameters.motion = "allowed"'],
+  ],
+  [
+    'Flow turning motion off',
+    `export const Flow = { parameters: { motion: 'disabled' } };`,
+    ['Flow.parameters.motion = "disabled"'],
+  ],
   [
     'Flow setting it outside its parameters',
     `export const Flow = { args: { motion: 'allowed' } };`,
+    ['Flow.args.motion = "allowed"'],
   ],
-  ['Flow setting it inside code', `export const Flow = { play: () => ({ motion: 'allowed' }) };`],
-])('tells %s apart from the Flow opt-in', (_, source) => {
-  expect(motionOptIns(source, 'a.tsx')).not.toEqual(['Flow.parameters.motion = "allowed"']);
+  [
+    'Flow setting it inside code',
+    `export const Flow = { play: () => ({ motion: 'allowed' }) };`,
+    ['Flow…motion = "allowed"'],
+  ],
+])('reads an opt-in written as %s', (_, source, found) => {
+  expect(motionOptIns(source, 'a.tsx')).toEqual(found);
 });
