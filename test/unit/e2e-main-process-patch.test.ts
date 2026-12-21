@@ -4,7 +4,7 @@ import { patchMain } from '../e2e/main-process-patch.mjs';
 
 it('roots the main-process acknowledgement without retrying the patch', async () => {
   const electron = { patches: [] as string[] };
-  const context = createContext({ electron, process, setImmediate, args: undefined });
+  const context = createContext({ electron, setImmediate, args: undefined });
   const dispose = vi.fn();
   const evaluate = vi.fn((patch: (target: typeof electron, arg: string) => void, arg: string) => {
     patch(electron, arg);

@@ -1340,7 +1340,8 @@ export async function spyMain(app, apiSpecs) {
  * @returns {Promise<Array<{ api: string, args: unknown[], ts: number }>>}
  */
 export async function getSpyCalls(app) {
-  return evaluateMain(app, () => global.__spyCalls || []);
+  // Overlay calls can contain native images. Keep the spy's original JSON snapshot.
+  return JSON.parse(await evaluateMain(app, () => JSON.stringify(global.__spyCalls || [])));
 }
 
 export async function clickNotification(app, body) {
