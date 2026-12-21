@@ -111,7 +111,8 @@ export function createTerminalHost(d: TerminalHostDeps) {
           d.log('info', 'terminal link closed', { sessionId, reason, exitCode, restartable });
           if (pane.link !== held) return;
           pane.link = undefined;
-          if (!restartable) pane.endedGeneration = pane.generation;
+          // This link's own generation: the pane may already be on the next one, still attaching.
+          if (!restartable) pane.endedGeneration = generation;
         },
       });
     } catch (error) {

@@ -32,7 +32,11 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function rig(
   results: StartResult[],
-  opts: { connected?: boolean; firstPaint?: string; attachWaitsFor?: Promise<void> } = {},
+  opts: {
+    connected?: boolean;
+    firstPaint?: string;
+    attachWaitsFor?: () => Promise<void> | undefined;
+  } = {},
 ) {
   const trace: string[] = [];
   const sent: HostToWebview[] = [];
@@ -59,7 +63,7 @@ function rig(
       trace.push(`attach:${history}`);
       const a = { history, events, closed: false };
       attaches.push(a);
-      await opts.attachWaitsFor;
+      await opts.attachWaitsFor?.();
       return {
         sessionId,
         firstPaint: paint(opts.firstPaint ?? 'SCREEN'),
@@ -306,7 +310,7 @@ describe('terminal-host', () => {
       finishAttach = resolve;
     });
     const r = rig([live({ generation: 4, spawned: true, prelude: paint('HISTORY') })], {
-      attachWaitsFor,
+      attachWaitsFor: () => attachWaitsFor,
     });
     // The store learns the generation from sessions.changed, which can arrive after the reply.
     r.setViews([
@@ -397,6 +401,32 @@ describe('terminal-host', () => {
     host.sized(event);
     return event;
   };
+
+  it('the old link ending while the next generation attaches does not end that generation', async () => {
+    let gate: Promise<void> | undefined;
+    let finishAttach = () => {};
+    const on = (generation: number) =>
+      view({ runtime: { generation, spawn: 'live', reportedStatus: null, lastSize: null } });
+    const r = rig([live({ generation: 3 }), live({ generation: 4 })], {
+      attachWaitsFor: () => gate,
+    });
+    r.setViews([on(3)]);
+    await r.host.start(START);
+    gate = new Promise<void>((resolve) => {
+      finishAttach = resolve;
+    });
+    const prev = r.setViews([on(4)]);
+    r.host.sessionsChanged(prev, [on(4)]);
+    await flush();
+    expect(r.attaches).toHaveLength(2);
+    r.attaches[0].events.closed('exited', 0, false);
+    finishAttach();
+    await flush();
+    r.attaches[1].events.closed('disconnected', null, true);
+    r.host.hcReconnected();
+    await flush();
+    expect(r.attaches).toHaveLength(3);
+  });
 
   it('tells the window when the session takes another size', async () => {
     const r = rig([live()]);
