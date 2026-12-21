@@ -31,6 +31,7 @@ import {
   openSession,
   waitForShellPrompt,
 } from './harness.mjs';
+import { crashRenderer } from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 if (!e2ePlatformSupported()) {
@@ -135,18 +136,16 @@ try {
     });
   });
 
-  const pidBefore = await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].webContents.getOSProcessId(),
-  );
-
-  await app.evaluate(({ BrowserWindow }) => {
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.forcefullyCrashRenderer();
+  let mainExit = null;
+  app.process().once('exit', (exitCode) => {
+    mainExit = `0x${(exitCode ?? 0).toString(16)}`;
   });
+  const pidBefore = await crashRenderer(app);
   log('renderer crashed (pid', pidBefore, ')');
 
   const recovered = await (async () => {
     const deadline = Date.now() + 45000;
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline && mainExit === null) {
       const info = await app
         .evaluate(({ BrowserWindow }) => {
           const w = BrowserWindow.getAllWindows()[0];
@@ -159,6 +158,10 @@ try {
     }
     return null;
   })();
+  assert(
+    mainExit === null,
+    `The app's main process died with the renderer (exit code ${mainExit}).`,
+  );
   assert(recovered, 'Window never recovered after the renderer crash — it is still black.');
   assert(
     recovered.pid !== pidBefore,

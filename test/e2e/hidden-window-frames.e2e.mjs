@@ -8,7 +8,12 @@
  */
 
 import { assert, pollUntil, runScenario } from './harness.mjs';
-import { assertDraws, framesProbe, probeWindowFrames } from './hidden-window-frames.mjs';
+import {
+  assertDraws,
+  crashRenderer,
+  framesProbe,
+  probeWindowFrames,
+} from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 const PAGE = 'data:text/html,<p>a page in a web tab</p>';
@@ -65,12 +70,7 @@ runScenario(
     const tab = await app.evaluate(() => globalThis.__webTabFrames);
     log(`a web tab: 10 frames in ${assertDraws(tab, 'a web tab')} ms`);
 
-    const pid = await app.evaluate(({ BrowserWindow }) => {
-      const { webContents } = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id)[1];
-      const before = webContents.getOSProcessId();
-      webContents.forcefullyCrashRenderer();
-      return before;
-    });
+    const pid = await crashRenderer(app, 1);
     const back = await pollUntil(
       () =>
         app.evaluate(async ({ BrowserWindow }, before) => {

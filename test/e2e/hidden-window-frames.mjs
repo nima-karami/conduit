@@ -7,8 +7,9 @@
  * A DevTools screencast does too, but on a still page every second clipped screenshot then waited
  * for a frame that never came.
  *
- * It runs from the main process: there it outlives a reload and a renderer crash, where a Playwright
- * CDP session ends with its page.
+ * It runs from the main process: there it outlives a reload, where a Playwright CDP session ends
+ * with its page. It must not be live when a renderer dies, so a scenario crashes one only through
+ * `crashRenderer`.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,26 +20,40 @@ export function drawHiddenWindows(app) {
   return patchMain(app, ({ app: host, BrowserWindow }) => {
     const drawing = new Set();
     const pending = new Map();
-    const draw = (win) => {
-      const { webContents } = win;
+    const draw = (webContents) => {
       // Only the changed area is copied to this process, and nothing while the page is still.
       webContents.beginFrameSubscription(true, () => {});
       drawing.add(webContents);
-      webContents.once('destroyed', () => drawing.delete(webContents));
     };
-    // A subscription taken before the first navigation has no frames to subscribe to.
-    const onCreated = (_event, win) => {
-      const { webContents } = win;
-      const onNavigation = () => {
+    const drawOnce = (webContents, event) => {
+      const onEvent = () => {
         pending.delete(webContents);
-        draw(win);
+        draw(webContents);
       };
-      pending.set(webContents, onNavigation);
-      webContents.once('did-start-navigation', onNavigation);
-      webContents.once('destroyed', () => pending.delete(webContents));
+      pending.set(webContents, () => webContents.off(event, onEvent));
+      webContents.once(event, onEvent);
     };
-    for (const win of BrowserWindow.getAllWindows()) draw(win);
+    const forgetWhenDestroyed = (webContents) =>
+      webContents.once('destroyed', () => {
+        drawing.delete(webContents);
+        pending.delete(webContents);
+      });
+    // A subscription taken before the first navigation has no frames to subscribe to.
+    const onCreated = (_event, { webContents }) => {
+      forgetWhenDestroyed(webContents);
+      drawOnce(webContents, 'did-start-navigation');
+    };
+    for (const { webContents } of BrowserWindow.getAllWindows()) {
+      forgetWhenDestroyed(webContents);
+      draw(webContents);
+    }
     host.on('browser-window-created', onCreated);
+    globalThis.__pauseDrawingForCrash = (webContents) => {
+      if (!drawing.delete(webContents)) return;
+      webContents.endFrameSubscription();
+      // Not did-start-navigation: the dead renderer is still the window's current one then.
+      drawOnce(webContents, 'did-navigate');
+    };
     globalThis.__probeHiddenFrames = async (hostContents, animatedContents, probe) => {
       if (!drawing.has(hostContents)) throw new Error('No frame subscription for probe window');
       const greenChannel = async (painted) => {
@@ -74,14 +89,30 @@ export function drawHiddenWindows(app) {
     };
     globalThis.__stopDrawingHidden = () => {
       host.off('browser-window-created', onCreated);
-      for (const [contents, onNavigation] of pending) {
-        contents.off('did-start-navigation', onNavigation);
-      }
+      for (const cancel of pending.values()) cancel();
       pending.clear();
       for (const contents of drawing) contents.endFrameSubscription();
       drawing.clear();
     };
   });
+}
+
+/**
+ * Crash a window's renderer. A frame subscription that is live when its renderer dies can take
+ * Electron's main process down with an access violation (7 of 40 on Windows runners, run
+ * 50717338893; none of 40 without one, run 50720619634), so drawing stops first and resumes on the
+ * page that replaces it.
+ * @returns {Promise<number>} the OS process id of the renderer that was crashed
+ */
+export function crashRenderer(app, index = 0) {
+  return app.evaluate(({ BrowserWindow }, index) => {
+    const windows = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id);
+    const { webContents } = windows[index];
+    const pid = webContents.getOSProcessId();
+    globalThis.__pauseDrawingForCrash?.(webContents);
+    webContents.forcefullyCrashRenderer();
+    return pid;
+  }, index);
 }
 
 /** End the frame subscriptions. Safe on an app that has gone, never started them, or was stopped before. */
