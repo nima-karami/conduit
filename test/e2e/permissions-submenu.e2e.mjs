@@ -34,8 +34,13 @@ await runScenario(
     const row = page.locator(`.session[data-sessionid="${session.sessionId}"]`);
     const permissions = page.getByRole('menuitem', { name: /^Permissions/ });
     const customize = page.getByRole('menuitem', { name: 'Customize…' });
-    const openAt = async (x, y) => {
-      await page.mouse.click(x, y, { button: 'right' });
+    await row.scrollIntoViewIfNeeded();
+    const rowBox = await row.boundingBox();
+    assert(rowBox, 'sidebar agent row has no box');
+    // Working and Idle can split into separate groups between clicks, moving the session.
+    const rightClick = (x) => row.click({ button: 'right', position: { x, y: rowBox.height / 2 } });
+    const openAt = async (x) => {
+      await rightClick(x);
       await permissions.waitFor();
       const box = await permissions.boundingBox();
       assert(box, 'Permissions row has no box');
@@ -51,11 +56,7 @@ await runScenario(
       return { box, child };
     };
 
-    await row.scrollIntoViewIfNeeded();
-    const rowBox = await row.boundingBox();
-    assert(rowBox, 'sidebar agent row has no box');
-    const y = rowBox.y + rowBox.height / 2;
-    const right = await openAt(rowBox.x + 4, y);
+    const right = await openAt(4);
     assert(right.child.x >= right.box.x + right.box.width, 'submenu did not open to the right');
 
     const target = await customize.boundingBox();
@@ -78,16 +79,19 @@ await runScenario(
     await permissions.waitFor({ state: 'hidden' });
 
     const parent = page.getByRole('menu').filter({ has: permissions });
-    await page.mouse.click(rowBox.x + 4, y, { button: 'right' });
+    await rightClick(4);
     const parentBox = await parent.boundingBox();
     assert(parentBox, 'parent menu has no box');
     await page.keyboard.press('Escape');
-    const edgeX = rowBox.x + rowBox.width - 4;
+    const edgeX = rowBox.width - 4;
     const height = await page.evaluate(() => innerHeight);
-    await page.setViewportSize({ width: Math.ceil(edgeX + parentBox.width + 12), height });
+    await page.setViewportSize({
+      width: Math.ceil(rowBox.x + edgeX + parentBox.width + 12),
+      height,
+    });
     // Chromium delivers resize before the next frame; an open Popover dismisses on that event.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    const left = await openAt(edgeX, y);
+    const left = await openAt(edgeX);
     assert(left.child.x + left.child.width <= left.box.x, 'submenu did not flip to the left');
     const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     const fits = ({ x, y, width, height }) =>
