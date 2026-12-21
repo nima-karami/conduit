@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   assert,
+  cleanupProfiles,
   closeApp,
   finishScenario,
   launchApp,
@@ -98,14 +99,8 @@ export async function launchSharedSize({
   let controller;
   let local;
   let remote;
-  const cleanup = async () => {
-    try {
-      await remote?.cleanup();
-      await local?.cleanup();
-    } finally {
-      await Promise.all([controller?.stop(), host?.stop()]);
-    }
-  };
+  const cleanup = () =>
+    cleanupProfiles({ app: remote, server: controller }, { app: local, server: host });
   try {
     host = await startServer('size-host', { electronProfile: true, serverEnv: SSH_ENV });
     const controllerEnv = legacy ? { ...SSH_ENV, FAKE_SSH_LINK_MINOR_11: '1' } : SSH_ENV;

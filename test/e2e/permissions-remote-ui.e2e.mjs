@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { tapMcp, until } from './conduit-mcp-helpers.mjs';
 import {
   assert,
+  cleanupProfiles,
   finishScenario,
   launchApp,
   makeLog,
@@ -138,11 +139,13 @@ try {
   log('FAIL ✗', error?.stack || error?.message || String(error));
   process.exitCode = error?.name === 'AssertionError' ? 1 : 2;
 } finally {
-  await launched?.cleanup();
-  for (const key of keys) {
-    if (saved[key] === undefined) delete process.env[key];
-    else process.env[key] = saved[key];
+  try {
+    await cleanupProfiles({ app: launched, server: a }, { server: b });
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
   }
-  await Promise.all([a?.stop(), b?.stop()]);
 }
 await finishScenario(process.exitCode ?? 0);

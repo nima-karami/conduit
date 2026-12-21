@@ -180,6 +180,40 @@ it('finishScenario logs an ownHc guard refusal and still exits with the scenario
   }
 });
 
+it('cleans other profiles without deleting one whose app shutdown failed', async () => {
+  vi.stubEnv('CONDUIT_HC_BINARY', 'unit-test-hc');
+  try {
+    const { cleanupProfiles } = await import('../e2e/harness.mjs');
+    const firstError = new Error('first shutdown failed');
+    const laterError = new Error('third shutdown failed');
+    const calls: string[] = [];
+    const profile = (id: string, error?: Error) => ({
+      app: {
+        cleanup: async () => {
+          calls.push(`close ${id}`);
+          if (error) throw error;
+        },
+      },
+      server: {
+        userData: `/tmp/${id}`,
+        stop: async () => {
+          calls.push(`delete ${id}`);
+        },
+      },
+    });
+    await expect(
+      cleanupProfiles(
+        profile('first', firstError),
+        profile('second'),
+        profile('third', laterError),
+      ),
+    ).rejects.toMatchObject({ cause: firstError, errors: [firstError, laterError] });
+    expect(calls).toEqual(['close first', 'close second', 'delete second', 'close third']);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 describe('teardownScenarioServer leftovers', () => {
   const run = async (listProcs: () => unknown[]) => {
     const logs: string[] = [];

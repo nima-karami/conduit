@@ -152,6 +152,33 @@ export async function shutdownApp(app, page) {
   await teardownServerFor(app);
 }
 
+/**
+ * A server fixture may delete its profile in stop(). A failed app cleanup must keep that
+ * profile owned by finishScenario and must not bypass teardown of the other fixtures.
+ * @param {...{app?: {cleanup: () => Promise<void>}, server?: {userData: string, stop: () => Promise<void>}}} profiles
+ */
+export async function cleanupProfiles(...profiles) {
+  const errors = [];
+  for (const { app, server } of profiles) {
+    try {
+      await app?.cleanup();
+      if (server) {
+        if (!(await teardownProfile(server.userData))) {
+          throw new Error(`Could not verify teardown of ${server.userData}`);
+        }
+        await server.stop();
+      }
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) {
+    throw new AggregateError(errors, `Profile cleanup failed: ${errors[0]?.message ?? errors[0]}`, {
+      cause: errors[0],
+    });
+  }
+}
+
 /** How long a force-killed Electron gets to actually leave before teardown goes on regardless. */
 const EXIT_WAIT_MS = 10000;
 

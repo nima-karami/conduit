@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tapMcp, until } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, launchApp, phase, REPO } from './harness.mjs';
+import { assert, cleanupProfiles, finishScenario, launchApp, phase, REPO } from './harness.mjs';
 import { linkView, networkState, readAudit, startServerPair } from './net-helpers.mjs';
 import { settingsLinkFixtureArgs } from './net-remote-settings.e2e.mjs';
 import { linkRequestPair } from './net-requests.e2e.mjs';
@@ -428,9 +428,11 @@ export async function runRemotePermissions({
     );
     throw error;
   } finally {
-    await Promise.allSettled([own?.cleanup(), peer?.cleanup()]);
-    await pair?.stopAll();
-    rmSync(fixture, { recursive: true, force: true });
+    try {
+      await cleanupProfiles({ app: own, server: pair?.a }, { app: peer, server: pair?.b });
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   }
 }
 
