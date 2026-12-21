@@ -16,6 +16,7 @@ import {
   launchApp,
   makeLog,
   openSession,
+  pollUntil,
 } from './harness.mjs';
 import {
   activeTab,
@@ -341,24 +342,28 @@ try {
   await openAtLineViaSearch(page, 'navTarget();', 'a.ts', 12);
   // The restored session can finish indexing before launchApp returns. Its worker can
   // resolve the fixture definition even when a listener missed the one-shot stream.
-  await page.waitForFunction(
-    async () => {
-      const monaco = window.monaco;
-      const editor = monaco?.editor.getEditors().find((candidate) => candidate.hasTextFocus());
-      const model = editor?.getModel();
-      const position = editor?.getPosition();
-      if (!model || !position) return false;
-      const getWorker = await monaco.languages.typescript.getTypeScriptWorker();
-      const worker = await getWorker(model.uri);
-      const definitions = await worker.getDefinitionAtPosition(
-        model.uri.toString(),
-        model.getOffsetAt(position),
-      );
-      return definitions?.some((definition) => definition.fileName.endsWith('/b.ts'));
-    },
-    null,
-    { polling: 250, timeout: 30000 },
+  // An async page predicate resolves to a Promise, which waitForFunction counts as truthy on its
+  // first poll (test/unit/e2e-predicates.test.ts), so the worker is queried from Node.
+  const resolved = await pollUntil(
+    () =>
+      page.evaluate(async () => {
+        const monaco = window.monaco;
+        const editor = monaco?.editor.getEditors().find((candidate) => candidate.hasTextFocus());
+        const model = editor?.getModel();
+        const position = editor?.getPosition();
+        if (!model || !position) return false;
+        const getWorker = await monaco.languages.typescript.getTypeScriptWorker();
+        const worker = await getWorker(model.uri);
+        const definitions = await worker.getDefinitionAtPosition(
+          model.uri.toString(),
+          model.getOffsetAt(position),
+        );
+        return definitions?.some((definition) => definition.fileName.endsWith('/b.ts'));
+      }, null),
+    30_000,
+    250,
   );
+  assert(resolved, 'the TS worker never resolved the definition in b.ts');
   await assertNavigates(page, 'Alt+D', 'AC-9');
   log('AC-9 the override survives a relaunch and navigates ✓');
 

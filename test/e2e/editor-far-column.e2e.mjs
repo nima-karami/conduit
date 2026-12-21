@@ -23,7 +23,7 @@ import {
   tapIndex,
   waitForIndexReady,
 } from './goto-matrix.mjs';
-import { assert, openSession, runScenario } from './harness.mjs';
+import { assert, openSession, pollUntil, runScenario } from './harness.mjs';
 
 const PAD = 'x'.repeat(120);
 
@@ -100,23 +100,27 @@ runScenario('editor-far-column', async ({ page, log }) => {
 
   // The index message can arrive before its sources reach the TS worker. Monaco resolves
   // a Ctrl-hover once per word, so the first hover needs a worker that can find the target.
-  await page.waitForFunction(
-    async (position) => {
-      const monaco = window.monaco;
-      const editor = monaco.editor.getEditors().find((candidate) => candidate.hasTextFocus());
-      const model = editor?.getModel();
-      if (!model) return false;
-      const getWorker = await monaco.languages.typescript.getTypeScriptWorker();
-      const worker = await getWorker(model.uri);
-      const definitions = await worker.getDefinitionAtPosition(
-        model.uri.toString(),
-        model.getOffsetAt(position),
-      );
-      return definitions?.some((definition) => definition.fileName.endsWith('/target.ts'));
-    },
-    caretAt,
-    { polling: 250, timeout: 30000 },
+  // An async page predicate resolves to a Promise, which waitForFunction counts as truthy on its
+  // first poll (test/unit/e2e-predicates.test.ts), so the worker is queried from Node.
+  const resolved = await pollUntil(
+    () =>
+      page.evaluate(async (position) => {
+        const monaco = window.monaco;
+        const editor = monaco.editor.getEditors().find((candidate) => candidate.hasTextFocus());
+        const model = editor?.getModel();
+        if (!model) return false;
+        const getWorker = await monaco.languages.typescript.getTypeScriptWorker();
+        const worker = await getWorker(model.uri);
+        const definitions = await worker.getDefinitionAtPosition(
+          model.uri.toString(),
+          model.getOffsetAt(position),
+        );
+        return definitions?.some((definition) => definition.fileName.endsWith('/target.ts'));
+      }, caretAt),
+    30_000,
+    250,
   );
+  assert(resolved, 'the TS worker never resolved the definition in target.ts');
 
   const point = await pointOn(page, a, 'farTarget()');
   assert(point.column > 120, `pointOn should target a far column, got ${point.column}`);
