@@ -37,6 +37,7 @@ import {
 await windowsOnlyScenario('scrollback', 'ConPTY spawn clear and cmd.exe shell');
 
 const log = makeLog('scrollback');
+const RELAUNCH_MARKER = '— session relaunched —';
 
 /** Poll a scrollback ring until `test` accepts its contents, or the deadline. */
 async function waitForRingFile(path, test, timeout = 15000) {
@@ -78,6 +79,29 @@ function waitRenderedNeedles(page, sid, needles, opts = {}) {
       return out.filter((l) => l.includes(m)).length >= n;
     },
     { id: sid, want: needles, marker, markerCount },
+    { timeout },
+  );
+}
+
+/**
+ * Wait until the shell under the `nth` relaunch marker has printed its own banner. Replayed history
+ * carries every earlier shell's banner, so a banner anywhere in the output does not show that the
+ * new shell started, and restarting before it has leaves a run with no banner at all.
+ */
+function waitRelaunchedShell(page, sid, nth, timeout) {
+  return page.waitForFunction(
+    ({ id, marker, n }) => {
+      const b = window.__terms?.[id]?.buffer.active;
+      if (!b) return false;
+      let markers = 0;
+      for (let i = 0; i < b.length; i++) {
+        const text = b.getLine(i)?.translateToString(true) ?? '';
+        if (text.includes(marker)) markers++;
+        else if (markers === n && text.includes('Microsoft Windows')) return true;
+      }
+      return false;
+    },
+    { id: sid, marker: RELAUNCH_MARKER, n: nth },
     { timeout },
   );
 }
@@ -157,7 +181,6 @@ try {
 
   const SENTINEL = `conduit-scrollback-sentinel-${Date.now()}`;
   const LINE_COUNT = 80;
-  const RELAUNCH_MARKER = '— session relaunched —';
   const lastScreen = Array.from({ length: 10 }, (_, i) => `sb-line-${LINE_COUNT - 9 + i}`);
 
   // The REPO launch arg already opened a session of its own (os-open), so "the first running
@@ -250,11 +273,7 @@ try {
   log('PASS: scrollback persisted across restart ✓');
 
   // The new shell's banner arrives after ConPTY's spawn clear — the moment that used to erase.
-  await page2.waitForFunction(
-    (id) => (window.__capBy?.[id] ?? '').includes('Microsoft Windows'),
-    sid,
-    { timeout: 20000 },
-  );
+  await waitRelaunchedShell(page2, sid, 1, 20000);
   await waitRenderedNeedles(page2, sid, [SENTINEL, ...lastScreen], {
     marker: RELAUNCH_MARKER,
     markerCount: 1,
@@ -288,19 +307,11 @@ try {
   // ── In the same app run: Restart (the UI's session:restart) ──────────────────
   // The pane remounts over a new child. It must show the history straight away, and record its
   // marker and padding, or the new child's spawn clear erases run 1 on the next cold start.
-  const bannersBefore = await page2.evaluate(
-    (id) => (window.__capBy?.[id] ?? '').split('Microsoft Windows').length,
-    sid,
-  );
   await page2.evaluate(
     (id) => window.agentDeck.post({ type: 'session:restart', requestId: 9001, sessionId: id }),
     sid,
   );
-  await page2.waitForFunction(
-    ({ id, n }) => (window.__capBy?.[id] ?? '').split('Microsoft Windows').length > n,
-    { id: sid, n: bannersBefore },
-    { timeout: 30000 },
-  );
+  await waitRelaunchedShell(page2, sid, 2, 30000);
   await waitRenderedNeedles(page2, sid, [SENTINEL, ...lastScreen], {
     marker: RELAUNCH_MARKER,
     markerCount: 2,
@@ -363,12 +374,7 @@ try {
   });
   await page3.click(`[data-sessionid="${sid}"]`);
   await page3.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), sid);
-  // Three earlier children each replay their banner; the fourth is the new shell's.
-  await page3.waitForFunction(
-    (id) => (window.__capBy?.[id] ?? '').split('Microsoft Windows').length > 4,
-    sid,
-    { timeout: 30000 },
-  );
+  await waitRelaunchedShell(page3, sid, 3, 30000);
   await waitRenderedNeedles(page3, sid, [SENTINEL, RUN2_SENTINEL, ...lastScreen], {
     marker: RELAUNCH_MARKER,
     markerCount: 3,
