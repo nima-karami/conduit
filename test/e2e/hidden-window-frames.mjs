@@ -247,14 +247,15 @@ export async function stillBackground(page) {
 /** Keep the overlay's composited backdrop while isolating it from decorative motion. */
 export async function pauseOverlayBackground(page) {
   await page.evaluate(() => {
+    const isDecorative = (target) => target instanceof Element && target.closest('.bgfx, .theatre');
     const freeze = () => {
       for (const animation of document.getAnimations()) {
         const target = animation.effect?.target;
-        if (target instanceof Element && target.matches('.bgfx')) animation.pause();
+        if (isDecorative(target)) animation.pause();
       }
     };
     document.addEventListener('animationstart', (event) => {
-      if (event.target instanceof Element && event.target.matches('.bgfx')) freeze();
+      if (isDecorative(event.target)) freeze();
     });
     freeze();
   });
