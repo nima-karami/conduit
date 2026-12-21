@@ -19,6 +19,7 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { pauseOverlayBackground } from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('quit-guard', 'cmd.exe shell sessions');
@@ -40,6 +41,7 @@ let launched = null;
 try {
   launched = await launchApp();
   const { app, page } = launched;
+  await pauseOverlayBackground(page);
 
   // ── Setup: tap the bridge and capture confirmQuit messages ─────────────────
   await tapBridge(page);
@@ -240,6 +242,7 @@ try {
 
   launched = await launchApp();
   const { app: app2, page: page2 } = launched;
+  await pauseOverlayBackground(page2);
   await tapBridge(page2);
 
   await page2.evaluate(() => {
