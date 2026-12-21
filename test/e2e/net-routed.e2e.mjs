@@ -5,6 +5,7 @@ import { FAKE_AGENT_ID, until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase, REPO } from './harness.mjs';
 import {
   agentRecords,
+  agentTools,
   callTool,
   ECHO_AGENT,
   linkView,
@@ -158,7 +159,7 @@ async function run() {
       generation: await generationOf(b, withMessage.session_id),
     };
     await eventually('the fake agent on B is READY', () =>
-      agentRecords(b, fresh.sessionId, 'READY').some((r) => r.tools.includes('read_inbox')),
+      agentTools(b, fresh.sessionId).includes('read_inbox'),
     );
     const inbox = await callTool(b, fresh, 'read_inbox', {});
     const first = inbox.messages?.find((m) => m.message_id === withMessage.message.id);
