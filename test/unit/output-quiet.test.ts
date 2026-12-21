@@ -76,15 +76,28 @@ function harness() {
 }
 
 describe('createOutputQuiet', () => {
-  it('resolves after quietMs with no data', async () => {
+  it('silence before the first output is not quiet: with no output it resolves at maxMs', async () => {
     const h = harness();
     const rec = h.track(h.quiet.wait('a', 300, 5000));
+    h.advance(4999);
+    await h.settle();
+    expect(rec.done).toBe(false);
+    h.advance(1);
+    await h.settle();
+    expect(rec).toEqual({ done: true, at: 5000 });
+  });
+
+  it('a late first echo starts the quiet window', async () => {
+    const h = harness();
+    const rec = h.track(h.quiet.wait('a', 300, 5000));
+    h.advance(800);
+    h.emit('a');
     h.advance(299);
     await h.settle();
     expect(rec.done).toBe(false);
     h.advance(1);
     await h.settle();
-    expect(rec).toEqual({ done: true, at: 300 });
+    expect(rec).toEqual({ done: true, at: 1100 });
   });
 
   it('data pushes it out', async () => {
@@ -100,14 +113,18 @@ describe('createOutputQuiet', () => {
     expect(rec).toEqual({ done: true, at: 500 });
   });
 
-  it('measures quiet from the later of the call and the last data', async () => {
+  it('output from before the call does not count as the echo', async () => {
     const h = harness();
     h.emit('a');
     h.advance(1000);
     const rec = h.track(h.quiet.wait('a', 300, 5000));
     h.advance(300);
     await h.settle();
-    expect(rec).toEqual({ done: true, at: 1300 });
+    expect(rec.done).toBe(false);
+    h.emit('a');
+    h.advance(300);
+    await h.settle();
+    expect(rec).toEqual({ done: true, at: 1600 });
   });
 
   it('resolves at maxMs under constant output', async () => {
@@ -121,13 +138,49 @@ describe('createOutputQuiet', () => {
     expect(rec).toEqual({ done: true, at: 1000 });
   });
 
+  it('a spinner that ran before the write and stops at it is not the echo', async () => {
+    const h = harness();
+    for (let i = 0; i < 5; i += 1) {
+      h.emit('a');
+      h.advance(80);
+    }
+    const rec = h.track(h.quiet.wait('a', 300, 5000));
+    h.advance(1000);
+    await h.settle();
+    expect(rec.done).toBe(false);
+    h.emit('a');
+    h.advance(300);
+    await h.settle();
+    expect(rec).toEqual({ done: true, at: 1700 });
+  });
+
+  it('an agent printing without pause from before the write holds Enter no longer than maxMs', async () => {
+    const h = harness();
+    h.emit('a');
+    h.advance(50);
+    const rec = h.track(h.quiet.wait('a', 300, 5000));
+    for (let i = 0; i < 50; i += 1) {
+      h.emit('a');
+      h.advance(99);
+      await h.settle();
+      expect(rec.done).toBe(false);
+      h.advance(1);
+    }
+    await h.settle();
+    expect(rec).toEqual({ done: true, at: 5050 });
+  });
+
   it("other sessions' data is ignored", async () => {
     const h = harness();
     const rec = h.track(h.quiet.wait('a', 300, 5000));
     h.emit('b');
     h.advance(300);
     await h.settle();
-    expect(rec).toEqual({ done: true, at: 300 });
+    expect(rec.done).toBe(false);
+    h.emit('a');
+    h.advance(300);
+    await h.settle();
+    expect(rec).toEqual({ done: true, at: 600 });
   });
 
   it('an exit forgets the session last data, so a clock step back cannot delay a later wait', async () => {
@@ -137,6 +190,7 @@ describe('createOutputQuiet', () => {
     h.exit('a');
     h.setNow(500);
     const rec = h.track(h.quiet.wait('a', 300, 5000));
+    h.emit('a');
     h.advance(300);
     await h.settle();
     expect(rec).toEqual({ done: true, at: 800 });
