@@ -482,39 +482,37 @@ async function restartKeepsScope(page, root) {
   return next;
 }
 
-/**
- * The host catches every blob/fs failure itself, so there is no natural way to make a read
- * fail. Rewrite the host's `fileDiff` replies for `leaf` into error DTOs while the flag is set.
- */
-const setDiffFailure = (app, leaf, on) =>
+const setGitUnavailable = (app, unavailable) =>
   patchMain(
     app,
-    (electron, [l, flag]) => {
-      global.__failDiffLeaf = flag ? l : null;
-      const wc = electron.BrowserWindow.getAllWindows()[0].webContents;
-      if (wc.__failWrapped) return;
-      wc.__failWrapped = true;
-      const send = wc.send.bind(wc);
-      wc.send = (channel, msg, ...rest) => {
-        const leafNow = global.__failDiffLeaf;
-        if (leafNow && msg?.type === 'fileDiff' && msg.doc.path.endsWith(leafNow))
-          msg = { ...msg, doc: { ...msg.doc, head: '', work: '', error: 'e2e: injected failure' } };
-        return send(channel, msg, ...rest);
-      };
+    (_electron, disabled) => {
+      if (disabled) {
+        globalThis.__diffOriginalPath = process.env.PATH;
+        process.env.PATH = '';
+      } else if (globalThis.__diffOriginalPath === undefined) {
+        delete process.env.PATH;
+      } else {
+        process.env.PATH = globalThis.__diffOriginalPath;
+      }
     },
-    [leaf, on],
+    unavailable,
   );
 
 async function retryRecoversAndKeepsFocus(page) {
-  await setDiffFailure(launched.app, 'both.ts', true);
-  await (await changeRow(page, 'Staged', 'both.ts')).click();
-  await waitActiveTab(page, 'both.ts (Index)');
   const errorText = "Couldn't read this diff.";
-  await page.waitForFunction(
-    (t) => document.querySelector('.difftab .viewer__notice > div')?.textContent === t,
-    errorText,
-    { timeout: 15000 },
-  );
+  // A missing Git executable must reach the same error state as a timed-out Git read.
+  await setGitUnavailable(launched.app, true);
+  try {
+    await (await changeRow(page, 'Staged', 'both.ts')).click();
+    await waitActiveTab(page, 'both.ts (Index)');
+    await page.waitForFunction(
+      (t) => document.querySelector('.difftab .viewer__notice > div')?.textContent === t,
+      errorText,
+      { timeout: 15000 },
+    );
+  } finally {
+    await setGitUnavailable(launched.app, false);
+  }
   // An idle project must leave the Error state alone: nothing re-reads it behind the user's back.
   try {
     await page.waitForFunction(
@@ -530,7 +528,6 @@ async function retryRecoversAndKeepsFocus(page) {
   );
   assert(still === errorText, `the Error notice must hold while idle; now "${still}"`);
 
-  await setDiffFailure(launched.app, 'both.ts', false);
   await page.locator('.difftab .viewer__notice-action', { hasText: 'Retry' }).click();
   const d = await waitDiff(page, { added: [UNSTAGED_MARK] });
   assert(d?.added.includes(UNSTAGED_MARK), 'Retry must bring the real diff back');

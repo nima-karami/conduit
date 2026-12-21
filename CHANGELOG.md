@@ -16,6 +16,7 @@ All notable user-facing changes to Conduit. Format follows
 - Changes refreshes after an agent turn even if its session was hidden before the first Git scan.
 - Clicking a file in Review keeps it in view while earlier diffs load.
 - Compare waits for Git on busy machines and offers Retry if it cannot load refs.
+- When Git cannot read a diff, the tab shows an error and offers Retry.
 
 ## [0.82.2] — 2026-12-20
 

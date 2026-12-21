@@ -2,7 +2,7 @@
 // remote server share one implementation. See docs/plans/2026-11-16-remote-ssh-git.plan.md §decision 2.
 import * as path from 'node:path';
 import { UNMERGED, type Unmerged } from './file-service';
-import { GIT_TIMEOUT, runGit } from './git-exec';
+import { GIT_TIMEOUT, type GitFailure, gitFailureOf, runGit } from './git-exec';
 import { resolveLfsImage } from './git-lfs';
 import { createAsyncMemo } from './git-memo';
 import type { HeadBlobShow } from './head-blob';
@@ -36,7 +36,7 @@ export async function gitShowBlob(
   rel: string,
   ref: DiffBase,
   maxBuffer = TEXT_BLOB_MAX_BUFFER,
-): Promise<HeadBlobShow> {
+): Promise<HeadBlobShow & { failure: GitFailure | undefined }> {
   const res = await runGit(['show', ref === 'index' ? `:${rel}` : `HEAD:${rel}`], {
     cwd: root,
     timeoutMs: GIT_TIMEOUT.diff,
@@ -46,7 +46,8 @@ export async function gitShowBlob(
     ok: res.ok,
     bytes: res.stdoutBuffer,
     code: res.code,
-    failed: res.notFound || res.timedOut || res.aborted || res.truncated,
+    failed: !res.ok && (res.code === null || res.timedOut || res.aborted || res.truncated),
+    failure: gitFailureOf(res),
   };
 }
 
@@ -60,7 +61,25 @@ async function indexUnmerged(root: string, rel: string): Promise<boolean> {
     cwd: root,
     timeoutMs: GIT_TIMEOUT.metadata,
   });
-  return res.ok && res.stdout.trim() !== '';
+  if (!res.ok)
+    throw new Error(`Could not check the Git index for conflicts (${gitFailureOf(res)})`);
+  return res.stdout.trim() !== '';
+}
+
+async function readBlob(
+  root: string,
+  absPath: string,
+  ref: DiffBase,
+  maxBuffer: number,
+): Promise<Buffer | null | Unmerged> {
+  const rel = repoRelPath(root, absPath);
+  if (!rel) return null;
+  const res = await gitShowBlob(root, rel, ref, maxBuffer);
+  if (res.ok) return res.bytes;
+  // Git uses 128 for missing blobs, including HEAD before the first commit.
+  if (res.failed || res.code !== 128)
+    throw new Error(`Could not read the ${ref} Git blob (${res.failure})`);
+  return ref === 'index' && (await indexUnmerged(root, rel)) ? UNMERGED : null;
 }
 
 /**
@@ -77,14 +96,18 @@ export function createGitShow(): GitShow {
   // blob itself is always read fresh.
   const headShaMemo = createAsyncMemo<string | null>({ ttlMs: 1_000, max: 50 });
 
-  const repoTopLevel = (dir: string): Promise<string> =>
+  const requireRepoTopLevel = (dir: string): Promise<string> =>
     repoRootMemo.get(dir, async () => {
       const r = await runGit(['rev-parse', '--show-toplevel'], {
         cwd: dir,
         timeoutMs: GIT_TIMEOUT.metadata,
       });
-      return r.ok ? r.stdout.trim() : '';
+      const root = r.stdout.trim();
+      if (!r.ok || !root)
+        throw new Error(`Could not locate the Git repository (${gitFailureOf(r) ?? 'empty root'})`);
+      return root;
     });
+  const repoTopLevel = (dir: string): Promise<string> => requireRepoTopLevel(dir).catch(() => '');
 
   const headShaFor = (root: string): Promise<string | null> =>
     headShaMemo.get(root, async () => {
@@ -98,47 +121,35 @@ export function createGitShow(): GitShow {
     absPath: string,
     ref: DiffBase = 'head',
   ): Promise<string | Unmerged> => {
-    const rel = repoRelPath(root, absPath);
-    if (!rel) return '';
-    const res = await gitShowBlob(root, rel, ref);
-    if (res.ok) return res.bytes.toString('utf8');
-    return ref === 'index' && (await indexUnmerged(root, rel)) ? UNMERGED : '';
+    const result = await readBlob(root, absPath, ref, TEXT_BLOB_MAX_BUFFER);
+    return Buffer.isBuffer(result) ? result.toString('utf8') : (result ?? '');
   };
 
-  /**
-   * Binary-safe blob read in the repo whose top level is `root`. Resolves `null` when the ref has
-   * no blob for the path (new/untracked file) or the read fails — the caller treats that as "added".
-   */
+  /** Binary-safe blob read in the repo whose top level is `root`. Missing blobs resolve to null. */
   const gitShowBufferIn = async (
     root: string,
     absPath: string,
     ref: DiffBase = 'head',
   ): Promise<Buffer | null | Unmerged> => {
-    const rel = repoRelPath(root, absPath);
-    if (!rel) return null;
-    const res = await gitShowBlob(root, rel, ref, IMAGE_BLOB_MAX_BUFFER);
-    if (res.ok) {
-      return resolveLfsImage(res.bytes, {
-        gitBin: 'git',
-        cwd: root,
-        timeoutMs: GIT_TIMEOUT.metadata,
-        maxBytes: IMAGE_BLOB_MAX_BUFFER,
-      });
-    }
-    return ref === 'index' && (await indexUnmerged(root, rel)) ? UNMERGED : null;
+    const result = await readBlob(root, absPath, ref, IMAGE_BLOB_MAX_BUFFER);
+    if (!Buffer.isBuffer(result)) return result;
+    return resolveLfsImage(result, {
+      gitBin: 'git',
+      cwd: root,
+      timeoutMs: GIT_TIMEOUT.metadata,
+      maxBytes: IMAGE_BLOB_MAX_BUFFER,
+    });
   };
 
   const gitShow = async (absPath: string, ref: DiffBase = 'head'): Promise<string | Unmerged> => {
-    const root = await repoTopLevel(path.dirname(absPath));
-    return root ? gitShowIn(root, absPath, ref) : '';
+    return gitShowIn(await requireRepoTopLevel(path.dirname(absPath)), absPath, ref);
   };
 
   const gitShowBuffer = async (
     absPath: string,
     ref: DiffBase = 'head',
   ): Promise<Buffer | null | Unmerged> => {
-    const root = await repoTopLevel(path.dirname(absPath));
-    return root ? gitShowBufferIn(root, absPath, ref) : null;
+    return gitShowBufferIn(await requireRepoTopLevel(path.dirname(absPath)), absPath, ref);
   };
 
   return { repoTopLevel, headShaFor, gitShow, gitShowBuffer, gitShowIn, gitShowBufferIn };
