@@ -21,3 +21,12 @@ export function killTree(
     kill?: (pid: number) => void;
   },
 ): number[];
+export function warmProcessScan(o?: {
+  platform?: NodeJS.Platform;
+  run?: (
+    bin: string,
+    args: string[],
+    opts: import('node:child_process').SpawnSyncOptions,
+  ) => { status: number | null; signal?: string | null; error?: { code?: string } };
+  log?: (line: string) => void;
+}): void;

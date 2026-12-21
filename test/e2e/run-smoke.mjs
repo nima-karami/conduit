@@ -42,7 +42,7 @@ import { leftRunning } from './harness-server-teardown.mjs';
 import { resolveHcBinary } from './hc-binary.mjs';
 import { readPsTable } from './mac-process-helpers.mjs';
 import { platformSelection, profileRoot } from './platform.mjs';
-import { findByCmdline, killTree, readProcTable } from './proc-table.mjs';
+import { findByCmdline, killTree, readProcTable, warmProcessScan } from './proc-table.mjs';
 import {
   applyQuarantine,
   classify,
@@ -238,6 +238,7 @@ async function main() {
   const artifactsRoot = args.artifacts ? resolve(args.artifacts) : null;
   const quarantine = args.quarantine ? JSON.parse(readFileSync(args.quarantine, 'utf8')) : null;
 
+  warmProcessScan();
   console.log(`[smoke] Running ${names.length} scenario(s) sequentially...\n`);
 
   /**

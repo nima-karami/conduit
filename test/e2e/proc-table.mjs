@@ -1,7 +1,8 @@
 /**
- * Linux process table from /proc, for the e2e harness and runner. Pure apart from the injected
- * fs calls, so the parsing is unit-tested without touching the real process list.
+ * Process tables for the e2e harness and runner: Linux reads /proc, Windows asks PowerShell. Pure
+ * apart from the injected calls, so it is unit-tested without touching the real process list.
  */
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 
 /**
@@ -109,4 +110,34 @@ export function killTree(
     }
   }
   return killed;
+}
+
+const WARM_LIMIT_MS = 60_000;
+
+/**
+ * The first Windows PowerShell on a fresh runner takes 2 to 17 s to start, later ones 0.2 s. Paid
+ * here, before any scenario, it can't use up the time a scenario's teardown has to list processes.
+ * A failure is only logged: each teardown still needs its own answer.
+ */
+export function warmProcessScan({
+  platform = process.platform,
+  run = spawnSync,
+  log = console.log,
+} = {}) {
+  if (platform !== 'win32') return;
+  const start = Date.now();
+  const r = run(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `ConvertTo-Json @(Get-CimInstance Win32_Process -Filter 'ProcessId = ${process.pid}' -ErrorAction Stop | Select-Object ProcessId)`,
+    ],
+    { stdio: 'ignore', windowsHide: true, timeout: WARM_LIMIT_MS },
+  );
+  const failure = r.error?.code ?? (r.status === 0 ? null : `exit ${r.status ?? r.signal}`);
+  log(
+    `[smoke] first process scan: ${Date.now() - start} ms${failure ? `, failed: ${failure}` : ''}`,
+  );
 }
