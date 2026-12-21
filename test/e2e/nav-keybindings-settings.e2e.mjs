@@ -197,7 +197,7 @@ try {
   });
   assert(at, 'AC-10: the caret must be on screen to right-click it');
   await page.mouse.click(at.x, at.y, { button: 'right' });
-  await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
   const defHint = await page
     .locator('.ctxmenu__item', { hasText: /^Go to Definition/ })
     .locator('.ctxmenu__hint')

@@ -39,7 +39,9 @@ runStress('git-changes-huge', async ({ page, log }) => {
   await openReview(page);
   // Wait for the big file's card to mount + its diff to resolve to the oversize notice.
   const oversizeShown = await page
-    .waitForSelector('.rcard__notice--oversize', { timeout: 20000 })
+    .locator('.rcard__notice--oversize')
+    .first()
+    .waitFor({ timeout: 20000 })
     .then(() => true)
     .catch(() => false);
   const report = await stopPerf(page);

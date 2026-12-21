@@ -93,7 +93,7 @@ async function openSessionIn(page, { path, agentId = 'shell:cmd' }) {
     ({ p, a }) => window.agentDeck.post({ type: 'openRepo', path: p, agentId: a }),
     { p: path.replace(/\\/g, '/'), a: agentId },
   );
-  await page.waitForSelector('.termpane', { state: 'attached', timeout: 25000 });
+  await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
   return page
     .waitForFunction(
       (ids) => {

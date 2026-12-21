@@ -39,7 +39,7 @@ const tokenTypes = (page, lang) =>
 runScenario('editor-first-paint', async ({ page, log }) => {
   await openSession(page, { path: REPO });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
 
   // Baseline: with no code file open, nothing has registered the TypeScript grammar, so the
   // lazy factory is all there is and a synchronous tokenize comes back empty. This is the

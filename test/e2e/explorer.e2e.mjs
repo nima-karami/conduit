@@ -43,7 +43,7 @@ runScenario('explorer', async ({ page, log }) => {
 
   // ── Bug #2: tree state survives a session switch ──────────────────────────────
   await activate(NAME_A);
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 20000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 20000 });
   await fileRowByName(page, 'webview').first().waitFor({ state: 'attached', timeout: 20000 });
 
   // Expand 'webview' and wait for a stable child to appear.

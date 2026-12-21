@@ -40,3 +40,11 @@ describe('e2e waitForFunction predicates', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// Returning an ElementHandle can stall even after Playwright sees the element.
+it('uses locator.waitFor for e2e selector waits', () => {
+  const offenders = mjsFiles(E2E)
+    .filter((file) => /\bwaitForSelector\s*\(/.test(readFileSync(file, 'utf8')))
+    .map((file) => relative(E2E, file).replaceAll('\\', '/'));
+  expect(offenders).toEqual([]);
+});

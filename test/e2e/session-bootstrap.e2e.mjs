@@ -18,7 +18,7 @@
 import { assert, closeApp, runScenario } from './harness.mjs';
 
 runScenario('session-bootstrap', async ({ app, page, log }) => {
-  await page.waitForSelector('.tabbar-wrap', { state: 'attached', timeout: 20000 });
+  await page.locator('.tabbar-wrap').first().waitFor({ state: 'attached', timeout: 20000 });
 
   const view = await page.evaluate(() => ({
     empty: !!document.querySelector('.center-empty'),

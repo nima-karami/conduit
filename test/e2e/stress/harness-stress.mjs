@@ -190,7 +190,10 @@ export function emitReport(name, report, extra = {}) {
  * Returns true once a node has rendered.
  */
 export async function openArchCanvas(page) {
-  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 20000 });
+  await page
+    .locator('.xterm-helper-textarea')
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
   for (let attempt = 0; attempt < 4; attempt++) {
     await page
       .locator('.xterm-helper-textarea')
@@ -201,14 +204,18 @@ export async function openArchCanvas(page) {
     await page.waitForTimeout(250);
     await page.keyboard.press('Control+Shift+P');
     const palette = await page
-      .waitForSelector('.palette', { state: 'visible', timeout: 3000 })
+      .locator('.palette')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true)
       .catch(() => false);
     if (!palette) continue;
     await page.keyboard.type('architecture');
     await page.keyboard.press('Enter');
     const opened = await page
-      .waitForSelector('.archnode', { timeout: 8000 })
+      .locator('.archnode')
+      .first()
+      .waitFor({ timeout: 8000 })
       .then(() => true)
       .catch(() => false);
     if (opened) {

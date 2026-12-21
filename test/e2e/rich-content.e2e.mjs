@@ -72,7 +72,9 @@ async function openMarkdownViaTree(page) {
 
   // Wait for the file tree to be populated (any filerow__name visible).
   const treePopulated = await page
-    .waitForSelector('.filerow__name', { state: 'attached', timeout: 20000 })
+    .locator('.filerow__name')
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 })
     .then(() => true)
     .catch(() => false);
   if (!treePopulated) {
@@ -197,7 +199,9 @@ try {
     // Wait for the markdown viewer with mermaid diagrams to render.
     log('Waiting for mermaid diagram SVG to appear...');
     const hasMermaidSvg = await page
-      .waitForSelector('.mermaid-diagram svg', { state: 'attached', timeout: 30000 })
+      .locator('.mermaid-diagram svg')
+      .first()
+      .waitFor({ state: 'attached', timeout: 30000 })
       .then(() => true)
       .catch(() => false);
 
@@ -206,7 +210,9 @@ try {
 
     // Test 4: broken mermaid block shows error + raw source.
     const hasMermaidError = await page
-      .waitForSelector('.mermaid-error', { state: 'attached', timeout: 10000 })
+      .locator('.mermaid-error')
+      .first()
+      .waitFor({ state: 'attached', timeout: 10000 })
       .then(() => true)
       .catch(() => false);
 

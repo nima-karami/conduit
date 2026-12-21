@@ -170,7 +170,9 @@ async function phaseCloseGroup(page) {
       .catch(() => assert(false, 'CG: the right strip has no Close Editor Group item'));
     await item.click();
     await page
-      .waitForSelector('.confirm[role="alertdialog"]', { timeout: 8000 })
+      .locator('.confirm[role="alertdialog"]')
+      .first()
+      .waitFor({ timeout: 8000 })
       .catch(() => assert(false, 'CG: no unsaved-changes prompt for the dirty q.ts'));
   };
   await openMenu();
@@ -208,11 +210,11 @@ async function phaseTrustOverWeb(page) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     await page.click('.omnibar');
-    await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10000 });
+    await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10000 });
     await page.fill('.palette__input', '>open web page');
-    await page.waitForSelector('.palette__title', { timeout: 8000 });
+    await page.locator('.palette__title').first().waitFor({ timeout: 8000 });
     await page.keyboard.press('Enter');
-    await page.waitForSelector('.modal__input', { state: 'visible', timeout: 8000 });
+    await page.locator('.modal__input').first().waitFor({ state: 'visible', timeout: 8000 });
     await page.fill('.modal__input', `http://127.0.0.1:${server.address().port}/`);
     await page.keyboard.press('Enter');
     const hostSel = '.editorgroups > .webhost[data-group="1"]:not([hidden])';
@@ -266,7 +268,9 @@ try {
   // E9
   await page.locator(`${G(2)} .tab--active`).click();
   await page
-    .waitForSelector(`${G(2)}[data-active="true"]`, { timeout: 5000 })
+    .locator(`${G(2)}[data-active="true"]`)
+    .first()
+    .waitFor({ timeout: 5000 })
     .catch(() => assert(false, 'E9: clicking the right group’s tab did not activate it'));
   const saved = [await groupState(page, 1), await groupState(page, 2)];
   await sleep(1500);
@@ -279,7 +283,7 @@ try {
     timeout: 45000,
   });
   await revealSessionRow(page, sid);
-  await page.waitForSelector(`.session:has-text("${repoName}")`, { timeout: 20000 });
+  await page.locator(`.session:has-text("${repoName}")`).first().waitFor({ timeout: 20000 });
   await page.locator('.session', { hasText: repoName }).first().click();
   await page
     .waitForFunction(() => document.querySelectorAll('.editor-group').length === 2, null, {

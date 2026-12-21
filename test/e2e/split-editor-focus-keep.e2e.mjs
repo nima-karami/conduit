@@ -238,7 +238,9 @@ runScenario('split-editor-focus-keep', async ({ app, page, log }) => {
   await page.locator(`${G(1)} .xterm:visible`).click();
   await page.keyboard.type('echo keep-typing');
   await page
-    .waitForSelector(`${G(2)} .monaco-diff-editor .editor.modified`, { timeout: 15000 })
+    .locator(`${G(2)} .monaco-diff-editor .editor.modified`)
+    .first()
+    .waitFor({ timeout: 15000 })
     .catch(() => assert(false, 'LM: the diff never mounted'));
   await sleep(600);
   const keptXterm = await xtermFocused();

@@ -40,7 +40,10 @@ runScenario('arch-multiselect-delete', async ({ page, log }) => {
 
   // Open the canvas via the command palette. Retried: on a saturated machine the shortcut
   // occasionally doesn't register (env flake, not a product bug) — same preamble as arch-node-graph.
-  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 20000 });
+  await page
+    .locator('.xterm-helper-textarea')
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
   let opened = false;
   for (let attempt = 0; attempt < 4 && !opened; attempt++) {
     await page
@@ -54,14 +57,18 @@ runScenario('arch-multiselect-delete', async ({ page, log }) => {
       .catch(() => {});
     await page.keyboard.press('Control+Shift+P');
     const palette = await page
-      .waitForSelector('.palette', { state: 'visible', timeout: 3000 })
+      .locator('.palette')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true)
       .catch(() => false);
     if (!palette) continue;
     await page.keyboard.type('architecture');
     await page.keyboard.press('Enter');
     opened = await page
-      .waitForSelector('.archnode', { timeout: 6000 })
+      .locator('.archnode')
+      .first()
+      .waitFor({ timeout: 6000 })
       .then(() => true)
       .catch(() => false);
     if (!opened) await page.keyboard.press('Escape').catch(() => {});
@@ -113,8 +120,11 @@ runScenario('arch-multiselect-delete', async ({ page, log }) => {
   await body(a).click();
   await expectSelected(1, 'click node A');
   await body(b).click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
-  await page.waitForSelector(`.react-flow__node[data-id="${b}"].selected`, { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
+  await page
+    .locator(`.react-flow__node[data-id="${b}"].selected`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await expectSelected(1, 'right-click node B collapses onto it');
   const bSelected = await page.locator(`.react-flow__node[data-id="${b}"].selected`).count();
   assert(bSelected === 1, 'the collapsed selection must be the RIGHT-CLICKED node');
@@ -124,7 +134,7 @@ runScenario('arch-multiselect-delete', async ({ page, log }) => {
     `a single target must read "Delete component" (got ${soloRows[soloRows.length - 1].label})`,
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   log('collapse leg ✓');
 
   // ── Multi leg: right-clicking INSIDE the selection preserves it and scopes Delete ──
@@ -133,7 +143,7 @@ runScenario('arch-multiselect-delete', async ({ page, log }) => {
   await expectSelected(2, 'ctrl-click node B extends the selection');
 
   await body(a).click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await assertSelectionHolds(2);
   await expectSelected(2, 'selection preserved under the open menu');
 

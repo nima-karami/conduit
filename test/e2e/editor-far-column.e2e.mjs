@@ -127,7 +127,7 @@ runScenario('editor-far-column', async ({ page, log }) => {
   await page.keyboard.down('Control');
   await page.mouse.move(point.x, point.y);
   // The Ctrl-hover link decoration is Monaco's signal that the definition lookup has resolved.
-  await page.waitForSelector('.monaco-editor .goto-definition-link', { timeout: 5000 });
+  await page.locator('.monaco-editor .goto-definition-link').first().waitFor({ timeout: 5000 });
   await page.mouse.click(point.x, point.y);
   await page.keyboard.up('Control');
   await page

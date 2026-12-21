@@ -51,7 +51,10 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
   // The app may auto-open a sibling session; make this scenario's own session the active one so
   // the paste cannot land in it.
   await page.locator(`.session[data-sessionid="${sid}"]`).click();
-  await page.waitForSelector(`.session--active[data-sessionid="${sid}"]`, { timeout: 5000 });
+  await page
+    .locator(`.session--active[data-sessionid="${sid}"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await page.waitForFunction((id) => (window.__terms?.[id]?.element?.offsetWidth ?? 0) > 0, sid, {
     timeout: 20000,
   });

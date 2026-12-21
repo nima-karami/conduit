@@ -143,7 +143,7 @@ const readMenu = (page) =>
 
 async function closeMenu(page) {
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 async function untilPorcelain(dir, want, what) {
@@ -176,7 +176,7 @@ async function pickBulk(page, label) {
     .locator('.ctxmenu [role="menuitem"]')
     .filter({ hasText: new RegExp(`^${label}$`) })
     .click({ timeout: 5000 });
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 async function setView(page, label) {
@@ -184,7 +184,7 @@ async function setView(page, label) {
   await page
     .locator('.ctxmenu [role="menuitemradio"]', { hasText: label })
     .click({ timeout: 5000 });
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 const emptyCopy = (page) =>
@@ -288,7 +288,7 @@ async function runFirstLaunch(page) {
   log('AC2: header "2 changes · 2 repos +2 -1", badge 2 ✓');
 
   await page.click('.changes__kebab');
-  await page.waitForSelector('.ctxmenu [role="menuitemradio"]', { state: 'visible' });
+  await page.locator('.ctxmenu [role="menuitemradio"]').first().waitFor({ state: 'visible' });
   const headerMenu = await readMenu(page);
   await closeMenu(page);
   assert(
@@ -301,7 +301,7 @@ async function runFirstLaunch(page) {
     has: page.locator('.repo-head__name').getByText('ref', { exact: true }),
   });
   await refHead.locator('.repo-head__name').click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const refMenu = await readMenu(page);
   await closeMenu(page);
   assert(
@@ -444,10 +444,10 @@ async function runFirstLaunch(page) {
   await page
     .locator('.ctxmenu [role="menuitem"]', { hasText: 'Discard all changes' })
     .click({ timeout: 5000 });
-  await page.waitForSelector('.confirm', { state: 'visible', timeout: 5000 });
+  await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 5000 });
   const confirmMsg = await page.textContent('.confirm .confirm__msg');
   await page.locator('.confirm .confirm__actions button', { hasText: 'Cancel' }).click();
-  await page.waitForSelector('.confirm', { state: 'detached', timeout: 5000 });
+  await page.locator('.confirm').first().waitFor({ state: 'detached', timeout: 5000 });
   assert(
     confirmMsg ===
       'Discard all 1 change in ref? Untracked files are deleted too. This cannot be undone.',
@@ -579,14 +579,14 @@ async function runFirstLaunch(page) {
     'clean header reads No changes',
   );
   await page.click('.changes__review');
-  await page.waitForSelector('.review', { state: 'visible', timeout: 15000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 15000 });
   assert(
     /Nothing to review/i.test((await page.textContent('.review')) ?? ''),
     "AC8: Review on a clean tree shows Review's empty state",
   );
   log('AC8: one Review button, no section icons; clean tree → Review empty state ✓');
   await page.click('.tab[data-tabid="__terminal__"]');
-  await page.waitForSelector('.review', { state: 'hidden', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'hidden', timeout: 10000 });
   await openChangesTab(page);
 
   await page.evaluate(

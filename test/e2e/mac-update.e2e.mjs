@@ -44,7 +44,7 @@ const fromMacOS = (app, event, error) =>
 const installs = (app) => evaluateMain(app, () => global.__e2eMac.installs);
 
 const cardIs = (page, state) =>
-  page.waitForSelector(`${CARD}[data-update-state="${state}"]`, {
+  page.locator(`${CARD}[data-update-state="${state}"]`).first().waitFor({
     state: 'visible',
     timeout: 10_000,
   });

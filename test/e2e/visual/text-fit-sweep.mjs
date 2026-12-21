@@ -111,12 +111,18 @@ const SCENES = {
     // The filter is revealed by Search agents; a long query that matches nothing stresses the
     // input and the "No sessions match" empty state together.
     await c.page.getByRole('button', { name: 'Search agents', exact: true }).click();
-    await c.page.waitForSelector('input.sessbar__filter', { state: 'visible', timeout: 5000 });
+    await c.page
+      .locator('input.sessbar__filter')
+      .first()
+      .waitFor({ state: 'visible', timeout: 5000 });
     await c.type(LONG_PROJECT.replace(/ /g, '_'));
     await sleep(600);
     await c.shot('rail-search');
     await c.page.press('input.sessbar__filter', 'Escape');
-    await c.page.waitForSelector('input.sessbar__filter', { state: 'detached', timeout: 5000 });
+    await c.page
+      .locator('input.sessbar__filter')
+      .first()
+      .waitFor({ state: 'detached', timeout: 5000 });
   },
 
   async tabs(c) {
@@ -214,7 +220,7 @@ const SCENES = {
 
   async review(c) {
     await openReview(c.page);
-    await c.page.waitForSelector('.review__head', { state: 'visible', timeout: 20000 });
+    await c.page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 20000 });
     await sleep(4000);
     await c.shot('review');
     // The commit source is disabled under "All repos"; scoping to one repo enables it.

@@ -78,7 +78,7 @@ try {
     (repo) => window.agentDeck.post({ type: 'openRepo', path: repo, agentId: 'shell:cmd' }),
     REPO.replace(/\\/g, '/'),
   );
-  await page1.waitForSelector('.termpane', { state: 'attached', timeout: 25000 });
+  await page1.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
 
   // The cmd session this scenario opened, once its program has printed: `running` alone is not
   // a live terminal (the app's own default session can be running and never spawned), and D40

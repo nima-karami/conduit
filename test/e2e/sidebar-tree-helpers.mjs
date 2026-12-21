@@ -219,11 +219,11 @@ export async function dragRowOntoSpace(app, page, sessionId, spaceKey) {
 /** Session menu → Move to space… → the picker's row for `spaceName`. */
 export async function moveViaPicker(page, sessionId, spaceName) {
   await row(page, sessionId).locator('.session__name').click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { timeout: 5_000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5_000 });
   await page.locator('.ctxmenu__item', { hasText: exact('Move to space…') }).click();
-  await page.waitForSelector('.projpicker', { timeout: 5_000 });
+  await page.locator('.projpicker').first().waitFor({ timeout: 5_000 });
   await page.locator('.projpicker__row', { hasText: exact(spaceName) }).click();
-  await page.waitForSelector('.projpicker', { state: 'detached', timeout: 5_000 });
+  await page.locator('.projpicker').first().waitFor({ state: 'detached', timeout: 5_000 });
 }
 
 /** What holds keyboard focus: a row's id, `group:<key>`, or the element's aria-label. */

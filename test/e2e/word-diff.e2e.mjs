@@ -25,7 +25,7 @@ runScenario('word-diff', async ({ app, page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForFunction(
     () => {
       const c = document.querySelector('.review .rcard[data-path="app.ts"]');

@@ -317,14 +317,14 @@ runScenario('terminal-osc8-file-link', async ({ app, page, log }) => {
 
   // ── 8. right-click: a confined target gets the link menu, a refused one today's menu ─
   const menuLabels = async () => {
-    await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+    await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
     const labels = await page.evaluate(() =>
       Array.from(document.querySelectorAll('.ctxmenu .ctxmenu__label')).map(
         (el) => el.textContent?.trim() ?? '',
       ),
     );
     await page.keyboard.press('Escape');
-    await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+    await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
     return labels;
   };
   await printOsc8(`file:///${home}/src/a.ts`, 'OSC8-MENU');

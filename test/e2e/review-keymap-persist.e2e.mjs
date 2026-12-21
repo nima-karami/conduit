@@ -99,7 +99,7 @@ async function launch() {
 async function openFixtureReview(page) {
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await openReview(page);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 20000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 20000 });
   // Every mark control is gated on the first review:marks push; nothing below may click early.
   await page.waitForFunction(
     () => document.querySelector('.review__check')?.disabled === false,
@@ -128,7 +128,7 @@ const meter = (page) => page.textContent('.review__count').then((t) => (t ?? '')
 
 const scrollToCard = async (page, path) => {
   await page.locator(`.rightpane .review__navrow[data-path="${path}"] .review__navbtn`).click();
-  await page.waitForSelector(`.review .rcard[data-path="${path}"]`, { timeout: 10000 });
+  await page.locator(`.review .rcard[data-path="${path}"]`).first().waitFor({ timeout: 10000 });
 };
 
 /** A card can only be marked once its diff has streamed in (the load gate, §12 assumption 8). */
@@ -191,10 +191,10 @@ try {
 
   // (2) `?` opens the help panel and Esc closes it WITHOUT closing Review.
   await page.keyboard.press('?');
-  await page.waitForSelector('.review__help', { state: 'visible', timeout: 5000 });
+  await page.locator('.review__help').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.review__help', { state: 'detached', timeout: 5000 });
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 5000 });
+  await page.locator('.review__help').first().waitFor({ state: 'detached', timeout: 5000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 5000 });
   log('? opens the key list; Esc closes it and leaves Review open ✓');
 
   // (3) `m` marks the file the ring is on; the navigator checkbox marks another.
@@ -231,7 +231,7 @@ try {
 
   // (4) Collapse all / Expand all — moved into the header's overflow menu (.review__more).
   await page.click('.review__more', { force: true });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.ctxmenu__item', { hasText: 'Collapse all' }).click({ force: true });
   await page.waitForFunction(
     () =>
@@ -242,7 +242,7 @@ try {
     { timeout: 8000 },
   );
   await page.click('.review__more', { force: true });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.ctxmenu__item', { hasText: 'Expand all' }).click({ force: true });
   await page.waitForFunction(
     () =>
@@ -311,7 +311,7 @@ try {
   // "Ignore whitespace" item (.review__more).
   await scrollToCard(page, 'indent.ts');
   await page.click('.review__more', { force: true });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.ctxmenu__item', { hasText: 'Ignore whitespace' }).click({ force: true });
   await page.waitForFunction(
     () =>
@@ -322,7 +322,7 @@ try {
     { timeout: 8000 },
   );
   await page.click('.review__more', { force: true });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.ctxmenu__item', { hasText: 'Ignore whitespace' }).click({ force: true });
   await page.waitForFunction(
     () => !!document.querySelector('.rcard[data-path="indent.ts"] .rhunk'),
@@ -340,7 +340,7 @@ try {
     });
   });
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker__row', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker__row').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForFunction(
     () =>
       window.__presetReplies.has('unpushed') &&
@@ -365,7 +365,7 @@ try {
   );
   // Escape closes the picker ONLY — Review itself stays (QA mf-review R2).
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.commit-picker__row', { state: 'detached', timeout: 8000 });
+  await page.locator('.commit-picker__row').first().waitFor({ state: 'detached', timeout: 8000 });
   // Bounded negative check: Review must not close in the window after the picker did.
   const reviewClosed = await page
     .waitForFunction(() => !document.querySelector('.review .rcard'), null, { timeout: 400 })
@@ -397,7 +397,7 @@ try {
   await scrollToCard(page, 'huge.ts');
   await page.locator('.rcard[data-path="huge.ts"] .rcard__sbs').click();
   const openFile = '.viewer__notice--stacked .viewer__notice-action:has-text("Open file")';
-  await page.waitForSelector(openFile, { timeout: 20000 });
+  await page.locator(openFile).first().waitFor({ timeout: 20000 });
   await page.click(openFile);
   await page.waitForFunction(
     () =>

@@ -85,7 +85,7 @@ async function closeReviewTab(page) {
   const tab = page.locator('.tab', { hasText: 'Review Changes' });
   if (await tab.count()) {
     await tab.locator('.tab__close').click();
-    await page.waitForSelector('.review', { state: 'detached', timeout: 8000 });
+    await page.locator('.review').first().waitFor({ state: 'detached', timeout: 8000 });
   }
 }
 
@@ -129,7 +129,7 @@ runScenario('review-scope', async ({ page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await openReview(page);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 15000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 15000 });
 
   // ── (1) All: today's deduped list — every path once, both markers on both.ts ──────────
   assert((await selectedScope(page)) === 'All', 'a fresh Review must open on All');
@@ -197,7 +197,7 @@ runScenario('review-scope', async ({ page, log }) => {
   //        per-section entry points (docs/specs/archive/2026-09-23-mf-changes.md §2.2 item 3) ─────
   await closeReviewTab(page);
   await openChangesTab(page);
-  await page.waitForSelector('.changes__section', { state: 'visible', timeout: 15000 });
+  await page.locator('.changes__section').first().waitFor({ state: 'visible', timeout: 15000 });
   const sectionReviews = await page.evaluate(() => ({
     sections: document.querySelectorAll('.changes__section').length,
     controls: document.querySelectorAll(

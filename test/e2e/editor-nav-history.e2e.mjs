@@ -95,7 +95,7 @@ runScenario('editor-nav-history', async ({ app, page, log }) => {
       'palette "Go back"',
       async () => {
         await page.keyboard.press('Control+Shift+P');
-        await page.waitForSelector('.palette', { state: 'visible', timeout: 5000 });
+        await page.locator('.palette').first().waitFor({ state: 'visible', timeout: 5000 });
         await page.keyboard.type('Go back');
         await page
           .locator('.palette__row')

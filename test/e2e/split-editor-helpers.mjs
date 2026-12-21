@@ -19,7 +19,7 @@ export async function openFromExplorer(page, name) {
     name,
     { timeout: 15000 },
   );
-  await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15000 });
+  await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15000 });
 }
 
 export const politeText = (page) =>
@@ -165,7 +165,7 @@ export async function press(locator, opts) {
  * the cursor or don't read it. A forced click there did not reliably take focus.
  */
 export async function focusEditor(page, scope) {
-  await page.waitForSelector(`${scope} .monaco-editor`, { timeout: 15000 });
+  await page.locator(`${scope} .monaco-editor`).first().waitFor({ timeout: 15000 });
   await page.evaluate((sel) => {
     window.monaco.editor
       .getEditors()
@@ -210,7 +210,7 @@ async function setupOpen(page, name) {
     name,
     15000,
   );
-  await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15000 });
+  await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15000 });
 }
 
 /**
@@ -222,8 +222,14 @@ export async function replaySplitToE6(page) {
   await focusEditor(page, '.viewer__monaco');
   await page.keyboard.press('Control+Backslash');
   await untilGroups(page, 2);
-  await page.waitForSelector(`${G(1)} .monaco-editor`, { timeout: 15000 });
-  await page.waitForSelector(`${G(2)} .monaco-editor`, { timeout: 15000 });
+  await page
+    .locator(`${G(1)} .monaco-editor`)
+    .first()
+    .waitFor({ timeout: 15000 });
+  await page
+    .locator(`${G(2)} .monaco-editor`)
+    .first()
+    .waitFor({ timeout: 15000 });
   await focusEditor(page, G(2));
   await page.keyboard.press('Control+Home');
   await page.keyboard.type('X');
@@ -250,7 +256,10 @@ async function replayReviewMove(page, from, key) {
   const to = from === 1 ? 2 : 1;
   await page.focus(`${G(from)} .review__scroll`);
   await page.keyboard.press(key);
-  await page.waitForSelector(`${G(to)}[data-active="true"] .review__scroll`, { timeout: 10000 });
+  await page
+    .locator(`${G(to)}[data-active="true"] .review__scroll`)
+    .first()
+    .waitFor({ timeout: 10000 });
   await sleep(900);
 }
 
@@ -275,7 +284,10 @@ export async function replayMoves(page, hasGit) {
   await page.keyboard.press('Control+Backslash');
   await untilGroups(page, 2);
   await press(page.locator(`${G(1)} [role="tab"]`, { hasText: 'b.ts' }));
-  await page.waitForSelector(`${G(1)}[data-active="true"] .tab--active`, { timeout: 5000 });
+  await page
+    .locator(`${G(1)}[data-active="true"] .tab--active`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await focusEditor(page, G(1));
   await page.keyboard.press('Control+Alt+ArrowRight');
   await untilShown(page, 2, 'b.ts');
@@ -284,11 +296,14 @@ export async function replayMoves(page, hasGit) {
     await focusEditor(page, G(1));
     await openChangesTab(page);
     await press(page.locator('.changes__review'));
-    await page.waitForSelector('.review', { state: 'visible', timeout: 20000 });
-    await page.waitForSelector(`${G(1)} .review .rcard[data-path="rv/f1.txt"] .rline`, {
-      state: 'attached',
-      timeout: 25000,
-    });
+    await page.locator('.review').first().waitFor({ state: 'visible', timeout: 20000 });
+    await page
+      .locator(`${G(1)} .review .rcard[data-path="rv/f1.txt"] .rline`)
+      .first()
+      .waitFor({
+        state: 'attached',
+        timeout: 25000,
+      });
     await page.$eval(`${G(1)} .review__scroll`, (el) => {
       el.scrollTop = 1500;
     });
@@ -301,7 +316,10 @@ export async function replayMoves(page, hasGit) {
     await until(page, () => !document.querySelector('.review'), null);
     await setupExplorer(page, 'c.ts', 'dblclick');
     await untilShown(page, 1, 'c.ts');
-    await page.waitForSelector(`${G(1)} .monaco-editor .view-lines`, { timeout: 15000 });
+    await page
+      .locator(`${G(1)} .monaco-editor .view-lines`)
+      .first()
+      .waitFor({ timeout: 15000 });
     const at = await tokenPoint(page, 1, 'answer');
     await page.mouse.click(at.x, at.y);
     await page.keyboard.press('F12');
@@ -312,10 +330,10 @@ export async function replayMoves(page, hasGit) {
   await setupExplorer(page, 'x.ts', 'dblclick');
   await untilShown(page, 2, 'x.ts');
   await press(page.locator(`${G(1)} button.tab[data-tabid="__terminal__"]`));
-  await page.waitForSelector(
-    `${G(1)}[data-active="true"] button.tab--active[data-tabid="__terminal__"]`,
-    { timeout: 5000 },
-  );
+  await page
+    .locator(`${G(1)}[data-active="true"] button.tab--active[data-tabid="__terminal__"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await setupExplorer(page, 'y.ts', 'dblclick');
   await untilShown(page, 2, 'y.ts');
 }

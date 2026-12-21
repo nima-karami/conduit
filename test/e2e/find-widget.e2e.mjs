@@ -144,7 +144,7 @@ const PROBE = `() => {
 runScenario('find-widget', async ({ app, page, log }) => {
   await openSession(page, { path: REPO });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   await fileRowByName(page, 'webview').first().click();
   await fileRowByName(page, 'app.tsx').first().waitFor({ state: 'attached', timeout: 20000 });
   await fileRowByName(page, 'app.tsx').first().click();
@@ -213,7 +213,7 @@ runScenario('find-widget', async ({ app, page, log }) => {
 
     await clickCode();
     await page.keyboard.press('Control+f');
-    await page.waitForSelector('.find-widget.visible', { timeout: 10000 });
+    await page.locator('.find-widget.visible').first().waitFor({ timeout: 10000 });
     // Monaco re-themes on a rAF after the app puts data-theme on <html>, and a hidden window's
     // rAF is throttled — so wait for the widget's OWN colour to have moved rather than assuming.
     await page.waitForFunction(

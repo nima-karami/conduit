@@ -207,7 +207,7 @@ async function assertOpaqueSurface(locator, label) {
 
 runScenario('update-toast', async ({ app, page, log }) => {
   await tapHostMessages(app, { record: ['updateRelaunch'], swallow: ['updateRelaunch'] });
-  await page.waitForSelector(STACK, { state: 'attached', timeout: 20000 });
+  await page.locator(STACK).first().waitFor({ state: 'attached', timeout: 20000 });
   await armUpdateCounter(page);
   await blur(page);
 
@@ -245,7 +245,7 @@ runScenario('update-toast', async ({ app, page, log }) => {
 
   // ── available → downloading → ready: one node, one anchor, no shift ───────
   await deliver(app, page, { status: 'available', version: VERSION, releaseNotes: 'notes' });
-  await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });
+  await page.locator(CARD).first().waitFor({ state: 'visible', timeout: 5000 });
   await page.evaluate((card) => {
     document.querySelector(card).__e2eMark = true;
   }, CARD);
@@ -341,34 +341,40 @@ runScenario('update-toast', async ({ app, page, log }) => {
   // ── The anchor holds across layout changes ────────────────────────────────
   await blur(page);
   await page.keyboard.press('Control+B');
-  await page.waitForSelector('.panel--sessions', { state: 'detached', timeout: 5000 });
+  await page.locator('.panel--sessions').first().waitFor({ state: 'detached', timeout: 5000 });
   sameAnchor(await cardFacts(page), 'sidebar collapsed');
   await blur(page);
   await page.keyboard.press('Control+B');
-  await page.waitForSelector('.panel--sessions', { state: 'attached', timeout: 5000 });
+  await page.locator('.panel--sessions').first().waitFor({ state: 'attached', timeout: 5000 });
   sameAnchor(await cardFacts(page), 'sidebar expanded');
 
   const panelOpen = await page.locator('#right-pane').isVisible();
   await runCommand(page, panelOpen ? 'Hide Explorer' : 'Show Explorer');
-  await page.waitForSelector('#right-pane', {
-    state: panelOpen ? 'detached' : 'visible',
-    timeout: 5000,
-  });
+  await page
+    .locator('#right-pane')
+    .first()
+    .waitFor({
+      state: panelOpen ? 'detached' : 'visible',
+      timeout: 5000,
+    });
   sameAnchor(await cardFacts(page), `right panel ${panelOpen ? 'hidden' : 'shown'}`);
   await runCommand(page, panelOpen ? 'Show Explorer' : 'Hide Explorer');
-  await page.waitForSelector('#right-pane', {
-    state: panelOpen ? 'visible' : 'detached',
-    timeout: 5000,
-  });
+  await page
+    .locator('#right-pane')
+    .first()
+    .waitFor({
+      state: panelOpen ? 'visible' : 'detached',
+      timeout: 5000,
+    });
   sameAnchor(await cardFacts(page), 'right panel restored');
 
   await runCommand(page, 'Open feature board');
-  await page.waitForSelector('.board', { state: 'visible', timeout: 15000 });
+  await page.locator('.board').first().waitFor({ state: 'visible', timeout: 15000 });
   let f = await cardFacts(page);
   sameAnchor(f, 'board view');
   assert(f.onTop, 'the card floats above the board');
   await runCommand(page, 'Open architecture canvas');
-  await page.waitForSelector('.arch', { state: 'visible', timeout: 15000 });
+  await page.locator('.arch').first().waitFor({ state: 'visible', timeout: 15000 });
   f = await cardFacts(page);
   sameAnchor(f, 'canvas view');
   assert(f.onTop, 'the card floats above the canvas');
@@ -382,7 +388,7 @@ runScenario('update-toast', async ({ app, page, log }) => {
 
   // ── Dismiss, and the ready reset ──────────────────────────────────────────
   await page.locator(`${CARD} button[aria-label="Dismiss update"]`).click();
-  await page.waitForSelector(CARD, { state: 'detached', timeout: 5000 });
+  await page.locator(CARD).first().waitFor({ state: 'detached', timeout: 5000 });
   await deliver(app, page, { status: 'downloading', version: VERSION, percent: 90 });
   assert(
     (await page.locator(CARD).count()) === 0,
@@ -391,13 +397,13 @@ runScenario('update-toast', async ({ app, page, log }) => {
   const updateStatus = page.locator('button[data-status-item="update"]');
   await updateStatus.waitFor({ state: 'visible', timeout: 5000 });
   await updateStatus.click();
-  await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });
+  await page.locator(CARD).first().waitFor({ state: 'visible', timeout: 5000 });
   assert(
     (await updateStatus.textContent())?.trim() === 'Updating · 90%',
     'downloading status item reports the current percent and reveals the card',
   );
   await deliver(app, page, { status: 'ready', version: VERSION, releaseNotes: 'notes' });
-  await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });
+  await page.locator(CARD).first().waitFor({ state: 'visible', timeout: 5000 });
   const ready = await cardFacts(page);
   log(`ready: ${JSON.stringify(ready)}`);
   assert(ready.count === 1 && ready.stacks === 1, 'ready: one card in one stack');
@@ -437,7 +443,7 @@ runScenario('update-toast', async ({ app, page, log }) => {
   );
   await dialog.getByRole('button', { name: 'Later' }).click();
   await dialog.waitFor({ state: 'detached', timeout: 5000 });
-  await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });
+  await page.locator(CARD).first().waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForFunction(
     (selector) => document.activeElement === document.querySelector(selector),
     `${CARD} button.update-card__notes`,
@@ -482,7 +488,7 @@ runScenario('update-toast', async ({ app, page, log }) => {
     ['up-to-date', {}],
   ]) {
     await deliver(app, page, { status: 'ready', version: VERSION });
-    await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });
+    await page.locator(CARD).first().waitFor({ state: 'visible', timeout: 5000 });
     await deliver(app, page, { status, ...extra });
     assert((await page.locator(CARD).count()) === 0, `${status} after ready shows no card`);
   }
@@ -502,9 +508,12 @@ runScenario('update-toast', async ({ app, page, log }) => {
     },
     VERSION,
   );
-  await page.waitForSelector('[data-post-update-toast]', { state: 'visible', timeout: 5000 });
+  await page
+    .locator('[data-post-update-toast]')
+    .first()
+    .waitFor({ state: 'visible', timeout: 5000 });
   await deliver(app, page, { status: 'downloading', version: VERSION, percent: 42 });
-  await page.waitForSelector(CARD, { state: 'visible', timeout: 5000 });
+  await page.locator(CARD).first().waitFor({ state: 'visible', timeout: 5000 });
   await page.evaluate(() =>
     Promise.all(
       document

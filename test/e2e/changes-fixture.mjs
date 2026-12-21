@@ -76,7 +76,7 @@ export async function waitActiveTab(page, title) {
 
 export async function openChangesPanel(page) {
   await openChangesTab(page);
-  await page.waitForSelector('.changes__section', { state: 'visible', timeout: 15000 });
+  await page.locator('.changes__section').first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 /** Index (among one repo's rows) of `file`'s row in section `section`, or -1. `repo` names the

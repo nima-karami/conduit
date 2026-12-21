@@ -19,7 +19,7 @@ const THEMES = ['aero', 'aero-dark', 'neon'];
 const DENSITIES = ['comfortable', 'compact'];
 
 runScenario('band-alignment', async ({ app, page, log }) => {
-  await page.waitForSelector('.tabbar-wrap', { state: 'attached', timeout: 20000 });
+  await page.locator('.tabbar-wrap').first().waitFor({ state: 'attached', timeout: 20000 });
 
   for (const theme of THEMES) {
     for (const density of DENSITIES) {

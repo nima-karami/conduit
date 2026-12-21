@@ -120,7 +120,7 @@ const shownViewLabel = (page) =>
 
 async function showFiles(page) {
   await showRightView(page, 'files');
-  await page.waitForSelector('.files__bar', { state: 'visible', timeout: 15000 });
+  await page.locator('.files__bar').first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 /** Scroll the Files scroller until the named row mounts (the tree is windowed). */

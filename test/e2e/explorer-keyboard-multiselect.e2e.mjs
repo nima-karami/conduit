@@ -141,7 +141,7 @@ runScenario('explorer-keyboard-multiselect', async ({ page, log }) => {
 
   // ── The payoff: a keyboard-built selection reaches the selection-aware menu ─
   await fileRow(page, 'a.txt').first().click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   let selectionChanged;
   try {
     selectionChanged = await page.waitForFunction(
@@ -176,6 +176,6 @@ runScenario('explorer-keyboard-multiselect', async ({ page, log }) => {
 
   // Close the menu without activating anything — this scenario deletes nothing.
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   log('menu dismissed, nothing deleted ✓');
 });

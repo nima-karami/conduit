@@ -153,12 +153,18 @@ runScenario('review-tab-state', async ({ page, log }) => {
   await openSession(page, { path: root.replace(/\\/g, '/') });
 
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 15000 });
-  await page.waitForSelector(`${card(FOLD)} .rhunks .rline`, { state: 'attached', timeout: 25000 });
-  await page.waitForSelector(`${card(COLLAPSE)} .rhunks .rline`, {
-    state: 'attached',
-    timeout: 25000,
-  });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page
+    .locator(`${card(FOLD)} .rhunks .rline`)
+    .first()
+    .waitFor({ state: 'attached', timeout: 25000 });
+  await page
+    .locator(`${card(COLLAPSE)} .rhunks .rline`)
+    .first()
+    .waitFor({
+      state: 'attached',
+      timeout: 25000,
+    });
 
   // ── 1. Set the state up, in the order the app allows ────────────────────────────────────
   // The file filter resets the scroll on purpose, so it goes FIRST and the scroll last.
@@ -168,7 +174,7 @@ runScenario('review-tab-state', async ({ page, log }) => {
   // Find bar: `/` is scoped to focus inside the scroller (Lane B keymap).
   await page.click('.review__scroll');
   await page.keyboard.press('/');
-  await page.waitForSelector('.term-find--review .term-find__input', {
+  await page.locator('.term-find--review .term-find__input').first().waitFor({
     state: 'visible',
     timeout: 8000,
   });
@@ -217,18 +223,21 @@ runScenario('review-tab-state', async ({ page, log }) => {
 
   // ── 3. Leave Review for another tab, then come back ─────────────────────────────────────
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   await page
     .locator('.filerow', { hasText: name(1) })
     .first()
     .dblclick();
-  await page.waitForSelector('.viewer__monaco .view-lines', { state: 'attached', timeout: 25000 });
+  await page
+    .locator('.viewer__monaco .view-lines')
+    .first()
+    .waitFor({ state: 'attached', timeout: 25000 });
   await page.waitForFunction(() => !document.querySelector('.review'), null, { timeout: 8000 });
   log('Review unmounted behind the file tab ✓');
 
   await page.locator('.tabbar [role="tab"]', { hasText: 'Review Changes' }).first().click();
-  await page.waitForSelector('.review', { state: 'visible', timeout: 15000 });
-  await page.waitForSelector('.review .rcard .rhunks .rline', {
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator('.review .rcard .rhunks .rline').first().waitFor({
     state: 'attached',
     timeout: 25000,
   });
@@ -285,7 +294,10 @@ runScenario('review-tab-state', async ({ page, log }) => {
 
   // ── 4. Back to the top: the collapsed card and the expanded fold ────────────────────────
   await scrollTo(page, 0);
-  await page.waitForSelector(`${card(FOLD)} .rcard__toggle`, { state: 'attached', timeout: 15000 });
+  await page
+    .locator(`${card(FOLD)} .rcard__toggle`)
+    .first()
+    .waitFor({ state: 'attached', timeout: 15000 });
   const cardsAfter = await topState(page);
   log('cards AFTER ', JSON.stringify(cardsAfter));
 
@@ -307,15 +319,18 @@ runScenario('review-tab-state', async ({ page, log }) => {
   // and activates the tab together. The view that has to reset is one mounting fresh — it has no
   // previous sourceKey of its own to compare, which is why the store holds that key.
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'visible', timeout: 20000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'visible', timeout: 20000 });
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__review-commit', { state: 'visible', timeout: 10000 });
+  await page.locator('.gh__review-commit').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.click('.gh__review-commit');
-  await page.waitForSelector('.review', { state: 'visible', timeout: 15000 });
-  await page.waitForSelector(`${card(COLLAPSE)} .rcard__toggle`, {
-    state: 'attached',
-    timeout: 20000,
-  });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page
+    .locator(`${card(COLLAPSE)} .rcard__toggle`)
+    .first()
+    .waitFor({
+      state: 'attached',
+      timeout: 20000,
+    });
   await page.waitForFunction(
     (sel) =>
       document.querySelector(`${sel} .rcard__toggle`)?.getAttribute('aria-expanded') === 'true',
@@ -339,12 +354,15 @@ runScenario('review-tab-state', async ({ page, log }) => {
   });
 
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker__list', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker__list').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.click('.commit-picker__list .commit-picker__row:has(.commit-picker__working)');
-  await page.waitForSelector(`${card(COLLAPSE)} .rcard__toggle`, {
-    state: 'attached',
-    timeout: 20000,
-  });
+  await page
+    .locator(`${card(COLLAPSE)} .rcard__toggle`)
+    .first()
+    .waitFor({
+      state: 'attached',
+      timeout: 20000,
+    });
   await page.waitForFunction(
     (sel) =>
       document.querySelector(`${sel} .rcard__toggle`)?.getAttribute('aria-expanded') === 'true',
@@ -381,7 +399,7 @@ runScenario('review-tab-state', async ({ page, log }) => {
   const openFromFiles = async (n, leaving) => {
     await showRightView(page, 'files');
     await page.locator('.filerow', { hasText: n }).first().dblclick();
-    await page.waitForSelector('.viewer__monaco .view-lines', {
+    await page.locator('.viewer__monaco .view-lines').first().waitFor({
       state: 'attached',
       timeout: 25000,
     });
@@ -391,22 +409,28 @@ runScenario('review-tab-state', async ({ page, log }) => {
   // measured is the scroller.
   await page.locator('.review .term-find__input').focus();
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.review .term-find__input', { state: 'detached', timeout: 5000 });
+  await page
+    .locator('.review .term-find__input')
+    .first()
+    .waitFor({ state: 'detached', timeout: 5000 });
   await openFromFiles(name(3), '.review');
   await page.keyboard.press('Alt+ArrowLeft');
-  await page.waitForSelector('.review', { state: 'visible', timeout: 15000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 15000 });
   await waitFocus('review', 'Back onto Review');
   await page.keyboard.press('Alt+ArrowRight');
-  await page.waitForSelector('.viewer__monaco .view-lines', { state: 'attached', timeout: 25000 });
+  await page
+    .locator('.viewer__monaco .view-lines')
+    .first()
+    .waitFor({ state: 'attached', timeout: 25000 });
   await waitFocus('editor', `Forward onto ${name(3)}`);
   log('Back onto Review focuses its scroller; Forward lands back in the editor ✓');
 
   // History, the other self-contained view: Back lands on its selected row.
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'visible', timeout: 20000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'visible', timeout: 20000 });
   await openFromFiles(name(4), '.gh');
   await page.keyboard.press('Alt+ArrowLeft');
-  await page.waitForSelector('.gh', { state: 'visible', timeout: 15000 });
+  await page.locator('.gh').first().waitFor({ state: 'visible', timeout: 15000 });
   await page
     .waitForFunction(() => !!document.activeElement?.closest('.gh__row--selected'), null, {
       timeout: 10000,

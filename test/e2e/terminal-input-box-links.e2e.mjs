@@ -154,7 +154,7 @@ runScenario('terminal-input-box-links', async ({ page, log }) => {
   await openPalette(page, '>Terminal: Open Detected Link');
   await paletteRow(page, 'Terminal: Open Detected Link…').waitFor({ timeout: 5000 });
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.pathpick', { state: 'visible', timeout: 10000 });
+  await page.locator('.pathpick').first().waitFor({ state: 'visible', timeout: 10000 });
   const detected = await page.evaluate(() =>
     Array.from(document.querySelectorAll('.pathpick [role="option"]')).map(
       (el) => el.textContent ?? '',

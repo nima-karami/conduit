@@ -118,7 +118,7 @@ runScenario('review-virtualize', async ({ page, log }) => {
   await openSession(page, { path: root.replace(/\\/g, '/') });
 
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
 
   // Wait for the host's change list to land (the header reports the count).
   const total = await waitForTotal(page, FILE_COUNT);
@@ -263,7 +263,7 @@ runScenario('review-virtualize', async ({ page, log }) => {
     { timeout: 10000 },
   );
   const lastCard = `.rcard[data-root="${keyA}"][data-path="${lastA}"] .rcard__toggle`;
-  await page.waitForSelector(lastCard, { state: 'attached', timeout: 10000 });
+  await page.locator(lastCard).first().waitFor({ state: 'attached', timeout: 10000 });
   await page.focus(lastCard);
   await page.keyboard.press('J');
   const ring = await page

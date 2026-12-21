@@ -144,7 +144,7 @@ const plusOnLine = (page, file, n) =>
 /** Open the composer on that row, type `body`, save with Mod+Enter, wait for the thread. */
 async function addNote(page, file, n, body, expected) {
   await plusOnLine(page, file, n).click({ force: true });
-  await page.waitForSelector('.rnote-composer__field', { state: 'visible', timeout: 8000 });
+  await page.locator('.rnote-composer__field').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.fill('.rnote-composer__field', body);
   await page.keyboard.press('Control+Enter');
   await page.waitForFunction(
@@ -273,9 +273,9 @@ try {
   // active doc the Changes tab is the review navigator (spec 2026-09-05-review-mode §2.3), so
   // leave Review first — the status list comes back with another doc active.
   await page.locator('.tab').first().click();
-  await page.waitForSelector('.rnav', { state: 'detached', timeout: 8000 });
+  await page.locator('.rnav').first().waitFor({ state: 'detached', timeout: 8000 });
   await showRightView(page, 'changes');
-  await page.waitForSelector('.change .change__file', { state: 'visible', timeout: 15000 });
+  await page.locator('.change .change__file').first().waitFor({ state: 'visible', timeout: 15000 });
   // A `.conduit/` write is kept out of fsChanged on purpose, so the list catches up on the next
   // refresh, not on the save (spec 2026-08-27-review-supercharge §12.10). This used to pass on
   // the idle-repo fsChanged loop that 763cd6c removed; refresh the way a user would.
@@ -339,7 +339,10 @@ try {
   );
   log('the note survived the restart and followed its moved line ✓');
 
-  await page2.waitForSelector('.rcard[data-path="beta.ts"] .rcard__detached', { timeout: 25000 });
+  await page2
+    .locator('.rcard[data-path="beta.ts"] .rcard__detached')
+    .first()
+    .waitFor({ timeout: 25000 });
   const detachedText = await page2.textContent('.rcard[data-path="beta.ts"] .rcard__detached');
   assert(
     detachedText.includes('lost its place') && detachedText.includes(BETA_EDITED),

@@ -92,7 +92,7 @@ await runScenario(
     await page.locator(`.session[data-sessionid="${sid}"]`).click();
     await banner.waitFor({ timeout: 10_000 });
     await page.click('.omnibar');
-    await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10_000 });
+    await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10_000 });
     await page.fill('.palette__input', '>Set up Conduit MCP');
     await page
       .locator('.palette__row', { hasText: 'Set up Conduit MCP' })

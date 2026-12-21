@@ -42,7 +42,7 @@ const fileRow = (page, name) =>
 runScenario('explorer-gitignore', async ({ page, log }) => {
   await openSession(page, { path: ignoredFixtureRepo() });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 20000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 20000 });
 
   const nm = fileRow(page, 'node_modules').first();
   await nm.waitFor({ state: 'attached', timeout: 20000 });

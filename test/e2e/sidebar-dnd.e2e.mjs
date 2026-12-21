@@ -67,11 +67,11 @@ async function rowMenu(page, sid, item) {
   await page
     .locator(`[data-agent-tree] .session[data-sessionid="${sid}"]`)
     .click({ button: 'right', position: { x: 30, y: 10 } });
-  await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
   await page
     .locator('.ctxmenu__item', { has: page.locator('.ctxmenu__label', { hasText: item }) })
     .click();
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 /** This window's persisted sidebarUi, or null until the debounced layout write lands. */
@@ -257,7 +257,7 @@ try {
 
   await selectSpace(page, projectId);
   const rowSel = `[data-agent-tree] .session[data-sessionid="${sid1}"]`;
-  await page.waitForSelector(rowSel, { state: 'attached', timeout: 5000 });
+  await page.locator(rowSel).first().waitFor({ state: 'attached', timeout: 5000 });
   assert(
     (await page.locator(`[data-agent-tree] .session[data-sessionid="${sid2}"]`).count()) === 0,
     'selecting dnd-proj hides the agent without a Space',
@@ -266,7 +266,7 @@ try {
   assert((await header.getAttribute('aria-expanded')) === 'true', 'Pinned starts expanded');
 
   await header.click();
-  await page.waitForSelector(rowSel, { state: 'detached', timeout: 5000 });
+  await page.locator(rowSel).first().waitFor({ state: 'detached', timeout: 5000 });
   assert(
     (await header.getAttribute('aria-expanded')) === 'false',
     'a folded group says aria-expanded=false',

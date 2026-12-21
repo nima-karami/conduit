@@ -842,7 +842,7 @@ export async function openSession(
       cid: cardId ?? null,
     },
   );
-  await page.waitForSelector('.termpane', { state: 'attached', timeout: 25000 });
+  await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
   // A session the app opens on its own (e.g. its startup folder) can appear after `before` was taken,
   // so prefer the new session whose folder name matches; the basename survives realpath aliasing.
   const want = path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop().toLowerCase();
@@ -930,7 +930,7 @@ export function shownRightView(page) {
 /** Show the right panel's Changes view (opening the panel if closed) and wait for its header. */
 export async function openChangesTab(page) {
   await showRightView(page, 'changes');
-  await page.waitForSelector('.changes__header', { state: 'visible', timeout: 15000 });
+  await page.locator('.changes__header').first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 /**
@@ -1060,7 +1060,7 @@ export async function revealSessionRow(page, id) {
     if (await shown()) return;
     await page.waitForTimeout(200);
   }
-  await page.waitForSelector(sel, { state: 'attached', timeout: 5000 });
+  await page.locator(sel).first().waitFor({ state: 'attached', timeout: 5000 });
 }
 
 /**
@@ -1070,9 +1070,9 @@ export async function revealSessionRow(page, id) {
 export async function openReview(page) {
   if (await page.isVisible('.review')) return;
   await openChangesTab(page);
-  await page.waitForSelector('.changes__review', { state: 'visible', timeout: 25000 });
+  await page.locator('.changes__review').first().waitFor({ state: 'visible', timeout: 25000 });
   await page.click('.changes__review');
-  await page.waitForSelector('.review', { state: 'visible', timeout: 20000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 20000 });
 }
 
 /** Wait until the active session's first repo interrogation has landed (any non-`none` GitInfo). */
@@ -1095,7 +1095,7 @@ export async function waitForRepoGit(page) {
 export async function openHistory(page, { repo } = {}) {
   if (await page.isVisible('.review')) {
     await page.click('.tab[data-tabid="__terminal__"]');
-    await page.waitForSelector('.review', { state: 'hidden', timeout: 10000 });
+    await page.locator('.review').first().waitFor({ state: 'hidden', timeout: 10000 });
   }
   await openChangesTab(page);
   const heads = page.locator('.repo-head');
@@ -1107,7 +1107,7 @@ export async function openHistory(page, { repo } = {}) {
   await page.waitForFunction((el) => !el.disabled, await chip.elementHandle(), { timeout: 25000 });
   await chip.click();
   await page.locator('.branch-chip-menu [role="menuitem"]', { hasText: 'View history' }).click();
-  await page.waitForSelector('.gh', { state: 'visible', timeout: 20000 });
+  await page.locator('.gh').first().waitFor({ state: 'visible', timeout: 20000 });
 }
 
 /**

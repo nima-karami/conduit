@@ -27,7 +27,7 @@ runScenario('explorer-icons', async ({ page, log }) => {
   });
 
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 20000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 20000 });
 
   const row = fileRowByName(page, 'package.json').first();
   await row.waitFor({ state: 'attached', timeout: 20000 });

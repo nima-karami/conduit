@@ -34,7 +34,7 @@ runScenario('editor-preview-tabs', async ({ page, log }) => {
 
   // Switch to the Files tab and wait for the tree rows to load.
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const row = (name) => page.locator('.filerow', { hasText: name }).first();
 
   // Single-click a.txt → exactly one italic preview tab.

@@ -81,12 +81,15 @@ async function newAgentChip(page, chip, what) {
       assert(false, `${what}: the New agent dialog should open with ${chip}`);
     });
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 5_000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 5_000 });
 }
 
 async function selectRow(page, id) {
   await row(page, id).locator('[data-agent-action="select"]').click();
-  await page.waitForSelector(`.session--active[data-sessionid="${id}"]`, { timeout: 5_000 });
+  await page
+    .locator(`.session--active[data-sessionid="${id}"]`)
+    .first()
+    .waitFor({ timeout: 5_000 });
 }
 
 /** A second window over `win:new`, as conduit-mcp-app-sessions opens one. */
@@ -326,7 +329,7 @@ runScenario(
     await row(page, p).locator('[data-agent-action="fold"]').click();
     await waitRows(page, [p, l], 'P folded');
     await row(page, l).locator('.session__name').click({ button: 'right' });
-    await page.waitForSelector('.ctxmenu', { timeout: 5_000 });
+    await page.locator('.ctxmenu').first().waitFor({ timeout: 5_000 });
     await page.locator('.ctxmenu__item', { hasText: exact('Pin to top') }).click();
     await waitFact(
       () => groupOf(page, l),
