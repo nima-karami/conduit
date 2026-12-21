@@ -30,10 +30,12 @@ import {
   closeApp,
   finishScenario,
   launchApp,
+  leaveTerminalFocus,
   makeLog,
   openReview,
   openSession,
   profileDir,
+  runCommand,
 } from './harness.mjs';
 
 const log = makeLog('overlay-popovers');
@@ -249,39 +251,10 @@ try {
   const rootB = mkdtempSync(join(tmpdir(), 'conduit-overlay-popovers-arch-'));
   mkdirSync(join(rootB, '.conduit'), { recursive: true });
 
-  await openSession(page, { path: rootB });
-  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 20000 });
-  let opened = false;
-  for (let attempt = 0; attempt < 4 && !opened; attempt++) {
-    await page
-      .locator('.xterm-helper-textarea')
-      .first()
-      .focus()
-      .catch(() => {});
-    await page.keyboard.press('Control+Backquote');
-    try {
-      await page.waitForFunction(() => !document.activeElement?.closest('.xterm'), null, {
-        timeout: 250,
-      });
-    } catch (error) {
-      if (error.name !== 'TimeoutError') throw error;
-      continue;
-    }
-    await page.keyboard.press('Control+Shift+P');
-    const palette = await page
-      .waitForSelector('.palette', { state: 'visible', timeout: 3000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!palette) continue;
-    await page.keyboard.type('architecture');
-    await page.keyboard.press('Enter');
-    opened = await page
-      .waitForSelector('.archnode', { timeout: 6000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!opened) await page.keyboard.press('Escape').catch(() => {});
-  }
-  assert(opened, '(4) architecture canvas should open (via the command palette)');
+  const archSession = await openSession(page, { path: rootB });
+  await leaveTerminalFocus(page, { selected: archSession });
+  await runCommand(page, 'Open architecture canvas');
+  await page.waitForSelector('.archnode', { timeout: 6000 });
   await page.waitForFunction(() => !!window.__archDoc, null, { timeout: 5000 });
   const gid = await page.evaluate(() => window.__archGraphId);
   const a = await page.evaluate((g) => window.__archDoc.graphs[g].nodes[0].id, gid);
