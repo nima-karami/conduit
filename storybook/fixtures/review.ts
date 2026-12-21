@@ -236,6 +236,11 @@ export function reviewHistoryHost(state: 'ready' | 'empty' | 'loading' | 'error'
   };
 }
 
+/** Refs load and history doesn't, as when `git log` alone hits its deadline. */
+export const reviewHistoryFailedHost: StoryHostSpec = {
+  on: { ...reviewHistoryHost('error').on, ...reviewRefsHost('ready').on },
+};
+
 export function reviewArtwork(edition: 'original' | 'revised') {
   const color = edition === 'original' ? '#216869' : '#284782';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240">

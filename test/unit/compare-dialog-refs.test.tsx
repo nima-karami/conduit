@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import { CompareDialog } from '../../webview/components/compare-dialog';
 
@@ -17,6 +17,10 @@ vi.mock('../../webview/bridge', () => ({
     return () => bridge.listeners.delete(listener);
   },
 }));
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+});
 
 afterEach(() => {
   bridge.posted.length = 0;
@@ -66,13 +70,13 @@ function latestRequestId(type: 'git:refs' | 'git:history') {
   return request.requestId;
 }
 
-function refsReply(requestId: number | undefined, error?: string) {
+function refsReply(requestId: number | undefined, error?: string, branches: string[] = []) {
   reply({
     type: 'git:refsResult',
     sessionId: 'session',
     repoRoot: '/repo',
     requestId,
-    branches: [],
+    branches,
     current: null,
     tags: [],
     remotes: [],
@@ -99,6 +103,18 @@ function retry() {
   expect(document.querySelector('.cmp-combo__input')).toBeNull();
   act(() => button?.click());
 }
+
+function typeInBase(value: string) {
+  const input = document.querySelector<HTMLInputElement>('.cmp-combo__input');
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  act(() => {
+    set?.call(input, value);
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+const options = () =>
+  [...document.querySelectorAll('.cmp-combo__row')].map((row) => row.textContent);
 
 function expectLoading() {
   expect(document.querySelector('.compare-dialog__loading')).not.toBeNull();
@@ -132,15 +148,27 @@ it.each(['timeout', 'failed'])(
   },
 );
 
-it('offers Retry when history fails', () => {
+it('keeps the ref fields when only history fails, and Retry asks for history alone', () => {
   const unmount = mountDialog();
   try {
     const initial = latestRequestId('git:history');
-    refsReply(latestRequestId('git:refs'));
+    const refsRequest = latestRequestId('git:refs');
+    refsReply(refsRequest, undefined, ['main']);
     historyReply(initial, 'error');
-    retry();
 
-    refsReply(latestRequestId('git:refs'));
+    const notice = document.querySelector('.compare-dialog__status--error');
+    expect(notice?.textContent).toContain("Couldn't load commits");
+    expect(document.querySelectorAll('.cmp-combo__input')).toHaveLength(2);
+    typeInBase('main');
+    expect(options()).toEqual(['main']);
+    typeInBase('abcdef1');
+    expect(options()).toEqual(['Use commit abcdef1']);
+
+    const button = notice?.querySelector('button');
+    expect(button?.textContent).toBe('Retry');
+    act(() => button?.click());
+    expect(latestRequestId('git:refs')).toBe(refsRequest);
+    expect(document.querySelector('.compare-dialog')?.contains(document.activeElement)).toBe(true);
     historyReply(initial);
     expectLoading();
     historyReply(latestRequestId('git:history'));

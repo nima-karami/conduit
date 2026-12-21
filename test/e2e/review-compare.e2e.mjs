@@ -9,7 +9,7 @@
  * remote↔local, and a pasted SHA renders the expected diff; the checked-out
  * branch is UNCHANGED (no-checkout guarantee, D); Swap flips the slots; identical endpoints disable
  * Compare; an unknown ref shows the error state with Retry; "Compare refs…" stays under a pressed
- * pointer while the commits load.
+ * pointer while the commits load; a failed history read leaves the ref fields usable.
  *
  * GOTCHA (CLAUDE.md): the runner serves ./out — run `npm run build` before this scenario.
  * Teardown uses closeApp (NEVER a bare app.close(), which hangs on the quit-guard).
@@ -92,7 +92,7 @@ async function openCompareDialog(page) {
   await page.locator(DIALOG).first().waitFor({ state: 'visible', timeout: 8000 });
 }
 
-/** Lets a step hold back the host's history replies. */
+/** Lets a step hold back the host's history replies, or turn them into failures. */
 function controlHistory(app) {
   return patchMain(app, ({ BrowserWindow }) => {
     const { webContents } = BrowserWindow.getAllWindows()[0];
@@ -101,7 +101,8 @@ function controlHistory(app) {
     let held = [];
     webContents.send = (channel, msg, ...rest) => {
       if (msg?.type !== 'git:historyResult' || mode === 'pass') return send(channel, msg, ...rest);
-      held.push([channel, msg, ...rest]);
+      if (mode === 'hold') held.push([channel, msg, ...rest]);
+      else send(channel, { ...msg, commits: [], state: 'error' }, ...rest);
     };
     globalThis.__setHistoryMode = (next) => {
       mode = next;
@@ -271,6 +272,23 @@ runScenario('review-compare', async ({ app, page, log }) => {
   await page.locator(DIALOG).waitFor({ state: 'detached' });
   await setHeight(app, fullHeight);
   await page.waitForFunction((h) => window.innerHeight >= h, fullHeight);
+
+  // 8) A failed history read costs the commit rows only: refs and a pasted SHA still compare.
+  await setHistoryMode(app, 'fail');
+  await openCompareDialog(page);
+  const notice = page.locator('.compare-dialog__status--error');
+  await notice.waitFor({ state: 'visible', timeout: 15000 });
+  await pick(page, targetInput, 'main');
+  await pick(page, baseInput, initSha);
+  await setHistoryMode(app, 'pass');
+  await notice.getByRole('button', { name: 'Retry' }).click();
+  await notice.waitFor({ state: 'detached' });
+  await page.click(`${COMPARE_BTN}:not([disabled])`);
+  await page
+    .locator('.review .rcard[data-path="main-only.txt"]')
+    .first()
+    .waitFor({ state: 'visible', timeout: 15000 });
+  log('a failed history read keeps the fields, and Retry clears it ✓');
 
   log(
     'PASS ✓ review-compare: dialog from icon+row, tag/remote/SHA compare, no-checkout, swap, identical, error',

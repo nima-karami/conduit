@@ -19,6 +19,7 @@ All notable user-facing changes to Conduit. Format follows
 - Changes refreshes after an agent turn even if its session was hidden before the first Git scan.
 - Clicking a file in Review keeps it in view while earlier diffs load.
 - In Review's source menu, **Compare refs…** is now above the commits, so it no longer moves as you click it.
+- Compare keeps its branch and tag fields when only the commit history fails to load, with Retry beside them.
 - Compare waits for Git on busy machines and offers Retry if it cannot load refs or commit history.
 - When Git cannot read a diff, the tab shows an error and offers Retry.
 - A linked terminal stays available when a delayed status reply arrives after it reconnects.
