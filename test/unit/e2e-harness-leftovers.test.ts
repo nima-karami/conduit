@@ -198,6 +198,36 @@ describe('teardownScenarioServer leftovers', () => {
     return logs;
   };
 
+  it('stops a core that starts after the initial stop commands', async () => {
+    let scans = 0;
+    let stops = 0;
+    let running = false;
+    const quiet = await td.teardownScenarioServer({
+      userDataDir: DIR,
+      tmpdir: '/tmp',
+      platform: 'win32',
+      env: { CONDUIT_HC_BINARY: '/test/conduit-hc' },
+      appVersion: '1.0.0',
+      stopAll: async () => ({ outcome: 'no-server' }),
+      exec: (_bin: string, args: string[]) => {
+        if (args.join(' ') === 'server stop') {
+          ++stops;
+          running = false;
+        }
+        return { status: 0 };
+      },
+      listProcs: () => {
+        if (++scans === 2) running = true;
+        return running ? [holder(instance)] : [];
+      },
+      waitMs: 5_000,
+      log: () => {},
+    });
+    expect(stops).toBeGreaterThan(1);
+    expect(running).toBe(false);
+    expect(quiet).toBe(true);
+  });
+
   it('is silent when the profile has nothing left', async () => {
     expect((await run(() => [])).some((l) => l.includes('STILL RUNNING'))).toBe(false);
   });
