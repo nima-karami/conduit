@@ -946,7 +946,9 @@ export async function runCommand(page, title) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+P' : 'Control+Shift+P');
-  await page.waitForSelector('.palette', { state: 'visible', timeout: 5000 });
+  // Returning an unused element handle can time out after Playwright already saw the palette.
+  const palette = page.locator('.palette');
+  await palette.waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.type(title);
   const row = page
     .locator('.palette__row')
@@ -954,7 +956,7 @@ export async function runCommand(page, title) {
     .first();
   await row.waitFor({ state: 'visible', timeout: 5000 });
   await row.click();
-  await page.waitForSelector('.palette', { state: 'hidden', timeout: 5000 });
+  await palette.waitFor({ state: 'hidden', timeout: 5000 });
 }
 
 /** The center view on screen, read off the view itself now the header switcher is gone. */
