@@ -195,7 +195,91 @@ describe('plan store', () => {
     expect(kept?.conflict).toBeNull();
     expect(kept?.disk).toBe(A);
     expect(kept?.pendingWrite).toBe(true);
-    expect(bus.posted).toEqual([{ type: 'plan:write', root: ROOT, slug: 'mine', markdown: MINE }]);
+    expect(bus.posted).toEqual([
+      { type: 'plan:write', root: ROOT, slug: 'mine', markdown: MINE, base: B },
+    ]);
+  });
+
+  const bases = (): (string | null)[] =>
+    bus.posted.flatMap((m) => (m.type === 'plan:write' ? [m.base] : []));
+
+  it('a write names the version it was based on: the disk, or the write still in flight', () => {
+    const C = '# Title\n\nGamma paragraph.\n';
+    open('base');
+    writePlan(ROOT, 'base', B);
+    writePlan(ROOT, 'base', C);
+    expect(bases()).toEqual([A, B]);
+
+    // The first ack does not settle the second write, so an agent edit now is still a conflict.
+    bus.emit(doc('base', B, 'write-ack'));
+    expect(getPlanState(ROOT, 'base')?.pendingWrite).toBe(true);
+    bus.emit(doc('base', C, 'write-ack'));
+    expect(getPlanState(ROOT, 'base')?.pendingWrite).toBe(false);
+  });
+
+  it('a version another window loads while the human types does not become their base', () => {
+    open('moved');
+    markPending(ROOT, 'moved');
+    bus.emit(doc('moved', B, 'load'));
+    writePlan(ROOT, 'moved', '# Title\n\nMine.\n');
+    expect(bases()).toEqual([A]);
+  });
+
+  it('typing that follows a posted write outlives its ack and conflicts with an agent edit', () => {
+    open('typing');
+    writePlan(ROOT, 'typing', B);
+    markPending(ROOT, 'typing');
+    bus.emit(doc('typing', B, 'write-ack'));
+    expect(getPlanState(ROOT, 'typing')?.pendingWrite).toBe(true);
+
+    bus.emit(doc('typing', A, 'external'));
+    expect(getPlanState(ROOT, 'typing')?.conflict).toEqual({ theirs: A });
+  });
+
+  it('a second agent edit during a conflict replaces theirs, and Keep mine is based on it', () => {
+    const C = '# Title\n\nGamma paragraph.\n';
+    open('again');
+    writePlan(ROOT, 'again', '# Title\n\nMine.\n');
+    bus.emit(doc('again', B, 'external'));
+    bus.emit(doc('again', C, 'external'));
+    expect(getPlanState(ROOT, 'again')?.conflict).toEqual({ theirs: C });
+
+    bus.posted.length = 0;
+    resolveConflict(ROOT, 'again', 'mine', '# Title\n\nMine.\n');
+    expect(bases()).toEqual([C]);
+  });
+
+  it('the watcher and a refused write reporting one version announce it once', () => {
+    const heard: string[] = [];
+    const stop = planExternalChanges().subscribe((_root, slug) => heard.push(slug));
+    open('twice');
+    writePlan(ROOT, 'twice', '# Title\n\nMine.\n');
+    bus.emit(doc('twice', B, 'external'));
+    bus.emit(doc('twice', B, 'external'));
+    stop();
+    expect(heard).toEqual(['twice']);
+  });
+
+  it('a retry after a failed write is based on what the file still holds', () => {
+    open('failed');
+    writePlan(ROOT, 'failed', B);
+    markPending(ROOT, 'failed');
+    bus.emit({ type: 'plan:error', root: ROOT, slug: 'failed', op: 'write', message: 'disk full' });
+    writePlan(ROOT, 'failed', B);
+    expect(bases()).toEqual([A, A]);
+  });
+
+  it('Recreate empty is based on no file, and shows a plan the agent wrote back first', () => {
+    open('raced');
+    bus.emit(doc('raced', null, 'external'));
+    writePlan(ROOT, 'raced', '# raced\n');
+    expect(bases()).toEqual([null]);
+
+    bus.emit(doc('raced', B, 'external'));
+    const state = getPlanState(ROOT, 'raced');
+    expect(state?.status).toBe('ready');
+    expect(state?.disk).toBe(B);
+    expect(state?.conflict).toBeNull();
   });
 
   it('write-ack clears pendingWrite and saveError', () => {

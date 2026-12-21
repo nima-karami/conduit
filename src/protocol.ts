@@ -1404,7 +1404,9 @@ export type WebviewToHost =
   // host owns every byte under `.conduit/plans/` — the renderer never touches disk — and echoes
   // the result to every window. A patch rather than a list so two windows converge on a merge.
   | { type: 'plan:load'; root: string; slug: string }
-  | { type: 'plan:write'; root: string; slug: string; markdown: string }
+  // `base` is the version the edit was made on (null: no file). The host writes only over that
+  // version and answers anything else with an `external` plan:doc, so an agent's edit survives.
+  | { type: 'plan:write'; root: string; slug: string; markdown: string; base: string | null }
   | { type: 'plan:setComments'; root: string; slug: string; patch: PlanCommentPatch }
   // Create or replace one schedule by id. The host sanitizes, validates, caps, RECOMPUTES
   // `nextAt` from the trigger, re-arms, persists and broadcasts (§3).
