@@ -223,6 +223,7 @@ export interface FolderProbeResult {
   branch?: string;
   detached?: boolean;
   branchUnreadable?: true;
+  folderUnreadable?: true;
 }
 export type LaunchPreviewError =
   | 'home-missing'
@@ -1040,7 +1041,7 @@ export type HostToWebview =
       type: 'folder:probeResult';
       requestId: number;
       results: FolderProbeResult[];
-      error?: 'server-unavailable';
+      error?: 'server-unavailable' | 'probe-failed';
     }
   | { type: 'fs:copyImageResult'; requestId: number; outcome: 'copied' | 'invalid' | 'failed' }
   | { type: 'fs:nativeDragState'; dragId: string; phase: 'started'; paths: string[] }

@@ -182,7 +182,7 @@ export function reduceNewSession(
       const probes = { ...s.probes };
       for (const r of a.results) {
         probes[folderKey(r.path)] = {
-          exists: r.exists,
+          ...(r.folderUnreadable ? { error: 'folder-unreadable' } : { exists: r.exists }),
           ...(r.branch === undefined ? {} : { branch: r.branch }),
           ...(r.detached ? { detached: true } : {}),
           ...(r.branchUnreadable ? { error: 'branch-unreadable' } : {}),

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { probeFolders } from '../../src/folder-probe';
+import { FOLDER_PROBE_RPC_MS, probeFolders } from '../../src/folder-probe';
 import type { GitInfo } from '../../src/types';
 
 type Probe = Parameters<typeof probeFolders>[1]['probe'];
@@ -71,5 +71,36 @@ describe('probeFolders', () => {
     expect(await probeFolders(['/a'], { probe, interrogate })).toEqual([
       { path: '/a', exists: true, branchUnreadable: true },
     ]);
+  });
+
+  it('leaves the branch blank when Git is not installed', async () => {
+    const interrogate = async () => ({ info: { kind: 'none' }, failure: 'not-found' }) as const;
+    expect(await probeFolders(['/a'], { probe, interrogate })).toEqual([
+      { path: '/a', exists: true },
+    ]);
+  });
+
+  it('returns every stalled filesystem or Git result before the host deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const paths = Array.from({ length: 16 }, (_, i) => `/${i}`);
+      const never = () => new Promise<never>(() => {});
+      const result = probeFolders(paths, {
+        probe: (path) =>
+          path === '/0'
+            ? never()
+            : new Promise((resolve) => setTimeout(() => void probe(path).then(resolve), 9999)),
+        interrogate: never,
+      });
+      const delivered = vi.fn();
+      void result.then(delivered);
+      await vi.advanceTimersByTimeAsync(FOLDER_PROBE_RPC_MS - 1);
+      expect(delivered).toHaveBeenCalledWith([
+        { path: '/0', exists: false, folderUnreadable: true },
+        ...paths.slice(1).map((path) => ({ path, exists: true, branchUnreadable: true })),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

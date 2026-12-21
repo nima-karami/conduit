@@ -265,6 +265,7 @@ runScenario('demand-watch', async ({ app, page, log }) => {
     assert(p.git.length === 0, `AC-2/3: hidden writes ran git for B: ${fmt(p.git)}`);
     assert(p.live.length === 0, `AC-1: B gained a watch: ${JSON.stringify(p.live)}`);
   }
+  assert((await handles(repoC)) === 0, 'AC-1: C gained a watch after the scans were released');
   log('2 ✓ AC-2/3 hidden writes run no git');
 
   // ── 3. AC-4: a reported turn end in hidden B refreshes it once ─────────────

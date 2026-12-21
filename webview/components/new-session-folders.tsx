@@ -126,7 +126,7 @@ export function NewSessionFolders({
                 </span>
                 {missing && <span className="ns-folder__missing">Not found</span>}
                 {probe?.error && (
-                  <span className="ns-folder__missing">{PROBE_ERROR[probe.error]}</span>
+                  <span className="ns-folder__probe-error">{PROBE_ERROR[probe.error]}</span>
                 )}
                 {home && <span className="ns-folder__home">Home</span>}
                 {!home && !missing && (

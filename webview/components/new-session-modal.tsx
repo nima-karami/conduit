@@ -150,6 +150,7 @@ export function NewSessionModal({
   }, [osOpen]);
 
   useEffect(() => {
+    if (machineId) return;
     const controller = new AbortController();
     const keys = probed.current;
     folderProbeController.current = controller;
@@ -157,7 +158,7 @@ export function NewSessionModal({
       controller.abort();
       keys.clear();
     };
-  }, []);
+  }, [machineId]);
 
   useEffect(() => {
     const signal = folderProbeController.current?.signal;
@@ -179,7 +180,8 @@ export function NewSessionModal({
           dispatch({ type: 'probeFailed', paths });
         } else {
           for (const result of reply.results) {
-            if (result.branchUnreadable) probed.current.delete(folderKey(result.path));
+            if (result.branchUnreadable || result.folderUnreadable)
+              probed.current.delete(folderKey(result.path));
           }
           dispatch({ type: 'probed', results: reply.results });
         }
