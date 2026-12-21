@@ -24,7 +24,9 @@ import {
   REPO,
   shutdownApp,
   tapBridge,
+  waitForShellPrompt,
   windowsOnlyScenario,
+  writeToTerminal,
 } from './harness.mjs';
 
 await windowsOnlyScenario('scrollback-mode-neutralize', 'cmd.exe shell sessions');
@@ -89,11 +91,9 @@ try {
   });
   await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), SID);
 
-  await page.waitForFunction((s) => (window.__cap || '').includes(s), SENTINEL, { timeout: 20000 });
-  await page.waitForFunction(() => /Microsoft Windows|>/.test(window.__cap || ''), null, {
-    timeout: 20000,
-  });
-  await page.waitForTimeout(1500);
+  await waitForShellPrompt(page, SID);
+  // The prompt has reached the page; the modes are read off the xterm, which parses it later.
+  await writeToTerminal(page, SID, '');
 
   // Tap what the terminal would SEND. A mouse report goes out through onData whatever the
   // shell then does with it, so this doesn't depend on shell echo.

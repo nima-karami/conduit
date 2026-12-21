@@ -25,6 +25,8 @@ import {
   revealSessionRow,
   shutdownApp,
   tapBridge,
+  typeLine,
+  waitForShellPrompt,
   windowsOnlyScenario,
 } from './harness.mjs';
 
@@ -106,29 +108,18 @@ try {
   await page.click(`[data-sessionid="${SID}"]`);
   await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), SID);
 
-  await page.waitForFunction((s) => (window.__cap || '').includes(s), frameB.rows[4], {
-    timeout: 20000,
-  });
-  await page.waitForFunction(() => /Microsoft Windows/.test(window.__cap || ''), null, {
-    timeout: 20000,
-  });
-  await page.evaluate(
-    (id) =>
-      window.agentDeck.post({ type: 'term:input', sessionId: id, data: 'echo __SBG_SYNC__\r' }),
-    SID,
-  );
-  await page.waitForFunction(
-    (id) => {
-      const buf = window.__terms?.[id]?.buffer.active;
-      if (!buf) return false;
-      for (let y = 0; y < buf.length; y++) {
-        if (buf.getLine(y)?.translateToString(true).trim() === '__SBG_SYNC__') return true;
-      }
-      return false;
-    },
-    SID,
-    { timeout: 1500 },
-  );
+  // The launch's folder-arg session prints a prompt too, so output pooled across sessions can't
+  // show that this shell is ready.
+  await waitForShellPrompt(page, SID);
+  await typeLine(page, SID, 'echo __SBG_SYNC__');
+  await page.waitForFunction((id) => {
+    const buf = window.__terms?.[id]?.buffer.active;
+    if (!buf) return false;
+    for (let y = 0; y < buf.length; y++) {
+      if (buf.getLine(y)?.translateToString(true).trim() === '__SBG_SYNC__') return true;
+    }
+    return false;
+  }, SID);
 
   const lines = await logicalLines(page, SID);
   const cols = await page.evaluate((id) => window.__terms?.[id]?.cols, SID);

@@ -30,6 +30,7 @@ import {
   pollUntil,
   REPO,
   tapBridge,
+  waitForShellPrompt,
   windowsOnlyScenario,
 } from './harness.mjs';
 import { bracketedPastes } from './paste-input.mjs';
@@ -241,7 +242,7 @@ try {
 
   // Wait for initial terminal output before launching the reader.
   const sid = await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
-  await page.waitForFunction(() => window.__cap.length > 0, null, { timeout: 20000 });
+  await waitForShellPrompt(page, sid);
   // The app may auto-open a second session for the launch folder; make the scenario's own
   // session the active one so the paste cannot land in a sibling terminal.
   await page.locator(`.session[data-sessionid="${sid}"]`).click();
