@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
-import { FAKE_AGENT, sleep, until } from './conduit-mcp-helpers.mjs';
+import { currentTools, FAKE_AGENT, sleep, until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, phase, REPO, resolveHcBinary } from './harness.mjs';
 import { assertOwnSession, hcEnv, stopHc, teardownNames } from './harness-server-teardown.mjs';
 import { HC_VERSION } from './hc-pins.mjs';
@@ -275,7 +275,7 @@ async function run() {
     assert(fakeStart.ok, `fake start: ${JSON.stringify(fakeStart)}`);
     assert(
       await until(
-        () => fakeRecords(recordsDir, fake, 'READY').some((r) => r.tools.includes('list_sessions')),
+        () => currentTools((kind) => fakeRecords(recordsDir, fake, kind)).includes('list_sessions'),
         30_000,
       ),
       `fake agent never READY with tools: ${JSON.stringify(fakeRecords(recordsDir, fake, 'READY'))}`,

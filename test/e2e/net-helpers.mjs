@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { c2AuthIfRunning } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
-import { FAKE_AGENT, until } from './conduit-mcp-helpers.mjs';
+import { currentTools, FAKE_AGENT, until } from './conduit-mcp-helpers.mjs';
 import { assert, makeLog, profileDir, REPO, resolveHcBinary } from './harness.mjs';
 import { assertOwnSession, hcEnv, stopHc, teardownNames } from './harness-server-teardown.mjs';
 import { HC_VERSION } from './hc-pins.mjs';
@@ -516,14 +516,15 @@ export async function startAgent(server, roots = []) {
   const started = await server.c2.call('sessions.start', { sessionId });
   assert(started.ok, `fake start on ${server.label}: ${JSON.stringify(started)}`);
   assert(
-    await until(
-      () => agentRecords(server, sessionId, 'READY').some((r) => r.tools.includes('send_message')),
-      15_000,
-    ),
+    await until(() => agentTools(server, sessionId).includes('send_message'), 15_000),
     `fake agent on ${server.label} never READY`,
   );
   return { sessionId, generation: started.generation };
 }
+
+/** The agent's current tool list, as `toolsSeen` for a scenario's own records. */
+export const agentTools = (server, sessionId) =>
+  currentTools((kind) => agentRecords(server, sessionId, kind));
 
 export function agentRecords(server, sessionId, kind) {
   const file = join(server.recordsDir, `${sessionId}.jsonl`);

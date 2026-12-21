@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { ensurePinned } from '../../build/fetch-runtime.mjs';
 import { c2Auth } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
-import { FAKE_AGENT, NOTICE, until } from './conduit-mcp-helpers.mjs';
+import { currentTools, FAKE_AGENT, NOTICE, until } from './conduit-mcp-helpers.mjs';
 import {
   assert,
   finishScenario,
@@ -167,7 +167,7 @@ async function run() {
       assert(started.ok && started.spawned, `start: ${JSON.stringify(started)}`);
       assert(
         await until(
-          () => records(sessionId, 'READY').some((r) => r.tools.includes('list_sessions')),
+          () => currentTools((kind) => records(sessionId, kind)).includes('list_sessions'),
           30_000,
         ),
         'agent not ready',

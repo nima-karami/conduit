@@ -10,9 +10,9 @@
 import {
   callTool,
   FAKE_AGENT_ID,
-  records,
   sessions,
   setSessionPolicy,
+  toolsSeen,
   until,
 } from './conduit-mcp-helpers.mjs';
 import { assert } from './harness.mjs';
@@ -155,7 +155,7 @@ export async function openChild(page, parentId, { path, label }) {
   assert(r?.session_id && !r.error, `open_session from ${parentId}: ${JSON.stringify(r)}`);
   const id = r.session_id;
   assert(
-    await until(() => records(id, 'READY').some((x) => x.tools.includes('open_session')), 30_000),
+    await until(() => toolsSeen(id).includes('open_session'), 30_000),
     `the child ${id} never finished its MCP handshake`,
   );
   const s = await waitFact(
