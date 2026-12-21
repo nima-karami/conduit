@@ -7,22 +7,8 @@
  * in every theme.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { commitBase, git } from './changes-fixture.mjs';
-import {
-  assert,
-  e2ePlatformSupported,
-  finishScenario,
-  launchApp,
-  makeLog,
-  openChangesTab,
-  openSession,
-  profileDir,
-  removeDir,
-  showRightView,
-} from './harness.mjs';
+import { assert, e2ePlatformSupported, finishScenario, makeLog } from './harness.mjs';
+import { showTab, withTrees } from './tree-chevrons-helpers.mjs';
 
 const NAME = 'tree-chevrons';
 const log = makeLog(NAME);
@@ -30,22 +16,6 @@ const log = makeLog(NAME);
 const OPEN = 'matrix(0, 1, -1, 0, 0, 0)';
 const near = (a, b) => Math.abs(a - b) <= 1;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function makeRepo(dir) {
-  mkdirSync(join(dir, 'src', 'deep'), { recursive: true });
-  writeFileSync(join(dir, 'README.md'), '# fixture\n');
-  writeFileSync(join(dir, 'src', 'deep', 'a.ts'), 'export const a = 1;\n');
-  commitBase(dir);
-  writeFileSync(join(dir, 'src', 'deep', 'a.ts'), 'export const a = 2;\n');
-  writeFileSync(join(dir, 'src', 'new.ts'), 'export const n = 1;\n');
-  git(dir, 'add', 'src/new.ts');
-}
-
-async function showTab(page, name) {
-  if (name === 'Changes') return openChangesTab(page);
-  await showRightView(page, 'files');
-  await page.waitForSelector('.files__bar', { state: 'visible', timeout: 15000 });
-}
 
 /** Rect of the first element matching `sel` (optionally under the nth match of `scope`). */
 const rect = (page, sel, scope, n = 0) =>
@@ -159,26 +129,8 @@ const chevronClear = (page, headSel) =>
   }, headSel);
 
 async function runTheme(theme) {
-  const work = mkdtempSync(join(tmpdir(), 'conduit-tc-'));
-  const home = join(work, 'home');
-  const ref = join(work, 'ref');
-  makeRepo(home);
-  makeRepo(ref);
-  const userDataDir = profileDir('tc');
-  writeFileSync(
-    join(userDataDir, 'settings.json'),
-    JSON.stringify({ version: 1, settings: { theme, restoreSessions: false } }),
-  );
-  const launched = await launchApp({ userDataDir });
-  const { page } = launched;
   const t = (msg) => `[${theme}] ${msg}`;
-  try {
-    await openSession(page, { path: home, roots: [home, ref] });
-    await openChangesTab(page);
-    await page.waitForSelector('.change', { timeout: 20000 });
-    await showTab(page, 'Files');
-    await page.waitForSelector('.files-section__tree .filerow', { timeout: 15000 });
-
+  await withTrees(theme, async (page) => {
     // AC1
     const ac1 = await page.evaluate(() =>
       [...document.querySelectorAll('.files__bar')].map((b) => {
@@ -425,10 +377,7 @@ async function runTheme(theme) {
     }
     await page.evaluate((v) => document.documentElement.style.setProperty('--right-w', v), origW);
     log(`${theme}: AC1–AC10, AC12 geometry, AC13 ✓`);
-  } finally {
-    await launched.cleanup();
-    await removeDir(work);
-  }
+  });
 }
 
 if (!e2ePlatformSupported()) {
