@@ -341,7 +341,11 @@ import {
   waitForServerSnapshot,
 } from './server-calls';
 import { type AppLog, ServerCallError, ServerClient } from './server-client';
-import { createPendingAppCreateMatcher, createServerEventRouter } from './server-events';
+import {
+  createNetworkStateDelivery,
+  createPendingAppCreateMatcher,
+  createServerEventRouter,
+} from './server-events';
 import { createServerLifecycle } from './server-lifecycle';
 import { SessionFolderRuntime } from './session-folder-runtime';
 import { installSkill, listSkills } from './skills-service';
@@ -2713,6 +2717,10 @@ app.whenReady().then(() => {
     });
   };
 
+  const networkStateDelivery = createNetworkStateDelivery((message) => {
+    needsCounts?.network(message.state);
+    broadcast(message);
+  });
   const router = createServerEventRouter({
     store,
     terminals,
@@ -2725,8 +2733,8 @@ app.whenReady().then(() => {
         lastMcp = m;
         needsCounts?.needs(m.state);
       }
-      if (m.type === 'network:state') needsCounts?.network(m.state);
-      broadcast(m);
+      if (m.type === 'network:state') networkStateDelivery.publish(m);
+      else broadcast(m);
     },
     sendToWindow: (id, m) => {
       const w = windows.get(id);
@@ -2930,9 +2938,16 @@ app.whenReady().then(() => {
           serverCalls.connected(c);
           // The snapshot has no linked machines, and network.changed may be a long way off.
           if (needsCounts)
-            c.call('link.list', {}).then(needsCounts.network, (err: unknown) =>
-              log.warn('server', 'link.list failed', { err: String(err) }),
-            );
+            void networkStateDelivery
+              .reply(
+                () => c.call('link.list', {}),
+                (message) => {
+                  if (lifecycle?.client() === c) needsCounts?.network(message.state);
+                },
+              )
+              .catch((err: unknown) =>
+                log.warn('server', 'link.list failed', { err: String(err) }),
+              );
           terminals.serverConnected();
           c.call('server.setLogging', {
             logging: settings.logging,
@@ -4748,7 +4763,7 @@ app.whenReady().then(() => {
           break;
         }
         case 'network:get':
-          replyHere({ type: 'network:state', state: await callServer('link.list', {}) });
+          await networkStateDelivery.reply(() => callServer('link.list', {}), replyHere);
           break;
         case 'remote:config': {
           if (

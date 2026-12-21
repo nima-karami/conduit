@@ -16,6 +16,27 @@ import type { AppLog } from './server-client';
 import type { TerminalHost } from './terminal-host';
 
 type OpenFileInEditor = Extract<HostToWebview, { type: 'openFileInEditor' }>;
+type NetworkStateMessage = Extract<HostToWebview, { type: 'network:state' }>;
+
+export function createNetworkStateDelivery(broadcast: (message: NetworkStateMessage) => void) {
+  let latest: NetworkStateMessage | undefined;
+  return {
+    publish(message: NetworkStateMessage): void {
+      latest = message;
+      broadcast(message);
+    },
+    async reply(
+      read: () => Promise<NetworkStateMessage['state']>,
+      send: (message: NetworkStateMessage) => void,
+    ): Promise<void> {
+      const before = latest;
+      const state = await read();
+      // A C2 event can reach the renderer before the continuation of an older RPC reply.
+      // Peer snapshot sequences do not order complete machine states or replies without snapshots.
+      send(latest && latest !== before ? latest : { type: 'network:state', state });
+    },
+  };
+}
 
 export interface ServerEventRouterDeps {
   store: Pick<AppSessionStore, 'applyServer' | 'list'>;
