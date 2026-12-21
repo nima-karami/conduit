@@ -16,7 +16,6 @@ import {
   type RefEndpoint,
   shortSha,
 } from '../../src/git-range';
-import { isStaleHistory } from '../../src/git-search';
 import { GIT_REFS_REPLY_TIMEOUT_MS } from '../../src/git-timeouts';
 import type { Rect } from '../../src/menu-position';
 import type { CommitNode } from '../../src/protocol';
@@ -57,6 +56,8 @@ const STR = {
 
 const HISTORY_LIMIT = 150;
 let nextRefsRequestId = 1;
+// The History view and commit picker use non-negative IDs on the same reply channel.
+let nextHistoryRequestId = -1;
 /** Per-section render cap: deep ref/commit lists filter client-side, so a long section collapses
  *  to a "refine search" hint rather than flooding the dropdown (spec §4). */
 const SECTION_RENDER_CAP = 50;
@@ -387,7 +388,7 @@ export function CompareDialog({
   const baseId = useId();
   const targetId = useId();
 
-  const reqCounter = useRef(0);
+  const latestHistoryRequestId = useRef(0);
   const latestRefsRequestId = useRef(0);
   const gotRefs = useRef(false);
   const gotCommits = useRef(false);
@@ -401,7 +402,7 @@ export function CompareDialog({
     }
     gotRefs.current = false;
     gotCommits.current = false;
-    reqCounter.current += 1;
+    latestHistoryRequestId.current = nextHistoryRequestId--;
     latestRefsRequestId.current = nextRefsRequestId++;
     setPhase('loading');
     timer.current = setTimeout(() => setPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
@@ -411,7 +412,7 @@ export function CompareDialog({
       type: 'git:history',
       sessionId,
       limit: HISTORY_LIMIT,
-      requestId: reqCounter.current,
+      requestId: latestHistoryRequestId.current,
       ...root,
     });
   }, [sessionId, repoRoot]);
@@ -435,7 +436,13 @@ export function CompareDialog({
         setRefs({ branches: msg.branches, remotes: msg.remotes, tags: msg.tags });
         gotRefs.current = true;
       } else {
-        if (isStaleHistory(msg.requestId, reqCounter.current)) return;
+        if (msg.requestId !== latestHistoryRequestId.current) return;
+        if (msg.state !== 'ok') {
+          gotCommits.current = false;
+          if (timer.current) clearTimeout(timer.current);
+          setPhase('error');
+          return;
+        }
         setCommits(msg.commits);
         gotCommits.current = true;
       }
