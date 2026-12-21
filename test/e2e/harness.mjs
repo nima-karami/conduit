@@ -727,27 +727,31 @@ export async function tapBridge(page) {
 
 /** A session switch can restore either its editor or its terminal. */
 export async function leaveTerminalFocus(page, { selected, closed } = {}) {
-  await page.waitForFunction(
+  const focused = await page.waitForFunction(
     ({ selected, closed }) => {
       const id = document.querySelector('.session.session--active')?.getAttribute('data-sessionid');
       if (!id || (selected && id !== selected) || id === closed) return false;
       if (closed && window.__sessions?.some((session) => session.id === closed)) return false;
-      const pane = document.querySelector(`.termhost[data-sessionid="${CSS.escape(id)}"] .xterm`);
-      return pane?.getClientRects().length || document.querySelector('.tab--active[role="tab"]');
+      const element = document.activeElement;
+      if (!element?.getClientRects().length) return false;
+      const terminal = element.closest('.termhost[data-sessionid]');
+      if (
+        terminal?.getAttribute('data-sessionid') === id &&
+        element.classList.contains('xterm-helper-textarea')
+      )
+        return 'terminal';
+      // The center only renders documents owned by the selected session. Scope the tab to
+      // the focused editor's group so a split group's active tab cannot satisfy this wait.
+      const group = element.closest('.editor-group');
+      if (element.closest('.monaco-editor') && group?.querySelector('.tab--active[role="tab"]')) {
+        return 'editor';
+      }
+      return false;
     },
     { selected, closed },
   );
-  // Focus restoration can run in the frame after the session's view commits.
-  const terminalFocused = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            resolve(document.activeElement?.classList.contains('xterm-helper-textarea'));
-          }),
-        );
-      }),
-  );
+  const terminalFocused = (await focused.jsonValue()) === 'terminal';
+  await focused.dispose();
   if (terminalFocused) {
     await page.keyboard.press('Control+`');
     await page.waitForFunction(
