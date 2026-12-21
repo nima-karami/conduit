@@ -113,19 +113,15 @@ describe('readDiffReply', () => {
 });
 
 describe('file diffs with real Git', () => {
-  it.each([false, true])('reads a file in a deleted folder (staged=%s)', async (staged) => {
-    const root = testTempDir('rd-deleted-');
-    const folder = join(root, 'sub', 'nested');
-    const file = join(folder, 'file.ts');
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(file, 'before\n');
-    const git = async (...args: string[]) => {
-      const result = await runGit(args, { cwd: root });
-      expect(result.ok, `${args.join(' ')}: ${result.stderr}`).toBe(true);
-    };
-    await git('init', '--quiet');
-    await git('add', 'sub');
+  const git = async (cwd: string, ...args: string[]) => {
+    const result = await runGit(args, { cwd });
+    expect(result.ok, `${args.join(' ')}: ${result.stderr}`).toBe(true);
+  };
+
+  const commitBase = async (root: string) => {
+    await git(root, 'add', '.');
     await git(
+      root,
       '-c',
       'user.name=Diff Test',
       '-c',
@@ -134,8 +130,18 @@ describe('file diffs with real Git', () => {
       '-qm',
       'base',
     );
+  };
+
+  it.each([false, true])('reads a file in a deleted folder (staged=%s)', async (staged) => {
+    const root = testTempDir('rd-deleted-');
+    const folder = join(root, 'sub', 'nested');
+    const file = join(folder, 'file.ts');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, 'before\n');
+    await git(root, 'init', '--quiet');
+    await commitBase(root);
     rmSync(join(root, 'sub'), { recursive: true });
-    if (staged) await git('add', '-u');
+    if (staged) await git(root, 'add', '-u');
 
     const { gitShow, gitShowBuffer } = createGitShow();
     const scope = staged
@@ -147,6 +153,37 @@ describe('file diffs with real Git', () => {
       work: '',
       binary: false,
     });
+  });
+
+  it('discovers a repo recreated at a deleted path after a diff used the enclosing repo', async () => {
+    const outer = testTempDir('rd-recreated-');
+    const inner = join(outer, 'wt', 'inner');
+    const file = join(inner, 'file.ts');
+    await git(outer, 'init', '--quiet');
+    mkdirSync(inner, { recursive: true });
+    await git(inner, 'init', '--quiet');
+    writeFileSync(file, 'first repo\n');
+    await commitBase(inner);
+    rmSync(inner, { recursive: true });
+
+    const { repoTopLevel, gitShow, gitShowBuffer } = createGitShow();
+    expect((await readDiffReply(file, gitShow, gitShowBuffer, {})).error).toBeUndefined();
+    const missingRoot = await repoTopLevel(inner);
+
+    mkdirSync(inner, { recursive: true });
+    await git(inner, 'init', '--quiet');
+    writeFileSync(file, 'new base\n');
+    await commitBase(inner);
+    writeFileSync(file, 'new edit\n');
+
+    expect(await readDiffReply(file, gitShow, gitShowBuffer, {})).toMatchObject({
+      head: 'new base\n',
+      work: 'new edit\n',
+    });
+    expect(missingRoot).toBe('');
+    expect(await fs.promises.realpath(await repoTopLevel(inner))).toBe(
+      await fs.promises.realpath(inner),
+    );
   });
 
   it('reads a file outside Git as a whole-file addition', async () => {

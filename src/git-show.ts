@@ -88,6 +88,7 @@ async function readBlob(
  * See spec 2026-08-27-review-supercharge §2 Lane A ("N shows, not 2N spawns").
  */
 export function createGitShow(): GitShow {
+  const missingDirectory = Symbol('missing Git working directory');
   // The toplevel of a directory is effectively immutable for a session; HEAD is not, hence the
   // much shorter TTL — long enough to collapse one burst.
   const repoRootMemo = createAsyncMemo<string>({ ttlMs: 30_000, max: 200 });
@@ -102,9 +103,7 @@ export function createGitShow(): GitShow {
         cwd: dir,
         timeoutMs: GIT_TIMEOUT.metadata,
       });
-      // A deleted file's parent can be gone while its blobs remain in the repo above it.
-      const parent = path.dirname(dir);
-      if (r.cwdMissing && parent !== dir) return lookupRepoTopLevel(parent);
+      if (r.cwdMissing) throw missingDirectory;
       if (
         r.code === 128 &&
         !r.notFound &&
@@ -120,6 +119,18 @@ export function createGitShow(): GitShow {
       return root;
     });
   const repoTopLevel = (dir: string): Promise<string> => lookupRepoTopLevel(dir).catch(() => '');
+
+  const diffRepoTopLevel = async (dir: string): Promise<string> => {
+    try {
+      return await lookupRepoTopLevel(dir);
+    } catch (error) {
+      if (error !== missingDirectory) throw error;
+      const parent = path.dirname(dir);
+      if (parent === dir) throw new Error('Could not locate the Git repository (folder missing)');
+      // The ancestor's result must not be cached under a deleted path that can become a repo again.
+      return diffRepoTopLevel(parent);
+    }
+  };
 
   const headShaFor = (root: string): Promise<string | null> =>
     headShaMemo.get(root, async () => {
@@ -154,7 +165,7 @@ export function createGitShow(): GitShow {
   };
 
   const gitShow = async (absPath: string, ref: DiffBase = 'head'): Promise<string | Unmerged> => {
-    const root = await lookupRepoTopLevel(path.dirname(absPath));
+    const root = await diffRepoTopLevel(path.dirname(absPath));
     return root ? gitShowIn(root, absPath, ref) : '';
   };
 
@@ -162,7 +173,7 @@ export function createGitShow(): GitShow {
     absPath: string,
     ref: DiffBase = 'head',
   ): Promise<Buffer | null | Unmerged> => {
-    const root = await lookupRepoTopLevel(path.dirname(absPath));
+    const root = await diffRepoTopLevel(path.dirname(absPath));
     return root ? gitShowBufferIn(root, absPath, ref) : null;
   };
 
