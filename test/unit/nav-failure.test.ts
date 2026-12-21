@@ -191,38 +191,55 @@ describe('a diagnostics probe that hangs never degrades into a navigation (revie
     setDefinitionOpener((p) => opened.push(p));
   });
 
-  const workerWith = (getSemanticDiagnostics: () => Promise<unknown>) => {
-    const worker = {
-      getDefinitionAtPosition: async () => [aliasEntry],
-      getSemanticDiagnostics,
-    };
-    getTypeScriptWorker.mockResolvedValue(() => Promise.resolve(worker));
+  /** `navigate` alone: with the type-check in a call of its own, an index push can queue 2-4 s of
+   *  rebuilding ahead of it. */
+  const workerWith = (navigate: (...args: unknown[]) => Promise<unknown>) => {
+    getTypeScriptWorker.mockResolvedValue(() => Promise.resolve({ navigate }));
   };
+  const answering = (diagnostics: unknown) => async () => ({ entries: [aliasEntry], diagnostics });
 
-  it('reports instead of navigating when the type-check never answers', async () => {
-    workerWith(() => new Promise(() => {}));
-    const started = Date.now();
+  it('reports instead of navigating when the type-check runs out of time', async () => {
+    const navigate = vi.fn(answering(null));
+    workerWith(navigate);
     const outcome = await runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
-    const elapsed = Date.now() - started;
     expect(outcome).toEqual({ kind: 'timed-out' });
     expect(opened).toEqual([]);
-    // The whole point of the separate, shorter deadline: the caret is held hostage by this
-    // probe on every lone-alias navigation, so it must not cost NAV_TIMEOUT_MS (6 s).
-    expect(elapsed).toBeGreaterThanOrEqual(1400);
-    expect(elapsed).toBeLessThan(4000);
+    // The caret is held hostage by the type-check on every lone-alias navigation, so it must not
+    // cost NAV_TIMEOUT_MS (6 s). ts-worker-miss.test.ts proves the worker keeps to this limit.
+    expect(navigate.mock.calls).toEqual([['definition', 'file:///g%3A/p/a.ts', 0, 1500]]);
+  });
+
+  it('reports instead of navigating when the worker never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      workerWith(() => new Promise(() => {}));
+      const outcome = runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
+      await vi.advanceTimersByTimeAsync(6000);
+      await expect(outcome).resolves.toEqual({ kind: 'timed-out' });
+      expect(opened).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a type-check that answers "nothing unresolved" still navigates', async () => {
-    workerWith(async () => []);
+    workerWith(answering([]));
     const outcome = await runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
     expect(outcome).toEqual({ kind: 'navigated' });
     expect(opened).toHaveLength(1);
   });
 
   it('a type-check that names the unresolved module reports it, and holds the caret', async () => {
-    workerWith(async () => [
-      { code: 2307, start: SOURCE.indexOf("'zod'"), length: 5, messageText: 'Cannot find module' },
-    ]);
+    workerWith(
+      answering([
+        {
+          code: 2307,
+          start: SOURCE.indexOf("'zod'"),
+          length: 5,
+          messageText: 'Cannot find module',
+        },
+      ]),
+    );
     const outcome = await runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
     expect(outcome).toEqual({ kind: 'resolving', specifier: 'zod', fromFile: TARGET });
     expect(opened).toEqual([]);

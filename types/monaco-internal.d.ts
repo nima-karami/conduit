@@ -70,6 +70,13 @@ declare module 'monaco-editor/esm/vs/language/typescript/tsWorker.js' {
     content: string;
     version: number;
   }
+  /** What the worker returns for one navigation. */
+  export interface TsNavAnswer {
+    entries: TsDefinitionInfo[] | undefined;
+    /** The type-check of the file a miss came from; null when it ran out of time, absent when
+     *  the answer needed none. */
+    diagnostics?: TsDiagnostic[] | null;
+  }
   /** The slice of `ts.LanguageService` the extra worker methods delegate to. */
   export interface TsLanguageService {
     getTypeDefinitionAtPosition(fileName: string, position: number): TsDefinitionInfo[] | undefined;
@@ -94,6 +101,7 @@ declare module 'monaco-editor/esm/vs/language/typescript/tsWorker.js' {
       position: number,
     ): Promise<TsReferenceEntry[] | undefined>;
     getSemanticDiagnostics(fileName: string): Promise<TsDiagnostic[]>;
+    updateExtraLibs(extraLibs: Record<string, TsExtraLib>): Promise<void>;
   }
 }
 

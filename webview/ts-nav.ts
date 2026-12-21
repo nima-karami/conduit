@@ -16,6 +16,7 @@ import { typescript as monacoTs } from 'monaco-editor';
 import type {
   TsDefinitionInfo,
   TsDiagnostic,
+  TsNavAnswer,
 } from 'monaco-editor/esm/vs/language/typescript/tsWorker.js';
 import { langFromPath } from '../src/lang';
 import type { LspLanguageInfo } from '../src/lsp-protocol';
@@ -68,6 +69,9 @@ export function hasCodeNavigation(languageId: string): boolean {
  */
 const NAV_TIMEOUT_MS = 6000;
 
+/** The symbol search inside a resolved entry has a source scan to fall back on, so it waits less. */
+const NAV_TREE_TIMEOUT_MS = 1500;
+
 const TIMED_OUT = Symbol('timed-out');
 
 /** The methods `webview/ts.worker.ts` adds, plus the ones monaco's own worker has but
@@ -76,8 +80,12 @@ interface ConduitWorker {
   getDefinitionAtPosition(f: string, p: number): Promise<TsDefinitionInfo[] | undefined>;
   getTypeDefinitionAtPosition(f: string, p: number): Promise<TsDefinitionInfo[] | undefined>;
   getImplementationAtPosition(f: string, p: number): Promise<TsDefinitionInfo[] | undefined>;
-  getReferencesAtPosition(f: string, p: number): Promise<TsDefinitionInfo[] | undefined>;
-  getSemanticDiagnostics(f: string): Promise<TsDiagnostic[]>;
+  navigate(
+    kind: NavCommandKind,
+    f: string,
+    p: number,
+    typeCheckMs: number | null,
+  ): Promise<TsNavAnswer>;
   /** monaco's own worker method (tsWorker.js), used to find a symbol inside a file the
    *  navigation could not reach through its specifier. */
   getNavigationTree(f: string): Promise<NavigationTreeNode | undefined>;
@@ -121,7 +129,7 @@ async function symbolSpanIn(
     const worker = await workerFor(model);
     const start = await withTimeout<NavigationTreeNode | undefined>(
       worker.getNavigationTree(fileName),
-      DIAGNOSTICS_TIMEOUT_MS,
+      NAV_TREE_TIMEOUT_MS,
       undefined,
     ).then((tree) => navigationSpanFor(tree, name));
     if (start !== null) return { offset: start, line: lineOfOffset(text, start) };
@@ -204,13 +212,9 @@ type Lookup = (
   offset: number,
 ) => Promise<TsDefinitionInfo[] | undefined>;
 
-const LOOKUPS: Record<NavCommandKind, Lookup> = {
-  definition: (w, f, o) => w.getDefinitionAtPosition(f, o),
-  // A peek shows DEFINITIONS in a widget — same provider, different presentation.
-  peek: (w, f, o) => w.getDefinitionAtPosition(f, o),
+const PROVIDER_LOOKUPS: Record<'typeDefinition' | 'implementation', Lookup> = {
   typeDefinition: (w, f, o) => w.getTypeDefinitionAtPosition(f, o),
   implementation: (w, f, o) => w.getImplementationAtPosition(f, o),
-  references: (w, f, o) => w.getReferencesAtPosition(f, o),
 };
 
 /**
@@ -289,11 +293,11 @@ export function registerTsNavigationProviders(): monaco.IDisposable[] {
     disposables.push(
       monaco.languages.registerTypeDefinitionProvider(language, {
         provideTypeDefinition: (model, position) =>
-          provide(model, position, LOOKUPS.typeDefinition),
+          provide(model, position, PROVIDER_LOOKUPS.typeDefinition),
       }),
       monaco.languages.registerImplementationProvider(language, {
         provideImplementation: (model, position) =>
-          provide(model, position, LOOKUPS.implementation),
+          provide(model, position, PROVIDER_LOOKUPS.implementation),
       }),
     );
   }
@@ -305,7 +309,23 @@ export function registerTsNavigationProviders(): monaco.IDisposable[] {
 interface NavProbe {
   entries: TsDefinitionInfo[];
   locations: monaco.languages.Location[];
+  /** As in `TsNavAnswer`. */
+  diagnostics: TsDiagnostic[] | null | undefined;
   timedOut: boolean;
+}
+
+/**
+ * How long a miss's type-check may run. Much shorter than `NAV_TIMEOUT_MS`, because it runs BEFORE
+ * the caret is allowed to move: a lone import alias is not navigated to until we know whether its
+ * module resolved, so the user waits it out on every such navigation, including the ones that end
+ * up succeeding.
+ */
+const TYPE_CHECK_MS = 1500;
+
+/** With `checkJs` off a .js file gets no 2307/7016 at all, however badly a specifier is broken
+ *  (spec row 19b), so a miss there is read from the source text instead. */
+function typeChecksMisses(model: monaco.editor.ITextModel): boolean {
+  return model.getLanguageId() !== 'javascript';
 }
 
 async function probeNav(
@@ -314,6 +334,7 @@ async function probeNav(
   kind: NavCommandKind,
 ): Promise<NavProbe> {
   let entries: TsDefinitionInfo[] = [];
+  let diagnostics: NavProbe['diagnostics'];
   let timedOut = false;
   // Row 38: this call is not bound to Monaco's `EditorStateCancellationTokenSource`, so a
   // concurrent re-seed cannot cancel it — it can only make the answer stale. Re-ask once.
@@ -321,8 +342,13 @@ async function probeNav(
     if (model.isDisposed()) break;
     const version = model.getVersionId();
     const worker = await workerFor(model);
-    const result = await withTimeout<TsDefinitionInfo[] | undefined | typeof TIMED_OUT>(
-      LOOKUPS[kind](worker, model.uri.toString(), model.getOffsetAt(position)),
+    const result = await withTimeout<TsNavAnswer | typeof TIMED_OUT>(
+      worker.navigate(
+        kind,
+        model.uri.toString(),
+        model.getOffsetAt(position),
+        typeChecksMisses(model) ? TYPE_CHECK_MS : null,
+      ),
       NAV_TIMEOUT_MS,
       TIMED_OUT,
     );
@@ -330,10 +356,11 @@ async function probeNav(
       timedOut = true;
       break;
     }
-    entries = result ?? [];
+    entries = result.entries ?? [];
+    diagnostics = result.diagnostics;
     if (model.isDisposed() || model.getVersionId() === version) break;
   }
-  return { entries, locations: toLocations(entries), timedOut };
+  return { entries, locations: toLocations(entries), diagnostics, timedOut };
 }
 
 /** The word under the cursor as a span, so a zero-result miss can still be walked forward to
@@ -356,48 +383,32 @@ interface MissProbe {
 const NO_MISS: MissProbe = { unresolved: null, timedOut: false };
 
 /**
- * How long the miss-probe's type-check may run. Much shorter than `NAV_TIMEOUT_MS`, because
- * this runs BEFORE the caret is allowed to move: a lone import alias is not navigated to until
- * we know whether its module resolved, so the user waits out this deadline on every such
- * navigation — including the ones that end up succeeding.
- */
-const DIAGNOSTICS_TIMEOUT_MS = 1500;
-
-/**
  * The module specifier behind a miss, when there is one.
  *
- * `getSemanticDiagnostics` type-checks the file against the whole program, so it runs ONLY on
- * a miss (zero locations, or a lone import alias) — never on the happy path.
+ * The type-check covers the whole program, so the worker runs it ONLY on a miss (zero results, or
+ * a lone import alias), never on the happy path.
  *
  * A timeout is reported as such, NEVER as "nothing unresolved": those two are opposite
  * verdicts, and collapsing them lets a lone alias degrade back into a navigation onto its own
  * import clause — the silent wrong jump this spec exists to remove.
  */
-async function unresolvedFor(
+function unresolvedFor(
   model: monaco.editor.ITextModel,
   position: monaco.Position,
-  entries: TsDefinitionInfo[],
-): Promise<MissProbe> {
+  { entries, diagnostics }: NavProbe,
+): MissProbe {
   const sole = entries.length === 1 && entries[0].kind === 'alias' ? entries[0] : null;
-  // A sole alias may live in a BARREL rather than in the file on screen, so diagnose whichever
-  // file actually holds the import.
+  // The file the worker type-checked: the barrel that holds a sole alias, else the one on screen.
   const fileName = sole ? sole.fileName : model.uri.toString();
   const text = textOf(fileName);
   if (text === null) return NO_MISS;
   let spans: SpecifierSpan[];
-  if (model.getLanguageId() === 'javascript') {
-    // With `checkJs` off a .js file gets no 2307/7016 at all, so diagnostics report nothing
-    // here however badly the specifier is broken — the source text is the only signal there is
-    // (spec row 19b). Reading unfiltered spans is safe only because this runs on a MISS.
+  if (!typeChecksMisses(model)) {
+    // Reading unfiltered spans is safe only because this runs on a MISS.
     spans = sourceSpecifierSpans(text);
   } else {
-    const worker = await workerFor(model);
-    const diagnostics = await withTimeout<TsDiagnostic[] | null>(
-      worker.getSemanticDiagnostics(fileName),
-      DIAGNOSTICS_TIMEOUT_MS,
-      null,
-    );
     if (diagnostics === null) return { unresolved: null, timedOut: true };
+    if (!diagnostics) return NO_MISS;
     spans = unresolvedSpecifierSpans(diagnostics, text);
   }
   if (!spans.length) return NO_MISS;
@@ -575,9 +586,7 @@ async function runNavCommandInner(
       const entries = probe.entries;
       const soleAlias = entries.length === 1 && entries[0].kind === 'alias';
       const miss =
-        probe.locations.length === 0 || soleAlias
-          ? await unresolvedFor(model, position, entries)
-          : NO_MISS;
+        probe.locations.length === 0 || soleAlias ? unresolvedFor(model, position, probe) : NO_MISS;
       outcome = classifyNavOutcome({
         kind,
         resultCount: probe.locations.length,

@@ -19,10 +19,13 @@
 import { initialize } from 'monaco-editor/esm/vs/common/initialize.js';
 import type {
   TsDefinitionInfo,
+  TsDiagnostic,
   TsExtraLib,
+  TsNavAnswer,
   TsReferenceEntry,
 } from 'monaco-editor/esm/vs/language/typescript/tsWorker.js';
 import { TypeScriptWorker } from 'monaco-editor/esm/vs/language/typescript/tsWorker.js';
+import type { NavCommandKind } from './nav-outcome';
 import { buildFileNameAliases } from './ts-worker-names';
 
 /**
@@ -33,9 +36,10 @@ import { buildFileNameAliases } from './ts-worker-names';
 const SCRIPT_KIND_TS = 3;
 const SCRIPT_KIND_TSX = 4;
 
-class ConduitTypeScriptWorker extends TypeScriptWorker {
+export class ConduitTypeScriptWorker extends TypeScriptWorker {
   private aliases = new Map<string, string>();
   private aliasesFor: Record<string, TsExtraLib> | null = null;
+  private typeCheckDeadline = Number.POSITIVE_INFINITY;
 
   /** Rebuilt when monaco swaps the extraLib map in (`updateExtraLibs` assigns a fresh
    *  object), which is the only way it ever changes. */
@@ -123,6 +127,67 @@ class ConduitTypeScriptWorker extends TypeScriptWorker {
     return this.canonicaliseAll(
       this._languageService.getImplementationAtPosition(fileName, position),
     );
+  }
+
+  /** TypeScript's host hook: the only way to stop a type-check that holds this thread. */
+  getCancellationToken(): { isCancellationRequested(): boolean } {
+    return { isCancellationRequested: () => Date.now() > this.typeCheckDeadline };
+  }
+
+  private lookup(
+    kind: NavCommandKind,
+    fileName: string,
+    position: number,
+  ): Promise<TsDefinitionInfo[] | undefined> {
+    switch (kind) {
+      case 'definition':
+      // A peek shows DEFINITIONS in a widget: same lookup, different presentation.
+      case 'peek':
+        return this.getDefinitionAtPosition(fileName, position);
+      case 'typeDefinition':
+        return this.getTypeDefinitionAtPosition(fileName, position);
+      case 'implementation':
+        return this.getImplementationAtPosition(fileName, position);
+      case 'references':
+        return this.getReferencesAtPosition(fileName, position);
+    }
+  }
+
+  /**
+   * One navigation, with the type-check a miss needs, in ONE call. As two, an index push could land
+   * between them, and Monaco re-checks every open file on each push: 2-4 s of rebuilding a
+   * 3,000-file project, queued ahead of a type-check the caller waits 1.5 s for.
+   *
+   * `typeCheckMs` bounds the type-check; null skips it.
+   */
+  async navigate(
+    kind: NavCommandKind,
+    fileName: string,
+    position: number,
+    typeCheckMs: number | null,
+  ): Promise<TsNavAnswer> {
+    const entries = await this.lookup(kind, fileName, position);
+    const alias = entries?.length === 1 && entries[0].kind === 'alias' ? entries[0] : null;
+    if (typeCheckMs === null || (entries?.length && !alias)) return { entries };
+    // A sole alias may live in a BARREL rather than in the file on screen, so diagnose whichever
+    // file actually holds the import.
+    return {
+      entries,
+      diagnostics: await this.typeCheckWithin(alias?.fileName ?? fileName, typeCheckMs),
+    };
+  }
+
+  private async typeCheckWithin(fileName: string, ms: number): Promise<TsDiagnostic[] | null> {
+    const deadline = Date.now() + ms;
+    this.typeCheckDeadline = deadline;
+    try {
+      return await this.getSemanticDiagnostics(fileName);
+    } catch (error) {
+      if (Date.now() > deadline) return null;
+      throw error;
+    } finally {
+      this.typeCheckDeadline = Number.POSITIVE_INFINITY;
+    }
   }
 }
 
