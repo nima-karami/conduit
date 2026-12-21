@@ -209,9 +209,9 @@ export function assertDraws({ tookMs, before, after }, what) {
 }
 
 /**
- * Whether the decorative background should be turned off in this profile. Drawn at full rate in
+ * Whether the default decorative background should be frozen in this profile. Drawn at full rate in
  * software, as on the runners, the default aurora takes most of a core in the GPU process and page
- * loads stall for 20 s and more; with no background they take their usual 3-4 s (measured on
+ * loads stall for 20 s and more; with the animation removed they take their usual 3-4 s (measured on
  * Windows runners, run 50671924822). A scenario keeps the default by passing
  * `defaultBackground: true`, or any background by writing it into its profile's settings.json.
  * Screenshots taken for the screens ledger (CONDUIT_E2E_SHOTS) keep the default, as users see it.
@@ -229,17 +229,21 @@ export function backgroundToStill(userDataDir) {
 }
 
 /**
- * Turn the background off through the app's own settings message once it has started. Written into
- * settings.json before the launch instead, a fresh profile would look like an upgraded install and
- * get the release-notes toast.
+ * Preserve the default backdrop and its translucent surfaces while avoiding full-rate software
+ * animation. The fixture lives in the document so the profile retains its normal settings.
  */
-export async function stillBackground(page) {
-  await page.waitForFunction(() => !!window.agentDeck);
-  await page.evaluate(() =>
-    window.agentDeck.post({
-      type: 'updateSettings',
-      settings: { ...window.agentDeck.initialSettings, background: 'none' },
-    }),
-  );
-  await page.waitForFunction(() => document.documentElement.dataset.background === 'none');
+export async function stillBackground(app) {
+  const install = () => {
+    const freeze = () => {
+      for (const animation of document.getAnimations()) {
+        if (animation.animationName?.startsWith('bgfx-drift')) animation.pause();
+      }
+    };
+    document.addEventListener('animationstart', (event) => {
+      if (event.animationName.startsWith('bgfx-drift')) freeze();
+    });
+    freeze();
+  };
+  await app.context().addInitScript(install);
+  await Promise.all(app.windows().map((page) => page.evaluate(install)));
 }

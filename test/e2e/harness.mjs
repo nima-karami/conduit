@@ -452,8 +452,8 @@ export async function launchElectron(
   }
   startCapture(app);
   startCoverage(app);
+  if (still) await stillBackground(app);
   if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
-  if (still) await stillBackground(await app.firstWindow());
   if (drawn) {
     assertLaunchDraws(
       await (await app.firstWindow()).evaluate(launchFramesProbe),

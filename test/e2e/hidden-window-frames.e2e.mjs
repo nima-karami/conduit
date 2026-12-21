@@ -27,6 +27,19 @@ runScenario(
     await page.locator('#root > *').first().waitFor({ state: 'attached' });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await draws('the first window', 0);
+    const backdrop = await page.evaluate(() => ({
+      background: document.documentElement.dataset.background,
+      drift: document
+        .getAnimations()
+        .filter((animation) => animation.animationName?.startsWith('bgfx-drift'))
+        .map((animation) => animation.playState),
+    }));
+    assert(backdrop.background === 'aurora', 'the default backdrop keeps its theme surfaces');
+    assert(
+      backdrop.drift.length === 2 && backdrop.drift.every((state) => state === 'paused'),
+      `default backdrop animation kept running: ${JSON.stringify(backdrop.drift)}`,
+    );
+
     await page.reload();
     await page.waitForFunction(() => !!window.agentDeck);
     await page.locator('#root > *').first().waitFor({ state: 'attached' });
