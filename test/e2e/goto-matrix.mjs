@@ -82,9 +82,11 @@ export async function tapIndex(page) {
 }
 
 /**
- * Wait until `root`'s own full index stream is done. Not the last chunk's `done`: the harness's
- * session streams the app's repo too, and when that finishes last the fixture may not have been
- * indexed at all (goto-matrix-config row 18 timed out on exactly that).
+ * Wait until `root` and every other project that has started streaming are fully indexed. The app's
+ * repo joins whenever a slow launch leaves the harness's own session active for 1.5 s, and until it
+ * is done "index complete" is false: the worker is still taking in files and rebuilding.
+ * `root` is named because the last chunk's `done` says nothing about it (goto-matrix-config row 18
+ * timed out on a fixture that had not been indexed at all).
  */
 export async function waitForIndexReady(page, log, root) {
   const keys = [...new Set([root, realpathSync.native(root)])].map((p) =>
@@ -92,18 +94,25 @@ export async function waitForIndexReady(page, log, root) {
   );
   try {
     await page.waitForFunction(
-      (want) =>
-        Object.entries(window.__idx?.roots ?? {}).some(
-          ([r, v]) =>
-            v.done && want.includes(r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()),
-        ),
+      (want) => {
+        const roots = Object.entries(window.__idx?.roots ?? {});
+        return (
+          roots.every(([, v]) => v.done) &&
+          roots.some(([r]) =>
+            want.includes(r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()),
+          )
+        );
+      },
       keys,
       { timeout: INDEX_READY_MS },
     );
   } catch (e) {
     if (e?.name !== 'TimeoutError') throw e;
     const roots = await page.evaluate(() => window.__idx?.roots);
-    assert(false, `index of ${root} never finished (streamed roots ${JSON.stringify(roots)})`);
+    assert(
+      false,
+      `index of ${root} and every project beside it never finished (streamed roots ${JSON.stringify(roots)})`,
+    );
   }
   const idx = await page.evaluate(() => window.__idx);
   log?.(
