@@ -126,9 +126,12 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
     });
     const noSpace = page.locator('[data-space-id="no-space"]');
     await noSpace.waitFor({ state: 'visible', timeout: WAIT });
-    // Wait for the worker that can reorder the source rows, then move twice over the drop
-    // target so Chromium delivers dragover before we release the mouse.
-    await page.locator(`[data-remote-id="remote:${bId}:${unfiled}"]`).waitFor();
+    // The new worker can switch from Idle to Working between hover and mouse-down,
+    // putting a group header under the pointer. Keep it outside the source view.
+    const unfiledRow = page.locator(`[data-remote-id="remote:${bId}:${unfiled}"]`);
+    await unfiledRow.waitFor();
+    await space.click();
+    await unfiledRow.waitFor({ state: 'hidden' });
     await row.hover();
     const dropBounds = await noSpace.boundingBox();
     assert(dropBounds, 'No space has no drop bounds');
@@ -137,6 +140,7 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
       const x = dropBounds.x + dropBounds.width / 2;
       const y = dropBounds.y + dropBounds.height / 2;
       await page.mouse.move(x, y, { steps: 8 });
+      // Chromium needs a second move over the target to deliver dragover.
       await page.mouse.move(x + 2, y);
       await page.locator('[data-space-id="no-space"].space--drop').waitFor();
     } finally {
@@ -147,6 +151,9 @@ export async function runRemoteManage({ theme, legacy = false, prepare, capture 
       async () => !(await peerRow())?.projectId,
     );
 
+    await row.waitFor({ state: 'hidden' });
+    await page.locator('[data-space-id="all"]').click();
+    await row.waitFor();
     await peerWindow?.page.locator('[data-space-id="no-space"]').click({ timeout: WAIT });
     await peerUiRow?.waitFor({ state: 'visible', timeout: WAIT });
 
