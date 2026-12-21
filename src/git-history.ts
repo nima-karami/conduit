@@ -315,11 +315,16 @@ export async function getHistory(
   // it as a positional revision after the flags so it pages from older history.
   if (opts.before) args.push(`${opts.before}~1`);
 
-  const res = await runGit(gitBin, args, cwd, timeoutMs);
+  const res = await runGitBin(gitBin, args, { cwd, timeoutMs, maxBuffer: MAX_BUFFER });
   if (!res.ok) {
     if (res.notFound) {
       gitAvailable = false;
       log('[git-history] git not found on PATH — disabling history for this process');
+    } else {
+      const { timedOut, code, signal, stderr } = res;
+      log(
+        `[git-history] git log failed ${JSON.stringify({ timedOut, code, signal, stderr: stderr.slice(0, 2000) })}`,
+      );
     }
     return { commits: [], hasMore: false, state: classifyHistory({ kind: 'exec-error' }) };
   }

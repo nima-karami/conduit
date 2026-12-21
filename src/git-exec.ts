@@ -14,6 +14,7 @@ export interface GitResult {
   stdoutBuffer: Buffer; // raw bytes (empty unless ok) — for binary-safe blob reads
   stderr: string; // utf8 stderr (for surfacing git action failure messages)
   code: number | null; // exit code; null when killed by timeout/abort
+  signal?: string;
   notFound: boolean; // ENOENT with the cwd present — the binary isn't on PATH
   cwdMissing?: boolean; // ENOENT because the cwd is gone (e.g. a removed worktree), not the binary
   timedOut: boolean; // killed by our timeout
@@ -137,6 +138,7 @@ export function runGitBin(gitBin: string, args: string[], opts: GitOpts): Promis
           stdoutBuffer: EMPTY,
           stderr: errText,
           code: typeof e.code === 'number' ? e.code : null,
+          ...(e.signal && { signal: e.signal }),
           notFound,
           ...(cwdMissing ? { cwdMissing } : {}),
           timedOut,

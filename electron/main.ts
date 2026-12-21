@@ -3521,7 +3521,8 @@ app.whenReady().then(() => {
             : await getHistory(cwd, {
                 limit: m.limit,
                 before: m.before,
-                log: (msg) => log.error('git', msg),
+                log: (msg) =>
+                  log.error('git', msg, { sessionId: m.sessionId, requestId: m.requestId }),
               });
           const layout = assignLanes(commits);
           replyHere({
