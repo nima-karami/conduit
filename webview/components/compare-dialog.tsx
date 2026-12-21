@@ -6,9 +6,7 @@
  *
  * Reuses the shipped range engine wholesale (A1): on confirm it emits the same `{kind:'range'}`
  * the in-band builder did, so the Review render path is untouched. The host validates every picked
- * ref exactly (electron/main.ts) — the renderer never spawns git. Enumeration uses a RENDERER-side
- * timeout (mirroring CommitPickerMenu's LOAD_TIMEOUT_MS) for a Retry-able enum error, so the
- * shared fire-and-forget `git:refsResult` broadcast keeps no error channel (spec §3).
+ * ref exactly (electron/main.ts). A host error or a missing reply opens the Retry state.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -19,6 +17,7 @@ import {
   shortSha,
 } from '../../src/git-range';
 import { isStaleHistory } from '../../src/git-search';
+import { GIT_REFS_REPLY_TIMEOUT_MS } from '../../src/git-timeouts';
 import type { Rect } from '../../src/menu-position';
 import type { CommitNode } from '../../src/protocol';
 import { post, subscribe } from '../bridge';
@@ -57,7 +56,7 @@ const STR = {
 } as const;
 
 const HISTORY_LIMIT = 150;
-const LOAD_TIMEOUT_MS = 8000;
+let nextRefsRequestId = 1;
 /** Per-section render cap: deep ref/commit lists filter client-side, so a long section collapses
  *  to a "refine search" hint rather than flooding the dropdown (spec §4). */
 const SECTION_RENDER_CAP = 50;
@@ -389,7 +388,7 @@ export function CompareDialog({
   const targetId = useId();
 
   const reqCounter = useRef(0);
-  const latestReqId = useRef(0);
+  const latestRefsRequestId = useRef(0);
   const gotRefs = useRef(false);
   const gotCommits = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -403,10 +402,11 @@ export function CompareDialog({
     gotRefs.current = false;
     gotCommits.current = false;
     reqCounter.current += 1;
-    latestReqId.current = reqCounter.current;
+    latestRefsRequestId.current = nextRefsRequestId++;
     setPhase('loading');
+    timer.current = setTimeout(() => setPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
     const root = repoRoot ? { repoRoot } : {};
-    post({ type: 'git:refs', sessionId, ...root });
+    post({ type: 'git:refs', sessionId, requestId: latestRefsRequestId.current, ...root });
     post({
       type: 'git:history',
       sessionId,
@@ -414,11 +414,9 @@ export function CompareDialog({
       requestId: reqCounter.current,
       ...root,
     });
-    timer.current = setTimeout(() => setPhase('error'), LOAD_TIMEOUT_MS);
   }, [sessionId, repoRoot]);
 
   useEffect(() => {
-    load();
     const unsub = subscribe((msg) => {
       if (
         (msg.type !== 'git:refsResult' && msg.type !== 'git:historyResult') ||
@@ -427,10 +425,17 @@ export function CompareDialog({
       )
         return;
       if (msg.type === 'git:refsResult') {
+        if (msg.requestId !== latestRefsRequestId.current) return;
+        if (msg.error) {
+          gotRefs.current = false;
+          if (timer.current) clearTimeout(timer.current);
+          setPhase('error');
+          return;
+        }
         setRefs({ branches: msg.branches, remotes: msg.remotes, tags: msg.tags });
         gotRefs.current = true;
       } else {
-        if (isStaleHistory(msg.requestId, latestReqId.current)) return;
+        if (isStaleHistory(msg.requestId, reqCounter.current)) return;
         setCommits(msg.commits);
         gotCommits.current = true;
       }
@@ -439,6 +444,7 @@ export function CompareDialog({
         setPhase('ready');
       }
     });
+    load();
     return () => {
       unsub();
       if (timer.current) clearTimeout(timer.current);

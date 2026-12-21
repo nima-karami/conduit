@@ -121,8 +121,12 @@ try {
     .locator('.commit-picker__list .commit-picker__row', { hasText: 'Compare refs…' })
     .click();
   await page.waitForSelector('.compare-dialog', { state: 'visible', timeout: 8000 });
-  // Until refs and history land, the list holds no option rows to measure or filter.
+  // The loading marker also disappears when the app fails to read refs.
   await page.waitForSelector('.compare-dialog__loading', { state: 'detached', timeout: 15000 });
+  assert(
+    !(await page.locator('.compare-dialog__status--error').isVisible()),
+    '(2) Compare must load refs and history without showing an error',
+  );
   log('compare dialog open ✓');
 
   const baseInput = '.compare-dialog__slots .cmp-field:nth-child(1) .cmp-combo__input';
@@ -133,7 +137,13 @@ try {
   // click on an element that was already focused.
   await page.evaluate(() => document.activeElement?.blur?.());
   await page.click(baseInput);
-  await page.waitForSelector('[role="listbox"]', { state: 'visible', timeout: 5000 });
+  const compareList = page.getByRole('listbox');
+  const mainOption = compareList.getByRole('option', { name: 'main', exact: true });
+  const options = compareList.getByRole('option');
+  await mainOption.waitFor({ state: 'visible', timeout: 5000 });
+  await options.filter({ hasText: 'init seed' }).waitFor({ state: 'visible', timeout: 5000 });
+  // The stacking check needs an option inside the list's own scrollport.
+  await options.last().scrollIntoViewIfNeeded();
 
   const geo2 = await page.evaluate(() => {
     const el = document.querySelector('[role="listbox"]');
@@ -187,6 +197,7 @@ try {
     (await page.locator('[role="listbox"]').count()) === 1,
     '(2) the list must stay attached while typing a query',
   );
+  await mainOption.waitFor({ state: 'visible', timeout: 5000 });
   log('(2) list stays attached while typing ✓');
 
   // Spec §12 accepts that the dialog's Tab trap no longer walks the option rows now that the list

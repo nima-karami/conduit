@@ -14,6 +14,8 @@ All notable user-facing changes to Conduit. Format follows
 - When Changes is open as a session starts, Conduit counts each repo's changed lines once instead of twice.
 - The New session folder list shows the branch even when Git is slow to reply, and says when it couldn't read the folder or branch.
 - Changes refreshes after an agent turn even if its session was hidden before the first Git scan.
+- Clicking a file in Review keeps it in view while earlier diffs load.
+- Compare waits for Git on busy machines and offers Retry if it cannot load refs.
 
 ## [0.82.2] — 2026-12-20
 

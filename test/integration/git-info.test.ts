@@ -13,7 +13,6 @@ import {
   listBranches,
   listRefs,
   parseRefList,
-  parseRemoteList,
   switchBranch,
 } from '../../src/git-info';
 
@@ -437,12 +436,6 @@ describe('ref list parsers (pure)', () => {
   it('parseRefList preserves git --sort order and de-dupes blanks/repeats', () => {
     expect(parseRefList('v2.0.0\nv1.0.0\nv2.0.0\n\n')).toEqual(['v2.0.0', 'v1.0.0']);
   });
-  it('parseRemoteList drops the symbolic <remote>/HEAD alias only', () => {
-    expect(parseRemoteList('origin/HEAD\norigin/main\nupstream/dev\n')).toEqual([
-      'origin/main',
-      'upstream/dev',
-    ]);
-  });
 });
 
 d(
@@ -479,8 +472,7 @@ d(
 
       const refs = await listRefs(root);
       expect(refs.branches).toEqual(expect.arrayContaining(['feature', 'main']));
-      expect(refs.remotes).toContain('origin/main');
-      expect(refs.remotes).not.toContain('origin/HEAD');
+      expect(refs.remotes).toEqual(['origin/main']);
       expect(refs.tags).toEqual(expect.arrayContaining(['v1.0.0', 'v2.0.0']));
     });
 

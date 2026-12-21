@@ -3880,7 +3880,10 @@ app.whenReady().then(() => {
           const session = store.get(m.sessionId);
           if (!session) break;
           const cwd = await requestRepoRoot(session, m.repoRoot);
-          const echoRoot = m.repoRoot !== undefined ? { repoRoot: m.repoRoot } : {};
+          const echo = {
+            ...(m.repoRoot !== undefined ? { repoRoot: m.repoRoot } : {}),
+            ...(m.requestId !== undefined ? { requestId: m.requestId } : {}),
+          };
           if (cwd === null) {
             replyHere({
               type: 'git:refsResult',
@@ -3890,11 +3893,12 @@ app.whenReady().then(() => {
               remotes: [],
               tags: [],
               error: 'unknown repo',
-              ...echoRoot,
+              ...echo,
             });
             break;
           }
-          const { branches, current, remotes, tags } = await listRefs(cwd);
+          const { branches, current, remotes, tags, error } = await listRefs(cwd);
+          if (error) log.warn('git', 'ref enumeration failed', { cwd, error });
           log.debug('git', 'refs', {
             sessionId: m.sessionId,
             count: branches.length,
@@ -3909,7 +3913,8 @@ app.whenReady().then(() => {
             current,
             remotes,
             tags,
-            ...echoRoot,
+            ...(error && { error }),
+            ...echo,
           });
           break;
         }
