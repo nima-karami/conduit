@@ -275,11 +275,19 @@ export async function stillBackground(page) {
   await page.waitForFunction(() => document.documentElement.dataset.background === 'none');
 }
 
-/** Keep the overlay's composited backdrop while isolating it from decorative motion. */
+/**
+ * Keep the overlay's composited backdrop while isolating it from decorative motion. In software
+ * rendering, anything moving under a blurred backdrop takes every core in the GPU process, which
+ * outranks the test and the app's main process: a message the page already had then reaches the test
+ * seconds late (up to 13 s on Windows runners, run 50751034273). A working session's spinner is
+ * enough, and a shell shows one just after it starts.
+ */
 export async function pauseOverlayBackground(page) {
   await page.evaluate(() => {
-    // Keep these targets aligned with the motion-pause selectors in webview/styles.css.
-    const isDecorative = (target) => target instanceof Element && target.closest('.bgfx, .theatre');
+    // Keep .bgfx and .theatre aligned with the motion-pause selectors in webview/styles.css. The
+    // spinner's still arc reads as Working too, as it does under reduced motion.
+    const isDecorative = (target) =>
+      target instanceof Element && target.closest('.bgfx, .theatre, .agentmark__spin');
     const freeze = () => {
       for (const animation of document.getAnimations()) {
         const target = animation.effect?.target;
