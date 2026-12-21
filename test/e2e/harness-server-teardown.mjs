@@ -537,7 +537,7 @@ export async function teardownScenarioServer({
             : [];
         const endpoints = simulated ? [] : await leftRunning({ userDataDir, tmpdir, platform });
         const survivors = [
-          ...left.map((p) => `${p.ProcessId} ${p.Name} [${p.CommandLine}]`),
+          ...left.map((p) => `${p.ProcessId} ${p.Name}`),
           ...linuxHc.map((p) => p.unit ?? String(p.pid)),
           ...endpoints,
         ];
