@@ -30,7 +30,10 @@ const view = (over: Partial<AppSessionView> = {}): AppSessionView => ({
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function rig(results: StartResult[], opts: { connected?: boolean; firstPaint?: string } = {}) {
+function rig(
+  results: StartResult[],
+  opts: { connected?: boolean; firstPaint?: string; attachWaitsFor?: Promise<void> } = {},
+) {
   const trace: string[] = [];
   const sent: HostToWebview[] = [];
   const attaches: { history: number; events: TerminalLinkEvents; closed: boolean }[] = [];
@@ -56,6 +59,7 @@ function rig(results: StartResult[], opts: { connected?: boolean; firstPaint?: s
       trace.push(`attach:${history}`);
       const a = { history, events, closed: false };
       attaches.push(a);
+      await opts.attachWaitsFor;
       return {
         sessionId,
         firstPaint: paint(opts.firstPaint ?? 'SCREEN'),
@@ -294,6 +298,32 @@ describe('terminal-host', () => {
       'notify:term.input',
       JSON.stringify({ sessionId: 's1', generation: 1, data: 'y' }),
     ]);
+  });
+
+  it('input typed under the replayed history, before the attach completes, reaches the server', async () => {
+    let finishAttach = () => {};
+    const attachWaitsFor = new Promise<void>((resolve) => {
+      finishAttach = resolve;
+    });
+    const r = rig([live({ generation: 4, spawned: true, prelude: paint('HISTORY') })], {
+      attachWaitsFor,
+    });
+    // The store learns the generation from sessions.changed, which can arrive after the reply.
+    r.setViews([
+      view({ runtime: { generation: null, spawn: 'none', reportedStatus: null, lastSize: null } }),
+    ]);
+    const started = r.host.start(START);
+    await flush();
+    expect(r.trace).toContain('data:HISTORY:replay');
+    expect(r.trace).not.toContain('data:SCREEN:replay');
+    r.trace.length = 0;
+    r.host.input('s1', 'x');
+    expect(r.trace).toEqual([
+      'notify:term.input',
+      JSON.stringify({ sessionId: 's1', generation: 4, data: 'x' }),
+    ]);
+    finishAttach();
+    await started;
   });
 
   it('input with no generation is dropped', () => {

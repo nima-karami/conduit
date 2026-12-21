@@ -191,6 +191,8 @@ export function createTerminalHost(d: TerminalHostDeps) {
         return;
       }
       pane.viewed = false;
+      // Before the history shows: the program is live, so what is typed under it must reach it.
+      pane.generation = r.generation;
       if (r.prelude) writePaint(sessionId, r.prelude);
       releaseShow(sessionId, pane);
       await attach(sessionId, pane, r.target, r.generation, APP_ATTACH_HISTORY_LINES);
@@ -263,7 +265,10 @@ export function createTerminalHost(d: TerminalHostDeps) {
       }
     },
 
-    /** D29: dropped, never buffered, while down or before the session has a generation. */
+    /**
+     * Dropped, never buffered, in two cases: while C2 is down (D29), and before a start reply or
+     * the store names a generation, when there is no program to type into.
+     */
     input(sessionId: string, data: string): void {
       const known = [panes.get(sessionId)?.generation, d.store.generationOf(sessionId)].filter(
         (g): g is number => typeof g === 'number',
