@@ -1,3 +1,4 @@
+import { pauseOverlayBackground } from './hidden-window-frames.mjs';
 /**
  * overlay-popovers (spec docs/specs/archive/2026-09-07-overlay-layers.md, plan
  * docs/plans/2026-09-07-overlay-layers.plan.md T3.0) — real-app proof that the two bespoke
@@ -54,8 +55,9 @@ function seedNeonProfile() {
 
 let launched;
 try {
-  launched = await launchApp({ userDataDir: seedNeonProfile() });
+  launched = await launchApp({ userDataDir: seedNeonProfile(), defaultBackground: true });
   const { app, page } = launched;
+  await pauseOverlayBackground(page);
 
   // ── (2) Compare ref combobox list must not be clipped under Neon ───────────────────────────
   const rootA = mkdtempSync(join(tmpdir(), 'conduit-overlay-popovers-cmp-'));

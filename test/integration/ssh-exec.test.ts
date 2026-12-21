@@ -83,14 +83,16 @@ describe.skipIf(process.platform === 'win32')('sshExec (posix, through fake-ssh)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let result: ReturnType<typeof run> | undefined;
     let settled = false;
+    let child: ChildProcess | undefined;
     try {
       result = run({ raw: 'exec sleep 30', timeoutMs: 300 }).then((result) => {
         settled = true;
         return result;
       });
-      const child: ChildProcess | undefined = vi.mocked(spawn).mock.results[0]?.value;
-      const stderrStream = child?.stderr;
-      if (!child || !stderrStream) throw new Error('sshExec did not spawn with piped stderr');
+      child = vi.mocked(spawn).mock.results[0]?.value;
+      const fixture = child;
+      const stderrStream = fixture?.stderr;
+      if (!fixture || !stderrStream) throw new Error('sshExec did not spawn with piped stderr');
       // A loaded worker can take more than 300 ms to boot the real Node fixture. Advance the
       // deadline only after the fixture has installed forwarding and started the remote child.
       await new Promise<void>((resolve, reject) => {
@@ -99,13 +101,17 @@ describe.skipIf(process.platform === 'win32')('sshExec (posix, through fake-ssh)
           stderr += chunk;
           if (/fake-ssh: pid \d+\n/.test(stderr)) resolve();
         });
-        child.once('error', reject);
-        child.once('close', (code) => reject(new Error(`fake-ssh exited before its PID: ${code}`)));
+        fixture.once('error', reject);
+        fixture.once('close', (code) =>
+          reject(new Error(`fake-ssh exited before its PID: ${code}`)),
+        );
       });
       await vi.advanceTimersByTimeAsync(299);
       expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
     } finally {
-      vi.runOnlyPendingTimers();
+      if (!settled) child?.kill();
       vi.useRealTimers();
     }
     const r = await result;

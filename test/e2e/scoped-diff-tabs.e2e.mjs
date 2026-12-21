@@ -34,6 +34,7 @@ import {
   profileDir,
   tapBridge,
 } from './harness.mjs';
+import { pauseOverlayBackground, stillBackground } from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
 import { assertMenuGroups, REVEAL } from './menu-groups.mjs';
 
@@ -546,8 +547,9 @@ let launched = null;
 let code = 0;
 try {
   const root = makeRepo();
-  launched = await launchApp({ userDataDir });
+  launched = await launchApp({ userDataDir, defaultBackground: true });
   const { page } = launched;
+  await pauseOverlayBackground(page);
   await tapBridge(page);
   await installTabHelpers(page);
   await openSession(page, { path: root.replace(/\\/g, '/') });
@@ -555,6 +557,7 @@ try {
 
   await stagedAndUnstagedTabs(page);
   await unscopedOpenerUnchanged(page);
+  await stillBackground(page);
   await reviewCardAtScope(page);
   await conflictedRowUnscoped(page);
   await editOnDiskRefreshes(page, root);

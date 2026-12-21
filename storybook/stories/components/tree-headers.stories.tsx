@@ -118,11 +118,21 @@ const headStyle = (bar: Element) => {
 /** The same scenario runs in the app in the default theme (test/e2e/tree-chevrons.e2e.mjs); this
  *  carries its geometry through every theme. docs/specs/archive/2026-09-28-tree-chevrons.md §7. */
 export const Aligned: Story = {
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     const files = canvas.getByTestId('files');
     const all = canvas.getByTestId('all');
     const active = canvas.getByTestId('active');
     await waitFor(() => expect(files.querySelectorAll('.filerow')).toHaveLength(6));
+    await expect(files.querySelectorAll('.files__bar'), 'one Files header per root').toHaveLength(
+      2,
+    );
+
+    // The runner renders every story with reduced motion (storybook/checks/render-judge.mjs).
+    await expect(matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(true);
+    for (const chevron of canvasElement.querySelectorAll('.treechev'))
+      await expect(getComputedStyle(chevron).transitionDuration, 'a chevron turns at once').toBe(
+        '0s',
+      );
 
     for (const bar of files.querySelectorAll('.files__bar')) {
       await expect(bar.firstElementChild?.matches('button.files__collapse')).toBe(true);
@@ -218,5 +228,52 @@ export const Narrowest: Story = {
     await expect(tag).toHaveTextContent('Home');
     const { width, height } = tag.getBoundingClientRect();
     await expect(Math.max(width, height)).toBeLessThanOrEqual(1);
+  },
+};
+
+/** Forced colours repaint the chevron from the system palette: its stroke must follow, or the
+ *  glyph disappears. Computed `color` is always a system colour there, so the stroke is the check. */
+export const ForcedColours: Story = {
+  parameters: { forcedColors: 'active' },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(matchMedia('(forced-colors: active)').matches, 'rendered in forced colours').toBe(
+      true,
+    );
+    await waitFor(() =>
+      expect(canvas.getByTestId('files').querySelectorAll('.filerow')).toHaveLength(6),
+    );
+    const chevrons = [...canvasElement.querySelectorAll('.treechev')];
+    await expect(chevrons.length).toBeGreaterThan(0);
+    for (const chevron of chevrons) {
+      const stroke = getComputedStyle(one(chevron, 'path')).stroke;
+      await expect(stroke, 'a chevron stroke is drawn').not.toMatch(/^(none|rgba\(0, 0, 0, 0\))$/);
+      await expect(stroke, 'a chevron stroke follows its colour').toBe(
+        getComputedStyle(chevron).color,
+      );
+    }
+  },
+};
+
+const hoveredRow = '[data-testid="all"] .change';
+/** A theme's own `:hover` rule can move the row actions; only a real pointer applies it, so the
+ *  runner rests one on the first Changes row (`hover`, storybook/checks/render.mjs). */
+export const HoveredRow: Story = {
+  parameters: { hover: hoveredRow },
+  play: async ({ canvasElement }) => {
+    const row = await waitFor(() => one(canvasElement, hoveredRow));
+    const actions = one(row, '.change__row-actions');
+    await waitFor(
+      () => {
+        expect(row.matches(':hover'), 'the pointer rests on the row').toBe(true);
+        expect(getComputedStyle(actions).opacity).toBe('1');
+      },
+      { timeout: 10_000 },
+    );
+    const r = row.getBoundingClientRect();
+    const a = actions.getBoundingClientRect();
+    await expect(a.top, 'row actions above the row').toBeGreaterThanOrEqual(r.top - 1);
+    await expect(a.bottom, 'row actions below the row').toBeLessThanOrEqual(r.bottom + 1);
+    await expect(a.left, 'row actions before the row').toBeGreaterThanOrEqual(r.left - 1);
+    await expect(a.right, 'row actions past the row').toBeLessThanOrEqual(r.right + 1);
   },
 };

@@ -14,7 +14,8 @@ export interface OutputQuiet {
 
 interface Waiter {
   sessionId: string;
-  start: number;
+  /** When the session's first output after the call arrived; quiet is only counted from it. */
+  heard: number | undefined;
   quietMs: number;
   resolve: () => void;
   quietTimer: unknown;
@@ -35,7 +36,10 @@ export function createOutputQuiet(deps: OutputQuietDeps): OutputQuiet {
 
   const arm = (w: Waiter) => {
     deps.clearTimer(w.quietTimer);
-    const last = Math.max(w.start, lastData.get(w.sessionId) ?? w.start);
+    // Silence before the CLI answers the write is not an echo that finished: a CLI can take
+    // longer than quietMs to read a long paste, and an Enter sent then arrives with it.
+    if (w.heard === undefined) return;
+    const last = Math.max(w.heard, lastData.get(w.sessionId) ?? w.heard);
     const remaining = last + w.quietMs - deps.now();
     if (remaining <= 0) {
       settle(w);
@@ -45,8 +49,14 @@ export function createOutputQuiet(deps: OutputQuietDeps): OutputQuiet {
   };
 
   const unsubscribe = deps.on((e) => {
-    if (e.type === 'data') lastData.set(e.sessionId, deps.now());
-    else if (e.type === 'exit') lastData.delete(e.sessionId);
+    if (e.type === 'data') {
+      lastData.set(e.sessionId, deps.now());
+      for (const w of waiters) {
+        if (w.sessionId !== e.sessionId || w.heard !== undefined) continue;
+        w.heard = deps.now();
+        arm(w);
+      }
+    } else if (e.type === 'exit') lastData.delete(e.sessionId);
   });
 
   return {
@@ -54,7 +64,7 @@ export function createOutputQuiet(deps: OutputQuietDeps): OutputQuiet {
       return new Promise<void>((resolve) => {
         const w: Waiter = {
           sessionId,
-          start: deps.now(),
+          heard: undefined,
           quietMs,
           resolve,
           quietTimer: undefined,

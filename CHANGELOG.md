@@ -11,6 +11,7 @@ All notable user-facing changes to Conduit. Format follows
 - Bash terminals no longer show stray quotes before the prompt, and Files and Changes follow `cd` in them. A `PROMPT_COMMAND` you already had keeps working.
 - Opening a folder or file from the OS no longer shows two "Open in Conduit" dialogs when an error appears while it is open, as it can while the background service is still starting.
 - Typing or pasting a ref into a Compare field no longer closes its suggestions, so Enter picks it instead of putting the old value back.
+- A scheduled or auto-resume message no longer presses Enter before the agent has shown the pasted text, which could leave a long message unsent. If the agent shows nothing at all, Conduit waits up to 5 seconds before pressing Enter.
 - When Changes is open as a session starts, Conduit counts each repo's changed lines once instead of twice.
 - The New session folder list shows the branch even when Git is slow to reply, and says when it couldn't read the folder or branch.
 - Changes refreshes after an agent turn even if its session was hidden before the first Git scan.

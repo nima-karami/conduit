@@ -11,7 +11,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { c2Auth } from './c2-auth.mjs';
 import { tapMcp, until } from './conduit-mcp-helpers.mjs';
-import { assert, finishScenario, launchApp, makeLog, phase, REPO } from './harness.mjs';
+import {
+  assert,
+  cleanupProfiles,
+  finishScenario,
+  launchApp,
+  makeLog,
+  phase,
+  REPO,
+} from './harness.mjs';
 import {
   agentRecords,
   callTool,
@@ -130,9 +138,6 @@ async function run() {
     pair = {
       a: null,
       b: null,
-      stopAll: async () => {
-        await Promise.all([pair.a?.stop(), pair.b?.stop()]);
-      },
     };
     pair.a = await startServer('a', { electronProfile: true });
     pair.b = await startServer('b');
@@ -753,13 +758,15 @@ async function run() {
     if (pair) for (const server of [pair.a, pair.b]) if (server) dumpServerLog(server);
     throw error;
   } finally {
-    await launched?.cleanup();
-    for (const key of ENV_KEYS) {
-      if (saved[key] === undefined) delete process.env[key];
-      else process.env[key] = saved[key];
+    try {
+      await cleanupProfiles({ app: launched, server: pair?.a }, { server: pair?.b });
+    } finally {
+      for (const key of ENV_KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      rmSync(sshDir, { recursive: true, force: true });
     }
-    await pair?.stopAll();
-    rmSync(sshDir, { recursive: true, force: true });
   }
 }
 

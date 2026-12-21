@@ -152,29 +152,48 @@ async function filterUnderRestingPointer(page, rows) {
     { timeout: 5000 },
   );
   // Chromium sends the stationary pointer a same-point move after layout on its own schedule;
-  // sending one here makes the row under it see exactly that, without moving.
-  await page.mouse.move(at.x, at.y);
-  const moved = await page
-    .waitForFunction(
-      () =>
-        document.querySelector('.branch-chip-menu .git-branch-menu__row.ctxmenu__item--active') !==
-        document.querySelector('.branch-chip-menu .git-branch-menu__row'),
-      null,
-      { timeout: 600 },
-    )
-    .then(
-      () => true,
-      (error) => {
-        if (error.name !== 'TimeoutError') throw error;
-        return false;
+  // sending one here makes the row under it see exactly that, without moving. Input dispatch
+  // returns once the page has handled the move, and two frames let anything it set render.
+  await page.evaluate(() => {
+    window.__restingMoves = [];
+    addEventListener(
+      'pointermove',
+      (e) => {
+        const row = e.target instanceof Element ? e.target.closest('.git-branch-menu__row') : null;
+        window.__restingMoves.push(row?.textContent?.trim() ?? null);
       },
+      { capture: true },
     );
-  assert(!moved, 'the active row changed under the resting pointer');
-  const under = await page.evaluate(({ x, y }) => {
-    const row = document.elementFromPoint(x, y)?.closest('.git-branch-menu__row');
-    return row?.matches(':hover') ? row.textContent.trim() : null;
-  }, at);
-  assert(under === 'feat-beta', `the pointer should hover feat-beta, got ${under}`);
+  });
+  await page.mouse.move(at.x, at.y);
+  const state = await page.evaluate(
+    ({ x, y }) =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const list = [...document.querySelectorAll('.branch-chip-menu .git-branch-menu__row')];
+            const under = document.elementFromPoint(x, y)?.closest('.git-branch-menu__row');
+            resolve({
+              moves: window.__restingMoves,
+              labels: list.map((el) => el.textContent?.trim()),
+              under: under?.matches(':hover') ? under.textContent?.trim() : null,
+              active: list.findIndex((el) => el.classList.contains('ctxmenu__item--active')),
+            });
+          }),
+        ),
+      ),
+    at,
+  );
+  log('resting pointer:', JSON.stringify(state));
+  assert(
+    state.moves.at(-1) === 'feat-beta',
+    `the same-point move should reach feat-beta, got ${JSON.stringify(state.moves)}`,
+  );
+  assert(state.under === 'feat-beta', `the pointer should hover feat-beta, got ${state.under}`);
+  assert(
+    state.active === 0 && state.labels[0] === 'feat-alpha',
+    `the top match should stay active under the resting pointer, got ${JSON.stringify(state)}`,
+  );
 }
 
 let launched;

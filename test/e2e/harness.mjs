@@ -152,6 +152,33 @@ export async function shutdownApp(app, page) {
   await teardownServerFor(app);
 }
 
+/**
+ * A server fixture may delete its profile in stop(). A failed app cleanup must keep that
+ * profile owned by finishScenario and must not bypass teardown of the other fixtures.
+ * @param {...{app?: {cleanup: () => Promise<void>}, server?: {userData: string, stop: () => Promise<void>}}} profiles
+ */
+export async function cleanupProfiles(...profiles) {
+  const errors = [];
+  for (const { app, server } of profiles) {
+    try {
+      await app?.cleanup();
+      if (server) {
+        if (!(await teardownProfile(server.userData))) {
+          throw new Error(`Could not verify teardown of ${server.userData}`);
+        }
+        await server.stop();
+      }
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) {
+    throw new AggregateError(errors, `Profile cleanup failed: ${errors[0]?.message ?? errors[0]}`, {
+      cause: errors[0],
+    });
+  }
+}
+
 /** How long a force-killed Electron gets to actually leave before teardown goes on regardless. */
 const EXIT_WAIT_MS = 10000;
 
@@ -452,8 +479,8 @@ export async function launchElectron(
   }
   startCapture(app);
   startCoverage(app);
-  if (still) await stillBackground(app);
   if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
+  if (still) await stillBackground(await app.firstWindow());
   if (drawn) {
     assertLaunchDraws(
       await (await app.firstWindow()).evaluate(launchFramesProbe),
@@ -727,27 +754,31 @@ export async function tapBridge(page) {
 
 /** A session switch can restore either its editor or its terminal. */
 export async function leaveTerminalFocus(page, { selected, closed } = {}) {
-  await page.waitForFunction(
+  const focused = await page.waitForFunction(
     ({ selected, closed }) => {
       const id = document.querySelector('.session.session--active')?.getAttribute('data-sessionid');
       if (!id || (selected && id !== selected) || id === closed) return false;
       if (closed && window.__sessions?.some((session) => session.id === closed)) return false;
-      const pane = document.querySelector(`.termhost[data-sessionid="${CSS.escape(id)}"] .xterm`);
-      return pane?.getClientRects().length || document.querySelector('.tab--active[role="tab"]');
+      const element = document.activeElement;
+      if (!element?.getClientRects().length) return false;
+      const terminal = element.closest('.termhost[data-sessionid]');
+      if (
+        terminal?.getAttribute('data-sessionid') === id &&
+        element.classList.contains('xterm-helper-textarea')
+      )
+        return 'terminal';
+      // The center only renders documents owned by the selected session. Scope the tab to
+      // the focused editor's group so a split group's active tab cannot satisfy this wait.
+      const group = element.closest('.editor-group');
+      if (element.closest('.monaco-editor') && group?.querySelector('.tab--active[role="tab"]')) {
+        return 'editor';
+      }
+      return false;
     },
     { selected, closed },
   );
-  // Focus restoration can run in the frame after the session's view commits.
-  const terminalFocused = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            resolve(document.activeElement?.classList.contains('xterm-helper-textarea'));
-          }),
-        );
-      }),
-  );
+  const terminalFocused = (await focused.jsonValue()) === 'terminal';
+  await focused.dispose();
   if (terminalFocused) {
     await page.keyboard.press('Control+`');
     await page.waitForFunction(

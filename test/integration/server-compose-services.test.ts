@@ -108,6 +108,24 @@ async function harness(options: Partial<ServicesOptions> = {}, userDataOf?: stri
   return { fake, services, sent, health, startCore, userData, names };
 }
 
+/**
+ * Echo the input frame that carries `text` back on its stream, as a PTY does. A Scheduler delivery
+ * counts the echo's quiet only from the CLI's first output (server/runtime/output-quiet.ts).
+ */
+async function echoInput(fake: FakeHc, text: string): Promise<void> {
+  const frame = await vi.waitFor(() => {
+    const found = fake.frames.find(
+      (f) =>
+        f.channel !== CONTROL_CHANNEL &&
+        f.kind === FrameKind.Data &&
+        Buffer.from(f.payload).toString('utf8').includes(text),
+    );
+    if (!found) throw new Error(`no input frame carries ${JSON.stringify(text)}`);
+    return found;
+  });
+  fake.send(frame.channel, frame.payload);
+}
+
 const of = <E extends ServerEvent>(sent: Sent[], type: E) =>
   sent.filter((s) => s.type === type).map((s) => s.data as ServerEvents[E]);
 
@@ -422,6 +440,7 @@ describe('compose: dispatch routing', () => {
       schedule: { sessionId, message: 'scheduled input', trigger: { kind: 'in', delayMs: 1 } },
     });
     await answer(h.services, 'timers.test', { op: 'advance', ms: 10_000 });
+    await echoInput(h.fake, 'scheduled input');
     await vi.waitFor(() => expect(of(h.sent, 'timers.fired')).toHaveLength(1), { timeout: 5000 });
     expect(of(h.sent, 'term.size')).toEqual([]);
   });
@@ -1509,6 +1528,7 @@ describe.sequential('compose: NET audit and link revoke reach the MCP side', () 
     const before = resizeCount();
     await answer(app.services, 'timers.test', { op: 'advance', ms: 200_000 });
     await vi.waitFor(() => expect(writes()).toContain('Continue'), { timeout: 5000 });
+    await echoInput(app.fake, 'Continue');
     await vi.waitFor(() => expect(of(app.sent, 'timers.fired')).toHaveLength(1), { timeout: 5000 });
     expect(resizeCount()).toBe(before);
     expect(of(app.sent, 'term.size')).toEqual([]);

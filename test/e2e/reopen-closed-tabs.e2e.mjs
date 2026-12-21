@@ -68,6 +68,7 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await close('a.ts');
   await selectSession(page, s2);
   assert(await waitActive(page, 'survivor.ts'), 'selecting the other session restores its editor');
+  await clickLine(page, 1);
   await leaveTerminalFocus(page, { selected: s2 });
   for (const name of ['a.ts', 'b.ts', 'c.ts']) {
     await page.keyboard.press('Control+Shift+t');
