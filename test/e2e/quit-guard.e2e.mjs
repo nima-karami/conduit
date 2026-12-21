@@ -20,6 +20,7 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from './harness.mjs';
+import { pauseOverlayBackground } from './hidden-window-frames.mjs';
 import { patchMain } from './main-process-patch.mjs';
 
 await windowsOnlyScenario('quit-guard', 'cmd.exe shell sessions');
@@ -41,6 +42,7 @@ let launched = null;
 try {
   launched = await launchApp();
   const { app, page } = launched;
+  await pauseOverlayBackground(page);
 
   // ── Setup: tap the bridge and capture confirmQuit messages ─────────────────
   await tapBridge(page);
@@ -237,6 +239,7 @@ try {
 
   launched = await launchApp();
   const { app: app2, page: page2 } = launched;
+  await pauseOverlayBackground(page2);
   await tapBridge(page2);
 
   await page2.evaluate(() => {
@@ -336,6 +339,12 @@ try {
       if (document.querySelector('[role="alertdialog"]')) console.log('__qg:dialog');
     }).observe(document.body, { childList: true, subtree: true });
   });
+  // The window count below comes over another connection than the page's console, and can get here
+  // first. The page's own close event follows its console messages.
+  const pageClosed = page2.waitForEvent('close', { timeout: 10000 }).then(
+    () => true,
+    () => false,
+  );
   await evaluateMain(app2, (electron) => {
     const { BrowserWindow } = electron;
     const win = BrowserWindow.getAllWindows()[0];
@@ -356,6 +365,7 @@ try {
     // Plain setTimeout — the page closes mid-loop once the app quits.
     await new Promise((r) => setTimeout(r, 100));
   }
+  assert(await pageClosed, 'The page should close within 10 s when nothing is running or dirty');
   assert(!dialogShown, 'No dialog may show when nothing is running or dirty on close');
   assert(askedWithoutDialog, 'The close guard must still ask the renderer (confirmQuit)');
   assert(appClosed, 'App should close within 10 s when nothing is running or dirty');
