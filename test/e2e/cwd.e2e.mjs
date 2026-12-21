@@ -25,6 +25,7 @@ import {
   showRightView,
   tapBridge,
   typeLine,
+  waitForShellPrompt,
   windowsOnlyScenario,
 } from './harness.mjs';
 
@@ -129,7 +130,7 @@ try {
   log('opened session:', sid);
 
   // Wait for the shell to emit its first prompt (initial cwd report).
-  await page.waitForFunction(() => window.__cap.length > 0, null, { timeout: 20000 });
+  await waitForShellPrompt(page, sid);
   await page.waitForFunction(
     (id) => !!(window.__sessions || []).find((x) => x.id === id)?.cwd,
     sid,
@@ -139,7 +140,7 @@ try {
   // cd into the subfolder.
   await page.evaluate(
     ({ s, sub }) => {
-      window.__cap = '';
+      window.__capBy[s] = '';
       window.agentDeck.post({
         type: 'term:input',
         sessionId: s,
@@ -150,9 +151,7 @@ try {
   );
 
   // Wait for a new prompt (after cd completes, the prompt hook fires again with the new cwd).
-  await page.waitForFunction(() => window.__cap.includes('>') || window.__cap.includes('$'), null, {
-    timeout: 15000,
-  });
+  await waitForShellPrompt(page, sid, 15000);
   const expectedCwd = SUB_PATH.replace(/\\/g, '/');
   await page.waitForFunction(
     ({ id, want }) => {
@@ -271,7 +270,7 @@ try {
   });
   log('opened second session:', sid2);
 
-  await page.waitForFunction(() => window.__cap.length > 0, null, { timeout: 20000 });
+  await waitForShellPrompt(page, sid2);
 
   // Record the current cwd (should be null or the repo root since trackCwd is off).
   const cwdBefore = await page.evaluate((id) => {
@@ -284,7 +283,7 @@ try {
   const sub2 = join(REPO, 'electron');
   await page.evaluate(
     ({ s, sub }) => {
-      window.__cap = '';
+      window.__capBy[s] = '';
       window.agentDeck.post({
         type: 'term:input',
         sessionId: s,
@@ -293,9 +292,7 @@ try {
     },
     { s: sid2, sub: sub2 },
   );
-  await page.waitForFunction(() => window.__cap.includes('>') || window.__cap.includes('$'), null, {
-    timeout: 15000,
-  });
+  await waitForShellPrompt(page, sid2, 15000);
   const expectedSub2 = sub2.replace(/\\/g, '/');
   let cwdAfterCdOff;
   assert(

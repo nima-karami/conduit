@@ -28,6 +28,7 @@ import {
   assert,
   openSession,
   runScenario,
+  waitForShellPrompt,
   windowsOnlyScenario,
   writeToTerminal,
 } from './harness.mjs';
@@ -113,7 +114,7 @@ runScenario('link-cwd', async ({ page, log }) => {
   log('pinned repo-b ✓');
 
   // cd the terminal INTO repo-a so its live cwd repo diverges from the pin.
-  await page.waitForFunction(() => (window.__cap || '').length > 0, null, { timeout: 20000 });
+  await waitForShellPrompt(page, sid);
   await page.evaluate(
     ({ id, dir }) => {
       window.__cap = '';

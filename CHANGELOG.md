@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Keys typed just as a restored terminal reopens are no longer lost.
 - Autosave in the plan editor no longer overwrites a change an agent made to the plan while you were typing. Conduit asks which version to keep. If Conduit can't read the plan file (it is locked, over 2 MB or not valid UTF-8), it now reports a failed save instead of replacing the file.
 - Bash terminals no longer show stray quotes before the prompt, and Files and Changes follow `cd` in them. A `PROMPT_COMMAND` you already had keeps working.
 - Opening a folder or file from the OS no longer shows two "Open in Conduit" dialogs when an error appears while it is open, as it can while the background service is still starting.

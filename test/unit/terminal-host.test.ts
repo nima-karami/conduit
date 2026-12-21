@@ -30,7 +30,14 @@ const view = (over: Partial<AppSessionView> = {}): AppSessionView => ({
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function rig(results: StartResult[], opts: { connected?: boolean; firstPaint?: string } = {}) {
+function rig(
+  results: StartResult[],
+  opts: {
+    connected?: boolean;
+    firstPaint?: string;
+    attachWaitsFor?: () => Promise<void> | undefined;
+  } = {},
+) {
   const trace: string[] = [];
   const sent: HostToWebview[] = [];
   const attaches: { history: number; events: TerminalLinkEvents; closed: boolean }[] = [];
@@ -56,6 +63,7 @@ function rig(results: StartResult[], opts: { connected?: boolean; firstPaint?: s
       trace.push(`attach:${history}`);
       const a = { history, events, closed: false };
       attaches.push(a);
+      await opts.attachWaitsFor?.();
       return {
         sessionId,
         firstPaint: paint(opts.firstPaint ?? 'SCREEN'),
@@ -296,6 +304,32 @@ describe('terminal-host', () => {
     ]);
   });
 
+  it('input typed under the replayed history, before the attach completes, reaches the server', async () => {
+    let finishAttach = () => {};
+    const attachWaitsFor = new Promise<void>((resolve) => {
+      finishAttach = resolve;
+    });
+    const r = rig([live({ generation: 4, spawned: true, prelude: paint('HISTORY') })], {
+      attachWaitsFor: () => attachWaitsFor,
+    });
+    // The store learns the generation from sessions.changed, which can arrive after the reply.
+    r.setViews([
+      view({ runtime: { generation: null, spawn: 'none', reportedStatus: null, lastSize: null } }),
+    ]);
+    const started = r.host.start(START);
+    await flush();
+    expect(r.trace).toContain('data:HISTORY:replay');
+    expect(r.trace).not.toContain('data:SCREEN:replay');
+    r.trace.length = 0;
+    r.host.input('s1', 'x');
+    expect(r.trace).toEqual([
+      'notify:term.input',
+      JSON.stringify({ sessionId: 's1', generation: 4, data: 'x' }),
+    ]);
+    finishAttach();
+    await started;
+  });
+
   it('input with no generation is dropped', () => {
     const r = rig([]);
     r.setViews([
@@ -367,6 +401,32 @@ describe('terminal-host', () => {
     host.sized(event);
     return event;
   };
+
+  it('the old link ending while the next generation attaches does not end that generation', async () => {
+    let gate: Promise<void> | undefined;
+    let finishAttach = () => {};
+    const on = (generation: number) =>
+      view({ runtime: { generation, spawn: 'live', reportedStatus: null, lastSize: null } });
+    const r = rig([live({ generation: 3 }), live({ generation: 4 })], {
+      attachWaitsFor: () => gate,
+    });
+    r.setViews([on(3)]);
+    await r.host.start(START);
+    gate = new Promise<void>((resolve) => {
+      finishAttach = resolve;
+    });
+    const prev = r.setViews([on(4)]);
+    r.host.sessionsChanged(prev, [on(4)]);
+    await flush();
+    expect(r.attaches).toHaveLength(2);
+    r.attaches[0].events.closed('exited', 0, false);
+    finishAttach();
+    await flush();
+    r.attaches[1].events.closed('disconnected', null, true);
+    r.host.hcReconnected();
+    await flush();
+    expect(r.attaches).toHaveLength(3);
+  });
 
   it('tells the window when the session takes another size', async () => {
     const r = rig([live()]);
