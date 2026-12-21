@@ -249,7 +249,6 @@ import {
   appendPipelineQueueEntry,
   listSpecs,
   type ProposalKind,
-  planWriteRefusal,
   readArchitectureForProject,
   readArchitectureProposal,
   readBoardForProject,
@@ -266,7 +265,6 @@ import {
   writeBoardArtifactFile,
   writePipelineArtifactFile,
   writePlanCommentsFile,
-  writePlanFile,
   writeReviewNotesArtifactFile,
   writeSpec,
 } from './conduit-fs';
@@ -313,6 +311,7 @@ import { createOsFileClipboard, spawnPowerShell } from './os-file-clipboard';
 import { showOsNotification } from './os-notification';
 import { createPathLinkResolver } from './path-link-resolver';
 import { PlanWatcher } from './plan-watcher';
+import { PlanWriter } from './plan-writer';
 import {
   PREVIEW_PARTITION,
   previewStat,
@@ -1896,6 +1895,9 @@ app.whenReady().then(() => {
       broadcast({ type: 'plan:comments', root, slug, comments, origin: 'external' });
     }
   });
+  const planWriter = new PlanWriter((root, slug, fingerprint) =>
+    planWatcher.recordWrite(root, slug, 'plan', fingerprint),
+  );
 
   const folders = new SessionFolderRuntime({
     store,
@@ -3772,27 +3774,25 @@ app.whenReady().then(() => {
         case 'plan:write': {
           const root = normalizeRoot(m.root);
           if (!root) break;
-          // Before the fingerprint, not inside the write: a slug the write would reject anyway
-          // must not leave a fingerprint keyed on it, and markdown the loader would
-          // refuse must not reach the disk (electron/conduit-fs.ts planWriteRefusal).
-          const refusal = planWriteRefusal(m.slug, m.markdown);
-          if (refusal) {
-            broadcast({ type: 'plan:error', root, slug: m.slug, op: 'write', message: refusal });
-            break;
-          }
-          // Recorded BEFORE the write, unlike the notes path: the fs event can land before the
-          // promise settles, and an unrecorded write comes back to the editor as an external
-          // edit mid-keystroke (plan §"Settled decisions").
-          planWatcher.recordWrite(root, m.slug, 'plan', contentHash(m.markdown));
           try {
-            await writePlanFile(root, m.slug, m.markdown);
-            broadcast({
-              type: 'plan:doc',
-              root,
-              slug: m.slug,
-              markdown: m.markdown,
-              origin: 'write-ack',
-            });
+            const result = await planWriter.write(root, m.slug, m.base, m.markdown);
+            broadcast(
+              result.kind === 'written'
+                ? {
+                    type: 'plan:doc',
+                    root,
+                    slug: m.slug,
+                    markdown: m.markdown,
+                    origin: 'write-ack',
+                  }
+                : {
+                    type: 'plan:doc',
+                    root,
+                    slug: m.slug,
+                    markdown: result.markdown,
+                    origin: 'external',
+                  },
+            );
           } catch (err) {
             broadcast({
               type: 'plan:error',

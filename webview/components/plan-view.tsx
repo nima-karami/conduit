@@ -27,6 +27,7 @@ import { monacoOverflowHost } from '../monaco-overflow-host';
 import { ensureTheme } from '../monaco-theme';
 import {
   baselineFor,
+  discardPending,
   getPlanState,
   loadPlan,
   markPending,
@@ -203,6 +204,7 @@ export function PlanView({ doc, viewStateId, root, sessionId, file, onClose }: P
   const bodyFocusRef = useFocusTargetRef(viewStateId, bodyRef);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armedRef = useRef(false);
+  const armedPlanRef = useRef<{ root: string; slug: string } | null>(null);
   const pendingBodyRef = useRef<string | null>(null);
   const awaitingBodyRef = useRef(false);
   const [armed, setArmed] = useState(false);
@@ -253,7 +255,16 @@ export function PlanView({ doc, viewStateId, root, sessionId, file, onClose }: P
     setArmed(false);
   }, []);
 
-  useEffect(() => cancelWrite, [cancelWrite]);
+  useEffect(
+    () => () => {
+      // Only here, where the typing goes with the view. A refused body also cancels its write, but
+      // its text is still on screen, so an agent edit must still conflict with it.
+      const plan = armedRef.current ? armedPlanRef.current : null;
+      cancelWrite();
+      if (plan) discardPending(plan.root, plan.slug);
+    },
+    [cancelWrite],
+  );
 
   const save = useCallback(
     (body: string): void => {
@@ -286,6 +297,7 @@ export function PlanView({ doc, viewStateId, root, sessionId, file, onClose }: P
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     awaitingBodyRef.current = false;
     armedRef.current = true;
+    armedPlanRef.current = { root, slug };
     setArmed(true);
     timerRef.current = setTimeout(flushWrite, WRITE_DEBOUNCE_MS);
   }, [root, slug, flushWrite]);
