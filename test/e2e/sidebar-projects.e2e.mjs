@@ -36,6 +36,7 @@ import {
   selectSpace,
   shutdownApp,
   tapBridge,
+  waitForShellPrompt,
 } from './harness.mjs';
 
 if (!e2ePlatformSupported()) {
@@ -449,17 +450,17 @@ try {
   const beforeActivate = await page.evaluate((sid) => (window.__capBy?.[sid] ?? '').length, sLone);
   await card(sLone).locator('.session__name').click();
   await page.waitForSelector(`.session--active[data-sessionid="${sLone}"]`, { timeout: 5000 });
-  // The relaunched PTY only spawns once its pane is shown (measured ~0.9 s after activation), and
-  // input before that is dropped: wait for the new shell to print past the relaunch marker.
+  // The replay can contain an old prompt, and the relaunch banner itself ends in ANSI bytes.
+  // Wait for the banner first so the prompt check measures the new shell's readiness.
   await page.waitForFunction(
     ([sid, from]) => {
       const out = (window.__capBy?.[sid] ?? '').slice(from);
-      const at = out.lastIndexOf('— session relaunched —');
-      return at >= 0 && out.slice(at + '— session relaunched —'.length).trim().length > 0;
+      return out.includes('— session relaunched —');
     },
     [sLone, beforeActivate],
     { timeout: 20000 },
   );
+  await waitForShellPrompt(page, sLone);
   await page.evaluate(
     (sid) =>
       window.agentDeck.post({ type: 'term:input', sessionId: sid, data: 'echo MARKER_MF_ZZ\r' }),
