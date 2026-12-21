@@ -628,7 +628,10 @@ async function runSecondLaunch(page, sid) {
   if (restored?.status !== 'running') {
     await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), sid);
   }
-  await page.locator(`[data-sessionid="${sid}"] .session__select`).click();
+  // Relaunch moves the row out of Stopped. A click across that move can miss the button.
+  const row = `.session[data-sessionid="${sid}"]`;
+  await page.locator(`${row}:not(.session--stopped) .session__select`).click();
+  await page.locator(`${row}.session--active`).waitFor();
   await openChangesTab(page);
   await waitFor(
     page,
