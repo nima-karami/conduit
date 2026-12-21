@@ -1,12 +1,19 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { until } from './conduit-mcp-helpers.mjs';
-import { assert as harnessAssert, phase, REPO, resolveHcBinary, runScenario } from './harness.mjs';
+import {
+  assert as harnessAssert,
+  phase,
+  REPO,
+  removeDir,
+  resolveHcBinary,
+  runScenario,
+} from './harness.mjs';
 import { HC_VERSION } from './hc-pins.mjs';
 
 // W6's walking skeleton on real hc: the runtime, its ring and its screen model over W1's client,
@@ -246,7 +253,8 @@ runScenario('server-runtime', async ({ log }) => {
   cleanupErrors = await settleCleanup([runtimeCleanup, serverCleanup]);
   if (!cleanupErrors.length) {
     try {
-      await rm(directory, { recursive: true, force: true });
+      // Windows can hold the folder for a moment after the processes that ran in it have exited.
+      await removeDir(directory);
     } catch (error) {
       cleanupErrors.push(error);
     }
