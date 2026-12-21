@@ -28,15 +28,16 @@ import {
 import {
   assertOwnSession,
   hcEnv,
+  listProfileProcs,
   teardownNames,
   teardownScenarioServer,
 } from './harness-server-teardown.mjs';
 import { onPath, resolveHcBinary } from './hc-binary.mjs';
 import {
-  assertDraws,
+  assertLaunchDraws,
   backgroundToStill,
   drawHiddenWindows,
-  framesProbe,
+  launchFramesProbe,
   stillBackground,
   stopDrawingHidden,
 } from './hidden-window-frames.mjs';
@@ -100,7 +101,10 @@ const appProcess = new WeakMap();
  */
 function killAppTree(app) {
   const pid = appProcess.get(app)?.pid;
-  if (!pid) return;
+  if (pid) killProfilePid(pid);
+}
+
+function killProfilePid(pid) {
   if (process.platform === 'linux') {
     killTree(pid);
     return;
@@ -144,7 +148,7 @@ export async function shutdownApp(app, page) {
   })();
   const timer = new Promise((r) => setTimeout(r, CLEANUP_GRACE_MS));
   await Promise.race([graceful, timer]);
-  await endApp(app);
+  if (!(await endApp(app))) throw new Error('Electron did not exit after a kill');
   await teardownServerFor(app);
 }
 
@@ -169,11 +173,13 @@ function appExited(app, ms) {
  * starts a new one (F9), which then outlives the scenario.
  */
 async function endApp(app) {
-  if (await appExited(app, 0)) return;
+  if (await appExited(app, 0)) return true;
   killAppTree(app);
-  if (!(await appExited(app, EXIT_WAIT_MS))) {
+  const exited = await appExited(app, EXIT_WAIT_MS);
+  if (!exited) {
     console.error(`[${scenarioName()}] app still running ${EXIT_WAIT_MS}ms after a kill`);
   }
+  return exited;
 }
 
 /**
@@ -188,56 +194,75 @@ export async function stopServer(app) {
   await teardownServerFor(app);
 }
 
-/** app -> its profile dir, until that app's server/hc teardown has run (once per app). */
-const pendingTeardown = new Map();
+/** The scenario owns a profile before Electron launches or ownHc can start its core. */
+const ownedProfiles = new Set();
+const appProfiles = new Map();
+const launchingProfiles = new Set();
+const rejectedLaunches = new Set();
+const closingProfiles = new Map();
 
-/**
- * Profiles a scenario drove with ownHc() without (or beyond) launching an app on them: ownHc can
- * start a core, and nothing else would ever stop it.
- */
-const hcOnlyProfiles = new Set();
-
-/** Profiles whose server teardown ran, for the Mac's check that nothing of them is left. */
-const tornDown = new Set();
-
-/**
- * The exit code once every teardown ran. A Mac pass that left a process of its own profile running,
- * or could not look, is a failure.
- */
-async function codeAfterLeftovers(code) {
-  if (process.platform !== 'darwin') return code;
-  let dirty = false;
-  for (const dir of tornDown) {
-    try {
-      const left = await macLeftovers(dir, teardownNames(dir, process.platform, tmpdir()));
-      if (left.length === 0) continue;
-      const list = left.map((p) => `${p.pid} ${p.program}`).join(', ');
-      console.error(`[${scenarioName()}] FAIL ✗ left running after teardown: ${list}`);
-    } catch (e) {
-      console.error(`[${scenarioName()}] FAIL ✗ could not check for leftovers:`, e?.message || e);
-    }
-    dirty = true;
+async function macProfileQuiet(dir) {
+  if (process.platform !== 'darwin') return true;
+  try {
+    const left = await macLeftovers(dir, teardownNames(dir, process.platform, tmpdir()));
+    if (left.length === 0) return true;
+    const list = left.map((p) => `${p.pid} ${p.program}`).join(', ');
+    console.error(`[${scenarioName()}] FAIL ✗ left running after teardown: ${list}`);
+  } catch (e) {
+    console.error(`[${scenarioName()}] FAIL ✗ could not check for leftovers:`, e?.message || e);
   }
-  return dirty && code === 0 ? 1 : code;
+  return false;
 }
 
-/** Runs after Electron is gone; teardownScenarioServer logs its own failures and only the session guard throws. */
 async function teardownServerFor(app) {
-  const userDataDir = pendingTeardown.get(app);
-  if (!userDataDir) return;
-  pendingTeardown.delete(app);
-  await teardownProfile(userDataDir);
+  const dir = appProfiles.get(app);
+  if (dir && !(await teardownProfile(dir))) {
+    throw new Error(`Could not verify teardown of ${dir}`);
+  }
 }
 
-/** The one way a profile's server and hc are stopped, so a Mac run checks every profile it used. */
-async function teardownProfile(userDataDir) {
-  hcOnlyProfiles.delete(userDataDir);
-  tornDown.add(userDataDir);
-  await teardownScenarioServer({
-    userDataDir,
-    tmpdir: tmpdir(),
-    log: (...a) => console.log(`[${scenarioName()}]`, ...a),
-  });
+async function stopRejectedLaunch(dir) {
+  const names = teardownNames(dir, process.platform, tmpdir());
+  const marker = `${RUN_MARKER}=${runId()}`;
+  // If Playwright never returned its ChildProcess, the run marker still identifies the launch.
+  const electrons = () =>
+    listProfileProcs(dir, names).filter(
+      ({ CommandLine }) =>
+        CommandLine?.includes(marker) && CommandLine.includes('--user-data-dir='),
+    );
+  for (const { ProcessId } of electrons()) killProfilePid(ProcessId);
+  return pollUntil(() => electrons().length === 0, EXIT_WAIT_MS);
+}
+
+async function teardownProfile(dir) {
+  if (!ownedProfiles.has(dir)) return true;
+  if (closingProfiles.has(dir)) return closingProfiles.get(dir);
+  const cleanup = (async () => {
+    if (launchingProfiles.has(dir)) return false;
+    const apps = [...appProfiles].filter(([, profile]) => profile === dir).map(([app]) => app);
+    for (const app of apps) {
+      if (!(await appExited(app, EXIT_WAIT_MS))) return false;
+    }
+    if (rejectedLaunches.has(dir) && !(await stopRejectedLaunch(dir))) return false;
+    const quiet = await teardownScenarioServer({
+      userDataDir: dir,
+      tmpdir: tmpdir(),
+      log: (...a) => console.log(`[${scenarioName()}]`, ...a),
+    });
+    const macQuiet = await macProfileQuiet(dir);
+    if (quiet && macQuiet) {
+      ownedProfiles.delete(dir);
+      rejectedLaunches.delete(dir);
+      for (const app of apps) appProfiles.delete(app);
+    }
+    return quiet && macQuiet;
+  })();
+  closingProfiles.set(dir, cleanup);
+  try {
+    return await cleanup;
+  } finally {
+    closingProfiles.delete(dir);
+  }
 }
 
 /** Failure capture must land before the runner's 210 s kill: 200 s deadline + this. */
@@ -383,8 +408,9 @@ export async function launchElectron(
   launchStartedAt = Date.now();
   firstLaunchAt ??= launchStartedAt;
   armOnce(lockWaitMs);
+  const dir = userDataDirOf(launchOpts.args);
   const drawn = !headless && drawHidden;
-  const still = drawn && !defaultBackground && backgroundToStill(userDataDirOf(launchOpts.args));
+  const still = drawn && !defaultBackground && backgroundToStill(dir);
   const { _electron } = loadPlaywright();
   const env = launchOpts.env ?? process.env;
   const withHc =
@@ -394,14 +420,26 @@ export async function launchElectron(
   const linuxArgs =
     process.platform === 'linux' ? ['--ozone-platform=headless', '--no-sandbox'] : [];
   // The runner's orphan sweep kills only apps carrying its own run id (run-smoke.mjs).
-  const app = await _electron.launch({
-    ...launchOpts,
-    env: withHc,
-    args: [...(launchOpts.args ?? []), ...linuxArgs, `${RUN_MARKER}=${runId()}`],
-  });
-  liveApps.add(app);
-  appProcess.set(app, app.process());
-  pendingTeardown.set(app, userDataDirOf(launchOpts.args));
+  if (finishing) throw new Error('Cannot launch Electron while the scenario is exiting');
+  ownedProfiles.add(dir);
+  launchingProfiles.add(dir);
+  let app;
+  try {
+    app = await _electron.launch({
+      ...launchOpts,
+      env: withHc,
+      args: [...(launchOpts.args ?? []), ...linuxArgs, `${RUN_MARKER}=${runId()}`],
+    });
+    liveApps.add(app);
+    appProcess.set(app, app.process());
+    appProfiles.set(app, dir);
+  } catch (error) {
+    rejectedLaunches.add(dir);
+    throw error;
+  } finally {
+    launchingProfiles.delete(dir);
+  }
+  if (finishing) throw new Error('Electron launched while the scenario was exiting');
   app.once('close', () => liveApps.delete(app));
   if (drawn) await drawHiddenWindows(app);
   if (onWindow) {
@@ -414,9 +452,14 @@ export async function launchElectron(
   }
   startCapture(app);
   startCoverage(app);
+  if (still) await stillBackground(app);
   if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
-  if (still) await stillBackground(await app.firstWindow());
-  if (drawn) assertDraws(await (await app.firstWindow()).evaluate(framesProbe), 'the first window');
+  if (drawn) {
+    assertLaunchDraws(
+      await (await app.firstWindow()).evaluate(launchFramesProbe),
+      'the first window',
+    );
+  }
   return app;
 }
 
@@ -483,22 +526,20 @@ export function finishScenario(code) {
       console.error('[harness] artifact capture failed:', e?.message || e);
     }
     await stopDrawingWithin(...liveApps);
-    await Promise.all([...pendingTeardown.keys()].map(endApp));
-    for (const app of [...pendingTeardown.keys()]) {
+    if (launchingProfiles.size > 0) {
+      await pollUntil(() => launchingProfiles.size === 0, EXIT_WAIT_MS);
+    }
+    await Promise.all([...appProfiles.keys()].map(endApp));
+    for (const dir of ownedProfiles) {
       try {
-        await teardownServerFor(app);
+        if (await teardownProfile(dir)) continue;
+        console.error(`[harness] could not verify teardown of ${dir}`);
       } catch (e) {
         console.error('[harness] server teardown failed:', e?.message || e);
       }
+      if (code === 0) code = 1;
     }
-    for (const dir of [...hcOnlyProfiles]) {
-      try {
-        await teardownProfile(dir);
-      } catch (e) {
-        console.error('[harness] server teardown failed:', e?.message || e);
-      }
-    }
-    process.exit(await codeAfterLeftovers(code));
+    process.exit(code);
   })();
   return finishing;
 }
@@ -682,6 +723,37 @@ export async function tapBridge(page) {
     // second launch in durability where sessions are already restored).
     window.agentDeck.post({ type: 'ready' });
   });
+}
+
+/** A session switch can restore either its editor or its terminal. */
+export async function leaveTerminalFocus(page, { selected, closed } = {}) {
+  await page.waitForFunction(
+    ({ selected, closed }) => {
+      const id = document.querySelector('.session.session--active')?.getAttribute('data-sessionid');
+      if (!id || (selected && id !== selected) || id === closed) return false;
+      if (closed && window.__sessions?.some((session) => session.id === closed)) return false;
+      const pane = document.querySelector(`.termhost[data-sessionid="${CSS.escape(id)}"] .xterm`);
+      return pane?.getClientRects().length || document.querySelector('.tab--active[role="tab"]');
+    },
+    { selected, closed },
+  );
+  // Focus restoration can run in the frame after the session's view commits.
+  const terminalFocused = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            resolve(document.activeElement?.classList.contains('xterm-helper-textarea'));
+          }),
+        );
+      }),
+  );
+  if (terminalFocused) {
+    await page.keyboard.press('Control+`');
+    await page.waitForFunction(
+      () => !document.activeElement?.classList.contains('xterm-helper-textarea'),
+    );
+  }
 }
 
 /**
@@ -1927,7 +1999,7 @@ const HC_PINNED = /HC_PINNED_VERSION = '([^']+)'/.exec(
 export function ownHc(userDataDir, args, { timeout = 30000 } = {}) {
   const names = teardownNames(userDataDir, process.platform, tmpdir());
   assertOwnSession(names.hcSession, process.env.HC_SESSION);
-  hcOnlyProfiles.add(userDataDir);
+  ownedProfiles.add(userDataDir);
   const env = {
     ...hcEnv(process.env, names),
     CONDUIT_USER_XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? '',

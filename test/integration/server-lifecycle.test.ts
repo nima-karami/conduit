@@ -595,13 +595,17 @@ describe('createServerLifecycle versions (F6, D26)', () => {
   it('continues after stopAll shuts down the core before the supervisor exit can be reported', async () => {
     const h = await harness({ supervisorLive: true });
     await h.lifecycle.start();
-    h.c2.on('server.stopAll', () => ({ killed: 2 }));
+    const requested = Promise.withResolvers<void>();
+    h.c2.on('server.stopAll', () => {
+      requested.resolve();
+      return { killed: 2 };
+    });
     const continued = h.lifecycle.stopAllAndContinue();
-    await until(() => h.c2.calls('server.stopAll').length === 1, 'stopAll');
+    await requested.promise;
     h.c2.dropClients();
     h.stopCore();
-    await until(() => h.runs() === 1, 'supervisor start after core shutdown');
     await continued;
+    expect(h.runs()).toBe(1);
     expect(h.coreStartOrder).toEqual(['explicit start']);
     expect(h.state()).toBe('connected');
   });

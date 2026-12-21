@@ -18,6 +18,7 @@ import { patchMain } from './main-process-patch.mjs';
 export function drawHiddenWindows(app) {
   return patchMain(app, ({ app: host, BrowserWindow }) => {
     const drawing = new Set();
+    const pending = new Map();
     const draw = (win) => {
       const { webContents } = win;
       // Only the changed area is copied to this process, and nothing while the page is still.
@@ -26,13 +27,58 @@ export function drawHiddenWindows(app) {
       webContents.once('destroyed', () => drawing.delete(webContents));
     };
     // A subscription taken before the first navigation has no frames to subscribe to.
-    const onCreated = (_event, win) =>
-      win.webContents.once('did-start-navigation', () => draw(win));
+    const onCreated = (_event, win) => {
+      const { webContents } = win;
+      const onNavigation = () => {
+        pending.delete(webContents);
+        draw(win);
+      };
+      pending.set(webContents, onNavigation);
+      webContents.once('did-start-navigation', onNavigation);
+      webContents.once('destroyed', () => pending.delete(webContents));
+    };
     for (const win of BrowserWindow.getAllWindows()) draw(win);
     host.on('browser-window-created', onCreated);
+    globalThis.__probeHiddenFrames = async (hostContents, animatedContents, probe) => {
+      if (!drawing.has(hostContents)) throw new Error('No frame subscription for probe window');
+      const greenChannel = async (painted) => {
+        const rect = { x: 4, y: 4, width: 1, height: 1 };
+        const deadline = performance.now() + probe.captureWithinMs;
+        let green;
+        do {
+          // A copy can still be the previous frame, especially after a renderer replacement.
+          const image = await hostContents.capturePage(rect, { stayHidden: true });
+          green = image.toBitmap().at(1);
+          if (green !== undefined && painted(green)) return green;
+        } while (performance.now() < deadline);
+        return green;
+      };
+      const before = await greenChannel(() => true);
+      // Pick a contrasting target for app chrome and light guest pages without relying on their
+      // first captured frame to have painted the newly inserted fixture.
+      const light = before < 128;
+      await animatedContents.executeJavaScript(probe.install);
+      try {
+        const tookMs = await animatedContents.executeJavaScript(`(${probe.measure})(${light})`);
+        const after = await greenChannel((value) =>
+          light ? value >= probe.greenGreenMin : value <= probe.redGreenMax,
+        );
+        return { tookMs, before, after };
+      } finally {
+        if (!animatedContents.isDestroyed()) {
+          await animatedContents.executeJavaScript(
+            'document.getElementById("__frame_probe")?.remove()',
+          );
+        }
+      }
+    };
     globalThis.__stopDrawingHidden = () => {
       host.off('browser-window-created', onCreated);
-      for (const webContents of drawing) webContents.endFrameSubscription();
+      for (const [contents, onNavigation] of pending) {
+        contents.off('did-start-navigation', onNavigation);
+      }
+      pending.clear();
+      for (const contents of drawing) contents.endFrameSubscription();
       drawing.clear();
     };
   });
@@ -50,16 +96,16 @@ export async function stopDrawingHidden(app) {
     });
 }
 
-const FRAMES = 10;
-/** A throttled window takes about 7 s over FRAMES; a drawing one, well under a second. */
-const FRAMES_WITHIN_MS = 5000;
+const LAUNCH_FRAMES = 10;
+/** Keep the startup check independent of how many frames the GPU can copy while the app loads. */
+const LAUNCH_FRAMES_WITHIN_MS = 5000;
 
 /**
- * In the page: how long FRAMES animation frames took, or null when they outlasted the limit. It
- * runs an animation of its own throughout, since only a running one throttles a hidden window and a
- * page with its background off may have none.
+ * Playwright needs renderer frames to drive the app. This launch check still
+ * runs an animation of its own, since only a running one throttles a hidden window and a
+ * scenario may have disabled its backdrop.
  */
-export const framesProbe = `new Promise((resolve) => {
+export const launchFramesProbe = `new Promise((resolve) => {
   const spark = document.createElement('div');
   spark.setAttribute('aria-hidden', 'true');
   spark.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none';
@@ -70,8 +116,8 @@ export const framesProbe = `new Promise((resolve) => {
     resolve(took);
   };
   const start = performance.now();
-  const timer = setTimeout(() => done(null), ${FRAMES_WITHIN_MS});
-  let left = ${FRAMES};
+  const timer = setTimeout(() => done(null), ${LAUNCH_FRAMES_WITHIN_MS});
+  let left = ${LAUNCH_FRAMES};
   const frame = () => {
     if (left-- > 0) return requestAnimationFrame(frame);
     clearTimeout(timer);
@@ -81,19 +127,91 @@ export const framesProbe = `new Promise((resolve) => {
 })`;
 
 /** @returns {number} how long the frames took, in ms */
-export function assertDraws(tookMs, what) {
+export function assertLaunchDraws(tookMs, what) {
   if (tookMs === null) {
     throw new Error(
-      `${what} drew fewer than ${FRAMES} frames in ${FRAMES_WITHIN_MS} ms: hidden windows are throttled again (test/e2e/hidden-window-frames.mjs)`,
+      `${what} returned fewer than ${LAUNCH_FRAMES} renderer frames in ${LAUNCH_FRAMES_WITHIN_MS} ms: hidden windows are throttled again (test/e2e/hidden-window-frames.mjs)`,
+    );
+  }
+  return tookMs;
+}
+
+const FRAMES = 10;
+// Time the renderer independently of the runner's asynchronous compositor-copy delivery.
+const FRAMES_WITHIN_MS = 500;
+
+export const framesProbe = {
+  captureWithinMs: FRAMES_WITHIN_MS,
+  redGreenMax: 32,
+  greenGreenMin: 224,
+  install: `(() => {
+    const spark = document.createElement('div');
+    spark.id = '__frame_probe';
+    spark.setAttribute('aria-hidden', 'true');
+    spark.style.cssText = 'position:fixed;left:0;top:0;width:16px;height:16px;z-index:2147483647;pointer-events:none;background:#f00000';
+    document.body.append(spark);
+    // Keep the window producing content while both pixel observations are taken.
+    spark.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(1px)' }], {
+      duration: 1000, iterations: Infinity, direction: 'alternate',
+    });
+  })()`,
+  measure: `(light) => new Promise((resolve) => {
+    const spark = document.getElementById('__frame_probe');
+    let start;
+    let remaining = ${FRAMES};
+    let done = false;
+    const finish = (took) => {
+      done = true;
+      spark.style.backgroundColor = light ? '#00ff00' : '#f00000';
+      resolve(took);
+    };
+    const timer = setTimeout(() => finish(null), ${FRAMES_WITHIN_MS});
+    const frame = (now) => {
+      if (done) return;
+      if (start === undefined) start = now;
+      else if (--remaining === 0) {
+        clearTimeout(timer);
+        finish(Math.round(now - start));
+        return;
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  })`,
+};
+
+export function probeWindowFrames(app, index = 0) {
+  return app.evaluate(
+    ({ BrowserWindow }, { index, probe }) => {
+      const windows = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id);
+      const { webContents } = windows[index];
+      return globalThis.__probeHiddenFrames(webContents, webContents, probe);
+    },
+    { index, probe: framesProbe },
+  );
+}
+
+/** @returns {number} the ten-frame span, after confirming the renderer reached the compositor */
+export function assertDraws({ tookMs, before, after }, what) {
+  if (tookMs === null) {
+    throw new Error(`${what} did not animate ${FRAMES} frames within ${FRAMES_WITHIN_MS} ms`);
+  }
+  if (
+    before === undefined ||
+    after === undefined ||
+    (before < 128 ? after < framesProbe.greenGreenMin : after > framesProbe.redGreenMax)
+  ) {
+    throw new Error(
+      `${what} did not paint a contrasting probe pixel (green channel ${before} → ${after})`,
     );
   }
   return tookMs;
 }
 
 /**
- * Whether the decorative background should be turned off in this profile. Drawn at full rate in
+ * Whether the default decorative background should be frozen in this profile. Drawn at full rate in
  * software, as on the runners, the default aurora takes most of a core in the GPU process and page
- * loads stall for 20 s and more; with no background they take their usual 3-4 s (measured on
+ * loads stall for 20 s and more; with the animation removed they take their usual 3-4 s (measured on
  * Windows runners, run 50671924822). A scenario keeps the default by passing
  * `defaultBackground: true`, or any background by writing it into its profile's settings.json.
  * Screenshots taken for the screens ledger (CONDUIT_E2E_SHOTS) keep the default, as users see it.
@@ -111,17 +229,21 @@ export function backgroundToStill(userDataDir) {
 }
 
 /**
- * Turn the background off through the app's own settings message once it has started. Written into
- * settings.json before the launch instead, a fresh profile would look like an upgraded install and
- * get the release-notes toast.
+ * Preserve the default backdrop and its translucent surfaces while avoiding full-rate software
+ * animation. The fixture lives in the document so the profile retains its normal settings.
  */
-export async function stillBackground(page) {
-  await page.waitForFunction(() => !!window.agentDeck);
-  await page.evaluate(() =>
-    window.agentDeck.post({
-      type: 'updateSettings',
-      settings: { ...window.agentDeck.initialSettings, background: 'none' },
-    }),
-  );
-  await page.waitForFunction(() => document.documentElement.dataset.background === 'none');
+export async function stillBackground(app) {
+  const install = () => {
+    const freeze = () => {
+      for (const animation of document.getAnimations()) {
+        if (animation.animationName?.startsWith('bgfx-drift')) animation.pause();
+      }
+    };
+    document.addEventListener('animationstart', (event) => {
+      if (event.animationName.startsWith('bgfx-drift')) freeze();
+    });
+    freeze();
+  };
+  await app.context().addInitScript(install);
+  await Promise.all(app.windows().map((page) => page.evaluate(install)));
 }

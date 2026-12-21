@@ -1,7 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, fork } from 'node:child_process';
+import { once } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { buildSync } from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPolicyIo, POLICY_MAX_BYTES } from '../../src/conduit-mcp/policy-file-fs';
 
@@ -107,28 +109,48 @@ it('decodes UTF-8 at the byte cap', () => {
   expect(io.read()).toBe('éé');
 });
 
-it.skipIf(process.platform === 'win32')('rejects a FIFO without blocking', () => {
-  const file = process.env.CON25_FIFO_FILE;
-  if (file) {
-    expect(() => createPolicyIo(file).read()).toThrow(/regular file/);
-    return;
-  }
+it.skipIf(process.platform === 'win32')('rejects a FIFO without blocking', async () => {
   const fifo = location();
   fs.mkdirSync(path.dirname(fifo), { recursive: true });
   execFileSync('mkfifo', [fifo]);
-  execFileSync(
-    process.execPath,
-    [
-      'node_modules/vitest/vitest.mjs',
-      'run',
-      'test/integration/policy-file-fs.test.ts',
-      '-t',
-      'rejects a FIFO without blocking',
-    ],
-    {
-      env: { ...process.env, CON25_FIFO_FILE: fifo },
-      timeout: 5000,
-      stdio: 'pipe',
+  const fixture = path.join(path.dirname(fifo), 'read-fifo.cjs');
+  buildSync({
+    stdin: {
+      contents: `
+        import { createPolicyIo } from './src/conduit-mcp/policy-file-fs';
+        process.once('message', (file) => {
+          try {
+            createPolicyIo(file).read();
+            process.send({ error: null });
+          } catch (error) {
+            process.send({ error: error.message });
+          }
+        });
+        process.send('ready');
+      `,
+      resolveDir: process.cwd(),
     },
-  );
+    bundle: true,
+    platform: 'node',
+    outfile: fixture,
+  });
+  const worker = fork(fixture, { execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const exited = once(worker, 'exit');
+  const receive = (signal?: AbortSignal) =>
+    Promise.race([
+      once(worker, 'message', { signal }).then(([value]) => value),
+      exited.then(([code, signal]) => {
+        throw new Error(`FIFO worker exited: ${code ?? signal}`);
+      }),
+    ]);
+  try {
+    expect(await receive(AbortSignal.timeout(10_000))).toBe('ready');
+    // Only a blocked policy read should consume the syscall watchdog.
+    const answer = receive(AbortSignal.timeout(5_000));
+    worker.send(fifo);
+    expect(await answer).toEqual({ error: expect.stringMatching(/regular file/) });
+  } finally {
+    worker.kill();
+    await exited;
+  }
 });

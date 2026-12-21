@@ -1,7 +1,8 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sshExec } from '../../server/network/ssh-exec';
 import { remoteForTest } from '../../src/network/remote-scripts';
 
@@ -9,6 +10,8 @@ import { remoteForTest } from '../../src/network/remote-scripts';
 // so stdin, the exit code and stderr all cross the real child-process boundary.
 const FAKE_SSH = path.join(process.cwd(), 'test', 'e2e', 'fixtures', 'fake-ssh.cjs');
 const created: string[] = [];
+
+vi.mock('node:child_process', { spy: true });
 
 afterEach(() => {
   for (const d of created.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -76,9 +79,36 @@ describe.skipIf(process.platform === 'win32')('sshExec (posix, through fake-ssh)
   });
 
   it('kills the child by its handle when the timeout passes, and reports it', async () => {
-    const started = Date.now();
-    const r = await run({ raw: 'sleep 30', timeoutMs: 300 });
-    expect(Date.now() - started).toBeLessThan(10_000);
+    vi.mocked(spawn).mockClear();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let result: ReturnType<typeof run> | undefined;
+    let settled = false;
+    try {
+      result = run({ raw: 'exec sleep 30', timeoutMs: 300 }).then((result) => {
+        settled = true;
+        return result;
+      });
+      const child: ChildProcess | undefined = vi.mocked(spawn).mock.results[0]?.value;
+      const stderrStream = child?.stderr;
+      if (!child || !stderrStream) throw new Error('sshExec did not spawn with piped stderr');
+      // A loaded worker can take more than 300 ms to boot the real Node fixture. Advance the
+      // deadline only after the fixture has installed forwarding and started the remote child.
+      await new Promise<void>((resolve, reject) => {
+        let stderr = '';
+        stderrStream.on('data', (chunk: Buffer | string) => {
+          stderr += chunk;
+          if (/fake-ssh: pid \d+\n/.test(stderr)) resolve();
+        });
+        child.once('error', reject);
+        child.once('close', (code) => reject(new Error(`fake-ssh exited before its PID: ${code}`)));
+      });
+      await vi.advanceTimersByTimeAsync(299);
+      expect(settled).toBe(false);
+    } finally {
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+    }
+    const r = await result;
     expect(r.code).not.toBe(0);
     expect(r.failure).toEqual({
       code: 'ssh_failed',
