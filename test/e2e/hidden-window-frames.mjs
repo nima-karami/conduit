@@ -247,6 +247,7 @@ export async function stillBackground(page) {
 /** Keep the overlay's composited backdrop while isolating it from decorative motion. */
 export async function pauseOverlayBackground(page) {
   await page.evaluate(() => {
+    // Keep these targets aligned with the motion-pause selectors in webview/styles.css.
     const isDecorative = (target) => target instanceof Element && target.closest('.bgfx, .theatre');
     const freeze = () => {
       for (const animation of document.getAnimations()) {

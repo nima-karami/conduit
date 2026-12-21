@@ -132,18 +132,29 @@ it.each(['timeout', 'failed'])(
   },
 );
 
-it.each(['error', 'empty'] as const)('offers Retry when history reports %s', (state) => {
+it('offers Retry when history fails', () => {
   const unmount = mountDialog();
   try {
     const initial = latestRequestId('git:history');
     refsReply(latestRequestId('git:refs'));
-    historyReply(initial, state);
+    historyReply(initial, 'error');
     retry();
 
     refsReply(latestRequestId('git:refs'));
     historyReply(initial);
     expectLoading();
     historyReply(latestRequestId('git:history'));
+    expectReady();
+  } finally {
+    unmount();
+  }
+});
+
+it('finishes loading when a new repository has no commits', () => {
+  const unmount = mountDialog();
+  try {
+    refsReply(latestRequestId('git:refs'));
+    historyReply(latestRequestId('git:history'), 'empty');
     expectReady();
   } finally {
     unmount();
@@ -158,6 +169,8 @@ it('ignores history replies from a prior dialog and from untagged consumers', ()
   const unmount = mountDialog();
   try {
     const second = latestRequestId('git:history');
+    expect(first).toBeLessThan(0);
+    expect(second).toBeLessThan(0);
     refsReply(latestRequestId('git:refs'));
     historyReply(first);
     historyReply(undefined);

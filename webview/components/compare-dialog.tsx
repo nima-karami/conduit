@@ -45,7 +45,7 @@ const STR = {
   useCommit: (sha7: string) => `Use commit ${sha7}`,
   noMatch: 'No refs or commits match',
   loading: 'Loading refs…',
-  enumError: "Couldn't load refs",
+  enumError: "Couldn't load refs or history",
   retry: 'Retry',
   pickTwo: 'Pick two different points',
   pickBoth: 'Choose a base and a target to compare',
@@ -437,7 +437,7 @@ export function CompareDialog({
         gotRefs.current = true;
       } else {
         if (msg.requestId !== latestHistoryRequestId.current) return;
-        if (msg.state !== 'ok') {
+        if (msg.state === 'error') {
           gotCommits.current = false;
           if (timer.current) clearTimeout(timer.current);
           setPhase('error');
