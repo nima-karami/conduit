@@ -126,12 +126,14 @@ export const reviewRefs = [
 export function reviewRefsHost(state: 'ready' | 'empty' | 'loading' | 'error'): StoryHostSpec {
   return {
     on: {
-      'git:refs'({ sessionId, repoRoot }, emit) {
+      'git:refs'({ sessionId, repoRoot, requestId }, emit) {
         if (state === 'loading') return;
         emit({
           type: 'git:refsResult',
           sessionId,
           repoRoot,
+          // Compare drops a refs reply that doesn't echo its own request (compare-dialog.tsx).
+          ...(requestId === undefined ? {} : { requestId }),
           branches: state === 'ready' ? ['main', reviewBranch] : ['main'],
           current: 'main',
           remotes: [],

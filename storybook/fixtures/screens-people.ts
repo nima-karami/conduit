@@ -179,11 +179,10 @@ export function compareHost(error: boolean): StoryHostSpec {
   return {
     on: {
       ...reviewHost('populated').on,
-      ...reviewRefsHost('ready').on,
+      ...reviewRefsHost(error ? 'error' : 'ready').on,
       'git:resolveRange'({ sessionId, repoRoot, preset, requestId }, emit) {
         emit({ type: 'git:resolveRangeResult', sessionId, repoRoot, preset, requestId });
       },
-      ...(error ? { 'git:refs'() {}, 'git:history'() {} } : {}),
     },
   };
 }
