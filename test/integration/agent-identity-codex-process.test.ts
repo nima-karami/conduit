@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { watch } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { startCodexServer } from '../../src/agent-identity/codex-process';
 import type { AgentIdentityLaunch } from '../../src/contracts/agent-identity';
 
@@ -59,10 +60,22 @@ ${APP_SERVER}
 `,
           { mode: 0o700 },
         );
-        const observer = await startCodexServer(launch, [], ['foreground'], join(base, 'run'));
+        const rendezvous = join(base, 'run');
+        const observer = await startCodexServer(launch, [], ['foreground'], rendezvous);
         expect(observer.env?.ELECTRON_RUN_AS_NODE).toBe('1');
         await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
         if (!observer.command) throw new Error('Missing PTY wrapper executable');
+        const manifestName = `${launch.ids.launchId}.json`;
+        const manifest = join(rendezvous, manifestName);
+        // The wrapper publishes the manifest by rename once the real socket accepts connections.
+        const watcher = watch(rendezvous, { signal: AbortSignal.timeout(15_000) });
+        const published = new Promise<void>((resolve, reject) => {
+          watcher.on('change', (_kind, filename) => {
+            if (filename === manifestName) resolve();
+          });
+          watcher.once('error', reject);
+          watcher.once('close', () => reject(new Error('Codex did not publish its rendezvous')));
+        });
         const pty = spawn(observer.command, [...observer.tuiArgs], {
           cwd: base,
           env: { ...launch.env, ...observer.env },
@@ -70,8 +83,15 @@ ${APP_SERVER}
         });
         const closed = once(pty, 'close');
         try {
-          const manifest = join(base, 'run', `${launch.ids.launchId}.json`);
-          await vi.waitFor(async () => expect((await stat(manifest)).isFile()).toBe(true));
+          await Promise.race([
+            published,
+            closed.then(([code, signal]) => {
+              throw new Error(
+                `PTY wrapper exited before publishing its rendezvous: ${code ?? signal}`,
+              );
+            }),
+          ]);
+          expect((await stat(manifest)).isFile()).toBe(true);
           const child: { pid: number; electron?: string; listener: string; tokenDigest: string } =
             JSON.parse(await readFile(output, 'utf8'));
           expect(child.electron).toBeUndefined();
@@ -96,6 +116,7 @@ ${APP_SERVER}
           await expect(stat(manifest)).rejects.toMatchObject({ code: 'ENOENT' });
           if (socketDir) await expect(stat(socketDir)).rejects.toMatchObject({ code: 'ENOENT' });
         } finally {
+          watcher.close();
           if (pty.exitCode === null && pty.signalCode === null) {
             await writeFile(release, '');
             pty.kill();
