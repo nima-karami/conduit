@@ -188,8 +188,7 @@ async function activateTab(page, title) {
 /**
  * Samples, once per animation frame, how many distinct token classes each side of the diff
  * editor paints. A side with no tokenization paints everything as the default `mtk1`, so a count
- * of 1 means "plain". Armed BEFORE the click, because in the hidden e2e window a frame is ~1 s
- * and the interesting frames are the first few after mount.
+ * of 1 means "plain". Arm before the click to catch the first painted frame.
  */
 const armPaintOrder = (page, title) =>
   page.evaluate((want) => {
@@ -203,11 +202,17 @@ const armPaintOrder = (page, title) =>
         ),
       ).size;
     const tick = () => {
+      // Playwright's click and the Git read can consume the frame budget before either side mounts.
+      if (
+        window.__sd.active() !== want ||
+        !document.querySelector('.difftab .editor .view-lines')
+      ) {
+        requestAnimationFrame(tick);
+        return;
+      }
       n += 1;
-      // Until the tab switch commits, the editor on screen is the previous tab's.
-      const onTarget = window.__sd.active() === want;
-      const o = onTarget ? classes('original') : 0;
-      const m = onTarget ? classes('modified') : 0;
+      const o = classes('original');
+      const m = classes('modified');
       window.__paint.push([n, o, m]);
       if ((o > 1 && m > 1) || n > 60) return;
       requestAnimationFrame(tick);
