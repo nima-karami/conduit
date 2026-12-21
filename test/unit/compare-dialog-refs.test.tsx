@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { GIT_REFS_REPLY_TIMEOUT_MS } from '../../src/git-timeouts';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import { CompareDialog } from '../../webview/components/compare-dialog';
 
@@ -166,15 +167,41 @@ it('keeps the ref fields when only history fails, and Retry asks for history alo
 
     const button = notice?.querySelector('button');
     expect(button?.textContent).toBe('Retry');
+    // jsdom's click() doesn't move focus, so put it where a press would.
+    button?.focus();
     act(() => button?.click());
     expect(latestRequestId('git:refs')).toBe(refsRequest);
-    expect(document.querySelector('.compare-dialog')?.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(document.querySelector('.cmp-combo__input'));
+    expect(document.querySelector('.compare-dialog__loading')?.textContent).toBe(
+      'Loading commits…',
+    );
     historyReply(initial);
     expectLoading();
     historyReply(latestRequestId('git:history'));
     expectReady();
   } finally {
     unmount();
+  }
+});
+
+it('reports whichever read never answers', () => {
+  vi.useFakeTimers();
+  const status = () => document.querySelector('.compare-dialog__status--error')?.textContent;
+  try {
+    const unmountHistory = mountDialog();
+    refsReply(latestRequestId('git:refs'));
+    act(() => vi.advanceTimersByTime(GIT_REFS_REPLY_TIMEOUT_MS));
+    expect(status()).toContain("Couldn't load commits");
+    expect(document.querySelector('.cmp-combo__input')).not.toBeNull();
+    unmountHistory();
+
+    const unmountRefs = mountDialog();
+    historyReply(latestRequestId('git:history'));
+    act(() => vi.advanceTimersByTime(GIT_REFS_REPLY_TIMEOUT_MS));
+    expect(status()).toContain("Couldn't load branches and tags");
+    unmountRefs();
+  } finally {
+    vi.useRealTimers();
   }
 });
 

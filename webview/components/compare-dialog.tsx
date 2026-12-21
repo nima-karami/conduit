@@ -46,7 +46,8 @@ const STR = {
   useCommit: (sha7: string) => `Use commit ${sha7}`,
   noMatch: 'No refs or commits match',
   loading: 'Loading refs…',
-  enumError: "Couldn't load refs or history",
+  loadingCommits: 'Loading commits…',
+  enumError: "Couldn't load branches and tags",
   historyError: "Couldn't load commits. You can still paste a SHA.",
   retry: 'Retry',
   pickTwo: 'Pick two different points',
@@ -462,7 +463,7 @@ export function CompareDialog({
 
   // The pressed Retry unmounts; without this, focus falls out of the dialog to the page.
   const retryHistory = () => {
-    rootRef.current?.focus();
+    baseInputRef.current?.focus();
     loadHistory();
   };
 
@@ -508,8 +509,7 @@ export function CompareDialog({
     if (focusables.length === 0) return;
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    const atStart = document.activeElement === first || document.activeElement === root;
-    if (e.shiftKey && atStart) {
+    if (e.shiftKey && document.activeElement === first) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && document.activeElement === last) {
@@ -526,7 +526,6 @@ export function CompareDialog({
         role="dialog"
         aria-modal
         aria-labelledby={titleId}
-        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onRootKeyDown}
       >
@@ -580,7 +579,7 @@ export function CompareDialog({
             </div>
 
             {historyPhase === 'error' && (
-              <div className="compare-dialog__status--error" role="status">
+              <div className="compare-dialog__status compare-dialog__status--error" role="alert">
                 <span>{STR.historyError}</span>
                 <button type="button" className="btn" onClick={retryHistory}>
                   {STR.retry}
@@ -597,7 +596,9 @@ export function CompareDialog({
 
             <div className="compare-dialog__actions">
               {(refsPhase === 'loading' || historyPhase === 'loading') && (
-                <span className="compare-dialog__loading">{STR.loading}</span>
+                <span className="compare-dialog__loading">
+                  {refsPhase === 'loading' ? STR.loading : STR.loadingCommits}
+                </span>
               )}
               <button type="button" className="btn" onClick={onCancel}>
                 {STR.cancel}
