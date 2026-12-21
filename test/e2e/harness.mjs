@@ -34,10 +34,10 @@ import {
 } from './harness-server-teardown.mjs';
 import { onPath, resolveHcBinary } from './hc-binary.mjs';
 import {
-  assertDraws,
+  assertLaunchDraws,
   backgroundToStill,
   drawHiddenWindows,
-  framesProbe,
+  launchFramesProbe,
   stillBackground,
   stopDrawingHidden,
 } from './hidden-window-frames.mjs';
@@ -455,7 +455,10 @@ export async function launchElectron(
   if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
   if (still) await stillBackground(await app.firstWindow());
   if (drawn) {
-    assertDraws(await (await app.firstWindow()).evaluate(framesProbe), 'the first window');
+    assertLaunchDraws(
+      await (await app.firstWindow()).evaluate(launchFramesProbe),
+      'the first window',
+    );
   }
   return app;
 }
