@@ -1,9 +1,9 @@
 /**
- * A missed navigation comes back from the worker with its type-check already done, inside a time
- * limit. Runs the real worker class on real TypeScript.
+ * Which navigations come back from the worker with a type-check, on the real worker class and real
+ * TypeScript. Why it is one call: nav-failure.test.ts, "an index push that lands during the lookup".
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 // The module is a worker entry: it assigns `self.onmessage` as it loads.
 vi.hoisted(() => {
@@ -13,69 +13,43 @@ vi.hoisted(() => {
 import { ConduitTypeScriptWorker } from '../../webview/ts.worker';
 
 const FILE = 'file:///p/a.ts';
-const FUNCTIONS = Array.from({ length: 200 }, (_, i) => `export function f${i}() { return ${i}; }`);
 const SOURCE = [
   "import { gone } from 'no-such-package';",
   'export const use = gone;',
-  ...FUNCTIONS,
+  'export const list: Array<string> = [];',
 ].join('\n');
 const ON_ALIAS_USE = SOURCE.indexOf('gone;');
-const ON_RESOLVED = SOURCE.indexOf('use');
+const ON_DECLARED = SOURCE.indexOf('use');
+const ON_LIB_TYPE = SOURCE.indexOf('Array');
 
-const libs = () => ({ [FILE]: { content: SOURCE, version: 1 } });
 const start = () =>
   new ConduitTypeScriptWorker(
     { getMirrorModels: () => [] },
-    { compilerOptions: { noLib: true }, extraLibs: libs() },
+    { compilerOptions: {}, extraLibs: { [FILE]: { content: SOURCE, version: 1 } } },
   );
-const unresolved = (diagnostics: { code: number }[] | null | undefined) =>
-  (diagnostics ?? []).filter((d) => d.code === 2307 || d.code === 2792);
+const unresolved = (diagnostics: { code: number }[] | undefined) =>
+  diagnostics?.filter((d) => d.code === 2307 || d.code === 2792);
 
-describe('a missed navigation', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it('is type-checked before the worker takes the next message', async () => {
-    const worker = start();
-    let pushed = false;
-    // A timer, like a posted message, is a task of its own: it runs only once the worker yields.
-    const push = new Promise<void>((done) => {
-      setTimeout(() => {
-        pushed = true;
-        void worker
-          .updateExtraLibs({ ...libs(), 'file:///p/new.ts': { content: '', version: 1 } })
-          .then(done);
-      }, 0);
-    });
-    const answer = await worker.navigate('definition', FILE, ON_ALIAS_USE, 60_000);
-    expect(pushed).toBe(false);
+describe('the type-check that comes with a navigation', () => {
+  it('names the module behind a lone import alias', async () => {
+    const answer = await start().navigate('definition', FILE, ON_ALIAS_USE, true);
     expect(answer.entries).toEqual([expect.objectContaining({ kind: 'alias', fileName: FILE })]);
     expect(unresolved(answer.diagnostics)).toHaveLength(1);
-    await push;
   });
 
-  it('gives up on a type-check that outlasts its limit, and can still run the next one', async () => {
-    const worker = start();
-    // Builds the program first, so the clock below only runs for the type-check.
-    await worker.navigate('definition', FILE, ON_ALIAS_USE, null);
-    let now = 0;
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => {
-      now += 100;
-      return now;
-    });
-    expect((await worker.navigate('definition', FILE, ON_ALIAS_USE, 1500)).diagnostics).toBeNull();
-    // Stopped at the limit rather than noticed after checking all 200 functions.
-    expect(now).toBeLessThan(5000);
-    clock.mockRestore();
-    const next = await worker.navigate('definition', FILE, ON_ALIAS_USE, 60_000);
-    expect(unresolved(next.diagnostics)).toHaveLength(1);
+  it('runs when every result is in a file the window holds no content for', async () => {
+    const answer = await start().navigate('definition', FILE, ON_LIB_TYPE, true);
+    expect(answer.entries?.length).toBeGreaterThan(0);
+    expect(answer.entries?.every((e) => e.fileName !== FILE)).toBe(true);
+    expect(unresolved(answer.diagnostics)).toHaveLength(1);
   });
 
-  it('is type-checked only when the answer was a miss and the caller wants it', async () => {
+  it('is skipped when there is somewhere to go, or the caller reads misses another way', async () => {
     const worker = start();
-    const found = await worker.navigate('definition', FILE, ON_RESOLVED, 60_000);
+    const found = await worker.navigate('definition', FILE, ON_DECLARED, true);
     expect(found.entries).toHaveLength(1);
     expect(found.diagnostics).toBeUndefined();
-    const js = await worker.navigate('definition', FILE, ON_ALIAS_USE, null);
+    const js = await worker.navigate('definition', FILE, ON_ALIAS_USE, false);
     expect(js.diagnostics).toBeUndefined();
   });
 });

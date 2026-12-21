@@ -19,7 +19,6 @@
 import { initialize } from 'monaco-editor/esm/vs/common/initialize.js';
 import type {
   TsDefinitionInfo,
-  TsDiagnostic,
   TsExtraLib,
   TsNavAnswer,
   TsReferenceEntry,
@@ -39,7 +38,6 @@ const SCRIPT_KIND_TSX = 4;
 export class ConduitTypeScriptWorker extends TypeScriptWorker {
   private aliases = new Map<string, string>();
   private aliasesFor: Record<string, TsExtraLib> | null = null;
-  private typeCheckDeadline = Number.POSITIVE_INFINITY;
 
   /** Rebuilt when monaco swaps the extraLib map in (`updateExtraLibs` assigns a fresh
    *  object), which is the only way it ever changes. */
@@ -129,11 +127,6 @@ export class ConduitTypeScriptWorker extends TypeScriptWorker {
     );
   }
 
-  /** TypeScript's host hook: the only way to stop a type-check that holds this thread. */
-  getCancellationToken(): { isCancellationRequested(): boolean } {
-    return { isCancellationRequested: () => Date.now() > this.typeCheckDeadline };
-  }
-
   private lookup(
     kind: NavCommandKind,
     fileName: string,
@@ -153,41 +146,35 @@ export class ConduitTypeScriptWorker extends TypeScriptWorker {
     }
   }
 
+  /** Whether the window can open this file; it drops results it holds no content for. */
+  private holds(fileName: string): boolean {
+    return fileName in this._extraLibs || this._getModel(fileName) !== null;
+  }
+
   /**
    * One navigation, with the type-check a miss needs, in ONE call. As two, an index push could land
    * between them, and Monaco re-checks every open file on each push: 2-4 s of rebuilding a
-   * 3,000-file project, queued ahead of a type-check the caller waits 1.5 s for.
+   * 3,000-file project, queued ahead of the type-check.
    *
-   * `typeCheckMs` bounds the type-check; null skips it.
+   * The type-check is never cut short: TypeScript drops its whole checker when cancelled, so on a
+   * project too big for the limit every retry would start over and time out again.
    */
   async navigate(
     kind: NavCommandKind,
     fileName: string,
     position: number,
-    typeCheckMs: number | null,
+    typeCheckMiss: boolean,
   ): Promise<TsNavAnswer> {
     const entries = await this.lookup(kind, fileName, position);
     const alias = entries?.length === 1 && entries[0].kind === 'alias' ? entries[0] : null;
-    if (typeCheckMs === null || (entries?.length && !alias)) return { entries };
+    const missed = alias !== null || !entries?.some((entry) => this.holds(entry.fileName));
+    if (!typeCheckMiss || !missed) return { entries };
     // A sole alias may live in a BARREL rather than in the file on screen, so diagnose whichever
     // file actually holds the import.
     return {
       entries,
-      diagnostics: await this.typeCheckWithin(alias?.fileName ?? fileName, typeCheckMs),
+      diagnostics: await this.getSemanticDiagnostics(alias?.fileName ?? fileName),
     };
-  }
-
-  private async typeCheckWithin(fileName: string, ms: number): Promise<TsDiagnostic[] | null> {
-    const deadline = Date.now() + ms;
-    this.typeCheckDeadline = deadline;
-    try {
-      return await this.getSemanticDiagnostics(fileName);
-    } catch (error) {
-      if (Date.now() > deadline) return null;
-      throw error;
-    } finally {
-      this.typeCheckDeadline = Number.POSITIVE_INFINITY;
-    }
   }
 }
 

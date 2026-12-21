@@ -84,7 +84,7 @@ interface ConduitWorker {
     kind: NavCommandKind,
     f: string,
     p: number,
-    typeCheckMs: number | null,
+    typeCheckMiss: boolean,
   ): Promise<TsNavAnswer>;
   /** monaco's own worker method (tsWorker.js), used to find a symbol inside a file the
    *  navigation could not reach through its specifier. */
@@ -310,17 +310,9 @@ interface NavProbe {
   entries: TsDefinitionInfo[];
   locations: monaco.languages.Location[];
   /** As in `TsNavAnswer`. */
-  diagnostics: TsDiagnostic[] | null | undefined;
+  diagnostics: TsDiagnostic[] | undefined;
   timedOut: boolean;
 }
-
-/**
- * How long a miss's type-check may run. Much shorter than `NAV_TIMEOUT_MS`, because it runs BEFORE
- * the caret is allowed to move: a lone import alias is not navigated to until we know whether its
- * module resolved, so the user waits it out on every such navigation, including the ones that end
- * up succeeding.
- */
-const TYPE_CHECK_MS = 1500;
 
 /** With `checkJs` off a .js file gets no 2307/7016 at all, however badly a specifier is broken
  *  (spec row 19b), so a miss there is read from the source text instead. */
@@ -347,7 +339,7 @@ async function probeNav(
         kind,
         model.uri.toString(),
         model.getOffsetAt(position),
-        typeChecksMisses(model) ? TYPE_CHECK_MS : null,
+        typeChecksMisses(model),
       ),
       NAV_TIMEOUT_MS,
       TIMED_OUT,
@@ -375,50 +367,41 @@ function wordSpan(
   return { start, length: word.word.length };
 }
 
-interface MissProbe {
-  unresolved: { specifier: string; fromFile: string } | null;
-  timedOut: boolean;
+interface UnresolvedModule {
+  specifier: string;
+  fromFile: string;
 }
-
-const NO_MISS: MissProbe = { unresolved: null, timedOut: false };
 
 /**
  * The module specifier behind a miss, when there is one.
  *
  * The type-check covers the whole program, so the worker runs it ONLY on a miss (zero results, or
  * a lone import alias), never on the happy path.
- *
- * A timeout is reported as such, NEVER as "nothing unresolved": those two are opposite
- * verdicts, and collapsing them lets a lone alias degrade back into a navigation onto its own
- * import clause — the silent wrong jump this spec exists to remove.
  */
 function unresolvedFor(
   model: monaco.editor.ITextModel,
   position: monaco.Position,
   { entries, diagnostics }: NavProbe,
-): MissProbe {
+): UnresolvedModule | null {
   const sole = entries.length === 1 && entries[0].kind === 'alias' ? entries[0] : null;
   // The file the worker type-checked: the barrel that holds a sole alias, else the one on screen.
   const fileName = sole ? sole.fileName : model.uri.toString();
   const text = textOf(fileName);
-  if (text === null) return NO_MISS;
+  if (text === null) return null;
   let spans: SpecifierSpan[];
   if (!typeChecksMisses(model)) {
     // Reading unfiltered spans is safe only because this runs on a MISS.
     spans = sourceSpecifierSpans(text);
   } else {
-    if (diagnostics === null) return { unresolved: null, timedOut: true };
-    if (!diagnostics) return NO_MISS;
+    if (!diagnostics) return null;
     spans = unresolvedSpecifierSpans(diagnostics, text);
   }
-  if (!spans.length) return NO_MISS;
+  if (!spans.length) return null;
   const span = sole
     ? specifierForAlias(sole.textSpan, spans, text)
     : (specifierSpanAt(spans, model.getOffsetAt(position)) ??
       specifierForAlias(wordSpan(model, position), spans, text));
-  return span
-    ? { unresolved: { specifier: span.specifier, fromFile: fileName }, timedOut: false }
-    : NO_MISS;
+  return span ? { specifier: span.specifier, fromFile: fileName } : null;
 }
 
 // ── Acting on the outcome ───────────────────────────────────────────────────────────────
@@ -585,17 +568,17 @@ async function runNavCommandInner(
       }
       const entries = probe.entries;
       const soleAlias = entries.length === 1 && entries[0].kind === 'alias';
-      const miss =
-        probe.locations.length === 0 || soleAlias ? unresolvedFor(model, position, probe) : NO_MISS;
+      const unresolved =
+        probe.locations.length === 0 || soleAlias ? unresolvedFor(model, position, probe) : null;
       outcome = classifyNavOutcome({
         kind,
         resultCount: probe.locations.length,
-        soleResultIsUnresolvedAlias: soleAlias && miss.unresolved !== null,
-        unresolved: miss.unresolved,
+        soleResultIsUnresolvedAlias: soleAlias && unresolved !== null,
+        unresolved,
         indexReady: isIndexReady(),
         supported,
         languageId,
-        timedOut: probe.timedOut || miss.timedOut,
+        timedOut: probe.timedOut,
         lsp: null,
       });
       if (outcome.kind !== 'resolving' || hop === NAV_HOP_CAP) break;
