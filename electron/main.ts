@@ -341,7 +341,11 @@ import {
   waitForServerSnapshot,
 } from './server-calls';
 import { type AppLog, ServerCallError, ServerClient } from './server-client';
-import { createPendingAppCreateMatcher, createServerEventRouter } from './server-events';
+import {
+  createNetworkStateDelivery,
+  createPendingAppCreateMatcher,
+  createServerEventRouter,
+} from './server-events';
 import { createServerLifecycle } from './server-lifecycle';
 import { SessionFolderRuntime } from './session-folder-runtime';
 import { installSkill, listSkills } from './skills-service';
@@ -2713,6 +2717,7 @@ app.whenReady().then(() => {
     });
   };
 
+  const networkStateDelivery = createNetworkStateDelivery();
   const router = createServerEventRouter({
     store,
     terminals,
@@ -2725,7 +2730,10 @@ app.whenReady().then(() => {
         lastMcp = m;
         needsCounts?.needs(m.state);
       }
-      if (m.type === 'network:state') needsCounts?.network(m.state);
+      if (m.type === 'network:state') {
+        networkStateDelivery.record(m);
+        needsCounts?.network(m.state);
+      }
       broadcast(m);
     },
     sendToWindow: (id, m) => {
@@ -4748,7 +4756,7 @@ app.whenReady().then(() => {
           break;
         }
         case 'network:get':
-          replyHere({ type: 'network:state', state: await callServer('link.list', {}) });
+          await networkStateDelivery.reply(() => callServer('link.list', {}), replyHere);
           break;
         case 'remote:config': {
           if (

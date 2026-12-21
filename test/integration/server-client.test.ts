@@ -1,6 +1,8 @@
 import { Duplex } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createServerCalls } from '../../electron/server-calls';
 import { ServerCallError, ServerClient } from '../../electron/server-client';
+import { createNetworkStateDelivery } from '../../electron/server-events';
 import {
   APP_HELLO_TIMEOUT_MS,
   SERVER_ERROR_RPC_CODE,
@@ -97,6 +99,68 @@ describe('ServerClient', () => {
       );
     },
   );
+
+  it('answers network:get with the newer network.changed state when both arrive in one read', async () => {
+    const connecting = {
+      links: [{ machineId: 'remote', state: 'connecting', snapshot: null }],
+      machines: [{ machine_id: 'remote', state: 'connecting' }],
+    };
+    const connected = {
+      links: [{ machineId: 'remote', state: 'up', snapshot: { seq: 1 } }],
+      machines: [{ machine_id: 'remote', state: 'up' }],
+    };
+    const socket = new Duplex({
+      read() {},
+      write(chunk, _encoding, callback) {
+        const request = JSON.parse(String(chunk)) as { id: number; method: string };
+        const result =
+          request.method === 'hello'
+            ? { serverVersion: '1.0.0', generation: 1, instance: 'abc', pid: 1 }
+            : request.method === 'events.subscribe'
+              ? { seq: 1, sessions: [] }
+              : connecting;
+        const messages: unknown[] = [{ jsonrpc: '2.0', id: request.id, result }];
+        if (request.method === 'link.list')
+          messages.push({
+            jsonrpc: '2.0',
+            method: 'event',
+            params: { seq: 2, type: 'network.changed', data: connected },
+          });
+        this.push(`${messages.map((message) => JSON.stringify(message)).join('\n')}\n`);
+        callback();
+      },
+    });
+    const connection = new ServerClient({
+      endpoint: 'memory',
+      appVersion: '0.52.0',
+      connect: () => socket,
+      readSecret: () => CLIENT_SECRET,
+      log: () => {},
+    });
+    client = connection;
+    const hello = await connection.open();
+    const seen: unknown[] = [];
+    const delivery = createNetworkStateDelivery();
+    await connection.subscribe({
+      snapshot() {},
+      event: (event) => {
+        if (event.type !== 'network.changed') return;
+        const { data: state } = event as ServerEventEnvelope<'network.changed'>;
+        delivery.record({ type: 'network:state', state });
+        seen.push(state);
+      },
+    });
+    const calls = createServerCalls(() => ({
+      current: () => ({ state: 'connected', hello }),
+      client: () => connection,
+    }));
+    calls.connected(connection);
+    await delivery.reply(
+      () => calls.call('link.list', {}),
+      (message) => seen.push(message.state),
+    );
+    expect(seen).toEqual([connected, connected]);
+  });
 
   it('a subscribe refused for auth drops the connection so the lifecycle redials', async () => {
     server = new FakeC2Server();
