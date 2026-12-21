@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { GIT_REFS_REPLY_TIMEOUT_MS } from '../../src/git-timeouts';
 import type { HostToWebview, WebviewToHost } from '../../src/protocol';
 import { CompareDialog } from '../../webview/components/compare-dialog';
 
@@ -17,6 +18,10 @@ vi.mock('../../webview/bridge', () => ({
     return () => bridge.listeners.delete(listener);
   },
 }));
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+});
 
 afterEach(() => {
   bridge.posted.length = 0;
@@ -66,13 +71,13 @@ function latestRequestId(type: 'git:refs' | 'git:history') {
   return request.requestId;
 }
 
-function refsReply(requestId: number | undefined, error?: string) {
+function refsReply(requestId: number | undefined, error?: string, branches: string[] = []) {
   reply({
     type: 'git:refsResult',
     sessionId: 'session',
     repoRoot: '/repo',
     requestId,
-    branches: [],
+    branches,
     current: null,
     tags: [],
     remotes: [],
@@ -99,6 +104,18 @@ function retry() {
   expect(document.querySelector('.cmp-combo__input')).toBeNull();
   act(() => button?.click());
 }
+
+function typeInBase(value: string) {
+  const input = document.querySelector<HTMLInputElement>('.cmp-combo__input');
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  act(() => {
+    set?.call(input, value);
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+const options = () =>
+  [...document.querySelectorAll('.cmp-combo__row')].map((row) => row.textContent);
 
 function expectLoading() {
   expect(document.querySelector('.compare-dialog__loading')).not.toBeNull();
@@ -132,21 +149,59 @@ it.each(['timeout', 'failed'])(
   },
 );
 
-it('offers Retry when history fails', () => {
+it('keeps the ref fields when only history fails, and Retry asks for history alone', () => {
   const unmount = mountDialog();
   try {
     const initial = latestRequestId('git:history');
-    refsReply(latestRequestId('git:refs'));
+    const refsRequest = latestRequestId('git:refs');
+    refsReply(refsRequest, undefined, ['main']);
     historyReply(initial, 'error');
-    retry();
 
-    refsReply(latestRequestId('git:refs'));
+    const notice = document.querySelector('.compare-dialog__status--error');
+    expect(notice?.textContent).toContain("Couldn't load commits");
+    expect(document.querySelectorAll('.cmp-combo__input')).toHaveLength(2);
+    typeInBase('main');
+    expect(options()).toEqual(['main']);
+    typeInBase('abcdef1');
+    expect(options()).toEqual(['Use commit abcdef1']);
+
+    const button = notice?.querySelector('button');
+    expect(button?.textContent).toBe('Retry');
+    // jsdom's click() doesn't move focus, so put it where a press would.
+    button?.focus();
+    act(() => button?.click());
+    expect(latestRequestId('git:refs')).toBe(refsRequest);
+    expect(document.activeElement).toBe(document.querySelector('.cmp-combo__input'));
+    expect(document.querySelector('.compare-dialog__loading')?.textContent).toBe(
+      'Loading commits…',
+    );
     historyReply(initial);
     expectLoading();
     historyReply(latestRequestId('git:history'));
     expectReady();
   } finally {
     unmount();
+  }
+});
+
+it('reports whichever read never answers', () => {
+  vi.useFakeTimers();
+  const status = () => document.querySelector('.compare-dialog__status--error')?.textContent;
+  try {
+    const unmountHistory = mountDialog();
+    refsReply(latestRequestId('git:refs'));
+    act(() => vi.advanceTimersByTime(GIT_REFS_REPLY_TIMEOUT_MS));
+    expect(status()).toContain("Couldn't load commits");
+    expect(document.querySelector('.cmp-combo__input')).not.toBeNull();
+    unmountHistory();
+
+    const unmountRefs = mountDialog();
+    historyReply(latestRequestId('git:history'));
+    act(() => vi.advanceTimersByTime(GIT_REFS_REPLY_TIMEOUT_MS));
+    expect(status()).toContain("Couldn't load branches and tags");
+    unmountRefs();
+  } finally {
+    vi.useRealTimers();
   }
 });
 

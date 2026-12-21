@@ -85,15 +85,14 @@ runScenario('review-commit-picker', async ({ page, log }) => {
   );
   log(`picker open: ${shaCount} commit rows with sha+subject ✓`);
 
-  const lastRowText = await page.evaluate(() => {
-    const rows = document.querySelectorAll('.commit-picker__list .commit-picker__row');
-    return rows.length ? rows[rows.length - 1].textContent : null;
-  });
-  assert(
-    /Compare refs…/.test(lastRowText ?? ''),
-    `the picker's last row should be "Compare refs…"; got "${lastRowText}"`,
+  const secondRowText = await page.evaluate(
+    () => document.querySelectorAll('.commit-picker__list .commit-picker__row')[1]?.textContent,
   );
-  log('picker\'s last row is "Compare refs…" ✓');
+  assert(
+    /Compare refs…/.test(secondRowText ?? ''),
+    `"Compare refs…" should sit above the rows that load; row 2 is "${secondRowText}"`,
+  );
+  log('"Compare refs…" sits above the rows that load ✓');
 
   await page.screenshot({ path: shot1 });
   log(`screenshot (open picker): ${shot1}`);

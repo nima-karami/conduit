@@ -9609,7 +9609,8 @@ body.gh-resizing {
   min-width: var(--ctxmenu-min-w, 184px);
   /* clampMenuPosition keeps 8px clear on each side. */
   max-width: var(--ctxmenu-max-w, calc(100vw - 16px));
-  max-height: min(480px, 80vh);
+  /* A menu whose rows load while it is open sets its top, so it scrolls instead of moving up. */
+  max-height: min(480px, 80vh, calc(100vh - var(--ctxmenu-top, 0px) - 8px));
   display: flex;
   flex-direction: column;
   padding: 5px;

@@ -6,7 +6,8 @@
  *
  * Reuses the shipped range engine wholesale (A1): on confirm it emits the same `{kind:'range'}`
  * the in-band builder did, so the Review render path is untouched. The host validates every picked
- * ref exactly (electron/main.ts). A host error or a missing reply opens the Retry state.
+ * ref exactly (electron/main.ts). Failed refs replace the form with Retry; failed history only costs
+ * the commit rows, so the form stays and Retry sits in it.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -45,7 +46,9 @@ const STR = {
   useCommit: (sha7: string) => `Use commit ${sha7}`,
   noMatch: 'No refs or commits match',
   loading: 'Loading refs…',
-  enumError: "Couldn't load refs or history",
+  loadingCommits: 'Loading commits…',
+  enumError: "Couldn't load branches and tags",
+  historyError: "Couldn't load commits. You can still paste a SHA.",
   retry: 'Retry',
   pickTwo: 'Pick two different points',
   pickBoth: 'Choose a base and a target to compare',
@@ -61,6 +64,8 @@ let nextHistoryRequestId = -1;
 /** Per-section render cap: deep ref/commit lists filter client-side, so a long section collapses
  *  to a "refine search" hint rather than flooding the dropdown (spec §4). */
 const SECTION_RENDER_CAP = 50;
+
+type LoadPhase = 'loading' | 'ready' | 'error';
 
 interface RefLists {
   branches: string[];
@@ -380,7 +385,8 @@ export function CompareDialog({
   const [head, setHead] = useState<RefEndpoint | null>(prefill?.head ?? null);
   const [refs, setRefs] = useState<RefLists>(EMPTY_REFS);
   const [commits, setCommits] = useState<CommitNode[]>([]);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refsPhase, setRefsPhase] = useState<LoadPhase>('loading');
+  const [historyPhase, setHistoryPhase] = useState<LoadPhase>('loading');
 
   const rootRef = useRef<HTMLDivElement>(null);
   const baseInputRef = useRef<HTMLInputElement>(null);
@@ -390,32 +396,42 @@ export function CompareDialog({
 
   const latestHistoryRequestId = useRef(0);
   const latestRefsRequestId = useRef(0);
-  const gotRefs = useRef(false);
-  const gotCommits = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const historyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const load = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
+  const loadHistory = useCallback(() => {
+    clearTimeout(historyTimer.current);
     if (!sessionId) {
-      setPhase('ready');
+      setHistoryPhase('ready');
       return;
     }
-    gotRefs.current = false;
-    gotCommits.current = false;
     latestHistoryRequestId.current = nextHistoryRequestId--;
-    latestRefsRequestId.current = nextRefsRequestId++;
-    setPhase('loading');
-    timer.current = setTimeout(() => setPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
-    const root = repoRoot ? { repoRoot } : {};
-    post({ type: 'git:refs', sessionId, requestId: latestRefsRequestId.current, ...root });
+    setHistoryPhase('loading');
+    historyTimer.current = setTimeout(() => setHistoryPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
     post({
       type: 'git:history',
       sessionId,
       limit: HISTORY_LIMIT,
       requestId: latestHistoryRequestId.current,
-      ...root,
+      ...(repoRoot ? { repoRoot } : {}),
     });
   }, [sessionId, repoRoot]);
+
+  const load = useCallback(() => {
+    clearTimeout(refsTimer.current);
+    if (sessionId) {
+      latestRefsRequestId.current = nextRefsRequestId++;
+      setRefsPhase('loading');
+      refsTimer.current = setTimeout(() => setRefsPhase('error'), GIT_REFS_REPLY_TIMEOUT_MS);
+      post({
+        type: 'git:refs',
+        sessionId,
+        requestId: latestRefsRequestId.current,
+        ...(repoRoot ? { repoRoot } : {}),
+      });
+    } else setRefsPhase('ready');
+    loadHistory();
+  }, [sessionId, repoRoot, loadHistory]);
 
   useEffect(() => {
     const unsub = subscribe((msg) => {
@@ -427,36 +443,29 @@ export function CompareDialog({
         return;
       if (msg.type === 'git:refsResult') {
         if (msg.requestId !== latestRefsRequestId.current) return;
-        if (msg.error) {
-          gotRefs.current = false;
-          if (timer.current) clearTimeout(timer.current);
-          setPhase('error');
-          return;
-        }
-        setRefs({ branches: msg.branches, remotes: msg.remotes, tags: msg.tags });
-        gotRefs.current = true;
+        clearTimeout(refsTimer.current);
+        if (!msg.error) setRefs({ branches: msg.branches, remotes: msg.remotes, tags: msg.tags });
+        setRefsPhase(msg.error ? 'error' : 'ready');
       } else {
         if (msg.requestId !== latestHistoryRequestId.current) return;
-        if (msg.state === 'error') {
-          gotCommits.current = false;
-          if (timer.current) clearTimeout(timer.current);
-          setPhase('error');
-          return;
-        }
-        setCommits(msg.commits);
-        gotCommits.current = true;
-      }
-      if (gotRefs.current && gotCommits.current) {
-        if (timer.current) clearTimeout(timer.current);
-        setPhase('ready');
+        clearTimeout(historyTimer.current);
+        if (msg.state !== 'error') setCommits(msg.commits);
+        setHistoryPhase(msg.state === 'error' ? 'error' : 'ready');
       }
     });
     load();
     return () => {
       unsub();
-      if (timer.current) clearTimeout(timer.current);
+      clearTimeout(refsTimer.current);
+      clearTimeout(historyTimer.current);
     };
   }, [sessionId, repoRoot, load]);
+
+  // The pressed Retry unmounts; without this, focus falls out of the dialog to the page.
+  const retryHistory = () => {
+    baseInputRef.current?.focus();
+    loadHistory();
+  };
 
   // Focus the Base field on open; restore focus to the trigger that opened the dialog on close.
   useEffect(() => {
@@ -527,7 +536,7 @@ export function CompareDialog({
           </span>
         </div>
 
-        {phase === 'error' ? (
+        {refsPhase === 'error' ? (
           <div className="compare-dialog__status compare-dialog__status--error">
             <span>{STR.enumError}</span>
             <button type="button" className="btn" onClick={load}>
@@ -569,6 +578,15 @@ export function CompareDialog({
               />
             </div>
 
+            {historyPhase === 'error' && (
+              <div className="compare-dialog__status compare-dialog__status--error" role="alert">
+                <span>{STR.historyError}</span>
+                <button type="button" className="btn" onClick={retryHistory}>
+                  {STR.retry}
+                </button>
+              </div>
+            )}
+
             <div className="compare-dialog__preview" aria-live="polite">
               <span className="compare-dialog__preview-label" dir="ltr">
                 {preview.text}
@@ -577,8 +595,10 @@ export function CompareDialog({
             </div>
 
             <div className="compare-dialog__actions">
-              {phase === 'loading' && (
-                <span className="compare-dialog__loading">{STR.loading}</span>
+              {(refsPhase === 'loading' || historyPhase === 'loading') && (
+                <span className="compare-dialog__loading">
+                  {refsPhase === 'loading' ? STR.loading : STR.loadingCommits}
+                </span>
               )}
               <button type="button" className="btn" onClick={onCancel}>
                 {STR.cancel}

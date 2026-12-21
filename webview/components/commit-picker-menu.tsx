@@ -1,8 +1,8 @@
 /**
  * Review-tab source picker (docs/specs/archive/2026-06-29-review-commit-picker.md). A searchable, portaled
  * dropdown — opened from the git-band source trigger — for scoping the Review page to the working
- * tree, any recent commit, or a pasted SHA. The picker's final row, Compare refs…, opens the
- * two-ref compare dialog (spec 2026-09-05-review-mode.md §2.2). Commits load via `git:history`
+ * tree, any recent commit, or a pasted SHA. Compare refs… opens the two-ref compare dialog
+ * (spec 2026-09-05-review-mode.md §2.2). Commits load via `git:history`
  * (the host enumerates — the renderer never spawns git). Mirrors
  * {@link BranchSwitcherList}'s filter + keyboard model.
  */
@@ -60,7 +60,7 @@ interface ActionRow {
   id: string;
   action: () => void;
   render: () => React.ReactNode;
-  separatorBefore?: boolean;
+  separatorAfter?: boolean;
 }
 
 type PickerRow = SourceRow | ActionRow;
@@ -227,6 +227,14 @@ export function CommitPickerMenu({
       checked: !source || source.kind === 'working',
       render: () => <span className="commit-picker__working">{STR.workingTree}</span>,
     });
+    // Above every row that loads: a row that moves between press and release loses the click.
+    out.push({
+      kind: 'action',
+      id: `${baseId}-compare`,
+      action: onOpenCompare,
+      separatorAfter: true,
+      render: () => <span className="commit-picker__action">{STR.compare}</span>,
+    });
     const pinned = buildPinnedSources(
       {
         head: commits[0] ? { sha: commits[0].sha, subject: commits[0].subject } : null,
@@ -310,13 +318,6 @@ export function CommitPickerMenu({
         ),
       });
     }
-    out.push({
-      kind: 'action',
-      id: `${baseId}-compare`,
-      action: onOpenCompare,
-      separatorBefore: true,
-      render: () => <span className="commit-picker__action">{STR.compare}</span>,
-    });
     return out;
   }, [
     baseId,
@@ -410,11 +411,14 @@ export function CommitPickerMenu({
     <div
       ref={menuRef}
       className="ctxmenu git-branch-menu commit-picker"
-      style={{
-        left: pos?.x ?? -9999,
-        top: pos?.y ?? -9999,
-        visibility: pos ? 'visible' : 'hidden',
-      }}
+      style={
+        {
+          left: pos?.x ?? -9999,
+          top: pos?.y ?? -9999,
+          visibility: pos ? 'visible' : 'hidden',
+          '--ctxmenu-top': pos ? `${pos.y}px` : undefined,
+        } as React.CSSProperties
+      }
       role="menu"
       aria-label={STR.label}
       aria-busy={phase === 'loading'}
@@ -438,10 +442,9 @@ export function CommitPickerMenu({
         }}
       />
 
-      <div id={`${baseId}-list`} className="commit-picker__list">
+      <div id={`${baseId}-list`} className="ctxmenu__scroll commit-picker__list">
         {rows.map((row, i) => (
           <div key={row.id}>
-            {row.kind === 'action' && row.separatorBefore && <div className="ctxmenu__sep" />}
             <button
               id={row.id}
               type="button"
@@ -464,6 +467,9 @@ export function CommitPickerMenu({
               </span>
               {row.render()}
             </button>
+            {row.kind === 'action' && row.separatorAfter && (
+              <div className="ctxmenu__sep" role="separator" />
+            )}
           </div>
         ))}
       </div>

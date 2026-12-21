@@ -532,11 +532,10 @@ const SCENES = {
     await page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 20000 });
     await nap(4000);
     await click('.review__source');
-    await nap(1500);
-    // Row 0 is "Working tree"; the first real commit is the one after it.
-    await page.evaluate(() => {
-      document.querySelectorAll('.commit-picker__row')[1]?.click();
-    });
+    const lastCommit = page.locator('.commit-picker__row', { hasText: 'Last commit' });
+    await lastCommit.waitFor({ state: 'visible', timeout: 10000 });
+    await shot('review-source-picker');
+    await lastCommit.click();
     await nap(4000);
     await shot('review-commit');
   },

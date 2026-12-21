@@ -239,9 +239,9 @@ const SCENES = {
       await src.click();
       await sleep(1500);
       await c.shot('menu-commit-picker');
-      const rows = c.page.locator('.commit-picker__row');
-      if ((await rows.count()) > 1) {
-        await rows.nth(1).click();
+      const commit = c.page.locator('.commit-picker__row', { hasText: 'Last commit' });
+      if ((await commit.count()) > 0) {
+        await commit.click();
         await sleep(3500);
         await c.shot('review-commit');
       } else await c.dismiss();
