@@ -61,7 +61,15 @@ writeFileSync(
   settingsFile,
   JSON.stringify({
     version: 1,
-    settings: { conduitMcp: true, restoreSessions: true, autoRelaunchStale: true },
+    settings: {
+      conduitMcp: true,
+      restoreSessions: true,
+      autoRelaunchStale: true,
+      // The harness turns the background off only after the launch's open picker has settled. Here
+      // the picker and the permissions upgrade notice both blur it first, which the runner draws in
+      // software, and that used up the launch's whole budget.
+      background: 'none',
+    },
   }),
 );
 
