@@ -149,6 +149,28 @@ async function pressCompareWhileLoading(app, page) {
   await page.locator(DIALOG).waitFor({ state: 'visible', timeout: 8000 });
 }
 
+/** The loaded list overflows this window, so its last row is only reachable by scrolling. */
+async function wheelToLastCommit(page) {
+  await page.click('.review__source');
+  await page.locator('.commit-picker[aria-busy="false"]').waitFor({ state: 'visible' });
+  const list = await page.locator('.commit-picker__list').boundingBox();
+  await page.mouse.move(list.x + list.width / 2, list.y + 40);
+  await page.mouse.wheel(0, 5000);
+  await page.waitForFunction(
+    () => {
+      const menu = document.querySelector('.commit-picker')?.getBoundingClientRect();
+      const last = [...document.querySelectorAll('.commit-picker__row')]
+        .at(-1)
+        ?.getBoundingClientRect();
+      return menu && last && last.top >= menu.top && last.bottom <= menu.bottom;
+    },
+    null,
+    { timeout: 5000 },
+  );
+  await page.keyboard.press('Escape');
+  await page.locator('.commit-picker').waitFor({ state: 'detached' });
+}
+
 runScenario('review-compare', async ({ app, page, log }) => {
   const shot = join(tmpdir(), 'conduit-shot-compare-dialog.png');
   const root = mkdtempSync(join(tmpdir(), 'conduit-review-compare-'));
@@ -270,6 +292,8 @@ runScenario('review-compare', async ({ app, page, log }) => {
   log('"Compare refs…" keeps its place in a short window ✓');
   await page.click('.compare-dialog__actions .btn:not(.btn--primary)');
   await page.locator(DIALOG).waitFor({ state: 'detached' });
+  await wheelToLastCommit(page);
+  log('the last commit scrolls into view in a short window ✓');
   await setHeight(app, fullHeight);
   await page.waitForFunction((h) => window.innerHeight >= h, fullHeight);
 

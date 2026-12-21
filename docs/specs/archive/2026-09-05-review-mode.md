@@ -62,7 +62,8 @@ Design canvas (four artboards, Aero Dark): https://claude.ai/code/artifact/375f2
 
 - Source trigger label: `Working tree` · `<sha7> <subject>` (ellipsised, max-width 170px) ·
   `<base>…<head>`. Full text in `title`. The narrative line is removed.
-- The commit picker gains a final row **`Compare refs…`** (compare icon) that opens the existing
+- The commit picker gains a row **`Compare refs…`** (compare icon), second after `Working tree` and
+  above every row that loads, so it can't move under the pointer. It opens the existing
   `CompareDialog`. The band's Compare button is removed.
 
 ### 2.3 Review navigator (the Changes tab while review mode is on)

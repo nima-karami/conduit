@@ -411,13 +411,14 @@ export function CommitPickerMenu({
     <div
       ref={menuRef}
       className="ctxmenu git-branch-menu commit-picker"
-      style={{
-        left: pos?.x ?? -9999,
-        top: pos?.y ?? -9999,
-        visibility: pos ? 'visible' : 'hidden',
-        // In a short window, loaded commits scroll here instead of pushing the menu upwards.
-        maxHeight: pos ? `min(480px, 80vh, calc(100vh - ${pos.y + 8}px))` : undefined,
-      }}
+      style={
+        {
+          left: pos?.x ?? -9999,
+          top: pos?.y ?? -9999,
+          visibility: pos ? 'visible' : 'hidden',
+          '--ctxmenu-top': pos ? `${pos.y}px` : undefined,
+        } as React.CSSProperties
+      }
       role="menu"
       aria-label={STR.label}
       aria-busy={phase === 'loading'}
@@ -441,7 +442,7 @@ export function CommitPickerMenu({
         }}
       />
 
-      <div id={`${baseId}-list`} className="commit-picker__list">
+      <div id={`${baseId}-list`} className="ctxmenu__scroll commit-picker__list">
         {rows.map((row, i) => (
           <div key={row.id}>
             <button
@@ -466,7 +467,9 @@ export function CommitPickerMenu({
               </span>
               {row.render()}
             </button>
-            {row.kind === 'action' && row.separatorAfter && <div className="ctxmenu__sep" />}
+            {row.kind === 'action' && row.separatorAfter && (
+              <div className="ctxmenu__sep" role="separator" />
+            )}
           </div>
         ))}
       </div>
