@@ -96,18 +96,30 @@ export function createGitShow(): GitShow {
   // blob itself is always read fresh.
   const headShaMemo = createAsyncMemo<string | null>({ ttlMs: 1_000, max: 50 });
 
-  const requireRepoTopLevel = (dir: string): Promise<string> =>
+  const lookupRepoTopLevel = (dir: string): Promise<string> =>
     repoRootMemo.get(dir, async () => {
       const r = await runGit(['rev-parse', '--show-toplevel'], {
         cwd: dir,
         timeoutMs: GIT_TIMEOUT.metadata,
       });
+      // A deleted file's parent can be gone while its blobs remain in the repo above it.
+      const parent = path.dirname(dir);
+      if (r.cwdMissing && parent !== dir) return lookupRepoTopLevel(parent);
+      if (
+        r.code === 128 &&
+        !r.notFound &&
+        !r.timedOut &&
+        !r.aborted &&
+        !r.truncated &&
+        !r.cwdMissing
+      )
+        return '';
       const root = r.stdout.trim();
       if (!r.ok || !root)
         throw new Error(`Could not locate the Git repository (${gitFailureOf(r) ?? 'empty root'})`);
       return root;
     });
-  const repoTopLevel = (dir: string): Promise<string> => requireRepoTopLevel(dir).catch(() => '');
+  const repoTopLevel = (dir: string): Promise<string> => lookupRepoTopLevel(dir).catch(() => '');
 
   const headShaFor = (root: string): Promise<string | null> =>
     headShaMemo.get(root, async () => {
@@ -142,14 +154,16 @@ export function createGitShow(): GitShow {
   };
 
   const gitShow = async (absPath: string, ref: DiffBase = 'head'): Promise<string | Unmerged> => {
-    return gitShowIn(await requireRepoTopLevel(path.dirname(absPath)), absPath, ref);
+    const root = await lookupRepoTopLevel(path.dirname(absPath));
+    return root ? gitShowIn(root, absPath, ref) : '';
   };
 
   const gitShowBuffer = async (
     absPath: string,
     ref: DiffBase = 'head',
   ): Promise<Buffer | null | Unmerged> => {
-    return gitShowBufferIn(await requireRepoTopLevel(path.dirname(absPath)), absPath, ref);
+    const root = await lookupRepoTopLevel(path.dirname(absPath));
+    return root ? gitShowBufferIn(root, absPath, ref) : null;
   };
 
   return { repoTopLevel, headShaFor, gitShow, gitShowBuffer, gitShowIn, gitShowBufferIn };

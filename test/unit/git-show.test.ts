@@ -75,4 +75,43 @@ describe('Git diff reads', () => {
     expect(dto.work).toBe('');
     expect(dto.head).toBe(unmerged ? '' : 'before\n');
   });
+
+  it.each([
+    {
+      label: 'show exits with a non-missing status',
+      reads: [outcome({ code: 1 })],
+      error: 'Could not read the index Git blob (failed)',
+    },
+    {
+      label: 'the index conflict check fails',
+      reads: [outcome({ code: 128 }), outcome({ timedOut: true })],
+      error: 'Could not check the Git index for conflicts (timeout)',
+    },
+  ])('reports Git failure when $label', async ({ reads, error }) => {
+    const git = vi.mocked(runGit);
+    git.mockReset();
+    git.mockResolvedValueOnce(outcome({ ok: true, stdout: '/fixture\n' }));
+    for (const read of reads) git.mockResolvedValueOnce(read);
+    git.mockResolvedValue(outcome({ ok: true, stdoutBuffer: Buffer.from('before\n') }));
+    const { gitShow, gitShowBuffer } = createGitShow();
+    expect(await readDiffReply('/fixture/file.ts', gitShow, gitShowBuffer, scope)).toMatchObject({
+      error,
+    });
+  });
+
+  it('caches a successful determination that a directory is outside any repository', async () => {
+    const git = vi.mocked(runGit);
+    git.mockReset();
+    git.mockResolvedValue(outcome({ code: 128 }));
+    const { gitShow, gitShowBuffer } = createGitShow();
+    for (let i = 0; i < 2; i++) {
+      expect(await readDiffReply('/fixture/file.ts', gitShow, gitShowBuffer, scope)).toEqual({
+        path: '/fixture/file.ts',
+        head: '',
+        work: '',
+        binary: false,
+      });
+    }
+    expect(git).toHaveBeenCalledTimes(1);
+  });
 });
