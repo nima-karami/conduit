@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { c2Auth } from './c2-auth.mjs';
+import { c2AuthIfRunning } from './c2-auth.mjs';
 import { C2 } from './c2-peer.mjs';
 import { until } from './conduit-mcp-helpers.mjs';
 import { assert, finishScenario, makeLog, REPO, resolveHcBinary } from './harness.mjs';
@@ -104,9 +104,14 @@ async function runProfile(
     );
     assert(result.ok, `supervisor start: ${JSON.stringify(result)}`);
   };
+  let previousSecret;
   const connect = async () => {
+    let auth;
     assert(
       await until(async () => {
+        // The server binds before publishing its secret. On restart the old file survives until then.
+        auth = c2AuthIfRunning(userData);
+        if (auth === undefined || auth === previousSecret) return false;
         try {
           c2 = await C2.open(names.serverEndpoint);
           return true;
@@ -114,9 +119,12 @@ async function runProfile(
           return false;
         }
       }, 30_000),
-      'supervisor did not start the server',
+      auth === undefined || auth === previousSecret
+        ? 'server did not publish a fresh C2 secret'
+        : 'server pipe did not accept a connection',
     );
-    const hello = await c2.call('hello', { appVersion, generation: 1, auth: c2Auth(userData) });
+    const hello = await c2.call('hello', { appVersion, generation: 1, auth });
+    previousSecret = auth;
     const snapshot = await c2.call('events.subscribe');
     return { hello, snapshot };
   };
