@@ -235,11 +235,11 @@ export async function serveHtml(pages) {
  */
 export async function openWebTab(app, page, url, title) {
   await page.click('.omnibar');
-  await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10000 });
+  await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.fill('.palette__input', '>open web page');
-  await page.waitForSelector('.palette__title', { timeout: 8000 });
+  await page.locator('.palette__title').first().waitFor({ timeout: 8000 });
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.modal__input', { state: 'visible', timeout: 8000 });
+  await page.locator('.modal__input').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.fill('.modal__input', url);
   await page.keyboard.press('Enter');
   const loaded = await poll(

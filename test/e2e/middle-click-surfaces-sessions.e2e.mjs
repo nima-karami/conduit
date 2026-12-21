@@ -104,7 +104,7 @@ runScenario('middle-click-surfaces-sessions', async ({ app, page, log }) => {
     assert(diff === null, `AC-13: state changed — ${diff}`);
   }
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.palette', { state: 'detached', timeout: 5000 });
+  await page.locator('.palette').first().waitFor({ state: 'detached', timeout: 5000 });
 
   await selectSession(page, sidB);
   const zOpen = await waitTab(page, 'z.ts')

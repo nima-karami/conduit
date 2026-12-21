@@ -43,9 +43,9 @@ runScenario('search-selection', async ({ page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   await page.locator('.filerow', { hasText: 'source.ts' }).first().click();
-  await page.waitForSelector('.docpanel .monaco-editor', { timeout: 25000 });
+  await page.locator('.docpanel .monaco-editor').first().waitFor({ timeout: 25000 });
 
   // Wait for Monaco to REGISTER an editor, not merely for its DOM to exist. Under suite load
   // the element mounts well before `monaco.editor.getEditors()` returns one, and every call
@@ -88,7 +88,7 @@ runScenario('search-selection', async ({ page, log }) => {
   /** Press the chord and wait for a seed to ARRIVE, rather than sleeping and hoping. */
   const seedAndRead = async () => {
     await page.keyboard.press('Control+Shift+F');
-    await page.waitForSelector('.search__inputbox textarea', { timeout: 15000 });
+    await page.locator('.search__inputbox textarea').first().waitFor({ timeout: 15000 });
     await page.waitForFunction(
       () => (document.querySelector('.search__inputbox textarea')?.value ?? '') !== '',
       null,

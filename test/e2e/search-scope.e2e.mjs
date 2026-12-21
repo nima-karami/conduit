@@ -92,7 +92,10 @@ async function expectHits(page, want, what) {
 
 async function openFilesTab(page) {
   await showRightView(page, 'files');
-  await page.waitForSelector('.search__inputbox textarea', { state: 'visible', timeout: 15000 });
+  await page
+    .locator('.search__inputbox textarea')
+    .first()
+    .waitFor({ state: 'visible', timeout: 15000 });
 }
 
 async function search(page, text) {
@@ -158,9 +161,15 @@ runScenario('search-scope', async ({ app, page, log }) => {
     log('Everything: gitignored repoA/gen/out.js appears ✓');
 
     await page.click(`.session[data-sessionid="${otherId}"] .session__name`);
-    await page.waitForSelector(`.session--active[data-sessionid="${otherId}"]`, { timeout: 10000 });
+    await page
+      .locator(`.session--active[data-sessionid="${otherId}"]`)
+      .first()
+      .waitFor({ timeout: 10000 });
     await page.click(`.session[data-sessionid="${sid}"] .session__name`);
-    await page.waitForSelector(`.session--active[data-sessionid="${sid}"]`, { timeout: 10000 });
+    await page
+      .locator(`.session--active[data-sessionid="${sid}"]`)
+      .first()
+      .waitFor({ timeout: 10000 });
     await openFilesTab(page);
     if (!(await page.isVisible('.search__scopechip'))) await search(page, NEEDLE);
     await waitOrFail(

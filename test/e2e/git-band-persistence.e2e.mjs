@@ -62,7 +62,7 @@ runScenario('git-band-persistence', async ({ page, log }) => {
   // Conduit's own checkout: a real repo, so the chip resolves a branch.
   const sid = await openSession(page, { path: REPO.replace(/\\/g, '/') });
   log('session running:', sid);
-  await page.waitForSelector('.termpane', { state: 'attached', timeout: 25000 });
+  await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
   await openChangesTab(page);
   await page.waitForFunction(
     () => document.querySelector('.repo-head .branch-chip')?.disabled === false,

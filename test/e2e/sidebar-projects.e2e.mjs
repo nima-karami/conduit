@@ -102,13 +102,13 @@ const liveRegion = (page) =>
 
 async function spaceMenu(page, name, item) {
   await spaceOf(page, name).click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
   await page.locator('.ctxmenu__item', { hasText: exact(item) }).click();
 }
 
 async function escapeDialog(page) {
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 5000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 /** Kill every session and wait for the rail to be empty (the argv folder opens one at launch). */
@@ -138,7 +138,7 @@ try {
 
   // ── Empty states (AC 12) ─────────────────────────────────────────────────
   await killAll(page);
-  await page.waitForSelector('.sidebar .emptystate__title', { timeout: 5000 });
+  await page.locator('.sidebar .emptystate__title').first().waitFor({ timeout: 5000 });
   assert(
     (await page.textContent('.sidebar .emptystate__title')) === 'No agents yet',
     'first-run title',
@@ -184,7 +184,10 @@ try {
   const sAlpha = await openSession(page, { path: dirA, projectId: alphaId });
   const sBeta = await openSession(page, { path: dirB, roots: [dirR], projectId: betaId });
   const sLone = await openSession(page, { path: dirA });
-  await page.waitForSelector('.sidebar button[data-space-id="no-space"]', { timeout: 10000 });
+  await page
+    .locator('.sidebar button[data-space-id="no-space"]')
+    .first()
+    .waitFor({ timeout: 10000 });
   const order = await spaceNames(page);
   assert(
     JSON.stringify(order) === '["All","Alpha","Beta","No space"]',
@@ -292,7 +295,7 @@ try {
   // ── The Space menu's New agent in space opens New agent on that Space ────
   // (the old header's hover + is gone; the Space menu carries it, spec §3)
   await spaceOf(page, 'Beta').click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
   const spaceItems = await page.$$eval('.ctxmenu .ctxmenu__item .ctxmenu__label', (els) =>
     els.map((e) => e.textContent.trim()),
   );
@@ -302,15 +305,21 @@ try {
     `Space menu items, got ${JSON.stringify(spaceItems)}`,
   );
   await page.locator('.ctxmenu__item', { hasText: exact('New agent in space') }).click();
-  await page.waitForSelector('button.ns-chip__body[aria-label="Space: Beta"]', { timeout: 8000 });
+  await page
+    .locator('button.ns-chip__body[aria-label="Space: Beta"]')
+    .first()
+    .waitFor({ timeout: 8000 });
   await escapeDialog(page);
   log('Space menu New agent in space → New agent on Beta ✓');
 
   // ── Mod+N under All takes the last focused agent's Space ─────────────────
   await page.locator(`.session[data-sessionid="${sAlpha}"] .session__name`).click();
-  await page.waitForSelector(`.session--active[data-sessionid="${sAlpha}"]`, { timeout: 5000 });
+  await page
+    .locator(`.session--active[data-sessionid="${sAlpha}"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await page.keyboard.press('Control+N');
-  await page.waitForSelector('button.ns-chip__body[aria-label="Space: Alpha2"]', {
+  await page.locator('button.ns-chip__body[aria-label="Space: Alpha2"]').first().waitFor({
     timeout: 8000,
   });
   await escapeDialog(page);
@@ -318,25 +327,25 @@ try {
 
   // ── Open board selects the project's session and shows the board ─────────
   await spaceMenu(page, 'Beta', 'Open board');
-  await page.waitForSelector('.board', { state: 'visible', timeout: 8000 });
+  await page.locator('.board').first().waitFor({ state: 'visible', timeout: 8000 });
   const activeCard = await page.getAttribute('.session--active', 'data-sessionid');
   assert(activeCard === sBeta, `Open board should select Beta's session, got ${activeCard}`);
   await runCommand(page, 'Open editor');
-  await page.waitForSelector('.board', { state: 'detached', timeout: 5000 });
+  await page.locator('.board').first().waitFor({ state: 'detached', timeout: 5000 });
   log('Open board → Beta session active, Board shown ✓');
 
   // ── Shift+F10 on a Space row opens its menu, first item highlighted ──────
   const betaSpace = spaceOf(page, 'Beta');
   await betaSpace.focus();
   await page.keyboard.press('Shift+F10');
-  await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
   const activeItem = await page.textContent('.ctxmenu__item--active');
   assert(
     activeItem?.trim() === 'New agent in space',
     `keyboard menu should highlight its first item, got ${activeItem}`,
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   assert(
     await betaSpace.evaluate((el) => document.activeElement === el),
     'Escape returns focus to the Space row',
@@ -375,7 +384,7 @@ try {
 
   // ── Delete: Enter cancels; the danger button deletes; sessions go standalone ─
   await spaceMenu(page, 'Alpha2', 'Delete space…');
-  await page.waitForSelector('.confirm', { timeout: 5000 });
+  await page.locator('.confirm').first().waitFor({ timeout: 5000 });
   assert((await page.textContent('.confirm__title')) === 'Delete “Alpha2”?', 'delete dialog title');
   const msg = await page.textContent('.confirm__msg');
   assert(
@@ -384,7 +393,7 @@ try {
     `delete dialog copy, got ${msg}`,
   );
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.confirm', { state: 'detached', timeout: 5000 });
+  await page.locator('.confirm').first().waitFor({ state: 'detached', timeout: 5000 });
   await assertAbsentFor(
     page,
     500,
@@ -450,7 +459,10 @@ try {
   const card = (id) => page.locator(`.sidebar .session[data-sessionid="${id}"]`);
   const beforeActivate = await page.evaluate((sid) => (window.__capBy?.[sid] ?? '').length, sLone);
   await card(sLone).locator('.session__name').click();
-  await page.waitForSelector(`.session--active[data-sessionid="${sLone}"]`, { timeout: 5000 });
+  await page
+    .locator(`.session--active[data-sessionid="${sLone}"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   // The replay can contain an old prompt, and the relaunch banner itself ends in ANSI bytes.
   // Wait for the banner first so the prompt check measures the new shell's readiness.
   await page.waitForFunction(
@@ -501,9 +513,9 @@ try {
 
   async function openPicker(id) {
     await card(id).click({ button: 'right', position: { x: 30, y: 10 } });
-    await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+    await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
     await page.locator('.ctxmenu__item', { hasText: exact('Move to space…') }).click();
-    await page.waitForSelector('.projpicker', { timeout: 5000 });
+    await page.locator('.projpicker').first().waitFor({ timeout: 5000 });
   }
 
   await openPicker(sLone);
@@ -730,7 +742,9 @@ try {
   assert(kill.wins, 'the revealed × is not the hit target at its centre');
   await page.mouse.click(kill.x, kill.y);
   const confirmShown = await page
-    .waitForSelector('.confirm', { timeout: 1500 })
+    .locator('.confirm')
+    .first()
+    .waitFor({ timeout: 1500 })
     .then(() => true)
     .catch(() => false);
   if (confirmShown) await page.click('.confirm .btn--danger');

@@ -144,7 +144,7 @@ runScenario('multi-repo', async ({ page, log }) => {
 
   // The header ··· holds the View radio pair; the per-repo bulk items are listed disabled (L11).
   await page.click('.changes__kebab');
-  await page.waitForSelector('.ctxmenu [role="menuitemradio"]', {
+  await page.locator('.ctxmenu [role="menuitemradio"]').first().waitFor({
     state: 'visible',
     timeout: 5000,
   });
@@ -186,7 +186,7 @@ runScenario('multi-repo', async ({ page, log }) => {
     `All view: Stash / Pop / Discard all disabled with the per-repo title: ${JSON.stringify(kebab.perRepo)}`,
   );
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   log('header ··· : 2 menuitemradio; Stash / Pop / Discard disabled with the per-repo title ✓');
 
   // Switch to the Active repo view through the header ··· radio; the pin/Auto assertions below

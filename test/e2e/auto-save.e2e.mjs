@@ -259,14 +259,17 @@ async function phaseConflictedBackground({ app, page, root, log }) {
   assert(disk(root, 'cb1.ts') === 'theirs\n', 'the background conflict wrote nothing');
   const before = (await writesTo(app, 'cb1.ts')).length;
   await tab(page, 'cb1.ts').click({ button: 'middle' });
-  await page.waitForSelector('.confirm[role="alertdialog"]', { timeout: 5000 });
+  await page.locator('.confirm[role="alertdialog"]').first().waitFor({ timeout: 5000 });
   const msg = await page.locator('.confirm__msg').first().textContent();
   assert(
     msg?.startsWith("Couldn't save automatically: The file changed on disk."),
     `the prompt names the reason, got "${msg}"`,
   );
   await page.locator('.confirm__actions button', { hasText: 'Save' }).first().click();
-  await page.waitForSelector('.confirm[role="alertdialog"]', { state: 'detached', timeout: 5000 });
+  await page
+    .locator('.confirm[role="alertdialog"]')
+    .first()
+    .waitFor({ state: 'detached', timeout: 5000 });
   await sleep(300);
   assert((await tab(page, 'cb1.ts').count()) === 1, 'Save during a conflict leaves the tab open');
   assert(disk(root, 'cb1.ts') === 'theirs\n', 'Save during a conflict writes nothing');

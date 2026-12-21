@@ -58,10 +58,13 @@ async function accept(page, home) {
 }
 
 const tabOf = (page, file) =>
-  page.waitForSelector(`[data-tabid="${`file:${file}`.replaceAll('"', '\\"')}"]`, {
-    state: 'attached',
-    timeout: 15_000,
-  });
+  page
+    .locator(`[data-tabid="${`file:${file}`.replaceAll('"', '\\"')}"]`)
+    .first()
+    .waitFor({
+      state: 'attached',
+      timeout: 15_000,
+    });
 
 await runScenario(
   'mac-open-file',

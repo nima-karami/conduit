@@ -86,17 +86,17 @@ runScenario('commit-review-bounds', async ({ page, log }) => {
   await openSession(page, { path: dir.replace(/\\/g, '/') });
 
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 15000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 15000 });
 
   // Top row is the huge commit. Open it in Review and start the clock: everything below has to
   // happen inside the budget, which the pre-fix quadratic parse blows through.
   const t0 = Date.now();
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__review-commit', { state: 'visible', timeout: 15000 });
+  await page.locator('.gh__review-commit').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.click('.gh__review-commit');
 
-  await page.waitForSelector('.review', { state: 'attached', timeout: 20000 });
-  await page.waitForSelector('.review .rcard[data-path="gen.txt"]', {
+  await page.locator('.review').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.locator('.review .rcard[data-path="gen.txt"]').first().waitFor({
     state: 'attached',
     timeout: 20000,
   });
@@ -174,10 +174,10 @@ runScenario('commit-review-bounds', async ({ page, log }) => {
 
   // ---- Error channel: a bogus-but-hex sha must land on the error EmptyState, not eternal loading.
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 10000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 10000 });
   const bogus = 'dead'.repeat(10);
   await page.fill('.commit-picker .git-branch-menu__filter', bogus);
-  await page.waitForSelector('.commit-picker__list button:has(.commit-picker__subject)', {
+  await page.locator('.commit-picker__list button:has(.commit-picker__subject)').first().waitFor({
     state: 'visible',
     timeout: 8000,
   });

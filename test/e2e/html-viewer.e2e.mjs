@@ -76,12 +76,12 @@ runScenario('html-viewer', async ({ app, page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const row = (name) => page.locator('.filerow', { hasText: name }).first();
 
   // ── An .html file opens RENDERED, not in the editor ──────────────────────
   await row('report.html').click();
-  await page.waitForSelector('.htmlview__frame', { state: 'attached', timeout: 20000 });
+  await page.locator('.htmlview__frame').first().waitFor({ state: 'attached', timeout: 20000 });
   const src = await page.getAttribute('.htmlview__frame', 'src');
   assert(
     src?.startsWith('conduit-preview://'),
@@ -133,7 +133,7 @@ runScenario('html-viewer', async ({ app, page, log }) => {
 
   // ── The network is blocked, and the user is told by whom ─────────────────
   assert(probe.net === 'blocked', `a remote resource load must be cancelled, got ${probe.net}`);
-  await page.waitForSelector('.htmlview__bar', { timeout: 10000 });
+  await page.locator('.htmlview__bar').first().waitFor({ timeout: 10000 });
   const barText = await page.locator('.htmlview__bar-text').first().textContent();
   assert(
     /cdn\.example\.invalid/.test(barText ?? ''),
@@ -148,7 +148,10 @@ runScenario('html-viewer', async ({ app, page, log }) => {
   // ── The tab's menu offers the page's own entries, after the path ones ────
   const htmlTab = page.locator('.tabbar [role="tab"]', { hasText: 'report.html' });
   await htmlTab.dblclick(); // a preview tab's menu has an extra Keep Open
-  await page.waitForSelector('.tabbar [role="tab"][aria-selected="true"]:not(.tab--preview)');
+  await page
+    .locator('.tabbar [role="tab"][aria-selected="true"]:not(.tab--preview)')
+    .first()
+    .waitFor();
   await htmlTab.click({ button: 'right' });
   await assertMenuGroups(page, 'HTML editor tab', [
     [
@@ -163,12 +166,12 @@ runScenario('html-viewer', async ({ app, page, log }) => {
     ['Split Right', 'Move to Other Group'],
   ]);
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached' });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached' });
   log('the HTML tab menu adds View source and Open externally to the path group ✓');
 
   // ── Source toggle round-trips ────────────────────────────────────────────
   await page.locator('.viewer__toggle', { hasText: 'View source' }).first().click();
-  await page.waitForSelector('.docpanel .monaco-editor', { timeout: 20000 });
+  await page.locator('.docpanel .monaco-editor').first().waitFor({ timeout: 20000 });
   assert(
     (await page.locator('.htmlview__frame').count()) === 0,
     'the guest is gone in source view',
@@ -180,7 +183,7 @@ runScenario('html-viewer', async ({ app, page, log }) => {
   log('View source shows the HTML in Monaco ✓');
 
   await page.locator('.viewer__toggle', { hasText: 'View rendered' }).first().click();
-  await page.waitForSelector('.htmlview__frame', { state: 'attached', timeout: 20000 });
+  await page.locator('.htmlview__frame').first().waitFor({ state: 'attached', timeout: 20000 });
   log('View rendered brings the page back ✓');
 
   // ── A non-HTML file is untouched by any of this ──────────────────────────

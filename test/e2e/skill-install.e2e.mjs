@@ -49,7 +49,7 @@ try {
   // 2) UI path: open Settings → Skills and install a skill to user-global via a real click.
   await page.locator('.footbtn[title^="Settings"]').click();
   await page.locator('.settings__navitem', { hasText: 'Skills' }).click();
-  await page.waitForSelector('.skillrow', { timeout: 5000 });
+  await page.locator('.skillrow').first().waitFor({ timeout: 5000 });
   const rows = await page.locator('.skillrow').count();
   assert(rows >= 2, `the Skills panel should list the bundled skills (saw ${rows})`);
 

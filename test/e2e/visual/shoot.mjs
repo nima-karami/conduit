@@ -420,7 +420,7 @@ const SCENES = {
 
   async review({ page, shot, nap }) {
     await openReview(page);
-    await page.waitForSelector('.review__head', { state: 'visible', timeout: 20000 });
+    await page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 20000 });
     await nap(4000);
     await shot('review');
   },
@@ -529,7 +529,7 @@ const SCENES = {
    */
   async 'review-commit'({ click, page, shot, nap }) {
     await openReview(page);
-    await page.waitForSelector('.review__head', { state: 'visible', timeout: 20000 });
+    await page.locator('.review__head').first().waitFor({ state: 'visible', timeout: 20000 });
     await nap(4000);
     await click('.review__source');
     await nap(1500);
@@ -1027,7 +1027,7 @@ async function runTheme(theme, sceneNames, repo) {
         (p) => window.agentDeck.post({ type: 'openRepo', path: p, agentId: 'shell:pwsh' }),
         repo,
       );
-      await page.waitForSelector('.termpane', { state: 'attached', timeout: 25_000 });
+      await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25_000 });
       await sleep(4000);
       sessionId = await page.evaluate(() => (window.__sessions || []).slice(-1)[0]?.id);
       // One project holding the first session, so every shot shows the grouped rail with

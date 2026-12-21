@@ -25,7 +25,7 @@ function makeRepo(dir) {
 }
 
 async function assertReviewEmpty(page, how) {
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   const emptyText = await page.textContent('.review');
   assert(
     /Nothing to review/i.test(emptyText ?? ''),
@@ -40,7 +40,7 @@ runScenario('review-entry-point', async ({ page, log }) => {
   await openSession(page, { path: root.replace(/\\/g, '/') });
 
   await openChangesTab(page);
-  await page.waitForSelector('.changes__header .changes__review', {
+  await page.locator('.changes__header .changes__review').first().waitFor({
     state: 'visible',
     timeout: 20000,
   });
@@ -84,10 +84,10 @@ runScenario('review-entry-point', async ({ page, log }) => {
   // Close Review, collapse the pane, and reach Review by its shortcut alone. App shortcuts are
   // ignored while the terminal has focus, so move focus off it first.
   await page.locator('.tab--active .tab__close').click();
-  await page.waitForSelector('.review', { state: 'detached', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'detached', timeout: 10000 });
   await page.click('.topbar__logo');
   await page.keyboard.press('Control+Shift+E');
-  await page.waitForSelector('.rightpane', { state: 'hidden', timeout: 8000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'hidden', timeout: 8000 });
   await page.keyboard.press('Control+Shift+R');
   await assertReviewEmpty(page, 'Mod+Shift+R with the pane collapsed');
   log('pane collapsed: Mod+Shift+R opens Review ✓');

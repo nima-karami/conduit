@@ -47,18 +47,18 @@ try {
 
   // Open the command palette in command mode and run "Open web page…".
   await page.click('.omnibar');
-  await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10000 });
+  await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.fill('.palette__input', '>open web page');
-  await page.waitForSelector('.palette__title', { timeout: 8000 });
+  await page.locator('.palette__title').first().waitFor({ timeout: 8000 });
   await page.keyboard.press('Enter');
 
   // The URL prompt modal → submit the fixture URL.
-  await page.waitForSelector('.modal__input', { state: 'visible', timeout: 8000 });
+  await page.locator('.modal__input').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.fill('.modal__input', FIXTURE);
   await page.keyboard.press('Enter');
 
   // The <webview> mounts with the fixture src.
-  await page.waitForSelector('.webview__frame', { state: 'attached', timeout: 10000 });
+  await page.locator('.webview__frame').first().waitFor({ state: 'attached', timeout: 10000 });
   const src = await page.getAttribute('.webview__frame', 'src');
   assert(src === FIXTURE, `webview src is the fixture URL (got ${src})`);
   log('PASS: <webview> mounted with fixture src ✓');
@@ -82,7 +82,7 @@ try {
   // Address-bar navigation to a dead port → in-tab error panel (not a blank frame).
   await page.fill('.webview__address', 'http://127.0.0.1:1/');
   await page.press('.webview__address', 'Enter');
-  await page.waitForSelector('.webview__error', { state: 'visible', timeout: 15000 });
+  await page.locator('.webview__error').first().waitFor({ state: 'visible', timeout: 15000 });
   log('PASS: failed load shows the in-tab error panel ✓');
 
   await launched.cleanup();

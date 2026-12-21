@@ -94,7 +94,7 @@ runScenario('hunk-staging', async ({ app, page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await openReview(page);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 20000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 20000 });
   log('review open ✓');
 
   const hunks = (name) => page.locator(`.review .rcard[data-path="${name}"] .rhunk`);
@@ -131,7 +131,7 @@ runScenario('hunk-staging', async ({ app, page, log }) => {
   // ---- (2) Discard, on the CRLF fixture --------------------------------------------------
   await waitForCard(page, 'crlf.txt');
   await (await act('crlf.txt', 0, 'Discard')).click();
-  await page.waitForSelector('.confirm', { state: 'visible', timeout: 10000 });
+  await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 10000 });
   const msg = (await page.textContent('.confirm__msg')) ?? '';
   assert(msg.includes('reverted to the index'), `confirm copy should name the index; got "${msg}"`);
   await page.locator('.confirm .btn--danger').click();
@@ -145,7 +145,7 @@ runScenario('hunk-staging', async ({ app, page, log }) => {
   await page.getByRole('radio', { name: 'All', exact: true }).click();
   await waitForScope(page, 'All');
   await waitForCard(page, 'staged.txt');
-  await page.waitForSelector('.review .rcard[data-path="staged.txt"] .rhunk__act', {
+  await page.locator('.review .rcard[data-path="staged.txt"] .rhunk__act').first().waitFor({
     state: 'attached',
     timeout: 15000,
   });

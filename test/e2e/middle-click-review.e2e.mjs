@@ -114,7 +114,7 @@ runScenario('middle-click-review', async ({ app, page, log }) => {
 
   await openSession(page, { path: root });
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   const cardsReady = await page
     .waitForFunction(
       () =>
@@ -196,7 +196,7 @@ runScenario('middle-click-review', async ({ app, page, log }) => {
 
   // S8: History commit file row → pinned commit-diff tab, background
   await openHistory(page);
-  await page.waitForSelector('.gh__row', { state: 'attached', timeout: 15000 });
+  await page.locator('.gh__row').first().waitFor({ state: 'attached', timeout: 15000 });
   await page
     .locator('.gh__row', { has: page.locator('.gh__subject', { hasText: /^change 1$/ }) })
     .first()

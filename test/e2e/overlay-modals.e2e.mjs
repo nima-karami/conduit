@@ -181,7 +181,10 @@ async function overlayModals({ page, log }) {
     );
     el?.closest('.filerow')?.click();
   });
-  await page.waitForSelector('.mermaid-diagram__svg svg', { state: 'attached', timeout: 30000 });
+  await page
+    .locator('.mermaid-diagram__svg svg')
+    .first()
+    .waitFor({ state: 'attached', timeout: 30000 });
   await page.evaluate(() => document.querySelector('.mermaid-diagram__expand')?.click());
   await page.waitForFunction(
     () => {
@@ -216,7 +219,7 @@ async function overlayModals({ page, log }) {
 
   // ── (1) Explorer name-collision confirm is centred on the WINDOW ────────────────────────────
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 20000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 20000 });
 
   const aDir = join(rootA, 'a');
   const bDir = join(rootA, 'b');
@@ -287,9 +290,9 @@ async function overlayModals({ page, log }) {
 
   // ── Displacement: pushing a modal (Settings) dismisses an already-open ContextMenu (N7) ─────
   await (await rowByPath(page, join(rootA, 'diagram.md'))).click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.press('Control+,');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.locator('.settings__navitem').first().waitFor({ state: 'visible', timeout: 5000 });
   assert(
     (await page.locator('.ctxmenu').count()) === 0,
@@ -311,10 +314,10 @@ async function overlayModals({ page, log }) {
   await page.click('.topbar__logo');
   if (await page.isVisible('.rightpane')) {
     await page.keyboard.press('Control+Shift+E');
-    await page.waitForSelector('.rightpane', { state: 'detached', timeout: 8000 });
+    await page.locator('.rightpane').first().waitFor({ state: 'detached', timeout: 8000 });
   }
   await page.keyboard.press('Control+Shift+R');
-  await page.waitForSelector('.rightpane', { state: 'visible', timeout: 15000 });
+  await page.locator('.rightpane').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForFunction(
     () => document.querySelectorAll('.rightpane .review__navrow').length > 0,
     null,
@@ -353,7 +356,10 @@ async function overlayModals({ page, log }) {
   mkdirSync(join(rootC, '.conduit'), { recursive: true });
 
   await openSession(page, { path: rootC });
-  await page.waitForSelector('.xterm-helper-textarea', { state: 'attached', timeout: 20000 });
+  await page
+    .locator('.xterm-helper-textarea')
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
   let archOpened = false;
   for (let attempt = 0; attempt < 4 && !archOpened; attempt++) {
     await page
@@ -372,14 +378,18 @@ async function overlayModals({ page, log }) {
     }
     await page.keyboard.press('Control+Shift+P');
     const palette = await page
-      .waitForSelector('.palette', { state: 'visible', timeout: 3000 })
+      .locator('.palette')
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true)
       .catch(() => false);
     if (!palette) continue;
     await page.keyboard.type('architecture');
     await page.keyboard.press('Enter');
     archOpened = await page
-      .waitForSelector('.archnode', { timeout: 6000 })
+      .locator('.archnode')
+      .first()
+      .waitFor({ timeout: 6000 })
       .then(() => true)
       .catch(() => false);
     if (!archOpened) await page.keyboard.press('Escape').catch(() => {});

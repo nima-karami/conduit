@@ -129,7 +129,7 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
   await page.keyboard.press('Control+Shift+t');
   assert(await waitActive(page, 'a.ts'), 'reopen skips a deleted top entry in a single press');
 
-  await page.waitForSelector('.monaco-editor :focus', { state: 'attached', timeout: 5000 });
+  await page.locator('.monaco-editor :focus').first().waitFor({ state: 'attached', timeout: 5000 });
   await page.keyboard.type('unsaved');
   const dirty = page.locator('.tabbar [role="tab"].tab--dirty', { hasText: 'a.ts' });
   await dirty.waitFor({ state: 'visible' });
@@ -186,7 +186,7 @@ runScenario('reopen-closed-tabs', async ({ app, page }) => {
 
   await open('x.ts');
   await tab('b.ts').click();
-  await page.waitForSelector('.monaco-editor :focus', { state: 'attached' });
+  await page.locator('.monaco-editor :focus').first().waitFor({ state: 'attached' });
   await page.keyboard.type('unsaved');
   const dirtyBulkTab = page.locator('.tabbar [role="tab"].tab--dirty', { hasText: 'b.ts' });
   await dirtyBulkTab.waitFor({ state: 'visible' });

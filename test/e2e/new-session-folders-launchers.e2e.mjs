@@ -42,7 +42,7 @@ await runNewSession('new-session-folders-launchers', async ({ fx, log, launch, c
   );
   log('ranking: codex, claude, …, Shell ✓ (AC2)');
   await page.locator('.ns-more').click();
-  await page.waitForSelector('.ns-more-menu', { state: 'visible' });
+  await page.locator('.ns-more-menu').first().waitFor({ state: 'visible' });
   const more = await page.evaluate(() => {
     const m = document.querySelector('.ns-more-menu')?.getBoundingClientRect();
     const b = document.querySelector('.ns-more')?.getBoundingClientRect();
@@ -67,7 +67,7 @@ await runNewSession('new-session-folders-launchers', async ({ fx, log, launch, c
   );
   assert(more.last === '+ Custom command…', `More ends with + Custom command… (got ${more.last})`);
   await page.locator('.ns-more').click();
-  await page.waitForSelector('.ns-more-menu', { state: 'detached', timeout: 3000 });
+  await page.locator('.ns-more-menu').first().waitFor({ state: 'detached', timeout: 3000 });
   log('More: header, tags, custom row, right-aligned, second click closes ✓ (AC3)');
   await closeDialog(page);
 
@@ -77,7 +77,7 @@ await runNewSession('new-session-folders-launchers', async ({ fx, log, launch, c
   await page.locator('.ns-more__custom').click();
   await page.locator('input[aria-label="Command"]').fill('codex --x');
   await page.locator('.ns-custom .btn--primary', { hasText: 'Add' }).click();
-  await page.waitForSelector('.ns-custom', { state: 'detached', timeout: 8000 });
+  await page.locator('.ns-custom').first().waitFor({ state: 'detached', timeout: 8000 });
   const selected = await page.locator('.ns-launch .ns-pill[aria-checked="true"]').innerText();
   assert(selected === 'codex (2)', `the new launcher is the selected extra pill (got ${selected})`);
   const withCustom = await stateAgents(page);

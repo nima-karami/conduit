@@ -65,7 +65,7 @@ export async function editAt(page, line, column, text) {
 export async function deleteRow(page, name) {
   await row(page, name).click();
   await page.keyboard.press('Delete');
-  await page.waitForSelector('.confirm', { state: 'visible', timeout: 8000 });
+  await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger').click();
 }
 

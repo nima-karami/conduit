@@ -12,7 +12,7 @@ export const REVEAL =
 
 /** Asserts the open menu's groups, and that `danger` names exactly its destructive rows. */
 export async function assertMenuGroups(page, name, want, danger = []) {
-  await page.waitForSelector('.ctxmenu .ctxmenu__scroll .ctxmenu__item', { timeout: 8000 });
+  await page.locator('.ctxmenu .ctxmenu__scroll .ctxmenu__item').first().waitFor({ timeout: 8000 });
   const got = await page.evaluate(() => {
     const groups = [[]];
     const dangerous = [];

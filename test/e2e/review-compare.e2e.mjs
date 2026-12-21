@@ -64,7 +64,7 @@ const targetInput = `${DIALOG} .compare-dialog__slots .cmp-field:nth-child(3) .c
 async function pick(page, input, text) {
   await page.click(input);
   await page.fill(input, text);
-  await page.waitForSelector(`.cmp-combo__menu .cmp-combo__row`, {
+  await page.locator(`.cmp-combo__menu .cmp-combo__row`).first().waitFor({
     state: 'visible',
     timeout: 5000,
   });
@@ -74,11 +74,11 @@ async function pick(page, input, text) {
 /** Compare has no band button anymore: it is the picker's trailing "Compare refs…" row. */
 async function openCompareDialog(page) {
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 8000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 8000 });
   await page
     .locator('.commit-picker__list .commit-picker__row', { hasText: 'Compare refs…' })
     .click();
-  await page.waitForSelector(DIALOG, { state: 'visible', timeout: 8000 });
+  await page.locator(DIALOG).first().waitFor({ state: 'visible', timeout: 8000 });
 }
 
 runScenario('review-compare', async ({ app, page, log }) => {
@@ -88,7 +88,7 @@ runScenario('review-compare', async ({ app, page, log }) => {
 
   await openSession(page, { path: root.replace(/\\/g, '/') });
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   log('Review tab open');
 
   const headBefore = git(root, 'rev-parse', '--abbrev-ref', 'HEAD');
@@ -101,10 +101,10 @@ runScenario('review-compare', async ({ app, page, log }) => {
   await pick(page, targetInput, 'main');
   await page.screenshot({ path: shot });
   log(`screenshot (compare dialog): ${shot}`);
-  await page.waitForSelector(`${COMPARE_BTN}:not([disabled])`, { timeout: 5000 });
+  await page.locator(`${COMPARE_BTN}:not([disabled])`).first().waitFor({ timeout: 5000 });
   await page.click(COMPARE_BTN);
 
-  await page.waitForSelector('.review .rcard[data-path="main-only.txt"]', {
+  await page.locator('.review .rcard[data-path="main-only.txt"]').first().waitFor({
     state: 'visible',
     timeout: 15000,
   });
@@ -115,18 +115,18 @@ runScenario('review-compare', async ({ app, page, log }) => {
   log('dialog open (via source picker, remote↔local)');
   await pick(page, baseInput, 'origin/main');
   await pick(page, targetInput, 'main');
-  await page.waitForSelector(`${COMPARE_BTN}:not([disabled])`, { timeout: 5000 });
+  await page.locator(`${COMPARE_BTN}:not([disabled])`).first().waitFor({ timeout: 5000 });
   await page.click(COMPARE_BTN);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 15000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 15000 });
   log('remote↔local (origin/main…main) renders a diff ✓');
 
   // 3) Pasted SHA as base (the seed commit) ↔ main → main-only.txt.
   await openCompareDialog(page);
   await pick(page, baseInput, initSha);
   await pick(page, targetInput, 'main');
-  await page.waitForSelector(`${COMPARE_BTN}:not([disabled])`, { timeout: 5000 });
+  await page.locator(`${COMPARE_BTN}:not([disabled])`).first().waitFor({ timeout: 5000 });
   await page.click(COMPARE_BTN);
-  await page.waitForSelector('.review .rcard[data-path="main-only.txt"]', {
+  await page.locator('.review .rcard[data-path="main-only.txt"]').first().waitFor({
     state: 'visible',
     timeout: 15000,
   });
@@ -168,12 +168,12 @@ runScenario('review-compare', async ({ app, page, log }) => {
   const bogus = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
   await page.click(targetInput);
   await page.fill(targetInput, bogus);
-  await page.waitForSelector(`.cmp-combo__menu .cmp-combo__row`, {
+  await page.locator(`.cmp-combo__menu .cmp-combo__row`).first().waitFor({
     state: 'visible',
     timeout: 5000,
   });
   await page.press(targetInput, 'Enter');
-  await page.waitForSelector(`${COMPARE_BTN}:not([disabled])`, { timeout: 5000 });
+  await page.locator(`${COMPARE_BTN}:not([disabled])`).first().waitFor({ timeout: 5000 });
   await page.click(COMPARE_BTN);
   await page.waitForFunction(
     () =>
@@ -183,7 +183,7 @@ runScenario('review-compare', async ({ app, page, log }) => {
     null,
     { timeout: 15000 },
   );
-  await page.waitForSelector('.review .emptystate .btn--primary', {
+  await page.locator('.review .emptystate .btn--primary').first().waitFor({
     state: 'visible',
     timeout: 5000,
   });

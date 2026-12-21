@@ -427,7 +427,7 @@ runScenario('split-diff-map', async ({ app, page, log }) => {
     null,
     { timeout: 10000 },
   );
-  await page.waitForSelector('.diff-controls button[aria-label="Side-by-side view"]', {
+  await page.locator('.diff-controls button[aria-label="Side-by-side view"]').first().waitFor({
     state: 'attached',
     timeout: 10000,
   });

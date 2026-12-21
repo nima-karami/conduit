@@ -54,7 +54,7 @@ const norm = (p) =>
 
 const openMenuOn = async (page, name) => {
   await fileRow(page, name).first().click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   return menuRows(page);
 };
 
@@ -62,7 +62,7 @@ const openMenuOn = async (page, name) => {
 // selection is built, never between building one and right-clicking it.
 const closeMenu = async (page) => {
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 8000 });
 };
 
 runScenario('explorer-open-as-session', async ({ page, log }) => {
@@ -116,7 +116,7 @@ runScenario('explorer-open-as-session', async ({ page, log }) => {
 
   await page.locator('.ctxmenu__item').filter({ hasText: ITEM }).first().click();
 
-  await page.waitForSelector('.modal .modal__title', { state: 'visible', timeout: 8000 });
+  await page.locator('.modal .modal__title').first().waitFor({ state: 'visible', timeout: 8000 });
   const title = (await page.locator('.modal .modal__title').innerText()).trim();
   assert(title === 'New session', `the New Session dialog should open (got ${title})`);
 
@@ -128,7 +128,7 @@ runScenario('explorer-open-as-session', async ({ page, log }) => {
     `the dialog should preselect the folder (got ${shown}, want ${join(dir, 'pkg')})`,
   );
   // Once the host's probe lands, a real folder must read as present, never Not found.
-  await page.waitForSelector('.ns-folder--home[data-exists]', { timeout: 8000 });
+  await page.locator('.ns-folder--home[data-exists]').first().waitFor({ timeout: 8000 });
   assert(
     (await home.getAttribute('data-exists')) === 'true' &&
       (await home.locator('.ns-folder__missing').count()) === 0,
@@ -139,7 +139,7 @@ runScenario('explorer-open-as-session', async ({ page, log }) => {
   // AC14 (mf-files §2.8): in a session that belongs to project P, the item says where the new
   // session will land.
   await page.locator('.ns__foot .btn', { hasText: 'Cancel' }).click();
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 5000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 5000 });
   const created = await page.evaluate(
     () =>
       new Promise((resolve) => {
@@ -172,7 +172,7 @@ runScenario('explorer-open-as-session', async ({ page, log }) => {
     .first();
   await pkgRow.waitFor({ state: 'attached', timeout: 20000 });
   await pkgRow.click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   const hint = await page
     .locator('.ctxmenu .ctxmenu__item', { hasText: ITEM })
     .locator('.ctxmenu__hint')

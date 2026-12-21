@@ -37,7 +37,10 @@ await runScenario('terminal-kitty-keys', async ({ app, page, log }) => {
 
   const sid = await openSession(page, { path: work.replace(/\\/g, '/') });
   await page.locator(`.session[data-sessionid="${sid}"]`).click();
-  await page.waitForSelector(`.session--active[data-sessionid="${sid}"]`, { timeout: 5000 });
+  await page
+    .locator(`.session--active[data-sessionid="${sid}"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await page.waitForFunction((id) => !!window.__terms?.[id], sid, { timeout: 20000 });
   await page.waitForFunction((id) => (window.__terms?.[id]?.element?.offsetWidth ?? 0) > 0, sid, {
     timeout: 20000,

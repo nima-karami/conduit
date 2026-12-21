@@ -85,11 +85,11 @@ const inGuestAt = (page, url, js) =>
 
 async function openWeb(page, url, title) {
   await page.click('.omnibar');
-  await page.waitForSelector('.palette__input', { state: 'visible', timeout: 10000 });
+  await page.locator('.palette__input').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.fill('.palette__input', '>open web page');
-  await page.waitForSelector('.palette__title', { timeout: 8000 });
+  await page.locator('.palette__title').first().waitFor({ timeout: 8000 });
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.modal__input', { state: 'visible', timeout: 8000 });
+  await page.locator('.modal__input').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.fill('.modal__input', url);
   await page.keyboard.press('Enter');
   await waitShown(page, 1, title, 'E10');
@@ -109,7 +109,10 @@ async function moveToOther(page, from, title) {
 /** E10: moving either of two web tabs to the other group and back reloads neither (D9). */
 async function phaseWebMove(page, server) {
   await page.locator(`${G(1)} .monaco-editor`).click();
-  await page.waitForSelector(`${G(1)}[data-active="true"]`, { timeout: 5000 });
+  await page
+    .locator(`${G(1)}[data-active="true"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   const pages = Object.entries(WEB_PAGES).map(([p, title]) => ({
     url: new URL(p, server.url).href,
     title,
@@ -130,7 +133,9 @@ async function phaseWebMove(page, server) {
   const [a, b] = pages;
   await moveToOther(page, 1, a.title);
   await page
-    .waitForSelector(webFrame(2), { state: 'attached', timeout: 5000 })
+    .locator(webFrame(2))
+    .first()
+    .waitFor({ state: 'attached', timeout: 5000 })
     .catch(() => assert(false, 'E10: no visible web host in the right group'));
   await check('A → right');
   await moveToOther(page, 2, a.title);
@@ -145,7 +150,10 @@ async function phaseWebMove(page, server) {
 /** Web focus (Decisions Needed #4): a click inside the right group's guest activates that group. */
 async function phaseWebFocus(page) {
   await page.locator(`${G(1)} .monaco-editor`).click();
-  await page.waitForSelector(`${G(1)}[data-active="true"]`, { timeout: 5000 });
+  await page
+    .locator(`${G(1)}[data-active="true"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   const box = await page.locator(webFrame(2)).boundingBox();
   assert(box, 'WF: the right group has no visible web frame');
   await inGuest(
@@ -155,7 +163,9 @@ async function phaseWebFocus(page) {
   );
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   const reached = await page
-    .waitForSelector(`${G(2)}[data-active="true"]`, { timeout: 5000 })
+    .locator(`${G(2)}[data-active="true"]`)
+    .first()
+    .waitFor({ timeout: 5000 })
     .then(() => true)
     .catch(() => false);
   const guest = await inGuest(page, 2, '({ downs: window.__downs, focused: document.hasFocus() })');
@@ -262,7 +272,10 @@ async function phaseCursorMove(page) {
   assert(before === 20, `CM: the click put the cursor on line ${before}, not 20`);
   await page.keyboard.press('Control+Alt+ArrowRight');
   await waitShown(page, 2, 'long.ts', 'CM');
-  await page.waitForSelector(`${G(2)} .viewer__monaco .monaco-editor`, { timeout: 10000 });
+  await page
+    .locator(`${G(2)} .viewer__monaco .monaco-editor`)
+    .first()
+    .waitFor({ timeout: 10000 });
   await sleep(500);
   const after = await cursorLine(page, 2);
   assert(after === 20, `CM: the moved editor's cursor is on line ${after}, not 20`);

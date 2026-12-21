@@ -95,12 +95,18 @@ runScenario('split-editor-focus-views', async ({ page, log }) => {
   await openReview(page);
   at.review = await tabIndexShowing(VIEWS.review.shown);
   await openHistory(page);
-  await page.waitForSelector(`${G(1)} .gh__row`, { state: 'attached', timeout: 15000 });
+  await page
+    .locator(`${G(1)} .gh__row`)
+    .first()
+    .waitFor({ state: 'attached', timeout: 15000 });
   at.history = await tabIndexShowing(VIEWS.history.shown);
   await page.click('.gh__row', { force: true });
-  await page.waitForSelector('.gh__detail .commitview .gh__file', { timeout: 15000 });
+  await page.locator('.gh__detail .commitview .gh__file').first().waitFor({ timeout: 15000 });
   await page.click('.gh__detail .commitview .gh__file', { force: true });
-  await page.waitForSelector(`${G(1)} ${VIEWS['commit-diff'].shown}`, { timeout: 15000 });
+  await page
+    .locator(`${G(1)} ${VIEWS['commit-diff'].shown}`)
+    .first()
+    .waitFor({ timeout: 15000 });
   at['commit-diff'] = await tabIndexShowing(VIEWS['commit-diff'].shown);
   log('tab indexes', JSON.stringify(at));
   assert(
@@ -122,7 +128,9 @@ runScenario('split-editor-focus-views', async ({ page, log }) => {
     await sleep(300);
     await page.keyboard.press('Control+Tab');
     await page
-      .waitForSelector(`${G(1)} ${view.shown}`, { state: 'visible', timeout: 10000 })
+      .locator(`${G(1)} ${view.shown}`)
+      .first()
+      .waitFor({ state: 'visible', timeout: 10000 })
       .catch(() => assert(false, `VF ${kind}: Ctrl+Tab did not show it`));
     await expectFocusIn(`VF Ctrl+Tab onto ${kind}`, 1, view.focused, kind !== 'commit-diff');
     if (kind !== 'commit-diff') {
@@ -159,7 +167,10 @@ runScenario('split-editor-focus-views', async ({ page, log }) => {
     .locator(`${G(2)} .monaco-editor .view-lines`)
     .first()
     .click();
-  await page.waitForSelector(`${G(2)}[data-active="true"]`, { timeout: 5000 });
+  await page
+    .locator(`${G(2)}[data-active="true"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await page.evaluate((sel) => document.querySelector(`${sel} .tabbar__split`).click(), G(1));
   const sb = await waitShown(page, 2, 'a.ts', 'SB bare left split button').then(
     () => null,
@@ -170,12 +181,18 @@ runScenario('split-editor-focus-views', async ({ page, log }) => {
 
   // FG: the Review in group 1 is already mounted when the command lands on it.
   await docTabs.nth(at.review).click();
-  await page.waitForSelector(`${G(1)} .review`, { state: 'visible', timeout: 10000 });
+  await page
+    .locator(`${G(1)} .review`)
+    .first()
+    .waitFor({ state: 'visible', timeout: 10000 });
   await page
     .locator(`${G(2)} .monaco-editor .view-lines`)
     .first()
     .click();
-  await page.waitForSelector(`${G(2)}[data-active="true"]`, { timeout: 5000 });
+  await page
+    .locator(`${G(2)}[data-active="true"]`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.palette__input').fill('>Focus Left Editor Group');

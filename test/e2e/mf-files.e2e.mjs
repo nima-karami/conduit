@@ -322,7 +322,7 @@ async function phaseActions({ app, page, log, sid }) {
 
   // D16/AC17: a dirty tab under the folder refuses the remove and posts nothing.
   await rowIn(page, 'ci-image', 'b.txt').first().dblclick();
-  await page.waitForSelector('.monaco-editor', { timeout: 15000 });
+  await page.locator('.monaco-editor').first().waitFor({ timeout: 15000 });
   await page.locator('.monaco-editor .view-lines').first().click();
   await page.keyboard.press('End');
   await page.keyboard.type('x');

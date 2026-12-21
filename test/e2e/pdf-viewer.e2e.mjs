@@ -66,7 +66,7 @@ try {
   });
 
   // ── Assertion 1: viewer mounts + pages render to canvas ──────────────────────
-  await page.waitForSelector('.pdfview', { state: 'attached', timeout: 20000 });
+  await page.locator('.pdfview').first().waitFor({ state: 'attached', timeout: 20000 });
   // A rendered canvas with non-zero dimensions proves the worker decoded a page.
   await page.waitForFunction(
     () => {
@@ -114,9 +114,9 @@ try {
 
   // ── Assertion 4: find highlights a known term ────────────────────────────────
   await page.click('.pdfview__btn[aria-label="Find"]');
-  await page.waitForSelector('.pdfview__findinput', { state: 'visible', timeout: 10000 });
+  await page.locator('.pdfview__findinput').first().waitFor({ state: 'visible', timeout: 10000 });
   await page.fill('.pdfview__findinput', 'Conduit');
-  await page.waitForSelector('.pdfview__hl', { state: 'attached', timeout: 15000 });
+  await page.locator('.pdfview__hl').first().waitFor({ state: 'attached', timeout: 15000 });
   const hlCount = await page.evaluate(() => document.querySelectorAll('.pdfview__hl').length);
   assert(hlCount > 0, 'find must produce at least one highlighted span');
   const findCount = await page.evaluate(
@@ -126,9 +126,9 @@ try {
 
   // ── Assertion 5: outline sidebar lists the fixture's entries ──────────────────
   await page.click('.pdfview__btn[aria-label="Toggle sidebar"]');
-  await page.waitForSelector('.pdfview__sidebar', { state: 'visible', timeout: 10000 });
+  await page.locator('.pdfview__sidebar').first().waitFor({ state: 'visible', timeout: 10000 });
   // Outline is the default sidebar tab.
-  await page.waitForSelector('.pdfview__outitem', { state: 'attached', timeout: 15000 });
+  await page.locator('.pdfview__outitem').first().waitFor({ state: 'attached', timeout: 15000 });
   const outlineTitles = await page.evaluate(() =>
     Array.from(document.querySelectorAll('.pdfview__outitem')).map((e) => e.textContent),
   );

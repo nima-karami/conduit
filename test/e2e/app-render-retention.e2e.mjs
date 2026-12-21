@@ -134,7 +134,7 @@ runScenario('app-render-retention', async ({ app, page, log }) => {
   // Review has the same kind of callbacks over its file list and its hunk host, which change one
   // after the other when a file changes on disk, and holding a host held the App render behind it.
   await openReview(page);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 20000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 20000 });
   let lines = 2;
   const editUnderReview = async (rounds) => {
     for (let i = 0; i < rounds; i++) {

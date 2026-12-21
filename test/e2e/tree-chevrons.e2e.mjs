@@ -44,7 +44,7 @@ function makeRepo(dir) {
 async function showTab(page, name) {
   if (name === 'Changes') return openChangesTab(page);
   await showRightView(page, 'files');
-  await page.waitForSelector('.files__bar', { state: 'visible', timeout: 15000 });
+  await page.locator('.files__bar').first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 /** Rect of the first element matching `sel` (optionally under the nth match of `scope`). */
@@ -175,9 +175,9 @@ async function runTheme(theme) {
   try {
     await openSession(page, { path: home, roots: [home, ref] });
     await openChangesTab(page);
-    await page.waitForSelector('.change', { timeout: 20000 });
+    await page.locator('.change').first().waitFor({ timeout: 20000 });
     await showTab(page, 'Files');
-    await page.waitForSelector('.files-section__tree .filerow', { timeout: 15000 });
+    await page.locator('.files-section__tree .filerow').first().waitFor({ timeout: 15000 });
 
     // AC1
     const ac1 = await page.evaluate(() =>
@@ -213,7 +213,7 @@ async function runTheme(theme) {
     });
 
     await showTab(page, 'Changes');
-    await page.waitForSelector('.repo-head .treechev', { timeout: 15000 });
+    await page.locator('.repo-head .treechev').first().waitFor({ timeout: 15000 });
     const headChev = await rect(page, '.repo-head .treechev');
     const headGlyphAll = await rect(page, '.repo-head__glyph');
     assert(
@@ -261,13 +261,13 @@ async function runTheme(theme) {
 
     // AC3: Active view keeps the glyph column.
     await pickView(page, 'Active repo');
-    await page.waitForSelector('.repo-head .treechev-spacer--head', {
+    await page.locator('.repo-head .treechev-spacer--head').first().waitFor({
       state: 'attached',
       timeout: 8000,
     });
     const headGlyphActive = await rect(page, '.repo-head__glyph');
     await pickView(page, 'All repos');
-    await page.waitForSelector('.repo-head__chev', { timeout: 8000 });
+    await page.locator('.repo-head__chev').first().waitFor({ timeout: 8000 });
     assert(
       near(filesIcon.left, headGlyphAll.left) && near(headGlyphAll.left, headGlyphActive.left),
       t(

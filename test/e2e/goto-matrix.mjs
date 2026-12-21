@@ -191,7 +191,7 @@ export async function openDoc(app, page, sessionId, absPath) {
  */
 export async function openViaTree(page, rootPath, relParts) {
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const root = rootPath.replace(/\\/g, '/');
   const levels = relParts.map((_, i) => `${root}/${relParts.slice(0, i + 1).join('/')}`);
   const leaf = levels[levels.length - 1];
@@ -558,7 +558,7 @@ export async function trigger(page, kind, label = 'Go to Definition') {
       return { x: r.left + vp.left + 2, y: r.top + vp.top + vp.height / 2 };
     });
     await page.mouse.click(at.x, at.y, { button: 'right' });
-    await page.waitForSelector('.ctxmenu', { timeout: 8000 });
+    await page.locator('.ctxmenu').first().waitFor({ timeout: 8000 });
     // A real right-click also moves the caret, and the synthesized coordinate lands a pixel
     // or two off inside proportional glyphs — which would silently change WHICH symbol the
     // row is asking about. Restore the position the row chose; the menu dispatch (the thing
@@ -649,7 +649,9 @@ export async function readNavMenu(page) {
   });
   await page.mouse.click(at.x, at.y, { button: 'right' });
   const opened = await page
-    .waitForSelector('.ctxmenu', { timeout: 4000 })
+    .locator('.ctxmenu')
+    .first()
+    .waitFor({ timeout: 4000 })
     .then(() => true)
     .catch(() => false);
   if (!opened) return { opened: false, rows: [] };

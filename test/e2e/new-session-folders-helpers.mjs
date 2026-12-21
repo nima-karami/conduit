@@ -155,7 +155,7 @@ export const folderNames = (page) =>
 
 export async function openDialog(page) {
   await page.locator('button[aria-label="New agent"]').first().click();
-  await page.waitForSelector('.modal.ns', { state: 'visible', timeout: 10000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'visible', timeout: 10000 });
   // A menu opened while modal-pop still animates can close itself (learnings, mf-changes fix1).
   await page.waitForFunction(
     () => (document.querySelector('.modal.ns')?.getAnimations({ subtree: true }).length ?? 1) === 0,
@@ -166,7 +166,7 @@ export async function openDialog(page) {
 
 export async function closeDialog(page) {
   await page.locator('.ns__foot .btn', { hasText: 'Cancel' }).click();
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 5000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
 export async function clearFolders(page) {
@@ -326,9 +326,9 @@ export async function replayProjectSession(app, page, { A, B }) {
   await createProject(page);
   await openDialog(page);
   await page.locator('.ns-folders__add').click();
-  await page.waitForSelector('.ns-addmenu', { state: 'visible' });
+  await page.locator('.ns-addmenu').first().waitFor({ state: 'visible' });
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.ns-addmenu', { state: 'detached' });
+  await page.locator('.ns-addmenu').first().waitFor({ state: 'detached' });
   await clearFolders(page);
   await browseAdd(app, page, [A, B]);
   await page.waitForFunction(
@@ -341,7 +341,7 @@ export async function replayProjectSession(app, page, { A, B }) {
   await page.locator('.ns-chip--none').click();
   await page.locator('.ns-projects [role="menuitemradio"]', { hasText: 'RMB pipeline' }).click();
   await page.locator('.ns__foot .btn--primary').click();
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 10000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 10000 });
   const s1 = await page
     .waitForFunction(
       () => window.__results.find((m) => m.type === 'openRepo:result')?.sessionId ?? null,

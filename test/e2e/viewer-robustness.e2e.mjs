@@ -482,7 +482,10 @@ runScenario('viewer-robustness', async ({ app, page, log }) => {
 
   // ── 4/5. Mermaid zoom overlay: fit fills the modal, and zoom-in enlarges ─────
   await openFile(page, 'diagram.md');
-  await page.waitForSelector('.mermaid-diagram__svg svg', { state: 'attached', timeout: 30000 });
+  await page
+    .locator('.mermaid-diagram__svg svg')
+    .first()
+    .waitFor({ state: 'attached', timeout: 30000 });
   assert(
     await domClick(page, '.mermaid-diagram__expand'),
     'the expand affordance was absent — the zoom overlay could not be opened',
@@ -540,7 +543,10 @@ runScenario('viewer-robustness', async ({ app, page, log }) => {
 
   // ── 6. Inline: a very wide diagram holds the floor and scrolls (D1/D2) ───────
   await openFile(page, 'wide.md');
-  await page.waitForSelector('.mermaid-diagram__svg svg', { state: 'attached', timeout: 40000 });
+  await page
+    .locator('.mermaid-diagram__svg svg')
+    .first()
+    .waitFor({ state: 'attached', timeout: 40000 });
   // --mm-w is the fitted size mermaid-scale.ts produced; until it lands the SVG has no size
   // of its own to measure (its width/height attributes are stripped by the normaliser).
   await page.waitForFunction(
@@ -653,7 +659,7 @@ runScenario('viewer-robustness', async ({ app, page, log }) => {
 
   // ── 7. Parse error leaves no orphan temp node (D3) ───────────────────────────
   await openFile(page, 'broken.md');
-  await page.waitForSelector('.mermaid-error', { state: 'visible', timeout: 30000 });
+  await page.locator('.mermaid-error').first().waitFor({ state: 'visible', timeout: 30000 });
   const orphans = await page.evaluate(() => ({
     count: document.querySelectorAll('[id^="dmermaid-"]').length,
     errorShown: !!document.querySelector('.mermaid-error'),

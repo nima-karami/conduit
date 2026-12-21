@@ -87,7 +87,10 @@ const topVisibleLineInPage = () => {
 const topVisibleLine = (page) => page.evaluate(topVisibleLineInPage);
 
 const waitEditor = (page) =>
-  page.waitForSelector('.viewer__monaco .view-lines', { state: 'attached', timeout: 20000 });
+  page
+    .locator('.viewer__monaco .view-lines')
+    .first()
+    .waitFor({ state: 'attached', timeout: 20000 });
 
 const tab = (page, name) => page.locator('.tabbar [role="tab"]', { hasText: name }).first();
 
@@ -110,7 +113,7 @@ try {
   log('session', sid);
 
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const row = (name) => page.locator('.filerow', { hasText: name }).first();
 
   // Open long.ts (permanent) and scroll to the bottom.

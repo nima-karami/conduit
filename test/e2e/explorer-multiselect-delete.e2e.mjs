@@ -113,7 +113,7 @@ runScenario('explorer-multiselect-delete', async ({ app, page, log }) => {
   await expectCount(3, 'a+b+c selected');
 
   await fileRow(page, 'c.txt').first().click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await assertSelectionHolds(3);
   await expectCount(3, 'selection preserved under the open menu');
 
@@ -130,7 +130,7 @@ runScenario('explorer-multiselect-delete', async ({ app, page, log }) => {
   assert(rename?.disabled, 'Rename… must be disabled while 3 items are targeted');
 
   await page.locator('.ctxmenu__item--danger').last().click();
-  await page.waitForSelector('.confirm', { state: 'visible', timeout: 8000 });
+  await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 8000 });
   const msg = await page.locator('.confirm__msg').innerText();
   log('confirm:', JSON.stringify(msg));
   assert(/3 items/.test(msg), `confirm should count the items (got ${JSON.stringify(msg)})`);
@@ -171,7 +171,7 @@ runScenario('explorer-multiselect-delete', async ({ app, page, log }) => {
   await expectCount(1, 'd.txt selected');
 
   await fileRow(page, 'e.txt').first().click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 8000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 8000 });
   await fileRow(page, 'e.txt')
     .first()
     .and(page.locator('.filerow--selected'))
@@ -184,7 +184,7 @@ runScenario('explorer-multiselect-delete', async ({ app, page, log }) => {
   );
 
   await page.locator('.ctxmenu__item--danger').last().click();
-  await page.waitForSelector('.confirm', { state: 'visible', timeout: 8000 });
+  await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger').click();
   assert(await waitGone('e.txt'), 'e.txt should be gone from disk');
   assert(existsSync(abs('d.txt')), 'd.txt must survive — it was never the menu target');

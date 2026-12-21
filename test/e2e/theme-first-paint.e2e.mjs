@@ -63,7 +63,7 @@ runScenario('theme-first-paint', async ({ app, page, log }) => {
 
   await page.reload();
   await page.waitForFunction(() => !!window.agentDeck, null, { timeout: 20000 });
-  await page.waitForSelector('.topbar', { state: 'attached', timeout: 20000 });
+  await page.locator('.topbar').first().waitFor({ state: 'attached', timeout: 20000 });
   await page.evaluate(() => {
     window.__themeStateReceived = false;
     const off = window.agentDeck.subscribe((message) => {

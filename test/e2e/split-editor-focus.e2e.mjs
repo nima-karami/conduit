@@ -123,7 +123,10 @@ runScenario('split-editor-focus', async ({ page, log }) => {
   await openFromExplorer(page, 'c.ts');
   await openChangesTab(page);
   await (await changeRow(page, 'Changes', 'd.txt')).dblclick();
-  await page.waitForSelector(`${G(1)} .monaco-diff-editor`, { timeout: 15000 });
+  await page
+    .locator(`${G(1)} .monaco-diff-editor`)
+    .first()
+    .waitFor({ timeout: 15000 });
   await explorer(page, 'note.md', 'dblclick');
   await waitShown(page, 1, 'note.md', 'setup');
   await explorer(page, 'one.pdf', 'dblclick');
@@ -166,7 +169,10 @@ runScenario('split-editor-focus', async ({ page, log }) => {
   await tabOf(page, 1, 'c.ts').click();
   await clickEditor(1);
   await page.keyboard.press('Control+Tab');
-  await page.waitForSelector(`${G(1)} .monaco-diff-editor`, { timeout: 15000 });
+  await page
+    .locator(`${G(1)} .monaco-diff-editor`)
+    .first()
+    .waitFor({ timeout: 15000 });
   await expectFocus('CT file→diff', 1, 'diff-modified');
 
   // TT: a pointer click on the Terminal button activates it and focuses the button, not xterm.

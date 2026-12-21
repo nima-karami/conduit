@@ -78,7 +78,7 @@ try {
     { timeout: 10000 },
   );
   await openReview(page);
-  await page.waitForSelector('.review', { state: 'visible', timeout: 10000 });
+  await page.locator('.review').first().waitFor({ state: 'visible', timeout: 10000 });
   log('session A open on Neon, Review tab open ✓');
 
   // The commit picker is one of the three menus that portal themselves and carry `.ctxmenu`
@@ -87,7 +87,7 @@ try {
   // fixed` lands in body flow (below the fold), and every click-based assertion still passes
   // because Playwright scrolls a target into view first.
   await page.click('.review__source');
-  await page.waitForSelector('.commit-picker', { state: 'visible', timeout: 8000 });
+  await page.locator('.commit-picker').first().waitFor({ state: 'visible', timeout: 8000 });
   const anchored = await page.evaluate(() => {
     // measured while the picker is open, before the Compare row is clicked
     const menu = document.querySelector('.commit-picker');
@@ -124,9 +124,12 @@ try {
   await page
     .locator('.commit-picker__list .commit-picker__row', { hasText: 'Compare refs…' })
     .click();
-  await page.waitForSelector('.compare-dialog', { state: 'visible', timeout: 8000 });
+  await page.locator('.compare-dialog').first().waitFor({ state: 'visible', timeout: 8000 });
   // The loading marker also disappears when the app fails to read refs.
-  await page.waitForSelector('.compare-dialog__loading', { state: 'detached', timeout: 15000 });
+  await page
+    .locator('.compare-dialog__loading')
+    .first()
+    .waitFor({ state: 'detached', timeout: 15000 });
   assert(
     !(await page.locator('.compare-dialog__status--error').isVisible()),
     '(2) Compare must load refs and history without showing an error',
@@ -236,7 +239,7 @@ try {
   log('(2) Tab trap enumerates dialog controls only, never the portaled options ✓');
 
   await page.keyboard.press('Escape');
-  await page.waitForSelector('[role="listbox"]', { state: 'detached', timeout: 5000 });
+  await page.locator('[role="listbox"]').first().waitFor({ state: 'detached', timeout: 5000 });
   assert(
     await page.locator('.compare-dialog').isVisible(),
     '(2) the dialog must remain open after the first Escape (list-close only)',
@@ -244,7 +247,7 @@ try {
   log('(2) first Escape closed only the list; dialog remains open ✓');
 
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.compare-dialog', { state: 'detached', timeout: 5000 });
+  await page.locator('.compare-dialog').first().waitFor({ state: 'detached', timeout: 5000 });
   log('(2) second Escape closed the dialog ✓');
 
   // ── (4) arch type picker for the last port in a scrolled inspector ─────────────────────────
@@ -254,7 +257,7 @@ try {
   const archSession = await openSession(page, { path: rootB });
   await leaveTerminalFocus(page, { selected: archSession });
   await runCommand(page, 'Open architecture canvas');
-  await page.waitForSelector('.archnode', { timeout: 6000 });
+  await page.locator('.archnode').first().waitFor({ timeout: 6000 });
   await page.waitForFunction(() => !!window.__archDoc, null, { timeout: 5000 });
   const gid = await page.evaluate(() => window.__archGraphId);
   const a = await page.evaluate((g) => window.__archDoc.graphs[g].nodes[0].id, gid);
@@ -277,7 +280,7 @@ try {
   }
   log(`(4) added ${PORT_COUNT} input ports ✓`);
 
-  await page.waitForSelector('.arch__inspector', { state: 'visible', timeout: 5000 });
+  await page.locator('.arch__inspector').first().waitFor({ state: 'visible', timeout: 5000 });
   // Scroll the inspector's port list all the way down so the last chip sits at the very bottom
   // of the (clipped) scrollport — the position the audit named as the reproduction case.
   await page.locator('.arch__inspector').evaluate((el) => {
@@ -287,7 +290,7 @@ try {
   const lastChip = page.locator('.arch__portlist .arch__portrow .typechip').last();
   await lastChip.waitFor({ state: 'visible', timeout: 5000 });
   await lastChip.click();
-  await page.waitForSelector('.typepicker', { state: 'visible', timeout: 5000 });
+  await page.locator('.typepicker').first().waitFor({ state: 'visible', timeout: 5000 });
 
   const geo4 = await page.evaluate(() => {
     const el = document.querySelector('.typepicker');
@@ -323,7 +326,7 @@ try {
   log('(4) type picker parented to body, fully inside the viewport, search field visible ✓');
 
   await page.locator('.react-flow__pane').click({ position: { x: 40, y: 40 } });
-  await page.waitForSelector('.typepicker', { state: 'detached', timeout: 5000 });
+  await page.locator('.typepicker').first().waitFor({ state: 'detached', timeout: 5000 });
   log('(4) outside mousedown on the canvas closed the picker ✓');
 
   log('all assertions passed ✓');

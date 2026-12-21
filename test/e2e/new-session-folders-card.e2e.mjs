@@ -36,7 +36,7 @@ await runNewSession('new-session-folders-card', async ({ fx, log, launch }) => {
   const heldOpens = (await hostMsgs(app)).filter((t) => t === 'openRepo').length;
   await page.focus('.modal.ns');
   for (let i = 0; i < 6; i++) await page.keyboard.press('Enter');
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 10000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 10000 });
   assert(
     await pollUntil(
       async () =>
@@ -71,12 +71,12 @@ await runNewSession('new-session-folders-card', async ({ fx, log, launch }) => {
   const boardHost = await openSession(page, { path: A, roots: [B] });
   log('board host session:', boardHost);
   await runCommand(page, 'Open feature board');
-  await page.waitForSelector('.board', { state: 'visible', timeout: 15000 });
+  await page.locator('.board').first().waitFor({ state: 'visible', timeout: 15000 });
   const card = page.locator('.bcard', { hasText: CARD.title }).first();
   await card.waitFor({ state: 'visible', timeout: 15000 });
   await card.click({ button: 'right' });
   await page.locator('.ctxmenu__item', { hasText: 'Start session for this card' }).click();
-  await page.waitForSelector('.modal.ns', { state: 'visible', timeout: 10000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'visible', timeout: 10000 });
   const sub = await page.locator('.modal.ns .modal__sub').innerText();
   assert(sub === `Start a session for "${CARD.title}"`, `the subtitle names the card (got ${sub})`);
   assert(
@@ -91,7 +91,7 @@ await runNewSession('new-session-folders-card', async ({ fx, log, launch }) => {
     { timeout: 10000 },
   );
   await page.locator('.ns__foot .btn--primary').click();
-  await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 10000 });
+  await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 10000 });
   const cardSid = await page
     .waitForFunction(
       (n) => window.__results.slice(n).find((m) => m.type === 'openRepo:result')?.sessionId ?? null,

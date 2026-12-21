@@ -63,7 +63,7 @@ runScenario('goto-index', async ({ page, log }) => {
 
   // Open a real file through the app's own open path (explorer click).
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow__name', { timeout: 20000 });
+  await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   await fileRowByName(page, 'webview').first().click();
   await fileRowByName(page, 'app.tsx').first().click();
   await page.waitForFunction(

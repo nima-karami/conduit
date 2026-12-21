@@ -38,7 +38,7 @@ await runScenario(
     await page.locator('.ns-brief [role="radio"]', { hasText: /^Text$/ }).click();
     await page.locator('[aria-label="Role brief text"]').fill(BRIEF);
     await page.locator('.ns__foot .btn--primary').click();
-    await page.waitForSelector('.modal.ns', { state: 'detached', timeout: 10_000 });
+    await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 10_000 });
     const sid = await page.evaluate(
       () => window.__results.find((m) => m.type === 'openRepo:result')?.sessionId,
     );

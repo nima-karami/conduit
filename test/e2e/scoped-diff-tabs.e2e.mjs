@@ -305,7 +305,7 @@ async function unscopedOpenerUnchanged(page) {
 async function reviewCardAtScope(page) {
   await closeTab(page, 'both.ts (Working Tree)');
   await openReview(page);
-  await page.waitForSelector('.review .rcard', { state: 'visible', timeout: 15000 });
+  await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.getByRole('radio', { name: 'Unstaged', exact: true }).click();
   await page.waitForFunction(
     () => {
@@ -451,7 +451,7 @@ async function restartKeepsScope(page, root) {
   await tapBridge(next);
   await installTabHelpers(next);
   const repoName = root.replace(/\\/g, '/').split('/').filter(Boolean).pop();
-  await next.waitForSelector(`.session:has-text("${repoName}")`, { timeout: 45000 });
+  await next.locator(`.session:has-text("${repoName}")`).first().waitFor({ timeout: 45000 });
   await next.locator('.session', { hasText: repoName }).first().click();
   await next.waitForFunction(
     () => {

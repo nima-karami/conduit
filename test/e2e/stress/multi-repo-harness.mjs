@@ -230,7 +230,7 @@ export async function machineIdle({ ms = 2000, maxBusy = 0.3 } = {}) {
 /** Opens `sessionId` in the split pane via its card context menu "Open in split pane". */
 export async function openSplit(page, sessionId) {
   await page.locator(`.session[data-sessionid="${sessionId}"]`).click({ button: 'right' });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.ctxmenu .ctxmenu__item', { hasText: 'Open in split pane' }).first().click();
   await page.waitForFunction(
     () =>

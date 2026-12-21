@@ -165,7 +165,7 @@ await runScenario(
     );
     await callTool(page, a.sessionId, 'open_file', { path: 'c.txt' });
     await tab(page, 'c.txt').waitFor({ timeout: 10_000 });
-    await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await typeAtStart(page, 'TYPED ');
     assert(await until(() => isDirty(page, 'c.txt'), 5_000), 'c.txt never went dirty');
     const off = await callTool(page, a.sessionId, 'close_files', { paths: ['c.txt', 'b.txt'] });

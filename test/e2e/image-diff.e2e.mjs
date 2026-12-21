@@ -173,18 +173,23 @@ try {
       el?.closest('.filerow')?.click();
     });
     const stageReady = await page
-      .waitForSelector('.imgstage__stage', { state: 'attached', timeout: 15000 })
+      .locator('.imgstage__stage')
+      .first()
+      .waitFor({ state: 'attached', timeout: 15000 })
       .then(() => true)
       .catch(() => false);
     assert(stageReady, 'viewer: .imgstage__stage must mount for an opened image');
 
     // Wait for the zoom readout, then for the image to decode (natural dims set —
     // applyZoom no-ops until the stage knows the image size).
-    await page.waitForSelector('.imgstage__zoom', { state: 'attached', timeout: 10000 });
+    await page.locator('.imgstage__zoom').first().waitFor({ state: 'attached', timeout: 10000 });
     await page.waitForFunction(() => !!document.querySelector('.imgstage__img'), null, {
       timeout: 10000,
     });
-    await page.waitForSelector('.imgstage__img--ready', { state: 'attached', timeout: 5000 });
+    await page
+      .locator('.imgstage__img--ready')
+      .first()
+      .waitFor({ state: 'attached', timeout: 5000 });
 
     const before = await page.evaluate(
       () => document.querySelector('.imgstage__zoom')?.textContent ?? '',

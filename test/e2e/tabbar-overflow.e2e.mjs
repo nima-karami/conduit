@@ -46,7 +46,7 @@ const stripOverflowing = (page) =>
 runScenario('tabbar-overflow', async ({ page, log }) => {
   await openSession(page, { path: REPO });
   await showRightView(page, 'files');
-  await page.waitForSelector('.filerow', { state: 'attached', timeout: 20000 });
+  await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 20000 });
 
   // Expand webview/ then open many source files from it to overflow the strip.
   await fileRowByName(page, 'webview').first().click();

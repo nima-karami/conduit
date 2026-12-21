@@ -183,7 +183,7 @@ runScenario(
     });
     await page.reload();
     await page.waitForFunction(() => !!window.agentDeck, null, { timeout: 20000 });
-    await page.waitForSelector('[data-toast-stack]', { state: 'attached', timeout: 10000 });
+    await page.locator('[data-toast-stack]').first().waitFor({ state: 'attached', timeout: 10000 });
     await page.waitForFunction(
       (version) =>
         window.__releaseNotesSeen?.some(

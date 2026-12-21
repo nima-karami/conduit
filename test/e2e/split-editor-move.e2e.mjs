@@ -57,7 +57,10 @@ async function phaseMove(page) {
     timeout: 10000,
   });
   await page.locator(`${G(1)} [role="tab"]`, { hasText: 'b.ts' }).click();
-  await page.waitForSelector(`${G(1)}[data-active="true"] .tab--active`, { timeout: 5000 });
+  await page
+    .locator(`${G(1)}[data-active="true"] .tab--active`)
+    .first()
+    .waitFor({ timeout: 5000 });
   await page.locator(`${G(1)} .monaco-editor`).click();
   await page.keyboard.press('Control+Alt+ArrowRight');
   await page
@@ -271,7 +274,9 @@ async function pressMove(page, g, key) {
   await page.keyboard.press(key);
   const to = g === 1 ? 2 : 1;
   await page
-    .waitForSelector(`${G(to)}[data-active="true"] .review__scroll`, { timeout: 10000 })
+    .locator(`${G(to)}[data-active="true"] .review__scroll`)
+    .first()
+    .waitFor({ timeout: 10000 })
     .catch(() => assert(false, `RV: Review did not move to an active group ${to}`));
   await waitReviewSettled(page, to);
   log('RV: destination saved anchors', JSON.stringify(await page.evaluate(() => window.__rvSaved)));
@@ -290,10 +295,13 @@ async function phaseReviewMove(page) {
   }
   await page.locator(`${G(1)} .monaco-editor`).click();
   await openReview(page);
-  await page.waitForSelector(`${G(1)} .review .rcard[data-path="rv/f1.txt"] .rline`, {
-    state: 'attached',
-    timeout: 25000,
-  });
+  await page
+    .locator(`${G(1)} .review .rcard[data-path="rv/f1.txt"] .rline`)
+    .first()
+    .waitFor({
+      state: 'attached',
+      timeout: 25000,
+    });
   // Mid-list: a fraction of the estimate-sized scrollHeight lands on the end clamp once the
   // narrow group's real heights resolve, and an end-clamped offset can't survive a wider group.
   await page.$eval(`${G(1)} .review__scroll`, (el) => {
@@ -328,7 +336,10 @@ async function phaseE4(page) {
   await page.waitForFunction(() => !document.querySelector('.review'), null, { timeout: 8000 });
   await explorer(page, 'c.ts', 'dblclick');
   await waitShown(page, 1, 'c.ts', 'E4');
-  await page.waitForSelector(`${G(1)} .monaco-editor .view-lines`, { timeout: 15000 });
+  await page
+    .locator(`${G(1)} .monaco-editor .view-lines`)
+    .first()
+    .waitFor({ timeout: 15000 });
   const right = await groupState(page, 2);
   const at = await tokenPoint(page, 1, 'answer');
   assert(at, 'E4: `answer` is not painted in the left editor');
@@ -352,12 +363,12 @@ async function phaseE5(page) {
   await waitShown(page, 2, 'x.ts', 'E5');
   assert(!(await groupTabs(page, 1)).includes('x.ts'), 'E5: x.ts also opened in the left group');
   await page.locator(`${G(1)} button.tab[data-tabid="__terminal__"]`).click();
-  await page.waitForSelector(
-    `${G(1)}[data-active="true"] button.tab--active[data-tabid="__terminal__"]`,
-    {
+  await page
+    .locator(`${G(1)}[data-active="true"] button.tab--active[data-tabid="__terminal__"]`)
+    .first()
+    .waitFor({
       timeout: 5000,
-    },
-  );
+    });
   await explorer(page, 'y.ts', 'dblclick');
   await waitShown(page, 2, 'y.ts', 'E5 (Terminal in the left group)');
   assert(!(await groupTabs(page, 1)).includes('y.ts'), 'E5: y.ts opened in the left group');

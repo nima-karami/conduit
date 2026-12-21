@@ -121,7 +121,7 @@ try {
 
   // 3) With the terminal no longer focused, the same combo fires normally.
   await page.keyboard.press('Control+Shift+P');
-  await page.waitForSelector('.palette', { state: 'visible', timeout: 5000 });
+  await page.locator('.palette').first().waitFor({ state: 'visible', timeout: 5000 });
   log('PASS: the same combo opens the palette when the terminal is not focused ✓');
   await page.keyboard.press('Escape');
 

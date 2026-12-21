@@ -284,14 +284,14 @@ async function phasePanelDock(page) {
 
   // The panel context menu is the remaining move path for the barless explorer.
   await page.locator('#right-pane').click({ button: 'right', position: { x: 8, y: 8 } });
-  await page.waitForSelector('.ctxmenu', { state: 'visible', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const labels = await page
     .locator('.ctxmenu .ctxmenu__label')
     .evaluateAll((els) => els.map((el) => el.textContent ?? ''));
   const moveAction = labels.find((label) => /Move side panel after workspace/i.test(label));
   assert(moveAction, `PD: no context-menu action moves the explorer after workspace: ${labels}`);
   await page.locator('.ctxmenu .ctxmenu__item', { hasText: moveAction }).click();
-  await page.waitForSelector('.ctxmenu', { state: 'detached', timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
   await page.waitForFunction(
     () => {
       const panel = document.querySelector('.panel--explorer')?.getBoundingClientRect();

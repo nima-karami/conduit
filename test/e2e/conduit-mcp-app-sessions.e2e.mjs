@@ -221,7 +221,7 @@ await runScenario(
     const f = await callTool(page, c.sessionId, 'open_file', { path: 'fixture.txt' });
     assert(f?.opened, `C's open_file: ${JSON.stringify(f)}`);
     await tab(page, 'fixture.txt').waitFor({ timeout: 15_000 });
-    await page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await typeAtStart(page, 'DIRTY ');
     assert(await until(() => isDirty(page, 'fixture.txt'), 5_000), 'fixture.txt never went dirty');
     await makeActive(a.sessionId);
@@ -261,7 +261,7 @@ await runScenario(
     const fOpen = await callTool(w2.page, fw.sessionId, 'open_file', { path: 'far.txt' });
     assert(fOpen?.opened, `F's open_file: ${JSON.stringify(fOpen)}`);
     await tab(w2.page, 'far.txt').waitFor({ timeout: 15_000 });
-    await w2.page.waitForSelector('.viewer__monaco .monaco-editor', { timeout: 15_000 });
+    await w2.page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 15_000 });
     await typeAtStart(w2.page, 'FAR ');
     assert(await until(() => isDirty(w2.page, 'far.txt'), 5_000), 'far.txt never went dirty');
     assert(

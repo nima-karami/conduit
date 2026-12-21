@@ -13,9 +13,9 @@ runScenario('git-ref-dropdown', async ({ page, log }) => {
   await openSession(page, { path: REPO });
 
   await openHistory(page);
-  await page.waitForSelector('.gh__filterbar', { timeout: 15000 });
+  await page.locator('.gh__filterbar').first().waitFor({ timeout: 15000 });
   // The ref filter renders only once refOptions populates (history loaded); this waits for it.
-  await page.waitForSelector('button.gh__reffilter', { timeout: 15000 });
+  await page.locator('button.gh__reffilter').first().waitFor({ timeout: 15000 });
 
   const nativeSelects = await page.$$eval('.gh__filterbar select', (els) => els.length);
   assert(
@@ -27,7 +27,7 @@ runScenario('git-ref-dropdown', async ({ page, log }) => {
   assert(trigger, 'custom ref-filter trigger button should be present');
 
   await trigger.click();
-  await page.waitForSelector('.ctxmenu', { timeout: 5000 });
+  await page.locator('.ctxmenu').first().waitFor({ timeout: 5000 });
   const items = await page.$$eval('.ctxmenu .ctxmenu__item', (els) =>
     els.map((e) => e.innerText.trim()).filter(Boolean),
   );

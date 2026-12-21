@@ -46,7 +46,7 @@ runScenario('middle-click-surfaces-search', async ({ app, page, log }) => {
     !(await tabInfo(page)).find((t) => t.title === 'a.ts')?.preview,
     'setup: a dblclick should pin a.ts',
   );
-  await page.waitForSelector('.monaco-editor', { state: 'visible', timeout: 15000 });
+  await page.locator('.monaco-editor').first().waitFor({ state: 'visible', timeout: 15000 });
   await focusEditor(page);
   const focused = await page
     .waitForFunction(() => !!document.activeElement?.closest('.monaco-editor'), null, {

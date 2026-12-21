@@ -160,7 +160,7 @@ runScenario('lsp-residency-launch', async ({ app, page, log }) => {
     });
     // The launch folder's own session opens active; ours is selected the way a user would.
     const name = basename(dir);
-    await p2.waitForSelector(`.session:has-text("${name}")`, { timeout: 20_000 });
+    await p2.locator(`.session:has-text("${name}")`).first().waitFor({ timeout: 20_000 });
     await p2.locator('.session', { hasText: name }).first().click();
     const pyTab = p2.locator('.tabbar [role="tab"]', { hasText: 'main.py' });
     await pyTab.waitFor({ state: 'visible', timeout: 20_000 });
