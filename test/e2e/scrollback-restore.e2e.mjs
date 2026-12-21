@@ -25,6 +25,8 @@ import {
   revealSessionRow,
   shutdownApp,
   tapBridge,
+  typeLine,
+  waitForShellPrompt,
   windowsOnlyScenario,
 } from './harness.mjs';
 
@@ -94,29 +96,18 @@ try {
   await page.click(`[data-sessionid="${SID}"]`);
   await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), SID);
 
-  // Wait until the live shell has spawned and painted (its prompt arrives AFTER the
-  // ConPTY clear that used to wipe the replay) — then inspect the buffer.
-  await page.waitForFunction((s) => (window.__cap || '').includes(s), SENTINEL, { timeout: 20000 });
-  await page.waitForFunction(() => /Microsoft Windows|>/.test(window.__cap || ''), null, {
-    timeout: 20000,
-  });
-  await page.evaluate(
-    (id) =>
-      window.agentDeck.post({ type: 'term:input', sessionId: id, data: 'echo __SBR_SYNC__\r' }),
-    SID,
-  );
-  await page.waitForFunction(
-    (id) => {
-      const buf = window.__terms?.[id]?.buffer.active;
-      if (!buf) return false;
-      for (let y = 0; y < buf.length; y++) {
-        if (buf.getLine(y)?.translateToString(true).trim() === '__SBR_SYNC__') return true;
-      }
-      return false;
-    },
-    SID,
-    { timeout: 1500 },
-  );
+  // This session's own prompt arrives after the ConPTY clear that used to wipe the replay. The
+  // launch's folder-arg session prints one too, so output pooled across sessions can't show it.
+  await waitForShellPrompt(page, SID);
+  await typeLine(page, SID, 'echo __SBR_SYNC__');
+  await page.waitForFunction((id) => {
+    const buf = window.__terms?.[id]?.buffer.active;
+    if (!buf) return false;
+    for (let y = 0; y < buf.length; y++) {
+      if (buf.getLine(y)?.translateToString(true).trim() === '__SBR_SYNC__') return true;
+    }
+    return false;
+  }, SID);
 
   const buf = await page.evaluate((id) => {
     const t = window.__terms?.[id];
