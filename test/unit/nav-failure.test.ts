@@ -21,6 +21,7 @@ import {
   getToastsSnapshot,
   subscribeToasts,
 } from '../../webview/toast-store';
+import { ConduitTypeScriptWorker } from '../../webview/ts.worker';
 import { runNavCommand } from '../../webview/ts-nav';
 
 // vi.mock factories are hoisted above the imports, so the state they close over has to be
@@ -30,6 +31,11 @@ const { getTypeScriptWorker, extraLibs } = vi.hoisted(() => ({
   getTypeScriptWorker: vi.fn(),
   extraLibs: {} as Record<string, { content: string; version: number }>,
 }));
+
+// `ts.worker` is a worker entry: it assigns `self.onmessage` as it loads.
+vi.hoisted(() => {
+  (globalThis as { self?: unknown }).self ??= globalThis;
+});
 
 vi.mock('monaco-editor', () => ({
   Uri: { parse: (s: string) => ({ toString: () => s, path: s }) },
@@ -191,38 +197,46 @@ describe('a diagnostics probe that hangs never degrades into a navigation (revie
     setDefinitionOpener((p) => opened.push(p));
   });
 
-  const workerWith = (getSemanticDiagnostics: () => Promise<unknown>) => {
-    const worker = {
-      getDefinitionAtPosition: async () => [aliasEntry],
-      getSemanticDiagnostics,
-    };
-    getTypeScriptWorker.mockResolvedValue(() => Promise.resolve(worker));
+  const workerWith = (navigate: () => Promise<unknown>) => {
+    getTypeScriptWorker.mockResolvedValue(() => Promise.resolve({ navigate }));
   };
+  const answering = (diagnostics: unknown) => async () => ({ entries: [aliasEntry], diagnostics });
 
-  it('reports instead of navigating when the type-check never answers', async () => {
-    workerWith(() => new Promise(() => {}));
-    const started = Date.now();
-    const outcome = await runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
-    const elapsed = Date.now() - started;
-    expect(outcome).toEqual({ kind: 'timed-out' });
-    expect(opened).toEqual([]);
-    // The whole point of the separate, shorter deadline: the caret is held hostage by this
-    // probe on every lone-alias navigation, so it must not cost NAV_TIMEOUT_MS (6 s).
-    expect(elapsed).toBeGreaterThanOrEqual(1400);
-    expect(elapsed).toBeLessThan(4000);
+  // The cap is the navigation's own 6 s. The type-check once had 1.5 s to itself, which reported a
+  // slow check as a failure although its answer was on the way.
+  it('reports instead of navigating when the worker never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      workerWith(() => new Promise(() => {}));
+      const outcome = runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
+      await vi.advanceTimersByTimeAsync(5999);
+      expect(getToastsSnapshot()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(outcome).resolves.toEqual({ kind: 'timed-out' });
+      expect(opened).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a type-check that answers "nothing unresolved" still navigates', async () => {
-    workerWith(async () => []);
+    workerWith(answering([]));
     const outcome = await runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
     expect(outcome).toEqual({ kind: 'navigated' });
     expect(opened).toHaveLength(1);
   });
 
   it('a type-check that names the unresolved module reports it, and holds the caret', async () => {
-    workerWith(async () => [
-      { code: 2307, start: SOURCE.indexOf("'zod'"), length: 5, messageText: 'Cannot find module' },
-    ]);
+    workerWith(
+      answering([
+        {
+          code: 2307,
+          start: SOURCE.indexOf("'zod'"),
+          length: 5,
+          messageText: 'Cannot find module',
+        },
+      ]),
+    );
     const outcome = await runNavCommand(fakeEditor(), 'editor.action.revealDefinition');
     expect(outcome).toEqual({ kind: 'resolving', specifier: 'zod', fromFile: TARGET });
     expect(opened).toEqual([]);
@@ -231,5 +245,60 @@ describe('a diagnostics probe that hangs never degrades into a navigation (revie
     // here is that the caret stayed put and the user was told something.
     expect(getToastsSnapshot()).toHaveLength(1);
     expect(getToastsSnapshot()[0].message).not.toMatch(/no definition/i);
+  });
+});
+
+describe('an index push that lands during the lookup', () => {
+  const FILE = 'file:///g%3A/p/a.ts';
+  const SOURCE = "import { gone } from 'no-such-package';\nexport const use = gone;\n";
+  /** Past the 1.5 s the type-check once had to itself; the real re-check took 2-4 s. */
+  const RECHECK_MS = 2000;
+
+  it('does not hold up the verdict on an unresolved import', async () => {
+    __resetToastsForTest();
+    extraLibs[FILE] = { content: SOURCE, version: 1 };
+    const real = new ConduitTypeScriptWorker(
+      { getMirrorModels: () => [] },
+      { compilerOptions: { noLib: true }, extraLibs },
+    );
+    // A worker thread: one message at a time, in the order they were posted.
+    let queue: Promise<unknown> = Promise.resolve();
+    let pushed = false;
+    const post = <T>(job: () => Promise<T>): Promise<T> => {
+      const reply = queue.then(job);
+      queue = reply.catch(() => {});
+      return reply;
+    };
+    const proxy = new Proxy(real, {
+      get: (target, method) => {
+        // Awaited, so it must not look like a promise.
+        if (method === 'then') return undefined;
+        const fn = Reflect.get(target, method) as (...args: unknown[]) => Promise<unknown>;
+        return (...args: unknown[]) => {
+          const reply = post(() => fn.apply(target, args));
+          if (!pushed) {
+            pushed = true;
+            // What Monaco does on every push: re-check the open files.
+            void post(() => new Promise((done) => setTimeout(done, RECHECK_MS)));
+          }
+          return reply;
+        };
+      },
+    });
+    getTypeScriptWorker.mockResolvedValue(() => Promise.resolve(proxy));
+    const model = {
+      uri: { toString: () => FILE, path: '/g:/p/a.ts' },
+      getLanguageId: () => 'typescript',
+      getOffsetAt: () => SOURCE.lastIndexOf('gone'),
+      getWordAtPosition: () => ({ word: 'gone', startColumn: 1, endColumn: 5 }),
+      getVersionId: () => 1,
+      isDisposed: () => false,
+    };
+    const outcome = await runNavCommand(
+      fakeEditor({ getModel: () => model }),
+      'editor.action.revealDefinition',
+    );
+    expect(pushed).toBe(true);
+    expect(outcome).toEqual({ kind: 'resolving', specifier: 'no-such-package', fromFile: FILE });
   });
 });

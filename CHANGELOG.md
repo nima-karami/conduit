@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Go to Definition on an import Conduit can't find now tells you so while files are still being indexed, instead of saying it couldn't resolve in time.
 - Keys typed just as a restored terminal reopens are no longer lost.
 - Autosave in the plan editor no longer overwrites a change an agent made to the plan while you were typing. Conduit asks which version to keep. If Conduit can't read the plan file (it is locked, over 2 MB or not valid UTF-8), it now reports a failed save instead of replacing the file.
 - Bash terminals no longer show stray quotes before the prompt, and Files and Changes follow `cd` in them. A `PROMPT_COMMAND` you already had keeps working.
