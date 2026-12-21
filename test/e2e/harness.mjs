@@ -479,8 +479,10 @@ export async function launchElectron(
   }
   startCapture(app);
   startCoverage(app);
-  if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
+  // Before the open picker settles: its blurred layer over the moving background makes each page
+  // call take seconds on a runner, enough to spend the whole launch budget.
   if (still) await stillBackground(await app.firstWindow());
+  if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
   if (drawn) {
     assertLaunchDraws(
       await (await app.firstWindow()).evaluate(launchFramesProbe),
