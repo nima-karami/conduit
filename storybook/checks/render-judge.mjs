@@ -96,3 +96,17 @@ export function motionSettings(motion) {
     ? { media: 'no-preference', global: 'off' }
     : { media: 'reduce', global: 'on' };
 }
+
+/**
+ * The media a story renders under, from its own parameters:
+ *   `motion: 'allowed'`      browser and app motion on (only the Flow background story)
+ *   `forcedColors: 'active'` the OS forced-colours mode, for checks that need it
+ * Anything else renders with reduced motion and without forced colours.
+ */
+export function storyMedia({ motion, forcedColors } = {}) {
+  const { media, global } = motionSettings(motion);
+  return {
+    media: { reducedMotion: media, forcedColors: forcedColors === 'active' ? 'active' : 'none' },
+    global,
+  };
+}

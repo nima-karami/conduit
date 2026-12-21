@@ -40,3 +40,8 @@ export function motionSettings(motion: unknown): {
   media: 'reduce' | 'no-preference';
   global: 'on' | 'off';
 };
+
+export function storyMedia(parameters?: { motion?: unknown; forcedColors?: unknown }): {
+  media: { reducedMotion: 'reduce' | 'no-preference'; forcedColors: 'active' | 'none' };
+  global: 'on' | 'off';
+};
