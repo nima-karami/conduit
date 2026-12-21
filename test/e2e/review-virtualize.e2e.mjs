@@ -97,18 +97,26 @@ async function navBoundary(page, rootA, rootB) {
  * say, one that counts group headers — times out here and fails the equality assertion below.
  */
 const settledPerf = async (page) => {
-  await page
+  const settled = await page
     .waitForFunction(
-      () =>
-        window.__conduitReviewPerf?.mountedCardCount === document.querySelectorAll('.rcard').length,
+      () => {
+        const perf = window.__conduitReviewPerf;
+        const cards = document.querySelectorAll('.rcard').length;
+        return perf?.mountedCardCount === cards && { perf, cards };
+      },
       null,
       { timeout: 5000 },
     )
-    .catch(() => {});
-  return page.evaluate(() => ({
-    perf: window.__conduitReviewPerf,
-    cards: document.querySelectorAll('.rcard').length,
-  }));
+    .then((handle) => handle.jsonValue())
+    .catch(() => null);
+  // Never agreed: the last reading, so the equality assertion names both counts.
+  return (
+    settled ??
+    page.evaluate(() => ({
+      perf: window.__conduitReviewPerf,
+      cards: document.querySelectorAll('.rcard').length,
+    }))
+  );
 };
 
 runScenario('review-virtualize', async ({ page, log }) => {
