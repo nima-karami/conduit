@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain .mjs harness module, no declarations
 import * as hiddenFrames from '../e2e/hidden-window-frames.mjs';
 
-const { assertDraws, drawHiddenWindows, framesProbe, stopDrawingHidden } = hiddenFrames;
+const { assertDraws, crashRenderer, drawHiddenWindows, framesProbe, stopDrawingHidden } =
+  hiddenFrames;
 
 function windowFixture() {
   const contents = Object.assign(new EventEmitter(), {
@@ -12,8 +13,10 @@ function windowFixture() {
     executeJavaScript: vi.fn<() => Promise<number | null | undefined>>(),
     capturePage: vi.fn(),
     isDestroyed: () => false,
+    getOSProcessId: () => 42,
+    forcefullyCrashRenderer: vi.fn(),
   });
-  return { webContents: contents };
+  return { id: 1, webContents: contents };
 }
 
 function appFixture(windows = [windowFixture()]) {
@@ -21,7 +24,8 @@ function appFixture(windows = [windowFixture()]) {
   const electron = { app: host, BrowserWindow: { getAllWindows: () => windows } };
   return {
     electron,
-    evaluate: async (fn: () => unknown) => fn(),
+    evaluate: async (fn: (host: typeof electron, arg: unknown) => unknown, arg?: unknown) =>
+      fn(electron, arg),
     evaluateHandle: async (
       fn: (host: typeof electron, arg: unknown) => Promise<unknown>,
       arg: unknown,
@@ -44,6 +48,24 @@ describe('hidden window frame subscriptions', () => {
     await stopDrawingHidden(app);
     window.webContents.emit('did-start-navigation');
     expect(window.webContents.beginFrameSubscription).not.toHaveBeenCalled();
+  });
+
+  it('has no subscription while a renderer crashes, and draws the page that replaces it', async () => {
+    const window = windowFixture();
+    const { beginFrameSubscription, endFrameSubscription, forcefullyCrashRenderer } =
+      window.webContents;
+    const app = appFixture([window]);
+    await drawHiddenWindows(app);
+    expect(await crashRenderer(app)).toBe(42);
+    expect(endFrameSubscription.mock.invocationCallOrder[0]).toBeLessThan(
+      forcefullyCrashRenderer.mock.invocationCallOrder[0] as number,
+    );
+    window.webContents.emit('did-start-navigation');
+    expect(beginFrameSubscription).toHaveBeenCalledTimes(1);
+    window.webContents.emit('did-navigate');
+    expect(beginFrameSubscription).toHaveBeenCalledTimes(2);
+    await stopDrawingHidden(app);
+    expect(endFrameSubscription).toHaveBeenCalledTimes(2);
   });
 
   it('requires fast renderer frames and a changed pixel in the compositor output', async () => {
