@@ -14153,6 +14153,8 @@ button.toggle--on .toggle__knob {
 
 .imgstage__stage {
   flex: 1;
+  /* `clip` is no scroll container, so without this the stage grows to the image's own height. */
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
