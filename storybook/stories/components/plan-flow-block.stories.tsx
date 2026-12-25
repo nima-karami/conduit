@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { PlanDocContext } from '../../../webview/components/plan-code-block';
 import { PlanEditor } from '../../../webview/components/plan-editor';
 import { PlanFlowBlock } from '../../../webview/components/plan-flow-block';
@@ -38,7 +38,9 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 export const Flowchart: Story = {
-  play: async ({ canvas }) => expect(await canvas.findByText('Validate varieties')).toBeVisible(),
+  // The canvas keeps a node hidden until it has measured it.
+  play: async ({ canvas }) =>
+    waitFor(() => expect(canvas.getByText('Validate varieties')).toBeVisible()),
 };
 export const ReadOnly: Story = { render: () => <FlowFence source={orchardFlow} readOnly /> };
 export const PreviewOnlySyntax: Story = { render: () => <FlowFence source={sequence} /> };

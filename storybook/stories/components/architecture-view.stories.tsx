@@ -30,7 +30,9 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 export const Populated: Story = {
-  play: async ({ canvas }) => expect(await canvas.findByText('Catalogue import')).toBeVisible(),
+  // The canvas keeps a node hidden until it has measured it.
+  play: async ({ canvas }) =>
+    waitFor(() => expect(canvas.getByText('Catalogue import')).toBeVisible()),
 };
 export const Empty: Story = { parameters: { host: architectureHost(emptyArchitecture) } };
 export const Proposal: Story = {
