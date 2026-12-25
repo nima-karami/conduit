@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.82.3] — 2026-12-25
+
 ### Fixed
 
 - A tall image opens whole and centred. Before, it could slide down with its bottom out of view.
