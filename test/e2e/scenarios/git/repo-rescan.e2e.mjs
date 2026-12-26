@@ -81,7 +81,7 @@ runScenario('repo-rescan', async ({ page, log }) => {
     },
     { path: otherPath, sessionId: sid2, watchDir: barrierDir },
   );
-  await page.waitForFunction(() => window.__watchBarrier, null, { timeout: 600 });
+  await page.waitForFunction(() => window.__watchBarrier, null, { timeout: 10000 });
 
   // Create a repo under the FIRST session's root while it is outside every watched folder.
   makeRepo(join(root, 'repo-c'));

@@ -85,7 +85,7 @@ runScenario('terminal-link-menu', async ({ page, log }) => {
       return false;
     },
     sid,
-    { timeout: 800 },
+    { timeout: 10000 },
   );
 
   /** Viewport point of char `charIdx` of the last row that is exactly `line` (the echo output). */

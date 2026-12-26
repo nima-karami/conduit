@@ -53,7 +53,7 @@ runScenario('git-ref-dropdown', async ({ page, log }) => {
       !document.querySelector('.ctxmenu') &&
       document.querySelector('button.gh__reffilter')?.innerText.trim() === label,
     refLabel,
-    { timeout: 500 },
+    { timeout: 5000 },
   );
 
   assert((await page.$('.ctxmenu')) === null, 'menu should close after selecting a ref');

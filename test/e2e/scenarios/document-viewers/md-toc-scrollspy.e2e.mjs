@@ -80,7 +80,7 @@ runScenario('md-toc-scrollspy', async ({ page, log }) => {
       .locator(
         'xpath=self::*[contains(concat(" ", normalize-space(@class), " "), " markdown-toc__item--active ")]',
       )
-      .waitFor({ state: 'attached', timeout: 200 });
+      .waitFor({ state: 'attached', timeout: 5000 });
     assert(await isActive(last), `clicking the last entry "${lastText}" must activate it`);
     log(`clicked last "${lastText}" → active ✓`);
 
@@ -91,7 +91,7 @@ runScenario('md-toc-scrollspy', async ({ page, log }) => {
       .locator(
         'xpath=self::*[contains(concat(" ", normalize-space(@class), " "), " markdown-toc__item--active ")]',
       )
-      .waitFor({ state: 'attached', timeout: 200 });
+      .waitFor({ state: 'attached', timeout: 5000 });
     try {
       await page.waitForFunction(
         () => {

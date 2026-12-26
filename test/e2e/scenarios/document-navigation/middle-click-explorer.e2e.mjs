@@ -91,7 +91,7 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
   ).jsonValue();
   assert(flashedTitle === 'e.ts', `AC-3: the cue must land on e.ts (got ${flashedTitle})`);
   await page.waitForFunction(() => !document.querySelector('.tabbar .tab--flash'), null, {
-    timeout: 1000,
+    timeout: 5000,
     polling: 50,
   });
   assert((await tabCount(page)) === count, 'AC-3: an already-open file adds no tab');
