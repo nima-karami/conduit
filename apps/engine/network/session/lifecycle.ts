@@ -434,7 +434,7 @@ export function createSessionLifecycle(d: Deps) {
         accepted: departures.accepted,
         departureCandidates: departures.candidates,
         departureLimits: departures.limits,
-        connect: ({ revoked }) => connectNetworkPeer({ ...connection, revoked }),
+        connect: (options) => connectNetworkPeer({ ...connection, ...options }),
         signedOut: () => {
           if (identity.connection() === connection) void identity.leave().catch(d.warn);
         },

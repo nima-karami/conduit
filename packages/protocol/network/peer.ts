@@ -22,6 +22,8 @@ export type NetworkPeerOptions = {
   cloudKeys: () => Promise<CloudKeys>;
   /** Engines check the snapshot's revoked list; a client leaves it out and asks `peers/:id`. */
   revoked?: (device: string) => boolean;
+  /** Settles when `revoked` first has a list to answer from. What arrives earlier waits for it. */
+  revokedKnown?: Promise<void>;
   /** Stable for this page, including after sleep. */
   connectionId?: string;
   /** Limit unacknowledged bytes per link. A smaller window still has to reach one progress report. */

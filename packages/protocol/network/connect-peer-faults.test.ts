@@ -448,6 +448,89 @@ describe('the Cloud’s answers', () => {
   });
 });
 
+describe('what arrives before the first revoked list', () => {
+  /** An engine without its list yet, and a client whose first message waits there. */
+  async function early() {
+    const known = Promise.withResolvers<void>();
+    let revoked: string[] | null = null;
+    let ahead = 0;
+    const client = cloud.connect(laptop);
+    const host = cloud.connect(engine, {
+      revoked: (device) => revoked?.includes(device) ?? true,
+      revokedKnown: known.promise,
+      frameClock: () => Date.now() + ahead,
+    });
+    const accepted = listen(host);
+    await online(client, host);
+    const out = await client.open(engine.id, 'terminal', 'abc');
+    void out.send('hello').catch(() => {});
+    await settle(200);
+    expect(accepted).toHaveLength(0);
+    return {
+      accepted,
+      from: () => accepted.map((a) => a.from.sub),
+      list(devices: string[] = [], after = 0) {
+        ahead = after;
+        revoked = devices;
+        known.resolve();
+      },
+    };
+  }
+  it('waits for it', async () => {
+    const { accepted, list } = await early();
+    list();
+    await until(() => accepted[0]?.got.length > 0);
+    expect(accepted[0].got).toEqual(['hello']);
+  });
+  it('is dropped once it is too old to act on', async () => {
+    const { accepted, list } = await early();
+    list([], 10_000);
+    await settle(200);
+    expect(accepted).toHaveLength(0);
+  });
+  it('is refused from a device on the list and from one with a forged certificate', async () => {
+    const { from, list } = await early();
+    const phone = await cloud.device(ana.id, 'client');
+    const tablet = await cloud.device(ana.id, 'client');
+    const [good, bad] = await Promise.all(
+      [phone, tablet].map((device) => rawDevice(cloud, device, engine)),
+    );
+    const epoch = await good.epoch();
+    const ben = cloud.person('Ben');
+    await bad.send(opening(channelNumber(tablet, engine, 0)), epoch, {
+      certificate: await cloud.forgeCertificate(tablet.id, { person: ben.id }),
+    });
+    await good.send(opening(channelNumber(phone, engine, 0)), epoch, {
+      certificate: await cloud.certificate(phone.id),
+    });
+    await settle(200);
+    list([laptop.id]);
+    await until(() => from().includes(phone.id));
+    await settle(200);
+    expect(from()).toEqual([phone.id]);
+    await Promise.all([good.close(), bad.close()]);
+  });
+  it('is dropped from a device that sends more than may wait, and only from that one', async () => {
+    const { from, list } = await early();
+    const phone = await cloud.device(ana.id, 'client');
+    const flood = await rawDevice(cloud, phone, engine);
+    const epoch = await flood.epoch();
+    const whole = await flood.send(opening(channelNumber(phone, engine, 0)), epoch, {
+      certificate: await cloud.certificate(phone.id),
+    });
+    const parts = whole.split('.');
+    parts[3] = 'A'.repeat(200_000);
+    for (let sent = 0; sent <= 16 * 1024 * 1024; sent += parts[3].length)
+      await flood.deliver(parts.join('.'), epoch);
+    await settle(200);
+    list();
+    await until(() => from().includes(laptop.id));
+    await settle(200);
+    expect(from()).toEqual([laptop.id]);
+    await flood.close();
+  });
+});
+
 describe('a device its snapshot revokes', () => {
   it('gets nothing more, on a channel that is open or a new one', async () => {
     const revoked = new Set<string>();

@@ -563,12 +563,22 @@ async function createConnection(
       await wait(reconnectDelay(attempt), signal);
     }
   }
+  let revokedKnownAt = options.revokedKnown ? Infinity : -Infinity;
+  void options.revokedKnown?.then(() => {
+    revokedKnownAt = frameClock();
+  });
   async function receive(
     frame: { from: string; epoch: string; senderEpoch?: string; ciphertext: string },
     now: number,
   ) {
     const { from } = frame;
     if (frame.epoch !== epoch || from === me) return;
+    if (now < revokedKnownAt) {
+      // Dropped here, nobody would tell the sender, and its channels stand still until a ping shows the gap.
+      await options.revokedKnown;
+      // Too late for a keystroke: the person may have given up on it.
+      if (signal.aborted || revokedKnownAt - now >= FRAME_DELAY_MS) return;
+    }
     if (options.revoked?.(from)) {
       for (const link of links.values()) if (link.device === from) drop(link);
       return;

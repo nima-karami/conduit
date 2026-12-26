@@ -31,7 +31,7 @@ type Deps = Pick<
     db: DatabaseSync;
     audit?: AuditSink;
     cloud: CloudCaller;
-    connect(options: Pick<NetworkPeerOptions, 'revoked'>): NetworkPeer;
+    connect(options: Pick<NetworkPeerOptions, 'revoked' | 'revokedKnown'>): NetworkPeer;
     settings: ReturnType<typeof createMachineSettings>;
     form: 'full' | 'lite';
     version: string;
@@ -151,7 +151,10 @@ export function createSessionHost(d: Deps) {
   });
   /** Remote access was just turned off. Every channel refuses at once, but still says why, or that it worked. */
   let leaving: ReturnType<typeof setTimeout> | undefined;
-  const peer = d.connect({ revoked: (id) => (!enabled() && !leaving) || access.revoked(id) });
+  const peer = d.connect({
+    revoked: (id) => (!enabled() && !leaving) || access.revoked(id),
+    revokedKnown: access.revokedKnown,
+  });
   const relay = createSessionRelay({
     peer,
     access,

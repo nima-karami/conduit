@@ -24,6 +24,7 @@ export function createSnapshotStore(source: SnapshotSource) {
   let expiry: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   let expired = false;
+  const first = Promise.withResolvers<void>();
   const notify = () => notifyListeners(listeners, source.fault);
   function expire() {
     if (expired || closed) return;
@@ -69,6 +70,7 @@ export function createSnapshotStore(source: SnapshotSource) {
     expired = false;
     current = next;
     received = start;
+    first.resolve();
     clearTimeout(expiry);
     expiry = setTimeout(expire, SNAPSHOT_LIFETIME_MS - age);
     expiry.unref();
@@ -78,6 +80,8 @@ export function createSnapshotStore(source: SnapshotSource) {
   return {
     read,
     last: () => current,
+    /** Settles with the first snapshot, or when none will come. */
+    first: first.promise,
     refresh: notify,
     apply,
     requireRevision(revision: number) {
@@ -101,6 +105,7 @@ export function createSnapshotStore(source: SnapshotSource) {
     close() {
       if (closed) return;
       closed = true;
+      first.resolve();
       clearTimeout(refresh);
       clearTimeout(expiry);
       notify();

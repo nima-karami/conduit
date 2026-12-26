@@ -59,6 +59,8 @@ export function createAccessCheck(source: AccessSource): AccessCheck & {
   refresh(): void;
   blocked(device: string): 'remote_off' | 'stale' | 'no_access' | null;
   revoked(device: string): boolean;
+  /** Until it settles `revoked` is true for everybody, for want of a list. */
+  revokedKnown: Promise<void>;
   /** Whether anything here is still theirs: a machine, a space or one session is enough. */
   reaches(who: Principal): boolean;
   /** Whether the person has access independent of any space. */
@@ -162,6 +164,7 @@ export function createAccessCheck(source: AccessSource): AccessCheck & {
     },
     // No device of theirs is named, and a revoked one never has an empty name.
     sees: (person, on) => decide({ person, device: '', via: 'client' }, 'view', on, true).ok,
+    revokedKnown: store.first,
     revoked: (device) => store.read()?.revokedDevices.includes(device) ?? true,
     reaches(who) {
       const now = source.remoteEnabled() ? store.read() : null;

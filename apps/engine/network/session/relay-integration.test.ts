@@ -5,20 +5,14 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { terminalDown } from '@conduit/protocol/network/channel-messages';
 import { startTwoEngines, type TestEngine } from '@conduit/test-support/network/two-engines';
-import { expect, it, vi } from 'vitest';
+import { expect, it, type TestContext, vi } from 'vitest';
 import { createSizeArbiter } from '../../runtime/size-owner';
 import { createDesk } from './desk';
 import { createSessionHost } from './host';
 
 import { createMachineSettings } from './machine-settings';
 
-it('routes an encrypted terminal to the right engine and keeps the other one usable during a disconnect', async ({
-  onTestFinished,
-}) => {
-  const wall = Date.now;
-  let offset = 0;
-  const clock = vi.spyOn(Date, 'now').mockImplementation(() => wall() + offset);
-  onTestFinished(() => clock.mockRestore());
+async function setUp(onTestFinished: TestContext['onTestFinished']) {
   const { cloud, client, owner, engines, close } = await startTwoEngines();
   const dir = mkdtempSync(join(tmpdir(), 'relay-integration-'));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
@@ -95,7 +89,22 @@ it('routes an encrypted terminal to the right engine and keeps the other one usa
       signedOut: vi.fn(),
     });
     relays.push(relay);
-    const { access, peer } = relay;
+    return { machine, input, apply, peer: relay.peer, access: relay.access, db, relay };
+  }
+  return { cloud, client, owner, engines, host };
+}
+
+it('routes an encrypted terminal to the right engine and keeps the other one usable during a disconnect', async ({
+  onTestFinished,
+}) => {
+  const wall = Date.now;
+  let offset = 0;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => wall() + offset);
+  onTestFinished(() => clock.mockRestore());
+  const { cloud, client, owner, engines, host } = await setUp(onTestFinished);
+  async function ready(engine: TestEngine) {
+    const made = await host(engine);
+    const { access, peer } = made;
     await vi.waitFor(
       () => {
         expect(peer.state()).toBe('online');
@@ -103,9 +112,9 @@ it('routes an encrypted terminal to the right engine and keeps the other one usa
       },
       { timeout: 10000 },
     );
-    return { machine, input, apply, peer, access, db, relay };
+    return made;
   }
-  const [a, b] = await Promise.all(engines.map(host));
+  const [a, b] = await Promise.all(engines.map(ready));
   async function attach(machine: string) {
     const channel = await client.open(machine, 'terminal', 'abc');
     const replies: ReturnType<typeof terminalDown.parse>[] = [];
@@ -227,3 +236,34 @@ it('routes an encrypted terminal to the right engine and keeps the other one usa
   await b.relay.close();
   second.close();
 }, 45000);
+
+it('answers what arrives before the first access list does', async ({ onTestFinished }) => {
+  const { client, engines, host } = await setUp(onTestFinished);
+  const listed = Promise.withResolvers<void>();
+  const { api } = engines[0];
+  const { machine, peer, access } = await host({
+    ...engines[0],
+    api: {
+      ...api,
+      async call(...request: Parameters<typeof api.call>) {
+        const answer = await api.call(...request);
+        if (request[0] === 'POST heartbeat') await listed.promise;
+        return answer;
+      },
+    } as typeof api,
+  });
+  await vi.waitFor(() => expect(peer.state()).toBe('online'), { timeout: 10000 });
+  const rpc = await client.open(machine, 'rpc', 'workbench');
+  const replies: unknown[] = [];
+  rpc.onMessage((body) => {
+    replies.push(JSON.parse(body));
+  });
+  const id = randomUUID();
+  const sent = rpc.send(JSON.stringify({ id, call: 'machine.settings', args: [] }));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(replies).toEqual([]);
+  expect(access.revoked(client.device)).toBe(true);
+  listed.resolve();
+  await vi.waitFor(() => expect(replies).toMatchObject([{ id, ok: true }]), { timeout: 3000 });
+  await sent;
+}, 20000);
