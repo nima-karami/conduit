@@ -9,8 +9,11 @@ import { useValueFade } from './value-fade';
 export interface SelectOption {
   value: string;
   label: string;
-  detail?: string;
+  detail?: ReactNode;
+  /** A detail that the field shows as well while this is the value. */
+  note?: string | undefined;
   group?: string;
+  separatorBefore?: boolean;
   /** Leads its row, and the field while it is the value. */
   mark?: ReactNode;
   /** Listed but not to be picked; `detail` says why. */
@@ -81,7 +84,8 @@ export function SelectField({
           {
             key: o.value,
             label: o.label,
-            detail: o.detail,
+            detail: o.detail ?? o.note,
+            separatorBefore: o.separatorBefore,
             disabled: o.disabled,
             wrapLabel: true,
             icon: o.mark,
@@ -127,6 +131,7 @@ export function SelectField({
           {current?.mark}
           <span id={valueId} className="selectfield__value">
             {label}
+            {current?.note && <span className="selectfield__note"> {current.note}</span>}
           </span>
         </span>
         <IconChevronDown size={13} className="selectfield__caret" />

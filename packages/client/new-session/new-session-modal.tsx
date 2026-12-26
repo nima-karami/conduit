@@ -1,4 +1,5 @@
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
+import { AGENT_CLIS } from '@conduit/workspace/conduit-mcp/install-types';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { folderKey } from '@conduit/workspace/folder-key';
 import type { DroppedRoot } from '@conduit/workspace/folder-validation';
@@ -41,12 +42,16 @@ import { FolderBrowser } from '../folder-browser/folder-browser';
 import { FOLDER_STR } from '../folder-browser/folder-browser-strings';
 import {
   agentOn,
+  firstAgentOn,
   type MachineAgent,
+  programOf,
   useHiddenFolders,
+  useMachineActivity,
   useMachineChoices,
 } from '../folder-browser/machine-choices';
 import { foldersOn } from '../host/folders';
 import { requestHost, requestHostUntilAbort } from '../host-request';
+import { useMachineFacts } from '../machines/machine-facts';
 import { NavigationContext } from '../shell/seams';
 import { SERVICE_UNAVAILABLE_COPY } from '../shell/server-unavailable';
 import './new-session.css';
@@ -54,7 +59,12 @@ import { useCloudSpaces } from './cloud-spaces';
 import { CustomCommandForm, NewSessionAgent } from './new-session-agent';
 import { NewSessionBriefButton } from './new-session-brief-button';
 import { type FolderPicking, NewSessionFolders } from './new-session-folders';
-import { NewSessionMachine } from './new-session-machine';
+import {
+  machineRows,
+  NewSessionMachine,
+  readyPrograms,
+  useFreestPick,
+} from './new-session-machine';
 import { NewSessionPreview } from './new-session-preview';
 import { NewSessionRoleBrief } from './new-session-role-brief';
 import { NewSessionSpace } from './new-session-space';
@@ -67,7 +77,7 @@ import {
   reduceNewSession,
   startBlock,
 } from './new-session-state';
-import { DIALOG_STR } from './new-session-strings';
+import { cliName, DIALOG_STR } from './new-session-strings';
 import { placementPrompt } from './placement-confirm';
 import {
   type BriefFile,
@@ -172,6 +182,7 @@ export function NewSessionModal({
   ctxRef.current = ctx;
   const machines = useMachineChoices();
   const machine = machines.find((candidate) => candidate.id === machineId);
+  const [customCommandMachine, setCustomCommandMachine] = useState<string | null>(null);
   const navigation = useContext(NavigationContext);
   const [showHidden, setShowHidden] = useHiddenFolders();
   // A signed-in browser runs on no computer of Conduit's; without a network it is the preview's fake shell.
@@ -236,27 +247,6 @@ export function NewSessionModal({
     post({ type: 'launchers:rescan' });
     frameRef.current?.focus();
   }, []);
-
-  const setMachine = (next: string | null) => {
-    setCustomCommandMachine(null);
-    keepBrief.current = true;
-    probed.current.clear();
-    setProbeUnavailable(false);
-    const chosen = machines.find((candidate) => candidate.id === next);
-    dispatch({ type: 'setMachine', machineId: next, agentId: agentOn(chosen, state.agentId) });
-  };
-  const startSomewhere = useEffectEvent(() => {
-    // Opened for a machine: what it can run is known only once the machines are.
-    if (machineId !== null) {
-      if (machine && !state.agentId) setMachine(machineId);
-      return;
-    }
-    if (here) return;
-    const first = machines.find((candidate) => !candidate.unavailable);
-    if (first) setMachine(first.id);
-  });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: machines arrive after the dialog can open.
-  useEffect(() => startSomewhere(), [machines]);
 
   const offerLast = useEffectEvent((last: string) => {
     if (state.folders.length === 0) dispatch({ type: 'chooseFolder', path: last });
@@ -442,7 +432,6 @@ export function NewSessionModal({
   const { nameOf: agentName, add: addRemoteCommand } = useAgentNames(
     machine?.mine ? machine.id : null,
   );
-  const [customCommandMachine, setCustomCommandMachine] = useState<string | null>(null);
   const [addedCommands, setAddedCommands] = useState<{ machine: string; id: string }[]>([]);
   const remotePicker = useRef<HTMLDivElement>(null);
   // A successful add is usable before the heartbeat. Once published, directory readiness takes over.
@@ -451,11 +440,114 @@ export function NewSessionModal({
       !machines.find((one) => one.id === id)?.agents.some((agent) => agent.cli === cli),
   );
   if (waitingCommands.length !== addedCommands.length) setAddedCommands(waitingCommands);
-  const remoteAgents: MachineAgent[] = [...(machine?.agents ?? [])];
-  for (const { machine: id, id: cli } of waitingCommands) {
-    if (machine?.mine && machine.id === id)
-      remoteAgents.push({ cli, state: 'ready', firstMessage: false, version: null });
-  }
+  /** With the commands added here that the machine hasn't published yet. */
+  const offering = machines.map((one) => ({
+    ...one,
+    agents: [
+      ...one.agents,
+      ...waitingCommands.flatMap(({ machine: id, id: cli }): MachineAgent[] =>
+        one.mine && one.id === id
+          ? [{ cli, state: 'ready', firstMessage: false, version: null }]
+          : [],
+      ),
+    ],
+  }));
+  const remoteAgents = offering.find((one) => one.id === machineId)?.agents ?? [];
+  const activity = useMachineActivity();
+  const facts = useMachineFacts(!osOpen && !existingSessionId && machines.length > 0);
+  const [freest, setFreest] = useState(!here && !osOpen && state.machineId === null);
+  /** Until the person names a program, one that no machine has may be replaced. */
+  const programPicked = useRef(false);
+  const thisComputer = here
+    ? { agents: local.agents, reported: activity.agents, factsId: activity.here }
+    : null;
+  const programName = (program: string) =>
+    AGENT_CLIS.some((cli) => cli === program)
+      ? cliName(program)
+      : (local.agents.find((agent) => programOf(agent.id) === program)?.label ??
+        agentName(program));
+  const rowsFor = (program: string) =>
+    machineRows({
+      machines: offering,
+      here: thisComputer,
+      program,
+      programName: programName(program),
+      facts,
+      running: activity.running,
+    });
+  let program = programOf(state.agentId);
+  if (
+    freest &&
+    !here &&
+    machineId === null &&
+    !programPicked.current &&
+    !rowsFor(program).some((row) => row.eligible)
+  )
+    program = programOf(firstAgentOn(offering.find((one) => !one.unavailable)));
+  const machineChoiceRows = rowsFor(program);
+
+  const setMachine = (next: string | null) => {
+    setCustomCommandMachine(null);
+    keepBrief.current = true;
+    probed.current.clear();
+    setProbeUnavailable(false);
+    const agentId =
+      next === null
+        ? (local.agents.find((agent) => programOf(agent.id) === program)?.id ?? state.agentId)
+        : agentOn(
+            offering.find((one) => one.id === next),
+            program,
+          );
+    dispatch({ type: 'setMachine', machineId: next, agentId });
+  };
+  const freestPick = useFreestPick({
+    freest,
+    program,
+    rows: machineChoiceRows,
+    starting: state.phase === 'starting',
+    unconfirmed: state.launchUnconfirmed !== undefined,
+    onPick: setMachine,
+  });
+  const leaveFreest = () => {
+    setFreest(false);
+    freestPick.reset();
+  };
+  const chooseFreest = () => {
+    setFreest(true);
+    freestPick.reset();
+  };
+  const spellProgram = useEffectEvent(() => {
+    // Opened for a machine: what it can run, and how it names it, is known only once the machines are.
+    if (machineId === null || !machine) return;
+    const agentId = state.agentId ? agentOn(machine, state.agentId) : firstAgentOn(machine);
+    if (agentId !== state.agentId) dispatch({ type: 'setMachine', machineId, agentId });
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: machines arrive after the dialog can open.
+  useEffect(() => spellProgram(), [machines, machineId]);
+
+  const installedHere = machineId
+    ? remoteAgents.filter((agent) => agent.state !== 'not_installed').map((agent) => agent.cli)
+    : local.agents.map((agent) => agent.id);
+  // Reaching one changes the machine, which a file opened from the system can't choose.
+  const elsewhere = osOpen
+    ? []
+    : readyPrograms(offering, thisComputer).filter(
+        (cli) => !installedHere.some((id) => programOf(id) === cli),
+      );
+  const pickProgram = (id: string) => {
+    programPicked.current = true;
+    dispatch({ type: 'pickAgent', id, fromMore: false });
+  };
+  const pickElsewhere = (id: string) => {
+    pickProgram(id);
+    setFreest(true);
+  };
+  /** A browser has no programs of its own, also before Freest has picked. */
+  const machinePrograms = machineId !== null || (!here && elsewhere.length > 0);
+  const ownAgents = remoteAgents.filter(
+    (agent) => !elsewhere.some((cli) => cli === programOf(agent.cli)),
+  );
+
   const remoteAgent = remoteAgents.find((agent) => agent.cli === state.agentId);
   const missing = remoteAgent && remoteAgent.state !== 'ready' ? remoteAgent.state : null;
   // An empty reason: the dialog already says it beside the field or above the buttons.
@@ -473,7 +565,7 @@ export function NewSessionModal({
     ? { reason: 'No terminals available' }
     : existingSessionId
       ? null
-      : state.projectMissing
+      : state.projectMissing || freestPick.pending
         ? { reason: '' }
         : machineId
           ? remoteBlock()
@@ -801,6 +893,12 @@ export function NewSessionModal({
     );
   }
 
+  const agentMark = (cli: string) => (
+    <ProgramMark
+      icon={{ type: 'kind', kind: agentIconKindFromText(cli) ?? 'terminal' }}
+      size={18}
+    />
+  );
   const notReady = (agent: MachineAgent) =>
     agent.state === 'not_installed' ? DIALOG_STR.notInstalled : DIALOG_STR.notSignedIn;
 
@@ -902,27 +1000,28 @@ export function NewSessionModal({
                     )}
                   </NewSessionBriefButton>
                 </div>
-                {machineId ? (
+                {machinePrograms ? (
                   <div ref={remotePicker} className="ns-remote-picker">
                     <SelectField
                       ariaLabel={DIALOG_STR.agent}
-                      value={state.agentId}
+                      value={state.agentId || program}
                       disabled={starting}
-                      options={remoteAgents.map((agent) => ({
-                        value: agent.cli,
-                        label: agentName(agent.cli),
-                        mark: (
-                          <ProgramMark
-                            icon={{
-                              type: 'kind',
-                              kind: agentIconKindFromText(agent.cli) ?? 'terminal',
-                            }}
-                            size={18}
-                          />
-                        ),
-                        detail: agent.state === 'ready' ? undefined : notReady(agent),
-                      }))}
-                      onChange={(id) => dispatch({ type: 'pickAgent', id, fromMore: false })}
+                      options={[
+                        ...ownAgents.map((agent) => ({
+                          value: agent.cli,
+                          label: agentName(agent.cli),
+                          mark: agentMark(agent.cli),
+                          detail: agent.state === 'ready' ? undefined : notReady(agent),
+                        })),
+                        ...elsewhere.map((cli) => ({
+                          value: cli,
+                          label: agentName(cli),
+                          mark: agentMark(cli),
+                        })),
+                      ]}
+                      onChange={(id) =>
+                        elsewhere.some((cli) => cli === id) ? pickElsewhere(id) : pickProgram(id)
+                      }
                       action={
                         machine?.mine
                           ? {
@@ -943,7 +1042,9 @@ export function NewSessionModal({
                               ...current,
                               { machine: machine.id, id },
                             ]);
-                            dispatch({ type: 'pickAgent', id, fromMore: false });
+                            // The command is on this machine only.
+                            leaveFreest();
+                            pickProgram(id);
                           }
                           setCustomCommandMachine(null);
                           remotePicker.current?.querySelector('button')?.focus();
@@ -957,7 +1058,9 @@ export function NewSessionModal({
                     launchers={launchers}
                     ranking={ranking}
                     selectedId={state.agentId}
-                    onPick={(id) => dispatch({ type: 'pickAgent', id, fromMore: false })}
+                    onPick={pickProgram}
+                    elsewhere={elsewhere}
+                    onPickElsewhere={pickElsewhere}
                     customCount={launchers.filter((l) => l.kind === 'custom').length}
                   />
                 )}
@@ -990,11 +1093,16 @@ export function NewSessionModal({
               </section>
               {!osOpen && (
                 <NewSessionMachine
-                  machines={machines}
+                  rows={machineChoiceRows}
                   selected={machineId}
-                  here={here}
+                  freest={freest}
+                  pick={freestPick.name}
                   disabled={starting}
-                  onChange={setMachine}
+                  onChange={(next) => {
+                    leaveFreest();
+                    setMachine(next);
+                  }}
+                  onFreest={chooseFreest}
                 />
               )}
               <section className="ns__section">

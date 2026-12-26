@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
@@ -55,7 +56,7 @@ async function browseRemoteFolders() {
         const browse = async () => {
           await page.getByRole('button', { name: 'New agent', exact: true }).click();
           await dialog.getByRole('button', { name: 'Machine', exact: true }).click();
-          await page.getByRole('menuitem', { name: bName }).click();
+          await machineOption(page, bName).click();
           await dialog.getByRole('button', { name: 'Browse', exact: true }).click();
         };
         await browse();

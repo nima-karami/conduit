@@ -22,7 +22,7 @@ export const NETWORK_SCENES = {
   NT1_03: { stories: ['pages-installer--connected'], viewport: desktop },
   NT1_04: { stories: ['pages-entry--connect'], viewport: phone },
   NT1_05: dashboard(desktop, 'machinepage--mine'),
-  NT1_06: dashboard(desktop, 'machinecard--all'),
+  NT1_06: dashboard(desktop, 'machinetable--all'),
   NT2_01: dashboard(desktop, 'agenttable--all'),
   NT2_02: dashboard(desktop, 'spacepage--shared'),
   NT2_03: dashboard(desktop, 'spacepage--filter-open'),

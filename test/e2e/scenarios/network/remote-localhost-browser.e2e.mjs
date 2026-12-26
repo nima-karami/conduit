@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { defaultShellAgent, finishScenario, phase, pollUntil, runCommand } from '../../harness.mjs';
+import { openMachine, runningAgent } from '../../helpers/dashboard.mjs';
 import { agentRecords, callTool, startAgent } from '../../helpers/net-helpers.mjs';
 import {
   openedTab,
@@ -126,10 +127,8 @@ async function inBrowser({ cloud, peer, remote, owner, directory, bName }) {
           .getByRole('navigation', { name: 'Dashboard' })
           .getByRole('button', { name: /^Machines\b/ })
           .click();
-        await page
-          .getByRole('article', { name: bName, exact: true })
-          .getByRole('button', { name: title, exact: true })
-          .click({ timeout: 30000 });
+        await openMachine(page, bName);
+        await runningAgent(page, title).click({ timeout: 30000 });
         await page.locator('.xterm:visible').waitFor();
         await page.getByRole('button', { name: 'Take control', exact: true }).click();
         await page
@@ -267,10 +266,8 @@ async function inBrowser({ cloud, peer, remote, owner, directory, bName }) {
           .getByRole('navigation', { name: 'Dashboard' })
           .getByRole('button', { name: /^Machines\b/ })
           .click();
-        await page
-          .getByRole('article', { name: bName, exact: true })
-          .getByRole('button', { name: TOOLS_AGENT, exact: true })
-          .click({ timeout: 30000 });
+        await openMachine(page, bName);
+        await runningAgent(page, TOOLS_AGENT).click({ timeout: 30000 });
         await page.locator('.xterm:visible').waitFor();
         // Nobody has typed to this agent yet, so there is nobody to ask.
         const take = page.getByRole('button', { name: 'Take control', exact: true });

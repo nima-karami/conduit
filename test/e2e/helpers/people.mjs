@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { phase, pollUntil } from '../harness.mjs';
-import { showMachines } from './dashboard.mjs';
+import { machineRow, showMachines } from './dashboard.mjs';
 import { peopleCloud } from './people-cloud.mjs';
 import { twoEngines } from './two-engines.mjs';
 import { visibleBox } from './visible-box.mjs';
@@ -46,12 +46,13 @@ export function withSharedMachine(label, run, { prepareHome, createCloud = peopl
       }, 15000);
       assert(data, 'Sam should have view access');
       assert(!data.machines.some((m) => m.id === local && m.access !== 'locked'));
-      const person = page.getByRole('button', { name: /^Sam\b/ });
+      // The name, not the row's middle: a role field sits there.
+      const person = page.getByRole('rowheader', { name: 'Sam', exact: true });
       await visibleBox(page, person, 'Guest in People');
       await nav(guest.page)
         .getByRole('button', { name: /^Machines\b/ })
         .click();
-      const card = guest.page.getByRole('article', { name: bName, exact: true });
+      const card = machineRow(guest.page, bName);
       await visibleBox(guest.page, card, 'Shared computer in guest window');
       await run({ ...fixture, guest, person, card });
     },
@@ -63,7 +64,7 @@ export function withSharedMachine(label, run, { prepareHome, createCloud = peopl
 export async function giveControl({ page, person, guest, bName }) {
   const { nav } = await showMachines(page);
   await nav.getByRole('button', { name: /^People\b/ }).click();
-  await person.press('Enter');
+  await person.click();
   await page.getByRole('button', { name: `Sam’s access to ${bName}`, exact: true }).click();
   await page.getByRole('menuitem', { name: /^Control/ }).click();
   await page.getByRole('alertdialog').getByRole('button').last().click();
@@ -86,7 +87,7 @@ export async function observeTerminals(...pages) {
 
 export async function removeGuest({ page, person, guest, owner, remote, card }, { removing } = {}) {
   phase('cancel a removal and then confirm it');
-  await person.press('Enter');
+  await person.click();
   const sam = page.getByRole('article', { name: 'Sam' });
   const confirm = page.getByRole('alertdialog', { name: 'Remove Sam?' });
   const ask = async () => {

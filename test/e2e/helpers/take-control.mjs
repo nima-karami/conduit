@@ -1,6 +1,7 @@
 /** What the two take-control scenarios share: Sam in a browser at an agent on the owner's computer. */
 import assert from 'node:assert/strict';
 import { fixtureMkdtemp, logicalLines, openSession, phase, pollUntil } from '../harness.mjs';
+import { openAgentOnMachine } from './dashboard.mjs';
 import { observeTerminals, withSharedMachine } from './people.mjs';
 import { visibleBox } from './visible-box.mjs';
 import { webAccount, webCloud } from './web-account.mjs';
@@ -94,10 +95,7 @@ export function takeControl(label, steps) {
           .getByRole('button', { name: /^Machines\b/ })
           .click();
         const title = (await guest.directory()).sessions.find((s) => s.session === session).title;
-        await sam
-          .getByRole('article', { name: machine, exact: true })
-          .getByRole('button', { name: title, exact: true })
-          .click();
+        await openAgentOnMachine(sam, machine, title);
         await onTop(sam, take(sam), 'Take control for Sam');
         await onTop(sam, picture(sam, 'Owner'), 'The picture of the owner');
         await steps({ owner, sam, share, arrives, typeIn, printed, goesNowhere });

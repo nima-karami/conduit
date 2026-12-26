@@ -62,10 +62,7 @@ try {
       );
       await button('Done', invite).click();
 
-      await page
-        .getByRole('button', { name: /^Sam\b/ })
-        .first()
-        .click();
+      await page.getByRole('rowheader', { name: 'Sam', exact: true }).click();
       const person = page.getByRole('article', { name: 'Sam', exact: true });
       const role = button('Sam’s role', person);
       assert.equal((await role.textContent()).trim(), 'Auditor');

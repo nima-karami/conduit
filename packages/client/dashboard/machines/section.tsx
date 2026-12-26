@@ -2,6 +2,7 @@ import { Monitor, Settings } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { isDesktop } from '../../bridge';
 import { EmptyState } from '../../components/empty-state';
+import { useMachineFacts } from '../../machines/machine-facts';
 import { onDemandView } from '../../on-demand-view';
 import { useAccessRequests, useCloudValue } from '../../sharing/cloud-values';
 import { DashPanel } from '../../shell/dashboard-panel';
@@ -13,21 +14,26 @@ import {
   useNavigation,
   useNetworkStore,
 } from '../../shell/seams';
+import { useWindowSize } from '../../shell/window-size';
 import { useAgentActions } from '../agents/agent-actions';
 import { CloudPage, PageLoading } from '../cloud-page';
+import { TABLE_STR } from '../table/table-strings';
+import { columnChoices } from '../table/table-view';
 import { AddMachine } from './add-machine';
 import { LockedMachine } from './locked-machine';
-import { MachineCard } from './machine-card';
+import { isOpen, type OpenMachine, runningAgents } from './machine-list';
+import { MachineTable } from './machine-table';
 import {
-  isOpen,
-  type MachineSort,
-  machineCards,
+  COLUMNS,
+  type ColumnId,
+  GROUPINGS,
+  type GroupId,
   machineFilter,
-  machineSort,
+  machineRows,
   NO_MACHINE_QUERY,
-  type OpenMachine,
-  runningAgents,
-} from './machine-list';
+  useMachineGroups,
+} from './machine-table-model';
+import { useMachineView } from './machine-view-store';
 import { MACHINES_STR } from './machines-strings';
 import { useMachineActions } from './use-machine-actions';
 import { useMachineSettings } from './use-machine-settings';
@@ -46,7 +52,9 @@ function useNav(): ReturnType<Section['useNav']> {
   return { count: useDirectory()?.machines.length };
 }
 
-/** What isn't cards or columns takes one panel. */
+const NONE_FOLDED: ReadonlySet<string> = new Set();
+
+/** A machine's page that isn't columns takes one panel. */
 const alone = (node: ReactNode) => (
   <DashPanel surface="col-0" className="dash__panel--fill">
     {node}
@@ -57,10 +65,11 @@ const useView: Section['useView'] = (place) => {
   const store = useNetworkStore();
   const { go } = useNavigation();
   const { newAgent } = useDialogs();
+  const phone = useWindowSize() === 'phone';
   const directory = useDirectory();
   const status = useSyncExternalStore(store.subscribe, store.status);
   const [query, setQuery] = useState(NO_MACHINE_QUERY);
-  const [sort, setSort] = useState<MachineSort>('added');
+  const [view, setView] = useMachineView('all');
   const [adding, setAdding] = useState(false);
   const agentActions = useAgentActions();
 
@@ -84,14 +93,26 @@ const useView: Section['useView'] = (place) => {
   const requests = useAccessRequests(
     id === undefined && machines.some(({ access }) => access === 'locked'),
   );
-  const now = useMemo(() => (directory ? { directory, at: Date.now() } : null), [directory]);
-  const cards = useMemo(
-    () => (now ? machineCards(now.directory, query, sort, now.at) : []),
-    [now, query, sort],
+  const facts = useMachineFacts(id === undefined);
+  const rows = useMemo(
+    () => (directory ? machineRows(directory, facts, Date.now()) : []),
+    [directory, facts],
   );
+  const { sort, group, hidden } = view;
+  const groups = useMachineGroups(rows, sort, group, query);
+  const hideable = COLUMNS.filter((column) => column !== 'name');
+  const columns = hideable.filter((column) => !hidden.includes(column) && column !== group);
+  const [folds, setFolds] = useState<Readonly<Record<string, ReadonlySet<string>>>>({});
+  const folded = folds[group] ?? NONE_FOLDED;
+  const fold = (of: string) => {
+    const next = new Set(folded);
+    if (!next.delete(of)) next.add(of);
+    setFolds((all) => ({ ...all, [group]: next }));
+  };
   const running = useMemo(
-    () => (now && id !== undefined ? (runningAgents(now.directory, now.at).get(id) ?? []) : []),
-    [now, id],
+    () =>
+      directory && id !== undefined ? (runningAgents(directory, Date.now()).get(id) ?? []) : [],
+    [directory, id],
   );
 
   const goTo = (to: string) => go({ view: 'dashboard', section: 'machines', machine: to });
@@ -102,19 +123,17 @@ const useView: Section['useView'] = (place) => {
 
   const list = (): ReactNode => {
     if (machines.length === 0)
-      return alone(
-        add ? (
-          <div className="agents-page__first">
-            <button type="button" className="btn btn--primary" onClick={add.run}>
-              {MACHINES_STR.first}
-            </button>
-          </div>
-        ) : (
-          <EmptyState variant="pane" title={MACHINES_STR.none} />
-        ),
+      return add ? (
+        <div className="machines__first">
+          <button type="button" className="btn btn--primary" onClick={add.run}>
+            {MACHINES_STR.first}
+          </button>
+        </div>
+      ) : (
+        <EmptyState variant="pane" title={MACHINES_STR.none} />
       );
-    if (cards.length === 0)
-      return alone(
+    if (groups.length === 0)
+      return (
         <EmptyState
           variant="pane"
           title={MACHINES_STR.noMatch}
@@ -127,24 +146,22 @@ const useView: Section['useView'] = (place) => {
               {MACHINES_STR.clearFilters}
             </button>
           }
-        />,
+        />
       );
     return (
       <div className="machines">
-        {cards.map((card) => (
-          <MachineCard
-            key={card.machine.id}
-            card={card}
-            update={actions.updateOf(card.machine.id)}
-            notUpdated={actions.notUpdated(card.machine)}
-            requests={requests}
-            actions={{
-              open: goTo,
-              openAgent: agentActions.open,
-              update: () => isOpen(card.machine) && void actions.update(card.machine),
-            }}
-          />
-        ))}
+        <MachineTable
+          groups={groups}
+          sort={sort}
+          columns={columns}
+          onSort={(next) => setView({ ...view, sort: next })}
+          folded={folded}
+          onFold={fold}
+          onOpen={goTo}
+          actions={actions}
+          requests={requests}
+          actionsAlwaysShown={phone}
+        />
       </div>
     );
   };
@@ -152,7 +169,9 @@ const useView: Section['useView'] = (place) => {
     if (!directory)
       return status === 'offline'
         ? null
-        : alone(<PageLoading ready={false} label={MACHINES_STR.loading} />);
+        : (id === undefined ? (node: ReactNode) => node : alone)(
+            <PageLoading ready={false} label={MACHINES_STR.loading} />,
+          );
     if (id === undefined) return list();
     if (!machine) return alone(<EmptyState variant="pane" title={MACHINES_STR.gone} />);
     if (!open)
@@ -206,20 +225,47 @@ const useView: Section['useView'] = (place) => {
         }),
     };
   };
+  const grouping = {
+    value: group,
+    options: GROUPINGS.map((value) => ({ value, label: MACHINES_STR.groups[value] })),
+    pick: (next: string) => setView({ ...view, group: next as GroupId }),
+  };
+  const listHeader = (): Partial<SectionHeader> => ({
+    search: { text: query.text, change: (text: string) => setQuery({ ...query, text }) },
+    filter: machineFilter(rows, query, setQuery),
+    add,
+    // A phone's header has no table tools, so it sorts and groups from its view menu.
+    ...(phone
+      ? {
+          sort: {
+            value: sort.column,
+            options: COLUMNS.map((value) => ({ value, label: MACHINES_STR.columns[value] })),
+            pick: (column: string) =>
+              setView({ ...view, sort: { column: column as ColumnId, reversed: false } }),
+          },
+          group: grouping,
+        }
+      : {
+          table: {
+            group: grouping,
+            columns: columnChoices(
+              TABLE_STR.columns,
+              hideable,
+              MACHINES_STR.columns,
+              hidden,
+              (next) => setView({ ...view, hidden: next }),
+            ),
+            more: MACHINES_STR.title,
+          },
+        }),
+  });
   const header: SectionHeader = {
     title: machine?.name ?? MACHINES_STR.title,
-    ...(id === undefined
-      ? directory && {
-          search: { text: query.text, change: (text: string) => setQuery({ ...query, text }) },
-          filter: machineFilter(directory, query, setQuery),
-          sort: machineSort(sort, setSort),
-          add,
-        }
-      : pageHeader()),
+    ...(id === undefined ? directory && listHeader() : pageHeader()),
   };
   return {
     header,
-    split: true,
+    split: id !== undefined,
     content: (
       <>
         {id === undefined && isDesktop && <ReplacedLinks />}

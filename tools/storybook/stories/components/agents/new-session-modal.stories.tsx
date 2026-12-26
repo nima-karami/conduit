@@ -12,6 +12,7 @@ import {
 } from '../../../../../packages/client/folder-browser/folder-calls.fake';
 import type { NewSessionModalProps } from '../../../../../packages/client/new-session/new-session-modal';
 import { NewSessionModal } from '../../../../../packages/client/new-session/new-session-modal';
+import type { MachineIcon } from '../../../../../packages/protocol/network/machine-facts';
 import {
   demoAgents,
   demoHome,
@@ -170,5 +171,74 @@ export const QuietControlsByKeyboard: Story = {
       control.focus();
       await waitFor(() => expect(getComputedStyle(control).opacity).toBe('1'));
     }
+  },
+};
+
+const GB = 1024 ** 3;
+const HERE = 'laptop';
+/** Name, icon, processor percent, whether it has the program, whether it is on. */
+const PARK: [string, string, MachineIcon, number, boolean, boolean][] = [
+  ['bench', 'Test bench', 'lab', 3, false, true],
+  ['mac', 'Mac', 'laptop', 9, true, true],
+  ['cloud', 'Cloud 1', 'cloud', 12, true, true],
+  ['studio', 'Studio desktop', 'monitor', 21, true, true],
+  [HERE, 'Laptop', 'laptop', 38, true, true],
+  [WORKSTATION, 'Workstation', 'server', 62, true, true],
+  ['build', 'Build server', 'server', 94, true, true],
+  ['home', 'Home server', 'home', 0, true, false],
+];
+const park = createFakeNetwork({
+  thisMachine: HERE,
+  directory: {
+    ...demoDirectory,
+    sessions: [],
+    machines: PARK.map(([id, name, , , has, online]) =>
+      machineEntry({
+        id,
+        name,
+        online,
+        agents: [
+          { cli: has ? 'claude' : 'codex', state: 'ready', firstMessage: true, version: null },
+        ],
+      }),
+    ),
+  },
+  cloud: () => ({
+    ok: true,
+    value: {
+      machines: PARK.map(([id, , icon, processor, , online]) => ({
+        id,
+        added: null,
+        icon,
+        capacity: { processors: 8, memory: 32 * GB, arch: 'x64' },
+        load: online
+          ? {
+              processor,
+              processorRecent: processor,
+              memoryUsed: 8 * GB,
+              memoryTotal: 32 * GB,
+              starting: 0,
+            }
+          : null,
+      })),
+    },
+  }),
+});
+const chooseFreest = async (body: HTMLElement) => {
+  const page = within(body);
+  await userEvent.click(await page.findByRole('button', { name: 'Machine' }));
+  await userEvent.click(await page.findByRole('menuitem', { name: /^Freest/ }));
+};
+export const FreestMachine: Story = {
+  decorators: [withStore(park.store)],
+  beforeEach: useMachineFolders(() => createFakeMachine({ last: shop })),
+  play: async ({ canvasElement }) => chooseFreest(canvasElement.ownerDocument.body),
+};
+export const MachineList: Story = {
+  ...FreestMachine,
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    await chooseFreest(body);
+    await userEvent.click(await within(body).findByRole('button', { name: 'Machine' }));
   },
 };
