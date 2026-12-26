@@ -10,13 +10,20 @@ import {
   type Filter,
   type Section,
   type SectionHeader,
+  useNavigation,
   useNetworkStore,
 } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
 import { PageLoading } from '../cloud-page';
+import { TABLE_STR } from '../table/table-strings';
+import { columnChoices, type TableView } from '../table/table-view';
+import { ACTIVITY_GROUPS, activityRows } from './activity-model';
 import { type ActivityKind, describe, kindOf } from './activity-text';
 import { Everyone } from './everyone';
+import { PEOPLE_COLUMNS, PEOPLE_GROUPS, PEOPLE_STATES } from './people-model';
 import { ACTIVITY_STR, ROLES_STR, PEOPLE_STR as STR } from './people-strings';
+import { useActivityView, usePeopleView, useRolesView } from './people-view-store';
+import { ROLE_COLUMNS, ROLE_GROUPS } from './roles-model';
 import { type PeopleNetwork, usePeopleNetwork } from './use-people';
 import { usePeopleNav } from './use-people-nav';
 import './people.css';
@@ -27,6 +34,9 @@ const PersonPage = onDemandView(
   () => <DashPanel as="article" surface="col-1" className="person" aria-busy />,
 );
 const RolesPage = onDemandView(() => import('./roles').then((m) => m.RolesPage));
+const PeopleTable = onDemandView(() => import('./people-table').then((m) => m.PeopleTable));
+const RolesTable = onDemandView(() => import('./roles-table').then((m) => m.RolesTable));
+const ActivityTable = onDemandView(() => import('./activity-table').then((m) => m.ActivityTable));
 const InviteDialog = onDemandDialog(
   async () => (await import('../../sharing/invite-dialog')).InviteDialog,
 );
@@ -80,15 +90,89 @@ function Failed({ error, retry }: { error: NetworkErrorCode; retry(): void }) {
   );
 }
 
+const NONE_FOLDED: ReadonlySet<string> = new Set();
+
+/** The columns a table draws: not one hidden, nor the one its rows are grouped by. */
+const drawn = <C extends string>(
+  columns: readonly C[],
+  hidden: readonly C[],
+  grouped: string,
+): C[] => columns.filter((one) => !hidden.includes(one) && one !== grouped);
+
+/** The header of a table page: how it is grouped, its columns, and which network it is of. */
+function tableTools<C extends string, G extends string>({
+  view,
+  change,
+  columns,
+  labels,
+  groups,
+  groupLabels,
+  more,
+  choice,
+}: {
+  view: TableView<C, G>;
+  change(view: TableView<C, G>): void;
+  /** Those that can be hidden. */
+  columns: readonly C[];
+  labels: Record<C, string>;
+  groups: readonly G[];
+  groupLabels: Record<G, string>;
+  more: string;
+  choice: Choice | undefined;
+}): Pick<SectionHeader, 'table' | 'menu'> {
+  return {
+    table: {
+      group: {
+        value: view.group,
+        options: groups.map((value) => ({ value, label: groupLabels[value] })),
+        pick: (group) => change({ ...view, group: group as G }),
+      },
+      columns: columnChoices(TABLE_STR.columns, columns, labels, view.hidden, (hidden) =>
+        change({ ...view, hidden }),
+      ),
+      more,
+    },
+    // A table's header has no place of its own for this choice, so it is in "…".
+    ...(choice && {
+      menu: choice.options.map(({ value, label }, i) => ({
+        key: value,
+        label,
+        radio: true,
+        checked: value === choice.value,
+        heading: i === 0 ? STR.network : undefined,
+        onClick: () => choice.pick(value),
+      })),
+    }),
+  };
+}
+
 const useView: Section['useView'] = (place) => {
   const { cloud } = useNetworkStore();
+  const { go } = useNavigation();
   const phone = useWindowSize() === 'phone';
   const { here, loaded, choice } = usePeopleNetwork();
   const [text, setText] = useState('');
   const [picked, setPicked] = useState(NONE);
   const [sort, setSort] = useState('name');
+  const [roleQuery, setRoleQuery] = useState({ text: '', picked: NONE });
   const [history, setHistory] = useState({ text: '', picked: NONE });
   const [open, setOpen] = useState<'invite' | 'role' | null>(null);
+  const [peopleView, setPeopleView] = usePeopleView();
+  const [rolesView, setRolesView] = useRolesView();
+  const [activityView, setActivityView] = useActivityView();
+  const [folds, setFolds] = useState<Readonly<Record<string, ReadonlySet<string>>>>({});
+  const folding = (table: string, group: string) => {
+    const key = `${table} ${group}`;
+    const folded = folds[key] ?? NONE_FOLDED;
+    return {
+      folded,
+      onFold(id: string) {
+        const next = new Set(folded);
+        if (!next.delete(id)) next.add(id);
+        setFolds((all) => ({ ...all, [key]: next }));
+      },
+    };
+  };
   const page = place.view === 'dashboard' && place.section === 'people' ? place.page : undefined;
 
   const id = here?.network.id;
@@ -106,30 +190,88 @@ const useView: Section['useView'] = (place) => {
   if (!here)
     return {
       header: { title: STR.title },
-      split: true,
-      content: alone(<PageLoading ready={false} label={STR.loading} />),
+      split: phone,
+      content: phone ? (
+        alone(<PageLoading ready={false} label={STR.loading} />)
+      ) : (
+        <PageLoading ready={false} label={STR.loading} />
+      ),
     };
+  // A phone's page is cards under its head; wider, one panel holds the head and its table.
+  const framed = (content: ReactNode) => (phone ? alone(content) : content);
   // With several networks the choice sits beside the sort, and only then.
   const group: Pick<SectionHeader, 'group'> = choice ? { group: choice } : {};
   const failed = loaded.error && !loaded.value && (
     <Failed error={loaded.error} retry={loaded.retry} />
   );
 
-  if (page === 'roles')
+  if (page === 'roles') {
+    const kinds = roleQuery.picked.kind ?? [];
+    const grouped = rolesView.group;
+    const hideable = ROLE_COLUMNS.filter((one) => one !== 'role');
     return {
       header: {
         title: STR.title,
         tabs: tabsFor(here, 'roles'),
-        ...group,
+        ...(phone
+          ? group
+          : {
+              search: {
+                text: roleQuery.text,
+                change: (next: string) => setRoleQuery({ ...roleQuery, text: next }),
+              },
+              filter: filterOf(
+                [
+                  {
+                    id: 'kind',
+                    label: ROLES_STR.kind,
+                    options: (['ready', 'own'] as const).map((value) => ({
+                      value,
+                      label: ROLES_STR.kinds[value],
+                    })),
+                  },
+                ],
+                roleQuery.picked,
+                (next) => setRoleQuery({ ...roleQuery, picked: next }),
+              ),
+              ...tableTools({
+                view: rolesView,
+                change: setRolesView,
+                columns: hideable,
+                labels: ROLES_STR.columns,
+                groups: ROLE_GROUPS,
+                groupLabels: ROLES_STR.groups,
+                more: STR.roles,
+                choice,
+              }),
+            }),
         ...(here.may('roles.manage') && {
           add: { label: ROLES_STR.add, run: () => setOpen('role') },
         }),
       },
-      split: true,
-      content: alone(
-        failed || <RolesPage here={here} adding={open === 'role'} onAdded={() => setOpen(null)} />,
+      split: phone,
+      content: framed(
+        failed ||
+          (phone ? (
+            <RolesPage here={here} adding={open === 'role'} onAdded={() => setOpen(null)} />
+          ) : (
+            <RolesTable
+              here={here}
+              adding={open === 'role'}
+              onAdded={() => setOpen(null)}
+              text={roleQuery.text.trim()}
+              kinds={kinds}
+              onClear={() => setRoleQuery({ text: '', picked: NONE })}
+              group={grouped}
+              sort={rolesView.sort}
+              columns={drawn(hideable, rolesView.hidden, grouped)}
+              onSort={(next) => setRolesView({ ...rolesView, sort: next })}
+              {...folding('roles', grouped)}
+            />
+          )),
       ),
     };
+  }
 
   if (page === 'activity') {
     const words = history.text.trim().toLocaleLowerCase();
@@ -144,11 +286,25 @@ const useView: Section['useView'] = (place) => {
       );
     });
     const filtering = words !== '' || isPicked(history.picked);
+    const clear = () => setHistory({ text: '', picked: NONE });
+    const grouped = activityView.group;
+    const hideable = ['kind', 'when'] as const;
     return {
       header: {
         title: STR.title,
         tabs: tabsFor(here, 'activity'),
-        ...group,
+        ...(phone
+          ? group
+          : tableTools({
+              view: activityView,
+              change: setActivityView,
+              columns: hideable,
+              labels: ACTIVITY_STR.columns,
+              groups: ACTIVITY_GROUPS,
+              groupLabels: ACTIVITY_STR.groups,
+              more: STR.activity,
+              choice,
+            })),
         search: { text: history.text, change: (next) => setHistory({ ...history, text: next }) },
         filter: filterOf(
           [
@@ -169,38 +325,44 @@ const useView: Section['useView'] = (place) => {
           (next) => setHistory({ ...history, picked: next }),
         ),
       },
-      split: true,
-      content: alone(
+      split: phone,
+      content: framed(
         activity.error && !activity.value ? (
           <Failed error={activity.error} retry={activity.retry} />
         ) : (
-          activity.value && (
-            <ActivityPage
-              here={here}
-              entries={entries}
-              filtering={filtering}
-              onClear={() => setHistory({ text: '', picked: NONE })}
-            />
-          )
+          activity.value &&
+            (phone ? (
+              <ActivityPage here={here} entries={entries} filtering={filtering} onClear={clear} />
+            ) : (
+              <ActivityTable
+                rows={activityRows(entries, here.directory, here.roles)}
+                filtering={filtering}
+                onClear={clear}
+                group={grouped}
+                sort={activityView.sort}
+                columns={drawn(hideable, activityView.hidden, grouped)}
+                onSort={(next) => setActivityView({ ...activityView, sort: next })}
+                {...folding('activity', grouped)}
+              />
+            ))
         ),
       ),
     };
   }
 
   const words = text.trim().toLocaleLowerCase();
-  const shown = here.people
-    .filter(
-      (person) =>
-        `${person.name} ${person.email ?? ''}`.toLocaleLowerCase().includes(words) &&
-        passes(picked, 'role', here.roleOf(person)?.id),
-    )
-    .sort((a, b) => {
-      if (sort === 'seen') return b.lastSeen - a.lastSeen;
-      // The owner first, and the rest as anyone would look them up.
-      const { owner } = here.network;
-      return Number(b.id === owner) - Number(a.id === owner) || a.name.localeCompare(b.name);
-    });
   const person = typeof page === 'object' ? page.person : undefined;
+  const oneOnPhone = phone && person !== undefined;
+  const filtering = words !== '' || isPicked(picked);
+  const clear = () => {
+    setText('');
+    setPicked(NONE);
+  };
+  const roleFilter = {
+    id: 'role',
+    label: STR.role,
+    options: here.roles.map((role) => ({ value: role.id, label: role.name })),
+  };
   const sorting: Choice = {
     value: sort,
     options: [
@@ -209,55 +371,131 @@ const useView: Section['useView'] = (place) => {
     ],
     pick: setSort,
   };
+  const grouped = peopleView.group;
+  const hideable = PEOPLE_COLUMNS.filter((one) => one !== 'name');
   const header: SectionHeader = {
     title: STR.title,
     // On a phone one person is a page of their own; wider, they stand beside the list.
-    ...(!(phone && person) && { tabs: tabsFor(here, 'people') }),
-    ...group,
-    ...(!(phone && person) && {
+    ...(!oneOnPhone && { tabs: tabsFor(here, 'people') }),
+    ...(phone && group),
+    ...(!oneOnPhone && {
       search: { text, change: setText },
       filter: filterOf(
         [
-          {
-            id: 'role',
-            label: STR.role,
-            options: here.roles.map((role) => ({ value: role.id, label: role.name })),
-          },
+          roleFilter,
+          // Only someone who manages people is told of anyone who has not joined.
+          ...(!phone && here.may('people.manage')
+            ? [
+                {
+                  id: 'state',
+                  label: STR.state,
+                  options: PEOPLE_STATES.map((value) => ({ value, label: STR.states[value] })),
+                },
+              ]
+            : []),
         ],
         picked,
         setPicked,
       ),
-      sort: sorting,
+      ...(phone
+        ? { sort: sorting }
+        : tableTools({
+            view: peopleView,
+            change: setPeopleView,
+            columns: hideable,
+            labels: STR.columns,
+            groups: PEOPLE_GROUPS,
+            groupLabels: STR.groups,
+            more: STR.title,
+            choice,
+          })),
       ...(here.may('people.manage') && {
         add: { label: STR.invite, run: () => setOpen('invite') },
       }),
     }),
   };
+  const dialog = open === 'invite' && (
+    <InviteDialog network={here.network.id} onClose={() => setOpen(null)} />
+  );
+  if (!phone) {
+    const close = () => go({ view: 'dashboard', section: 'people' });
+    const content = (
+      <>
+        {failed}
+        <PeoplePage onClose={person === undefined ? undefined : close}>
+          <div className="people-page__table">
+            <PeopleTable
+              here={here}
+              picked={person}
+              query={{ text, picked }}
+              filtering={filtering}
+              onClear={clear}
+              group={grouped}
+              sort={peopleView.sort}
+              columns={drawn(hideable, peopleView.hidden, grouped)}
+              onSort={(next) => setPeopleView({ ...peopleView, sort: next })}
+              {...folding('people', grouped)}
+            />
+          </div>
+          {person && <PersonPage key={person} here={here} id={person} onClose={close} />}
+        </PeoplePage>
+        {dialog}
+      </>
+    );
+    return { header, content, split: false };
+  }
+
+  const shown = here.people
+    .filter(
+      (one) =>
+        `${one.name} ${one.email ?? ''}`.toLocaleLowerCase().includes(words) &&
+        passes(picked, 'role', here.roleOf(one)?.id),
+    )
+    .sort((a, b) => {
+      if (sort === 'seen') return b.lastSeen - a.lastSeen;
+      // The owner first, and the rest as anyone would look them up.
+      const { owner } = here.network;
+      return Number(b.id === owner) - Number(a.id === owner) || a.name.localeCompare(b.name);
+    });
   const content: ReactNode = (
     <>
       {failed}
       <div className="people" data-picked={person !== undefined || undefined}>
-        {!(phone && person) && (
+        {!person && (
           <Everyone
             here={here}
             shown={shown}
             picked={person}
-            filtering={words !== '' || isPicked(picked)}
-            onClear={() => {
-              setText('');
-              setPicked(NONE);
-            }}
+            filtering={filtering}
+            onClear={clear}
           />
         )}
         {person && <PersonPage key={person} here={here} id={person} />}
       </div>
-      {open === 'invite' && (
-        <InviteDialog network={here.network.id} onClose={() => setOpen(null)} />
-      )}
+      {dialog}
     </>
   );
   return { header, content, split: true };
 };
+
+/** The table and, beside it, whoever is open. Escape closes them. */
+function PeoplePage({ onClose, children }: { onClose?(): void; children: ReactNode }) {
+  return (
+    <div
+      className="people-page"
+      onKeyDown={(e) => {
+        // A menu or a dialog outside this element has its own Escape, and so has a field.
+        if (e.key !== 'Escape' || !onClose || e.defaultPrevented) return;
+        const target = e.target as HTMLElement;
+        if (!e.currentTarget.contains(target) || target.tagName === 'INPUT') return;
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 
 export const peopleSection: Section = {
   id: 'people',

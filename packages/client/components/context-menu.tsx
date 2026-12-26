@@ -22,7 +22,7 @@ interface MenuRow {
   label: string;
   /** Dim secondary text after the label (a repo name): kept in its own case under an
    *  uppercasing theme, and the part that ellipsizes when the menu is narrower than the row. */
-  detail?: string;
+  detail?: ReactNode;
   /** Select options can use label text from data instead of fixed action names. */
   wrapLabel?: boolean;
   /** Row identity when labels can repeat (two folders of the same name). Defaults to the label. */

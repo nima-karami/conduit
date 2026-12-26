@@ -29,6 +29,17 @@ export async function showAgents(page) {
   return { nav, agents: link, content };
 }
 export const showMachines = (page) => showSection(page, 'Machines');
+export const machineRow = (scope, name) =>
+  scope.locator(`.machine-row[data-name=${JSON.stringify(name)}]`);
+export const openMachine = (scope, name) =>
+  machineRow(scope, name).locator('.machine-row__title').click();
+/** An agent in the Running list of the machine's own page. */
+export const runningAgent = (scope, title) =>
+  scope.locator(`.machine__main .agent-row:has(.agent-row__title[title=${JSON.stringify(title)}])`);
+export async function openAgentOnMachine(scope, machine, title) {
+  await openMachine(scope, machine);
+  await runningAgent(scope, title).click();
+}
 export const showLibrary = (page) => showSection(page, 'Library');
 
 export async function seedAgents({ peer, remote, directory, publishHistory }) {

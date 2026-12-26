@@ -9,6 +9,7 @@ import {
   phase,
   pollUntil,
 } from '../../harness.mjs';
+import { openAgentOnMachine } from '../../helpers/dashboard.mjs';
 import { observeTerminals, withSharedMachine } from '../../helpers/people.mjs';
 import { webAccount, webCloud } from '../../helpers/web-account.mjs';
 
@@ -89,10 +90,7 @@ async function dropped({ page: owner, guest, cloud, owner: { network }, local, d
         .getByRole('button', { name: /^Machines\b/ })
         .click();
       const title = (await guest.directory()).sessions.find((s) => s.session === session).title;
-      await sam
-        .getByRole('article', { name: machine, exact: true })
-        .getByRole('button', { name: title, exact: true })
-        .click();
+      await openAgentOnMachine(sam, machine, title);
       const bar = sam.locator('.session-bar:visible');
       await bar.getByRole('button', { name: 'Take control', exact: true }).click();
       await owner

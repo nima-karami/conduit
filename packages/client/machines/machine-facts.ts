@@ -3,6 +3,9 @@ import { useCallback, useContext, useSyncExternalStore } from 'react';
 import { type NetworkStore, NetworkStoreContext } from '../shell/seams';
 
 const POLL_MS = 5000;
+/** A machine starts to measure when it is asked, so the first answers may come without numbers. */
+const SOON_MS = 700;
+const SOON_TIMES = 2;
 /** After this long without an answer a number says nothing about the machine any more. */
 const KEEP_LOAD_MS = 20_000;
 
@@ -25,6 +28,7 @@ function createFacts(network: NetworkStore) {
   let next: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let answered = false;
+  let soon = SOON_TIMES;
   /** An old Cloud refuses the route: don't ask again until a screen is opened or the connection changes. */
   let refused = false;
   let status = network.status();
@@ -32,6 +36,11 @@ function createFacts(network: NetworkStore) {
   let revision = 0;
 
   const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+  const online = (id: string) =>
+    network
+      .directory()
+      ?.machines.some((one) => one.id === id && one.access !== 'locked' && one.online) ?? false;
 
   const pause = () => {
     clearTimeout(next);
@@ -82,12 +91,17 @@ function createFacts(network: NetworkStore) {
           clearTimeout(expiry);
           expiry = setTimeout(expire, KEEP_LOAD_MS);
           put(new Map(answer.value.machines.map((one) => [one.id, one])));
+          if (answer.value.machines.every(({ load, id }) => load || !online(id))) soon = 0;
         } else if (!answered) refused = true;
         if (watchers && !refused && !hidden()) {
-          next = setTimeout(() => {
-            next = undefined;
-            sync();
-          }, POLL_MS);
+          next = setTimeout(
+            () => {
+              next = undefined;
+              sync();
+            },
+            soon > 0 ? SOON_MS : POLL_MS,
+          );
+          soon--;
         }
       }
       sync();
@@ -132,7 +146,7 @@ function createFacts(network: NetworkStore) {
         document.addEventListener('visibilitychange', visibility);
       listeners.add(listener);
       if (watch) {
-        watchers++;
+        if (!watchers++) soon = SOON_TIMES;
         refused = false;
       }
       sync();

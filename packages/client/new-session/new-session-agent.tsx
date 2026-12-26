@@ -1,3 +1,4 @@
+import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
 import {
   type LauncherDTO,
   type LauncherKind,
@@ -16,7 +17,7 @@ import { useSlidingLight } from '../motion/sliding-fill';
 import { moveMenuFocus } from '../overlays/menu-focus';
 import { useOverlayEntry } from '../overlays/use-overlay-entry';
 import type { Rect } from '../workbench/menu-position';
-import { DIALOG_STR } from './new-session-strings';
+import { cliName, DIALOG_STR } from './new-session-strings';
 import './new-session.css';
 
 const TAG: Record<LauncherKind, string> = {
@@ -38,6 +39,9 @@ export interface NewSessionAgentProps {
   selectedId: string;
   onPick: (id: string) => void;
   customCount: number;
+  /** Programs this computer lacks and another machine has ready. */
+  elsewhere?: readonly string[];
+  onPickElsewhere?: (program: string) => void;
 }
 
 /** Every launcher on this computer in one list, the most used first. */
@@ -48,17 +52,21 @@ export function NewSessionAgent({
   selectedId,
   onPick,
   customCount,
+  elsewhere = [],
+  onPickElsewhere,
 }: NewSessionAgentProps) {
   const [menu, setMenu] = useState<Rect | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const valueId = useId();
-  const nameOf = (id: string) => agents.find((a) => a.id === id)?.label ?? id;
+  const nameOf = (id: string) => agents.find((a) => a.id === id)?.label ?? cliName(id);
   const labelOf = (id: string) => (id === ranking.shellId ? 'Shell' : nameOf(id));
   const kindOf = (id: string) => launchers.find((l) => l.id === id)?.kind;
   const iconOf = (id: string): ResolvedSessionIcon => ({
     type: 'kind',
-    kind: iconForAgent(agents.find((a) => a.id === id)),
+    kind: elsewhere.includes(id)
+      ? (agentIconKindFromText(id) ?? 'terminal')
+      : iconForAgent(agents.find((a) => a.id === id)),
   });
   const top = [...ranking.row, ...(ranking.shellId ? [ranking.shellId] : [])];
   // Launchers the ranking doesn't know (an older host sends none) can still be the pick.
@@ -69,7 +77,7 @@ export function NewSessionAgent({
   ];
 
   const closeMenu = () => setMenu(null);
-  const none = agents.length === 0;
+  const none = agents.length === 0 && elsewhere.length === 0;
   return (
     <>
       <button
@@ -98,6 +106,7 @@ export function NewSessionAgent({
           triggerRef={triggerRef}
           top={top}
           more={more}
+          elsewhere={elsewhere}
           selectedId={selectedId}
           labelOf={labelOf}
           titleOf={nameOf}
@@ -110,7 +119,8 @@ export function NewSessionAgent({
           }}
           onPick={(id) => {
             closeMenu();
-            onPick(id);
+            if (elsewhere.includes(id)) onPickElsewhere?.(id);
+            else onPick(id);
             triggerRef.current?.focus();
           }}
           onCustom={() => {
@@ -137,6 +147,7 @@ function AgentMenu({
   triggerRef,
   top,
   more,
+  elsewhere,
   selectedId,
   labelOf,
   titleOf,
@@ -151,6 +162,7 @@ function AgentMenu({
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   top: string[];
   more: string[];
+  elsewhere: readonly string[];
   selectedId: string;
   labelOf: (id: string) => string;
   titleOf: (id: string) => string;
@@ -223,6 +235,14 @@ function AgentMenu({
             <div className="ctxmenu__sep" role="separator" />
             <div role="group" className="ns-more__rest">
               {more.map(row)}
+            </div>
+          </>
+        )}
+        {elsewhere.length > 0 && (
+          <>
+            <div className="ctxmenu__sep" role="separator" />
+            <div role="group" className="ns-more__elsewhere">
+              {elsewhere.map(row)}
             </div>
           </>
         )}

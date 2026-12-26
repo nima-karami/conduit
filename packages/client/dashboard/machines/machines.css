@@ -1,124 +1,156 @@
-/* ---------- the cards (NT1_06) ---------- */
+/* ---------- the table ---------- */
 .machines {
+  padding: 8px 20px 32px;
+}
+.machines__first {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: var(--gutter);
+  place-items: center;
+  min-height: 60vh;
 }
 .machines__links {
   display: flex;
   justify-content: flex-end;
   padding: 12px 24px 0;
 }
-.machine-card {
-  /* Its controls lie above its own cover, never above what lies over the page. */
-  isolation: isolate;
-  position: relative;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 110px;
-  padding: 11px 17px;
+.machine-row {
+  border-bottom: 1px solid var(--border);
+  outline: none;
+  cursor: pointer;
 }
-.machine-card:hover {
-  border-color: var(--state-edge-hover);
+.machine-row:hover,
+.machine-row[data-menu] {
+  background: var(--state-hover-bg);
 }
-.machine-card__head {
+.dtable:focus-visible .machine-row[data-cursor] {
+  border-radius: var(--r-ctl);
+  box-shadow: var(--focus-ring-inset);
+  outline: var(--focus-outline);
+}
+.machine-row__name {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-}
-.machine-card h2 {
   flex: 1;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  margin: 0;
-  font: inherit;
-}
-.machine-card__name {
-  display: block;
-  max-width: 100%;
-  padding: 0 0 0 5px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: calc(14px * var(--font-scale));
+  padding-inline: 5px 8px;
   font-weight: 600;
-  overflow-x: clip;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
 }
-/* The whole card opens the machine; its other controls lie above this. */
-.machine-card__name::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-.machine-card :is(.btn, .ask-access, .person-mark, .machine-card__offline, .machine-card__agent) {
-  position: relative;
-  z-index: 1;
-}
-.machine-card__offline {
+.machine-row__icon {
   display: grid;
-  color: var(--text-dim);
-}
-.machine-card__bare {
-  color: var(--text-dim);
-  font-size: calc(12px * var(--font-scale));
-}
-.machine-card__bare {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 8px 0 0;
-}
-.machine-card ul {
-  margin: 12px 0 0;
+  flex: 0 0 30px;
+  place-items: center;
+  height: 30px;
+  margin-inline-end: 4px;
   padding: 0;
-  list-style: none;
-}
-.machine-card li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-}
-.machine-card__agent {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 4px 0;
   border: 0;
-  border-radius: var(--r-badge);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  font: inherit;
-  font-size: calc(14px * var(--font-scale));
-  font-weight: 600;
+}
+button.machine-row__icon {
   cursor: pointer;
 }
-.machine-card__agent > span:last-child {
+button.machine-row__icon:hover {
+  background: var(--state-hover-bg);
+}
+.machine-row__title {
   min-width: 0;
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.machine-card__agent:hover {
-  color: var(--accent);
+.machine-row__rename {
+  flex: 0 1 200px;
+  min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--state-edge-open);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  color: var(--text);
+  font: inherit;
 }
-.machine-card__more {
+.machine-row__pen {
+  flex: 0 0 auto;
+  opacity: 0;
+}
+.machine-row__pen[aria-disabled="true"] {
+  color: var(--text-dim);
+  cursor: default;
+}
+.machine-row__note {
+  display: grid;
+  flex: 0 0 auto;
   color: var(--text-dim);
 }
-.machine-card[data-offline] .machine-card__head > svg {
-  opacity: 0.55;
+.machine-row__note--warn {
+  color: var(--amber);
+}
+.machine-row__program {
+  display: grid;
+}
+.machine-row__program[data-signed-out] {
+  opacity: 0.35;
+}
+.machine-row__end {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 4px;
+  display: flex;
+  align-items: center;
+}
+.machine-row__more {
+  opacity: 0;
+}
+.machine-row:hover :is(.machine-row__pen, .machine-row__more),
+.dtable:focus-visible .machine-row[data-cursor] :is(.machine-row__pen, .machine-row__more),
+.machine-row :is(.machine-row__pen, .machine-row__more):focus-visible,
+.machine-row[data-menu] .machine-row__more,
+.machine-row[data-actions] .machine-row__more {
+  opacity: 1;
+}
+/* A finger has no hover to find it with. */
+@media (hover: none) {
+  .machine-row__more {
+    opacity: 1;
+  }
 }
 /* Still read, so muted by colour: opacity took the text below contrast. */
-.machine-card[data-offline] :is(.machine-card__name, .machine-card__agent) {
+.machine-row[data-offline] {
+  --text: var(--text-dim);
   color: var(--text-dim);
+}
+.machine-row[data-offline] :is(.machine-row__program, .load-bar) {
+  opacity: 0.4;
+}
+.machine-table .person-mark {
+  --person-size: 20px;
+}
+.machine-icons__grid {
+  display: grid;
+  grid-template-columns: repeat(5, 36px);
+  gap: 4px;
+  padding: 6px;
+}
+.machine-icons__grid button {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.machine-icons__grid button:hover {
+  background: var(--state-hover-bg);
+  color: var(--text);
+}
+.machine-icons__grid button[aria-checked="true"] {
+  background: var(--state-sel-bg);
+  color: var(--state-on-fg);
 }
 
 /* ---------- one machine (NT1_05) ---------- */
@@ -277,11 +309,6 @@
 
 .dash[data-size="phone"] .machines {
   padding: 8px 16px 24px;
-}
-.dash[data-size="phone"] .machine-card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
 }
 .dash[data-size="phone"] .machine-page {
   display: block;

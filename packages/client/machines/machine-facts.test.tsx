@@ -83,6 +83,23 @@ it('asks once without a watcher, and every 5 seconds with any number of them', a
   expect(state.reads).toBe(4);
 });
 
+it('asks again soon, twice at most, while a machine that is on has sent no numbers', async () => {
+  const { store, state } = cloud();
+  state.facts = [facts({ load: null })];
+  await show(store, true);
+  await pass(700);
+  expect(state.reads).toBe(2);
+  await pass(700);
+  expect(state.reads).toBe(3);
+  await pass(4000);
+  expect(state.reads).toBe(3);
+  await show(store);
+  state.facts = [facts()];
+  await show(store, true);
+  await pass(4000);
+  expect(state.reads).toBe(4);
+});
+
 it('asks again when the set of machines changes, not when the directory only moves', async () => {
   const { store, state, set } = cloud();
   await show(store, false);

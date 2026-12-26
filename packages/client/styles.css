@@ -1129,6 +1129,10 @@ body.resizing .panel__resize::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.selectfield__note {
+  margin-inline-start: 4px;
+  color: var(--text-dim);
+}
 .selectfield__caret {
   flex: 0 0 auto;
   color: var(--text-dim);

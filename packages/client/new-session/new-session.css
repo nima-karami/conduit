@@ -437,3 +437,15 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.ns-machine__load {
+  display: flex;
+  justify-content: flex-end;
+}
+.ns-machine__load .load-bar__value {
+  text-align: right;
+}
+/* The room of the check, so that the bars of all rows line up. The rows are the select field's. */
+.ctxmenu__item:has(> .ctxmenu__detail > .ns-machine__load):not(:has(> .ctxmenu__check)) {
+  padding-right: 36px;
+}

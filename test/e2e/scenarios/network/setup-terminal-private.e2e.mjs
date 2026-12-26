@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
 import { pathWith } from '../../helpers/conduit-mcp-helpers.mjs';
+import { openMachine, runningAgent } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { observeTerminals, withSharedMachine } from '../../helpers/people.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
@@ -48,6 +49,9 @@ function printProgramLog(peer) {
 async function privacy({ guest, card, peer, remote, bName, page }) {
   await observeTerminals(page, guest.page);
   const expected = [];
+  await card.locator('.machine-row__title').click();
+  const theirs = guest.page.locator('.machine-page');
+  await theirs.waitFor();
   async function shared(name) {
     const { sessionId } = await peer.c2.call('sessions.create', {
       agentId: ECHO_AGENT,
@@ -56,7 +60,7 @@ async function privacy({ guest, card, peer, remote, bName, page }) {
     });
     assert((await peer.c2.call('sessions.start', { sessionId })).ok);
     expected.push(sessionId);
-    await visibleBox(guest.page, card.getByRole('button', { name, exact: true }), name);
+    await visibleBox(guest.page, runningAgent(guest.page, name), name);
   }
   async function checkGuest() {
     const data = await guest.directory();
@@ -65,16 +69,16 @@ async function privacy({ guest, card, peer, remote, bName, page }) {
       new Set(data.sessions.filter((s) => s.machine === remote).map((s) => s.session)),
       new Set(expected),
     );
-    assert.equal(await card.locator('.machine-card__agent').count(), expected.length);
+    assert.equal(await theirs.locator('.agent-row').count(), expected.length);
   }
   phase('verify the guest can see a normal terminal before setup');
   await shared('Before setup');
   await checkGuest();
-  const observed = await card.evaluateHandle((element) => {
+  const observed = await theirs.evaluateHandle((element) => {
     const titles = new Set();
     const scan = () => {
-      for (const row of element.querySelectorAll('.machine-card__agent'))
-        titles.add(row.getAttribute('aria-label'));
+      for (const title of element.querySelectorAll('.agent-row__title'))
+        titles.add(title.getAttribute('title'));
     };
     scan();
     const observer = new MutationObserver(scan);
@@ -82,7 +86,7 @@ async function privacy({ guest, card, peer, remote, bName, page }) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-label'],
+      attributeFilter: ['title'],
     });
     return { observer, titles, element };
   });
@@ -90,10 +94,7 @@ async function privacy({ guest, card, peer, remote, bName, page }) {
     .getByRole('navigation', { name: 'Dashboard' })
     .getByRole('button', { name: /^Machines\b/ })
     .click();
-  await page
-    .getByRole('article', { name: bName, exact: true })
-    .getByRole('button', { name: bName, exact: true })
-    .click();
+  await openMachine(page, bName);
   const program = page.locator('.machine__program').filter({ hasText: 'Codex' });
   await visibleBox(
     page,

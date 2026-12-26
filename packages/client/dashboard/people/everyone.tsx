@@ -1,5 +1,3 @@
-import type { CloudAnswer } from '@conduit/protocol/network/cloud-api';
-import type { NetworkResult } from '@conduit/protocol/network/result';
 import { AtSign as IconAt, LogOut as IconLeave } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -17,19 +15,18 @@ import { useSlidingFill } from '../../motion/sliding-fill';
 import { AccountDialog, type AccountQuestion } from '../../pages/account-dialog';
 import { lastUsed } from '../../pages/account-strings';
 import { problem } from '../../pages/entry-page';
-import { nameOf, type Person } from '../../sharing/access';
+import type { Person } from '../../sharing/access';
 import { edited, useCloudValue } from '../../sharing/cloud-values';
 import { HandOverOffers, useHandOvers } from '../../sharing/hand-over-offers';
 import { LeaveEffect } from '../../sharing/leaving-effect';
-import { INVITE_STR, NETWORK_STR, SHARING_STR } from '../../sharing/sharing-strings';
+import { INVITE_STR, NETWORK_STR } from '../../sharing/sharing-strings';
 import { useKeptFocus } from '../../sharing/use-kept-focus';
 import { DashPanel } from '../../shell/dashboard-panel';
 import { signInAgain } from '../../shell/passkey';
 import { useNavigation, useNetworkStore } from '../../shell/seams';
 import { PEOPLE_STR as STR } from './people-strings';
+import { inviteName, useInvites } from './use-invites';
 import type { PeopleNetwork } from './use-people';
-
-type Invite = CloudAnswer<'GET networks/:id/invites'>[number];
 
 function moveBetweenRows(e: KeyboardEvent<HTMLElement>) {
   const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.people__row')];
@@ -40,6 +37,7 @@ function moveBetweenRows(e: KeyboardEvent<HTMLElement>) {
   rows[Math.max(0, Math.min(next, rows.length - 1))]?.focus();
 }
 
+/** Everyone on a phone. Wider windows have `PeopleTable`. */
 export function Everyone({
   here,
   shown,
@@ -104,82 +102,16 @@ export function Everyone({
 
 function Invites({ here, list }: { here: PeopleNetwork; list: RefObject<HTMLDivElement | null> }) {
   useKeptFocus(list);
-  const { cloud } = useNetworkStore();
-  const id = here.network.id;
-  const invites = useCloudValue(
-    useCallback(
-      (signal: AbortSignal) => cloud.call('GET networks/:id/invites', { params: { id }, signal }),
-      [cloud, id],
-    ),
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
-  const [question, setQuestion] = useState<AccountQuestion | null>(null);
-  async function run(work: Promise<NetworkResult<unknown>>) {
-    setError(null);
-    const done = await work;
-    edited();
-    if (!done.ok) setError(problem(done.error, { no_access: STR.notYourInvite }));
-    return done;
-  }
-  async function copyLink(invite: string) {
-    setError(null);
-    setCopied(null);
-    const made = await cloud.call('POST networks/:id/invites/:invite/link', {
-      params: { id, invite },
-    });
-    if (!made.ok) return setError(problem(made.error, { no_access: STR.cantShareAll }));
-    await navigator.clipboard.writeText(made.value.url).then(
-      () => setCopied(invite),
-      () => setError(STR.notCopied),
-    );
-  }
-  const answer = (invite: Invite, accept: boolean) =>
-    cloud.call('POST networks/:id/invites/:invite/confirm', {
-      params: { id, invite: invite.id },
-      body: { accept },
-    });
-  function askLetIn(invite: Invite, waiting: NonNullable<Invite['waiting']>) {
-    const given = invite.shares.flatMap(({ on, level }) => {
-      const what = level === 'view' ? null : nameOf(here.directory, on);
-      return what?.machine ? [what] : [];
-    });
-    setQuestion({
-      title: STR.letInTitle(waiting.name),
-      body: [
-        waiting.email,
-        ...(given.length > 0
-          ? [
-              SHARING_STR.controlEffect(
-                [waiting.name],
-                [...new Set(given.flatMap(({ machine }) => machine ?? []))],
-                given.some(({ on }) => on.kind === 'machine'),
-              ),
-            ]
-          : []),
-      ].join('\n\n'),
-      cancel: SHARING_STR.back,
-      confirm: {
-        label: STR.letInAction,
-        run: async () => {
-          const done = await answer(invite, true);
-          edited();
-          return done;
-        },
-        own: { no_access: STR.notYourInvite },
-      },
-    });
-  }
-  const failure = error ?? (invites.error && problem(invites.error));
+  const { invites, error, copied, copyLink, cancel, refuse, askLetIn, dialog } = useInvites(here);
   return (
     <>
       <p className="people__error" role="alert">
-        {failure}
+        {error}
       </p>
       <ul>
-        {invites.value?.map((invite) => {
+        {invites.map((invite) => {
           const { waiting } = invite;
-          const who = waiting?.name ?? invite.email ?? STR.link;
+          const who = inviteName(invite);
           const role = here.roles.find((one) => one.id === invite.role)?.name;
           return (
             <li key={invite.id} className="people__invite">
@@ -219,15 +151,7 @@ function Invites({ here, list }: { here: PeopleNetwork; list: RefObject<HTMLDivE
                 className="iconbtn"
                 aria-label={waiting ? STR.refuse(waiting.name) : STR.cancelInvite(who)}
                 title={waiting ? STR.refuse(waiting.name) : STR.cancelInvite(who)}
-                onClick={() =>
-                  void run(
-                    waiting
-                      ? answer(invite, false)
-                      : cloud.call('DELETE networks/:id/invites/:invite', {
-                          params: { id, invite: invite.id },
-                        }),
-                  )
-                }
+                onClick={() => (waiting ? refuse(invite) : cancel(invite))}
               >
                 <IconClose size={14} />
               </button>
@@ -235,7 +159,7 @@ function Invites({ here, list }: { here: PeopleNetwork; list: RefObject<HTMLDivE
           );
         })}
       </ul>
-      {question && <AccountDialog question={question} onClose={() => setQuestion(null)} />}
+      {dialog}
     </>
   );
 }
@@ -253,7 +177,7 @@ function takeUnticked(network: string): ReadonlySet<string> {
 const unticked = z.strictObject({ network: z.string(), people: z.array(z.string()) });
 
 /** After the Cloud came back from a copy without its list of removals, the owner says who still belongs. */
-function Suspended({ here }: { here: PeopleNetwork }) {
+export function Suspended({ here }: { here: PeopleNetwork }) {
   const { cloud } = useNetworkStore();
   const all = useCloudValue(
     useCallback(

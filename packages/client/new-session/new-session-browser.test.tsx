@@ -50,8 +50,27 @@ const store: NetworkStore = {
   thisMachine: null,
   retry() {},
   origin: null,
-  get cloud(): never {
-    throw new Error('The dialog must not call the Cloud');
+  cloud: {
+    call: async (route) => {
+      if (route !== 'GET machines') throw new Error('The dialog must not call the Cloud');
+      const machines = full.machines.map(({ id }) => ({
+        id,
+        added: null,
+        icon: null,
+        capacity: { processors: 8, memory: 2, arch: 'x64' },
+        load: {
+          processor: 10,
+          processorRecent: 10,
+          memoryUsed: 1,
+          memoryTotal: 2,
+          starting: 0,
+        },
+      }));
+      return { ok: true, value: { machines } } as never;
+    },
+    library: async () => {
+      throw new Error('The dialog must not call the Cloud');
+    },
   },
 };
 const posted: WebviewToHost[] = [];
@@ -156,16 +175,21 @@ it('a signed-in browser reads a role brief from a file of its own', async () => 
 it('a signed-in browser offers no computer of its own, and starts on one that is there', async () => {
   await click('Machine');
   const offered = [...document.querySelectorAll('.ctxmenu__item')].map((one) => one.textContent);
-  expect(offered).toEqual(['Workstation', 'Laptop']);
+  expect(offered).toEqual(['Freest machineLaptop', 'Laptop10%', 'Workstation10%']);
 });
 
 it('offers no computer of its own either once the last machine is gone', async () => {
+  await click('Machine');
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('.ctxmenu__item')]
+      .find((one) => one.textContent?.startsWith('Workstation'))
+      ?.click(),
+  );
   await act(async () => {
     directory = { ...full, machines: [] };
     for (const changed of listeners) changed();
   });
   await click('Machine');
   const offered = [...document.querySelectorAll('.ctxmenu__item')].map((one) => one.textContent);
-  expect(offered).toHaveLength(1);
-  expect(offered).not.toContain('This computer');
+  expect(offered).toEqual(['Freest machine', 'Machine unavailable']);
 });
