@@ -39,7 +39,7 @@ async function restoreTabs({ cloud, peer, directory, remote, bName }) {
       await login();
       await page
         .getByRole('region', { name: 'Agents', exact: true })
-        .getByRole('treeitem')
+        .locator('.agent-row')
         .filter({ hasText: title })
         .click();
       await showRightView(page, 'files');
@@ -130,7 +130,7 @@ async function restoreTabs({ cloud, peer, directory, remote, bName }) {
         phase('the unreloaded page keeps its draft and reports the disk conflict');
         if (!(await tab(other, first).isVisible())) {
           const agents = await showAgents(other);
-          await agents.content.getByRole('treeitem').filter({ hasText: title }).click();
+          await agents.content.locator('.agent-row').filter({ hasText: title }).click();
         }
         await tab(other, first).click();
         await other.getByText(`${first} changed on disk.`, { exact: false }).waitFor();

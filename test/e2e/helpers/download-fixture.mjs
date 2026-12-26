@@ -54,7 +54,7 @@ export async function runDownloads(page, fixture, waiting) {
   await nav.getByRole('button', { name: /^Agents\b/ }).click();
   await page
     .getByRole('region', { name: 'Agents', exact: true })
-    .getByRole('treeitem')
+    .locator('.agent-row')
     .filter({ hasText: title })
     .click();
   await showRightView(page, 'files');

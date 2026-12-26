@@ -9,7 +9,12 @@ import { pressedAfresh } from './pressed-afresh';
  * A button with a menu under itself: a second press closes it. With `inBar`, the menu's id among
  * the surfaces, the menu is part of the app bar when the button is in it.
  */
-export function useMenuButton(items: () => readonly MenuEntry[], inBar?: string) {
+export function useMenuButton(
+  items: () => readonly MenuEntry[],
+  inBar?: string,
+  /** The entries are told again while the menu is open, as ticks in it change. */
+  live = false,
+) {
   const [menu, setMenu] = useState<(MenuState & { hung: boolean }) | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -39,7 +44,7 @@ export function useMenuButton(items: () => readonly MenuEntry[], inBar?: string)
     },
     menu: menu && (
       <ContextMenu
-        menu={menu}
+        menu={live ? { ...menu, items: [...items()], opening: menu } : menu}
         onClose={close}
         triggerRef={trigger}
         {...(inBar &&

@@ -77,6 +77,20 @@ export interface SectionHeader {
   readonly filter?: Filter;
   readonly sort?: Choice;
   readonly group?: Choice;
+  /**
+   * The content is a table, whose column names sort it. Grouping is then an icon of its own, and
+   * "…" holds the columns and search besides `menu`.
+   */
+  readonly table?: {
+    readonly group: Choice;
+    readonly columns: {
+      readonly heading: string;
+      readonly options: readonly { value: string; label: string; shown: boolean }[];
+      toggle(value: string): void;
+    };
+    /** Heads what follows the columns in "…". */
+    readonly more: string;
+  };
   readonly add?: { readonly label: string } & (
     | { run(): void }
     | { readonly menu: readonly MenuEntry[] }

@@ -7621,6 +7621,11 @@ body[data-palette-hung] .omnibar {
 .ctxmenu__item[aria-checked="true"] .ctxmenu__icon {
   color: var(--state-on-fg);
 }
+.ctxmenu__group {
+  padding: 6px 11px 2px;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
+}
 .ctxmenu__sep {
   height: 1px;
   background: var(--border);

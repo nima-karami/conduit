@@ -139,7 +139,7 @@ async function guestStart({ page, guest, person, bName, remote, peer, owner, dir
     .filter({ has: page.locator('svg.lucide-lock') })
     .waitFor();
   const { content } = await showAgents(page);
-  await content.getByRole('treeitem').filter({ hasText: entry.title }).click();
+  await content.locator('.agent-row').filter({ hasText: entry.title }).click();
   await page.locator('.xterm:visible').waitFor();
   await guest.call('POST networks/:id/leave', { params });
   assert(

@@ -108,8 +108,12 @@ try {
       assert.equal(row(entries.b, samSession).machine, guest.local);
       const name = row(entries.a, samSession).title;
       const { content } = await showAgents(page);
-      const group = content.getByRole('region', { name: title, exact: true });
-      const samRow = group.getByRole('treeitem').filter({ hasText: name });
+      const samRow = content
+        .locator('.agent-row')
+        .filter({ hasText: name })
+        .filter({
+          has: page.getByRole('button', { name: title, exact: true, includeHidden: true }),
+        });
       await samRow.click();
 
       phase('typing with View reaches no terminal, while the owning computer still works');
@@ -156,14 +160,15 @@ try {
       );
       assert(await pollUntil(async () => row(await directory(), second)?.space === other, wait));
       const dashboard = await showAgents(page);
-      await dashboard.content.getByRole('region', { name: title, exact: true }).waitFor();
-      await dashboard.content.getByRole('region', { name: secondTitle, exact: true }).waitFor();
+      await dashboard.content.getByRole('button', { name: 'Group', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Space', exact: true }).click();
+      const heading = (name) => dashboard.content.getByRole('row', { name, exact: true });
+      await heading(title).waitFor();
+      await heading(secondTitle).waitFor();
       await page.getByRole('button', { name: 'Filter', exact: true }).click();
       await page.getByRole('menuitemcheckbox', { name: 'Sam’s network', exact: true }).click();
-      await dashboard.content.getByRole('region', { name: secondTitle, exact: true }).waitFor();
-      await dashboard.content
-        .getByRole('region', { name: title, exact: true })
-        .waitFor({ state: 'hidden' });
+      await heading(secondTitle).waitFor();
+      await heading(title).waitFor({ state: 'hidden' });
     },
   );
 } catch (error) {

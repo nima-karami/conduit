@@ -266,6 +266,22 @@
   box-shadow: var(--elev-3);
 }
 
+/* A table's icons are all one size, and one in use wears the accent. */
+.dash__head--table .dash__tools {
+  gap: 4px;
+}
+.dash__head--table .viewmenu__trigger {
+  width: 28px;
+  height: 28px;
+}
+.dash__head--table .dash__tools .iconbtn:is([aria-expanded="true"], [data-on]) {
+  background: var(--state-sel-bg);
+  color: var(--state-on-fg);
+}
+.dash__head--table .viewmenu__trigger[data-on]::after {
+  content: none;
+}
+
 /* ---------- phone (NT6_01, NT6_02): one surface, edge to edge ---------- */
 /* It covers the app bar, which keeps its place so Editor's terminals keep their size. */
 .dash[data-size="phone"] {

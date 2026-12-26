@@ -15,17 +15,19 @@ try {
         .getByRole('navigation', { name: 'Dashboard' })
         .getByRole('button', { name: /^Agents\s*500$/ })
         .waitFor();
-      const tree = content.getByRole('tree', { name: 'Agents in No space' });
-      const rows = tree.getByRole('treeitem');
-      const title = (name) => tree.getByText(name, { exact: true });
-      const parent = rows.filter({ hasText: lead }),
-        child = rows.filter({ hasText: worker });
+      phase('group by lead');
+      await content.getByRole('button', { name: 'Group', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Lead', exact: true }).click();
+      const tree = content.getByRole('treegrid', { name: 'Agents', exact: true });
+      const rows = tree.locator('.agent-row');
+      const title = (name) => tree.locator('.agent-row__title').getByText(name, { exact: true });
+      const named = (name) =>
+        rows.filter({ has: page.locator('.agent-row__title').getByText(name, { exact: true }) });
+      const parent = named(lead),
+        child = named(worker);
       const a = await visibleBox(page, title(lead), 'Lead');
       const b = await visibleBox(page, title(worker), 'Worker on another machine');
-      assert(
-        b.y >= a.y + a.height - 1 && b.x > a.x,
-        'The worker belongs below and indented from the lead',
-      );
+      assert(b.y >= a.y + a.height - 1, 'The worker belongs below the lead');
       assert.equal(await parent.getAttribute('aria-level'), '1');
       assert.equal(await child.getAttribute('aria-level'), '2');
       assert(
@@ -44,7 +46,8 @@ try {
         await parent.getAttribute('id'),
       );
       phase('measure input to filtered results inside the renderer');
-      await content.getByRole('button', { name: 'Search', exact: true }).click();
+      await content.getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Search', exact: true }).click();
       const search = content.getByRole('textbox', { name: 'Search Agents' });
       await search.evaluate((field) => {
         field.addEventListener(
@@ -52,7 +55,7 @@ try {
           () => {
             performance.mark('filter-start');
             const changes = new MutationObserver(() => {
-              if (document.querySelectorAll('.agents-page [role=treeitem]').length !== 1) return;
+              if (document.querySelectorAll('.agents-page .agent-row').length !== 1) return;
               changes.disconnect();
               performance.measure('filter-results', 'filter-start');
             });

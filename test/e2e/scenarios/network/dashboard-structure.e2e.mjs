@@ -220,7 +220,7 @@ async function run({ page, cloud, peer, remote, directory }) {
   const open = (at) =>
     at
       .getByRole('region', { name: 'Agents', exact: true })
-      .getByRole('treeitem')
+      .locator('.agent-row')
       .filter({ hasText: AGENT })
       .click();
 

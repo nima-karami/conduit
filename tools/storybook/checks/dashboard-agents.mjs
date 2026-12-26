@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { assertOnTop, assertUnder, button, focused, open } from './signed-in-app.mjs';
 
 /** Dashboard › Agents under a real mouse, keyboard and finger, against the made-up network. */
-const agents = 'components-dashboard-agentgroups--';
+const agents = 'components-dashboard-agenttable--';
 const space = 'components-dashboard-spacepage--';
 
-const row = (page, title) => page.getByRole('treeitem').filter({ hasText: title });
-const group = (page, name) => page.getByRole('region', { name, exact: true });
+// By its title: another row may name it as its lead.
+const row = (page, title) =>
+  page
+    .locator('.agent-row')
+    .filter({ has: page.locator('.agent-row__title').getByText(title, { exact: true }) });
 const titles = (page) => page.locator('.agent-row__title').allTextContents();
 const menuItem = (page, name) => page.getByRole('menuitem', { name });
+const menuItemRadio = (page, name) => page.getByRole('menuitemradio', { name });
 
 async function rowMenu(page, origin) {
   await open(page, origin, `${agents}all`);
@@ -38,7 +42,7 @@ async function rowMenu(page, origin) {
   assert.ok(await focused(field), 'the name takes the keyboard');
   await page.keyboard.press('Escape');
   await field.waitFor({ state: 'detached' });
-  assert.ok(await focused(page.getByRole('tree').first()), 'the list has the keyboard again');
+  assert.ok(await focused(page.locator('.dtable').first()), 'the list has the keyboard again');
 }
 
 async function stopAsksFirst(page, origin) {
@@ -52,7 +56,7 @@ async function stopAsksFirst(page, origin) {
 
 async function keyboardReachesEveryRow(page, origin) {
   await open(page, origin, `${agents}many-agents`);
-  const tree = page.getByRole('tree').first();
+  const tree = page.locator('.dtable').first();
   await tree.focus();
   await page.keyboard.press('ArrowDown');
   const current = () =>
@@ -62,7 +66,7 @@ async function keyboardReachesEveryRow(page, origin) {
       const box = at.getBoundingClientRect();
       const view = el.closest('.dash__content').getBoundingClientRect();
       return {
-        position: Number(at.getAttribute('aria-posinset')),
+        position: Number(at.getAttribute('aria-rowindex')) - 1,
         shown: box.top >= view.top - 1 && box.bottom <= view.bottom + 1,
       };
     });
@@ -76,7 +80,7 @@ async function keyboardReachesEveryRow(page, origin) {
 
 async function wheelDrawsLaterRows(page, origin) {
   await open(page, origin, `${agents}many-agents`);
-  const drawn = await page.getByRole('treeitem').count();
+  const drawn = await page.locator('.agent-row').count();
   assert.ok(drawn < 100, `${drawn} rows drawn at once`);
   const content = page.locator('.dash__content:visible');
   await content.hover();
@@ -87,7 +91,7 @@ async function wheelDrawsLaterRows(page, origin) {
       const rows = [...document.querySelectorAll('.agent-row')].filter(
         (el) => el.getBoundingClientRect().top < view.bottom,
       );
-      return rows.length > 0 && rows.at(-1).getAttribute('aria-posinset') === '213';
+      return rows.length > 0 && rows.at(-1).getAttribute('aria-rowindex') === '501';
     }),
     'the last agent is drawn at the end of the page',
   );
@@ -95,7 +99,9 @@ async function wheelDrawsLaterRows(page, origin) {
 
 async function dragToAnotherSpace(page, origin) {
   await open(page, origin, `${agents}all`);
-  await row(page, 'Docs site').dragTo(group(page, 'shop').getByRole('heading'));
+  await button(page, 'Group').click();
+  await menuItemRadio(page, 'Space').click();
+  await row(page, 'Docs site').dragTo(page.getByRole('row', { name: 'shop', exact: true }));
   const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
   await dialog.getByText('Everyone in shop can view this').waitFor();
   await assertOnTop(dialog, 'move confirmation');
@@ -116,7 +122,8 @@ async function filterNarrows(page, origin) {
 
 async function newSpace(page, origin) {
   await open(page, origin, `${agents}all`);
-  await button(page, 'New space').click();
+  await button(page, 'More').click();
+  await menuItem(page, 'New space').click();
   const dialog = page.getByRole('dialog', { name: 'New space' });
   await dialog.waitFor();
   await assertOnTop(dialog, 'New space');

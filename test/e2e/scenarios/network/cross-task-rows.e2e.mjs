@@ -83,7 +83,7 @@ async function drive({ first, peer, local, remote, bName, directory, cloud }) {
       );
       const { content } = await showAgents(page);
       const row = (title) =>
-        content.getByRole('treeitem').filter({
+        content.locator('.agent-row').filter({
           has: page.locator('.agent-row__title').and(page.getByText(title, { exact: true })),
         });
       for (const title of ['First lead', 'Second lead']) {

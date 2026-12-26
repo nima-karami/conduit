@@ -39,7 +39,7 @@ try {
       const label = 'Audit review';
       const sessionId = await publishedAgent({ peer, directory }, { name: label });
       const agents = await showAgents(page);
-      await agents.content.getByRole('treeitem').filter({ hasText: label }).waitFor();
+      await agents.content.locator('.agent-row').filter({ hasText: label }).waitFor();
       const guest = await openGuest();
       await nav.getByRole('button', { name: /^People\b/ }).click();
       await button('Invite').click();

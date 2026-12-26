@@ -40,6 +40,10 @@ interface MenuRow {
   checked?: boolean;
   /** With `checked` set, one of a mutually exclusive set (menuitemradio, not checkbox). */
   radio?: boolean;
+  /** Names the entries from this one on. */
+  heading?: string;
+  /** Choosing it leaves the menu open, for ticking several. */
+  keepOpen?: boolean;
 }
 
 export interface MenuItem extends MenuRow {
@@ -244,6 +248,8 @@ export function ContextMenu({
     (item: MenuEntry, index: number, row: HTMLElement | null, keyboard: boolean) => {
       if (item.submenu) {
         openChild(index, keyboard);
+      } else if (item.keepOpen) {
+        item.onClick();
       } else {
         restoreFocus();
         const rect = row?.getBoundingClientRect();
@@ -386,6 +392,7 @@ export function ContextMenu({
           }}
         >
           {it.separatorBefore && <div className="ctxmenu__sep" />}
+          {it.heading !== undefined && <div className="ctxmenu__group">{it.heading}</div>}
           <button
             id={inChild ? `${childId}-item-${i}` : rootId(i)}
             type="button"

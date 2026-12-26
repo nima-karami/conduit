@@ -25,7 +25,7 @@ export const SignedIn = {
 
 /** The agents of a network; those of this computer never arrive. */
 export const Agents = {
-  ...screenStory('dashboard/agents', { host: sideHost(), settled: '.dash [role="treeitem"]' }),
+  ...screenStory('dashboard/agents', { host: sideHost(), settled: '.dash .agent-row' }),
   args: { network: createFakeNetwork({ thisMachine: MACHINES.laptop }).store },
 };
 

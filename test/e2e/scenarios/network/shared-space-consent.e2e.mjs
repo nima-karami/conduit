@@ -62,7 +62,7 @@ async function consent({ page, openGuest, peer, local, remote, cloud, owner, dir
   const { content } = await showAgents(page);
   const question = page.getByRole('alertdialog');
   const move = async (name) => {
-    const row = content.getByRole('treeitem').filter({ hasText: name }).first();
+    const row = content.locator('.agent-row').filter({ hasText: name }).first();
     await row.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Move to' }).hover();
     await page.getByRole('menuitem', { name: SPACE, exact: true }).click();

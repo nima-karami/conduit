@@ -32,7 +32,7 @@ async function restoreDesktop({ page, peer, remote, directory }) {
   const agents = page.getByRole('region', { name: 'Agents', exact: true });
   if (!(await agents.isVisible()))
     await page.getByRole('radio', { name: 'Dashboard', exact: true }).click();
-  await agents.getByRole('treeitem').filter({ hasText: title }).click();
+  await agents.locator('.agent-row').filter({ hasText: title }).click();
   await showRightView(page, 'files');
   await page.locator('.filerow__name').filter({ hasText: file }).first().dblclick();
   const body = (text) => page.locator('.monaco-editor:visible .view-lines').getByText(text);
@@ -71,7 +71,7 @@ async function restoreDesktop({ page, peer, remote, directory }) {
   if (!(await tab.isVisible())) {
     const dashboard = page.getByRole('radio', { name: 'Dashboard', exact: true });
     if (!(await agents.isVisible())) await dashboard.click();
-    await agents.getByRole('treeitem').filter({ hasText: title }).click();
+    await agents.locator('.agent-row').filter({ hasText: title }).click();
   }
   await tab.waitFor();
   assert.equal(await tab.getAttribute('aria-selected'), 'true');

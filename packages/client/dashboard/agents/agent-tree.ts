@@ -48,7 +48,7 @@ export const DEFAULT_VIEW: SpaceView = { sort: 'recent', group: 'lead' };
 export const NO_QUERY: AgentQuery = { text: '', picked: {} };
 /** Network core §12: messages count as a connection for a day after the last one. */
 const MESSAGES_COUNT_MS = 24 * 60 * 60 * 1000;
-const STATE_ORDER = Object.keys({
+export const STATE_ORDER = Object.keys({
   needs_you: 0,
   working: 0,
   starting: 0,
@@ -57,7 +57,7 @@ const STATE_ORDER = Object.keys({
   ended: 0,
 } satisfies Record<SessionEntry['state'], 0>);
 
-const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** A session's id is unique only beside its machine. */
 export const sessionKey = (at: { machine: string; session: string }) =>
@@ -66,7 +66,7 @@ export const sessionKey = (at: { machine: string; session: string }) =>
 export const isFiltering = ({ text, picked }: AgentQuery) =>
   text.trim() !== '' || Object.values(picked).some((values) => values.length > 0);
 
-type Item = Omit<AgentRow, 'depth' | 'parent'> & {
+export type Item = Omit<AgentRow, 'depth' | 'parent'> & {
   opener: string | null;
   space: Space | null;
 };
@@ -92,7 +92,7 @@ function connectionCounts(directory: Directory, now: number): Map<string, number
   return new Map([...others].map(([key, set]) => [key, set.size]));
 }
 
-function readItems(directory: Directory, now: number): Item[] {
+export function readItems(directory: Directory, now: number): Item[] {
   const spaces = new Map(directory.spaces.map((space) => [space.id, space]));
   const machines = new Map(directory.machines.map((machine) => [machine.id, machine]));
   const connected = connectionCounts(directory, now);
@@ -117,7 +117,7 @@ function readItems(directory: Directory, now: number): Item[] {
   });
 }
 
-function matcher(directory: Directory, { text, picked }: AgentQuery) {
+export function matcher(directory: Directory, { text, picked }: AgentQuery) {
   const words = text.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const people = new Map(directory.people.map((person) => [person.id, person.name]));
   const sets = Object.entries(picked)
@@ -149,22 +149,27 @@ function matcher(directory: Directory, { text, picked }: AgentQuery) {
   };
 }
 
-type Rank = { waiting: boolean; at: number; title: string };
-const rankOf = ({ session }: Item): Rank => ({
-  waiting: session.state === 'needs_you',
-  at: session.lastActivity,
-  title: session.title,
+/** Where an agent stands: `waiting` and `at` also count its helpers', in a tree. */
+export type Rank = { waiting: boolean; at: number; item: Item };
+const rankOf = (item: Item): Rank => ({
+  waiting: item.session.state === 'needs_you',
+  at: item.session.lastActivity,
+  item,
 });
 function comparer(sort: SpaceView['sort']) {
   return (a: Rank, b: Rank) => {
     const waiting = sort === 'needs-you' ? Number(b.waiting) - Number(a.waiting) : 0;
     const recent = sort === 'name' ? 0 : b.at - a.at;
-    return waiting || recent || names.compare(a.title, b.title);
+    return waiting || recent || names.compare(a.item.session.title, b.item.session.title);
   };
 }
 
 /** Helpers stay with their lead, and a lead stands where the most pressing of its helpers would. */
-function treeRows(items: readonly Item[], all: ReadonlyMap<string, Item>, sort: SpaceView['sort']) {
+export function treeRows(
+  items: readonly Item[],
+  all: ReadonlyMap<string, Item>,
+  compare: (a: Rank, b: Rank) => number,
+) {
   const shown = new Set(items.map((item) => item.key));
   const leadOf = (item: Item): string | null => {
     const seen = new Set([item.key]);
@@ -184,7 +189,6 @@ function treeRows(items: readonly Item[], all: ReadonlyMap<string, Item>, sort: 
     else children.set(lead, [item]);
   }
 
-  const compare = comparer(sort);
   const rows: AgentRow[] = [];
   const placed = new Set<string>();
   const ranked = (parent: string | null) =>
@@ -200,7 +204,7 @@ function treeRows(items: readonly Item[], all: ReadonlyMap<string, Item>, sort: 
     ranks.set(item.key, own);
     const below = (children.get(item.key) ?? []).map(rankBelow);
     const total: Rank = {
-      title: own.title,
+      item,
       waiting: own.waiting || below.some((rank) => rank.waiting),
       at: Math.max(own.at, ...below.map((rank) => rank.at)),
     };
@@ -218,7 +222,7 @@ function treeRows(items: readonly Item[], all: ReadonlyMap<string, Item>, sort: 
   return rows;
 }
 
-function rowOf(
+export function rowOf(
   { key, session, machine, owner, connected }: Item,
   depth = 0,
   parent = null as string | null,
@@ -233,7 +237,8 @@ function blocksOf(
   people: ReadonlyMap<string, string>,
 ): AgentBlock[] {
   if (items.length === 0) return [];
-  if (group === 'lead') return [{ id: '', label: null, rows: treeRows(items, all, sort) }];
+  if (group === 'lead')
+    return [{ id: '', label: null, rows: treeRows(items, all, comparer(sort)) }];
   const compare = comparer(sort);
   const sorted = [...items].sort((a, b) => compare(rankOf(a), rankOf(b)));
   if (group === 'none') return [{ id: '', label: null, rows: sorted.map((item) => rowOf(item)) }];

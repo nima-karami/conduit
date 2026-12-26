@@ -78,7 +78,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
       const agent = (tab) =>
         tab
           .getByRole('region', { name: 'Agents', exact: true })
-          .getByRole('treeitem')
+          .locator('.agent-row')
           .filter({ hasText: name });
       const check = async (tab) => {
         const picker = tab.getByRole('combobox', { name: 'Settings machine' });
