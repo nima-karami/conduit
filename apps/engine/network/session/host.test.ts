@@ -13,7 +13,48 @@ vi.mock('../access/access-check', () => ({
     close: () => {},
   }),
 }));
+const load = vi.hoisted(() => ({ wanted: vi.fn(), close: vi.fn() }));
+vi.mock('./load-reports', () => ({ createLoadReports: () => load }));
 type Deps = Parameters<typeof createSessionHost>[0];
+
+it('measures only when somebody looks, and not after it closed', async () => {
+  const db = new DatabaseSync(':memory:');
+  onTestFinished(() => db.close());
+  const listeners = new Set<(event: { t: string }) => void>();
+  const host = createSessionHost({
+    db,
+    owner: randomUUID(),
+    machine: randomUUID(),
+    settings: { read: () => ({ name: 'Tower', remoteAccess: true }) },
+    cloud: { call: async () => ({ ok: false, error: 'cloud_unreachable' }) },
+    connect: () => ({
+      accept: () => {},
+      onEvent(listener: (event: { t: string }) => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      onState: () => () => {},
+      state: () => 'offline',
+      close: async () => {},
+    }),
+    reportRefused: () => {},
+    agents: () => [],
+    remoteAsks: () => 0,
+    sessions: () => [],
+    connections: () => [],
+  } as unknown as Deps);
+  const hear = (t: string) => {
+    for (const listener of listeners) listener({ t });
+  };
+  hear('requests');
+  expect(load.wanted).not.toHaveBeenCalled();
+  hear('load-wanted');
+  expect(load.wanted).toHaveBeenCalledOnce();
+  await host.close();
+  expect(load.close).toHaveBeenCalledOnce();
+  hear('load-wanted');
+  expect(load.wanted).toHaveBeenCalledOnce();
+});
 
 it('carries the last words for a moment after remote access goes off, and then nothing', async () => {
   vi.useFakeTimers();

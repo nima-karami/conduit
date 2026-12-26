@@ -7,6 +7,7 @@ import type { AuditSink } from '../audit-log';
 import { ANSWERING_MS } from './accept';
 import { createActivity } from './activity';
 import { createHeartbeat, heartbeatPages } from './heartbeat';
+import { createLoadReports } from './load-reports';
 import type { createMachineSettings } from './machine-settings';
 import type { Reported } from './placements';
 import { createRefusedAudit } from './refused-audit';
@@ -178,6 +179,10 @@ export function createSessionHost(d: Deps) {
     ownPort: d.ownPort,
     signedOut: d.signedOut,
   });
+  const load = createLoadReports(cloud, enabled);
+  const stopHearingWhoLooks = peer.onEvent((event) => {
+    if (event.t === 'load-wanted') load.wanted();
+  });
   return {
     peer,
     access,
@@ -202,6 +207,8 @@ export function createSessionHost(d: Deps) {
     async close() {
       clearTimeout(leaving);
       stopWatchingAccess();
+      stopHearingWhoLooks();
+      load.close();
       try {
         await relay.close();
       } finally {
