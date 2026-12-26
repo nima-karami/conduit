@@ -137,7 +137,7 @@ After slice 3, with 5 recent diffs: all of it was warm 2.1 s after the session s
 | Quick switching through sessions | Warming starts only after a session has been open for 300 ms, so passing through costs nothing |
 | Folder with more than 1,000 entries | Marked as left out, so it can't use up the budget. A click lists it as today |
 | Linked folders | Shown, never followed, so a loop can't form |
-| Very large or network folder | The engine stops walking after 2 seconds and marks the rest as left out |
+| Very large or network folder | Each part is answered after 2 seconds at most and the next one goes on from there, so only the memory limit ends the walk. A level that takes 10 seconds ends it too |
 | Several folders, or two sessions in a split | One queue and one set of limits for the window; the focused session goes first |
 | Two sessions on the same folder | Warmed once, shared. Dropped when neither is open or listed |
 | Agent keeps writing | The changed folders are read again, together (§5.4). Diffs wait for a click |

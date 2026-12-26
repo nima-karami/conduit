@@ -12,7 +12,10 @@ import type { Reach } from '../reach';
 // See docs/specs/2026-12-26-session-prewarm.md §3 and §4.
 
 const MAX_ENTRIES = 1000;
-const WALK_MS = 2000;
+/** A part is answered after this long, however little is in it, and the walk goes on in the next one. */
+const PART_MS = 2000;
+/** One level that takes longer is stuck, as on a network folder that went away. */
+const STUCK_MS = 10_000;
 /** Disk reads at once: a walk must leave room for what a person opens. */
 const READERS = 16;
 /** Folders in one ignore check. Level by level is what keeps this small; one very wide level is cut. */
@@ -24,7 +27,8 @@ export interface TreeWalkDeps {
   ignored(base: string, below: string[]): Promise<ReadonlySet<string> | null>;
   /** The nearest folder from `rel` up to `root` that holds a repository; `root` itself when none does. */
   repoOf(root: string, rel: string): Promise<string>;
-  walkMs?: number;
+  partMs?: number;
+  stuckMs?: number;
 }
 interface TreeWalk {
   /** Null when it could not go on. */
@@ -77,7 +81,6 @@ function walkTree(
   let ready: { folder: [string, string]; size: number }[] = [];
   let left: string[] = [];
   let bytes = 0;
-  let time = d.walkMs ?? WALK_MS;
 
   async function read(folders: Folder[], reach: Reach) {
     const found: { at: Folder; dir: ListedDir | null }[] = [];
@@ -114,11 +117,9 @@ function walkTree(
   /** False when there is nothing left to do. */
   async function step(reach: Reach): Promise<boolean> {
     const queue = soon.length ? soon : depths.find((folders) => folders.length > 0);
-    if (!queue || time <= 0) return false;
+    if (!queue) return false;
     const now = queue.splice(0, CHUNK);
-    const began = performance.now();
-    const listed = await inTime(read(now, reach), time);
-    time -= performance.now() - began;
+    const listed = await inTime(read(now, reach), d.stuckMs ?? STUCK_MS);
     if (!listed) return false;
     for (const { rel, repo, entries } of listed) {
       const text = folderText(entries);
@@ -151,7 +152,8 @@ function walkTree(
         );
       started = true;
       let size = ready.reduce((sum, one) => sum + one.size, 0);
-      while (more && size < TREE_PART_BYTES) {
+      const until = performance.now() + (d.partMs ?? PART_MS);
+      while (more && size < TREE_PART_BYTES && performance.now() < until) {
         const before = ready.length;
         more = await step(reach);
         for (const one of ready.slice(before)) size += one.size;

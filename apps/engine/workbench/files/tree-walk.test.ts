@@ -167,8 +167,20 @@ it('gives up a walk that takes too long and keeps what it had', async () => {
   put('a/b/c');
   const list: TreeWalkDeps['list'] = (dir) =>
     dir === path.join(root, 'a') ? new Promise(() => {}) : listDir(dir);
-  const { order } = await all(open({ list, walkMs: 50 }));
+  const { order } = await all(open({ list, stuckMs: 50 }));
   expect(order).toEqual(['']);
+});
+
+it('goes on in the next part when a slow git uses up the time of one', async () => {
+  put('a/b/c/file');
+  const { below } = createIgnoredNames();
+  const ignored: TreeWalkDeps['ignored'] = async (...ask) => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return below(...ask);
+  };
+  const { order, parts } = await all(open({ ignored, partMs: 10 }));
+  expect(order).toEqual(['', 'a', 'a/b', 'a/b/c']);
+  expect(parts.length).toBeGreaterThan(1);
 });
 
 it('asks about access again for each part, and shows nothing a filtered reader may not see', async () => {

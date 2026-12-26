@@ -18,6 +18,8 @@ const LATENCY_MS = 50;
 /** So slow that whatever shows in time can't have been asked for by the click. */
 const STALLED_MS = 5_000;
 const AT_ONCE_MS = 2_500;
+/** The engine answers each part of a tree within 2 s, so a shorter silence can be work on the next. */
+const QUIET_MS = 4_000;
 
 /**
  * Resolves once nothing has crossed the relay for a while. A frame that a longer delay still holds
@@ -31,8 +33,8 @@ async function quiet(cloud) {
       frames = cloud.relayed.frames;
       return frames === was && cloud.relayed.waiting === 0;
     },
-    20_000,
-    20 * LATENCY_MS,
+    30_000,
+    QUIET_MS,
   );
   assert(still, 'The relay never went quiet, so something is still being read ahead');
 }
