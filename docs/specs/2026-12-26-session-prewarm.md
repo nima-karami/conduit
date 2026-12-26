@@ -31,7 +31,7 @@ git) and [Network core](2026-12-22-network-core.md) §2.5 (nothing is asked of a
 1. **Terminal.** Opening a session asks for its terminal as today. Warming waits for the terminal's first output, or 1
    second, whichever is first. A session with no live terminal starts at once.
 2. **Changes.** Sent as today: the last known list at once, then a fresh one.
-3. **Tree.** For each folder of the session, the names of everything in it, all levels down, up to 20,000 entries. It comes
+3. **Tree.** For each folder of the session, the names of everything in it, all levels down, up to the budget in §5. It comes
    level by level, so the top is there first and a large project is cut at its deepest folders, not at a side. Folders the
    person had expanded, and those on the way to the open file, come before the rest.
 4. **Recent files.** Up to 5 changed text files, newest first: the diff, which is what a click in Changes opens.
@@ -40,7 +40,7 @@ What a person asks for always goes first. While such a request waits for its ans
 ask for something that is being warmed, that request becomes theirs: it is not sent twice, and it may show errors again.
 
 ### 2.2 Beyond the limit
-A folder the limit left out looks like any other. Expanding it loads it as a click does today, then warms what is below it, up
+A folder the budget left out looks like any other. Expanding it loads it as a click does today, then warms what is below it, up
 to 2,000 entries. So a very large project still stays ahead of the person.
 
 ### 2.3 Using what is warm
@@ -74,7 +74,7 @@ The rows that were read were confirmed by a second reader. Slice 1 starts by mea
 
 ## 3. Interface contract
 
-- **Tree:** one new request per project folder: where to start, how many entries at most, and which folders to take first. The
+- **Tree:** one new request per project folder: where to start, how many bytes at most, and which folders to take first. The
   engine walks the levels in order, with one ignore check per level, and answers in parts of at most 32 KB. The client asks for
   each next part, so the terminal and the person's own requests go between parts. An entry is a name and its kind, never content.
   A folder that can't be read, or was left out, is marked so, which today's `readDir` hides as an empty list.
@@ -106,12 +106,12 @@ The rows that were read were confirmed by a second reader. Slice 1 starts by mea
 | Condition | Expected behavior |
 |---|---|
 | Quick switching through sessions | Warming starts only after a session has been open for 300 ms, so passing through costs nothing |
-| Folder with more than 1,000 entries | Marked as left out, so it can't use up the limit. A click lists it as today |
+| Folder with more than 1,000 entries | Marked as left out, so it can't use up the budget. A click lists it as today |
 | Linked folders | Shown, never followed, so a loop can't form |
 | Very large or network folder | The engine stops walking after 2 seconds and marks the rest as left out |
 | Several folders, or two sessions in a split | One queue and one set of limits for the window; the focused session goes first |
 | Two sessions on the same folder | Warmed once, shared. Dropped when neither is open or listed |
-| Agent keeps writing | Nothing is warmed again because of a change. §2.3 catches up on opening |
+| Agent keeps writing | The changed folders are read again, together (§5.4). Diffs wait for a click |
 | Ignored folders (`node_modules`, build output) | Shown in the tree as today, never warmed inside |
 | View-only or partly shared session | Only what that person may list or read. The rest is skipped silently |
 | Access removed | Everything warm from that machine or session is erased at once |
@@ -119,26 +119,70 @@ The rows that were read were confirmed by a second reader. Slice 1 starts by mea
 | Reconnect after a drop | Open panels re-read as today; warming resumes after them |
 | Person has unsaved text in a warmed file | Their text wins. Warm content never replaces a tab's |
 
-## 5. Limits
+## 5. The cache
 
-Fixed, not settings. Each is per window.
+One in-memory cache per window, limited by **bytes**, never saved to disk. The numbers are fixed, not settings.
 
-| Resource | Limit | When full |
-|---|---|---|
-| Tree entries warmed per project folder | 20,000, any depth | Deeper folders load on click (§2.2) |
-| Size of one part | 32 KB | The next part is asked for |
-| Trees kept | 20 project folders, 100,000 entries in all | The one unused longest goes. One on screen never does |
-| Warm diffs | 20 files, 8 MB in all, 256 KB each side | The oldest goes |
-| Requests in flight | 1, for a tree part or a file | Wait in the queue |
-| Time kept after a session leaves the screen | 10 minutes for diffs. Trees follow the limit above | Erased |
+### 5.1 Budgets
 
-A closed session's trees and diffs go at once, unless another listed session has the same folder. The tree limit also covers
-trees the person opened, which fixes today's growth.
+| Budget | Desktop, browser | Phone | When full |
+|---|---|---|---|
+| Trees, all projects together | 24 MB | 6 MB | The tree unused longest goes |
+| Diffs, all sessions together | 8 MB, at most 256 KB a side | None warmed | The diff unused longest goes |
+| One project's tree, when warmed | 2 MB, about 65,000 entries | 0.5 MB | Deeper folders load on click (§2.2) |
+
+- Trees and diffs have separate budgets, so one large diff can't push out trees.
+- **Trees on screen count toward the budget but are never evicted.** If they alone exceed it, nothing else is kept and warming stops.
+- One request at a time, for a tree part of at most 32 KB or for one file.
+
+### 5.2 What an entry costs
+A folder is kept as one text of its names; paths are put together only for the rows on screen. Measured for 20,000 entries,
+ten copies each in its own process: **0.6 MB**, 31 bytes an entry, against 4.1 MB, 217 bytes an entry, for today's object with a
+full path per entry.
+
+JavaScript can't report the size of a value, so the cache counts it: two bytes a character plus a fixed amount per folder.
+That is on the high side for plain names, so real use stays under the budget. A test compares the count with the real heap.
+
+### 5.3 What leaves, and when
+
+| Event | What goes |
+|---|---|
+| Budget full | The least recently used one that isn't on screen, until it fits |
+| Session closed | Its diffs, and its tree unless another listed session has that folder |
+| Access removed | Everything from that session or machine, at once |
+| Off screen for 10 minutes | Its diffs |
+| Off screen for 1 hour | Its tree |
+| Window closed or reloaded | Everything |
+
+"Used" means shown or clicked. Warming and background updates don't count, or they would keep old things alive.
+
+### 5.4 Keeping it right
+
+| Situation | What happens |
+|---|---|
+| On screen, something is added, removed or renamed | The engine names the changed folders, and only those are read again, 250 ms after the last change |
+| More than 200 folders changed, or the watch lost track | The tree is read again once, after 2 quiet seconds, or after 10 seconds if it never gets quiet |
+| A file's content changes | The tree stays. A warm diff of that file is dropped |
+| Off screen | Nothing. It is marked old |
+| Back on screen | Shown at once, then read again in the background |
+| A folder is expanded | Read again as well, in case a change was missed |
+
+No new watch is needed: the engine already watches sessions on screen. Its `fsChanged` message names only the project today; it
+gains the changed folders.
+
+### 5.5 Library
+**`lru-cache`** does the counting and eviction: a byte budget (`maxSize`), a size function, an expiry time, and a callback on
+removal. It has no dependencies, its browser build is 5.6 KB compressed, and it is already installed through other packages.
+Checked by running 11.6.6: it evicts by size in order of use, and refuses an item larger than the whole budget.
+
+It can't protect an entry, so what is on screen is held outside it and its size is taken off the budget. Data libraries such as
+TanStack Query were not chosen: they expire by time, not by size. Conduit's own `evictOldest` counts entries, not bytes. The
+other small caches in the client stay as they are.
 
 ## 6. Scope slicing
 
-- **Slice 1:** measure; the store with its limits; re-reading a folder on every expand. Useful without any warming.
-- **Slice 2:** warm the whole tree.
+- **Slice 1:** measure; the cache with its budgets (§5); re-reading a folder on every expand. Useful without any warming.
+- **Slice 2:** warm the whole tree, and keep it current by changed folder.
 - **Slice 3:** recent diffs.
 - **Later, if the numbers ask for it:** line counts with the first Changes list.
 - **Out of scope:** everything in §1's non-goals.
@@ -148,14 +192,17 @@ trees the person opened, which fixes today's growth.
 On a 50 ms connection, in a session that has been open for 3 seconds:
 
 - When the person opens Files, the first rows shall show within 100 ms, with no loading state.
-- When the person expands any folder within the entry limit, at any depth, its contents shall show within 100 ms.
+- When the person expands any folder within the budget, at any depth, its contents shall show within 100 ms.
 - In a project of 6,000 entries, the whole tree shall be warm within 1 second after the terminal's first output.
 - When the person opens one of the 5 newest changed files within the size limit, its diff shall show within 150 ms.
 - The time from click to the terminal's first output shall not grow by more than 50 ms at the 95th percentile, also when the session before it was still being warmed.
 - If the session leaves the screen, then no further warming request shall be sent for it.
 - If a warming request fails, then the person shall see nothing, and a click shall load as it does today.
 - When a person expands a warm folder that changed since, the change shall show without a refresh.
-- While nobody opens or changes anything, warming shall send nothing.
+- While a session is on screen, a new file shall be in its warm tree within 1 second, also in a folder that isn't expanded.
+- The cache's count shall never exceed its budget except by what is on screen, and never be below the measured heap size.
+- When a tree is evicted while its session is open off screen, coming back shall load it again as on first opening.
+- While nobody opens anything and no file changes, warming shall send nothing.
 - After opening and closing 100 sessions, kept trees and diffs shall be within §5, and the store shall list no entry,
   byte or owner of a closed session.
 - When access is removed, warm content from that session shall be gone before the "no access" message shows.
@@ -190,6 +237,7 @@ Scenario: Passing through
 ## 9. Decisions
 
 Decided by the owner on 2026-12-26: the shape of the whole tree is warmed, not one level. File contents may load on click.
+The cache is limited by memory, not by a number of entries.
 
 ### Needed
 
