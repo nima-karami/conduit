@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.83.0] — 2026-12-26
+
 ### Added
 
 **One Conduit network**
