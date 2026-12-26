@@ -109,6 +109,9 @@ function createStore(first: Directory | null, thisMachine: string | null = null)
         if (route !== 'GET machines') throw new Error('The dialog must not call the Cloud');
         return { ok: false, error: 'cloud_unreachable' };
       },
+      library: async () => {
+        throw new Error('The dialog must not call the Cloud');
+      },
     },
   };
   return {

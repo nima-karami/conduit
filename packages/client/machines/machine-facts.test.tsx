@@ -53,7 +53,8 @@ const facts = (over: Partial<MachineFacts> = {}): MachineFacts => ({
   id: MACHINES.laptop,
   added: 1,
   icon: null,
-  load: { processor: 5, memoryUsed: 1, memoryTotal: 2 },
+  capacity: { processors: 8, memory: 2, arch: 'x64' },
+  load: { processor: 5, processorRecent: 5, memoryUsed: 1, memoryTotal: 2, starting: 0 },
   ...over,
 });
 function cloud() {

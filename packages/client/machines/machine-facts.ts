@@ -9,12 +9,8 @@ const KEEP_LOAD_MS = 20_000;
 type Facts = ReadonlyMap<string, MachineFacts>;
 const NONE: Facts = new Map();
 
-const same = (a: MachineFacts, b: MachineFacts) =>
-  a.added === b.added &&
-  a.icon === b.icon &&
-  a.load?.processor === b.load?.processor &&
-  a.load?.memoryUsed === b.load?.memoryUsed &&
-  a.load?.memoryTotal === b.load?.memoryTotal;
+/** Both come from one schema, so their keys are in one order. */
+const same = (a: MachineFacts, b: MachineFacts) => JSON.stringify(a) === JSON.stringify(b);
 
 /** One for each network store, so any number of screens share one poll. */
 function createFacts(network: NetworkStore) {

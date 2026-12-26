@@ -21,7 +21,7 @@ import {
   system,
 } from './identity';
 import { webauthnJson } from './library';
-import { machineFacts, machineIcon, machineLoad } from './machine-facts';
+import { machineCapacity, machineFacts, machineIcon, machineLoad } from './machine-facts';
 import { mailBatch } from './mail-batch';
 import { connectionProof } from './relay';
 import { compactJws, digest, id, name, sessionId, snapshotJws, time } from './result';
@@ -227,9 +227,13 @@ export const cloudRoutes = {
   ),
 
   'GET directory': route('device', none, directory),
-  /** Of the machines the reader may open. Asking also has them measured for the next 15 seconds. */
-  'GET machines': route('client', none, z.object({ machines: z.array(machineFacts).max(1000) })),
+  /**
+   * Of the machines the reader may open; for a machine, those its agents may use. Asking also has them
+   * report their load for the next 15 seconds.
+   */
+  'GET machines': route('device', none, z.object({ machines: z.array(machineFacts).max(1000) })),
   'PUT machines/:id/icon': route('client', z.strictObject({ icon: machineIcon }), none),
+  'PUT engine-capacity': route('engine', machineCapacity, none),
   'POST engine-load': route('engine', machineLoad, z.object({ wanted: z.boolean() })),
   'GET preferences': route('client', none, preferences),
   'PATCH preferences': route('client', preferences.partial(), preferences),

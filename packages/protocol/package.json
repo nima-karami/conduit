@@ -21,6 +21,7 @@
     "./network/library": "./network/library.ts",
     "./network/library-policy": "./network/library-policy.ts",
     "./network/localhost-page": "./network/localhost-page.ts",
+    "./network/freest-machine": "./network/freest-machine.ts",
     "./network/machine-facts": "./network/machine-facts.ts",
     "./network/mail-batch": "./network/mail-batch.ts",
     "./network/person-mail-request": "./network/person-mail-request.ts",

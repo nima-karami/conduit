@@ -1,5 +1,5 @@
+import { FULL_PERCENT } from '@conduit/protocol/network/freest-machine';
 import type { MachineLoad } from '@conduit/protocol/network/machine-facts';
-import { FULL_PERCENT } from './freest-machine';
 import { MACHINES_STR } from './machines-strings';
 import './load-bar.css';
 

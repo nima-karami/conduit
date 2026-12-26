@@ -405,6 +405,7 @@ describe('contracts', () => {
     expect(allowed).toEqual([
       'DELETE engine',
       'GET directory',
+      'GET machines',
       'GET mail',
       'GET mail/after/:id',
       'GET mail/returned',
@@ -416,6 +417,7 @@ describe('contracts', () => {
       'POST mail/ack',
       'POST mail/batch',
       'POST spaces/adopt',
+      'PUT engine-capacity',
     ]);
   });
 
@@ -555,6 +557,12 @@ it('keeps the keys that 0.83.1 reads', () => {
 });
 
 it('reads facts from a newer Cloud: an unknown field and an unknown icon', () => {
-  const facts = { id: id(1), added: null, icon: 'teapot', load: null, cores: 12 };
-  expect(machineFacts.parse(facts)).toEqual({ id: id(1), added: null, icon: null, load: null });
+  const facts = { id: id(1), added: null, icon: 'teapot', capacity: null, load: null, disks: 2 };
+  expect(machineFacts.parse(facts)).toEqual({
+    id: id(1),
+    added: null,
+    icon: null,
+    capacity: null,
+    load: null,
+  });
 });

@@ -4,12 +4,15 @@ import { type Candidate, freestMachine } from './freest-machine';
 const GB = 1024 ** 3;
 const load = (processor: number, memoryUsed = 4, memoryTotal = 16) => ({
   processor,
+  processorRecent: processor,
+  starting: 0,
   memoryUsed: memoryUsed * GB,
   memoryTotal: memoryTotal * GB,
 });
 const one = (name: string, over: Partial<Candidate> = {}): Candidate => ({
   id: name,
   name,
+  capacity: { processors: 8, memory: 16 * GB, arch: 'x64' },
   load: load(10),
   running: 0,
   ...over,
@@ -25,9 +28,29 @@ it('puts a machine above 85% memory after the rest, and 85% with the rest', () =
   expect(pick(one('at', { load: load(1, 85, 100) }), one('b', { load: load(90) }))).toBe('at');
 });
 
-it('takes the lowest processor, then the most free memory', () => {
+it('takes the most free processors, then the most free memory', () => {
   expect(pick(one('a', { load: load(30) }), one('b', { load: load(20, 12) }))).toBe('b');
   expect(pick(one('a', { load: load(20, 4, 16) }), one('b', { load: load(20, 4, 32) }))).toBe('b');
+});
+
+it('counts free processors, not the percentage', () => {
+  const big = { processors: 32, memory: 16 * GB, arch: 'x64' };
+  expect(pick(one('small', { load: load(5) }), one('big', { load: load(50), capacity: big }))).toBe(
+    'big',
+  );
+});
+
+it('is not taken in by a quiet moment on a busy machine', () => {
+  const quiet = { ...load(2), processorRecent: 80 };
+  expect(pick(one('a', { load: quiet }), one('b', { load: load(40) }))).toBe('b');
+});
+
+it('spreads agents that start together', () => {
+  const started = (starting: number) => ({ ...load(10), starting });
+  expect(pick(one('a', { load: started(1) }), one('b', { load: started(0) }))).toBe('b');
+  expect(
+    pick(one('a', { load: { ...load(1, 13), starting: 2 } }), one('b', { load: load(90) })),
+  ).toBe('b');
 });
 
 it('then takes the fewest agents, the name and the id', () => {
