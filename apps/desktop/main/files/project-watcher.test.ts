@@ -31,7 +31,12 @@ function setup(opts: { throwOn?: string[]; homeDir?: string } = {}) {
   const lost: (readonly string[])[] = [];
   const live: (readonly string[])[] = [];
   // Windows event semantics (the `\\?\` self-name, `recursive` flags): the platform is pinned.
-  const pw = new ProjectWatcher((f) => fires.push(f), {
+  const dirs: FsFire['dirs'][] = [];
+  const onFire = (fire: FsFire) => {
+    fires.push({ root: fire.root, folders: fire.folders });
+    dirs.push(fire.dirs);
+  };
+  const pw = new ProjectWatcher(onFire, {
     debounceMs: 300,
     watch,
     platform: 'win32',
@@ -43,12 +48,12 @@ function setup(opts: { throwOn?: string[]; homeDir?: string } = {}) {
     onLive: (roots) => live.push(roots),
   });
   const open = () => watches.filter((x) => !x.closed);
-  const emit = (dir: string, filename: string | null) => {
+  const emit = (dir: string, filename: string | null, event = 'change') => {
     const x = open().find((o) => o.dir === dir);
     if (!x) throw new Error(`no open watch on ${dir}`);
-    x.cb('change', filename);
+    x.cb(event, filename);
   };
-  return { pw, watches, closed, fires, suspects, logs, paths, lost, live, open, emit };
+  return { pw, watches, closed, fires, dirs, suspects, logs, paths, lost, live, open, emit };
 }
 
 beforeEach(() => {
@@ -407,5 +412,62 @@ describe('ProjectWatcher — a home directory or filesystem root', () => {
     h.emit(APP, '.env');
     vi.advanceTimersByTime(300);
     expect(h.fires).toEqual([{ root: APP, folders: [APP] }]);
+  });
+});
+
+describe('ProjectWatcher — the folders whose lists changed', () => {
+  const A = 'C:\\w\\App';
+  function watching() {
+    const h = setup();
+    h.pw.setFolders([A]);
+    const [{ dir }] = h.open();
+    return {
+      ...h,
+      made: (name: string) => h.emit(dir, name, 'rename'),
+      saved: (name: string | null) => h.emit(dir, name),
+      fire() {
+        vi.advanceTimersByTime(300);
+        return h.dirs.at(-1);
+      },
+    };
+  }
+
+  it('names the folder that holds a new, renamed or deleted entry, once', () => {
+    const h = watching();
+    h.made('Src\\ui\\a.ts');
+    h.made('Src\\ui\\b.ts');
+    h.made('top.ts');
+    h.saved('Src\\c.ts');
+    expect(h.fire()).toEqual([`${A}/Src/ui`, A]);
+    h.saved('Src\\c.ts');
+    expect(h.fire()).toEqual([]);
+  });
+
+  it('names none for a write inside .git or an ignored folder, but does for that folder itself', () => {
+    const h = watching();
+    h.made('.git\\index');
+    h.made('node_modules\\x\\y.js');
+    h.made('web\\node_modules');
+    h.saved('a.ts');
+    expect(h.fire()).toEqual([`${A}/web`]);
+  });
+
+  it.each([
+    [
+      'too many changed',
+      (h: ReturnType<typeof watching>) => {
+        for (let i = 0; i <= 200; i++) h.made(`d${i}\\x`);
+      },
+    ],
+    ['the system lost events', (h: ReturnType<typeof watching>) => h.saved(null)],
+    ['what is ignored changed', (h: ReturnType<typeof watching>) => h.saved('lib\\.gitignore')],
+  ])('says it does not know when %s, and knows again afterwards', (_, lose) => {
+    const h = watching();
+    h.made('a\\b');
+    lose(h);
+    h.made('a\\c');
+    expect(h.fire()).toBeUndefined();
+    h.made('a\\d');
+    expect(h.fire()).toEqual([`${A}/a`]);
   });
 });

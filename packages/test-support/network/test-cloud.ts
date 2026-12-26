@@ -209,7 +209,7 @@ export async function createTestCloud(
   const certificateMs = options.certificateMs ?? CERTIFICATE_LIFETIME_MS;
   /** Publishes the relay has taken and not acknowledged, while it is stalled. */
   let stalled: { device: string; held: (() => void)[] } | null = null;
-  const relayed = { frames: 0, bytes: 0, refused: 0 };
+  const relayed = { frames: 0, bytes: 0, refused: 0, waiting: 0 };
   let relayDelayMs = 0;
   let observeRelay: ((from: string, to: string, at: number) => void) | undefined;
   let available = true;
@@ -549,7 +549,9 @@ export async function createTestCloud(
           relayed.bytes += bytes.length;
           socket.senders.add(there.client.id);
           if (relayDelayMs) {
+            relayed.waiting++;
             setTimeout(() => {
+              relayed.waiting--;
               observeRelay?.(from.id, target, Date.now());
               done(null);
             }, relayDelayMs);
@@ -1889,7 +1891,7 @@ export async function createTestCloud(
     waitForWork: () => work?.wait(),
     /** Routes called so far, such as `GET peers/:id`. */
     requests,
-    /** Frames the relay has passed on so far, and how many it refused. */
+    /** Frames the relay has accepted so far, how many of them a delay still holds, and how many it refused. */
     relayed,
     delayRelay(ms: number) {
       relayDelayMs = ms;

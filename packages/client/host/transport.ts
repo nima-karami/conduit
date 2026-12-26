@@ -1025,6 +1025,9 @@ export function createTransport({
     const { machine, message, refused } = routeMessage(input);
     if (refused) return emit({ type: 'error', message: refused }, null);
     if (machine === null) return local?.post(message);
+    // Nobody waits for it, so it connects nothing and isn't sent again.
+    if (message.type === 'readDiff' && message.maxBytes !== undefined)
+      return sessions.get(machine)?.post(message);
     // An answer ends the wait there, and the connection with it.
     if (message.type !== 'mcp:askAnswer') used(machine);
     const refusedHere = changes(message).some((id) => viewed.has(qualify(machine, id)));
@@ -1154,6 +1157,11 @@ export function createTransport({
       return createRemoteCalls((name, args) => {
         if (machine && upToDate && CALL_RULES[name].on === 'machine' && !knownAccess(machine))
           return Promise.reject(new ChannelClosed('no_access'));
+        if (name === 'readTree')
+          return (
+            (machine && sessions.get(machine)?.invoke(name, args)) ||
+            Promise.reject(new ChannelClosed('machine_offline'))
+          );
         if (machine) used(machine);
         if (machine && personMade(name, args)) personAsks(machine);
         if (machine && name === 'lsp:visible' && !revoked.has(machine))

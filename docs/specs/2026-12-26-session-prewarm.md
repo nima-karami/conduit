@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: active
 date: 2026-12-26
 ---
 
@@ -70,19 +70,48 @@ connected or retried. Coming back lists the trees again and skips diffs that are
 | The kept trees (`treeCache`) have no limit and outlive their session, until the explorer is collapsed, which drops them all | `right-pane.tsx`, `app.tsx`: nothing evicts, and the pane unmounts | Read, not run |
 | Terminal and workbench traffic to a machine share one connection | `connect-peer.ts` `open` | Read, not run |
 
-The rows that were read were confirmed by a second reader. Slice 1 starts by measuring opening Files, a folder and a diff on a 50 ms link, so that the gain is known and not assumed.
+The rows that were read were confirmed by a second reader. They describe the code before slice 1.
+
+Slice 1 started by measuring what a click waits for, between two real engines and the test Cloud, on a project of 5,770
+entries. The delay is what the test relay adds to each message, so a request and its answer take it twice. The relay itself
+takes about 55 ms a round trip, also without a delay. Middle of six or seven runs:
+
+| Click | No delay | 25 ms each way | 50 ms each way |
+|---|---|---|---|
+| Files, the top level | 56 ms | 111 ms | 169 ms |
+| A folder | 53 ms | 111 ms | 170 ms |
+| A changed file's diff | 54 ms | 113 ms | 170 ms |
+
+Each level opened is another such wait. None of the budgets in §5 had to change.
+
+After slice 2, on the same project and link. A warm tree needs no request to show, so those clicks wait for nothing:
+
+| From | No delay | 25 ms each way | 50 ms each way |
+|---|---|---|---|
+| Session on screen to the whole tree warm, with the 300 ms of §4 | 366 ms | 531 ms | 689 ms |
+| New file on disk to its place in a tree that isn't expanded there | 576 ms | 661 ms | 794 ms |
+
+It took 3 requests, 230 KB as the cache counts it, and nothing was sent while nothing happened.
+
+After slice 3, with 5 recent diffs: all of it was warm 2.1 s after the session showed, at 50 ms each way. Opening its terminal
+20 times each way took 1,122 ms in the middle and 1,129 ms at the 95th percentile with nothing being warmed, and 1,112 ms and
+1,115 ms while the tree was.
 
 ## 3. Interface contract
 
 - **Tree:** one new request per project folder: where to start, how many bytes at most, and which folders to take first. The
   engine walks the levels in order, with one ignore check per level, and answers in parts of at most 32 KB. The client asks for
   each next part, so the terminal and the person's own requests go between parts. An entry is a name and its kind, never content.
-  A folder that can't be read, or was left out, is marked so, which today's `readDir` hides as an empty list.
+  A folder that can't be read, or was left out, is marked so, which `readDir` hid as an empty list. Its answer now says
+  `unread`. An older engine doesn't, and there the folder still looks empty.
 - **Recent files:** Changes entries carry the file's modified time, and a diff request may carry a size limit. The engine
-  looks up both sizes first and answers "too large" without reading. It goes through the existing diff queue, one at a time,
-  marked as sent by the app so that a failure is silent.
+  looks up both sizes first and answers "too large" without reading. It waits in the warming queue, one at a time,
+  marked as sent by the app so that a failure is silent. The diff tabs' own queue can't carry it: there it would hold back a
+  click on the same file until its answer came. A click meanwhile is sent at once, as the read again that a warm diff gets
+  anyway, and whichever answer comes first shows.
 - **Older machines:** an engine says which of these it supports, and one that doesn't is never asked, because its strict
-  schemas would refuse the message. There, everything loads on click as today.
+  schemas would refuse the message. There, everything loads on click as today. Diffs are asked for only where a tree was
+  answered, which also covers an older engine on this computer.
 - **Where it is kept:** one store for the window, outside the explorer panel, which is unmounted while collapsed. The panel
   reads its trees from there. Warm diffs have their own part, apart from the cache Review uses, so that neither pushes the
   other out. Each entry knows its size and the sessions it belongs to.
@@ -108,7 +137,7 @@ The rows that were read were confirmed by a second reader. Slice 1 starts by mea
 | Quick switching through sessions | Warming starts only after a session has been open for 300 ms, so passing through costs nothing |
 | Folder with more than 1,000 entries | Marked as left out, so it can't use up the budget. A click lists it as today |
 | Linked folders | Shown, never followed, so a loop can't form |
-| Very large or network folder | The engine stops walking after 2 seconds and marks the rest as left out |
+| Very large or network folder | Each part is answered after 2 seconds at most and the next one goes on from there, so only the memory limit ends the walk. A level that takes 10 seconds ends it too |
 | Several folders, or two sessions in a split | One queue and one set of limits for the window; the focused session goes first |
 | Two sessions on the same folder | Warmed once, shared. Dropped when neither is open or listed |
 | Agent keeps writing | The changed folders are read again, together (§5.4). Diffs wait for a click |
@@ -116,7 +145,8 @@ The rows that were read were confirmed by a second reader. Slice 1 starts by mea
 | View-only or partly shared session | Only what that person may list or read. The rest is skipped silently |
 | Access removed | Everything warm from that machine or session is erased at once |
 | Phone, or a browser that asks to save data | Tree only, no file contents |
-| Reconnect after a drop | Open panels re-read as today; warming resumes after them |
+| Slow first connection, or a reconnect after a drop | Open panels re-read as today; the trees are listed when the machine answers |
+| The machine's git gives no answer | The walk stops there, since what is ignored isn't known |
 | Person has unsaved text in a warmed file | Their text wins. Warm content never replaces a tab's |
 
 ## 5. The cache
@@ -142,6 +172,7 @@ full path per entry.
 
 JavaScript can't report the size of a value, so the cache counts it: two bytes a character plus a fixed amount per folder.
 That is on the high side for plain names, so real use stays under the budget. A test compares the count with the real heap.
+Which folders are open is kept with the tree, so both outlive the panel.
 
 ### 5.3 What leaves, and when
 
@@ -160,7 +191,7 @@ That is on the high side for plain names, so real use stays under the budget. A 
 
 | Situation | What happens |
 |---|---|
-| On screen, something is added, removed or renamed | The engine names the changed folders, and only those are read again, 250 ms after the last change |
+| On screen, something is added, removed or renamed | The engine names the changed folders, and only those are read again, 250 ms after the last change and at the latest after 700 ms, so an agent that never pauses can't hold them back |
 | More than 200 folders changed, or the watch lost track | The tree is read again once, after 2 quiet seconds, or after 10 seconds if it never gets quiet |
 | A file's content changes | The tree stays. A warm diff of that file is dropped |
 | Off screen | Nothing. It is marked old |
@@ -168,7 +199,8 @@ That is on the high side for plain names, so real use stays under the budget. A 
 | A folder is expanded | Read again as well, in case a change was missed |
 
 No new watch is needed: the engine already watches sessions on screen. Its `fsChanged` message names only the project today; it
-gains the changed folders.
+gains the changed folders. A changed `.gitignore` counts as losing track, since it decides how everything below it is drawn. What a
+person has on screen is read again also while they wait for something else: it did so before there was any warming.
 
 ### 5.5 Library
 **`lru-cache`** does the counting and eviction: a byte budget (`maxSize`), a size function, an expiry time, and a callback on
@@ -225,7 +257,8 @@ Scenario: Passing through
 ```
 
 **Tests:** unit tests for the queue (order, limits, stopping) and for what is dropped; an e2e on a delayed link beside
-`remote-workbench.e2e`; a 100-session run beside the tests in `workspace-resources`.
+`remote-workbench.e2e`; the 100-session run is a unit test of the queue and
+of both stores, because a window doesn't show what they hold.
 
 ## 8. Assumptions
 

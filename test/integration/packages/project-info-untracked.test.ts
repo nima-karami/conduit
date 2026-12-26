@@ -164,3 +164,29 @@ describe('readRepoChanges', () => {
     expect(modified.ok && modified.trackedDirty).toBe(true);
   });
 });
+
+it('says when each changed file was last written, and nothing for a deleted one', async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'conduit-mtime-'));
+  try {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo });
+    git('init', '-q');
+    for (const name of ['kept', 'gone']) fs.writeFileSync(path.join(repo, name), 'x');
+    git('add', '.');
+    git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+    fs.rmSync(path.join(repo, 'gone'));
+    for (const name of ['kept', 'new']) fs.writeFileSync(path.join(repo, name), 'yy');
+    fs.utimesSync(path.join(repo, 'kept'), 5, 5);
+    fs.utimesSync(path.join(repo, 'new'), 7, 7);
+    for (const lines of [true, false]) {
+      const read = await readRepoChanges(repo, { lines });
+      const times = read.ok && read.changes.map(({ path: file, mtime }) => [file, mtime]);
+      expect(times).toEqual([
+        ['gone', undefined],
+        ['kept', 5000],
+        ['new', 7000],
+      ]);
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

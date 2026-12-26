@@ -334,7 +334,12 @@ it("shows neither a project's secrets nor another session's files through a link
       type: 'fileContent',
       doc: expect.objectContaining({ path: file, content: '', error: expect.any(String) }),
     });
-  expect(messages()).toContainEqual({ type: 'dirEntries', path: at('link'), entries: [] });
+  expect(messages()).toContainEqual({
+    type: 'dirEntries',
+    path: at('link'),
+    entries: [],
+    unread: true,
+  });
   const listed = messages().find((m) => (m as { path?: string }).path === shared);
   const names = (listed as { entries: { name: string }[] }).entries.map((e) => e.name);
   expect(names).toContain('a.ts');
@@ -801,12 +806,13 @@ it('refuses local import and test controls like any other unknown network call',
 it('a viewer cannot stage a terminal attachment or use a legacy discard call', async () => {
   const root = path.join(base, 'paste');
   const store = createTerminalAttachmentStore(root, vi.fn());
+  const stage = vi.spyOn(store, 'stageFiles');
   let controls = false;
   const { host, call } = setup({ attachments: store, mayPaste: () => controls });
   try {
     const files = [{ name: 'note.txt', base64: Buffer.from('paste').toString('base64') }];
     expect(await call('pasteFiles', 'shared', files)).toMatchObject({ ok: false });
-    expect(readdirSync(root)).toEqual([]);
+    expect(stage).not.toHaveBeenCalled();
 
     controls = true;
     const staged = await call('pasteFiles', 'shared', files);

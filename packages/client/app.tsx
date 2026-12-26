@@ -350,6 +350,8 @@ import { type OpenPermissions, SessionPermissions } from './permissions/session-
 import { sessionPolicy, settingsOf } from './permissions/session-policy';
 import { hasUpgradeNews, type UpgradeSessions } from './permissions/upgrade-notice';
 import { usePermissionRefusals } from './permissions/use-permission-refusals';
+import { foldersOf, foldersOnlyOf } from './prewarm/session-folders';
+import { readAhead, usePrewarm } from './prewarm/use-prewarm';
 import { type MoveSession, projectAnnouncer } from './project-announcer';
 import type { UpdateStatus } from './release-notes/update-card';
 import type { ReleaseNotesView } from './release-notes/whats-new-dialog';
@@ -702,6 +704,7 @@ const editorView = onDemandViews(async () => {
     import('./shell/right-rail').then(({ RightRail }) => ({ RightRail })),
     import('./shell/bottom-bar').then(({ BottomBar }) => ({ BottomBar })),
     changesActions.load(),
+    readAhead.load(),
   ]);
   return {
     ...center,
@@ -872,6 +875,8 @@ function Workbench() {
   // What was drawn last: the agents and the machine are already gone when their loss is told.
   const drawn = useRef({ sessions: state?.sessions, machines: directory?.machines });
   drawn.current = { sessions: state?.sessions, machines: directory?.machines };
+  const windowSize = useWindowSize();
+  const ahead = useOnDemand(readAhead, false);
   const [accessLoss] = useState(() =>
     createAccessLoss({
       sessions: () => drawn.current.sessions ?? [],
@@ -882,8 +887,18 @@ function Workbench() {
   );
   useEffect(() => {
     const stops = [
-      subscribeAccessLoss(accessLoss.machine),
-      subscribeSessionLoss(accessLoss.session),
+      subscribeAccessLoss((machine, why) => {
+        const there = (path: string) => split(path).machine === machine;
+        readAhead.now()?.trees.erase(there);
+        readAhead.now()?.diffs.erase(there);
+        accessLoss.machine(machine, why);
+      }),
+      subscribeSessionLoss((id, why) => {
+        const gone = foldersOnlyOf(drawn.current.sessions ?? [], id);
+        readAhead.now()?.trees.erase((root) => gone.has(root));
+        readAhead.now()?.diffs.forget(id);
+        accessLoss.session(id, why);
+      }),
     ];
     return () => {
       for (const stop of stops) stop();
@@ -1370,6 +1385,8 @@ function Workbench() {
           setFiles((m) => new Map(m).set(path, msg.doc));
         }
       } else if (msg.type === 'fileDiff') {
+        // Read ahead: prewarm/read-ahead.ts takes it.
+        if (msg.maxBytes !== undefined) return;
         const key = diffKey(msg.doc.path, scopeFromDiffArgs(msg));
         setDiffs((m) => setNewest(m, key, msg.doc));
         diffReadQueueRef.current.settle(key);
@@ -1591,6 +1608,7 @@ function Workbench() {
   }, []);
 
   const [restoredAgents, setRestoredAgents] = useState<readonly string[]>([]);
+  const sessionsLoaded = state?.sessionsLoaded === true;
   const hostSessions: Session[] = useMemo(() => {
     const all = state?.sessions ?? [];
     if (!restoredAgents.length) return all;
@@ -1649,7 +1667,6 @@ function Workbench() {
     [networkStore],
   );
   const [needsFocus, setNeedsFocus] = useState<{ id: string }>();
-  const windowSize = useWindowSize();
   // A phone has no room for two terminals.
   const shownSplitId = windowSize === 'phone' ? null : splitId;
   // Once for the whole app: every dialog and field reads the one height it publishes.
@@ -2860,6 +2877,12 @@ function Workbench() {
     prevSessionIdsRef.current = new Set(current.keys());
   }, [hostSessions, accessLoss, directory, networkStatus, returningDrafts]);
 
+  useEffect(() => {
+    if (!sessionsLoaded) return;
+    ahead?.trees.list(sessions.flatMap(foldersOf));
+    ahead?.diffs.list(sessions.map(({ id }) => id));
+  }, [ahead, sessions, sessionsLoaded]);
+
   // Tell the host which sessions this window has on screen: it exempts them from
   // "needs you" and treats seeing one as acknowledgment. Sent even when empty, so a
   // closed/killed session stops being reported as visible. No-op in the browser
@@ -3070,7 +3093,6 @@ function Workbench() {
     () => new Set(viewedTerminalId === undefined ? [] : [viewedTerminalId]),
     [viewedTerminalId],
   );
-  const sessionsLoaded = state?.sessionsLoaded === true;
   const [lastFocusedId, setLastFocusedId] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (activeId === undefined) return;
@@ -3576,6 +3598,22 @@ function Workbench() {
     const d = docState.docs.find((x) => x.id === docState.activeId);
     return d?.kind === 'file' ? d.path : undefined;
   }, [docState.docs, docState.activeId]);
+  const onScreen = useMemo(
+    () =>
+      (view === 'editor' ? visibleSessionIds(activeId, shownSplitId) : []).flatMap(
+        (id) => sessions.find((s) => s.id === id) ?? [],
+      ),
+    [view, activeId, shownSplitId, sessions],
+  );
+  usePrewarm(ahead, onScreen, {
+    openFile: activeFilePath,
+    snapshots,
+    onDiff(target, doc) {
+      const key = diffTabKey(target);
+      if (docState.docs.some((d) => d.kind === 'diff' && diffTabKey(d) === key))
+        setDiffs((m) => (m.has(key) ? m : setNewest(m, key, doc)));
+    },
+  });
   const activeFileLanguage = activeFilePath
     ? (files.get(activeFilePath)?.language ?? langFromPath(activeFilePath))
     : null;
@@ -4332,6 +4370,11 @@ function Workbench() {
       if (!background && targetSessionId && targetSessionId !== activeIdRef.current) {
         setActiveId(targetSessionId);
         dispatchDocs({ type: 'switchSession', sessionId: targetSessionId });
+      }
+      const warm = readAhead.now()?.diffs.get({ path, diffScope });
+      if (warm) {
+        const key = diffTabKey({ path, diffScope });
+        setDiffs((m) => (m.has(key) ? m : setNewest(m, key, warm)));
       }
       diffReadQueueRef.current.request({ path, diffScope });
       dispatchDocs({
@@ -7089,90 +7132,89 @@ function Workbench() {
               }
             />
           )}
-          {(!explorerCollapsed ||
-            explorerOpen ||
-            phoneExplorer ||
-            compactEditor.explorerMounted) && (
-            <RightPane
-              hidden={!phoneExplorer && !explorerOpen && !phoneSurface}
-              drawer={drawer === 'explorer' ? drawer : undefined}
-              phone={!!phoneSurface}
-              onMoveMenu={(anchor) =>
-                setMenu({
-                  x: anchor.left,
-                  y: anchor.bottom,
-                  anchor,
-                  keyboard: true,
-                  items: panelMenuItems('explorer'),
-                })
-              }
-              sessionId={active?.id}
-              activeTarget={activeTargetValue}
-              sections={sections}
-              searchScope={searchScope}
-              rowChanges={rowChanges}
-              osDropSeam={state?.about?.e2e === true}
-              openAsSessionHint={openAsSessionHint}
-              reviewRepoChanges={reviewRepoChanges}
-              changesModel={changesViewModel}
-              reviewTitle={reviewTitle}
-              onReview={openReviewTab}
-              onRefresh={refreshRepos}
-              onRetryRepo={retryRepo}
-              onSetView={onSetChangesView}
-              onAction={onGitAction}
-              onRepoHeadContextMenu={onRepoHeadContextMenu}
-              onRepoContext={onRepoContext}
-              onPickActiveRepo={onPickActiveRepo}
-              renderChip={(repo, headName) =>
-                active ? (
-                  <BranchChip
-                    sessionId={active.id}
-                    repo={repo}
-                    headName={headName}
-                    git={gitOf(active, repo.root)}
-                    onViewHistory={openGitHistoryTab}
-                    onSwitched={refreshChanges}
-                    onActivate={() => onRepoContext(repo.root)}
-                  />
-                ) : null
-              }
-              moveGrip={{ onDragStart: edock.onDragStart, onDragEnd: edock.onDragEnd }}
-              onOpenFile={(p, mode, htmlView) =>
-                openFile(p, undefined, mode, htmlView && { htmlView })
-              }
-              onOpenMatch={openMatch}
-              paneRef={rightPaneRef}
-              mcp={mcp}
-              messageNetwork={networkStore}
-              messageDirectory={directory}
-              sessions={sessions}
-              sidebarSelection={sidebarUi.selection}
-              sidebarSpaceName={sidebarSpaceName}
-              selectedAgentHandle={selectedAgentHandle}
-              messagesFilterHandle={messagesFilterHandle}
-              onMessagesFilterHandleChange={setMessagesFilterHandle}
-              onOpenSettings={() => openSettingsAt('mcp')}
-              onOpenDiff={(repoRoot, rel, diffScope, mode) =>
-                openDiff(joinPath(repoRoot, rel), undefined, { diffScope, mode })
-              }
-              setMenu={setMenu}
-              revealPath={(path) => post({ type: 'revealInExplorer', path })}
-              openExternalApp={(path) => post({ type: 'openExternalPath', path })}
-              openWithChooser={(path) => post({ type: 'openWith', path })}
-              openAsSession={openNewSession}
-              copyToClipboard={copyToClipboard}
-              onDeleteFiles={onDeleteFiles}
-              onFileRenamed={onFileRenamed}
-              onChangeContextMenu={onChangeContextMenu}
-              onReviewScope={openReviewScoped}
-              reviewMode={reviewMode}
-              recordFsOp={recordFsOp}
-              onContextPath={(p) =>
-                active && post({ type: 'repo:context', sessionId: active.id, path: p })
-              }
-            />
-          )}
+          {(!explorerCollapsed || explorerOpen || phoneExplorer || compactEditor.explorerMounted) &&
+            ahead && (
+              <RightPane
+                hidden={!phoneExplorer && !explorerOpen && !phoneSurface}
+                drawer={drawer === 'explorer' ? drawer : undefined}
+                phone={!!phoneSurface}
+                onMoveMenu={(anchor) =>
+                  setMenu({
+                    x: anchor.left,
+                    y: anchor.bottom,
+                    anchor,
+                    keyboard: true,
+                    items: panelMenuItems('explorer'),
+                  })
+                }
+                sessionId={active?.id}
+                activeTarget={activeTargetValue}
+                sections={sections}
+                trees={ahead.trees}
+                searchScope={searchScope}
+                rowChanges={rowChanges}
+                osDropSeam={state?.about?.e2e === true}
+                openAsSessionHint={openAsSessionHint}
+                reviewRepoChanges={reviewRepoChanges}
+                changesModel={changesViewModel}
+                reviewTitle={reviewTitle}
+                onReview={openReviewTab}
+                onRefresh={refreshRepos}
+                onRetryRepo={retryRepo}
+                onSetView={onSetChangesView}
+                onAction={onGitAction}
+                onRepoHeadContextMenu={onRepoHeadContextMenu}
+                onRepoContext={onRepoContext}
+                onPickActiveRepo={onPickActiveRepo}
+                renderChip={(repo, headName) =>
+                  active ? (
+                    <BranchChip
+                      sessionId={active.id}
+                      repo={repo}
+                      headName={headName}
+                      git={gitOf(active, repo.root)}
+                      onViewHistory={openGitHistoryTab}
+                      onSwitched={refreshChanges}
+                      onActivate={() => onRepoContext(repo.root)}
+                    />
+                  ) : null
+                }
+                moveGrip={{ onDragStart: edock.onDragStart, onDragEnd: edock.onDragEnd }}
+                onOpenFile={(p, mode, htmlView) =>
+                  openFile(p, undefined, mode, htmlView && { htmlView })
+                }
+                onOpenMatch={openMatch}
+                paneRef={rightPaneRef}
+                mcp={mcp}
+                messageNetwork={networkStore}
+                messageDirectory={directory}
+                sessions={sessions}
+                sidebarSelection={sidebarUi.selection}
+                sidebarSpaceName={sidebarSpaceName}
+                selectedAgentHandle={selectedAgentHandle}
+                messagesFilterHandle={messagesFilterHandle}
+                onMessagesFilterHandleChange={setMessagesFilterHandle}
+                onOpenSettings={() => openSettingsAt('mcp')}
+                onOpenDiff={(repoRoot, rel, diffScope, mode) =>
+                  openDiff(joinPath(repoRoot, rel), undefined, { diffScope, mode })
+                }
+                setMenu={setMenu}
+                revealPath={(path) => post({ type: 'revealInExplorer', path })}
+                openExternalApp={(path) => post({ type: 'openExternalPath', path })}
+                openWithChooser={(path) => post({ type: 'openWith', path })}
+                openAsSession={openNewSession}
+                copyToClipboard={copyToClipboard}
+                onDeleteFiles={onDeleteFiles}
+                onFileRenamed={onFileRenamed}
+                onChangeContextMenu={onChangeContextMenu}
+                onReviewScope={openReviewScoped}
+                reviewMode={reviewMode}
+                recordFsOp={recordFsOp}
+                onContextPath={(p) =>
+                  active && post({ type: 'repo:context', sessionId: active.id, path: p })
+                }
+              />
+            )}
         </div>
       </PanelFrame>
     );

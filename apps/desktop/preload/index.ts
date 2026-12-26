@@ -19,6 +19,7 @@ import type {
   SaveResult,
   SourceCheck,
 } from '@conduit/workspace/contracts/library';
+import type { ReadTreeRequest, ReadTreeResult } from '@conduit/workspace/contracts/read-tree';
 import type { LspCallType, LspMessage, LspResult } from '@conduit/workspace/lsp-protocol';
 import type { WriteOptions, WriteResult } from '@conduit/workspace/path-guard';
 import type { HostToWebview, WebviewToHost, WindowsPtyInfo } from '@conduit/workspace/protocol';
@@ -155,6 +156,8 @@ const api = {
       return ipcRenderer.invoke('mcpInstall:act', req);
     },
   },
+  readTree: (request: ReadTreeRequest): Promise<ReadTreeResult> =>
+    ipcRenderer.invoke('read-tree', request),
   /**
    * Save the editor buffer back to `path`. The HOST validates that the path stays
    * inside an open workspace root before writing (the renderer is untrusted); the

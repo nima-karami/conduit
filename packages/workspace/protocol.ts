@@ -150,6 +150,8 @@ export interface ChangeDTO {
    * the index and the worktree (porcelain `MM`) produces two entries — one of each.
    */
   staged: boolean;
+  /** When the file on disk last changed; absent when there is none. */
+  mtime?: number;
   /**
    * The path is UNMERGED — a conflict. Porcelain spells these `UU`/`AA`/`DD`/`AU`/`UA`/
    * `DU`/`UD`, all of which otherwise map to a plain modification. Hunk-level ops have no
@@ -530,6 +532,8 @@ export type HostToWebview =
       sessionsLoaded: boolean;
       /** The remote Engine accepts serialized input on its terminal channel. */
       terminalSubmit?: true;
+      /** The remote Engine answers `readTree`, and `readDiff` with `maxBytes`. */
+      readsAhead?: true;
       /** The pseudoconsole of a remote Engine's terminals, null where it has none. An older one says nothing. */
       windowsPty?: WindowsPtyInfo | null;
       /** The remote Engine shows an agent's work in this window once it has sent `window:focus`. */
@@ -568,12 +572,12 @@ export type HostToWebview =
     }
   | { type: 'term:data'; sessionId: string; data: string; replay?: ReplayRun[] }
   | { type: 'term:exit'; sessionId: string; code: number }
-  /** `error`: the folder could not be asked for, which says nothing about what is in it. */
-  | { type: 'dirEntries'; path: string; entries: DirEntryDTO[]; error?: string }
+  /** `error`: the folder could not be asked for, which says nothing about what is in it. `unread`: it was, and can't be read. */
+  | { type: 'dirEntries'; path: string; entries: DirEntryDTO[]; error?: string; unread?: true }
   | { type: 'fileContent'; doc: FileContentDTO; requestId?: number }
   // `base`/`side` echo the request so the renderer can key its cache per scope — a Staged
   // read and the diff tab's HEAD→worktree read are two different diffs of one path.
-  | ({ type: 'fileDiff'; doc: FileDiffDTO } & DiffScope)
+  | ({ type: 'fileDiff'; doc: FileDiffDTO; maxBytes?: number } & DiffScope)
   // A whole commit's per-file diffs in one reply (sha-tagged), so several open
   // commit/commit-diff tabs can't cross-attribute streamed files and no settle-timer
   // guess is needed. `files` is the complete set for `sha` (empty = no file changes).
@@ -915,7 +919,8 @@ export type HostToWebview =
   // Live working-tree change for an open project root (debounced, noise-filtered). The
   // renderer re-reads git changes + the file tree without waiting for a window focus.
   // See apps/desktop/main/files/project-watcher.ts.
-  | { type: 'fsChanged'; root: string; folders: string[] }
+  // `dirs`: the folders whose own lists changed. Absent when the watch can't tell.
+  | { type: 'fsChanged'; root: string; folders: string[]; dirs?: string[] }
   | { type: 'session:relaunchBatchResult'; requestId: number; relaunched: string[] }
   | {
       type: 'session:opResult';
@@ -1297,7 +1302,8 @@ export type WebviewToHost =
   // writes docs.json (and re-writes it in the before-quit sync flush). See spec §3.3.
   | { type: 'persistDocs'; docs: PersistedDoc[] }
   // `base`/`side` scope the diff (Review's Staged / Unstaged); omitted ⇒ HEAD→worktree.
-  | ({ type: 'readDiff'; path: string; auto?: boolean } & DiffScope)
+  // `maxBytes`: read ahead. A larger side is answered as `oversize` without being read, and the reply says it back.
+  | ({ type: 'readDiff'; path: string; auto?: boolean; maxBytes?: number } & DiffScope)
   // Load the active session's repo commit history (all refs), paged. `before` is a sha
   // to page from (older than it); host replies with `git:historyResult`. `requestId`
   // monotonically increases per interrogation so the renderer can drop a stale response

@@ -32,6 +32,7 @@ import type { HtmlView } from '../html/html-view-store';
 import { liftGhost } from '../motion/drag-ghost';
 import { createOsClipboardCopier } from '../os-clipboard-copy';
 import { pushToast } from '../overlays/toast-store';
+import type { TreeStore } from '../prewarm/tree-store';
 import { SearchPane, type SearchPaneHandle, type SearchScopeModel } from '../search/search-pane';
 import {
   type FolderSectionModel,
@@ -52,7 +53,7 @@ import { subscribeToBrowserDrops, useBrowserDrop } from './browser-drop';
 import { clipboardPathText } from './clipboard-paths';
 import type { DeleteOutcome } from './delete-confirm';
 import { canUseLocalFileManager } from './download-file';
-import { fileNameOf, isSearchActive, joinPath, parentDir, type TreeNode } from './file-tree';
+import { fileNameOf, isSearchActive, joinPath, parentDir } from './file-tree';
 import { createFolderActions, type FolderActionOutcome } from './folder-actions';
 import { buildFolderMenuItems } from './folder-menu';
 import {
@@ -94,9 +95,9 @@ export interface FilesViewHandle {
   revealInTree(absPath: string): void;
 }
 
-/** Keyed by folderKey; owned by RightPane so it outlives this view and a session switch. */
+/** Outlives this view and a session switch. `collapsed` holds folder keys. */
 export interface FolderUiCache {
-  treeCache: Map<string, TreeNode[]>;
+  trees: TreeStore;
   collapsed: Set<string>;
 }
 
@@ -346,13 +347,13 @@ export function FilesView({
   /** Prompt for a name collision; resolves the batch loop's awaited choice. */
   const promptConflict = (destPath: string, remaining: number) =>
     new Promise<ConflictResolution>((resolve) => {
-      const existing = sectionFor(destPath)?.nodeAt(destPath);
+      const existing = sectionFor(destPath)?.entryAt(destPath);
       setConflict({
         prompt: {
           name: fileNameOf(destPath),
           targetName: fileNameOf(parentDir(destPath)),
-          destIsDir: existing?.kind === 'dir',
-          destChildCount: existing?.children?.length,
+          destIsDir: existing?.isDir === true,
+          destChildCount: existing?.children,
           remaining,
         },
         resolve: (r) => {
@@ -836,7 +837,7 @@ export function FilesView({
               collapsed={folderUi.collapsed.has(section.key)}
               onToggleCollapsed={() => toggleCollapsed(section.key)}
               activeTarget={activeTarget}
-              treeCache={folderUi.treeCache}
+              trees={folderUi.trees}
               rowChanges={rowChanges}
               openAsSessionHint={openAsSessionHint}
               onPerf={onPerf}

@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createTreeStore } from '../prewarm/tree-store';
 import { SettingsProvider } from '../settings/settings';
 import { RightPane } from './right-pane';
 import {
@@ -71,6 +72,7 @@ async function render(rightTab: 'files' | 'changes' = 'changes', sessionId?: str
             sessionId,
             activeTarget: null,
             sections: [],
+            trees: createTreeStore(),
             rowChanges: new Map(),
             osDropSeam: false,
             reviewRepoChanges: undefined,

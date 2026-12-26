@@ -8,7 +8,7 @@ import { flushSync } from 'react-dom';
 import type { MenuState } from '../components/context-menu';
 import type { OpenMode } from '../editor/docs';
 import type { DeleteOutcome } from '../files/delete-confirm';
-import { FilesView, type FilesViewHandle, type FolderUiCache } from '../files/files-view';
+import { FilesView, type FilesViewHandle } from '../files/files-view';
 import type { FsOp } from '../files/fs-undo';
 import type { HtmlView } from '../html/html-view-store';
 import { IconSearch } from '../icons';
@@ -18,6 +18,7 @@ import type { MessagesFilter } from '../messages/messages-scope';
 import { createPersonMailStatus } from '../messages/person-mail-status';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useSurface } from '../motion/surfaces';
+import type { TreeStore } from '../prewarm/tree-store';
 import { reviewModeStatusLabel } from '../review/review-commit';
 import { getReviewNav, subscribeReviewNav } from '../review/review-nav-store';
 import { ReviewNavigator } from '../review/review-navigator';
@@ -56,6 +57,7 @@ export function RightPane({
   phone = false,
   drawer,
   sections,
+  trees,
   rowChanges,
   osDropSeam,
   openAsSessionHint,
@@ -97,6 +99,8 @@ export function RightPane({
   phone?: boolean;
   drawer?: 'explorer';
   sections: FolderSectionModel[];
+  /** The app's: this panel unmounts while it is collapsed. */
+  trees: TreeStore;
   rowChanges: ReadonlyMap<string, ChangeKind>;
   osDropSeam: boolean;
   /** `in <project name>` on the explorer's Open as new session (mf-files §2.8). */
@@ -179,10 +183,10 @@ export function RightPane({
   const searchPaneRef = useRef<SearchPaneHandle | null>(null);
   // Bridge to FilesView's reveal-in-tree (also only mounted on the Files tab).
   const filesPaneRef = useRef<FilesViewHandle | null>(null);
-  // Per-folder tree + collapse cache and the Changes repo collapse set, owned here so they
+  // The folder bars' collapse set and the Changes repo collapse set, owned here so they
   // outlive FilesView / ChangesView (each unmounts while the other tab is active) and a session
   // switch.
-  const folderUiRef = useRef<FolderUiCache>({ treeCache: new Map(), collapsed: new Set() });
+  const [collapsedFolders] = useState(() => new Set<string>());
   const changesCollapsedRef = useRef<Set<string>>(new Set());
   const [messagesNav, setMessagesNav] = useState<MessagesNav>({
     threadId: null,
@@ -339,7 +343,7 @@ export function RightPane({
           searchShown={phone || searchOpen}
           onSearchClose={phone ? undefined : closeSearch}
           filesPaneRef={filesPaneRef}
-          folderUi={folderUiRef.current}
+          folderUi={{ trees, collapsed: collapsedFolders }}
           recordFsOp={recordFsOp}
           onContextPath={onContextPath}
           searchScope={searchScope}

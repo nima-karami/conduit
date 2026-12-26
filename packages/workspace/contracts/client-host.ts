@@ -12,6 +12,7 @@ import type { LinksReplacedCalls } from './links-replaced';
 import type { ConfigOp, ConfigReply } from './machine-config';
 import type { PermissionCalls } from './machine-permissions';
 import type { MachineCalls } from './machine-settings';
+import type { ReadTreeRequest, ReadTreeResult } from './read-tree';
 import type { UploadPart, UploadResult } from './upload';
 
 /** Today's request and reply bridge functions that work on a machine's files. */
@@ -23,6 +24,7 @@ export interface HostCalls extends PermissionCalls {
   fsMove(from: string, to: string, options?: DndOpts): Promise<DndResult>;
   fsCopy(from: string, to: string, options?: DndOpts): Promise<DndResult>;
   readFileChunk: ReadFileChunk;
+  readTree(request: ReadTreeRequest): Promise<ReadTreeResult>;
   upload(part: UploadPart): Promise<UploadResult>;
   /** Puts pasted files where the session's agent can read them and returns their paths. */
   pasteFiles(session: string, files: { name: string; base64: string }[]): Promise<string[]>;
