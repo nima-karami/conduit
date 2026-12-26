@@ -40,7 +40,7 @@ const PAGE =
 const CODE = 'const alpha = 1;\nexport const beta = alpha;\n';
 const LONG = `${'word '.repeat(80)}\n`;
 
-/** A right click reaches the guest once its page is there and has been drawn. */
+/** Until the page has painted, a right click on it goes to the window behind, and no menu opens. */
 const guestDrawn = (app, text) =>
   eventually(
     () =>
@@ -52,7 +52,7 @@ const guestDrawn = (app, text) =>
           // Electron never answers a script whose page went away in a reload, so each ask has an end.
           return Promise.race([
             guest.executeJavaScript(
-              `new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn(document.body.innerText.includes(${JSON.stringify(wanted)})))))`,
+              `new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn(performance.getEntriesByName('first-contentful-paint').length > 0 && document.body.innerText.includes(${JSON.stringify(wanted)})))))`,
             ),
             new Promise((resolve) => setTimeout(resolve, 2000, false)),
           ]);
@@ -60,6 +60,24 @@ const guestDrawn = (app, text) =>
         text,
       ),
     `The page never showed "${text}"`,
+  );
+
+/** Playwright's own key never reaches `before-input-event`, which is how the app hears a key in the guest. */
+const escapeInGuest = (app) =>
+  evaluateMain(app, ({ webContents }) => {
+    const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+    guest.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    guest.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+  });
+const inGuest = (app, script) =>
+  evaluateMain(
+    app,
+    ({ webContents }, code) =>
+      webContents
+        .getAllWebContents()
+        .find((c) => c.getType() === 'webview')
+        .executeJavaScript(code),
+    script,
   );
 
 async function openFile(page, name) {
@@ -193,7 +211,7 @@ async function htmlMenu(page, app, folder) {
   await page.mouse.click(box.x + 60, box.y + 30);
   await page.mouse.click(box.x + 60, box.y + 30, { button: 'right' });
   await menuEntry(page, 'Reload').waitFor();
-  await page.keyboard.press('Escape');
+  await escapeInGuest(app);
   await menuEntry(page, 'Reload').waitFor({ state: 'detached' });
   /** The page tells the app of its selection a moment after Select all. */
   const copyPage = async () => {
@@ -203,7 +221,7 @@ async function htmlMenu(page, app, folder) {
       const copy = menuEntry(page, 'Copy');
       await copy.waitFor();
       if (await copy.isEnabled()) return true;
-      await page.keyboard.press('Escape');
+      await escapeInGuest(app);
       await copy.waitFor({ state: 'detached' });
       return false;
     }, 'HTML Copy stays disabled after Select all');
@@ -234,6 +252,10 @@ async function htmlMenu(page, app, folder) {
   await find.waitFor();
   await find.press('Escape');
   writeFileSync(join(folder, 'page.html'), PAGE.replace('Served page', 'Reloaded page'));
+  // The app reloads a changed file by itself. Asked before that is over, the menu's Reload would be a second one
+  // on top, and the right click below could meet it halfway.
+  await guestDrawn(app, 'Reloaded page');
+  await inGuest(app, `document.querySelector('h1').textContent = 'Before Reload'; 0`);
   await onPage('Reload');
   await guestDrawn(app, 'Reloaded page');
   await setClip(app, 'nothing');
