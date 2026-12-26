@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Popover } from '../components/popover';
 import { requestHost } from '../host-request';
 import { IconCheck } from '../icons';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { type MoveSession, moveToProject } from '../project-announcer';
 import {
   groupKeyOf,
@@ -45,6 +46,8 @@ export function ProjectPicker({
   const busyRef = useRef(false);
   const alive = useRef(true);
   const filterRef = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useSlidingFill(list, '.projpicker__row--active', HIGHLIGHT);
 
   useEffect(() => {
     alive.current = true;
@@ -205,7 +208,7 @@ export function ProjectPicker({
           No spaces match
         </div>
       )}
-      <div id={listId} role="listbox" aria-label={`Move ${session.name} to space`}>
+      <div ref={list} id={listId} role="listbox" aria-label={`Move ${session.name} to space`}>
         {rows.map((row, i) => (
           <div
             key={row.key}

@@ -1,20 +1,16 @@
 /**
  * Repo picker dropdown (multi-repo awareness). Lists the session's repos (name, tag, sub-path),
  * optionally led by an "Auto" row that unpins and followed by a footer action. Reuses the app's
- * `.ctxmenu` styling: portaled + fixed, clamped to the viewport, ↑/↓ + Enter + Esc,
- * outside-click/scroll/resize close. The host validates the chosen root — the renderer never
+ * `Popover` and its `.ctxmenu` styling, with ↑/↓ + Enter. The host validates the chosen root — the renderer never
  * spawns git.
  */
 
 import type { RepoTag } from '@conduit/workspace/repo-scan';
-import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Popover } from '../components/popover';
 import { IconCheck } from '../icons';
-import { useSurface } from '../motion/surfaces';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { useHoverGate } from '../overlays/hover-gate';
-import { useOverlayEntry } from '../overlays/use-overlay-entry';
-import { visibleHeight } from '../shell/phone-viewport';
-import { clampMenuPosition } from '../workbench/menu-position';
 
 const TAG_LABEL: Record<RepoTag, string> = {
   home: 'Home',
@@ -62,17 +58,9 @@ export function RepoPickerMenu({
   onClose: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const surfaceId = useId();
-  // Off screen until it is placed, which is no place to come from.
-  useSurface(
-    menuRef,
-    pos && {
-      id: `popover:${surfaceId}`,
-      layer: 'menu',
-      from: () => triggerRef.current?.getBoundingClientRect() ?? null,
-    },
-  );
+  const [anchor] = useState(() => triggerRef.current?.getBoundingClientRect() ?? new DOMRect());
+  const list = useRef<HTMLDivElement>(null);
+  useSlidingFill(list, '.ctxmenu__item--active', HIGHLIGHT);
   const entries: Entry[] = [
     ...(auto ? [{ kind: 'auto' as const, ...auto }] : []),
     ...rows.map((row) => ({ kind: 'repo' as const, row })),
@@ -88,44 +76,10 @@ export function RepoPickerMenu({
   // A repo scan can re-list the rows under a pointer that has not moved: that restarts the gate.
   const hover = useHoverGate(JSON.stringify(rows.map((r) => r.root)));
 
-  useOverlayEntry('popover', onClose);
-
-  useEffect(() => {
-    const t = triggerRef.current;
-    const el = menuRef.current;
-    if (!t || !el) return;
-    const r = t.getBoundingClientRect();
-    const m = el.getBoundingClientRect();
-    setPos(
-      clampMenuPosition(
-        { x: r.left, y: r.bottom + 2 },
-        { width: m.width, height: m.height },
-        { width: window.innerWidth, height: visibleHeight() },
-      ),
-    );
-  }, [triggerRef]);
-
   // Focus the menu on open so the roving ↑/↓/Enter keyboard nav works without a click.
   useEffect(() => {
     menuRef.current?.focus();
   }, []);
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (menuRef.current?.contains(target)) return;
-      if (triggerRef.current?.contains(target)) return;
-      onClose();
-    };
-    window.addEventListener('mousedown', onDown, true);
-    window.addEventListener('resize', onClose);
-    window.addEventListener('scroll', onClose, true);
-    return () => {
-      window.removeEventListener('mousedown', onDown, true);
-      window.removeEventListener('resize', onClose);
-      window.removeEventListener('scroll', onClose, true);
-    };
-  }, [onClose, triggerRef]);
 
   const pickEntry = (e: Entry) => {
     if (e.kind === 'auto') onPick(null);
@@ -149,80 +103,75 @@ export function RepoPickerMenu({
 
   const itemClass = (i: number) =>
     `ctxmenu__item repo-picker-menu__row${activeIndex === i ? ' ctxmenu__item--active' : ''}`;
-  const check = (on: boolean) => (
-    <span className="ctxmenu__icon">
-      {on ? <IconCheck size={13} /> : <span className="repo-picker-menu__nocheck" />}
-    </span>
-  );
+  const check = (on: boolean) => on && <IconCheck size={14} className="ctxmenu__check" />;
 
-  return createPortal(
-    <div
+  return (
+    <Popover
       ref={menuRef}
+      anchor={anchor}
+      align="start"
+      triggerRef={triggerRef}
+      onClose={onClose}
       className="ctxmenu repo-picker-menu"
-      style={{
-        left: pos?.x ?? -9999,
-        top: pos?.y ?? -9999,
-        visibility: pos ? 'visible' : 'hidden',
-      }}
       role="menu"
       aria-label={ariaLabel}
       data-pointer={hover.pointer}
       onKeyDown={onKeyDown}
       tabIndex={-1}
     >
-      {entries.flatMap((e, i) => {
-        if (e.kind === 'footer')
+      <div ref={list} className="ctxmenu__scroll">
+        {entries.flatMap((e, i) => {
+          if (e.kind === 'footer')
+            return [
+              <div key="footer-sep" className="ctxmenu__sep" />,
+              <button
+                key="footer"
+                type="button"
+                role="menuitem"
+                className={itemClass(i)}
+                onPointerMove={(ev) => {
+                  if (hover.moved(ev)) setActiveIndex(i);
+                }}
+                onClick={() => pickEntry(e)}
+              >
+                <span className="repo-picker-menu__name">{e.label}</span>
+              </button>,
+            ];
+          const checked = e.kind === 'auto' ? e.checked : e.row.checked;
           return [
-            <div key="footer-sep" className="ctxmenu__sep" />,
             <button
-              key="footer"
+              key={e.kind === 'auto' ? 'auto' : e.row.root}
               type="button"
-              role="menuitem"
+              role="menuitemradio"
+              aria-checked={checked}
               className={itemClass(i)}
               onPointerMove={(ev) => {
                 if (hover.moved(ev)) setActiveIndex(i);
               }}
               onClick={() => pickEntry(e)}
             >
-              {check(false)}
-              <span className="repo-picker-menu__name">{e.label}</span>
+              {e.kind === 'auto' ? (
+                <span className="repo-picker-menu__name">{e.label}</span>
+              ) : (
+                <span className="repo-picker-menu__text">
+                  <span className="repo-picker-menu__line">
+                    <span className="repo-picker-menu__name" dir="ltr" title={e.row.root}>
+                      {e.row.name}
+                    </span>
+                    <RepoTagPill tag={e.row.tag} />
+                  </span>
+                  {e.row.sub && (
+                    <span className="repo-picker-menu__sub" dir="ltr">
+                      {e.row.sub}
+                    </span>
+                  )}
+                </span>
+              )}
+              {check(checked)}
             </button>,
           ];
-        const checked = e.kind === 'auto' ? e.checked : e.row.checked;
-        return [
-          <button
-            key={e.kind === 'auto' ? 'auto' : e.row.root}
-            type="button"
-            role="menuitemradio"
-            aria-checked={checked}
-            className={itemClass(i)}
-            onPointerMove={(ev) => {
-              if (hover.moved(ev)) setActiveIndex(i);
-            }}
-            onClick={() => pickEntry(e)}
-          >
-            {check(checked)}
-            {e.kind === 'auto' ? (
-              <span className="repo-picker-menu__name">{e.label}</span>
-            ) : (
-              <span className="repo-picker-menu__text">
-                <span className="repo-picker-menu__line">
-                  <span className="repo-picker-menu__name" dir="ltr" title={e.row.root}>
-                    {e.row.name}
-                  </span>
-                  <RepoTagPill tag={e.row.tag} />
-                </span>
-                {e.row.sub && (
-                  <span className="repo-picker-menu__sub" dir="ltr">
-                    {e.row.sub}
-                  </span>
-                )}
-              </span>
-            )}
-          </button>,
-        ];
-      })}
-    </div>,
-    document.body,
+        })}
+      </div>
+    </Popover>
   );
 }

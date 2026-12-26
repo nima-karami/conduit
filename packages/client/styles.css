@@ -1133,6 +1133,12 @@ body.resizing .panel__resize::after {
   flex: 0 0 auto;
   color: var(--text-dim);
 }
+[aria-expanded="true"] > :is(.selectfield__caret, .gh__reffilter-caret) {
+  transform: rotate(180deg);
+}
+:root[data-motion="full"] :is(.selectfield__caret, .gh__reffilter-caret) {
+  transition: transform calc(0.28s * var(--motion)) cubic-bezier(0.3, 1.5, 0.5, 1);
+}
 .modal__actions {
   display: flex;
   margin-inline-start: auto;
@@ -2529,10 +2535,6 @@ body.resizing .panel__resize::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.repo-picker-menu__nocheck {
-  display: inline-block;
-  width: 13px;
-}
 .repo-picker-menu__text {
   display: flex;
   flex-direction: column;
@@ -2558,7 +2560,10 @@ body.resizing .panel__resize::after {
 
 /* ---------- branch switcher (branch chip menu) ---------- */
 .git-branch-menu {
+  display: flex;
+  flex-direction: column;
   min-width: 220px;
+  min-height: 0;
 }
 .git-branch-menu__filter {
   width: 100%;
@@ -2571,11 +2576,6 @@ body.resizing .panel__resize::after {
   color: var(--text);
   font: inherit;
   font-size: calc(13px * var(--font-scale));
-}
-.git-branch-menu__check {
-  flex: none;
-  margin-inline-start: auto;
-  color: var(--accent);
 }
 .git-branch-menu__name {
   overflow: hidden;
@@ -2737,8 +2737,9 @@ body.resizing .panel__resize::after {
   cursor: pointer;
 }
 .cmp-combo__menu {
-  max-height: 280px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  max-height: min(280px, var(--popover-room, 100vh));
   padding: 6px;
 }
 .cmp-combo__grouphead {
@@ -2997,11 +2998,6 @@ body.resizing .panel__resize::after {
 }
 .gh__reffilter-icon {
   flex: 0 0 auto;
-}
-/* Reserve the check column so labels align whether or not a row is the active ref. */
-.gh__reffilter-checkpad {
-  display: inline-block;
-  width: 13px;
 }
 .gh__reffilter:focus-visible {
   box-shadow: var(--focus-ring);
@@ -7484,12 +7480,19 @@ body[data-palette-hung] .omnibar {
   /* A menu whose rows load while it is open sets its top, so it scrolls instead of moving up. */
   max-height: min(
     var(--ctxmenu-max-h, min(480px, 80vh)),
-    calc(100vh - var(--ctxmenu-top, 8px) - 8px)
+    var(--popover-room, calc(100vh - var(--ctxmenu-top, 8px) - 8px))
   );
   display: flex;
   flex-direction: column;
   padding: 7px;
   --popover-radius: calc(var(--r-ctl) + 3px);
+}
+/* Joined to a field, its first row is as near to the field as the rows are to each other. */
+.ctxmenu[data-straight][data-joined="below"] {
+  padding-block-start: 2px;
+}
+.ctxmenu[data-straight][data-joined="above"] {
+  padding-block-end: 2px;
 }
 .ctxmenu__heading {
   display: grid;
@@ -7525,7 +7528,8 @@ body[data-palette-hung] .omnibar {
   font-weight: 600;
   text-align: left;
 }
-.ctxmenu__item--active:not(:disabled) {
+.ctxmenu__item--active:not(:disabled),
+.ctxmenu__item[data-lit] {
   background: var(--state-sel-bg);
 }
 /* Forced colours flatten the fill, and a script-focused menu frame draws no ring of its own,
@@ -7540,11 +7544,11 @@ body[data-palette-hung] .omnibar {
    all. The branch switcher used to render its current branch `disabled` instead, which made
    the row the menu exists to confirm the faintest thing in it. */
 /* A chosen row with the check at its end needs no fill; rows that draw no check keep it. */
-.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check)) {
+.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check, > .viewmenu__ind)) {
   background: var(--state-sel-bg);
   color: var(--state-sel-fg);
 }
-.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check)):hover:not(
+.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check, > .viewmenu__ind)):hover:not(
   :disabled,
   [aria-disabled="true"],
   [data-pointer="resting"] *
@@ -11432,9 +11436,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .planflow__picker {
   min-width: 190px;
-  max-height: 280px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(280px, var(--popover-room, 100vh));
   padding: 4px;
-  overflow-y: auto;
 }
 .planflow__picker-title {
   padding: 4px 8px;
@@ -11690,9 +11695,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .plancomment__picker {
   min-width: 190px;
-  max-height: 280px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(280px, var(--popover-room, 100vh));
   padding: 4px;
-  overflow-y: auto;
 }
 
 /* ---------- Conduit MCP: the Messages tab, card badge, chip reason ----------
@@ -12380,7 +12386,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 
 /* Needs you: menu (CON-20) */
 .needs-menu {
-  position: relative;
   display: inline-block;
 }
 .needs-menu__trigger {
@@ -12398,25 +12403,13 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text);
 }
 .needs-menu__menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: var(--layer-popover);
+  --popover-radius: var(--r-float);
+  display: flex;
+  flex-direction: column;
   min-width: 232px;
+  max-height: var(--popover-room, calc(100vh - 16px));
   padding: 6px;
-  background: var(--raise);
   color: var(--text);
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-float);
-  box-shadow: var(--elev-3);
-}
-.needs-menu__menu--sub {
-  top: 0;
-  right: auto;
-  left: 100%;
-}
-.needs-menu__row {
-  position: relative;
 }
 .needs-menu__heading {
   padding: 8px 10px 4px;
@@ -12462,23 +12455,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .needs-menu__hint {
   color: var(--text-dim);
   font-size: calc(12px * var(--font-scale));
-}
-.needs-menu__mark {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-badge);
-}
-.needs-menu__item[role="menuitemradio"] .needs-menu__mark {
-  border-radius: 50%;
-}
-.needs-menu__item[aria-checked="true"] .needs-menu__mark {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-}
-.needs-menu__item[role="menuitemradio"][aria-checked="true"] .needs-menu__mark {
-  box-shadow: inset 0 0 0 2px var(--raise);
 }
 
 /* Needs you: panel (CON-20) */
@@ -13113,19 +13089,14 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: color-mix(in srgb, var(--amber) 70%, var(--text));
 }
 .needs-pill__menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: var(--layer-popover);
+  --popover-radius: var(--r-float);
+  display: flex;
+  flex-direction: column;
   min-width: 240px;
   max-width: 360px;
+  max-height: var(--popover-room, calc(100vh - 16px));
   padding: 6px;
-  background: var(--raise);
   color: var(--text);
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-float);
-  --rest-shadow: var(--elev-3);
-  box-shadow: var(--rest-shadow);
 }
 .needs-pill__item {
   display: flex;

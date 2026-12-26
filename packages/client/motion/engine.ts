@@ -5,6 +5,7 @@ import { FloatingLayer, ViewLayer } from './floating-layer';
 import { type Found, find } from './found';
 import type { Layer } from './layer';
 import { PageLayer } from './page-layer';
+import { PourLayer, type Press } from './pour-layer';
 import { createRenderer, MAX_SHAPES, type Renderer } from './shapes';
 import { type Surface, type SurfaceLayer, watchSurfaces } from './surfaces';
 import { Travel } from './travel';
@@ -16,6 +17,7 @@ const beingDragged = () => !!document.querySelector('body.resizing, [data-resizi
 
 const change = (layer: Layer, next: ReadonlyMap<string, Found>) => layer.change(next);
 const leave = (layer: Layer, surface: Surface) => layer.leaving(surface);
+const forget = (layer: Layer, id: string) => layer.forget(id);
 function paint(layer: Layer, renderer: Renderer) {
   if (layer.moving) layer.paint(renderer);
 }
@@ -31,12 +33,14 @@ export function startMotion(host: HTMLElement): () => void {
   const page = new PageLayer('page', host, scrolls);
   const bar = new FloatingLayer('bar', host, scrolls);
   const view = new ViewLayer(page, host, scrolls);
+  let press: Press | null = null;
   const layers = {
     page,
     bar,
     dialog: new FloatingLayer('dialog', host, scrolls),
     toast: new FloatingLayer('toast', host, scrolls),
     menu: new FloatingLayer('menu', host, scrolls),
+    pour: new PourLayer(() => press, host, scrolls),
     view,
   } satisfies Record<SurfaceLayer, Layer>;
   const all = Object.entries(layers) as [SurfaceLayer, Layer][];
@@ -156,6 +160,13 @@ export function startMotion(host: HTMLElement): () => void {
     if (target instanceof Element) scrolls.set(target, target.scrollTop);
   };
 
+  const onPress = ({ clientX, clientY }: MouseEvent) => {
+    press = { x: clientX, y: clientY, at: performance.now() };
+  };
+  const onKey = () => {
+    press = null;
+  };
+
   const sizes = new ResizeObserver(look);
   /** An observer reports what it has just been given, once, after the next layout. */
   const ask = (element: HTMLElement) => {
@@ -174,7 +185,7 @@ export function startMotion(host: HTMLElement): () => void {
       const { id, layer, home } = surface.spec;
       if (layer === 'view' && ![...surfaces].some(({ spec }) => spec.id === home)) {
         // It leaves with its panel, and is on that panel's copy already.
-        view.forget(id);
+        forget(view, id);
       } else if (renderer && !document.hidden && motionAllowed()) {
         leave(layers[layer], surface);
         if (layer === 'page') travel.leaving(surface.element);
@@ -187,12 +198,16 @@ export function startMotion(host: HTMLElement): () => void {
   });
   document.addEventListener('visibilitychange', onVisibility);
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  document.addEventListener('pointerdown', onPress, true);
+  document.addEventListener('keydown', onKey, true);
 
   return () => {
     stopWatching();
     sizes.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('scroll', onScroll, { capture: true });
+    document.removeEventListener('pointerdown', onPress, true);
+    document.removeEventListener('keydown', onKey, true);
     const last = renderer;
     renderer = null;
     finish();

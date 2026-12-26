@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ReviewSource } from '../editor/docs';
 import { reviewSourceLabel } from './review-commit';
 import { workingSource } from './review-scope';
@@ -36,6 +36,17 @@ function mount(
   });
   return host;
 }
+
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+});
 
 afterEach(() => {
   act(() => root?.unmount());

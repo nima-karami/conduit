@@ -199,6 +199,7 @@ export class PageLayer extends Layer<Shaped> {
         gap: member.gap.value,
         soft: this.sections.softness(member),
         lift: null,
+        tone: 'panel' as const,
       })),
       ...tabs.map(({ on, box, radius }) => ({
         box,
@@ -210,12 +211,9 @@ export class PageLayer extends Layer<Shaped> {
         gap: on.gap.value,
         soft: 0,
         lift: null,
+        tone: 'panel' as const,
       })),
     ];
-  }
-
-  protected override get raised(): boolean {
-    return false;
   }
 
   protected override settleShapes() {

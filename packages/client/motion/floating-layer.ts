@@ -4,12 +4,13 @@ import { inSteps } from './frames';
 import { isInside, Layer, type Next, type Panel, REPLACED } from './layer';
 import { type Box, joinedTo, Piece, tuckedInto } from './piece';
 import { Scrims } from './scrim';
-import type { Renderer, Shape } from './shapes';
+import type { Renderer, Shape, Tone } from './shapes';
 import type { SurfaceLayer, SurfaceSpec } from './surfaces';
 
-// What opens out of a control and closes into it: menus, dialogs, toasts, and what hangs from a bar.
+// What opens out of a control and closes into it: dialogs, toasts, and what hangs from a bar.
+// Dropdowns and menus are in ./pour-layer.ts.
 
-type FloatingName = Exclude<SurfaceLayer, 'page'>;
+type FloatingName = Exclude<SurfaceLayer, 'page' | 'pour'>;
 
 /** How far a joined shape reaches, so that its curve ends on the outline in shell/bar-menu.tsx. */
 const JOINED = 26;
@@ -194,7 +195,9 @@ export class FloatingLayer extends Layer<Piece> {
   }
 
   protected override shapes(moving: readonly Panel<Piece>[]) {
-    const plain = { gap: null, soft: 0, strings: null };
+    // What hangs from a bar is one surface with it, all the way down.
+    const tone: Tone = this.name === 'bar' ? 'panel' : 'raised';
+    const plain = { gap: null, soft: 0, strings: null, tone };
     const shapes: Shape[] = [];
     const places = new Map<string, number>();
     for (const [id, { surface, panel, radius }] of this.lent) {
@@ -231,11 +234,6 @@ export class FloatingLayer extends Layer<Piece> {
     // It rises off the page as it comes out of the bar.
     const out = panel[1] < bar[1] ? bar[1] - piece.box[1] : piece.box[3] - bar[3];
     return Math.min(1, Math.max(0, out / RAISED_PX));
-  }
-
-  /** What hangs from a bar is one surface with it, all the way down. */
-  protected override get raised(): boolean {
-    return this.name !== 'bar';
   }
 
   protected override settleShapes() {

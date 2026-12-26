@@ -14,7 +14,9 @@ All notable user-facing changes to Conduit. Format follows
 
 - When you change view, panels become the next ones: two close along their seam, one parts into two, and what keeps its place stays still.
 - Agents are one table. Click a column to sort by it, group by space, lead, machine, person, state or program, and choose which columns show. Phones keep their list.
+- What opens from the top bar has the bar's own colour and edge. Picking an agent no longer sends its icon flying to its tab.
 - Tabs inside a page and choices between two or three views look and work the same everywhere.
+- Lists and menus pour out of the field or button you press, stay one shape with it while they are open, and go back into it. The current choice has a check on the right.
 - Search, sort, filter and more sit together at the top of every Dashboard page.
 
 ### Removed

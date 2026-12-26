@@ -8,6 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Popover } from '../components/popover';
 import { IconDoc, IconFolder, IconSearch } from '../icons';
 import { middleClickProps } from '../middle-click';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { useHoverGate } from '../overlays/hover-gate';
 import { RepoTagPill } from '../source-control/repo-picker-menu';
 import { TERM_LINK_STR } from '../terminal/term-link-strings';
@@ -105,6 +106,7 @@ export function PathCandidatePicker({
     onPick(item.row, how);
   };
 
+  useSlidingFill(listRef, '.pathpick__row--active', HIGHLIGHT);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const last = Math.max(items.length - 1, 0);
     const moves: Record<string, () => number> = {

@@ -618,6 +618,40 @@ const SCENES = {
     await shot('settings-release-notes');
   },
 
+  // Real presses: a list opens where its control was pressed, and only for a control that was.
+  async dropdowns({ page, clickText, dismiss, shot }) {
+    const opened = async () => {
+      await page.locator('.popover').first().waitFor();
+      await motionAtRest(page, 'a list');
+    };
+    await dismiss();
+    await openAccountSettings(page);
+    await clickText('.settings__navitem', 'Appearance');
+    await motionAtRest(page, 'Appearance');
+    const fields = page.locator('.settings__pane .selectfield');
+    await fields.first().click();
+    await opened();
+    await shot('dropdown-field-down');
+    await page.keyboard.press('Escape');
+    const last = fields.last();
+    await last.evaluate((element) => {
+      element.style.position = 'fixed';
+      element.style.bottom = '20px';
+    });
+    await last.click();
+    await opened();
+    await shot('dropdown-field-up');
+    await page.keyboard.press('Escape');
+    await last.evaluate((element) => element.removeAttribute('style'));
+    await page.keyboard.press('Escape');
+    await settingsGone(page);
+    await motionAtRest(page, 'the workbench');
+    await page.locator('.viewmenu__trigger:visible').first().click();
+    await opened();
+    await shot('dropdown-more-menu');
+    await page.keyboard.press('Escape');
+  },
+
   async 'new-session'({ click, dismiss, shot, nap }) {
     await dismiss();
     await click('button[aria-label="New agent"]');
@@ -985,13 +1019,16 @@ const {
   closeApp,
   finishScenario,
   launchApp,
+  motionAtRest,
   openChangesTab,
   openHistory,
   openReview,
   openSession,
+  openAccountSettings,
   profileDir,
   REPO,
   runCommand,
+  settingsGone,
   showRightView,
 } = harness;
 

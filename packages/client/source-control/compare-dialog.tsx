@@ -26,6 +26,7 @@ import { Popover } from '../components/popover';
 import type { ReviewSource } from '../editor/docs';
 import { IconClose, IconCompare, IconSwap } from '../icons';
 import { log } from '../log';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { relativeTime } from '../relative-time';
 import { filterCommitsForPicker, isPastedSha } from '../review/review-commit';
 import { workingSource } from '../review/review-scope';
@@ -238,6 +239,8 @@ function RefCombobox({
   const clamped = Math.min(activeIndex, Math.max(flat.length - 1, 0));
 
   const menuRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  useSlidingFill(rowsRef, '.cmp-combo__row--active', HIGHLIGHT);
   useEffect(() => {
     if (!open) return;
     const id = flat[clamped]?.id;
@@ -337,48 +340,50 @@ function RefCombobox({
             id={listId}
             role="listbox"
           >
-            {flat.length === 0 ? (
-              // A listbox may hold only options.
-              <div
-                className="cmp-combo__empty"
-                role="option"
-                aria-selected="false"
-                aria-disabled="true"
-                tabIndex={-1}
-              >
-                {STR.noMatch}
-              </div>
-            ) : (
-              sections.map((s) => (
+            <div ref={rowsRef} className="ctxmenu__scroll">
+              {flat.length === 0 ? (
+                // A listbox may hold only options.
                 <div
-                  key={s.rows[0]?.id ?? s.label}
-                  role="group"
-                  aria-label={s.label}
-                  className="cmp-combo__group"
+                  className="cmp-combo__empty"
+                  role="option"
+                  aria-selected="false"
+                  aria-disabled="true"
+                  tabIndex={-1}
                 >
-                  <div className="cmp-combo__grouphead">{s.label}</div>
-                  {s.rows.map((row) => (
-                    <button
-                      key={row.id}
-                      id={row.id}
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={flat[clamped]?.id === row.id}
-                      className={`cmp-combo__row${flat[clamped]?.id === row.id ? ' cmp-combo__row--active' : ''}`}
-                      onMouseEnter={() => setActiveIndex(flat.findIndex((r) => r.id === row.id))}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => pick(row)}
-                    >
-                      {row.render()}
-                    </button>
-                  ))}
-                  {s.overflow > 0 && (
-                    <div className="cmp-combo__more">{STR.refineMore(s.overflow)}</div>
-                  )}
+                  {STR.noMatch}
                 </div>
-              ))
-            )}
+              ) : (
+                sections.map((s) => (
+                  <div
+                    key={s.rows[0]?.id ?? s.label}
+                    role="group"
+                    aria-label={s.label}
+                    className="cmp-combo__group"
+                  >
+                    <div className="cmp-combo__grouphead">{s.label}</div>
+                    {s.rows.map((row) => (
+                      <button
+                        key={row.id}
+                        id={row.id}
+                        type="button"
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={flat[clamped]?.id === row.id}
+                        className={`cmp-combo__row${flat[clamped]?.id === row.id ? ' cmp-combo__row--active' : ''}`}
+                        onMouseEnter={() => setActiveIndex(flat.findIndex((r) => r.id === row.id))}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => pick(row)}
+                      >
+                        {row.render()}
+                      </button>
+                    ))}
+                    {s.overflow > 0 && (
+                      <div className="cmp-combo__more">{STR.refineMore(s.overflow)}</div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </Popover>
         )}
       </div>

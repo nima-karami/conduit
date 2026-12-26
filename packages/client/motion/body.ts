@@ -2,17 +2,20 @@ import { type Box, Spring } from './piece';
 
 /** An edge is a string of this many points. */
 export const POINTS = 24;
-const OUTWARD = [-1, -1, 1, 1] as const;
+export const OUTWARD = [-1, -1, 1, 1] as const;
 /** How hard the points of a string pull their neighbours, and how much they slow them. */
-const TENSION = 640;
-const DRAG = 16;
+export interface Skin {
+  tension: number;
+  drag: number;
+}
+const PANEL: Skin = { tension: 640, drag: 16 };
 const STILL = 1.1;
 
 export type Edge = 0 | 1 | 2 | 3;
 export const EDGES: readonly Edge[] = [0, 1, 2, 3];
 
 /** Stiffness and damping. */
-type Pull = readonly [number, number];
+export type Pull = readonly [number, number];
 export interface Going {
   /** For points that go outward and inward. */
   out: Pull;
@@ -44,7 +47,11 @@ export class Body {
   box: Box;
   still = true;
 
-  constructor(box: Box, radius: number) {
+  constructor(
+    box: Box,
+    radius: number,
+    private readonly skin = PANEL,
+  ) {
     this.box = box;
     this.at = strings(box);
     this.goal = strings(box);
@@ -74,11 +81,44 @@ export class Body {
       }
   }
 
+  /** From here on every point swings about its place like this. */
+  loosen([stiffness, damping]: Pull) {
+    for (const edge of EDGES) {
+      this.stiffness[edge].fill(stiffness);
+      this.damping[edge].fill(damping);
+    }
+  }
+
+  /** A push on an edge around `at`, from 0 to 1 along it; above zero it goes outward. */
+  kick(edge: Edge, at: number, push: number, width: number) {
+    this.still = false;
+    for (let i = 0; i < POINTS; i++) {
+      const away = (i / (POINTS - 1) - at) / width;
+      this.speed[edge][i] += OUTWARD[edge] * push * Math.exp(-away * away);
+    }
+  }
+
+  /** Corners start as round as this and go to their radius from there. */
+  round(radius: number) {
+    this.corner.value = Math.max(this.corner.value, radius);
+    this.still = false;
+  }
+
   /** Puts one edge somewhere at once, where nobody can see it. */
   put(edge: Edge, place: number) {
     for (const string of [this.at, this.goal, this.next]) string[edge].fill(place);
     this.speed[edge].fill(0);
     this.wait[edge].fill(0);
+    this.measure();
+  }
+
+  /** All of it somewhere else, still in the same movement. */
+  shift(x: number, y: number) {
+    for (const edge of EDGES) {
+      const by = edge % 2 ? y : x;
+      for (const string of [this.at, this.goal, this.next])
+        for (let i = 0; i < POINTS; i++) string[edge][i] += by;
+    }
     this.measure();
   }
 
@@ -107,6 +147,7 @@ export class Body {
 
   step(seconds: number) {
     if (this.still) return;
+    const { tension, drag } = this.skin;
     let most = 0;
     for (const edge of EDGES) {
       const at = this.at[edge];
@@ -124,8 +165,8 @@ export class Body {
         force[i] =
           this.stiffness[edge][i] * (goal[i] - at[i]) -
           this.damping[edge][i] * speed[i] +
-          TENSION * (at[before] + at[after] - 2 * at[i]) +
-          DRAG * (speed[before] + speed[after] - 2 * speed[i]);
+          tension * (at[before] + at[after] - 2 * at[i]) +
+          drag * (speed[before] + speed[after] - 2 * speed[i]);
       }
       for (let i = 0; i < POINTS; i++) {
         speed[i] += force[i] * seconds;

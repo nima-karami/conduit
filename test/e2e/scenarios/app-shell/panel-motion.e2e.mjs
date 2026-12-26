@@ -14,31 +14,7 @@ import {
   runScenario,
   showRightView,
 } from '../../harness.mjs';
-
-const pretendGpu = () => {
-  window.__terms = {};
-  window.__contexts = [];
-  // A slow machine may be through with a move before a test can look, so every canvas is noted.
-  window.__drawn = new Set();
-  new MutationObserver((changes) => {
-    for (const { addedNodes } of changes)
-      for (const node of addedNodes)
-        if (node instanceof HTMLCanvasElement && node.dataset.motion)
-          window.__drawn.add(node.dataset.motion);
-  }).observe(document, { childList: true, subtree: true });
-  const { getContext } = HTMLCanvasElement.prototype;
-  HTMLCanvasElement.prototype.getContext = function (type, options) {
-    const own = type === 'webgl2' ? { ...options, failIfMajorPerformanceCaveat: false } : options;
-    const context = getContext.call(this, type, own);
-    if (type === 'webgl2' && context) window.__contexts.push(context);
-    return context;
-  };
-  const { getParameter } = WebGL2RenderingContext.prototype;
-  const UNMASKED_RENDERER = 0x9246;
-  WebGL2RenderingContext.prototype.getParameter = function (name) {
-    return name === UNMASKED_RENDERER ? 'A graphics card' : getParameter.call(this, name);
-  };
-};
+import { pretendGpu } from '../../helpers/motion-page.mjs';
 
 const files = (page) => page.locator('button[data-right-view="files"]');
 /** Presses it and says whether a panel is moving two frames later. */
@@ -199,9 +175,9 @@ await runScenario('panel-motion', async ({ app, page }) => {
   await motionAtRest(page, 'Needs you by mouse and keyboard');
 
   const row = page.locator('.session').first();
-  await moves(page, 'menu', 'a right-click menu', () => row.click({ button: 'right' }));
+  await moves(page, 'pour', 'a right-click menu', () => row.click({ button: 'right' }));
   await stands(page.getByRole('menu').first(), 'the menu');
-  await moves(page, 'menu', 'closing the menu', () => page.keyboard.press('Escape'));
+  await moves(page, 'pour', 'closing the menu', () => page.keyboard.press('Escape'));
 
   const dialog = page.getByRole('dialog').first();
   await moves(page, 'dialog', 'a dialog', () => view('New agent').click());
