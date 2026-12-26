@@ -94,6 +94,9 @@ export interface AgentListActions {
   menu(row: AgentRow, at: { x: number; y: number }, keyboard: boolean): void;
   canMove(row: AgentRow): boolean;
   drag(row: AgentRow | null): void;
+  /** Whether the dragged agent can become this one's subagent. */
+  canDrop(row: AgentRow): boolean;
+  drop(row: AgentRow): void;
   /** The row being renamed, by key. */
   renaming: string | null;
   renamed(row: AgentRow, name: string | null): void;
@@ -121,6 +124,7 @@ export function AgentList({
   const people = useDirectory()?.people ?? [];
   const me = useDirectory()?.me;
   const [cursor, setCursor] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
   const press = useLongPress();
   const at = rows.findIndex((row) => row.key === cursor);
 
@@ -205,6 +209,7 @@ export function AgentList({
             className="agent-row"
             data-cursor={index === at || undefined}
             data-offline={offline || undefined}
+            data-drop={target === row.key || undefined}
             aria-level={row.depth + 1}
             aria-posinset={places[index].position}
             aria-setsize={places[index].size}
@@ -222,7 +227,25 @@ export function AgentList({
               if (e.currentTarget instanceof HTMLElement) liftGhost(e, e.currentTarget);
               actions.drag(row);
             }}
-            onDragEnd={() => actions.drag(null)}
+            onDragEnd={() => {
+              setTarget(null);
+              actions.drag(null);
+            }}
+            onDragOver={(e: DragEvent) => {
+              if (!actions.canDrop(row)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              setTarget(row.key);
+            }}
+            onDragLeave={(e: DragEvent) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTarget(null);
+            }}
+            onDrop={(e: DragEvent) => {
+              setTarget(null);
+              if (!actions.canDrop(row)) return;
+              e.preventDefault();
+              actions.drop(row);
+            }}
             onMouseDown={(e: MouseEvent) => {
               // The tree holds the focus; the row under the pointer only becomes its cursor.
               if (e.target instanceof HTMLInputElement) return;

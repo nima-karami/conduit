@@ -477,6 +477,7 @@ export type SessionOpReason =
   | 'missing_session'
   | 'cycle'
   | 'busy'
+  | 'parent_ended'
   | 'no_access'
   | 'needs_confirmation'
   | 'links-unavailable'

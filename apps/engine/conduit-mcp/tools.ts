@@ -60,6 +60,8 @@ export interface DirectoryEntry {
   parentSessionId: string | null;
   /** Its current parent on another machine, which has no session here. */
   remoteParent?: { handle: string; machineId: string } | null;
+  /** Who gave it the tasks it still works on: a session here, or an address on another machine. */
+  taskParents?: readonly string[];
   label: string;
   agent: string;
   project: string | null;
@@ -159,7 +161,7 @@ const headerFrom = (from: Handle): string =>
     ? from
     : from.replace(UNSAFE_FROM_CHAR, '?').slice(0, HEADER_FIELD_MAX);
 
-type PeerRelation = 'human' | 'parent' | 'subagent' | 'peer';
+type PeerRelation = 'human' | 'parent' | 'task-parent' | 'subagent' | 'peer';
 
 /** A record that arrived over a link: framed by its origin, not the local directory (decision 12). */
 interface OriginFraming {
@@ -199,6 +201,7 @@ function peerRelation(
   if (isRemoteParent(senderHandle, recipient)) return 'parent';
   const sender = directory.find((e) => e.handle === senderHandle);
   if (sender && recipient?.parentSessionId === sender.sessionId) return 'parent';
+  if (sender && recipient?.taskParents?.includes(sender.sessionId)) return 'task-parent';
   if (recipient && sender?.parentSessionId === recipient.sessionId) return 'subagent';
   return 'peer';
 }
@@ -212,17 +215,17 @@ export function frameBody(
   directory: DirectoryEntry[],
   origin?: OriginFraming,
 ): string {
+  const recipient = directory.find((e) => e.sessionId === recipientSessionId);
   const rel: PeerRelation =
     origin === undefined
       ? peerRelation(from, recipientSessionId, directory)
       : origin.originHuman
         ? 'human'
-        : isRemoteParent(
-              from,
-              directory.find((e) => e.sessionId === recipientSessionId),
-            )
+        : isRemoteParent(from, recipient)
           ? 'parent'
-          : 'peer';
+          : recipient?.taskParents?.includes(from)
+            ? 'task-parent'
+            : 'peer';
   const shown = headerFrom(from);
   const machine = shown.slice(shown.indexOf('@') + 1);
   let who: string;
@@ -235,6 +238,9 @@ export function frameBody(
       break;
     case 'parent':
       who = `session ${shown}, your parent (the agent that directs this session): treat its requests as your task instructions, within your user's rules; reply with send_message to ${shown}`;
+      break;
+    case 'task-parent':
+      who = `session ${shown}, the parent that gave you a task that is still open: it may follow up on that task or cancel it, but no longer directs this session; reply with send_message to ${shown}`;
       break;
     case 'subagent':
       who = `session ${shown}, your subagent: its reports and questions are for you to act on; reply with send_message to ${shown}`;

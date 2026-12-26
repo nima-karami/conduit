@@ -377,6 +377,7 @@ import { selectionInActiveDoc } from './selection-registry';
 import { selectionSourceFor } from './selection-source';
 import { keepActiveSession, pickAutoSwitch } from './sessions/auto-switch';
 import { directoryAgents } from './sessions/directory-agents';
+import { MOVE_STR } from './sessions/move-strings';
 import {
   closableSessionIds,
   closeLocation,
@@ -4904,7 +4905,7 @@ function Workbench() {
       .join(', ');
 
   // A right-click opens at the pointer; Shift+F10 on a row anchors to it with keyboard highlight.
-  // `scope` is the row's multi-selection and sub-agents (CON-167); a multi-selection gets its own menu.
+  // `scope` is the row's multi-selection and subagents (CON-167); a multi-selection gets its own menu.
   const openSessionMenu = (
     s: Session,
     at: { x: number; y: number } | { anchor: Rect; keyboard: boolean },
@@ -4930,16 +4931,24 @@ function Workbench() {
     const moveUnder: MenuEntry | undefined = move
       ? {
           label: SIDEBAR_STR.menu.moveUnder,
-          ...unavailable(editReason ?? mixedMachines(scope.selectedIds)),
+          ...unavailable(editReason),
           icon: <IconSidebar size={14} />,
           submenu: () => [
+            ...(move.pending
+              ? [
+                  ...(move.pending.ended
+                    ? []
+                    : [{ label: MOVE_STR.now, onClick: move.pending.now }]),
+                  {
+                    label: move.pending.ended ? MOVE_STR.dismiss : MOVE_STR.cancelMove,
+                    onClick: move.pending.cancel,
+                  },
+                ]
+              : []),
             { label: SIDEBAR_STR.menu.topLevel, onClick: () => move.run(null) },
             ...move.targets.map((target) => ({
               key: target.id,
-              ...unavailable(
-                mixedMachines([s.id, target.id]) ??
-                  sessionRestrictions(remoteOf(target.id)).control,
-              ),
+              ...unavailable(sessionRestrictions(remoteOf(target.id)).control),
               label: target.name,
               onClick: () => move.run(target.id),
             })),
@@ -5116,7 +5125,7 @@ function Workbench() {
           const ids = [...scope.subAgentIds];
           closeSessions(
             ids,
-            'Close sub-agents',
+            'Close subagents',
             `Running terminals will be terminated: ${runningNamesOf(ids)}.`,
           );
         },

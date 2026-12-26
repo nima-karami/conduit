@@ -17,11 +17,13 @@ export const NO_SELECTION: RowSelection = { ids: [], anchor: null };
 export interface RowMenuScope {
   /** The whole multi-selection when the right-clicked row is part of one; empty otherwise. */
   readonly selectedIds: readonly string[];
-  /** Every session under a lead, for "Close all sub-agents"; empty for a row without children. */
+  /** Every session under a parent, for "Close all subagents"; empty for a row without children. */
   readonly subAgentIds: readonly string[];
   readonly move?: {
     targets: readonly { id: string; name: string }[];
     run: (parentId: string | null) => void;
+    /** A move that waits for this row's agent to finish, or that no longer can happen. */
+    pending?: { ended: boolean; now: () => void; cancel: () => void };
   };
 }
 

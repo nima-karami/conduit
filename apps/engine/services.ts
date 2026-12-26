@@ -698,7 +698,12 @@ export function createServices(o: ServicesOptions) {
         if (!parent) return false;
         // Signed in but not connected yet: its tasks aren't known, so it may have one.
         const calls = sessionsRelay?.agents()?.calls;
-        return !calls || calls.worksFor({ machine: here, session }, parent);
+        return (
+          !calls ||
+          calls
+            .taskParents({ machine: here, session })
+            .some((of) => of.machine === parent.machine && of.session === parent.session)
+        );
       },
       hasEnded({ machine, session }) {
         const seen = sessionsRelay?.agents()?.directory();
@@ -1017,6 +1022,14 @@ export function createServices(o: ServicesOptions) {
   };
 
   mcp = createMcp({
+    taskParents(session) {
+      const machine = networkMachine();
+      const calls = sessionsRelay?.agents()?.calls;
+      if (!machine || !calls) return [];
+      return calls
+        .taskParents({ machine, session })
+        .map((of) => ({ ...of, machine: of.machine === machine ? null : of.machine }));
+    },
     library: libraryPort,
     networkLibrary: () => networkLibrary?.tools() ?? null,
     networkAgents() {

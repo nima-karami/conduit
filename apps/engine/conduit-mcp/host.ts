@@ -152,7 +152,7 @@ import { formatAddress, parseAddress } from '@conduit/workspace/network/addresse
 import { readRegularSync } from '@conduit/workspace/open-regular';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { COMMAND_AGENT_ID } from '@conduit/workspace/session-command';
-import { parentOf } from '@conduit/workspace/session-parent';
+import { parentOf, type SessionParent } from '@conduit/workspace/session-parent';
 import { PTY_SETTLE_MS } from '@conduit/workspace/timed-messages';
 import type { AgentDefinition, Session, SpawnSpec } from '@conduit/workspace/types';
 import { z } from 'zod';
@@ -345,6 +345,8 @@ type HostLog = Record<
 >;
 
 export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
+  /** Who gave an agent the tasks it still works on. Absent without a network. */
+  taskParents?(sessionId: string): readonly SessionParent[];
   onConfigRulesChange?(): void;
   attention: Pick<
     McpHostDeps['attention'],
@@ -1117,6 +1119,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       handle,
       sessionId: s.id,
       ...parentFacts(s),
+      taskParents: (deps.taskParents?.(s.id) ?? []).map(({ machine, session }) =>
+        machine === null ? session : formatAddress(session, machine),
+      ),
       label: s.name,
       // A profile session is its definition's agent whatever client name it sends, as for notices.
       agent: (hasDefAdapter(s.id) ? undefined : liveKinds(s.id).at(-1)) ?? handlePrefix(handle),

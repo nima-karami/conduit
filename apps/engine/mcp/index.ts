@@ -81,6 +81,7 @@ export interface McpServerDeps extends Omit<McpHostDeps, 'tokens'> {
   hookClientPath: string | null;
   hookLauncher?: string;
   library?: LibraryPort;
+  taskParents?: ConduitMcpHostDeps['taskParents'];
   networkLibrary?: ConduitMcpHostDeps['networkLibrary'];
   networkAgents?: ConduitMcpHostDeps['networkAgents'];
   guidePath?: string;

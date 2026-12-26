@@ -262,6 +262,7 @@ function harness(
     dir?: string;
     library?: LibraryPort;
     networkLibrary?: ConduitMcpHostDeps['networkLibrary'];
+    taskParents?: ConduitMcpHostDeps['taskParents'];
     network?: NetworkPort;
     registry?: AgentRegistry;
     messagingOn?: () => boolean;
@@ -604,6 +605,7 @@ function harness(
   host = createConduitMcpHost({
     library: opts.library,
     networkLibrary: opts.networkLibrary,
+    taskParents: opts.taskParents,
     dir,
     policyIo: opts.policyIo,
     grantsIo: opts.grantsIo,
@@ -8673,6 +8675,34 @@ describe('app-control tools at the host (spec 2026-10-30-conduit-mcp-app-control
     expect(inbox).toMatch(
       /from session fake-2, your parent \(the agent that directs this session\)/,
     );
+  });
+  it('the parent that gave an open task may still follow up on it after a move', async () => {
+    const h = harness({
+      taskParents: (id) => (id === 's3' ? [{ machine: null, session: 's1' }] : []),
+    });
+    await h.host.start();
+    const openedBy = { handle: 'fake-1', sessionId: 's1' };
+    h.sessions.set('s3', session('s3', { openedBy, treeParentId: null }));
+    const c = await rawClient(h.ep, (await launch(h, 's1')).token);
+    const own = await client(h.ep, (await launch(h, 's3')).token);
+    c.call(1, 'send_message', {
+      to: [h.sessions.get('s3')?.mcpHandle],
+      subject: '',
+      body: 'how far',
+    });
+    await c.reply(1);
+    expect(JSON.stringify((await own.call('read_inbox')).body)).toContain(
+      'the parent that gave you a task that is still open',
+    );
+  });
+  it('Conduit tells an agent about a move in its own name', async () => {
+    const h = harness();
+    await h.host.start();
+    const own = await client(h.ep, (await launch(h, 's1')).token);
+    await h.host.tell('s1', 'You have no parent agent now.');
+    expect((await own.call('read_inbox')).body.messages).toMatchObject([
+      { from: 'conduit', body: expect.stringMatching(/from Conduit, about this session/) },
+    ]);
   });
   it('marks typed helper input as a draft for the notice gate', async () => {
     const { h, c } = await twoSessions();

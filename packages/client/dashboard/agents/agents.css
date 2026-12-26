@@ -156,6 +156,12 @@ button.agents-page__space-name {
   );
 }
 /* Still read, so muted by colour: opacity took the text below contrast. */
+.agent-row[data-drop] {
+  border-radius: var(--r-ctl);
+  background: var(--state-hover-bg);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
 .agent-row[data-offline] > :is(.agent-row__name, .agent-row__machine) {
   --text: var(--text-dim);
   color: var(--text-dim);

@@ -86,8 +86,8 @@ export function createParentMoves(d: ParentMoveDeps) {
       if (moving.size === 0 || moving.size !== ids.length)
         return { ok: false, reason: 'invalid_selection' };
       const to = read(parentId);
-      if (ids.some((id) => !sessions.get(id)) || (to && gone(to)))
-        return { ok: false, reason: 'missing_session' };
+      if (ids.some((id) => !sessions.get(id))) return { ok: false, reason: 'missing_session' };
+      if (to && gone(to)) return { ok: false, reason: 'parent_ended' };
       if (loops(moving, to)) return { ok: false, reason: 'cycle' };
       if (to?.machine && !ids.every((id) => d.mayDirect(to, id, by)))
         return { ok: false, reason: 'no_access' };

@@ -146,7 +146,7 @@ it('refuses a loop that runs over another machine, and a parent that ended', () 
   expect(moves.move([id], farId)).toEqual({ ok: false, reason: 'cycle' });
   above.clear();
   ended.add('far');
-  expect(moves.move([id], farId)).toEqual({ ok: false, reason: 'missing_session' });
+  expect(moves.move([id], farId)).toEqual({ ok: false, reason: 'parent_ended' });
   expect(parent(id)).toBeUndefined();
 });
 

@@ -59,6 +59,22 @@ export const WhoWillSeeIt: Story = {
     },
   },
 };
+export const AgentsStillWorking: Story = {
+  args: {
+    state: {
+      ...meta.args.state,
+      title: '2 agents are still working',
+      message: 'Move them to Checkout now, or when each finishes?',
+      items: [
+        { id: 'cart', text: 'Cart page, working for Release' },
+        { id: 'docs', text: 'Docs site, working for Release' },
+      ],
+      confirmLabel: 'Move when finished',
+      secondaryLabel: 'Move now',
+      onSecondary: fn(),
+    },
+  },
+};
 export const LongText: Story = {
   args: { state: { ...meta.args.state, title: LONG_TEXT, message: LONG_TEXT } },
 };

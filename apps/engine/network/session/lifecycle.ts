@@ -340,7 +340,22 @@ export function createSessionLifecycle(d: Deps) {
         const seen = live.view.directory();
         if (!seen) return;
         try {
-          workers.update(seen.machines, tasks.connections());
+          // A current parent hears of it too, with or without a task between the two.
+          const parents = seen.sessions.flatMap(
+            ({ machine, session, openedBy, state, lastActivity }) =>
+              openedBy?.machine === engine && state !== 'ended'
+                ? [
+                    {
+                      kind: 'leads' as const,
+                      from: openedBy,
+                      to: { machine, session },
+                      state: 'active' as const,
+                      lastActivity,
+                    },
+                  ]
+                : [],
+          );
+          workers.update(seen.machines, [...tasks.connections(), ...parents]);
         } catch {
           d.warn();
         }

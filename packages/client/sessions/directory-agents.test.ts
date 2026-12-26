@@ -1,4 +1,5 @@
 import type { AgentNode } from '@conduit/workspace/agent-node';
+import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { expect, it } from 'vitest';
 import { demoDirectory, MACHINES } from '../dashboard/network.fake';
 import { directoryAgents, withParentElsewhere } from './directory-agents';
@@ -42,4 +43,15 @@ it('keeps where a person put the agent, and a parent beside it', () => {
 it('leaves an opener whose machine has no network id as it is', () => {
   const node = { ...opened, openedBy: { handle: 'claude-1', machineId: 'old-ssh-link' } };
   expect(withParentElsewhere(node, null)).toBe(node);
+});
+
+it('knows a parent on this computer that another machine names in full', () => {
+  const own = { id: 'x', treeParentId: qualify(MACHINES.workstation, 'parent') } as never;
+  expect(withParentElsewhere<{ treeParentId?: string } & never>(own, MACHINES.workstation)).toEqual(
+    {
+      id: 'x',
+      treeParentId: 'parent',
+    },
+  );
+  expect(withParentElsewhere(own, MACHINES.mac)).toBe(own);
 });
