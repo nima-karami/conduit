@@ -10,7 +10,7 @@ pollutes context; see ADR 0003). New specs are `YYYY-MM-DD-<slug>.md` with
 
 | Date | Spec |
 |------|------|
-| 2026-12-26 | [session-prewarm](2026-12-26-session-prewarm.md) — once a session is open and its terminal shows, Conduit quietly fetches the file tree and the newest changed files, with fixed limits on requests and memory. Proposed. (FULL) |
+| 2026-12-26 | [session-prewarm](2026-12-26-session-prewarm.md) — once a session is open and its terminal shows, Conduit quietly fetches the shape of the whole file tree, then the newest changed files, with fixed limits on requests and memory. Proposed. (FULL) |
 | 2026-12-26 | [cross-machine-subagents](2026-12-26-cross-machine-subagents.md) — an agent sits under its parent on every machine, and dragging it to another agent makes that agent its real parent, with a dialog when it is mid-task. Proposed. (FULL) |
 | 2026-12-22 | [network-core](2026-12-22-network-core.md) — one-step sign-in, machines with Conduit Full or Lite, the same client in browser and Desktop, the Dashboard and Editor layout, attach, a folder browser for any machine, agents leading each other across machines, and removal of SSH and user links. Architecture: ADR 0008. (FULL) |
 | 2026-12-22 | [network-people-and-access](2026-12-22-network-people-and-access.md) — invites, ready-made and custom roles, sharing a session, space or machine, and limits on a shared agent. Ships with network-core. (FULL) |

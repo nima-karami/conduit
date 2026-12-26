@@ -19,6 +19,7 @@ git) and [Network core](2026-12-22-network-core.md) §2.5 (nothing is asked of a
 - **Actors:** the person at a client (Desktop or browser); the engine of the session's machine, near or far.
 - **Terms:** a session is **opened** when it is on screen in the Editor, to view or to control. To **warm** is to fetch
   quietly what the person will probably open next.
+- **Priority:** the shape of the whole tree. The person can click through it without waiting; a file's content may take a moment.
 - **Success:** §7's times are met on a 50 ms connection; the terminal appears no later than today; memory stays under the
   fixed limits in §5, however many sessions are opened in a day.
 - **Non-goals:** warming sessions that aren't open, including on hover or in the Dashboard; new watches; search or
@@ -30,16 +31,17 @@ git) and [Network core](2026-12-22-network-core.md) §2.5 (nothing is asked of a
 1. **Terminal.** Opening a session asks for its terminal as today. Warming waits for the terminal's first output, or 1
    second, whichever is first. A session with no live terminal starts at once.
 2. **Changes.** Sent as today: the last known list at once, then a fresh one.
-3. **Tree.** For each folder of the session: its top level, then the folders directly inside it, any the person had expanded
-   before, and those on the way to the open file.
+3. **Tree.** For each folder of the session, the names of everything in it, all levels down, up to 20,000 entries. It comes
+   level by level, so the top is there first and a large project is cut at its deepest folders, not at a side. Folders the
+   person had expanded, and those on the way to the open file, come before the rest.
 4. **Recent files.** Up to 5 changed text files, newest first: the diff, which is what a click in Changes opens.
 
 What a person asks for always goes first. While such a request waits for its answer, no new warming request is sent. If they
 ask for something that is being warmed, that request becomes theirs: it is not sent twice, and it may show errors again.
 
-### 2.2 One level ahead
-When a person expands a folder, the folders inside it are warmed the same way. So the next click is ready too, without
-reading a whole project.
+### 2.2 Beyond the limit
+A folder the limit left out looks like any other. Expanding it loads it as a click does today, then warms what is below it, up
+to 2,000 entries. So a very large project still stays ahead of the person.
 
 ### 2.3 Using what is warm
 Opening something warm shows it at once and reads it again in the background. If it changed, the view updates in place, keeping
@@ -58,7 +60,8 @@ connected or retried. Coming back lists the trees again and skips diffs that are
 
 | Claim about today | How | Status |
 |---|---|---|
-| Two levels of this repo: 13 folders, 78 entries, 3.6 KB, under 1 ms from disk. Three: 52 folders, 895 entries, 42 KB, 2 ms | Script on this Mac, 2026-12-26, warm disk cache | Measured |
+| This whole repo, without ignored folders' contents: 441 folders, 5,728 entries, 7 levels. 138 KB, 32 KB compressed, 105 ms with one ignore check per level | Script on this Mac, twice, warm disk cache | Measured |
+| The first 4 levels hold 3,947 of those entries, the first 5 hold 5,257 | Same | Measured |
 | Each listing also runs `git check-ignore`: 13 folders one by one 90 ms, all in one run 9 ms | Script on this Mac, three runs | Measured |
 | For another machine's client that check isn't cached, so each re-read repeats it | `host.ts` `createIgnoredNames` | Read, not run |
 | The tree is asked for only once the Files panel shows it, then one request per folder as each is expanded | `folder-section.tsx` (mount effect, `toggleExpand`) | Read, not run |
@@ -71,8 +74,10 @@ The rows that were read were confirmed by a second reader. Slice 1 starts by mea
 
 ## 3. Interface contract
 
-- **Tree:** one new request that names up to 40 folders and gets all their lists in one answer, with one ignore check for all.
-  Each folder answers with its list or with an error, which today's `readDir` hides as an empty list.
+- **Tree:** one new request per project folder: where to start, how many entries at most, and which folders to take first. The
+  engine walks the levels in order, with one ignore check per level, and answers in parts of at most 32 KB. The client asks for
+  each next part, so the terminal and the person's own requests go between parts. An entry is a name and its kind, never content.
+  A folder that can't be read, or was left out, is marked so, which today's `readDir` hides as an empty list.
 - **Recent files:** Changes entries carry the file's modified time, and a diff request may carry a size limit. The engine
   looks up both sizes first and answers "too large" without reading. It goes through the existing diff queue, one at a time,
   marked as sent by the app so that a failure is silent.
@@ -101,8 +106,9 @@ The rows that were read were confirmed by a second reader. Slice 1 starts by mea
 | Condition | Expected behavior |
 |---|---|
 | Quick switching through sessions | Warming starts only after a session has been open for 300 ms, so passing through costs nothing |
-| Folder with thousands of entries | Its list is kept, but no folder inside it is warmed when it has more than 40 |
-| Very large or network folder | One warming request at a time, and the engine stops it after 2 seconds, answering with what it has |
+| Folder with more than 1,000 entries | Marked as left out, so it can't use up the limit. A click lists it as today |
+| Linked folders | Shown, never followed, so a loop can't form |
+| Very large or network folder | The engine stops walking after 2 seconds and marks the rest as left out |
 | Several folders, or two sessions in a split | One queue and one set of limits for the window; the focused session goes first |
 | Two sessions on the same folder | Warmed once, shared. Dropped when neither is open or listed |
 | Agent keeps writing | Nothing is warmed again because of a change. §2.3 catches up on opening |
@@ -119,10 +125,11 @@ Fixed, not settings. Each is per window.
 
 | Resource | Limit | When full |
 |---|---|---|
-| Folders warmed per opened session | 40 | Stops; further folders load on click |
-| Trees kept | 20 project folders, 50,000 entries in all | The one unused longest goes. One on screen never does |
+| Tree entries warmed per project folder | 20,000, any depth | Deeper folders load on click (§2.2) |
+| Size of one part | 32 KB | The next part is asked for |
+| Trees kept | 20 project folders, 100,000 entries in all | The one unused longest goes. One on screen never does |
 | Warm diffs | 20 files, 8 MB in all, 256 KB each side | The oldest goes |
-| Requests in flight | 1, for folders or a file | Wait in the queue |
+| Requests in flight | 1, for a tree part or a file | Wait in the queue |
 | Time kept after a session leaves the screen | 10 minutes for diffs. Trees follow the limit above | Erased |
 
 A closed session's trees and diffs go at once, unless another listed session has the same folder. The tree limit also covers
@@ -131,7 +138,7 @@ trees the person opened, which fixes today's growth.
 ## 6. Scope slicing
 
 - **Slice 1:** measure; the store with its limits; re-reading a folder on every expand. Useful without any warming.
-- **Slice 2:** warm the tree, one level ahead.
+- **Slice 2:** warm the whole tree.
 - **Slice 3:** recent diffs.
 - **Later, if the numbers ask for it:** line counts with the first Changes list.
 - **Out of scope:** everything in §1's non-goals.
@@ -141,7 +148,8 @@ trees the person opened, which fixes today's growth.
 On a 50 ms connection, in a session that has been open for 3 seconds:
 
 - When the person opens Files, the first rows shall show within 100 ms, with no loading state.
-- When the person expands a top-level folder, its contents shall show within 100 ms.
+- When the person expands any folder within the entry limit, at any depth, its contents shall show within 100 ms.
+- In a project of 6,000 entries, the whole tree shall be warm within 1 second after the terminal's first output.
 - When the person opens one of the 5 newest changed files within the size limit, its diff shall show within 150 ms.
 - The time from click to the terminal's first output shall not grow by more than 50 ms at the 95th percentile, also when the session before it was still being warmed.
 - If the session leaves the screen, then no further warming request shall be sent for it.
@@ -179,6 +187,10 @@ Scenario: Passing through
 - Local sessions use the same path. Their gain is small, but one behavior is simpler to keep right.
 - The numbers in §5 are starting points from the measurement in §2.5. Slice 1 may change them, and records why.
 
-## 9. Decisions needed
+## 9. Decisions
+
+Decided by the owner on 2026-12-26: the shape of the whole tree is warmed, not one level. File contents may load on click.
+
+### Needed
 
 None that change the build. Pre-warming covers sessions on screen only; say so if hovering or the Dashboard should count.
