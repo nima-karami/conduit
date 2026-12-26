@@ -12,9 +12,10 @@ import {
 } from './channel';
 import { channelName, terminalUp } from './channel-messages';
 import { cloudRoutes, heartbeat } from './cloud-api';
-import { machineEntry, sessionEntry } from './directory';
+import { directory, machineEntry, preferences, sessionEntry } from './directory';
 import { joinCode } from './identity';
 import { libraryRoutes } from './library';
+import { machineFacts } from './machine-facts';
 import { SNAPSHOT_CHARS } from './result';
 import { agentCall, agentToolArgs, task } from './tasks';
 
@@ -409,6 +410,7 @@ describe('contracts', () => {
       'GET mail/returned',
       'GET peers/:id',
       'POST engine-activity',
+      'POST engine-load',
       'POST heartbeat',
       'POST mail',
       'POST mail/ack',
@@ -534,4 +536,25 @@ it('bounds the counts of waiting questions a report and the directory carry', ()
     for (const wrong of [-1, 1.5, 1001, 'three'])
       expect(shape.safeParse(wrong).success).toBe(false);
   }
+});
+
+// Released clients, engines and Clouds read these strictly: one more key and they refuse the whole value, so a machine
+// shows as offline or a client loses its directory. Send what is new on a route or an event of its own.
+it('keeps the keys that 0.83.1 reads', () => {
+  const keys = (schema: { shape: object }) => Object.keys(schema.shape).sort().join(' ');
+  expect(keys(machineEntry)).toBe(
+    'access agents asks form id lastSeen name online owner remoteAccess system version',
+  );
+  expect(keys(directory)).toBe(
+    'connections machines me networks omittedSessions people revision sessions spaces',
+  );
+  expect(keys(preferences)).toBe('lastView showHiddenFolders spaces');
+  expect(keys(heartbeat)).toBe('agreed connections last machine report sessions');
+  expect(keys(heartbeat.shape.machine)).toBe('agents asks form name remoteAccess version');
+  expect(keys(cloudRoutes['POST heartbeat'].result)).toBe('snapshot');
+});
+
+it('reads facts from a newer Cloud: an unknown field and an unknown icon', () => {
+  const facts = { id: id(1), added: null, icon: 'teapot', load: null, cores: 12 };
+  expect(machineFacts.parse(facts)).toEqual({ id: id(1), added: null, icon: null, load: null });
 });

@@ -905,3 +905,63 @@ it('lets the owner of a space rename it', async () => {
   });
   expect(await call.call('GET directory')).toMatchObject({ value: { spaces: [] } });
 });
+
+it('lists a machine’s facts for its owner and whoever has a grant on the whole machine', async () => {
+  cloud.addMember(ana.network, ben.id);
+  const [mine, theirs] = [await as(laptop), await as(phone)];
+  const facts = { id: engine.id, added: expect.any(Number), icon: null, load: null };
+  expect(await mine.call('GET machines')).toEqual({ ok: true, value: { machines: [facts] } });
+  cloud.setGrants([share()]);
+  expect(await theirs.call('GET machines')).toEqual({ ok: true, value: { machines: [] } });
+  cloud.setGrants([share({ on: { kind: 'machine', id: engine.id }, level: 'control-start' })]);
+  expect(await theirs.call('GET machines')).toEqual({ ok: true, value: { machines: [facts] } });
+
+  const icon = { params: { id: engine.id }, body: { icon: 'rocket' as const } };
+  expect(await theirs.call('PUT machines/:id/icon', icon)).toEqual(refused('no_access'));
+  expect((await mine.call('PUT machines/:id/icon', icon)).ok).toBe(true);
+  expect(await theirs.call('GET machines')).toMatchObject({
+    value: { machines: [{ icon: 'rocket' }] },
+  });
+  cloud.revoke(engine.id);
+  expect(await mine.call('PUT machines/:id/icon', icon)).toEqual(refused('no_access'));
+});
+
+it('asks a machine for its load only while somebody looks, and serves it for 20 seconds', async () => {
+  const events: NetworkEvent[] = [];
+  const peer = cloud.connect(engine);
+  peer.onEvent((event) => events.push(event));
+  await until(() => peer.state() === 'online');
+  const [client, host] = [await as(laptop), await as(engine)];
+  const load = { processor: 38, memoryUsed: 14, memoryTotal: 32 };
+  const served = async () => {
+    const answer = await client.call('GET machines');
+    if (!answer.ok) throw new Error(answer.error);
+    return answer.value.machines[0].load;
+  };
+  const asked = () => events.filter((event) => event.t === 'load-wanted').length;
+  const report = () => host.call('POST engine-load', { body: load });
+  expect(await client.call('POST engine-load', { body: load })).toEqual(refused('no_access'));
+  expect(await host.call('GET machines')).toEqual(refused('no_access'));
+  expect(await report()).toEqual({ ok: true, value: { wanted: false } });
+  await host.call('POST heartbeat', { body: beat() });
+  expect(await served()).toEqual(load);
+  await until(() => asked() === 1);
+  expect(await report()).toEqual({ ok: true, value: { wanted: true } });
+  cloud.advance(15_000);
+  expect(await report()).toEqual({ ok: true, value: { wanted: false } });
+  cloud.advance(20_001);
+  expect(await served()).toBeNull();
+  await until(() => asked() === 2);
+  await served();
+  await report();
+  await host.call('POST heartbeat', {
+    body: { ...beat(), machine: { ...beat().machine, remoteAccess: false } },
+  });
+  expect(await served()).toBeNull();
+  expect(await report()).toEqual({ ok: true, value: { wanted: false } });
+});
+
+it('can act as a Cloud from before these routes', async () => {
+  cloud.fail('GET machines', 'invalid');
+  expect(await (await as(laptop)).call('GET machines')).toEqual(refused('invalid'));
+});
