@@ -1578,6 +1578,7 @@ export async function createTestCloud(
           })),
           connections: links,
         };
+        if (!body.machine.remoteAccess) loads.delete(engine.id);
         engine.name = body.machine.name;
         engine.version = body.machine.version;
         engine.form = body.machine.form;
