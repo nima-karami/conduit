@@ -30,6 +30,10 @@ export function createIdentityModule(
         name: 'join-address',
         sql: 'ALTER TABLE joins ADD COLUMN address TEXT; DELETE FROM joins;',
       },
+      {
+        name: 'machine-facts',
+        sql: 'ALTER TABLE devices ADD COLUMN added INTEGER; ALTER TABLE devices ADD COLUMN icon TEXT; ALTER TABLE devices ADD COLUMN capacity TEXT;',
+      },
     ],
     register(app) {
       providers(app, ctx, options);

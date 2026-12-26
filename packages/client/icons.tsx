@@ -311,6 +311,46 @@ export const IconLink = glyph(
 );
 export const IconPause = glyph('pause', <path d="M6 4v8M10 4v8" />);
 
+// The icons a machine can be given (machine-mark.tsx).
+export const IconMonitor = glyph(
+  'monitor',
+  <path d="M2.67 2h10.67a1.33 1.33 0 0 1 1.33 1.33v6.67a1.33 1.33 0 0 1-1.33 1.33H2.67a1.33 1.33 0 0 1-1.33-1.33V3.33a1.33 1.33 0 0 1 1.33-1.33zM5.33 14h5.33M8 11.33v2.67" />,
+);
+export const IconServer = glyph(
+  'server',
+  <path d="M2.67 1.33h10.67a1.33 1.33 0 0 1 1.33 1.33v2.67a1.33 1.33 0 0 1-1.33 1.33H2.67a1.33 1.33 0 0 1-1.33-1.33V2.67a1.33 1.33 0 0 1 1.33-1.33zM2.67 9.33h10.67a1.33 1.33 0 0 1 1.33 1.33v2.67a1.33 1.33 0 0 1-1.33 1.33H2.67a1.33 1.33 0 0 1-1.33-1.33v-2.67a1.33 1.33 0 0 1 1.33-1.33zM4 4h0.01M4 12h0.01" />,
+);
+export const IconLaptop = glyph(
+  'laptop',
+  <path d="M13.33 10.67V4.67a1.33 1.33 0 0 0-1.33-1.33H4a1.33 1.33 0 0 0-1.33 1.33v6m10.67 0H2.67m10.67 0 0.87 1.73a0.67 0.67 0 0 1-0.6 0.93H2.4a0.67 0.67 0 0 1-0.6-0.93L2.67 10.67" />,
+);
+export const IconCloud = glyph(
+  'cloud',
+  <path d="M11.67 12.67H6a4.67 4.67 0 1 1 4.47-6h1.2a3 3 0 1 1 0 6z" />,
+);
+export const IconChip = glyph(
+  'chip',
+  <path d="M4 2.67h8a1.33 1.33 0 0 1 1.33 1.33v8a1.33 1.33 0 0 1-1.33 1.33H4a1.33 1.33 0 0 1-1.33-1.33V4a1.33 1.33 0 0 1 1.33-1.33zM6 6h4v4H6zM6 0.67v2M10 0.67v2M6 13.33v2M10 13.33v2M13.33 6h2M13.33 9.33h2M0.67 6h2M0.67 9.33h2" />,
+);
+export const IconHome = glyph(
+  'home',
+  <path d="M2 6.67l6-4.67 6 4.67v6.67a1.33 1.33 0 0 1-1.33 1.33H3.33a1.33 1.33 0 0 1-1.33-1.33zM6 14.67V8h4v6.67" />,
+);
+export const IconLab = glyph(
+  'lab',
+  <path d="M6.67 1.33v5L2.8 13A1.13 1.13 0 0 0 3.8 14.67h8.4a1.13 1.13 0 0 0 1-1.67L9.33 6.33V1.33M5.67 1.33h4.67M4.67 10.67h6.67" />,
+);
+export const IconRocket = glyph(
+  'rocket',
+  <path d="M8 10l-2-2a14.67 14.67 0 0 1 1.33-2.67A8.6 8.6 0 0 1 14.67 1.33c0 1.8-0.53 5-4 7.33a14.67 14.67 0 0 1-2.67 1.33zM6 8H2.67s0.4-2 1.33-2.67c1.07-0.73 3.33 0 3.33 0M8 10v3.33s2-0.4 2.67-1.33c0.73-1.07 0-3.33 0-3.33M3 11c-1 0.87-1.33 3.33-1.33 3.33s2.47-0.33 3.33-1.33" />,
+);
+export const IconStar = glyph(
+  'star',
+  <path d="M8 1.33l2.07 4.2 4.6 0.67-3.33 3.27 0.8 4.53-4.13-2.13L3.87 14 4.67 9.47l-3.33-3.27 4.6-0.67z" />,
+  HAIR,
+);
+export const IconBolt = glyph('bolt', <path d="M8.67 1.33 2 9.33h6l-0.67 5.33 6.67-8h-6z" />);
+
 /** 24×24 identity marks (CON-147). Not the 16px currentColor chrome set. */
 function mark(kind: string, shape: React.ReactNode) {
   const Icon = ({ size = 16, className }: P) => (

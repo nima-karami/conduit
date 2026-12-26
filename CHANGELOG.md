@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - **Motion** in Settings, Appearance: turn animations off, or keep only the calm ones.
+- `list_machines` tells an agent what each machine has, how busy it is and which is the freest, so a lead can spread its work.
 
 ### Changed
 
@@ -22,6 +23,10 @@ All notable user-facing changes to Conduit. Format follows
 ### Removed
 
 - Away. What needs you waits under the bell.
+
+### Fixed
+
+- Searching file contents with a pattern works on machines that run Conduit Lite.
 
 ## [0.83.1] — 2026-12-26
 

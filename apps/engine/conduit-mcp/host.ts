@@ -2219,7 +2219,24 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
   const control = createControlHandlers(controlDeps);
   const app = createAppControlHandlers(controlDeps, control.prepared);
-  const machines = createMachineTools({ network: () => deps.network }, control.prepared);
+  const machines = createMachineTools(
+    {
+      network: () => deps.network,
+      mayOpen({ sessionId }) {
+        const principal = sessionId === null ? null : principalOf(sessionId);
+        if (!principal) return false;
+        const { decision } = policyService.decide({
+          principal,
+          tool: 'open_session',
+          targets: [],
+          masterOn: deps.domain.messagingOn(),
+          toYou: false,
+        });
+        return decision !== 'deny';
+      },
+    },
+    control.prepared,
+  );
   const screen = createScreenToolHandlers(
     {
       control: controlDeps,
@@ -3944,7 +3961,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       case 'open_url':
         return app.prepareOpenUrl(caller, args, ctx);
       case 'list_machines':
-        return machines.prepareListMachines(caller, args);
+        return machines.prepareListMachines(caller, args, ctx);
     }
     throw new Error(`prepareControl: ${name} is not a control tool`);
   };

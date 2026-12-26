@@ -13,6 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { cpus } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
@@ -1402,7 +1403,7 @@ it("another person's agent never passes for the owner's own", async () => {
 it('tells a lead once when its worker goes offline and once when it comes back', async () => {
   const first = await startEngine({ listen: true });
   const second = await startEngine({ listen: true, beside: first });
-  const { directory } = await first.join();
+  const { machine: here, directory } = await first.join();
   const { machine } = await second.join();
   const lead = await agentOf(first);
   const response = z.object({ structuredContent: z.looseObject({}) });
@@ -1433,6 +1434,17 @@ it('tells a lead once when its worker goes offline and once when it comes back',
       }),
     );
   }, soon);
+  // Each engine has just started one agent, and the one there says so through the Cloud.
+  const has = { processors: cpus().length, load: { agents_starting: 1 } };
+  await vi.waitFor(
+    async () =>
+      expect(await use('list_machines', {})).toMatchObject({
+        machines: [{ machine_id: machine, ...has }],
+        this_machine: { machine_id: here, sessions: 1, ...has },
+        freest: expect.any(String),
+      }),
+    soon,
+  );
   const notices = async () =>
     z
       .object({

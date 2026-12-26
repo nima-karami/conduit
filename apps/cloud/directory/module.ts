@@ -4,6 +4,7 @@ import { check, routes } from '../identity/sessions';
 import type { CloudContext, CloudModule } from '../module';
 import type { createNetworkRelay } from '../relay';
 import { heartbeat } from './heartbeat';
+import { createMachineFacts } from './machine-facts';
 import { revision, snapshot } from './snapshots';
 import { changes, directoryRevision, view } from './view';
 
@@ -130,6 +131,7 @@ export function createDirectoryModule(
   const { db } = ctx,
     { signer, origin, relay, canRoute } = options;
   db.function('network_clock', ctx.clock);
+  const facts = createMachineFacts(ctx);
   let access = 0,
     directory = 0;
   const previous = new Map<string, ReturnType<typeof view>>();
@@ -234,6 +236,7 @@ export function createDirectoryModule(
       { name: 'indexed-access-marks', sql: indexedMarks },
     ],
     register(app) {
+      facts.register(app);
       const route = routes(app, ctx);
       route('GET directory', ({ person, caller }) => {
         // This read becomes what the device's next change is compared with. The device's other
@@ -267,11 +270,13 @@ export function createDirectoryModule(
       route('POST heartbeat', async ({ caller, person, body }) => {
         check(caller.device);
         heartbeat(ctx, caller.device, person, body);
+        if (body.last && !body.machine.remoteAccess) facts.forget(caller.device);
         return { snapshot: await snapshot(ctx, signer, origin, caller.device, person) };
       });
       app.addHook('onResponse', async () => announce());
     },
     tick(now) {
+      facts.tick(now);
       db.prepare('DELETE FROM reports WHERE at<=?').run(now - 60000);
       db.prepare('DELETE FROM past_paths WHERE until<=?').run(now);
       db.prepare('DELETE FROM revoked_devices WHERE until<=?').run(now);
