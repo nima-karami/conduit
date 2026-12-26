@@ -460,7 +460,13 @@ export function createHost(d: HostDeps) {
           startPanels();
           return name === 'pasteFiles'
             ? pasteFiles(args)
-            : ask((part) => part.call(name, args, reachFor('files.write', files)));
+            : ask((part) =>
+                part.call(
+                  name,
+                  args,
+                  reachFor(name === 'readTree' ? 'files.read' : 'files.write', files),
+                ),
+              );
         }),
       sent,
       close() {

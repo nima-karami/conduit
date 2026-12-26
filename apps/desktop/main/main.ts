@@ -3039,16 +3039,20 @@ app.whenReady().then(() => {
   );
 
   // The engine checks every path against the folders it knows: see apps/engine/workbench/files/window-files.ts.
-  const fileChange = (channel: string, name: 'writeFile' | 'fsMutate' | 'fsMove' | 'fsCopy') =>
+  const fileCall = (
+    channel: string,
+    name: 'writeFile' | 'fsMutate' | 'fsMove' | 'fsCopy' | 'readTree',
+  ) =>
     ipcMain.handle(channel, (e, ...args: unknown[]) => {
       const window = BrowserWindow.fromWebContents(e.sender);
       if (!window) throw new Error(`${channel}: no window`);
       return workbench.change(window.id, name, args);
     });
-  fileChange('writeFile', 'writeFile');
-  fileChange('fs-mutate', 'fsMutate');
-  fileChange('fs-move', 'fsMove');
-  fileChange('fs-copy', 'fsCopy');
+  fileCall('writeFile', 'writeFile');
+  fileCall('fs-mutate', 'fsMutate');
+  fileCall('fs-move', 'fsMove');
+  fileCall('fs-copy', 'fsCopy');
+  fileCall('read-tree', 'readTree');
 
   ipcMain.handle('git-action', async (e, req: GitActionRequest): Promise<GitActionResult> => {
     const window = BrowserWindow.fromWebContents(e.sender);

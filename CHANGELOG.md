@@ -11,6 +11,7 @@ All notable user-facing changes to Conduit. Format follows
 - Drag an agent onto another agent to make it that agent's subagent, also when the two are on different machines. It works in the sidebar and in the Dashboard, and “Move under…” in the menu does the same.
 - When an agent is still working for a parent, Conduit asks whether to move it now or when it has finished. A move that waits shows on the row in the sidebar, whose menu can make it at once or cancel it.
 - The agent, its new parent and its old parent are each told about a move.
+- Files opens ready. Once an agent's terminal shows, Conduit quietly fetches the names of everything in its folders, so you can click through the whole tree without waiting for the other machine. New files appear in it by themselves.
 
 ### Changed
 

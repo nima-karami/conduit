@@ -247,7 +247,8 @@ export function createWindowSearch(d: WindowSearchDeps) {
       const changed = fire.folders.filter((f) => allowed(f));
       if (!changed.length) return;
       invalidate(null);
-      emit({ type: 'fsChanged', root: changed[0], folders: changed });
+      const dirs = fire.dirs?.filter((dir) => allowed(dir));
+      emit({ type: 'fsChanged', root: changed[0], folders: changed, ...(dirs && { dirs }) });
     },
     createWatcher(onFire, onSuspect) {
       const watcher =

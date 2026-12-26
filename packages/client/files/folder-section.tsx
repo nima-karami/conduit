@@ -365,8 +365,10 @@ export function FolderSection({
     window.addEventListener('focus', doRefresh);
     document.addEventListener('visibilitychange', onVisibility);
     // One fsChanged per watcher fire names every folder it touched (locked L12 B3).
+    // With `dirs` only those are read again: see ../prewarm/warm-trees.ts.
     const unsub = subscribe((msg) => {
-      if (msg.type === 'fsChanged' && msg.folders.some((f) => folderKey(f) === key)) doRefresh();
+      if (msg.type === 'fsChanged' && !msg.dirs && msg.folders.some((f) => folderKey(f) === key))
+        doRefresh();
     });
     return () => {
       window.removeEventListener('focus', doRefresh);

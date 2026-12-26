@@ -2745,3 +2745,29 @@ it('gives back joined keys that never left, in order', async () => {
   await settled();
   expect(unsent(s).join('')).toBe('abcdefgh');
 });
+
+it('asks only a machine that is connected and can for a tree, and never connects or complains for it', async () => {
+  const s = setup();
+  const tree = () => s.transport.calls(machine).readTree({ path: '/work', maxBytes: 1 });
+  expect(await tree()).toMatchObject({ ok: false });
+  await settled();
+  expect(s.received).not.toHaveBeenCalled();
+  void s.transport.attachSession(sessionId);
+  await vi.waitFor(() => expect(s.received).toHaveBeenCalledTimes(1));
+  const channel = s.received.mock.calls[0][1];
+  const state = (more: object) =>
+    channel.send(
+      JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }], ...more } }),
+    );
+  await state({});
+  expect(await tree()).toMatchObject({ ok: false });
+  expect(s.received).toHaveBeenCalledTimes(1);
+  await state({ readsTree: true });
+  const asked = tree();
+  await vi.waitFor(() => expect(s.received).toHaveBeenCalledTimes(2));
+  drop(s, 'machine_offline');
+  expect(await asked).toMatchObject({ ok: false });
+  expect(await tree()).toMatchObject({ ok: false });
+  expect(s.emit.mock.calls.map(([message]) => message.type)).not.toContain('error');
+  s.transport.close();
+});

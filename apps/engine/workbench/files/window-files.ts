@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { HostCalls } from '@conduit/workspace/contracts/client-host';
 import {
+  listDir,
   parseWriteOptions,
   readDir,
   readFile,
@@ -26,6 +27,8 @@ import type { MoveIo } from '@conduit/workspace/workbench/staged-move';
 import type { UnfinishedMoves } from '@conduit/workspace/workbench/unfinished-moves';
 import { RpcFault } from '../../transport/pipe';
 import { NO_ACCESS, type Reach } from '../reach';
+import type { IgnoredNames } from './ignored-names';
+import { createTreeWalks, repoOf } from './tree-walk';
 import { createUploads } from './uploads';
 
 export interface WindowFilesDeps {
@@ -34,7 +37,7 @@ export interface WindowFilesDeps {
   emit(message: HostToWebview): void;
   trash(path: string): Promise<void>;
   moves: Pick<UnfinishedMoves, 'begin'>;
-  ignored(folder: string, names: string[]): Promise<ReadonlySet<string>>;
+  ignored: IgnoredNames;
   /** How many names a folder may hold for a client that isn't the owner's to move it. */
   lookThrough?: number;
   watch(changed: (path: string) => void): { set(paths: readonly string[]): void; close(): void };
@@ -44,7 +47,7 @@ import { readFileChunk } from './read-file-chunk';
 
 export type FileCalls = Pick<
   HostCalls,
-  'writeFile' | 'fsMutate' | 'fsMove' | 'fsCopy' | 'upload' | 'readFileChunk'
+  'writeFile' | 'fsMutate' | 'fsMove' | 'fsCopy' | 'upload' | 'readFileChunk' | 'readTree'
 >;
 export interface WindowFiles {
   /** Null when the message is not about files. */
@@ -65,6 +68,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   const grants = createGrantStore({ canonical: hostCanonical });
   const watcher = d.watch((path) => d.emit({ type: 'fileChanged', path }));
   const uploads = createUploads(d.roots, d.trash, d.moves);
+  const trees = createTreeWalks({ list: listDir, ignored: d.ignored.below, repoOf });
   let watches = 0;
   let downloads = 0;
   let warned = false;
@@ -101,7 +105,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     const turn = ++lists;
     const found = await reach.reads(folder, readDir);
     const entries = (found ?? []).filter((e) => reach.lists(path.join(folder, e.name)));
-    const ignored = await d.ignored(
+    const ignored = await d.ignored.names(
       folder,
       entries.map((e) => e.name),
     );
@@ -306,6 +310,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
           downloads--;
         }
       },
+      readTree: (request) => trees.read(request, reach),
       upload: (part) => {
         if (part.entry === 'cancel') return uploads.part(part, undefined, !reach.here);
         const target = path.join(part.folder, part.name);
@@ -323,6 +328,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     close() {
       watches += 1;
       watcher.close();
+      trees.close();
       return uploads.close();
     },
   };

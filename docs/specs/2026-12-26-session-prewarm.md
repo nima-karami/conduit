@@ -72,7 +72,7 @@ connected or retried. Coming back lists the trees again and skips diffs that are
 
 The rows that were read were confirmed by a second reader. They describe the code before slice 1.
 
-Slice 1 started by measuring what a click waits for, between two real engines and the test Cloud, on a project of 5,942
+Slice 1 started by measuring what a click waits for, between two real engines and the test Cloud, on a project of 5,770
 entries. The delay is what the test relay adds to each message, so a request and its answer take it twice. The relay itself
 takes about 55 ms a round trip, also without a delay. Middle of six or seven runs:
 
@@ -83,6 +83,15 @@ takes about 55 ms a round trip, also without a delay. Middle of six or seven run
 | A changed file's diff | 54 ms | 113 ms | 170 ms |
 
 Each level opened is another such wait. None of the budgets in §5 had to change.
+
+After slice 2, on the same project and link. A warm tree needs no request to show, so those clicks wait for nothing:
+
+| From | No delay | 25 ms each way | 50 ms each way |
+|---|---|---|---|
+| Session on screen to the whole tree warm, with the 300 ms of §4 | 366 ms | 531 ms | 689 ms |
+| New file on disk to its place in a tree that isn't expanded there | 576 ms | 661 ms | 794 ms |
+
+It took 3 requests, 230 KB as the cache counts it, and nothing was sent while nothing happened.
 
 ## 3. Interface contract
 
@@ -130,6 +139,7 @@ Each level opened is another such wait. None of the budgets in §5 had to change
 | Access removed | Everything warm from that machine or session is erased at once |
 | Phone, or a browser that asks to save data | Tree only, no file contents |
 | Reconnect after a drop | Open panels re-read as today; warming resumes after them |
+| The machine's git gives no answer | The walk stops there, since what is ignored isn't known |
 | Person has unsaved text in a warmed file | Their text wins. Warm content never replaces a tab's |
 
 ## 5. The cache
@@ -174,7 +184,7 @@ Which folders are open is kept with the tree, so both outlive the panel.
 
 | Situation | What happens |
 |---|---|
-| On screen, something is added, removed or renamed | The engine names the changed folders, and only those are read again, 250 ms after the last change |
+| On screen, something is added, removed or renamed | The engine names the changed folders, and only those are read again, 250 ms after the last change and at the latest after 700 ms, so an agent that never pauses can't hold them back |
 | More than 200 folders changed, or the watch lost track | The tree is read again once, after 2 quiet seconds, or after 10 seconds if it never gets quiet |
 | A file's content changes | The tree stays. A warm diff of that file is dropped |
 | Off screen | Nothing. It is marked old |
@@ -182,7 +192,8 @@ Which folders are open is kept with the tree, so both outlive the panel.
 | A folder is expanded | Read again as well, in case a change was missed |
 
 No new watch is needed: the engine already watches sessions on screen. Its `fsChanged` message names only the project today; it
-gains the changed folders.
+gains the changed folders. A changed `.gitignore` counts as losing track, since it decides how everything below it is drawn. What a
+person has on screen is read again also while they wait for something else: it did so before there was any warming.
 
 ### 5.5 Library
 **`lru-cache`** does the counting and eviction: a byte budget (`maxSize`), a size function, an expiry time, and a callback on

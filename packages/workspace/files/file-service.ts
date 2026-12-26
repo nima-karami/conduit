@@ -44,14 +44,22 @@ export function sortEntries(entries: DirEntryDTO[]): DirEntryDTO[] {
   });
 }
 
+export interface ListedDir {
+  entries: DirEntryDTO[];
+  /** It holds a repository of its own. */
+  isRepo: boolean;
+}
 /** Null when the folder can't be read. */
-export async function readDir(absPath: string): Promise<DirEntryDTO[] | null> {
+export const readDir = async (absPath: string): Promise<DirEntryDTO[] | null> =>
+  (await listDir(absPath))?.entries ?? null;
+
+export async function listDir(absPath: string): Promise<ListedDir | null> {
   try {
     const ents = await fs.promises.readdir(absPath, { withFileTypes: true });
     const mapped: DirEntryDTO[] = ents
       .filter((e) => !IGNORED.has(e.name))
       .map((e) => ({ name: e.name, kind: (e.isDirectory() ? 'dir' : 'file') as 'dir' | 'file' }));
-    return sortEntries(mapped);
+    return { entries: sortEntries(mapped), isRepo: ents.some((e) => e.name === '.git') };
   } catch {
     return null;
   }

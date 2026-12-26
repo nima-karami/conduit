@@ -109,6 +109,7 @@ export function shownState(
     sessions,
     sessionsLoaded: true,
     terminalSubmit: true,
+    readsTree: true,
     windowsPty: all.windowsPty,
     windowFocus: true,
     projects: all.projects

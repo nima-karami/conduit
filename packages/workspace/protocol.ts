@@ -530,6 +530,8 @@ export type HostToWebview =
       sessionsLoaded: boolean;
       /** The remote Engine accepts serialized input on its terminal channel. */
       terminalSubmit?: true;
+      /** The remote Engine answers `readTree`. */
+      readsTree?: true;
       /** The pseudoconsole of a remote Engine's terminals, null where it has none. An older one says nothing. */
       windowsPty?: WindowsPtyInfo | null;
       /** The remote Engine shows an agent's work in this window once it has sent `window:focus`. */
@@ -915,7 +917,8 @@ export type HostToWebview =
   // Live working-tree change for an open project root (debounced, noise-filtered). The
   // renderer re-reads git changes + the file tree without waiting for a window focus.
   // See apps/desktop/main/files/project-watcher.ts.
-  | { type: 'fsChanged'; root: string; folders: string[] }
+  // `dirs`: the folders whose own lists changed. Absent when the watch can't tell.
+  | { type: 'fsChanged'; root: string; folders: string[]; dirs?: string[] }
   | { type: 'session:relaunchBatchResult'; requestId: number; relaunched: string[] }
   | {
       type: 'session:opResult';

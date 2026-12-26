@@ -133,6 +133,10 @@ it('applies space View and direct Control, then closes open views on person, dev
     ok: false,
     error: 'no_access',
   });
+  // Reading ahead is a read, unlike the other file calls.
+  expect(
+    await guestWorkbench.ask('readTree', { path: primary.work, maxBytes: 100_000 }),
+  ).toMatchObject({ value: { ok: true } });
   expect(await guestWorkbench.ask('previewOrigin', dirname(primary.work))).toMatchObject({
     ok: false,
     error: 'no_access',

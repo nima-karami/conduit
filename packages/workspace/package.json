@@ -51,6 +51,7 @@
     "./contracts/hc": "./contracts/hc.ts",
     "./contracts/library": "./contracts/library.ts",
     "./contracts/download": "./contracts/download.ts",
+    "./contracts/read-tree": "./contracts/read-tree.ts",
     "./contracts/upload": "./contracts/upload.ts",
     "./contracts/client-host": "./contracts/client-host.ts",
     "./contracts/given-arguments": "./contracts/given-arguments.ts",

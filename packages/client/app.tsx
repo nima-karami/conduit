@@ -352,6 +352,7 @@ import { hasUpgradeNews, type UpgradeSessions } from './permissions/upgrade-noti
 import { usePermissionRefusals } from './permissions/use-permission-refusals';
 import { foldersOf, foldersOnlyOf } from './prewarm/session-folders';
 import { createTreeStore, TREES_BYTES } from './prewarm/tree-store';
+import { usePrewarm } from './prewarm/use-prewarm';
 import { type MoveSession, projectAnnouncer } from './project-announcer';
 import type { UpdateStatus } from './release-notes/update-card';
 import type { ReleaseNotesView } from './release-notes/whats-new-dialog';
@@ -3592,6 +3593,14 @@ function Workbench() {
     const d = docState.docs.find((x) => x.id === docState.activeId);
     return d?.kind === 'file' ? d.path : undefined;
   }, [docState.docs, docState.activeId]);
+  const onScreen = useMemo(
+    () =>
+      (view === 'editor' ? visibleSessionIds(activeId, shownSplitId) : []).flatMap(
+        (id) => sessions.find((s) => s.id === id) ?? [],
+      ),
+    [view, activeId, shownSplitId, sessions],
+  );
+  usePrewarm(trees, onScreen, { phone: windowSize === 'phone', openFile: activeFilePath });
   const activeFileLanguage = activeFilePath
     ? (files.get(activeFilePath)?.language ?? langFromPath(activeFilePath))
     : null;

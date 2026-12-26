@@ -23,8 +23,8 @@ export function createFilesPart(d: FilesPartDeps): ClientPart {
     call(name, args, reach) {
       if (!isFileCall(name)) return null;
       return callFiles(files.calls(reach), name, args).then((result) => {
-        // An upload has a call for each of its parts.
-        if (name !== 'upload') {
+        // An upload has a call for each of its parts, and nobody asks for a tree.
+        if (name !== 'upload' && name !== 'readTree') {
           const op = name === 'fsMutate' ? ` ${parsed(fileArguments.fsMutate, args)[0].op}` : '';
           const code =
             name === 'readFileChunk' && 'code' in result ? String(result.code) : undefined;
@@ -54,6 +54,8 @@ async function callFiles(
       return calls.fsCopy(...parsed(fileArguments.fsCopy, args));
     case 'readFileChunk':
       return calls.readFileChunk(...parsed(fileArguments.readFileChunk, args));
+    case 'readTree':
+      return calls.readTree(...parsed(fileArguments.readTree, args));
     case 'upload':
       return calls.upload(...parsed(fileArguments.upload, args));
   }

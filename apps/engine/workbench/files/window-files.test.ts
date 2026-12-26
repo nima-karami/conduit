@@ -36,6 +36,11 @@ beforeEach(() => {
   mkdirSync(outside);
 });
 
+const ignoring = (...names: string[]): WindowFilesDeps['ignored'] => ({
+  names: async () => new Set(names),
+  below: async () => new Set(names),
+});
+
 function open(over: Partial<WindowFilesDeps> = {}) {
   const sent: HostToWebview[] = [];
   const watched = { set: vi.fn(), close: vi.fn() };
@@ -47,7 +52,7 @@ function open(over: Partial<WindowFilesDeps> = {}) {
     emit: (m) => sent.push(m),
     trash,
     moves: createUnfinishedMoves(path.join(base, 'unfinished-moves')),
-    ignored: async () => new Set(),
+    ignored: ignoring(),
     watch: (cb) => {
       changed = cb;
       return watched;
@@ -84,7 +89,7 @@ describe('reading', () => {
   it('lists a folder and marks what git ignores', async () => {
     put(path.join(root, 'a.log'));
     put(path.join(root, 'b.ts'));
-    const { files, sent } = open({ ignored: async () => new Set(['a.log']) });
+    const { files, sent } = open({ ignored: ignoring('a.log') });
     await files.post({ type: 'readDir', path: root });
     expect(sent).toEqual([
       {
@@ -102,7 +107,7 @@ describe('reading', () => {
     put(path.join(root, 'a.ts'));
     const late = Promise.withResolvers<Set<string>>();
     const ignored = vi.fn(async () => new Set<string>()).mockReturnValueOnce(late.promise);
-    const { files, sent } = open({ ignored });
+    const { files, sent } = open({ ignored: { names: ignored, below: ignored } });
     const older = files.post({ type: 'readDir', path: root });
     await vi.waitFor(() => expect(ignored).toHaveBeenCalledOnce());
     mkdirSync(path.join(root, 'made'));

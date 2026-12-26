@@ -308,6 +308,7 @@ it('denies what it cannot yet follow to a session', () => {
   const args: Record<string, unknown[]> = {
     writeFile: ['/work/lib/a', ''],
     readFileChunk: [{ path: '/work/lib/a', offset: 0 }],
+    readTree: [{ path: '/work/lib', maxBytes: 1, first: ['a'] }],
     gitAction: [{ root: '/work/lib', op: 'stageAll' }],
     fsMutate: [{ op: 'remove', path: '/work/lib/a' }],
     fsMove: ['/work/lib/a', '/work/lib/b'],

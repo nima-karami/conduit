@@ -17,8 +17,14 @@ interface Tree {
   expanded: Set<string>;
   bytes: number;
   nodes: TreeNode[] | null;
+  /** While a walk runs: what was read since it began, which its own older answer must not replace. */
+  since: Set<string> | null;
 }
+/** A folder of a project, by its path inside it, below which something may be unknown. */
+type Unknown = (root: string, rel: string) => void;
 const parentOf = (rel: string) => rel.slice(0, Math.max(0, rel.lastIndexOf('/')));
+const isWalked = (name: string) => (e: DirEntryDTO) =>
+  e.name === name && e.kind === 'dir' && !e.ignored;
 const nameOf = (rel: string) => rel.slice(rel.lastIndexOf('/') + 1);
 
 export function createTreeStore(budget: number = TREES_BYTES.full) {
@@ -32,6 +38,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
     perf: { now: () => Date.now() },
   });
   const listeners = new Map<string, Set<() => void>>();
+  const unknowns = new Set<Unknown>();
   let listed: ReadonlySet<string> | null = null;
   let heldBytes = 0;
 
@@ -69,7 +76,8 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
       }
     for (const rel of tree.expanded) if (gone(rel)) tree.expanded.delete(rel);
   }
-  function put(tree: Tree, rel: string, text: string | null): boolean {
+  /** `added`: gets the folders that a list which was already known now has as well. */
+  function put(tree: Tree, rel: string, text: string | null, added?: string[]): boolean {
     const before = tree.folders.get(rel);
     if (text === null) {
       if (before === undefined) return false;
@@ -84,6 +92,8 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
     count(tree, cost(rel, text) - cost(rel, before));
     if (before !== undefined) {
       const at = rel ? `${rel}/` : '';
+      for (const { name, kind, ignored } of added ? folderEntries(text) : [])
+        if (kind === 'dir' && !ignored && !listsFolder(before, name)) added?.push(at + name);
       const lost = folderEntries(before)
         .filter((e) => e.kind === 'dir' && !listsFolder(text, e.name))
         .map((e) => at + e.name);
@@ -102,6 +112,9 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
       const children = expanded ? build(tree, own, path) : undefined;
       return { ...entry, path, expanded, ...(children && { children }) };
     });
+  }
+  function tell(root: string, folders: string[]) {
+    for (const rel of folders) for (const cb of unknowns) cb(root, rel);
   }
   function change(root: string, dir: string, make: (tree: Tree, rel: string) => boolean) {
     const tree = held.get(root)?.tree;
@@ -124,6 +137,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
           expanded: new Set(),
           bytes: 0,
           nodes: null,
+          since: null,
         };
         entry = { tree, holds: 0 };
         held.set(root, entry);
@@ -141,6 +155,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
         heldBytes -= mine.tree.bytes;
         // Only paths and texts are kept for a tree nobody looks at.
         mine.tree.nodes = null;
+        mine.tree.since = null;
         if (mine.tree.bytes > 0 && (!listed || listed.has(root))) rest.set(root, mine.tree);
         fit();
       };
@@ -169,16 +184,84 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
     },
     /** `null`: the folder could not be read, so it is unknown again. */
     set(root: string, dir: string, entries: readonly DirEntryDTO[] | null): void {
-      change(root, dir, (tree, rel) => put(tree, rel, entries && folderText(entries)));
+      const added: string[] = [];
+      change(root, dir, (tree, rel) => {
+        tree.since?.add(rel);
+        return put(tree, rel, entries && folderText(entries), added);
+      });
+      tell(root, added);
+    },
+    walkBegins(root: string): void {
+      const tree = held.get(root)?.tree;
+      if (tree) tree.since = new Set();
+    },
+    /** `whole`: it was answered to its end, so what it didn't list again is unknown from now on. */
+    walkEnds(root: string, whole: boolean): void {
+      const tree = held.get(root)?.tree;
+      const seen = tree?.since;
+      if (!tree || !seen) return;
+      tree.since = null;
+      if (!whole) return;
+      for (const [rel, text] of tree.folders)
+        if (!seen.has(rel) && !isShown(tree, rel)) {
+          tree.folders.delete(rel);
+          count(tree, -folderCost(rel, text));
+        }
+    },
+    /** What a walk found, by path inside the project. `fresh`: read because it changed, so newer than any walk. */
+    fill(root: string, folders: readonly [string, string][], fresh = false): void {
+      const added: string[] = [];
+      change(root, root, (tree) => {
+        let shown = false;
+        for (const [rel, text] of folders) {
+          if (!fresh && tree.since?.has(rel)) continue;
+          tree.since?.add(rel);
+          if (put(tree, rel, text, fresh ? added : undefined)) shown ||= isShown(tree, rel);
+        }
+        return shown;
+      });
+      tell(root, added);
+    },
+    /** The folders to list first: those that are open, by path inside the project. */
+    open: (root: string): string[] => [...(find(root)?.expanded ?? [])],
+    /** The path of a folder inside this project, or null when it is outside it or isn't kept. */
+    known(root: string, dir: string): string | null {
+      const tree = held.get(root)?.tree;
+      const rel = tree ? inside(tree, dir) : null;
+      return rel !== null && tree?.folders.has(rel) ? rel : null;
+    },
+    /** Whether something below this folder is unknown that a walk would list. */
+    hasUnknown(root: string, rel: string): boolean {
+      const tree = held.get(root)?.tree;
+      if (!tree) return false;
+      for (let at = rel; at !== ''; at = parentOf(at))
+        if (!folderEntries(tree.folders.get(parentOf(at)) ?? '').some(isWalked(nameOf(at))))
+          return false;
+      const text = tree.folders.get(rel);
+      return (
+        text === undefined ||
+        folderEntries(text).some(
+          (e) =>
+            e.kind === 'dir' && !e.ignored && !tree.folders.has(rel ? `${rel}/${e.name}` : e.name),
+        )
+      );
+    },
+    /** Told when a person opens a folder, and when a new one turns up in a folder that was read before. */
+    onUnknown(cb: Unknown): () => void {
+      unknowns.add(cb);
+      return () => unknowns.delete(cb);
     },
     expand(root: string, dir: string): void {
+      const found: string[] = [];
       change(root, dir, (tree, rel) => {
         if (!rel || tree.expanded.has(rel) || !isListed(tree, rel)) return false;
         tree.expanded.add(rel);
+        found.push(rel);
         // Isn't shown before its parents are, but its own row changes.
         if (isShown(tree, parentOf(rel))) told(tree);
         return false;
       });
+      tell(root, found);
     },
     collapse(root: string, dir: string): void {
       change(root, dir, (tree, rel) => {

@@ -1154,6 +1154,11 @@ export function createTransport({
       return createRemoteCalls((name, args) => {
         if (machine && upToDate && CALL_RULES[name].on === 'machine' && !knownAccess(machine))
           return Promise.reject(new ChannelClosed('no_access'));
+        if (name === 'readTree')
+          return (
+            (machine && sessions.get(machine)?.invoke(name, args)) ||
+            Promise.reject(new ChannelClosed('machine_offline'))
+          );
         if (machine) used(machine);
         if (machine && personMade(name, args)) personAsks(machine);
         if (machine && name === 'lsp:visible' && !revoked.has(machine))
