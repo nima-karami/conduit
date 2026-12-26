@@ -285,8 +285,8 @@ async function pressMove(page, g, key) {
 
 /**
  * Review opened in the left group, scrolled, moved right and back. The groups differ in width
- * (E8 left the ratio at ~0.3), so across them the top card and its offset are what must hold;
- * back in the same group the pixel offset must too (±2px).
+ * (E8 left the ratio at ~0.3), so the top card and its offset are what must hold. Back in the same
+ * group too: a card above may have loaded its diff meanwhile, which moves `scrollTop` but not the view.
  */
 async function phaseReviewMove(page) {
   if (!hasGit) {
@@ -323,8 +323,8 @@ async function phaseReviewMove(page) {
   const back = await pressMove(page, 2, 'Control+Alt+ArrowLeft');
   log('RV: back in the left group', JSON.stringify(back));
   assert(
-    back && Math.abs(back.scrollTop - before.scrollTop) <= 2,
-    `RV: Review's scroll moved from ${before.scrollTop} to ${back?.scrollTop}`,
+    back?.path === before.path && Math.abs(back.offset - before.offset) <= 2,
+    `RV: Review came back at ${JSON.stringify(back)}, was at ${JSON.stringify(before)}`,
   );
   log('RV ✓ Review moved with its scroll anchor');
 }
