@@ -13,11 +13,12 @@ shipped lives in `docs/runs/`, not here.
 
 ## Captured
 
-Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live in.
+Goal lens: make Conduit usable enough to live in.
 
 - **Full separation inside Conduit terminals.** A user's own `hc` typed in a Conduit terminal
   currently reaches Conduit's core: hc copies the core's HC_SESSION into panes after applying
-  their environment (`hc` 0.1.16, `api/run.rs:221–224`). Options validated 2026-11-04: run the
+  their environment (seen in `hc` 0.1.16, `api/run.rs`; the pin in
+  `packages/runtime/runtime-pins.json` is newer, so retest first). Options validated 2026-11-04: run the
   core session-less, or an upstream fix.
 
 - **Repo identity under path aliases.** A repo opened through a symlink, junction, subst/mapped
@@ -54,13 +55,13 @@ Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live 
 
 - **Diff contrast is unmeasured at a lowered `codeOpacity`.** Every floor in the 2026-08-31
   review-fidelity work is asserted at the default opacity, where the diff body is opaque and a
-  Review row composites on `--code-base` exactly. Neon is the only theme with `--theatre` lit, and
-  a user who turns the code surface translucent puts the shader backdrop underneath the row wash.
+  Review row composites on `--code-base` exactly. A
+  user who lowers Code opacity lets the panel show through under the row wash.
   Worth measuring the add/remove row and the `+`/`−` glyph at, say, 0.85 and 0.7 opacity and
-  deciding whether the floors need a second surface, the way `.theatre`'s scanline film has one.
+  deciding whether the floors need a second surface.
 
 - **Monaco widgets read the wrong token scope on Aero.** `ensureTheme`
-  (`webview/monaco-theme.ts`) resolves its tokens at `document.documentElement`, but the editor
+  (`packages/client/monaco/monaco-theme.ts`) resolves its tokens at `document.documentElement`, but the editor
   lives inside `.termwrap`, which Aero re-scopes to the ink tiers. So on Aero the find widget and
   the peek views paint in the *page* tiers (`--raise: #ffffff`) over an ink editor. The proper fix
   is `ensureTheme(code?, host?)` reading `getComputedStyle(hostEl)`, which drags in restating

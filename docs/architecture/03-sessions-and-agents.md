@@ -84,8 +84,9 @@ The server is the only writer of session state. Each file carries its own versio
 | `settings.json` | UI settings | App |
 | `agents.json` | Optional agent definitions | The user, by hand |
 
-The app adds only what it computes itself, such as repository state, as an in-memory overlay
-on the server's view ([apps/desktop/main/app-session-store.ts](../../apps/desktop/main/app-session-store.ts)).
+Repository state is not saved with a session. The server's workbench works it out for each client,
+and it is laid over the session list in memory
+([packages/workspace/workbench/app-session-store.ts](../../packages/workspace/workbench/app-session-store.ts)).
 
 ## Launching a session
 
@@ -222,8 +223,9 @@ session you are already looking at.
 
 ### Routing
 
-- **In the window:** the sidebar, the status bar count, and the Needs you pane, ordered by
-  [packages/workspace/attention.ts](../../packages/workspace/attention.ts). Snooze hides a session for ten minutes and
+- **In the window:** the sidebar, and the bell in the app bar with its count and list
+  ([packages/client/attention/needs-you.tsx](../../packages/client/attention/needs-you.tsx)),
+  ordered by [packages/workspace/attention.ts](../../packages/workspace/attention.ts). Snooze hides a session for ten minutes and
   changes presentation only.
 - **Outside the window:** an OS notification and taskbar flash, raised only when the setting
   is on and no Conduit window has focus

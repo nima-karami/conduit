@@ -1,6 +1,6 @@
 # Conduit workspaces
 
-The repository has five source directories.
+The repository has five source directories, and two small ones beside them.
 
 | Directory | Responsibility |
 |---|---|
@@ -9,6 +9,8 @@ The repository has five source directories.
 | `tools/` | Build, verification, release, deployment and owner commands, including Storybook |
 | `test/` | Repository guards, integration tests, end-to-end scenarios, helpers and fixtures |
 | `docs/` | Architecture, decisions, specifications and design references |
+| `design/` | The approved design, as reference images |
+| `build/` | `cloud.json`, the Cloud address that Desktop and Engine are built with |
 
 Run npm from the repository root. The root lockfile pins the application builds. Install Storybook
 with `npm ci --prefix tools/storybook` for its separate toolchain. Declare each dependency in the
@@ -23,9 +25,9 @@ explicit IDs stable when moving story files so catalogue links keep working.
 | Application | Source | Responsibility | Output |
 |---|---|---|---|
 | Conduit Desktop | `apps/desktop/{main,preload}` and `packages/client` | Installed Electron host, isolated bridge and React workspace | `out/main.js`, `out/preload.js`, `out/webview.js` |
-| Conduit Engine | `apps/engine` | Machine sessions, terminal arbitration, peer connections and Cloud sign-in | `out/server/` |
+| Conduit Engine | `apps/engine` | Machine sessions, files, Git, search, language servers, terminal arbitration, peer connections and Cloud sign-in | `out/server/` |
 | Conduit Cloud | `apps/cloud` | Authentication, machine directory, relay and signed Library | `out/network/server.mjs` |
-| Conduit Web | `apps/web` | Browser session control, Library editing and owner review | `out/client/` |
+| Conduit Web | `apps/web` | Browser entry for the same client as Desktop: Editor, Dashboard, Library and settings of every machine | `out/client/` |
 
 Desktop and Engine ship together. The local path works without Cloud. The separate hc process owns terminal lifetime. Keep existing output paths, profile formats and service names stable across updates. The [deployment guide](../../apps/cloud/deploy/README.md) covers setup and backup.
 
@@ -44,7 +46,7 @@ Desktop and Engine ship together. The local path works without Cloud. The separa
 
 Use the existing contract before writing another validator. For example, Engine emits terminal events and Web validates them with the schema that defines TerminalEvent. The host receives launch metadata and a deferred action. The Engine adapter retains the original launch message until execution. An accepted schema alone confers no authority.
 
-Use `packages/workspace/workbench` for workbench logic and types shared by the Desktop host and Client. Keep code used by a single process in that process's directory. For shared modules, specify
+Use `packages/workspace/workbench` for workbench logic and types shared by the Desktop host, Engine and Client. Keep code used by a single process in that process's directory. For shared modules, specify
 the public subpath in the package exports, declare the workspace dependency and import via the
 `@conduit` package name. Keep producer and consumer changes together.
 

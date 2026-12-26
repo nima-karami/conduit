@@ -2,11 +2,11 @@
 
 How Conduit works for the people and agents who use it. No colours, fonts or sizes: those are
 in [UI.md](UI.md). Each load-bearing line carries `[evidence: pointer]`, `[owner, date]` or
-`[assumption]`. Paths are relative to the repo root (v0.79.0).
+`[assumption]`. Paths are relative to the repo root.
 
 **Places, flows and rules here describe the network release** `[owner, 2026-12-22]` ([ADR 0008](adr/0008-one-conduit-network.md),
-[Network core](specs/2026-12-22-network-core.md)). The shipped app (v0.79.0) still has the old layout; evidence
-pointers name today's code, which moves as §5 says.
+[Network core](specs/2026-12-22-network-core.md)). It shipped in v0.83.0. Some evidence
+pointers date from before it, so a file or line may have moved.
 
 ## 1. Product
 
@@ -293,7 +293,7 @@ Badge counts are not capped today `[evidence: packages/client/messages/conduit-m
 | 2026-11-14 | Built for the owner; a few other developers use it, with no onboarding for them | owner | Who it's for |
 | 2026-11-14 | Don't follow the OS light/dark setting, for now | owner | Not wanted now |
 | 2026-11-14 | Voice answers and commands are future work | owner | Not now |
-| 2026-11-14 | UX.md and UI.md live in `docs/`; the wireframe kit in `docs/design/` | owner | Keep design docs with the rest of the docs (ADR 0003 doesn't list a design folder yet) |
+| 2026-11-14 | UX.md and UI.md live in `docs/`; the wireframe kit in `docs/design/` | owner | Keep design docs with the rest of the docs (noted in ADR 0003) |
 | earlier | Agents keep running with the window closed; a three-process split | owner | Long unattended runs `[evidence: docs/adr/0007-three-process-split-and-terminal-runtime.md]` |
 | earlier | Agents run their own CLIs on the owner's subscriptions; no API-key chat UI | owner | Subscriptions can't power the SDK `[evidence: docs/specs/INDEX.md]` |
 

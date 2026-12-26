@@ -18,7 +18,7 @@ The GUI scenarios run separately from `npm run verify`.
 - **`--affected`** diffs HEAD against its merge-base with `origin/main`. Changes to host
   entry points, network code and link contracts, the build script, package manifests or the
   E2E workflow run the full suite. A docs-only diff can exit 0 without pushing. Changes under
-  `test/e2e/` or `resources/`, and edits to `CHANGELOG.md`, always count.
+  `test/e2e/` or `apps/engine/resources/`, and edits to `CHANGELOG.md`, always count.
 - Run selection in `ci-affected.mjs` maps a scenario file to itself, import-only helpers to
   their consumers, and `CHANGELOG.md` to the update scenarios. Shared test infrastructure
   with unknown consumers runs the full suite. For other code changes, the selector uses
@@ -105,7 +105,7 @@ comparison modes. Run both with `npm run e2e:remote -- native-file-drag image-di
 ## `paste.e2e.mjs` — terminal bracketed paste (Windows)
 
 Regression test for the terminal paste fix in
-`webview/components/terminal-pane.tsx`. The app removes the native Edit menu
+`packages/client/terminal/terminal-pane.tsx`. The app removes the native Edit menu
 (`Menu.setApplicationMenu(null)`), so **Ctrl+V has no accelerator** — the terminal
 must handle it itself and route through xterm's `paste()`, which applies
 **bracketed-paste mode**. Without that, a multi-line paste reaches a TUI (e.g.

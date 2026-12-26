@@ -112,10 +112,11 @@ schemas in [apps/engine/conduit-mcp/tool-schemas.ts](../../apps/engine/conduit-m
 | Screen | `read_screen`, `send_input`, `focus_session` | Yes | [screen-tools.ts](../../apps/engine/conduit-mcp/screen-tools.ts) |
 | Views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` | Yes | [app-control-tools.ts](../../apps/engine/conduit-mcp/app-control-tools.ts) |
 | Machines | `list_machines` | No | [machine-tools.ts](../../apps/engine/conduit-mcp/machine-tools.ts) |
-| Library | `browse_library`, `search_library`, `read_library` | No | [apps/engine/library/service.ts](../../apps/engine/library/service.ts) |
+| Library | `browse_library`, `search_library`, `read_library`, `submit_library_proposal`, `record_friction`, `read_friction` | No | Signed in: [engine-library.ts](../../apps/engine/network/session/engine-library.ts). Local folders: [library/service.ts](../../apps/engine/library/service.ts) |
+| Tasks | `submit_worker_report`, `cancel_task` | No | [apps/engine/network/tasks/calls.ts](../../apps/engine/network/tasks/calls.ts) |
 
-"Needs a window" matters for unattended work. The first three families and the machine tools
-run with every window closed. Tools that show something run in the window that owns the
+"Needs a window" matters for unattended work. Every family marked "No" runs with every window
+closed. Tools that show something run in the window that owns the
 caller's session, and the host reaches it through
 [apps/engine/conduit-mcp/call-flow.ts](../../apps/engine/conduit-mcp/call-flow.ts).
 
@@ -254,7 +255,8 @@ file contents are kept. The log is capped by age and size.
 ## Library
 
 The Library lets an agent read skills, instructions and notes that the owner approved, on any
-machine in the network. Conduit Cloud holds it and each Engine keeps a sealed copy of what its
+machine in the network. An agent can also propose a change, which a person reviews before it
+applies, and record what went wrong in the friction log. Conduit Cloud holds it and each Engine keeps a sealed copy of what its
 owner may read, so reading works offline for a limited time
 ([apps/engine/library/mirror.ts](../../apps/engine/library/mirror.ts)). The design is the
 [network Library spec](../specs/2026-12-22-network-library.md).

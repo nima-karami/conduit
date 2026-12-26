@@ -8,13 +8,14 @@ packaged Windows tray executable's signature.
 ## Enable signing
 
 1. Obtain a code-signing certificate as a **PFX** (OV/EV). Azure Trusted Signing is not wired:
-   it needs `win.azureSignOptions` in `package.json` and its own secrets instead of the two below.
+   it needs `win.azureSignOptions` in
+   `apps/desktop/packaging/electron-builder.json` and its own secrets instead of the two below.
 2. Add repo **secrets**:
    - `CSC_LINK` — the PFX as a base64 string (or an https URL to it).
    - `CSC_KEY_PASSWORD` — the PFX password.
 3. Re-run the release workflow. electron-builder detects the secrets, signs `Conduit-Setup-*.exe`,
    and timestamps via `win.signtoolOptions.rfc3161TimeStampServer`
-   (`http://timestamp.digicert.com`, set in `package.json`) so the signature outlives the
+   (`http://timestamp.digicert.com`, set in `apps/desktop/packaging/electron-builder.json`) so the signature outlives the
    cert's expiry.
 
 The signing env hook lives in `.github/workflows/release.yml` (the

@@ -3,6 +3,12 @@
 Date: 2026-06-12
 Status: Accepted
 
+> **Note on 2026-12-26.** `docs/` has since gained places the tree below doesn't show:
+> `architecture/` (how the system works today), `release/` (signing and platform testing),
+> `design/` (the wireframe kit, design rounds and reference images), `design-handoff/` (the
+> earlier visual revamp), `UX.md`, `UI.md` and `wishlist.md`. The approved look is outside `docs/`,
+> in `design/reference/liquid-night/`. The rules below still hold.
+
 ## Context
 
 Conduit's docs were built largely by autonomous build-loops over several nights,

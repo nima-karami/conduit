@@ -1,5 +1,5 @@
 ---
-status: building (CON-24) — MVP decisions locked
+status: active
 date: 2026-11-14
 ticket: CON-18 (carries CON-17's policy demand and CON-16's remote machines)
 ---
