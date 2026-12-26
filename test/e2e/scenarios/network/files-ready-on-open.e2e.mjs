@@ -78,8 +78,12 @@ try {
 
     phase('every folder opens without waiting for the other machine');
     await showRightView(page, 'files');
+    // By the name it shows: a change mark is part of a row's accessible name.
     const file = (label) =>
-      page.locator('#right-pane').getByRole('treeitem', { name: label, exact: true });
+      page
+        .locator('#right-pane')
+        .getByRole('treeitem')
+        .filter({ has: page.getByText(label, { exact: true }) });
     await file('packages').waitFor();
     cloud.delayRelay(STALLED_MS);
     const from = performance.now();
