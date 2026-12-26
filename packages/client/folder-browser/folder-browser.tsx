@@ -1,5 +1,5 @@
 import type { FolderCalls, FolderEntry } from '@conduit/protocol/network/folders';
-import { ChevronLeft, Eye, FolderPlus, Monitor, Server } from 'lucide-react';
+import { ChevronLeft, Eye, FolderPlus } from 'lucide-react';
 import {
   type KeyboardEvent,
   type SyntheticEvent,
@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { isDesktop, personAsks } from '../bridge';
 import { IconSearch, IconWarning } from '../icons';
+import { MachineMark } from '../machines/machine-mark';
 import './folder-browser.css';
 import { FOLDER_STR } from './folder-browser-strings';
 import { type FieldKind, FolderField, FolderPath } from './folder-path';
@@ -259,7 +260,6 @@ export function FolderBrowser({
     const inside = e.target !== e.currentTarget && (e.target as Element).matches(':focus-visible');
     e.currentTarget.toggleAttribute('data-keys', inside);
   };
-  const MachineIcon = machine.form === 'lite' ? Server : Monitor;
 
   return (
     <div
@@ -289,7 +289,7 @@ export function FolderBrowser({
         </h2>
       </div>
       <span className="fb__machine">
-        <MachineIcon size={15} aria-hidden />
+        <MachineMark machine={machine.id} form={machine.form} size={15} />
         {machine.name}
       </span>
       <FolderPlaces recent={browsing.recent} at={listing} onOpen={(path) => void go(path)} />

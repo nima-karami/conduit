@@ -65,8 +65,12 @@ const storeFor = (access: 'owner' | 'control-start'): NetworkStore => {
     subscribe: () => () => {},
     retry() {},
     origin: null,
-    get cloud(): never {
-      throw new Error('Adding a folder must not call the Cloud');
+    cloud: {
+      // Only the machines' icons.
+      call: async (route, ..._request) => {
+        if (route !== 'GET machines') throw new Error('Adding a folder must not call the Cloud');
+        return { ok: false, error: 'cloud_unreachable' };
+      },
     },
   };
 };
