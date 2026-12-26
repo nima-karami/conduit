@@ -9,7 +9,7 @@ import {
 import { history } from '@milkdown/kit/plugin/history';
 import { headingIdGenerator, linkAttr } from '@milkdown/kit/preset/commonmark';
 import { undo } from '@milkdown/kit/prose/history';
-import { Selection } from '@milkdown/kit/prose/state';
+import { AllSelection, Selection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { replaceAll } from '@milkdown/kit/utils';
 import { Milkdown, MilkdownProvider, useEditor } from '@milkdown/react';
@@ -42,6 +42,7 @@ export interface MarkdownEditorHandle {
   contentDom(): HTMLElement | null;
   focus(): void;
   undo(): boolean;
+  selectAll(): void;
   /** What Ctrl+V does with this clipboard: formatted where it says how, else the words. */
   paste(text: string, html: string): void;
   elementForLine(line: number): HTMLElement | null;
@@ -170,6 +171,7 @@ function MarkdownSurface({
       contentDom: () => view?.dom ?? null,
       focus: () => view?.focus(),
       undo: () => !!view && undo(view.state, view.dispatch),
+      selectAll: () => view?.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc))),
       paste(text, html) {
         if (!view?.editable) return;
         if (html) view.pasteHTML(html);

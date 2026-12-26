@@ -971,6 +971,8 @@ export function MarkdownViewer({
     range.selectNodeContents(el);
     sel.removeAllRanges();
     sel.addRange(range);
+    // Just after a click the editor writes its own selection back, which would undo this one.
+    editor.current?.selectAll();
   }, [getMarkdownRoot]);
 
   // Scope Ctrl/Cmd+A to the rendered view (capture phase beats the browser default), but

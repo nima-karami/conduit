@@ -136,6 +136,15 @@ it('uses viewer markup for alerts, cells, Mermaid, display math and footnote bac
   expect.soft(href && dom?.querySelector(href)?.textContent).toBe('1');
 });
 
+it('selects all in a read-only page in the editor itself, so a late write-back keeps it', async () => {
+  const { view, ref } = await mount('# Title\n\nAlpha\n\nBeta\n', true);
+  if (!view) throw new Error('Expected an editor view');
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
+  ref.current?.selectAll();
+  expect(view.state.selection.from).toBe(0);
+  expect(view.state.selection.to).toBe(view.state.doc.content.size);
+});
+
 it.each(['C:/work/report.md', String.raw`C:\work\report.md`])(
   'resolves editor images like the rendered viewer for %s',
   async (docPath) => {

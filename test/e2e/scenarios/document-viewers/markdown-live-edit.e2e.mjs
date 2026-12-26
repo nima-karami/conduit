@@ -302,6 +302,8 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
         );
         await locked.getByText('Alpha', { exact: true }).click();
         await page.keyboard.press('Control+a');
+        // The editor writes its selection back a moment after a click; that must not undo this one.
+        await page.waitForTimeout(150);
         assert(
           await locked.evaluate((el) => {
             const selection = window.getSelection();
