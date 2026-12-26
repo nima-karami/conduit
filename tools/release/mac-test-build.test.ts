@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -23,13 +24,14 @@ const ARGS = { version: '1.0.1', feed: FEED, cert: null, out: 'dist/mac-test/1.0
 let root = '';
 let temp = '';
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'mac-test-build-'));
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'mac-test-build-')));
   temp = join(root, 'temp');
   for (const dir of [
     'temp',
     'apps/desktop/packaging/vendor/node',
     'apps/engine',
     'node_modules/dep',
+    'packages/client/node_modules/dep',
   ]) {
     mkdirSync(join(root, dir), { recursive: true });
   }
@@ -38,6 +40,8 @@ beforeEach(() => {
   writeFileSync(join(root, 'apps/engine/main.ts'), 'uncommitted work');
   writeFileSync(join(root, 'apps/desktop/packaging/vendor/node/node'), 'runtime');
   writeFileSync(join(root, 'node_modules/dep/index.js'), 'dependency');
+  writeFileSync(join(root, 'packages/client/package.json'), '{}');
+  writeFileSync(join(root, 'packages/client/node_modules/dep/index.js'), 'its own version');
   vi.stubEnv('TMPDIR', temp);
 });
 afterEach(() => {
@@ -65,6 +69,7 @@ function fakeBuild({ compiled = (version: string) => version, fail = '' } = {}) 
           'package.json',
           'apps/desktop/packaging/electron-builder.json',
           'apps/engine/main.ts',
+          'packages/client/package.json',
           'deleted.ts',
           '',
         ].join('\0'),
@@ -73,6 +78,9 @@ function fakeBuild({ compiled = (version: string) => version, fail = '' } = {}) 
         expect(readFileSync(join(project, 'apps/engine/main.ts'), 'utf8')).toBe('uncommitted work');
         expect(existsSync(join(project, 'apps/desktop/packaging/vendor/node/node'))).toBe(true);
         expect(existsSync(join(project, 'node_modules/dep/index.js'))).toBe(true);
+        expect(
+          readFileSync(join(project, 'packages/client/node_modules/dep/index.js'), 'utf8'),
+        ).toBe('its own version');
         const { version } = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
         mkdirSync(join(project, 'out/server'), { recursive: true });
         writeFileSync(join(project, 'out/server/main.js'), serverBundle(compiled(version)));

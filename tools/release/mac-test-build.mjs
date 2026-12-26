@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs as parseNodeArgs } from 'node:util';
 import {
@@ -90,7 +90,13 @@ function copyProject({ root, project, version, run }) {
   // Git also lists files deleted from the working tree, and ignores the fetched runtime.
   for (const path of [...files, 'apps/desktop/packaging/vendor'])
     if (existsSync(join(root, path))) copy(path);
-  symlinkSync(realpathSync(join(root, 'node_modules')), join(project, 'node_modules'));
+  // A workspace has its own folder for a package whose version differs from the one at the top.
+  for (const path of files) {
+    if (basename(path) !== 'package.json') continue;
+    const modules = join(dirname(path), 'node_modules');
+    if (existsSync(join(root, modules)))
+      symlinkSync(realpathSync(join(root, modules)), join(project, modules));
+  }
 
   const file = join(project, 'package.json');
   const pkg = JSON.parse(readFileSync(file, 'utf8'));

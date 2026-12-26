@@ -19,14 +19,17 @@ const LATENCY_MS = 50;
 const STALLED_MS = 5_000;
 const AT_ONCE_MS = 2_500;
 
-/** Resolves once nothing has crossed the relay for a while. */
+/**
+ * Resolves once nothing has crossed the relay for a while. A frame that a longer delay still holds
+ * keeps the later ones from its sender back, and those aren't counted yet.
+ */
 async function quiet(cloud) {
   let frames = -1;
   const still = await pollUntil(
     () => {
       const was = frames;
       frames = cloud.relayed.frames;
-      return frames === was;
+      return frames === was && cloud.relayed.waiting === 0;
     },
     20_000,
     20 * LATENCY_MS,
